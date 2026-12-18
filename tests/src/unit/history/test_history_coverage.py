@@ -27,7 +27,7 @@ from pytest_homeassistant.components.recorder.common import (
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import tools_history
-from ha_mcp.tools.component_api import COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 from ha_mcp.tools.tools_history import HistoryTools
 
 from .._client_spies import sent_messages

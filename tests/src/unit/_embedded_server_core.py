@@ -1,10 +1,10 @@
 """A real ``hass``, server entries and worker import hooks.
 
 The manager under test runs on Core's ``hass`` with a real server config entry
-and a real access token. What is replaced is this component's own collaborators:
-the dependency audit and, for the worker thread, the import system hooks
-(``ImportHook``) that make a cold ``ha_mcp`` import slow or fail. The server,
-uvicorn and the listener are the real ones.
+and a real access token. What is replaced is this component's own collaborator
+for the worker thread: the import system hooks (``ImportHook``) that make a cold
+``ha_mcp`` import slow or fail. The server, uvicorn and the listener are the
+real ones.
 """
 
 from __future__ import annotations
@@ -59,23 +59,14 @@ def cold_bundle(directory: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 @pytest.fixture
-def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Keep what a started worker changes in this process from the next test.
 
-    The dependency audit walks every installed package, which these tests do
-    not need (``test_dependency_diagnostics`` covers it); its stand-in finds
-    nothing and appends each root it is asked to audit to the yielded list. The worker writes two
-    variables into ``os.environ``, registers an embedded connection and, on a
-    cold start, replaces the ``ha_mcp`` modules in ``sys.modules``: all of it is
-    undone here.
+    The worker writes two variables into ``os.environ``, registers an embedded
+    connection and, on a cold start, replaces the ``ha_mcp`` modules in
+    ``sys.modules``: all of it is undone here. The pre-start checks run
+    unstubbed: a stub here hid the shared-package regression test.
     """
-    audited_roots: list[str] = []
-
-    def audit(root: str, **kwargs: Any) -> list[Any]:
-        audited_roots.append(root)
-        return []
-
-    monkeypatch.setattr(es, "audit_dependency_graph", audit)
     # Readiness is polled every 0.5s by default: a test pays it on every start.
     shorten(monkeypatch, ready_poll=0.05)
     for name in ("HA_MCP_CONFIG_DIR", "HA_MCP_EMBEDDED"):
@@ -88,7 +79,7 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
         for name, module in sys.modules.items()
         if name == PRIVATE_SERVER or name.startswith(PRIVATE_SERVER + ".")
     }
-    yield audited_roots
+    yield
     workers = [w for w in threading.enumerate() if w.name == WORKER_THREAD]
     for worker in workers:
         worker.join(timeout=_WORKER_JOIN_SECONDS)
@@ -266,7 +257,7 @@ class ImportHook(importlib.abc.MetaPathFinder):
 
 @pytest.fixture
 def import_hook(
-    embedded_server_env: list[str], monkeypatch: pytest.MonkeyPatch
+    embedded_server_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[ImportHook]:
     """An ``ImportHook`` in front of every other import finder."""
     # Model a fresh Core process for the worker imports selected by this fixture.

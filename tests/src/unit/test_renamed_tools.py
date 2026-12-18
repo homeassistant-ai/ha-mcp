@@ -12,12 +12,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from ha_mcp.config import Settings
 from ha_mcp.llm_exposure import effective_llm_api_exposed
-from ha_mcp.policy.evaluator import find_matching_rule
+from ha_mcp.policy.evaluator import Verdict, evaluate, find_matching_rule
+from ha_mcp.policy.model import Policy
 from ha_mcp.policy.persistence import load_policy
 from ha_mcp.renamed_tools import (
     RENAMED_TOOLS,
@@ -75,6 +77,27 @@ class TestStoredToolConfig:
         loaded = load_tool_config()
 
         assert loaded["tools"] == {"ha_manage_app": "disabled"}
+
+    @pytest.mark.parametrize(
+        ("stored", "exposed"),
+        [
+            ({"ha_dev_manage_server": True}, False),
+            ({"ha_dev_manage_settings": True}, False),
+            ({"ha_dev_manage_server": True, "ha_dev_manage_settings": True}, True),
+            ({"ha_dev_manage_mcp_server": True}, True),
+        ],
+    )
+    def test_an_llm_api_opt_in_for_one_half_does_not_expose_the_merged_tool(
+        self, config_path: Path, stored: dict[str, bool], exposed: bool
+    ) -> None:
+        """Developer tools are hidden by default. Exposing the one that restarts
+        the server never offered a conversation agent its settings."""
+        config_path.write_text(json.dumps({"llm_api": stored}), encoding="utf-8")
+
+        overrides = load_tool_config()["llm_api"]
+
+        name = "ha_dev_manage_mcp_server"
+        assert effective_llm_api_exposed(name, [], overrides) is exposed
 
     def test_an_llm_api_override_follows_the_rename(self, config_path: Path) -> None:
         """The second name-keyed map in the same file, and the riskier one.
@@ -157,28 +180,55 @@ class TestStoredToolConfig:
         }
 
 
+def _loaded(data_dir: Path, document: dict[str, Any]) -> Policy:
+    """``document`` as the server reads it from ``tool_policy.json``."""
+    (data_dir / "tool_policy.json").write_text(json.dumps(document), encoding="utf-8")
+    return load_policy(data_dir)
+
+
 class TestStoredPolicy:
     def test_a_rule_naming_a_retired_tool_gates_the_current_one(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon"},
-                        {"tool_name": "ha_call_service"},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon"},
+                    {"tool_name": "ha_call_service"},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == [
             "ha_manage_app",
             "ha_call_service",
         ]
+
+    @pytest.mark.parametrize(
+        ("rule", "approved", "asks"),
+        [
+            ("ha_dev_manage_server", "restart", "set"),
+            ("ha_dev_manage_settings", "set", "restart"),
+            ("ha_import_blueprint", "import", "delete"),
+        ],
+    )
+    def test_an_allow_rule_approves_only_what_the_retired_tool_did(
+        self, tmp_path: Path, rule: str, approved: str, asks: str
+    ) -> None:
+        policy = _loaded(
+            tmp_path, {"rule_effect": "allow", "rules": [{"tool_name": rule}]}
+        )
+
+        name = current_tool_name(rule)
+        assert evaluate(name, {"action": approved}, policy) is Verdict.ALLOW
+        assert evaluate(name, {"action": asks}, policy) is Verdict.REQUIRE_APPROVAL
+
+    def test_a_gate_on_one_half_covers_the_merged_tool(self, tmp_path: Path) -> None:
+        policy = _loaded(tmp_path, {"rules": [{"tool_name": "ha_dev_manage_server"}]})
+
+        name = "ha_dev_manage_mcp_server"
+        assert find_matching_rule(name, {"action": "set"}, policy) is not None
 
     def test_a_rule_authored_on_the_current_name_supplies_remember_minutes(
         self, tmp_path: Path
@@ -190,19 +240,15 @@ class TestStoredPolicy:
         tool as it is called today has to come first; an inherited one would
         otherwise silently supply the approval-memory duration.
         """
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon", "remember_minutes": 60},
-                        {"tool_name": "ha_manage_app", "remember_minutes": 0},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon", "remember_minutes": 60},
+                    {"tool_name": "ha_manage_app", "remember_minutes": 0},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == [
             "ha_manage_app",
@@ -211,6 +257,61 @@ class TestStoredPolicy:
         first = find_matching_rule("ha_manage_app", {}, policy)
         assert first is not None and first.remember_minutes == 0
 
+    @pytest.mark.parametrize(
+        ("rules", "call", "minutes"),
+        [
+            pytest.param(
+                [{"tool_name": "ha_dev_manage_server", "remember_minutes": 60}],
+                {"action": "restart"},
+                60,
+                id="its_own_window",
+            ),
+            pytest.param(
+                [
+                    {"tool_name": "ha_dev_manage_server", "remember_minutes": 60},
+                    {"tool_name": "ha_dev_manage_settings"},
+                ],
+                {"action": "set"},
+                0,
+                id="the_other_half_always_asked",
+            ),
+            pytest.param(
+                [
+                    {"tool_name": "ha_dev_manage_server", "remember_minutes": 60},
+                    {"tool_name": "*"},
+                ],
+                {"action": "set"},
+                0,
+                id="a_wildcard_always_asked",
+            ),
+            pytest.param(
+                [
+                    {
+                        "tool_name": "ha_manage_addon",
+                        "when": [{"path": "args.slug", "op": "eq", "value": "x"}],
+                        "remember_minutes": 60,
+                    },
+                    {"tool_name": "ha_manage_addon"},
+                ],
+                {"slug": "x"},
+                60,
+                id="a_plain_rename_keeps_the_stored_order",
+            ),
+        ],
+    )
+    def test_a_fold_remembers_no_approval_longer_than_before(
+        self,
+        tmp_path: Path,
+        rules: list[dict[str, Any]],
+        call: dict[str, Any],
+        minutes: int,
+    ) -> None:
+        policy = _loaded(tmp_path, {"rules": rules})
+
+        name = current_tool_name(rules[0]["tool_name"])
+        first = find_matching_rule(name, call, policy)
+        assert first is not None and first.remember_minutes == minutes
+
     def test_an_inherited_rule_alone_keeps_its_position(self, tmp_path: Path) -> None:
         """Only a same-tool rule displaces an inherited one.
 
@@ -218,19 +319,15 @@ class TestStoredPolicy:
         when it comes first, so sinking every inherited rule to the end would
         hand a tool that only ever had one rule to the wildcard behind it.
         """
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon", "remember_minutes": 60},
-                        {"tool_name": "*", "remember_minutes": 5},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon", "remember_minutes": 60},
+                    {"tool_name": "*", "remember_minutes": 5},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == ["ha_manage_app", "*"]
         first = find_matching_rule("ha_manage_app", {}, policy)
@@ -239,11 +336,7 @@ class TestStoredPolicy:
     def test_a_policy_without_retired_names_is_returned_as_is(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps({"rules": [{"tool_name": "ha_call_service"}]}), encoding="utf-8"
-        )
-
-        policy = load_policy(tmp_path)
+        policy = _loaded(tmp_path, {"rules": [{"tool_name": "ha_call_service"}]})
 
         assert [rule.tool_name for rule in policy.rules] == ["ha_call_service"]
         assert not set(RENAMED_TOOLS) & {rule.tool_name for rule in policy.rules}

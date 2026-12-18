@@ -339,10 +339,6 @@ _SENSITIVE_PARAM_KEYS = frozenset(
         # A settings export: the in-process server's carries its secret path and
         # signing keys under names the key match does not cover.
         "settings_file",
-        # Not a credential but user speech: ha_manage_pipeline(action='process')
-        # takes whatever the user said, which is as likely to name a person or
-        # an address as it is to turn on a light.
-        "sentence",
     }
 )
 # Suffix match only for families with a low false-positive rate. Deliberately
@@ -409,6 +405,50 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     # Entries are dumped as JSON (log file, ha_report_issue); keep odd objects
     # from breaking that.
     return repr(value)
+
+
+#: Tools whose data holds what a user said, under names only Core knows, with
+#: the parameters whose values are logged and the types these take.
+_NAMES_ONLY_TOOLS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "ha_manage_pipeline": {
+        "command": str,
+        "integration": str,
+        "listen": (int, float),
+        "timeout": (int, float),
+    }
+}
+
+
+def _names_only(
+    parameters: dict[str, Any], shown: dict[str, type | tuple[type, ...]]
+) -> dict[str, Any]:
+    """The arguments with the values of ``shown`` and an object's field names.
+
+    A call refused for its arguments arrives here too, with a field of ``data``
+    beside it or a value of another type.
+    """
+    return {
+        name: value
+        if value is None or isinstance(value, shown.get(name, ()))
+        else list(value)
+        if isinstance(value, dict)
+        else _REDACTED_VALUE
+        for name, value in parameters.items()
+    }
+
+
+def _error_codes(message: str) -> str:
+    """The codes of a structured error, whose text and context repeat the data;
+    any other text is HA-MCP's own (a refused argument, a cancelled call)."""
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return message
+    try:
+        codes = (body["error"]["code"], body.get("ha_error_code"), body.get("status"))
+    except TypeError, KeyError:
+        return _REDACTED_VALUE
+    return ", ".join(str(code) for code in codes if code)
 
 
 @dataclass
@@ -580,6 +620,10 @@ class UsageLogger:
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
             redacted_parameters = _redact_parameters(parameters)
+            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
+                # After the masking, which parses an object sent as a JSON string.
+                redacted_parameters = _names_only(redacted_parameters, shown)
+                error_message = error_message and _error_codes(error_message)
             log_entry = ToolUsageLog(
                 timestamp=datetime.now(UTC).isoformat(),
                 tool_name=tool_name,

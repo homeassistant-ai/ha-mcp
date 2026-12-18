@@ -348,7 +348,7 @@ def backup_config_fields() -> list[dict[str, Any]]:
     """Auto-backup fields with per-field value/origin/editable.
 
     Shared by the HTTP ``_get_backup_config`` handler and the
-    ``ha_dev_manage_settings`` developer tool so the two never drift.
+    ``ha_dev_manage_mcp_server`` developer tool so the two never drift.
     Origin/editable matrix (see ``config.get_backup_setting_origin``):
     ``addon`` editable (Supervisor), ``env`` read-only, ``file``/``default``
     editable (override file).
@@ -522,18 +522,13 @@ def _apply_backup_config_file(clean: dict[str, Any]) -> JSONResponse:
     rejected = _filter_env_pinned_backup_fields(clean)
     if rejected:
         return JSONResponse(
-            {
-                "success": False,
-                "error": {
-                    "code": "env_var_pinned",
-                    "message": (
-                        "Some fields are set via environment variable and "
-                        "cannot be changed from the web UI. Unset the "
-                        "env var(s) and reload."
-                    ),
-                    "rejected": rejected,
-                },
-            },
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "Some fields are set via environment variable: "
+                f"{', '.join(row['env_var'] for row in rejected)}.",
+                suggestions=["Unset the environment variable(s), then restart."],
+                context={"rejected": rejected},
+            ),
             status_code=409,
         )
     if not clean:
@@ -566,7 +561,7 @@ async def apply_backup_config(
     Addon mode POSTs to Supervisor (``_save_backup_config_addon``);
     standalone/file mode merges the override file (``_apply_backup_config_file``).
     Shared core of the HTTP save handler (``_save_backup_config``) and the
-    ``ha_dev_manage_settings`` developer tool so both take identical
+    ``ha_dev_manage_mcp_server`` developer tool so both take identical
     addon-vs-file routing and env-pin rejection — ``clean`` must already be
     validated by ``_validate_backup_payload``.
     """

@@ -1,29 +1,34 @@
 """What Home Assistant can create, as ha_config_list_helpers(catalog=True) and
 ha_get_integration(catalog=True) list it (#3217).
 
-Every row is Core's: the server's client talks to a real ``hass`` and the
-catalog is Core's ``integration/descriptions``, custom integrations included.
+Every row is Core's: the server's client talks to a real ``hass``. The helper
+types are Core's ``integration/descriptions``, custom integrations included;
+the integrations are what Core's own ``config__search_integrations`` answers.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
+import probatio
 import pytest
-from homeassistant import generated
+from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import websocket_get_translations
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.translation import async_get_translations
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import llm
 from homeassistant.loader import async_get_integration_descriptions
+from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools import websocket_api as component_ws_api
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._core_setup import install_custom_helper, with_config_component
+from .._routing_core import held_command
 from .._tool_errors import rejected_call_body
 
 
@@ -39,35 +44,33 @@ async def helpers(
 async def integrations(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> IntegrationTools:
-    websocket_api.async_register_command(hass, websocket_get_translations)
-    return IntegrationTools(await with_config_component(hass, core_client))
+    """With the component; ``llm`` serves Core's own search."""
+    assert await async_setup_component(hass, "llm", {})
+    client = await with_config_component(hass, core_client)
+    component_ws_api.async_register_commands(hass)
+    return IntegrationTools(client)
 
 
-def _install_custom_integration(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, domain: str, name: str
-) -> None:
-    """A custom integration of ``domain`` where Core's loader looks."""
-    folder = tmp_path / "extra" / "custom_components" / domain
-    folder.mkdir(parents=True)
-    manifest = {
-        "domain": domain,
-        "name": name,
-        "config_flow": True,
-        "integration_type": "hub",
-        "version": "1.0.0",
-        "documentation": "https://example.invalid",
-        "codeowners": [],
-        "requirements": [],
-    }
-    (folder / "manifest.json").write_text(json.dumps(manifest))
-    monkeypatch.syspath_prepend(str(tmp_path / "extra"))
-
-
-async def _core_integrations(hass: HomeAssistant) -> dict[str, Any]:
-    integrations: dict[str, Any] = (await async_get_integration_descriptions(hass))[
-        "core"
-    ]["integration"]
-    return integrations
+async def _cores_search(
+    hass: HomeAssistant, user: User, search: dict[str, Any]
+) -> dict[str, Any]:
+    """Core's own answer to ``search``; raises what Core raises."""
+    api = await llm.async_get_api(
+        hass,
+        llm.LLM_API_HOME_ASSISTANT,
+        llm.LLMContext(
+            platform="test",
+            context=Context(user_id=user.id),
+            language=hass.config.language,
+            assistant="conversation",
+            device_id=None,
+        ),
+    )
+    result = await api.async_call_tool(
+        llm.ToolInput(tool_name="config__search_integrations", tool_args=search)
+    )
+    assert not result.error, result.data
+    return dict(result.data)
 
 
 # --- helper types ----------------------------------------------------------------
@@ -96,6 +99,25 @@ async def test_the_helper_catalog_lists_what_core_can_create(
     assert rows["derivative"]["categories"] == core["derivative"]["categories"]
     assert rows["derivative"]["config_flow"] is True
     assert rows["counter"]["config_flow"] is False
+    # A helper Core offers without a flow, which ha_config_set_helper cannot create.
+    assert "manual" in core
+    assert "manual" not in rows
+
+
+async def test_a_custom_helper_replaces_cores_of_the_same_domain(
+    helpers: HelperConfigTools,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    enable_custom_integrations: None,
+) -> None:
+    """Core runs the custom integration, so its row is the one listed."""
+    install_custom_helper(tmp_path, monkeypatch, "threshold")
+
+    listed = await helpers.ha_config_list_helpers("threshold", catalog=True)
+
+    assert [(r["helper_type"], r["name"]) for r in listed["catalog"]] == [
+        ("threshold", "My Helper")
+    ]
 
 
 async def test_a_category_keeps_its_subcategories_and_a_subcategory_only_itself(
@@ -157,83 +179,93 @@ async def test_a_known_category_is_not_called_unknown_when_the_type_empties_it(
 # --- integrations ----------------------------------------------------------------
 
 
-async def test_the_integration_catalog_lists_only_what_a_config_flow_sets_up(
-    hass: HomeAssistant, integrations: IntegrationTools
-) -> None:
-    core = await _core_integrations(hass)
-    yaml_only = next(
-        d
-        for d, m in core.items()
-        if "integration_type" in m and not m.get("config_flow")
-    )
-    with_flow = next(
-        d for d, m in core.items() if "integration_type" in m and m.get("config_flow")
-    )
-
-    whole = await integrations.ha_get_integration(catalog=True, limit=5000)
-    assert whole["has_more"] is False
-    domains = {row["domain"] for row in whole["catalog"]}
-
-    assert with_flow in domains
-    assert yaml_only not in domains
-
-
-async def test_a_page_is_the_next_slice_of_the_whole_list(
-    integrations: IntegrationTools,
-) -> None:
-    whole = await integrations.ha_get_integration(catalog=True, limit=6)
-    page = await integrations.ha_get_integration(catalog=True, limit=2, offset=2)
-
-    assert page["catalog"] == whole["catalog"][2:4]
-    assert page["has_more"] is True
-
-
-async def test_an_integration_is_found_by_its_name_as_core_names_it(
-    hass: HomeAssistant, integrations: IntegrationTools
-) -> None:
-    """A name Core translates comes from its title strings."""
-    core = await _core_integrations(hass)
-    translated = (await async_get_integration_descriptions(hass))["core"][
-        "translated_name"
-    ]
-    domain = next(d for d in translated if core.get(d, {}).get("config_flow"))
-    titles = await async_get_translations(hass, "en", "title", [domain])
-    name = titles[f"component.{domain}.title"]
-
-    found = await integrations.ha_get_integration(catalog=True, query=name)
-
-    assert {"domain": domain, "name": name} in [
-        {"domain": r["domain"], "name": r["name"]} for r in found["catalog"]
-    ]
-
-
-async def test_a_custom_integration_replaces_the_one_a_brand_groups(
+@pytest.mark.parametrize(
+    "search",
+    [
+        {"query": "google"},
+        {"query": "energy", "category": "helpers"},
+        {"category": "helpers", "offset": 3},
+        {"query": "no integration is called this"},
+    ],
+    ids=["query", "query_and_category", "category_and_offset", "nothing_found"],
+)
+async def test_the_integration_catalog_is_cores_own_search(
     hass: HomeAssistant,
+    hass_admin_user: User,
     integrations: IntegrationTools,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    enable_custom_integrations: None,
+    search: dict[str, Any],
 ) -> None:
-    """Core keeps a brand's nested row beside a custom integration of that
-    domain; the custom one is what Home Assistant loads and what is listed."""
-    # Core's own catalog file: reading it through the loader now would cache
-    # the custom integrations before this one is installed.
-    core = json.loads((Path(generated.__path__[0]) / "integrations.json").read_text())[
-        "integration"
-    ]
-    nested = next(
-        d
-        for brand, m in core.items()
-        for d, meta in (m.get("integrations") or {}).items()
-        if meta.get("config_flow") and d != brand and d not in core
+    core = await _cores_search(hass, hass_admin_user, search)
+
+    found = await integrations.ha_get_integration(catalog=True, **search)
+
+    assert found == {"success": True, **core}
+
+
+async def test_the_next_page_starts_at_the_offset_core_names(
+    hass: HomeAssistant, hass_admin_user: User, integrations: IntegrationTools
+) -> None:
+    first = await integrations.ha_get_integration(catalog=True, query="a")
+    search = {"query": "a", "offset": first["next_offset"]}
+
+    second = await integrations.ha_get_integration(catalog=True, **search)
+
+    core = await _cores_search(hass, hass_admin_user, search)
+    assert second["result"] == core["result"]
+    assert second["result"][0] not in first["result"]
+
+
+@pytest.mark.parametrize(
+    "search",
+    [{}, {"query": "hue", "category": "no_such_category"}],
+    ids=["neither_query_nor_category", "unknown_category"],
+)
+async def test_a_search_core_refuses_comes_back_with_cores_reason(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    integrations: IntegrationTools,
+    search: dict[str, Any],
+) -> None:
+    with pytest.raises((HomeAssistantError, probatio.Invalid)) as refused:
+        await _cores_search(hass, hass_admin_user, search)
+
+    body = await rejected_call_body(
+        integrations.ha_get_integration(catalog=True, **search)
     )
-    _install_custom_integration(tmp_path, monkeypatch, nested, "My Fork Of It")
 
-    found = await integrations.ha_get_integration(catalog=True, query="My Fork")
+    assert str(refused.value)
+    assert body["error"]["message"] == str(refused.value)
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert body["core_error"] == {
+        "error": type(refused.value).__name__,
+        "error_text": str(refused.value),
+    }
 
-    assert [(r["domain"], r["name"]) for r in found["catalog"]] == [
-        (nested, "My Fork Of It")
-    ]
+
+async def test_the_integration_catalog_needs_the_component(
+    core_client: HomeAssistantClient,
+) -> None:
+    body = await rejected_call_body(
+        IntegrationTools(core_client).ha_get_integration(catalog=True, query="hue")
+    )
+
+    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert "ha_mcp_tools custom component, which is missing" in body["error"]["message"]
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_search_the_component_does_not_answer_is_no_missing_component(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    integrations: IntegrationTools,
+) -> None:
+    async with held_command(hass, core_client, "ha_mcp_tools/integration_search"):
+        body = await rejected_call_body(
+            integrations.ha_get_integration(catalog=True, query="hue")
+        )
+
+    assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
+    assert "missing" not in body["error"]["message"]
 
 
 # --- parameters --------------------------------------------------------------------
@@ -257,10 +289,10 @@ async def test_entry_parameters_beside_catalog_are_named_as_ignored(
         "derivative", catalog=True, describe=True
     )
     integration = await integrations.ha_get_integration(
-        catalog=True, domain="met", include_options=True, limit=1
+        catalog=True, query="met", domain="met", include_options=True, limit=1
     )
 
     assert any("describe" in w for w in helper["warnings"])
-    assert any(
-        "domain" in w and "include_options" in w for w in integration["warnings"]
-    )
+    (warning,) = integration["warnings"]
+    for name in ("domain", "include_options", "limit"):
+        assert name in warning

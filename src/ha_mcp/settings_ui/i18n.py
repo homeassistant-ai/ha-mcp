@@ -24,7 +24,48 @@ LOCALES_DIR = Path(__file__).parent / "locales"
 # The page whose tab buttons define the valid cross-panel link targets.
 _SETTINGS_HTML = Path(__file__).parent / "settings.html"
 
-_PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+# A message names another message's on-screen text by reference, in the notation
+# Home Assistant's own translation files use. The reader then sees the label
+# their page shows, and no translator can spell it differently.
+_REFERENCE_RE = re.compile(r"\[%key:([a-z0-9_.]+)%\]")
+# What a translation has to carry over from English: {placeholders}, references.
+# The last branch finds a damaged reference, which no English text has
+# (resolve_references refuses one there), so the same comparison refuses it.
+PLACEHOLDER_RE = re.compile(r"\{[a-zA-Z_][a-zA-Z0-9_]*\}|\[%key:[a-z0-9_.]+%\]|\[%")
+
+
+def resolve_references(
+    english: dict[str, str], translated: dict[str, str]
+) -> dict[str, str]:
+    """One locale's messages over English, each reference replaced by its label.
+
+    ``[%key:<message key>%]`` reads as the message it names does on screen, so
+    in English where the locale does not translate that label yet. A translated
+    key English no longer has is dropped: nothing shows it.
+    """
+    messages = {key: translated.get(key, text) for key, text in english.items()}
+
+    def resolve(key: str) -> str:
+        def label(match: re.Match[str]) -> str:
+            text = messages.get(match[1])
+            if text is None or "[%" in text:
+                raise ValueError(
+                    f"Message {key!r}: {match[0]} must name an existing message "
+                    "that has no reference itself"
+                )
+            return text
+
+        resolved = _REFERENCE_RE.sub(label, messages[key])
+        # Parity refuses a damaged reference in a translation; English has no
+        # source to compare with, so it is refused here.
+        if "[%" in resolved:
+            raise ValueError(
+                f"Message {key!r}: a damaged reference remains; "
+                "write [%key:<message key>%]"
+            )
+        return resolved
+
+    return {key: resolve(key) for key in messages}
 
 
 def _validate_string_map(value: Any, *, context: str) -> dict[str, str]:
@@ -347,6 +388,7 @@ def load_catalogs(
         if not locale_policy.is_best_effort_locale(locale)
     }
     _validate_placeholder_parity(strict_catalogs)
+    resolve_references(catalogs[DEFAULT_LOCALE]["messages"], {})
     _validate_inline_markup(strict_catalogs)
     _validate_panel_links(strict_catalogs, settings_html)
 
@@ -373,8 +415,8 @@ def _validate_placeholder_parity(catalogs: dict[str, dict[str, Any]]) -> None:
             source = english_messages.get(key)
             if source is None:
                 continue
-            source_fields = set(_PLACEHOLDER_RE.findall(source))
-            translated_fields = set(_PLACEHOLDER_RE.findall(translated))
+            source_fields = set(PLACEHOLDER_RE.findall(source))
+            translated_fields = set(PLACEHOLDER_RE.findall(translated))
             if source_fields != translated_fields:
                 raise ValueError(
                     f"Locale {locale} message {key!r} has placeholders "
@@ -386,8 +428,8 @@ def _validate_placeholder_parity(catalogs: dict[str, dict[str, Any]]) -> None:
                 source = source_tool.get(field)
                 if source is None:
                     continue
-                source_fields = set(_PLACEHOLDER_RE.findall(source))
-                translated_fields = set(_PLACEHOLDER_RE.findall(translated))
+                source_fields = set(PLACEHOLDER_RE.findall(source))
+                translated_fields = set(PLACEHOLDER_RE.findall(translated))
                 if source_fields != translated_fields:
                     raise ValueError(
                         f"Locale {locale} tool {tool_name!r} field {field!r} "
@@ -595,7 +637,7 @@ def build_payload(
     return {
         "locale": selected_locale,
         "dir": selected["meta"]["dir"],
-        "messages": {**english["messages"], **selected["messages"]},
+        "messages": resolve_references(english["messages"], selected["messages"]),
         "tool_groups": {**english["tool_groups"], **selected["tool_groups"]},
         "tools": tools,
         "languages": [

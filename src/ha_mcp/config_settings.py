@@ -16,16 +16,11 @@ from ha_mcp._version import get_version
 from ha_mcp.config_meta import AppOption, Setting, setting_of
 from ha_mcp.runtime_config import parse_boolean_string
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 _PACKAGE_VERSION = get_version()
 
 project_root = Path(__file__).parent.parent.parent
-
-# Demo environment token - use HOMEASSISTANT_TOKEN="demo" to connect to the public demo
-# Demo server: https://ha-mcp-demo-server.qc-h.net (login: mcp/mcp, resets weekly)
-DEMO_TOKEN = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiIxOTE5ZTZlMTVkYjI0Mzk2YTQ4YjFiZTI1MDM1YmU2YSIsImlhdCI6MTc1NzI4OTc5NiwiZXhwIjoyMDcyNjQ5Nzk2fQ.Yp9SSAjm2gvl9Xcu96FFxS8SapHxWAVzaI0E3cD9xac"
 
 # OAuth mode sentinel values — when these are present, HA credentials come from OAuth tokens
 OAUTH_MODE_URL = "http://oauth-mode"
@@ -445,10 +440,10 @@ class Settings(BaseSettings):
         str, Setting(surface="advanced", section="beta_yamlkeys")
     ] = Field("", alias="HA_MCP_EXTRA_YAML_KEYS")
 
-    # Developer mode (issue #1775) — registers the hidden ha_dev_* tools
-    # (server update/restart, direct settings editing). Deliberately NOT a
-    # beta flag: it is a development aid, not a feature preview, and must
-    # not ride the beta master gate. The toggle renders in its own
+    # Developer mode (issue #1775) — registers the hidden
+    # ha_dev_manage_mcp_server (server restart, direct settings editing).
+    # Deliberately NOT a beta flag: it is a development aid, not a feature
+    # preview, and must not ride the beta master gate. The toggle renders in its own
     # "Developer" section at the very bottom of the web UI's Server
     # Settings tab; it is intentionally not an app option, so it stays out
     # of the add-on Configuration page. Dev-mode tools register at
@@ -464,8 +459,8 @@ class Settings(BaseSettings):
     # approve/deny of queued approvals, and set/reset of
     # enable_tool_security_policies — are refused while it is off, so a
     # connected agent cannot rewrite the rules that gate it nor click
-    # "accept" on its own gated calls. The guard reads env var + override
-    # file fresh per call (NOT this cached Settings object), so a change
+    # "accept" on its own gated calls. The guard loads the settings
+    # afresh per call (NOT the cached Settings object), so a change
     # applies live without a restart even in stdio mode, where the web
     # settings UI runs in a detached sidecar process whose POST cannot
     # reset this process' settings singleton. Editable
@@ -575,7 +570,7 @@ class Settings(BaseSettings):
 
     # Legacy component fallback: an installed ha_mcp_tools component that is
     # outdated or fails a command makes the tool take its route for installs
-    # without the component (with the install-or-update notice) instead of
+    # without the component (with a notice of the limitation) instead of
     # failing. Off by default. The embedded server is the component: it does
     # not offer the setting and ignores it (``component_api._fallback_allowed``).
     legacy_component_fallback: Annotated[
@@ -909,15 +904,19 @@ class Settings(BaseSettings):
     @field_validator("homeassistant_token")
     @classmethod
     def validate_homeassistant_token(cls, v: str) -> str:
-        """Ensure token is not empty. Use 'demo' for public demo environment."""
+        """Require a token, without the line break an env or secret file can add:
+        the error for a header that cannot be sent quotes the token."""
+        v = v.strip()
         # Allow OAuth mode placeholder
         if v == OAUTH_MODE_TOKEN:
             return v
         if not v or v == "your_long_lived_access_token_here":
             raise ValueError("Home Assistant token must be provided")
-        # Replace "demo" with actual demo token for easy onboarding
         if v.lower() == "demo":
-            return DEMO_TOKEN
+            raise ValueError(
+                "The public demo token is no longer supported. "
+                "Set HOMEASSISTANT_URL and HOMEASSISTANT_TOKEN for your own instance."
+            )
         return v
 
     @field_validator("log_level")

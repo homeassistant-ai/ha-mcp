@@ -19,6 +19,7 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
+from custom_components.ha_mcp_tools.websocket_api import logbook as component_logbook
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -33,6 +34,7 @@ from ._logbook_test_support import _recorder as _recorder
 from ._logbook_test_support import kitchen_device as kitchen_device
 from ._logbook_test_support import logbook as logbook
 from ._logbook_test_support import logbook_error, rest_reads, sent_types
+from ._tool_errors import rejected_call_body
 
 # Core closes a socket whose token it refused; the client's close reply then
 # re-arms aiohttp's heartbeat timer on that closed server socket.
@@ -86,6 +88,28 @@ async def test_component_rows_are_cores_own_and_skip_the_rest_view(
     assert dt_util.parse_datetime(kitchen["when"]) is not None
 
 
+@pytest.mark.legacy_component_fallback
+@pytest.mark.usefixtures("logbook")
+async def test_a_malformed_first_page_never_loads_the_whole_window(
+    component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_page = component_logbook.read_logbook_page
+
+    def without_entries(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        page = read_page(*args, **kwargs)
+        del page["entries"]
+        return page
+
+    monkeypatch.setattr(component_logbook, "read_logbook_page", without_entries)
+    tools = LogTools(component_core_client)
+    with rest_reads(component_core_client) as rest:
+        body = await rejected_call_body(tools.get_logs(**call_kwargs(source="logbook")))
+
+    assert body["error"]["code"] == "INTERNAL_ERROR"
+    assert "ha_report_issue" in str(body)
+    rest.assert_not_awaited()
+
+
 @pytest.mark.parametrize("order", ["oldest", "newest"])
 async def test_component_receives_the_entity_and_device_filters(
     component_core_client: HomeAssistantClient,
@@ -123,14 +147,13 @@ async def test_component_receives_the_entity_and_device_filters(
 
 @pytest.mark.usefixtures("logbook")
 @pytest.mark.parametrize("search", [None, "Kitchen Light"])
-async def test_component_that_lost_the_command_falls_back_to_rest(
+async def test_a_refused_advertised_logbook_read_is_not_repeated_over_rest(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     sent: AsyncMock,
     search: str | None,
 ) -> None:
-    """An older component answers ``unknown_command``: the read still succeeds
-    through Core's REST view."""
+    """An unknown command does not show that a required capability is missing."""
     tools = LogTools(component_core_client)
     await tools.get_logs(**call_kwargs(source="logbook"))
     assert COMPONENT_COMMAND in sent_types(sent)
@@ -138,12 +161,13 @@ async def test_component_that_lost_the_command_falls_back_to_rest(
     del hass.data[websocket_api.DOMAIN][COMPONENT_COMMAND]
     sent.reset_mock()
     with rest_reads(component_core_client) as rest:
-        result = await tools.get_logs(**call_kwargs(source="logbook", search=search))
+        body = await rejected_call_body(
+            tools.get_logs(**call_kwargs(source="logbook", search=search))
+        )
 
     assert COMPONENT_COMMAND in sent_types(sent)
-    rest.assert_awaited_once()
-    assert component_fallback_warnings(result)
-    assert by_entity(result)["light.kitchen"]["name"] == "Kitchen Light"
+    assert body["ha_error_code"] == "unknown_command"
+    rest.assert_not_awaited()
 
 
 async def test_component_rejection_is_authoritative(

@@ -31,7 +31,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
@@ -65,14 +65,15 @@ _DECORATOR_TRANSIENT_ERRORS = _CAPTURE_TRANSIENT_ERRORS
 class PathNotAllowedError(ToolError):
     """The File & YAML Tools component refused the file path itself.
 
-    Raised by the ``file`` capture's read. The write and delete allowlist is a
-    subset of the read gate, so a path the read refuses, the wrapped write or
-    delete would refuse too (#2908). The message names no operation and leaves
-    out the component's read allowlist, which would mislead a write; the
-    component's own text stays in ``context``. The component's refusal also
-    says whether its settings UI would take the path as a custom path
-    (``custom_path_allowed``, ``None`` from a component that predates it) and
-    which absolute roots that UI accepts (``volume_roots``).
+    Raised by the ``file`` capture's read and by the tools that read a file for
+    the caller. The write and delete allowlist is a subset of the read gate, so
+    a path the read refuses, the wrapped write or delete would refuse too
+    (#2908). The message names no operation and leaves out the component's read
+    allowlist, which would mislead a write; the component's own text stays in
+    ``context``. The component's refusal also says whether its settings UI would
+    take the path as a custom path (``custom_path_allowed``, ``None`` from a
+    component that predates it) and which absolute roots that UI accepts
+    (``volume_roots``).
     """
 
     def __init__(
@@ -126,10 +127,23 @@ class PathNotAllowedError(ToolError):
             return [
                 (
                     "Custom filesystem paths accept absolute paths only under "
-                    f"{', '.join(roots)}; this one cannot be allowed"
+                    f"{', '.join(roots)}; name a file in the Home Assistant config "
+                    "directory by its path relative to it, such as 'configuration.yaml'"
                 )
             ]
         return ["This path is never available to the file tools"]
+
+
+def raise_file_read_failure(result: dict[str, Any], path: str) -> NoReturn:
+    """Raise the component's ``success: false`` read_file reply as a ToolError."""
+    if result.get("error_code") != "path_not_allowed":
+        raise_tool_error(result)
+    raise PathNotAllowedError(
+        path,
+        str(result.get("error", "")),
+        custom_path_allowed=result.get("custom_path_allowed"),
+        volume_roots=result.get("volume_roots"),
+    )
 
 
 def path_refusal(err: BaseException) -> PathNotAllowedError | None:

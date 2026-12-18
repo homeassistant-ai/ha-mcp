@@ -16,12 +16,13 @@ from typing import Any, Literal, NoReturn, overload
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
 )
 from ..client.websocket_client import HomeAssistantWebSocketClient
-from ..client_error_responses import create_client_error_response
+from ..client_error_responses import core_error_code, create_client_error_response
 from ..errors import (
     TOOL_ERROR_LOG_LEVEL,
     ErrorCode,
@@ -128,7 +129,7 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
 
 
-def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
+def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
     """The response a ToolError raised by :func:`raise_tool_error` carries."""
     try:
         payload = json.loads(str(exc))
@@ -137,6 +138,13 @@ def _structured_error_body(exc: ToolError) -> dict[str, Any] | None:
     if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
         return payload
     return None
+
+
+def tool_error_code(exc: ToolError) -> str | None:
+    """The server's error code, distinct from Core's optional ha_error_code."""
+    body = _structured_error_body(exc)
+    code = body["error"].get("code") if body else None
+    return code if isinstance(code, str) else None
 
 
 def tool_error_ha_code(exc: ToolError) -> str | None:
@@ -161,15 +169,10 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
     one-suggestion errors (the plural ``suggestions`` list needs two or
     more), so both keys are honored.
     """
-    try:
-        payload = json.loads(str(exc))
-    except TypeError, ValueError:
+    payload = _structured_error_body(exc)
+    if payload is None:
         return None
-    if not isinstance(payload, dict):
-        return None
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return None
+    error = payload["error"]
     message = error.get("message")
     if not isinstance(message, str) or not message:
         return None
@@ -179,7 +182,7 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
         if isinstance(suggestions, list) and suggestions
         else error.get("suggestion")
     )
-    if isinstance(first, str) and first:
+    if isinstance(first, str) and first and first not in message:
         separator = " " if message[-1] in ".!?:" else ". "
         return f"{message}{separator}{first}"
     return message
@@ -653,25 +656,14 @@ async def get_entity_state_or_none(
 
 
 def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
-    """Map Core's WS error code: every ``invalid_<what>`` (``invalid_format``;
-    ``invalid_info``, a registry refusing an update such as a rename into
-    another domain; the recorder's ``invalid_start_time``),
-    ``service_validation_error`` and ``not_supported`` (e.g. ``todo/item/move``
-    on a list without reordering) refuse the caller's input; ``not_found`` and
-    every ``<what>_not_found`` (Matter's ``node_not_found``) mark an item Core does
-    not hold (e.g. a YAML-configured helper); ``unauthorized``
-    is Core refusing the token's user, e.g. an admin-only command on a non-admin
-    token."""
+    """The HA-MCP code for a failed WebSocket reply, by Core's own error code
+    (:func:`core_error_code`)."""
     code = result.get("error_code")
-    if code in ("service_validation_error", "not_supported") or (
-        isinstance(code, str) and code.startswith("invalid_")
-    ):
-        return ErrorCode.VALIDATION_INVALID_PARAMETER
-    if code == "not_found" or (isinstance(code, str) and code.endswith("_not_found")):
-        return ErrorCode.RESOURCE_NOT_FOUND
-    if code == "unauthorized":
-        return ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS
-    return ErrorCode.SERVICE_CALL_FAILED
+    return core_error_code(
+        code if isinstance(code, str) else None,
+        translation_domain=result.get("translation_domain"),
+        translation_key=result.get("translation_key"),
+    )
 
 
 _CLIENT_REFUSAL_PREFIX = re.compile(
@@ -704,6 +696,25 @@ def raise_core_refusal(
             context={**(context or {}), "ha_error_code": result.get("error_code")},
         )
     )
+
+
+async def read_or_warn[T](
+    read: Awaitable[T], default: T, warnings: list[str], what: str
+) -> T:
+    """Await ``read``; when Core refuses it, add a warning with Core's code and
+    message to ``warnings`` and return ``default``.
+
+    For a read the answer does without: the caller says so in its reply, not
+    by silently reading the refusal as an empty answer.
+    """
+    try:
+        return await read
+    except HomeAssistantCommandError as err:
+        warnings.append(
+            f"Could not read {what}: {core_error_message(err)} "
+            f"(Core code: {err.code or 'none'})"
+        )
+        return default
 
 
 def raise_entity_refusal(

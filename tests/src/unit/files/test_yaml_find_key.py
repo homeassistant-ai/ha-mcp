@@ -65,15 +65,16 @@ def _listing_failed(warning: str) -> bool:
     )
 
 
+@pytest.mark.parametrize("file", ["packages/*.yaml", "./packages/*.yaml"])
 async def test_glob_finds_a_key_in_a_package_subfolder(
-    hass: HomeAssistant, get_yaml: GetYaml
+    hass: HomeAssistant, get_yaml: GetYaml, file: str
 ) -> None:
     """The folder listing is one level deep; Core's loader sees the subfolder."""
     await put(
         hass, {"configuration.yaml": PACKAGES, "packages/nested/mcp.yaml": TEMPLATE}
     )
 
-    out = await get_yaml(yaml_path="template", file="packages/*.yaml")
+    out = await get_yaml(yaml_path="template", file=file)
 
     assert _files(out) == ["packages/nested/mcp.yaml"]
     assert out["files_searched"] == 1
@@ -235,8 +236,9 @@ async def test_glob_fails_when_core_cannot_load_and_the_folder_cannot_be_listed(
         await get_yaml(yaml_path="rest", file="*.yaml")
 
 
+@pytest.mark.parametrize("file", ["packages/svc[a].yaml", "./packages/svc[a].yaml"])
 async def test_named_bracketed_file_core_loaded_raises_on_a_parse_error(
-    hass: HomeAssistant, get_yaml: GetYaml
+    hass: HomeAssistant, get_yaml: GetYaml, file: str
 ) -> None:
     """A duplicate key loads in Core but not in the round-trip parser; the
     caller named this file, so the failure must not soften to a warning."""
@@ -249,7 +251,7 @@ async def test_named_bracketed_file_core_loaded_raises_on_a_parse_error(
     )
 
     with pytest.raises(ToolError) as exc:
-        await get_yaml(yaml_path="rest", file="packages/svc[a].yaml")
+        await get_yaml(yaml_path="rest", file=file)
 
     assert error_of(exc)["code"] == "CONFIG_INVALID"
 

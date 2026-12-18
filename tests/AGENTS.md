@@ -184,7 +184,7 @@ drives: a tool, a component command or a helper module.
 | `policy/` | Tool security policies: `src/ha_mcp/policy/` |
 | `radio/` | `ha_manage_radio`: Zigbee, Z-Wave, Matter and Thread |
 | `redaction/` | Secret redaction under `redact_secrets`: `src/ha_mcp/redaction*.py` and what each tool hides |
-| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry, device and exposure commands |
+| `registry/` | Entities, devices, areas, floors and labels: their tools and the component's registry and device commands |
 | `search/` | `ha_search`: smart and deep search, `src/ha_mcp/tools/smart_search/` and the component's search command. Tool search (`ha_search_tools`) is not here |
 | `server/` | The MCP server: how it is built and wired, startup and shutdown, HTTP transports and the listener. The in-process server's bring-up is in `embedded/` |
 | `tool_search/` | Tool search: `ha_search_tools`, the categorized search proxies and their catalogs |
@@ -437,6 +437,13 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
 
+`tests/stale_bundle_guard.py` fails a test that uses the component's built
+bundle while it is missing or was built from another `src/ha_mcp` or
+`wheels.json`: the test would run the earlier build's code. A test uses it
+when it loads the bundled server, opens a built file by any path (a copy or
+a symlink), or starts a process whose command names the component's package.
+The failure names the command that rebuilds it.
+
 `tests/sys_path_dedupe.py` removes repeated `sys.path` entries after
 collection. A test module that inserts a folder at the front of `sys.path`
 makes pytest put the repository root back in front for the next module, and
@@ -458,6 +465,31 @@ not use the marker to make a test of the component path pass. A test whose
 subject is the record itself (the guard's own test, or an absence the server
 remembers for a window after the component appears) asserts on
 `no_component_paths` and clears it.
+
+### No component advice in the embedded server
+
+The embedded server ships inside the component, so a tool error built there
+that tells the user to install or update the component fails the test
+(`embedded_advice_guard` in `src/unit/conftest.py`): such an error says to
+report the failure (`failed_component_remedies`). A test whose subject is the
+guard itself reads `embedded_component_advice` and clears it.
+
+## What an E2E Test Is
+
+An E2E test lives under `tests/src/e2e/`. It drives the server as a user's
+client would, normally through an MCP client, against a real Home Assistant
+(a container or a HAOS VM) that the harness boots. Its world is the test
+process and what the harness starts: those machines, emulators and local
+servers. Nothing else answers, except Supervisor's real app store in the
+tests rule 6 names. It checks what only the whole system shows: wiring,
+packaging, transports, each backend's behaviour, and how real Home Assistant
+answers. A unit test on real Core is not E2E.
+
+An action that works only when Home Assistant calls an outside service (a
+Marketplace install calls GitHub) has no E2E test. A unit test on real Core
+covers it, with the service's HTTP replies given by `aioclient_mock`. The
+tool's E2E coverage is its other actions; a tool with no other action needs
+no E2E test.
 
 ## Test Design Rules
 
@@ -498,8 +530,13 @@ tests against them.
 6. **A test supplies its own world.** No reads from the real home directory
    or `~/.ha-mcp`, no network beyond the test's own containers, no answer
    taken from the wall clock, the local timezone or another test's
-   leftovers. Another test's leftovers include the registry entry of a
-   deleted zone or name-keyed storage helper (`input_*`, `counter`,
+   leftovers. A call that Core, Supervisor or another container makes to a
+   host outside the harness breaks this rule, like a call from the test
+   itself. The one exception is a test whose subject is Supervisor's real
+   app store (`haos_only/test_canary_addons.py`,
+   `haos_only/test_manage_addon_modes.py`). Another test's leftovers
+   include the registry entry of a deleted zone or name-keyed storage
+   helper (`input_*`, `counter`,
    `timer`, `schedule`, `person`): Home Assistant keeps it for 30 days and
    restores its entity_id (if still free), name, icon, area, labels and
    disabled state when an item with the same storage id is created, and
@@ -508,9 +545,9 @@ tests against them.
    the clock takes `now` as a parameter, unless the test harness already
    controls the clock (the JSDOM harness below does).
    See **Config-dir isolation** below.
-   Installing a pinned dependency during job setup is not test network
-   access. Do not commit third-party or generated files to satisfy this
-   rule.
+   Installing a pinned dependency or pulling a pinned image, in job setup
+   or when a fixture starts a container, is not test network access. Do
+   not commit third-party or generated files to satisfy this rule.
 7. **Name the defect.** The test name, and its docstring or the
    framework's own description, say what breaks for the user, not the
    function name.

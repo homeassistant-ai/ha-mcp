@@ -4,7 +4,7 @@ AI assistant integration for Home Assistant via Model Context Protocol (MCP).
 
 ## About
 
-This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 87+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
+This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 86+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
 
 **Key Features:**
 - **Zero Configuration** - Automatically discovers Home Assistant connection
@@ -377,7 +377,7 @@ Text that is added to the MCP server instructions, which every AI assistant rece
 
 Keep it short: every client receives the whole text on each connection, and it adds to that client's context. Do not put secrets in it, since every connected client can read it.
 
-When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tools refuse to change it. An agent that can edit this app's options (for example through `ha_manage_app` on a server running outside this app; the app's own server refuses) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
+When empty, nothing is added. It is meant to be set by you — through this option, the web settings UI or the `HAMCP_CUSTOM_INSTRUCTIONS` env var — so it carries the same trust as your own client instructions or memory files. The developer tool refuses to change it. An agent that can edit this app's options (for example through `ha_manage_app` on a server running outside this app; the app's own server refuses) could still change it, so restrict that tool with a security policy if that matters to you. Some MCP clients do not pass server instructions to the model, so check that yours does.
 
 Requires app restart to take effect; clients see the new text after they reconnect.
 
@@ -385,7 +385,7 @@ Requires app restart to take effect; clients see the new text after they reconne
 
 **Default:** `false`
 
-Replaces the full tool catalog (~87 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
+Replaces the full tool catalog (~86 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
 
 > ⚠️ **Do NOT enable this if your client has its own built-in tool search / deferred tools (claude.ai, Claude Desktop, Claude Code).** The two search layers conflict — running both at once does not work — and the client's built-in tool search is the better choice there anyway. Leave this off in those clients. Some Codex models and ChatGPT include deferred tools too — check your client/model directly to confirm its features so you don't leave this enabled unnecessarily.
 
@@ -462,7 +462,7 @@ Mixed read/write tools whose read functionality exists nowhere else stay availab
 - `ha_manage_backup` — only listing and viewing per-edit backups
 - `ha_manage_app` — only HTTP GET proxy reads of app (add-on) APIs
 - `ha_manage_energy_prefs` — only `mode='get'` and dry-run previews (`mode='set'`, `dry_run=true`)
-- `ha_manage_pipeline` — only `action='list'` / `'get'`
+- `ha_manage_pipeline` — only the listing and Assist's read commands
 - `ha_manage_custom_tool` — only `list_saved=true`
 
 **When to enable:**
@@ -484,11 +484,11 @@ read_only_mode: true
 Redacts secrets from tool responses before they reach the AI assistant. When enabled:
 
 - **App (add-on) options** (`ha_get_app`, `ha_manage_app`): any option value whose app schema marks it `format: password` is replaced with `<redacted: set>` or `<redacted: empty>` — so "is this credential configured at all?" stays answerable without disclosing the value. Supervisor's check of the saved options (`ha_get_app(include=["options_check"])`) quotes a value that fails the app's schema; a secret option value is replaced in that message as well, whatever its length.
-- **Integration options** (`ha_get_integration`): only an entry's options flow marks which fields are passwords, and a read does not open that flow, because opening it runs the integration's own code. So a read replaces every option value of an entry that has an options flow. With `include_flow="options"` the flow is opened and only the fields it marks with a password selector get that treatment, including each field's value in the previewed form. Stored option values are checked against the flow's first form only, so a password field that only a later form declares is not detected in them.
+- **Integration options** (`ha_get_integration`, and the radio entries in `ha_manage_radio` and `ha_get_system_health`): the forms of an integration's setup and options flows mark which fields are passwords. A read opens no flow, because that runs the integration's own code, but many integrations (most helpers) declare their forms, so a read knows those password fields and replaces only them. Where a form cannot be read in advance, every option that no readable form names is replaced as well, and `warnings` says so: Home Assistant has not loaded the integration's configuration flow (a disabled entry, for example), a declared form is built only while the flow runs, or the entry has an options flow whose form is seen only by starting it. The options of an entry that has neither a readable form nor an options flow are returned as stored. `ha_set_integration` opens the options form, and only the fields it marks as passwords get that treatment there.
 - **Webhook ids and the backup encryption key**: whoever knows a webhook trigger's `webhook_id` can run its automation, and the automatic-backup settings' `create_backup.password` is the backup encryption key. Each is replaced with `<redacted: set>` where a tool response holds it as that field: in automation and script configs, traces, search results, per-edit backups, Home Assistant's list of registered webhooks (`webhook/list`), Home Assistant Cloud's webhook links (the `cloudhooks` of `cloud/status`), and `backup/config/info` sent as a `ws_command`. When a template builds a webhook id from the trigger variables, the config's trigger variables are redacted as well; a trace redacts a variable only when it equals the webhook id that fired, so a variable the template changes on its way into the id stays readable there. A config built from a blueprint holds a webhook id as an input, so Home Assistant renders the blueprint to find those inputs; when it cannot render it, or the blueprint builds the id from a template, every input value of that config is redacted and `warnings` says so.
 - **All other tool responses** (logs, file reads, diagnostics, etc.): occurrences of the passwords and keys the server has already seen on the surfaces above are scrubbed to `<redacted>`. Webhook ids are not part of this scrub, since a readable one such as `doorbell` would also hide `binary_sensor.doorbell`.
 
-App and integration fields not marked as passwords by their schema are not detected and are returned as-is until the value scrub has seen them. Two exceptions: app option values holding a private key, and app options named in [`redact_app_option_keys`](#redact_app_option_keys). Direct file access tools (`ha_list_files`, `ha_read_file`, `ha_write_file`, `ha_delete_file`, `ha_config_get_yaml`, `ha_config_set_yaml`) may not honor `redact_secrets` or entity visibility consistently, as they are considered escape-hatch style tools: file text is returned as stored, webhook ids included, and only the passwords and keys the server has already seen are scrubbed from it. The value scrub skips secrets shorter than 6 characters (replacing tiny fragments would corrupt unrelated output). Writes through `ha_manage_app` keep working with partial updates (merging uses the real current options server-side), and submitting a redaction marker as a value is rejected so a redacted read can never be written back into a live config. An automation or script config and `ws_command` data carrying a marker are rejected too, whether `redact_secrets` is on or off; `python_transform` edits the stored config with its real values.
+App and integration fields not marked as passwords by their schema are not detected and are returned as-is until the value scrub has seen them. Three exceptions: integration options that no readable form names, as described above, app option values holding a private key, and app options named in [`redact_app_option_keys`](#redact_app_option_keys). Direct file access tools (`ha_list_files`, `ha_read_file`, `ha_write_file`, `ha_delete_file`, `ha_config_get_yaml`, `ha_config_set_yaml`) may not honor `redact_secrets` or entity visibility consistently, as they are considered escape-hatch style tools: file text is returned as stored, webhook ids included, and only the passwords and keys the server has already seen are scrubbed from it. The value scrub skips secrets shorter than 6 characters (replacing tiny fragments would corrupt unrelated output). Writes through `ha_manage_app` keep working with partial updates (merging uses the real current options server-side), and submitting a redaction marker as a value is rejected so a redacted read can never be written back into a live config. An automation or script config and `ws_command` data carrying a marker are rejected too, whether `redact_secrets` is on or off; `python_transform` edits the stored config with its real values.
 
 **When to enable:**
 - App or integration configs hold credentials (API tokens, PATs, database passwords) that must not land in AI conversation transcripts
@@ -525,7 +525,7 @@ redact_app_option_keys: backup_password,snapshot_password
 
 **Default:** `false`
 
-When the `ha_mcp_tools` component is installed but outdated or fails a command, tools fall back to the routes for installations without the component instead of returning an error, and say what they could not do. Off by default: update the component instead. Has no effect on the in-Home-Assistant server.
+Use the limited features available without `ha_mcp_tools` if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
 
 **Example Configuration:**
 
@@ -759,7 +759,7 @@ If the app is slow or unresponsive:
 
 <!-- ADDON_TOOLS_START -->
 
-The add-on provides 87+ MCP tools for controlling Home Assistant:
+The add-on provides 86+ MCP tools for controlling Home Assistant:
 
 > **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (biweekly, Wednesdays 10:00 UTC). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.
 
@@ -775,7 +775,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_set_area_or_floor` — Create, update or reorder Home Assistant areas or floors.
 
 ### Assist
-- `ha_manage_pipeline` — Manage Home Assistant Assist pipelines.
+- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.
 
 ### Automations
 - `ha_config_get_automation` — Get a Home Assistant automation's configuration.
@@ -805,8 +805,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_config_set_dashboard_resource` — Create or update a dashboard resource (inline code or external URL).
 
 ### Developer
-- `ha_dev_manage_server` — Manage the running ha-mcp server itself (developer mode).
-- `ha_dev_manage_settings` — Manage ha-mcp server settings and the Tools/Policies/Backups surfaces (developer mode).
+- `ha_dev_manage_mcp_server` — Manage the running ha-mcp server and its settings (developer mode).
 
 ### Device Registry
 - `ha_get_device` — Get device information with pagination, including Zigbee (ZHA/Z2M) and Z-Wave JS devices.
@@ -883,7 +882,7 @@ The add-on provides 87+ MCP tools for controlling Home Assistant:
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
 - `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 - `ha_get_operation_status` — Get the status of one or more device operations with real-time WebSocket verification.
-- `ha_list_services` — List available Home Assistant services with optional pagination and detail control.
+- `ha_list_services` — List available Home Assistant services, WebSocket commands or LLM API tools.
 
 ### System
 - `ha_config_get_yaml` **(beta — dev channel only)** — Get the current YAML fragment under a key, from one config file or across a glob.

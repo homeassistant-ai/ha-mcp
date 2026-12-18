@@ -110,5 +110,5 @@ async def test_an_entity_id_search_covers_integration_settings_or_says_it_did_no
         assert not unsearched, data
     else:
         assert data["partial"] is True, data
-        assert unsearched and "Install it" in unsearched[0], data
+        assert unsearched and "install it" in unsearched[0], data
         assert any(_HELPER_HINT in w for w in data["warnings"]), data

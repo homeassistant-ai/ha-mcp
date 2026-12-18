@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..read_only import RADIO_READS, require_write_access
+from ..read_only import WS_READS, require_write_access
 from ..utils.entity_membership import normalize_member_entity_ids
 from .backup_access import guard_snapshot_route
 from .bulk_selector import (
@@ -63,7 +63,7 @@ from .helpers import (
 from .integration_ws_commands import (
     raise_unanswered,
     refuse_gated_service,
-    refuse_raw_ws_data,
+    refuse_ws_command,
     released_command_warnings,
 )
 from .response_helpers import compact_service_result, project_entity_record
@@ -78,7 +78,6 @@ from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
     is_single_entity_target,
-    raw_ws_refusal,
 )
 from .ws_waiters import wait_for_state_change
 
@@ -666,12 +665,6 @@ CONFIRMATION_TIMEOUT_S = 10.0
 # confirmation hint.
 
 
-# WS commands that re-enter Home Assistant's service invocation. Through
-# the escape hatch they would bypass the service-mode guards (notably the reserved
-# ha_mcp_tools domain block), so they are rejected; the refusal names the tools.
-_WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
-
-
 def _build_service_suggestions(
     domain: str, service: str, entity_id: str | None
 ) -> list[str]:
@@ -1132,9 +1125,9 @@ class ServiceTools(EventCallMixin):
                 raise_unanswered(
                     command_type,
                     e,
-                    command_type in RADIO_READS,
-                    {"ws_command": command_type},
-                    "A radio command that answers once its work is done "
+                    read=command_type in WS_READS,
+                    context={"ws_command": command_type},
+                    hint="A radio command that answers once its work is done "
                     "takes ha_manage_radio(timeout=<seconds>)",
                 )
             exception_to_structured_error(
@@ -1179,44 +1172,18 @@ class ServiceTools(EventCallMixin):
                     parameter="ws_command",
                 )
             )
-        if command_type.lower() in _WS_COMMAND_SERVICE_INVOKERS:
-            raise_tool_error(
-                create_validation_error(
-                    f"ws_command '{command_type}' invokes Home Assistant services and "
-                    "would bypass ha_call_service's safeguards. Use domain/service for "
-                    "a service call or ha_config_set_script(run_sequence) for actions.",
-                    parameter="ws_command",
-                )
-            )
-        if command_type.lower().startswith("ha_mcp_tools/"):
-            raise_tool_error(
-                create_validation_error(
-                    "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
-                    "commands. Use the dedicated ha-mcp tools instead.",
-                    parameter="ws_command",
-                )
-            )
         command_params = (
             _parse_json_dict_param(
                 data, type_error_message="ws_command data must be a JSON object"
             )
             or {}
         )
-        refuse_raw_ws_data(command_type, command_params)
-        if refusal := raw_ws_refusal(command_type, command_params):
-            raise_tool_error(
-                create_validation_error(
-                    refusal.message,
-                    parameter=refusal.parameter,
-                    suggestions=refusal.suggestions,
-                )
-            )
+        refuse_ws_command(command_type, command_params)
         # send_websocket_message returns a {"success": ...} dict for anything
         # HA answered with, which the result-shape check below turns into a
         # structured error. A dead transport raises instead (#1947), and this
         # branch runs BEFORE ha_call_service's own try block, so the mapping
         # has to happen here or the exception escapes the tool unstructured.
-        guard_snapshot_route(ws_command=command_type, ws_params=command_params)
         result = await self._send_ws_command_mapped(command_type, command_params)
 
         if not isinstance(result, dict) or not result.get("success", False):
@@ -1323,14 +1290,14 @@ class ServiceTools(EventCallMixin):
             return None
         # ``send_command`` transmits the frame INSIDE itself, AFTER its readiness guard
         # and the actual socket write — so exception TYPE marks the send boundary:
-        # ``HomeAssistantCommandNotSent`` is raised ONLY at the readiness guard (the one
-        # provably-never-sent site → the component's failure, and a legacy first fire
-        # only with ``legacy_component_fallback`` on); a command-ERROR response is the
-        # call's error and is never re-sent; a response-wait TIMEOUT, a send() that
-        # raised (bytes may
-        # already be on the socket), or a post-send transport drop (a mid-await socket
-        # close raises plain ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS →
-        # partial, never retried.
+        # ``HomeAssistantCommandNotSent`` is raised ONLY before the socket write (the
+        # readiness guard, or send_json_message finding no socket) → the component's
+        # failure, and a legacy first fire only with ``legacy_component_fallback`` on; a
+        # command-ERROR response is the call's error and is never re-sent; a
+        # response-wait TIMEOUT, a send() that raised (bytes may already be on the
+        # socket), or a post-send transport drop (a mid-await socket close raises plain
+        # ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS → partial, never
+        # retried.
         # The confirmation HINT: the expected primary state after ``service`` (or
         # ``None`` for a service with no known primary state). The component confirms
         # only on REACHING this state — skipping a multi-phase service's intermediate
@@ -1351,9 +1318,9 @@ class ServiceTools(EventCallMixin):
                 expected_state=expected_state,
             )
         except HomeAssistantCommandNotSent as exc:
-            # PRE-SEND: the frame provably never left the process (the send_command
-            # readiness guard — the one never-sent site). The write never happened, so
-            # legacy REST is a safe first fire.
+            # PRE-SEND: the frame provably never left the process (send_command's
+            # readiness guard, or no socket left at send time). The write never
+            # happened, so legacy REST is a safe first fire.
             component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:
@@ -1818,10 +1785,11 @@ class ServiceTools(EventCallMixin):
                     "WebSocket command that is NOT a registered service and that "
                     "no dedicated tool covers. When set, "
                     "omit domain/service and the other service params. "
-                    "Service-invoking (call_service, execute_script) and "
-                    "confirm-gated radio commands are rejected. Events sent "
-                    "before the answer come back under events; a subscription "
-                    "is closed after the answer, with a warning."
+                    "ha_list_services(catalog='ws_commands') lists the commands, "
+                    "and which ones are refused here and why. Events "
+                    "sent before the answer come back under events; a subscription "
+                    "is closed after the answer, with a warning, except that "
+                    "render_template returns its rendered result."
                 ),
             ),
         ] = None,

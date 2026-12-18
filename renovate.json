@@ -97,6 +97,30 @@
       "datasourceTemplate": "{{{datasource}}}"
     },
     {
+      "description": "linkedom, the DOM the component bundle ships for its card checks (bundle/linkedom.json)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^custom_components/ha_mcp_tools/bundle/linkedom\\.json$/"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "linkedom",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "description": "core-js, the browser APIs QuickJS lacks (URL, structuredClone), which the component bundle ships for its card checks (bundle/core-js.json)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^custom_components/ha_mcp_tools/bundle/core-js\\.json$/"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "core-js-bundle",
+      "datasourceTemplate": "npm"
+    },
+    {
       "description": "Core and its pytest-homeassistant test package in the dev group follow the e2e image's Core version, in the same update as the image pin",
       "customType": "regex",
       "managerFilePatterns": [
@@ -295,6 +319,33 @@
           "scripts/component-image-pins.json",
           "uv.lock",
           "custom_components/ha_mcp_tools/bundle/wheels.json"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
+      "description": "The page scripts (linkedom, core-js): the bundle script takes the new release's integrity from the registry into bundle/<name>.json, so the version and its hash move in one update; release builds download and verify the release itself.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "linkedom",
+        "core-js-bundle"
+      ],
+      "constraints": {
+        "python": ">=3.14,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
+        ],
+        "fileFilters": [
+          "custom_components/ha_mcp_tools/bundle/linkedom.json",
+          "custom_components/ha_mcp_tools/bundle/core-js.json"
         ],
         "executionMode": "branch",
         "installTools": {

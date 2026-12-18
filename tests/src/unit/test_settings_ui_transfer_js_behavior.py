@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.resources
 import json
 import re
 
@@ -10,6 +9,7 @@ import pytest
 
 from custom_components.ha_mcp_tools.settings_transfer_schema import RefusalCode
 from ha_mcp.settings_ui import render_settings_html
+from ha_mcp.settings_ui.i18n import build_payload
 
 from ._js_harness import HarnessResult, extract_script_body, run_script
 from ._settings_ui_dom import DEFAULT_FETCHES
@@ -17,11 +17,7 @@ from ._settings_ui_dom import DEFAULT_FETCHES
 _PANEL = "/api/ha_mcp_tools/ui/app/settings"
 _TRANSFER = "./api/settings/transfer/"
 _BUNDLE = '{"format":"ha-mcp-settings","version":1,"entries":{"server":{"webhook_id":"test-private-id"}}}'
-_EN = json.loads(
-    (importlib.resources.files("ha_mcp.settings_ui") / "locales" / "en.json").read_text(
-        encoding="utf-8"
-    )
-)["messages"]
+_EN = build_payload("en")["messages"]
 
 
 def _run(
@@ -278,6 +274,25 @@ def test_import_errors_explain_next_action(
     )
     assert result.status and result.status.startswith("alert:")
     assert message in result.status
+
+
+@pytest.mark.parametrize(
+    ("operation", "code"),
+    [("export", "export_failed"), ("import", "restore_failed")],
+)
+def test_a_supervisor_failure_shows_its_reason(operation: str, code: str) -> None:
+    action = (
+        _choose(_BUNDLE)
+        if operation == "import"
+        else "document.getElementById('transferExport').click();"
+    )
+    body = {"success": False, "error": code, "detail": "Could not reach <Supervisor>"}
+    result = _run(
+        action,
+        responses={_TRANSFER + operation: {"status": 500, "json": body}},
+    )
+    message = _EN[f"transfer.{code}"]
+    assert result.status == f"alert: {message} Could not reach <Supervisor>"
 
 
 @pytest.mark.parametrize("code", list(RefusalCode))

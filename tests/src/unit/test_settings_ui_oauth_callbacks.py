@@ -8,7 +8,8 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from starlette.requests import Request
 from starlette.types import Message
@@ -17,6 +18,7 @@ from custom_components.ha_mcp_tools.oauth_redirect_allowlist import (
     DEFAULT_OAUTH_REDIRECT_ALLOWLIST,
     OPT_OAUTH_REDIRECT_ALLOWLIST,
 )
+from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.settings_ui import build_settings_handlers
@@ -87,12 +89,30 @@ async def test_the_editor_shows_the_list_in_force(
     assert body["allowlist"] == [CALLBACK]
 
 
-async def test_a_component_without_the_commands_explains_why(
-    core_client: HomeAssistantClient,
+async def test_the_editor_waits_for_registration_without_advising_an_update(
+    hass: HomeAssistant, core_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
+    assert await async_setup_component(hass, "config", {})
+    hass.set_state(CoreState.starting)
     _, body = await _call(core_client, "get_oauth_callbacks")
     assert body["available"] is False
-    assert "Update" in body["reason"]
+    assert body["reason"].count("60 seconds") == 1
+    assert "Update" not in body["reason"]
+
+    status, saved = await _call(core_client, "save_oauth_callbacks", {"reset": True})
+    assert status == 409
+    assert saved["error"]["message"] == body["reason"]
+    assert entry.options[OPT_OAUTH_REDIRECT_ALLOWLIST] == [CALLBACK]
+
+
+async def test_the_editor_keeps_the_reporting_advice_for_a_malformed_handshake(
+    component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(system, "SCHEMA_VERSION", "one")
+
+    _, body = await _call(component_core_client, "get_oauth_callbacks")
+    assert body["available"] is False
+    assert "ha_report_issue" in body["reason"]
 
 
 async def test_a_save_sends_the_list_to_the_component(

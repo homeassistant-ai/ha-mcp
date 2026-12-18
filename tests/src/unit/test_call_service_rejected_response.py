@@ -25,7 +25,7 @@ from homeassistant.exceptions import HomeAssistantError
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_api import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.service_response import (
     RESPONSE_CALL_FAILED_HINT,
@@ -196,7 +196,7 @@ async def test_a_response_call_core_refuses_by_schema_stays_a_validation_error(
             component_core_client, DeviceControlTools(component_core_client)
         ).ha_call_service(domain="counter", service="strict", return_response=True)
 
-    assert error_of(exc)["code"] == "VALIDATION_FAILED"
+    assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
     assert calls == []
     assert _may_have_run_hints(exc) == []
 

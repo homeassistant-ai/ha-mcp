@@ -25,7 +25,6 @@ from ._llm_api_server import (
     mirrored_tool,
     serve,
     tool_named,
-    use_sdk_v2,
 )
 
 pytestmark = pytest.mark.usefixtures("socket_enabled")
@@ -40,12 +39,9 @@ def _annotated(**hints: bool) -> ServedTool:
 class TestCoreToolMetadata:
     """Home Assistant reads tool titles, safety hints and ToolResult."""
 
-    @pytest.mark.parametrize("sdk", ["v1", "v2"])
     async def test_mirrored_tool_carries_the_servers_metadata(
-        self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, sdk: str
+        self, hass: HomeAssistant
     ) -> None:
-        if sdk == "v2":
-            use_sdk_v2(monkeypatch)
         hints = {
             "readOnlyHint": True,
             "destructiveHint": False,
@@ -75,7 +71,7 @@ class TestCoreToolMetadata:
         self, hass: HomeAssistant, is_error: bool
     ) -> None:
         result = types.CallToolResult(
-            content=[types.TextContent(type="text", text="x")], isError=is_error
+            content=[types.TextContent(type="text", text="x")], is_error=is_error
         )
         async with serve([ServedTool("ha_search", result=result)]) as server:
             answer = await call(hass, mirrored_tool(server.port), {})

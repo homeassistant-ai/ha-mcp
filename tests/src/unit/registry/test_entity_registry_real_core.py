@@ -138,7 +138,8 @@ async def test_auto_on_an_invalid_id_is_cores_refusal(
     assert sent_types(sent) == ["config/entity_registry/get_automatic_entity_ids"]
 
 
-@pytest.mark.parametrize("own_area", [True, False])
+# Core gives an area created without a name an empty id.
+@pytest.mark.parametrize("own_area", ["Kitchen", "", None])
 @pytest.mark.parametrize(
     ("original_name", "name", "expected_name"),
     [("Dawn", "Mine", ""), (None, "Mine", None), ("Dawn", None, "")],
@@ -149,14 +150,14 @@ async def test_main_entity_writes_what_the_dialog_writes(
     original_name: str | None,
     name: str | None,
     expected_name: str | None,
-    own_area: bool,
+    own_area: str | None,
 ) -> None:
-    kitchen = ar.async_get(hass).async_create("Kitchen")
+    area_id = None
+    if own_area is not None:
+        area_id = ar.async_get(hass).async_create(own_area).id
     registry = er.async_get(hass)
     entry = device_entity(hass, original_name)
-    registry.async_update_entity(
-        entry.entity_id, name=name, area_id=kitchen.id if own_area else None
-    )
+    registry.async_update_entity(entry.entity_id, name=name, area_id=area_id)
 
     result = await EntityTools(core_client).ha_set_entity(
         entity_id=entry.entity_id, use_device_name=True
@@ -166,7 +167,7 @@ async def test_main_entity_writes_what_the_dialog_writes(
     assert written is not None
     assert (written.name, written.area_id) == (expected_name, None)
     assert result["updates"] == ["main entity of the device"] + (
-        ["area cleared: follows the device's area"] if own_area else []
+        ["area cleared: follows the device's area"] if own_area is not None else []
     )
 
 
@@ -304,10 +305,12 @@ async def test_get_entity_serves_cores_full_entry(
         # Every field of Core's entry, value for value; enrichment is additive.
         assert entry.items() >= core["result"].items()
         assert entry.keys() - core["result"].keys() <= {
+            "effective_area_id",
             "area",
             "floor",
             "label_names",
             "full_name",
+            "has_entity_name",
         }
         assert entry["aliases"] == ["Desk"]
 
@@ -325,8 +328,8 @@ def unique_ids(hass: HomeAssistant, core_client: HomeAssistantClient) -> dict[st
     }
 
 
-async def test_unique_id_reads_the_list_then_the_entry(
-    core_client: HomeAssistantClient, sent: AsyncMock, unique_ids: dict[str, str]
+async def test_unique_id_returns_cores_full_entry(
+    core_client: HomeAssistantClient, unique_ids: dict[str, str]
 ) -> None:
     result = await EntityTools(core_client).ha_get_entity(unique_id="abc123")
 
@@ -337,12 +340,8 @@ async def test_unique_id_reads_the_list_then_the_entry(
     assert entry["entity_id"] == unique_ids["other"]
     assert entry["unique_id"] == "abc123"
     assert entry["platform"] == "hue"
-    assert sent_types(sent) == [
-        "config/entity_registry/list",
-        "config/entity_registry/get_entries",
-    ]
-    assert sent.call_args_list[0].args[0] == {"type": "config/entity_registry/list"}
-    assert sent.call_args_list[1].args[0]["entity_ids"] == [unique_ids["other"]]
+    # A field only the extended entry has.
+    assert "aliases" in entry
 
 
 async def test_unique_id_on_two_platforms_returns_both(

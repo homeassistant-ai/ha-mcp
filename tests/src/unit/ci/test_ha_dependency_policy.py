@@ -17,22 +17,23 @@ _ROOT = Path(__file__).resolve().parents[4]
 
 
 @pytest.mark.parametrize(
-    ("name", "current", "next_patch", "breaking"),
+    ("name", "current", "next_patch", "next_release"),
     [
         ("pydantic", "2.13.4", "2.13.5", "3.0.0"),
         ("httpx", "0.28.1", "0.28.2", "0.29.0"),
     ],
 )
-def test_ha_owned_requirements_allow_core_patch_updates(
-    name, current, next_patch, breaking
+def test_ha_owned_requirements_follow_core_updates(
+    name, current, next_patch, next_release
 ):
+    """Core chooses these versions, so ha-mcp admits the next ones too."""
     project = tomllib.loads((_ROOT / "pyproject.toml").read_text())
     deps = {
         dep.name: dep for dep in map(Requirement, project["project"]["dependencies"])
     }
     assert current in deps[name].specifier
     assert next_patch in deps[name].specifier
-    assert breaking not in deps[name].specifier
+    assert next_release in deps[name].specifier
     if name == "httpx":
         assert deps[name].extras == {"socks"}
 

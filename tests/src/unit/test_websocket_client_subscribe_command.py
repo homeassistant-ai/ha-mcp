@@ -75,7 +75,7 @@ async def test_the_returned_id_streams_into_an_empty_queue(
 async def test_every_event_of_the_subscription_reaches_the_queue(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Not just the first: a one-shot event future would keep only that."""
+    """Every event of the subscription, not just the first."""
     async with connected_ws(core_client) as client:
         _subscription, queue = await client.subscribe_command(
             "subscribe_events", event_type=EVENT
@@ -136,7 +136,7 @@ async def test_the_ack_wait_is_wait_timeout_not_the_commands_own_timeout(
                         "render_template",
                         template="{{ 1 }}",
                         timeout=30,
-                        wait_timeout=0,
+                        _wait_timeout=0,
                     )
                 )
                 done, _ = await asyncio.wait({call}, timeout=5)
@@ -151,7 +151,7 @@ async def _time_out_awaiting_the_ack(
 ) -> None:
     with pytest.raises(TimeoutError):
         await client.subscribe_command(
-            "subscribe_events", event_type=EVENT, wait_timeout=0
+            "subscribe_events", event_type=EVENT, _wait_timeout=0
         )
 
 
@@ -249,7 +249,7 @@ async def test_a_late_refusal_of_an_abandoned_subscribe_is_not_released(
         with spawned_by(client) as spawned, sent_commands(client) as sent:
             with pytest.raises(TimeoutError):
                 await client.subscribe_command(
-                    "subscribe_events", event_type=EVENT, wait_timeout=0
+                    "subscribe_events", event_type=EVENT, _wait_timeout=0
                 )
             await settled(client, spawned)
 
@@ -273,7 +273,7 @@ async def test_a_dropped_connection_forgets_subscribes_abandoned_on_it(
             with answers_unread(client):
                 with pytest.raises(TimeoutError):
                     await client.subscribe_command(
-                        "subscribe_events", event_type=EVENT, wait_timeout=0
+                        "subscribe_events", event_type=EVENT, _wait_timeout=0
                     )
                 abort_transport(client)
             await until(lambda: not client.is_connected)

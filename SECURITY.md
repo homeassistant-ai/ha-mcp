@@ -34,16 +34,28 @@ Consequences:
 
 ### Custom dashboard cards are the user's own code
 
-To describe and check `custom:` cards, the `ha_mcp_tools` component runs the
+To describe and check dashboard cards, the `ha_mcp_tools` component runs the
 JavaScript files the user registered as dashboard resources (`/hacsfiles/...`,
-`/local/...`) in a QuickJS sandbox inside Home Assistant. ha-mcp installs no
-card; it only runs cards the user chose to install, the same files their
-browsers already run with a logged-in Home Assistant session. Deciding which
-cards are safe to install is the user's responsibility. The sandbox exposes no
-network, filesystem or process APIs, and caps each card's memory, file size and
-run time to contain a broken card, not an adversarial one. The DOM library it
-runs on (linkedom) is fetched from the npm registry at a pinned version and
-checked against its integrity hash before use.
+`/local/...`) or as the frontend's `extra_module_url` in QuickJS sandboxes
+inside Home Assistant: each file alone to describe a `custom:` card, and all of
+them on one page with the installed frontend's own card modules to check a
+saved dashboard, as a browser loads them. ha-mcp installs no card; it only runs
+cards the user chose to install, the same files their browsers already run
+with a logged-in Home Assistant session. Deciding which cards are safe to
+install is the user's responsibility. The page holds the saved dashboard and
+the state objects of the entities it names, which the same files read in the
+browser. The sandboxes expose no network,
+filesystem or process APIs, with one exception on the page: its `fetch` serves
+files under the installed frontend's `static/` directory to the frontend's own
+modules, which load before any card file runs; from the first card file on,
+every call into the page runs under a time limit, under which QuickJS refuses
+that callable. The sandboxes cap memory, file size and each card's run time to
+contain a broken card, not an adversarial one. The scripts they run before
+any card, core-js (browser APIs QuickJS lacks, such as `URL`) and the DOM
+library linkedom, ship in the component's bundle: the bundle build downloads
+the release each `bundle/<name>.json` pins from the npm registry and checks
+it against the integrity hash pinned there. The component never downloads
+them.
 
 Inspection starts on the first relevant request, never at HA startup. QuickJS
 is an optional, exact-version dependency installed through HA's requirements
@@ -213,7 +225,7 @@ may write. Such a backup is taken even of a file the file tools may read but
 not change, and it turns readable once the configuration loads again and the
 file no longer defines the item. A hidden definition in a file these calls can
 replace (by default one under `www/`, `themes/`, `custom_templates/` or
-`dashboards/`, plus any folder added in the File & YAML Tools permissions, or
+`dashboards/`, plus any path added in the File & YAML Tools permissions, or
 one a backup `restore` puts back) is therefore not concealed from an agent set
 on reading it, and one in any other file once that file no longer defines it.
 
@@ -241,9 +253,10 @@ a `variables` block, repeats key names from the config it checks. A write whose
 arguments name a hidden entity_id is refused before it runs, but when the tool
 builds the config from what is stored (`python_transform`,
 `take_control_of_blueprint`), a key can name a hidden entity_id that the
-arguments never named, and that warning returns it unscanned. The developer-mode `ha_dev_*` tools are not scanned either: developer
-mode is a development and testing override that can change settings and replace
-the running server, and its reads (a stored security-policy rule, for example)
+arguments never named, and that warning returns it unscanned. The developer-mode
+tool `ha_dev_manage_mcp_server` is not scanned either: developer mode is a
+development and testing override that can change settings and restart the server,
+and its reads (a stored security-policy rule, for example)
 can return a hidden entity_id.
 
 One diagnostic path is deliberately outside that guarantee by default:
@@ -576,6 +589,7 @@ versions redirect to any spec-valid callback.
   this is a configuration or usage issue, not a security vulnerability.
   Tool visibility controls (`ENABLED_TOOL_MODULES`, group toggles) exist for
   this purpose.
+- Reports about the File & YAML Tools caller token (`_ha_mcp_token`) itself. It guards against accidental direct service calls. Administrators can read it by design, and it grants no Home Assistant access on its own.
 - Prompt injection that only travels through read-only tool return values —
   the MCP client controls what the LLM sees and acts on; hardening that path
   is the client's responsibility (see [Threat Model](#threat-model) above).

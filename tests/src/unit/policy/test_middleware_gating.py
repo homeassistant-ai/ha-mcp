@@ -159,7 +159,7 @@ async def test_queue_management_action_passes_through(action: str) -> None:
     call_next = AsyncMock(return_value="passed")
 
     result = await gate(WILDCARD, ApprovalQueue()).on_call_tool(
-        tool_call("ha_dev_manage_server", {"action": action, "token": "t"}),
+        tool_call("ha_dev_manage_mcp_server", {"action": action, "token": "t"}),
         call_next,
     )
 
@@ -170,13 +170,15 @@ async def test_queue_management_action_passes_through(action: str) -> None:
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
-        pytest.param("ha_dev_manage_server", {"action": "restart"}, id="other-action"),
         pytest.param(
-            "ha_dev_manage_settings",
+            "ha_dev_manage_mcp_server", {"action": "restart"}, id="other-action"
+        ),
+        pytest.param(
+            "ha_manage_security_policy",
             {"action": "approve", "token": "t"},
             id="other-tool",
         ),
-        pytest.param("ha_dev_manage_server", {}, id="no-action"),
+        pytest.param("ha_dev_manage_mcp_server", {}, id="no-action"),
     ],
 )
 async def test_non_management_call_stays_gated(

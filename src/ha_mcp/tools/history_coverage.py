@@ -11,12 +11,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ..client.rest_client import HomeAssistantConnectionError
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import core_error_message
 from .no_component import no_component_only
 
@@ -92,14 +88,10 @@ async def _recorder_status(
     and with ``legacy_component_fallback`` on it counts as no component, like
     a reply without the bridge's fields.
     """
-    try:
-        params = {"statistic_ids": statistic_ids} if statistic_ids else {}
-        status = await ask_component(
-            client, "recorder_status", entity_ids=entity_ids, **params
-        )
-    except HomeAssistantConnectionError as exc:
-        component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
-        status = None
+    params = {"statistic_ids": statistic_ids} if statistic_ids else {}
+    status = await ask_component(
+        client, "recorder_status", entity_ids=entity_ids, **params
+    )
     if (
         status is not None
         and _usable(status, entity_ids)

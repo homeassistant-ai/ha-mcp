@@ -8,7 +8,7 @@
   <!-- mcp-name: io.github.homeassistant-ai/ha-mcp -->
 
   <p align="center">
-    <img src="https://img.shields.io/badge/tools-87-blue" alt="87 Tools">
+    <img src="https://img.shields.io/badge/tools-86-blue" alt="86 Tools">
     <a href="https://github.com/homeassistant-ai/ha-mcp/releases"><img src="https://img.shields.io/github/v/release/homeassistant-ai/ha-mcp" alt="Release"></a>
     <a href="https://github.com/homeassistant-ai/ha-mcp/actions/workflows/e2e-tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/homeassistant-ai/ha-mcp/e2e-tests.yml?branch=master&label=E2E%20Tests" alt="E2E Tests"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/homeassistant-ai/ha-mcp.svg" alt="License"></a>
@@ -121,10 +121,6 @@ For other remote access methods (Cloudflare Tunnel, custom reverse proxy), see t
 
 </details>
 
-### Demo server (Windows / macOS / Linux)
-
-Try HA-MCP with the public demo Home Assistant before connecting your own. In the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), choose **uvx (Python)** or **Docker**, enter `https://ha-mcp-demo-server.qc-h.net` as the Home Assistant URL and `demo` as the token, then follow the connection instructions for your client. Ask it to list the demo lights. [Demo details](https://homeassistant-ai.github.io/ha-mcp/faq/#demo)
-
 ### 🧙 Setup Wizard for 15+ clients
 
 **Claude Code, Gemini CLI, ChatGPT, Open WebUI, VSCode, Cursor, and more.**
@@ -173,7 +169,7 @@ If the original entry has been deleted, restore recreates the helper and reports
 <details>
 <!-- TOOLS_TABLE_START -->
 
-<summary><b>Complete Tool List (87 tools)</b></summary>
+<summary><b>Complete Tool List (86 tools)</b></summary>
 
 | Category | Tools |
 |----------|-------|
@@ -186,7 +182,7 @@ If the original entry has been deleted, restore recreates the helper and reports
 | **Camera** | `ha_get_camera_image` |
 | **Dashboard** | `ha_get_dashboard_screenshot` *(beta)* |
 | **Dashboards** | `ha_config_delete_dashboard_resource`, `ha_config_delete_dashboard`, `ha_config_get_dashboard`, `ha_config_list_dashboard_resources`, `ha_config_set_dashboard_resource`, `ha_config_set_dashboard` |
-| **Developer** | `ha_dev_manage_server`, `ha_dev_manage_settings` |
+| **Developer** | `ha_dev_manage_mcp_server` |
 | **Device Registry** | `ha_get_device`, `ha_remove_device`, `ha_set_device` |
 | **Energy** | `ha_manage_energy_prefs` |
 | **Entity Registry** | `ha_get_entity`, `ha_remove_entity`, `ha_set_entity` |
@@ -213,6 +209,16 @@ If the original entry has been deleted, restore recreates the helper and reports
 When calling a service with `ha_call_service`, pass its domain and service name
 separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
+
+Use `ha_get_system_health(include="zha_network")` for signal readings or
+`include="zha_network_full"` for complete device records. With `ha_mcp_tools`,
+the ZHA, Z-Wave (`zwave_network`) and Matter (`matter_network`) sections show
+the first enabled, non-ignored config entry as Home Assistant lists it, and read
+the radio only while that entry is loaded. An entry that is not loaded comes
+back with Home Assistant's state and reason. A home without such an entry
+(including a Zigbee2MQTT-only setup) gets an empty section. Without the
+component, the sections read Home Assistant's WebSocket API directly, and the
+ZHA section says that its entry is not checked.
 
 Z-Wave configuration values can be read through `ha_manage_radio` with
 `command="zwave_js/get_config_parameters"` or
@@ -246,6 +252,8 @@ ha-mcp is a standalone server built for **configuring, building, and debugging**
 ## 🔌 Custom Component (ha_mcp_tools) — File & YAML Services
 
 The **HA-MCP integration** also powers a set of privileged tools that standard Home Assistant APIs can't provide: file system access and YAML config editing. (The same component runs the full server in-process — that's the recommended install in the **Get Started** section at the top.) Its **File & YAML services entry** (**HA-MCP File & YAML Tools**) enables the tools below.
+
+If an external server says the component is starting after a Home Assistant restart, try again within 60 seconds. If it reports a missing capability, update the integration in the Marketplace. See [component compatibility](docs/agents/custom-component.md#compatibility) for details.
 
 **Tools that require the component:**
 
@@ -297,7 +305,7 @@ Skills can still be installed manually for clients that prefer local skill files
 
 ## 🔍 Tool Discovery for AI Agents
 
-By default, the full tool catalog (~87 tools) is listed to the client through the standard MCP `tools/list` response. Clients with deferred / on-demand tool loading (claude.ai, Claude Desktop, Claude Code) handle that fine — tools are pulled into context only when needed, so idle context cost is near-zero.
+By default, the full tool catalog (~86 tools) is listed to the client through the standard MCP `tools/list` response. Clients with deferred / on-demand tool loading (claude.ai, Claude Desktop, Claude Code) handle that fine — tools are pulled into context only when needed, so idle context cost is near-zero.
 
 For setups *without* deferred tool support — models like Claude Haiku, Gemini, OpenAI-compatible local models and smaller open-weights models, or clients that inline all tool schemas regardless of model (e.g. GitHub Copilot CLI) — listing the full tool catalog up front adds a lot of idle context and can overwhelm smaller models. To address that, the server ships with a **search-based discovery mode** built on top of FastMCP's BM25 search transform.
 
@@ -332,7 +340,7 @@ A `ha_manage_*` tool combines several operations, so it is reachable from more t
 ### When to enable
 
 - **Claude Haiku, OpenAI-compatible local models, Gemini, or any model without native deferred tool support** — large idle-context savings. The same applies to clients that inline all tool schemas regardless of model (e.g. GitHub Copilot CLI, even when running Claude Sonnet/Opus).
-- MCP clients that cap total tool count (some cap at 100) — surfaces a minimal set (~10 tools) instead of 87.
+- MCP clients that cap total tool count (some cap at 100) — surfaces a minimal set (~10 tools) instead of 86.
 - **Cost-sensitive deployments** — fewer idle tokens per turn.
 
 Leave it off in clients with deferred tool loading (claude.ai, Claude Desktop, Claude Code); the full catalog has no idle cost there, direct calls skip the search step, and the client's built-in tool search is the better choice — there is no benefit to running ha-mcp's on top of it. Whether tools are deferred depends on the client and model combination: the same model can behave differently per client — GitHub Copilot CLI running Claude Sonnet/Opus inlines the full catalog and still benefits from tool search here. Some Codex models and ChatGPT include deferred tools too — check your client/model directly to confirm its features so you don't leave this enabled unnecessarily.

@@ -252,7 +252,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "(served by a current ha_mcp_tools component); friendly_name "
                     "is the legacy state attribute and can differ from it. "
                     "Opt-in enrichment/membership keys (computed on request): "
-                    "area, floor, labels, aliases, is_group, member_entity_ids. "
+                    "area, floor, labels (its own and its device's; ha_get_entity's "
+                    "label_names are its own), aliases, is_group, member_entity_ids. "
                     "Membership is recognized only when HA explicitly exposes a "
                     "valid group_entities or legacy entity_id collection; "
                     "member IDs are sorted, direct (not recursively expanded), "
@@ -500,7 +501,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
         _describe_entry_search(response, req, caps, component_answered)
         _describe_helper_search(response, req, caps, component_answered)
-        if include_disabled and not (component_answered and req.include_disabled):
+        if (
+            registry_eligible
+            and include_disabled
+            and not (component_answered and req.include_disabled)
+        ):
             _mark_unsearched(
                 response, caps, "disabled registry entries were not searched"
             )

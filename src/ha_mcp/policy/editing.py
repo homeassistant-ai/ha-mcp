@@ -1,7 +1,7 @@
 """Shared read/write path for the tool-security-policy document.
 
 Two MCP tools edit the same ``tool_policy.json``: the developer-mode
-``ha_dev_manage_settings`` (``get_policy`` / ``set_policy``) and the
+``ha_dev_manage_mcp_server`` (``get_policy`` / ``set_policy``) and the
 standalone ``ha_manage_security_policy`` (issue #2148). Both drive it
 through these helpers so validation, the lock choreography, the
 optimistic-concurrency check, the remember-cache invalidation, and the

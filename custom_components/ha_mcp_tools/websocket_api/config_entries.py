@@ -6,10 +6,11 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+from homeassistant.config_entries import HANDLERS, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
-from .registry import _iter_config_entries, _mapping_values, _plainify
+from .registry import _mapping_values, _plainify
 from .secrets import _load_secret_scrub, _scrub_secret_values
 
 
@@ -27,15 +28,17 @@ def _do_config_entries(
     """Return config entries as Core's ``config_entries/get`` rows, extended.
 
     Each row is Core's ``ConfigEntry.as_json_fragment`` plus ``unique_id``,
-    ``options`` and ``subentries`` (see :func:`_config_entry_row`). Filtered by
-    ``domain`` and by the ids Core's own ``type_filter`` match kept
+    ``options`` and ``subentries``, and ``config_flow_loaded: false`` on a row
+    whose config flow Core has not loaded (see :func:`_config_entry_row`).
+    Filtered by ``domain`` and by the ids Core's own ``type_filter`` match kept
     (``type_matched_ids``, from :func:`_config_entries_prep`) when given, or the
-    single entry by ``entry_id``
-    (``hass.config_entries.async_get_entry``). Only a WHOLLY ABSENT ``entry_id``
-    key (``None``) selects list mode; an empty-string ``entry_id`` is a
-    single-entry lookup for a nonexistent id, so it returns ``entries: []``
-    (mirroring ``async_get_entry("")``) rather than falling through to list mode
-    and returning the first entry.
+    single entry by ``entry_id`` (``hass.config_entries.async_get_entry``).
+    With ``first_enabled``, keep only the first entry Core lists as enabled and
+    not ignored, and report whether it is loaded beside the row list mode
+    returns. Only a WHOLLY ABSENT ``entry_id`` key (``None``) selects list mode;
+    an empty-string ``entry_id`` is a single-entry lookup for a nonexistent id,
+    so it returns ``entries: []`` (mirroring ``async_get_entry("")``) rather
+    than falling through to list mode and returning the first entry.
 
     Data minimization: ``entry.data`` (integration credentials) is NEVER read.
     ``options`` is the only credential-bearing surface emitted, so it is passed
@@ -59,6 +62,7 @@ def _do_config_entries(
     """
     entry_id = params.get("entry_id")
     domain = params.get("domain")
+    first_enabled = params.get("first_enabled", False)
     if entry_id is not None:
         # Single-entry mode. An empty string is a valid (nonexistent) id — it
         # must NOT fall through to list mode, where a truthiness check would
@@ -66,13 +70,15 @@ def _do_config_entries(
         entry = _config_entry_by_id(hass, entry_id)
         entries: list[Any] = [entry] if entry is not None else []
     else:
-        entries = _iter_config_entries(hass)
-        if domain:
-            entries = [e for e in entries if getattr(e, "domain", None) == domain]
+        entries = hass.config_entries.async_entries(
+            domain or None,
+            include_ignore=not first_enabled,
+            include_disabled=not first_enabled,
+        )
         if type_matched_ids is not None:
-            entries = [
-                e for e in entries if getattr(e, "entry_id", None) in type_matched_ids
-            ]
+            entries = [e for e in entries if e.entry_id in type_matched_ids]
+        if first_enabled:
+            entries = entries[:1]
     result: dict[str, Any] = {
         "entries": [
             _config_entry_row(
@@ -81,6 +87,8 @@ def _do_config_entries(
             for e in entries
         ]
     }
+    if first_enabled:
+        result["loaded"] = bool(entries) and entries[0].state is ConfigEntryState.LOADED
     if secret_scrub_degraded:
         result["secret_scrub_degraded"] = True
     return result
@@ -156,7 +164,15 @@ def _config_entry_row(
     reaches the caller unchanged; a ``supports_*`` property that raises fails
     Core's own ``config_entries/get`` the same way. Core withholds ``unique_id``
     from every config-entry endpoint.
+
+    ``config_flow_loaded: false`` marks an entry whose integration's config flow
+    Core has not loaded: Core's ``supports_options``, ``supports_reconfigure``
+    and ``supported_subentry_types`` ask that flow and are ``false`` or empty
+    until then. It is not loaded here, since Core skips the integration's
+    dependencies when it later starts a flow that is already loaded.
     """
+    # Core keeps a row it built before the integration's config flow was loaded.
+    entry.clear_state_cache()
     # An ``orjson.Fragment`` exposes no bytes; serializing it yields them.
     row: dict[str, Any] = json.loads(json_bytes(entry.as_json_fragment))
     raw_options = getattr(entry, "options", None)
@@ -166,6 +182,8 @@ def _config_entry_row(
     row["subentries"] = _config_subentries(
         entry, secret_values if include_subentry_data else None
     )
+    if row["domain"] not in HANDLERS:
+        row["config_flow_loaded"] = False
     return row
 
 

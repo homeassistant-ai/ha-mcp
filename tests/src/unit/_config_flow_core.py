@@ -40,12 +40,20 @@ COMPONENT_DIR = Path(custom_components.ha_mcp_tools.__file__).parent
 MANIFEST_VERSION: str = json.loads(
     (COMPONENT_DIR / "manifest.json").read_text("utf-8")
 )["version"]
-STRINGS_COMMON: dict[str, str] = json.loads(
-    (COMPONENT_DIR / "strings.json").read_text("utf-8")
-)["common"]
-GERMAN_COMMON: dict[str, str] = json.loads(
-    (COMPONENT_DIR / "translations" / "de.json").read_text("utf-8")
-)["common"]
+_STRINGS = json.loads((COMPONENT_DIR / "strings.json").read_text("utf-8"))
+_GERMAN = json.loads((COMPONENT_DIR / "translations" / "de.json").read_text("utf-8"))
+STRINGS_COMMON: dict[str, str] = _STRINGS["common"]
+GERMAN_COMMON: dict[str, str] = _GERMAN["common"]
+
+
+def _sign_in_modes(strings: dict[str, Any]) -> dict[str, str]:
+    """The two sign-in options the OAuth hint names, by placeholder."""
+    options = strings["selector"]["server_webhook_auth"]["options"]
+    return {"sign_in_mode": options["ha_auth"], "secret_url_mode": options["none"]}
+
+
+STRINGS_SIGN_IN_MODES = _sign_in_modes(_STRINGS)
+GERMAN_SIGN_IN_MODES = _sign_in_modes(_GERMAN)
 
 
 async def start_config_flow(hass: HomeAssistant) -> FlowResultDict:

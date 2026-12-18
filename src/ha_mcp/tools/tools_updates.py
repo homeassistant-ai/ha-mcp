@@ -24,10 +24,12 @@ from .helpers import (
     core_error_message,
     exception_to_structured_error,
     extract_structured_error_reason,
+    extract_tool_error_message,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
+    tool_error_ha_code,
     ws_failure_code,
 )
 from .tool_hints import write_hints
@@ -595,11 +597,18 @@ class UpdateTools:
         could not be read again."""
         try:
             rows, _ = await read_update_rows(self._client)
-        except HomeAssistantError as e:
+        except (HomeAssistantError, ToolError) as e:
+            # The write is saved: a component failing here is a warning, like a
+            # lost reply, so the caller does not repeat the write.
+            if isinstance(e, ToolError) and (code := tool_error_ha_code(e)):
+                reason = f"{code}: {extract_tool_error_message(e)}"
+            else:
+                reason = extract_structured_error_reason(e) or str(e)
             return [
                 (
-                    f"The updates could not be read back after {action} ({e}); "
-                    "each result is what Home Assistant answered to the call."
+                    f"The updates could not be read back after {action} "
+                    f"({reason}); each result is what Home Assistant "
+                    "answered to the call."
                 )
             ]
         fresh = {row["entity_id"]: row for row in rows}

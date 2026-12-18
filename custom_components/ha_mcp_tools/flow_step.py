@@ -21,15 +21,15 @@ from __future__ import annotations
 
 import asyncio
 import weakref
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-from .const import DOMAIN
+from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import Context, HomeAssistant
+    from homeassistant.core import HomeAssistant
 
 WS_FLOW_STEP = "ha_mcp_tools/flow_step"
 CAPABILITY = "flow_step"
@@ -113,38 +113,6 @@ def _continue_call(
     if flow_id is not None:
         args["flow_id"] = flow_id
     return tool, args
-
-
-async def _call_core(
-    hass: HomeAssistant, context: Context, tool: str, args: dict[str, Any]
-) -> tuple[bool, dict[str, Any]]:
-    """Core's tool answer: ``(True, step)`` or ``(False, error data)``."""
-    import probatio
-    from homeassistant.exceptions import HomeAssistantError
-    from homeassistant.helpers import llm
-
-    llm_context = llm.LLMContext(
-        platform=DOMAIN,
-        context=context,
-        language=hass.config.language,
-        assistant="conversation",
-        device_id=None,
-    )
-    try:
-        api = await llm.async_get_api(hass, llm.LLM_API_HOME_ASSISTANT, llm_context)
-        result = await api.async_call_tool(
-            llm.ToolInput(tool_name=tool, tool_args=args)
-        )
-    except (HomeAssistantError, probatio.Invalid) as err:
-        # The shape Core's chat log gives a tool call that raises.
-        text = str(err)
-        return False, {
-            "error": type(err).__name__,
-            **({"error_text": text} if text else {}),
-        }
-    if result.error or "error" in result.data:
-        return False, dict(result.data)
-    return True, cast(dict[str, Any], result.data["result"])
 
 
 def _resolved_flow_id(hass: HomeAssistant, short_id: str) -> str | None:
@@ -476,9 +444,10 @@ async def _send(
     open_before = _open_flow_ids(hass)
     entry = _flow_entry(hass, held) or _start_entry(hass, msg)
     modified_before = entry.modified_at if entry else None
-    ok, answer = await _call_core(hass, msg["ha_mcp_context"], tool, args)
+    ok, data = await call_core_tool(hass, msg["ha_mcp_context"], tool, args)
     if not ok:
-        return {"ok": False, "error": answer, **_record_reply(hass, flow_id, managers)}
+        return {"ok": False, "error": data, **_record_reply(hass, flow_id, managers)}
+    answer = data["result"]
     if msg["action"] != "start":
         answer["flow_id"] = msg.get("flow_id")
     elif msg["kind"] == "repair":

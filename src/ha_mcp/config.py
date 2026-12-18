@@ -9,6 +9,7 @@ module holds the settings singleton and the embedded-mode connection.
 # isort: off
 import threading
 
+from ha_mcp._version import is_embedded
 from ha_mcp.runtime_config import register_settings_reset
 
 from ha_mcp.config_backup import (
@@ -19,7 +20,6 @@ from ha_mcp.config_overrides import (
     _BETA_GATE_LOGGED as _BETA_GATE_LOGGED,
     _apply_advanced_overrides as _apply_advanced_overrides,
     _apply_feature_flag_overrides as _apply_feature_flag_overrides,
-    _coerce_advanced_override_value as _coerce_advanced_override_value,
     _read_feature_flag_override_file as _read_feature_flag_override_file,
     get_feature_flag_origin as get_feature_flag_origin,
 )
@@ -64,7 +64,6 @@ __all__ = [
     "BackupOverrideField",
     "FeatureFlagField",
     "Settings",
-    "_coerce_advanced_override_value",
     "_read_feature_flag_override_file",
     "_settings",
     "get_backup_setting_origin",
@@ -73,6 +72,7 @@ __all__ = [
     "get_feature_flag_origin",
     "get_global_settings",
     "get_settings",
+    "load_settings",
     "parse_extra_yaml_write_keys",
     "reset_global_settings",
     "set_embedded_connection",
@@ -155,6 +155,10 @@ def set_embedded_connection(
     routing the read through the component, and grants nothing an external
     server could not already reach.
     """
+    # Validate both before changing the live connection. Assignment to an
+    # existing Settings instance bypasses Pydantic's field validators.
+    url = Settings.validate_homeassistant_url(url)
+    token = Settings.validate_homeassistant_token(token)
     _EMBEDDED_CONNECTION["url"] = url
     _EMBEDDED_CONNECTION["token"] = token
     if verify_ssl is None:
@@ -257,6 +261,30 @@ def _apply_embedded_connection(settings: Settings) -> None:
         settings.code_mode_saved_tools_path = str(get_data_dir() / "saved_tools.json")
 
 
+def load_settings() -> Settings:
+    """Build the settings as saved now, without publishing them.
+
+    For showing and checking saved values: several of them apply only at the
+    next start, so they must not reach the readers of ``get_global_settings``.
+    In the app (add-on), its options are the ones from the last start;
+    ``settings_ui._handlers_server.saved_settings`` adds the saved feature flags.
+    """
+    if is_embedded() or is_embedded_mode():
+        # Core may import us before registering its connection. Use the
+        # usual unset defaults instead of validating inherited credentials.
+        settings = Settings(
+            HOMEASSISTANT_URL=OAUTH_MODE_URL,
+            HOMEASSISTANT_TOKEN=OAUTH_MODE_TOKEN,
+        )
+    else:
+        settings = get_settings()
+    _apply_feature_flag_overrides(settings)
+    _apply_backup_overrides(settings)
+    _apply_advanced_overrides(settings)
+    _apply_embedded_connection(settings)
+    return settings
+
+
 def get_global_settings() -> Settings:
     """Get global settings instance (singleton pattern).
 
@@ -274,12 +302,7 @@ def get_global_settings() -> Settings:
     global _settings
     with _SETTINGS_LOCK:
         if _settings is None:
-            settings = get_settings()
-            _apply_feature_flag_overrides(settings)
-            _apply_backup_overrides(settings)
-            _apply_advanced_overrides(settings)
-            _apply_embedded_connection(settings)
-            _settings = settings
+            _settings = load_settings()
         return _settings
 
 

@@ -2,9 +2,9 @@
 
 The tool runs on the server's own client against a real ``hass`` with the
 ``ha_mcp_tools/*`` commands registered; entries are ``MockConfigEntry`` rows.
-Beyond the shape, three things hold: a single, list or subentry read sends none
-of the legacy reads (the REST entry list, ``config_entries/get_single``, an
-options flow started and aborted, ``config_entries/subentries/list``); a
+Beyond the shape, three things hold: a single or list read sends none of the
+legacy reads (the REST entry list, ``config_entries/get_single``, an options
+flow started and aborted), and subentries are Core's own list; a
 resolved ``!secret`` in options is redacted; and the options are the stored
 ones, so a field never set is absent, where an options flow's form would show
 its default.
@@ -12,6 +12,7 @@ its default.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -93,9 +94,6 @@ def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[str]]:
             client, "start_options_flow", wraps=client.start_options_flow
         ) as flow,
         patch.object(
-            client, "list_config_subentries", wraps=client.list_config_subentries
-        ) as subentries,
-        patch.object(
             client.httpx_client, "request", wraps=client.httpx_client.request
         ) as http,
     ):
@@ -103,7 +101,6 @@ def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[str]]:
     for name, spy in (
         ("get_config_entry", single),
         ("start_options_flow", flow),
-        ("list_config_subentries", subentries),
     ):
         made.extend([name] * spy.await_count)
     made.extend(
@@ -129,13 +126,51 @@ async def test_a_single_entry_is_read_without_a_legacy_read(
         "not_loaded",
     )
     assert entry["options"] == {"discovery": True}
-    assert resp["log_level"] == "DEFAULT"
+    # Nothing set mqtt up, stored a level for it or discovered it.
+    assert "log_level" not in resp
     # entry.data (credentials) never leaves the component.
     assert "DATA_SECRET" not in str(resp)
     assert made == []
 
 
-async def test_subentries_are_their_identity_rows_without_data(
+async def test_an_entry_carries_the_level_core_reports(
+    hass: HomeAssistant,
+    client: HomeAssistantClient,
+    tools: IntegrationTools,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _entry(hass, domain="shopping_list")
+    assert await async_setup_component(hass, "shopping_list", {})
+    caplog.set_level(logging.WARNING, logger="homeassistant.components.shopping_list")
+
+    one = await tools.ha_get_integration(entry_id="cfg1")
+    (row,) = (await tools.ha_get_integration())["entries"]
+
+    core = await client.send_websocket_message({"type": "logger/log_info"})
+    (level,) = [r["level"] for r in core["result"] if r["domain"] == "shopping_list"]
+    assert one["log_level_raw"] == row["log_level_raw"] == level
+    assert one["log_level"] == row["log_level"] == "WARNING"
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["single", "list"])
+async def test_a_level_core_cannot_report_is_a_warning(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, single: bool
+) -> None:
+    """Without ``logger`` Core refuses ``logger/log_info``; a missing level
+    then says nothing about the integration, and a warning says so."""
+    assert await async_setup_component(hass, "config", {})
+    _entry(hass, domain="shopping_list")
+    assert await async_setup_component(hass, "shopping_list", {})
+    tools = IntegrationTools(component_core_client)
+
+    resp = await tools.ha_get_integration(**({"entry_id": "cfg1"} if single else {}))
+
+    shown = resp["entry"] if single else resp["entries"][0]
+    assert "log_level" not in shown and "log_level" not in resp
+    assert "log levels unavailable: logger/log_info failed" in resp["warnings"]
+
+
+async def test_subentries_are_cores_own_list(
     hass: HomeAssistant, client: HomeAssistantClient, tools: IntegrationTools
 ) -> None:
     _entry(
@@ -151,22 +186,14 @@ async def test_subentries_are_their_identity_rows_without_data(
         ],
     )
 
-    with _legacy_reads(client) as made:
-        resp = await tools.ha_get_integration(entry_id="cfg1", include_subentries=True)
+    resp = await tools.ha_get_integration(entry_id="cfg1", include_subentries=True)
 
-    assert resp["subentry_count"] == 1
-    assert resp["subentries"] == [
-        {
-            "subentry_id": "sub1",
-            "subentry_type": "device",
-            "title": "Sub One",
-            "unique_id": "u1",
-        }
-    ]
+    core = await client.list_config_subentries("cfg1")
+    assert len(core["result"]) == resp["subentry_count"] == 1
+    assert resp["subentries"] == core["result"]
     assert "SUBSECRET" not in str(resp)
     # Lifted off the entry, not left nested in it.
     assert "subentries" not in resp["entry"]
-    assert made == []
     # The tool that edits them is named once, beside the rows.
     assert "ha_config_set_helper" in resp["subentries_note"]
 

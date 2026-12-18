@@ -12,7 +12,12 @@ import logging
 
 import pytest
 
-from ...utilities.assertions import assert_mcp_success, safe_call_tool
+from ...utilities.assertions import (
+    MCPAssertions,
+    assert_mcp_success,
+    safe_call_tool,
+)
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +46,7 @@ def _suggested(field: dict):
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
     """An agent learns what a template sensor's state field means from HA
     itself; without the component the step says what it lacks."""
@@ -48,18 +54,19 @@ async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
 
     state = _step_fields(data["step"])["state"]
     assert state["required"] is True
-    if "fields" in data["step"]:
+    if component_surface_available():
         assert state.get("description"), state
         assert state.get("label"), state
-    else:  # a lane without the component
+    else:
         assert any("ha_mcp_tools" in w for w in data["warnings"]), data
 
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
-    """The helper types and integrations Home Assistant can set up, each with
-    the categories Core gives it, filtered by a category."""
+    """The helper types with the categories Core gives them, and Core's own
+    search for an integration, which the component runs."""
     helpers = assert_mcp_success(
         await mcp_client.call_tool(
             "ha_config_list_helpers",
@@ -67,17 +74,19 @@ async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
         ),
         "helper catalog",
     )
-    integrations = assert_mcp_success(
-        await mcp_client.call_tool(
-            "ha_get_integration", {"catalog": True, "query": "met", "limit": 5}
-        ),
-        "integration catalog",
-    )
+    search = {"catalog": True, "query": "met"}
+    async with MCPAssertions(mcp_client) as mcp:
+        if component_surface_available():
+            integrations = await mcp.call_tool_success("ha_get_integration", search)
+            assert integrations["result"], integrations
+        else:
+            await mcp.call_tool_failure(
+                "ha_get_integration", search, expected_error="ha_mcp_tools"
+            )
 
     # The unit tests cover the rows; this checks the tools answer over MCP.
     rows = {row["helper_type"]: row for row in helpers["catalog"]}
     assert "helpers.calculate_value" in rows["derivative"]["categories"], rows
-    assert integrations["catalog"], integrations
 
 
 @pytest.mark.asyncio
@@ -152,15 +161,18 @@ async def test_existing_storage_helper_reports_current_values(
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_a_multi_form_helper_shows_what_follows_its_first_form(mcp_client):
     """Core's step says a form follows; with the component the later form is
     read from Core's own declaration of the flow."""
     data = await _describe(mcp_client, helper_type="generic_thermostat")
 
     assert data["step"]["last_step"] is False, data
-    if "later_forms" in data:
+    if component_surface_available():
         (presets,) = data["later_forms"]
         assert presets["step_id"] == "presets", data
+    else:
+        assert "later_forms" not in data, data
 
 
 @pytest.mark.asyncio

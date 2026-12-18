@@ -6,11 +6,8 @@ import random
 from itertools import islice
 from typing import Any
 
-from ...utils.device_registry_semantics import (
-    build_device_registry_snapshot,
-    effective_entity_area_id,
-)
-from ...visibility.resolver import core_device_list_reply, load_hidden_set
+from ...visibility.resolver import load_hidden_set
+from ..component_devices import device_areas, device_list_reply, entity_area
 from ..component_registries import registry_list_reply
 from ..helpers import exception_to_structured_error
 from ._base import _SearchBase
@@ -29,7 +26,7 @@ class SystemOverviewMixin(_SearchBase):
             self.client.get_services(),
             registry_list_reply(self.client, "area"),
             self.client.send_websocket_message({"type": "config/entity_registry/list"}),
-            core_device_list_reply(self.client),
+            device_list_reply(self.client),
             return_exceptions=True,
         )
         return [states, *optional_results]
@@ -97,12 +94,11 @@ class SystemOverviewMixin(_SearchBase):
 
             # Opt-in visibility filter: drop out-of-scope entities from the whole
             # overview universe before any domain stats/samples are computed, so
-            # every count stays coherent. results[3] is the raw entity registry,
-            # results[4] the device registry (so the area/label dimensions match a
-            # device-bound entity by its device's area/labels).
-            # Fails open (empty set on any error); do NOT wrap in try/except.
+            # every count stays coherent. results[3] is the raw entity registry.
+            # A config that cannot be loaded hides nothing; a failing component
+            # raises. Do NOT wrap in try/except.
             visibility_hidden, visibility_warnings = await load_hidden_set(
-                results[3], results[0], self.client, results[4]
+                results[3], results[0], self.client
             )
             if visibility_hidden:
                 entities = [
@@ -232,19 +228,13 @@ class SystemOverviewMixin(_SearchBase):
         entity_registry: list[dict[str, Any]],
         device_registry: list[dict[str, Any]],
     ) -> dict[str, str | None]:
-        """Map entity IDs to direct area, then device direct-or-parent effective area."""
-        device_area_map = build_device_registry_snapshot(
-            list(device_registry)
-        ).effective_area_by_id
-
-        entity_area_map: dict[str, str | None] = {}
-        for entry in entity_registry:
-            entity_id = entry.get("entity_id")
-            if entity_id:
-                entity_area_map[entity_id] = effective_entity_area_id(
-                    entry, device_area_map
-                )
-        return entity_area_map
+        """Map entity IDs to their own area, else their device's."""
+        device_area_map = device_areas(device_registry)
+        return {
+            entry["entity_id"]: entity_area(entry, device_area_map)
+            for entry in entity_registry
+            if entry.get("entity_id")
+        }
 
     @staticmethod
     def _build_entity_name_map(
@@ -289,8 +279,8 @@ class SystemOverviewMixin(_SearchBase):
         """Pre-populate per-area stats so areas with no entities still appear."""
         area_stats: dict[str, dict[str, Any]] = {}
         for area in area_registry:
-            area_id = area.get("area_id", "")
-            if area_id:
+            area_id = area.get("area_id")
+            if area_id is not None:
                 area_stats[area_id] = {
                     "name": area.get("name", area_id),
                     "count": 0,
@@ -307,7 +297,7 @@ class SystemOverviewMixin(_SearchBase):
     ) -> None:
         """Increment per-area + per-area-domain counts for one entity."""
         area_id = entity_area_map.get(entity_id)
-        if area_id and area_id in area_stats:
+        if area_id is not None and area_id in area_stats:
             area_stats[area_id]["count"] += 1
             domains = area_stats[area_id]["domains"]
             domains[domain] = domains.get(domain, 0) + 1

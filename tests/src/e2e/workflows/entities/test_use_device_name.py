@@ -17,6 +17,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
 )
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.topology import component_surface_available
 
 # default_config's sun integration: has_entity_name with a "Sun" device, so the
 # friendly name visibly changes between "Sun Next dawn" and "Sun".
@@ -43,6 +44,7 @@ async def _friendly_name(mcp_client: Client) -> str | None:
 
 @pytest.mark.registry
 class TestUseDeviceName:
+    @pytest.mark.component_topology
     async def test_switch_on_and_off(self, mcp_client: Client) -> None:
         """The switch stores ``""`` and the friendly name becomes the device
         name; off restores the integration default."""
@@ -58,6 +60,11 @@ class TestUseDeviceName:
             entry = await _entry(mcp_client)
             assert entry["name"] == "", entry
             assert await _friendly_name(mcp_client) == "Sun"
+            # Core's composed name and naming flag reach the entry only through
+            # the component.
+            composed = (entry.get("full_name"), entry.get("has_entity_name"))
+            served = component_surface_available()
+            assert composed == (("Sun", True) if served else (None, None)), entry
 
             off = parse_mcp_result(
                 await mcp_client.call_tool(

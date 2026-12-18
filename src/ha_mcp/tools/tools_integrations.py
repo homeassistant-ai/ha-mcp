@@ -21,9 +21,6 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from ..redaction import (
-    redaction_enabled,
-)
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_config_entries import (
@@ -54,10 +51,7 @@ from .config_flows_in_progress import (
 from .config_helpers.registry import _get_entities_for_config_entry
 from .config_helpers.schemas import SIMPLE_HELPER_TYPES, StorageHelperType
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
-from .flow_catalog import (
-    CATALOG_UNUSED,
-    integration_catalog_response,
-)
+from .flow_catalog import refuse_without_catalog, search_integrations
 from .flow_helper_lookup import (
     get_entry_id_for_flow_helper,
     not_stored_reply,
@@ -75,19 +69,16 @@ from .helpers import (
     validate_identifier_not_empty,
     ws_failure_code,
 )
-from .ignored_entries import normalize_ignored_entry
 from .integration_entry_extras import attach_entry_extras
 from .integration_entry_list import list_entries
 from .integration_entry_settings import set_entry_settings_or_ignore
 from .integration_entry_state import set_entry_enabled, set_log_level
+from .integration_get_params import given_params, warn_unused
 from .integration_schema import (
-    FlowPreview,
-    attach_flow_preview,
+    attach_options_form,
     options_from_form_flow,
     options_unread_warning,
-    options_withheld_warning,
-    redact_options_by_form,
-    withhold_component_options,
+    redact_component_options,
 )
 from .integration_set_flow import run_flow_mode, set_flow_target
 from .integration_ws_commands import (
@@ -97,7 +88,7 @@ from .integration_ws_commands import (
 )
 from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import get_logger_levels, websocket_error_message
+from .util_helpers import add_log_level, get_logger_levels, websocket_error_message
 from .ws_waiters import verify_entity_removed, wait_for_entity_removed
 
 logger = logging.getLogger(__name__)
@@ -181,26 +172,6 @@ async def fetch_entry_options_with_status(
             await abort_probe_flow(client.abort_options_flow, flow_id, quiet=quiet)
 
 
-def _split_component_entry_row(
-    row: dict[str, Any],
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Split a component ``config_entries`` row into ``(entry, subentries)``.
-
-    The returned ``entry`` mirrors the legacy REST per-entry shape (plus
-    ``unique_id``): the row's Core fields and its already-materialized ``options`` (raw
-    persisted, secret-scrubbed), with the nested ``subentries`` list lifted out
-    so callers surface subentries at the top level exactly like the legacy
-    ``include_subentries`` branch — and never leak them onto ``entry`` when
-    subentries were not requested. ``options`` values may be ``"**redacted**"``
-    where the component scrubbed a resolved ``!secret``.
-    """
-    entry = dict(row)
-    subentries = entry.pop("subentries", None)
-    if not isinstance(subentries, list):
-        subentries = []
-    return entry, subentries
-
-
 def _reject_log_persistence_without_level(
     log_persistence: str | None, log_level: str | None
 ) -> None:
@@ -226,8 +197,6 @@ def _reject_stray_subentry_id(subentry_id: str | None) -> None:
                 suggestions=[
                     "Reconfigure a config subentry with ha_config_set_helper("
                     "helper_type='config_subentry', entry_id=..., "
-                    "subentry_type=..., subentry_id=...); preview its form with "
-                    "ha_get_integration(entry_id=..., include_flow='subentry', "
                     "subentry_type=..., subentry_id=...)."
                 ],
             )
@@ -265,15 +234,14 @@ class IntegrationTools:
         query: Annotated[
             str | None,
             Field(
-                description="When listing, search by domain or title.",
+                description="catalog only: text to search for.",
                 default=None,
             ),
         ] = None,
         domain: Annotated[
             str | None,
             Field(
-                description="Filter by integration domain (e.g. 'template', 'group'). "
-                "When set, includes the full options/configuration for each entry.",
+                description="Filter by integration domain.",
                 default=None,
             ),
         ] = None,
@@ -281,12 +249,8 @@ class IntegrationTools:
             str | None,
             Field(
                 description="When listing, keep only entries whose integration "
-                "has this type, matched by Home Assistant itself (the manifest's "
-                "integration_type, e.g. 'device', 'hub', 'service', 'helper'). "
-                "Home Assistant does not reject an unknown type: for any type but "
-                "'helper' it also keeps entries whose integration it cannot find "
-                "(e.g. a removed custom integration), so an unknown type returns "
-                "only those.",
+                "has this integration_type (a field of its manifest), matched by "
+                "Home Assistant itself, which does not reject an unknown type.",
                 default=None,
             ),
         ] = None,
@@ -294,34 +258,30 @@ class IntegrationTools:
             bool,
             Field(
                 description="Include the options object for each entry. "
-                "Automatically enabled when domain filter is set. "
-                "For UI-created flow-based helpers (template, group, "
-                "utility_meter, derivative, ...), the current config — "
-                "template body, group members, source entity, etc. — is "
-                "here. Read through the ha_mcp_tools custom component; without "
-                "it an entry that has an options flow comes back without options "
-                "and a warning, and only include_flow='options' on that entry "
-                "reads them.",
+                "Automatically enabled when domain filter is set, and always "
+                "on with entry_id. "
+                "A helper created through a flow keeps its config here. "
+                "Read through the ha_mcp_tools custom component; without "
+                "it entries come back without options, and a warning says so.",
                 default=False,
             ),
         ] = False,
-        include_flow: Annotated[
-            Literal["options", "reconfigure", "subentry"] | None,
+        include_options_form: Annotated[
+            bool,
             Field(
                 description=(
-                    "When entry_id is set, preview one of the entry's flows: "
-                    "start it, return Home Assistant's first step as "
-                    "flow_preview (a form's fields with the values it suggests, "
-                    "a menu's options, or an abort with its reason), and abort "
-                    "it. 'subentry' takes subentry_type, and subentry_id for "
-                    "an existing subentry's reconfigure flow. Starting a flow "
-                    "runs the integration's own flow code, and some "
-                    "integrations act there (Sonoff LAN signs in to its "
-                    "cloud); a read without include_flow starts none."
+                    "When entry_id is set, add options_form: the steps of the "
+                    "entry's options flow as the integration declares them, read "
+                    "without starting the flow; a warning says when that is not "
+                    "possible. A helper with a form per type (template) returns them "
+                    "all. A form that is built while the "
+                    "flow runs is marked fields_depend_on_answers; "
+                    "ha_set_integration(entry_id=...) without config shows it. "
+                    "Needs the ha_mcp_tools custom component."
                 ),
-                default=None,
+                default=False,
             ),
-        ] = None,
+        ] = False,
         include_subentries: Annotated[
             bool,
             Field(
@@ -332,36 +292,6 @@ class IntegrationTools:
                 default=False,
             ),
         ] = False,
-        subentry_type: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "With include_flow='subentry': the integration-defined "
-                    "subentry type whose flow to preview."
-                ),
-                default=None,
-            ),
-        ] = None,
-        subentry_id: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "With include_flow='subentry': the existing subentry whose "
-                    "reconfigure flow to preview."
-                ),
-                default=None,
-            ),
-        ] = None,
-        exact_match: Annotated[
-            bool,
-            Field(
-                description=(
-                    "Use exact substring matching for query filter. Set to False for fuzzy "
-                    "matching when the query may contain typos."
-                ),
-                default=True,
-            ),
-        ] = True,
         limit: Annotated[
             int,
             Field(
@@ -383,12 +313,12 @@ class IntegrationTools:
             bool,
             Field(
                 description=(
-                    "When entry_id is set, also fetch the integration's diagnostics dump — "
-                    "integration-defined JSON (commonly includes redacted config, device "
-                    "list, state snapshots; exact top-level keys vary by integration), the "
-                    "same artifact as the UI's 'Download diagnostics'. Payloads can be "
-                    "large (Hue ~290 KB, ZHA/MQTT/ESPHome several MB) — pair with "
-                    "diagnostics_fields or diagnostics_truncate_at_bytes."
+                    "When entry_id is set, also fetch the integration's diagnostics "
+                    "dump, the same JSON as the UI's 'Download diagnostics'. It can "
+                    "be several MB: pair with diagnostics_fields or "
+                    "diagnostics_truncate_at_bytes. When Home Assistant answers "
+                    "404, handlers says which of config_entry and device the "
+                    "integration can dump; without handlers, error says why."
                 ),
                 default=False,
             ),
@@ -493,12 +423,14 @@ class IntegrationTools:
             bool,
             Field(
                 description=(
-                    "Instead of configured entries, list the integrations that "
-                    "can be set up (Home Assistant's Add integration dialog), "
-                    "each with its domain, name and categories; query matches "
-                    "the domain or name, as in list mode. Set one up with "
-                    "ha_set_integration(domain=...). Helper types are listed by "
-                    "ha_config_list_helpers(catalog=True)."
+                    "Instead of configured entries, search what can be set up "
+                    "through a config flow, with Home Assistant's own search. "
+                    "Takes query, category and offset, and returns Home "
+                    "Assistant's answer. Set an integration up with "
+                    "ha_set_integration(domain=...), a helper with "
+                    "ha_config_set_helper(helper_type=...); "
+                    "ha_config_list_helpers('all', catalog=True) lists every "
+                    "helper type. Needs the ha_mcp_tools custom component."
                 ),
                 default=False,
             ),
@@ -507,9 +439,8 @@ class IntegrationTools:
             str | None,
             Field(
                 description=(
-                    "catalog only: keep the integrations in this Home Assistant "
-                    "category or its subcategories, e.g. 'energy', "
-                    "'local_services'."
+                    "catalog only: a Home Assistant integration category. Home "
+                    "Assistant validates it."
                 ),
                 default=None,
             ),
@@ -521,9 +452,8 @@ class IntegrationTools:
                     "When listing, also return flows_in_progress: the config "
                     "flows Home Assistant has open that no user started, such "
                     "as discovered devices and re-authentication requests "
-                    "(handler, step_id, context with source, entry_id and "
-                    "title_placeholders). domain filters them to that "
-                    "integration. A discovered flow continues with "
+                    "(always on with entry_id, for that entry). domain filters "
+                    "them to that integration. A discovered flow continues with "
                     "ha_set_integration(domain=<handler>, flow_id=...) or is "
                     "ignored with its ignore; a reauth flow continues with "
                     "entry_id=<context.entry_id> and flow_id."
@@ -536,9 +466,8 @@ class IntegrationTools:
             Field(
                 description=(
                     "When entry_id is set, add related: Home Assistant's "
-                    "search/related answer for the entry (its devices and "
-                    "entities, plus the areas, automations, scripts and other "
-                    "items that refer to them, as the entry's Related list shows)."
+                    "search/related answer for the entry, as its Related list "
+                    "shows."
                 ),
                 default=False,
             ),
@@ -548,10 +477,8 @@ class IntegrationTools:
             Field(
                 description=(
                     "When entry_id is set, add health: the entry's rating from "
-                    "the integration health dialog: "
-                    "its state, enabled entities that are unavailable, Repairs "
-                    "issues, log errors and warnings, flows needing attention "
-                    "and setup time. Rated by the installed frontend's own code, "
+                    "the integration health dialog. "
+                    "Rated by the installed frontend's own code, "
                     "which the HA-MCP component runs; without it a warning says so."
                 ),
                 default=False,
@@ -561,53 +488,43 @@ class IntegrationTools:
         """Get integration (config entry) information with pagination.
 
         Without an entry_id: Lists all configured integrations with optional filters.
-        With an entry_id: Returns detailed information including full
-        options/configuration, the integration's manifest, and
-        flows_in_progress: the flows Home Assistant opened for the entry,
-        such as a re-authentication request.
+        With an entry_id: Returns that entry and the integration's manifest.
 
         WHEN NOT TO USE:
-        - Changing an entry, or a setup form or a form behind a menu: use
-          ha_set_integration (without config it returns the step). Config
-          subentries are created and edited with
+        - Changing an entry: ha_set_integration without config starts the flow
+          and returns Home Assistant's step (the options form, or with
+          reconfigure=True the reconfigure form). Config subentries are
+          created and edited with
           ha_config_set_helper(helper_type="config_subentry").
 
         EXAMPLES:
-        - List / search: ha_get_integration(query="zigbee")
-        - An entry's options form: ha_get_integration(entry_id="abc123", include_flow="options")
         - Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id="abc123", include_diagnostics=True, diagnostics_data_path="<list-valued path>", diagnostics_data_limit=10, diagnostics_data_offset=20)
-        - A subentry's reconfigure form: ha_get_integration(entry_id="abc123", include_flow="subentry", subentry_type="conversation", subentry_id="sub123")
         - List template entries with their options: ha_get_integration(domain="template")
-        - Only service integrations: ha_get_integration(integration_type="service")
         - Integrations that can be set up: ha_get_integration(catalog=True, query="weather")
         - An entry's panel commands: ha_get_integration(entry_id="abc123", include_ws_commands=True)
 
-        OPTIONS: with the component, ``options`` are the stored mapping as-is,
-        so a field never set may be absent and a section's fields stay nested
-        under the section key (e.g. a template helper's ``additional_options``);
-        values that match a ``secrets.yaml`` entry are returned as
-        ``"**redacted**"``. Without it, include_flow="options" reads
-        ``options`` from the options form: unset fields at their schema
-        default, a section's fields at the top level. With redact_secrets on,
-        every option value of an entry that has an options flow is redacted
-        unless include_flow="options" reads the form that names the password
-        fields; an entry without an options flow has no such form, so its
-        option values come back as stored.
+        OPTIONS are the stored mapping as-is, so a field never set may be
+        absent and a section's fields stay nested under the section key; values
+        that match a ``secrets.yaml`` entry are returned as ``"**redacted**"``.
+        With redact_secrets on, a value is redacted when a form the integration
+        declares marks its field as a password. Where a form cannot be read
+        without starting a flow, options no other form names are redacted too,
+        and a warning says so; an entry with neither declared forms nor an
+        options flow is returned as stored.
 
-        Each entry carries ``log_level``: the canonical Python logger level name
-        (``DEBUG``/``INFO``/``WARNING``/``ERROR``/``CRITICAL``) when the
-        integration has a log-level override (set one with
-        ``ha_set_integration(log_level=...)``), or ``"DEFAULT"``
-        (uppercase sentinel) when no override is set; and ``log_level_raw``: the
-        original numeric level (e.g. ``10`` for DEBUG) when HA returned an int,
-        ``None`` otherwise. This is distinct from the app side, where
-        ``ha_get_app`` returns Supervisor's lowercase ``"default"`` literal — do
-        not cross-compare.
+        ``config_flow_loaded: false`` on an entry (a disabled one, for example)
+        means Home Assistant has not loaded the integration's config flow, so
+        ``supports_options``, ``supports_reconfigure`` and
+        ``supported_subentry_types`` are no answer.
+
+        ``log_level`` is the level Home Assistant reports for the integration,
+        with ``log_level_raw`` its number; both are absent when it reports
+        none. Set one with ``ha_set_integration(domain=..., log_level=...)``.
         """
+        given = given_params(self.ha_get_integration, locals())
         try:
             include_opts = include_options
             fields_list = parse_diagnostics_fields(diagnostics_fields)
-            data_offset_int = diagnostics_data_offset or 0
             # Type-guard ``diagnostics_data_path`` here so a bad caller (dict /
             # list) surfaces as ``VALIDATION_INVALID_PARAMETER`` instead of
             # leaking as ``INTERNAL_ERROR`` from the resolver's ``.strip()``
@@ -624,82 +541,51 @@ class IntegrationTools:
                     )
                 )
             # Auto-enable options when domain filter is set. A blank domain is no
-            # filter to Core, so it would list and probe every entry.
+            # filter to Core, so it would list every entry.
             if domain is not None:
                 validate_identifier_not_empty(domain, "domain")
                 include_opts = True
 
-            if catalog or category is not None:
-                return await integration_catalog_response(
-                    self._client,
-                    catalog=catalog,
-                    query=query,
-                    exact_match=exact_match,
-                    category=category,
-                    limit=limit,
-                    offset=offset,
-                    given={k: v for k, v in locals().items() if k in CATALOG_UNUSED},
+            if catalog:
+                found = await search_integrations(
+                    self._client, query=query, category=category, offset=offset
                 )
+                warn_unused(found, "catalog", given)
+                return found
+            if query is not None or category is not None:
+                refuse_without_catalog("category" if query is None else "query")
             # If entry_id provided, get specific config entry
             if entry_id is not None:
                 resp = await self._get_entry_detail_response(
                     entry_id,
-                    include_flow=include_flow,
+                    include_options_form=include_options_form,
                     include_subentries=include_subentries,
-                    subentry_type=subentry_type,
-                    subentry_id=subentry_id,
                     include_diagnostics=include_diagnostics,
                     include_ws_commands=include_ws_commands,
                     device_id=device_id,
                     fields_list=fields_list,
                     truncate_bytes=diagnostics_truncate_at_bytes,
                     diagnostics_data_path=diagnostics_data_path,
-                    data_offset_int=data_offset_int,
+                    data_offset_int=diagnostics_data_offset or 0,
                     data_limit_int=diagnostics_data_limit,
                     include_related=include_related,
                     include_health=include_health,
-                    list_only={
-                        "integration_type": integration_type is not None,
-                        "include_flows": include_flows,
-                    },
                 )
+                warn_unused(resp, "entry", given)
                 return resp
 
             # List mode - get all config entries
             result = await list_entries(
                 self._client,
                 domain,
-                query,
                 include_opts,
-                exact_match,
                 limit,
                 offset,
                 integration_type=integration_type,
             )
-            ignored_detail_params = self._ignored_diagnostics_detail_params(
-                include_diagnostics=include_diagnostics,
-                include_ws_commands=include_ws_commands,
-                device_id=device_id,
-                fields_list=fields_list,
-                truncate_bytes=diagnostics_truncate_at_bytes,
-                diagnostics_data_path=diagnostics_data_path,
-                data_offset_int=data_offset_int,
-                data_limit_int=diagnostics_data_limit,
-            ) + self._ignored_subentry_detail_params(
-                include_subentries=include_subentries,
-                include_flow=include_flow,
-                subentry_type=subentry_type,
-                subentry_id=subentry_id,
-                include_related=include_related,
-                include_health=include_health,
-            )
             if include_flows:
                 await self._attach_list_flows(result, domain)
-            if ignored_detail_params:
-                result.setdefault("warnings", []).append(
-                    f"{', '.join(ignored_detail_params)} "
-                    "ignored because entry_id was not set (list mode)"
-                )
+            warn_unused(result, "list", given)
             return result
 
         except ToolError:
@@ -720,10 +606,8 @@ class IntegrationTools:
         self,
         entry_id: str,
         *,
-        include_flow: FlowPreview | None,
+        include_options_form: bool,
         include_subentries: bool,
-        subentry_type: str | None,
-        subentry_id: str | None,
         include_diagnostics: bool,
         include_ws_commands: bool,
         device_id: str | None,
@@ -734,30 +618,24 @@ class IntegrationTools:
         data_limit_int: int | None,
         include_related: bool,
         include_health: bool,
-        list_only: dict[str, bool],
     ) -> dict[str, Any]:
         """Build the single-entry response, attaching diagnostics/commands when asked."""
         resp = await self._get_single_entry(
-            entry_id,
-            include_flow,
-            include_subentries=include_subentries,
-            subentry_type=subentry_type,
-            subentry_id=subentry_id,
+            entry_id, include_subentries=include_subentries
         )
+        if include_options_form:
+            await attach_options_form(self._client, resp)
         if include_diagnostics:
             resp["diagnostics"] = await fetch_integration_diagnostics(
                 self._client,
                 entry_id,
                 device_id,
+                domain=resp["entry"]["domain"],
                 fields=fields_list,
                 truncate_at_bytes=truncate_bytes,
                 data_path=diagnostics_data_path,
                 data_offset=data_offset_int,
                 data_limit=data_limit_int,
-            )
-        elif device_id is not None:
-            resp.setdefault("warnings", []).append(
-                "device_id was provided but ignored because include_diagnostics=False"
             )
         if include_ws_commands:
             await attach_ws_commands(self._client, resp)
@@ -768,10 +646,6 @@ class IntegrationTools:
             include_related=include_related,
             include_health=include_health,
         )
-        if ignored := [name for name, given in list_only.items() if given]:
-            resp.setdefault("warnings", []).append(
-                f"{', '.join(ignored)} ignored: they apply to the list (no entry_id)"
-            )
         return resp
 
     async def _attach_list_flows(
@@ -786,106 +660,25 @@ class IntegrationTools:
             flows, domain.strip().lower() if domain else None
         )
 
-    @staticmethod
-    def _ignored_diagnostics_detail_params(
-        *,
-        include_diagnostics: bool,
-        include_ws_commands: bool,
-        device_id: str | None,
-        fields_list: list[str] | None,
-        truncate_bytes: int | None,
-        diagnostics_data_path: str | None,
-        data_offset_int: int,
-        data_limit_int: int | None,
-    ) -> list[str]:
-        """Detail-only diagnostics/command params that are ignored in list mode."""
-        ignored_detail_params: list[str] = []
-        if include_diagnostics:
-            ignored_detail_params.append("include_diagnostics")
-        if include_ws_commands:
-            ignored_detail_params.append("include_ws_commands")
-        if device_id is not None:
-            ignored_detail_params.append("device_id")
-        if fields_list is not None:
-            ignored_detail_params.append("diagnostics_fields")
-        if truncate_bytes is not None:
-            ignored_detail_params.append("diagnostics_truncate_at_bytes")
-        if diagnostics_data_path is not None:
-            ignored_detail_params.append("diagnostics_data_path")
-        if data_offset_int > 0:
-            ignored_detail_params.append("diagnostics_data_offset")
-        if data_limit_int is not None:
-            ignored_detail_params.append("diagnostics_data_limit")
-        return ignored_detail_params
-
-    @staticmethod
-    def _ignored_subentry_detail_params(
-        *,
-        include_subentries: bool,
-        include_flow: FlowPreview | None,
-        subentry_type: str | None,
-        subentry_id: str | None,
-        include_related: bool,
-        include_health: bool,
-    ) -> list[str]:
-        """Detail-only subentry and entry params that are ignored in list mode."""
-        given = {
-            "include_subentries": include_subentries,
-            "include_flow": include_flow is not None,
-            "subentry_type": subentry_type is not None,
-            "subentry_id": subentry_id is not None,
-            "include_related": include_related,
-            "include_health": include_health,
-        }
-        return [name for name, value in given.items() if value]
-
     async def _get_single_entry(
-        self,
-        entry_id: str,
-        include_flow: FlowPreview | None,
-        *,
-        include_subentries: bool,
-        subentry_type: str | None,
-        subentry_id: str | None,
+        self, entry_id: str, *, include_subentries: bool
     ) -> dict[str, Any]:
         """Fetch one config entry: the component's row, which carries its stored
-        options and subentries, or Core's REST fragment without the component."""
+        options, or Core's REST fragment without the component."""
         try:
             read = await fetch_config_entries(self._client, entry_id=entry_id)
-            subentries: list[dict[str, Any]] | None = None
             if read is not None:
-                resp, subentries = self._component_entry(entry_id, read)
+                resp = self._component_entry(entry_id, read)
             else:
                 resp = {
                     "success": True,
                     "entry_id": entry_id,
                     "entry": await self._client.get_config_entry(entry_id),
                 }
-            normalize_ignored_entry(resp["entry"])
             await self._attach_log_level(resp)
-            step = None
-            if include_flow is not None:
-                step = await attach_flow_preview(
-                    self._client,
-                    resp,
-                    entry_id,
-                    include_flow,
-                    subentry_type=subentry_type,
-                    subentry_id=subentry_id,
-                )
-            if include_flow != "subentry" and (subentry_type or subentry_id):
-                resp.setdefault("warnings", []).append(
-                    "subentry_type and subentry_id were ignored: they apply "
-                    "with include_flow='subentry'"
-                )
-            self._read_options(
-                resp,
-                from_component=read is not None,
-                options_step=step if include_flow == "options" else None,
-            )
+            await self._read_options(resp, from_component=read is not None)
             if include_subentries:
-                if subentries is None:
-                    subentries = await self._fetch_config_subentries(entry_id)
+                subentries = await self._fetch_config_subentries(entry_id)
                 resp["subentry_count"] = len(subentries)
                 resp["subentries"] = subentries
                 if subentries:
@@ -905,69 +698,40 @@ class IntegrationTools:
             return None  # unreachable: exception_to_structured_error raises
 
     @staticmethod
-    def _component_entry(
-        entry_id: str, read: ComponentEntries
-    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """The response and subentries from a component ``config_entries`` read:
-        the row's Core fields with its stored ``options`` (resolved ``!secret``
-        values scrubbed) and its subentry rows."""
+    def _component_entry(entry_id: str, read: ComponentEntries) -> dict[str, Any]:
+        """The response from a component ``config_entries`` read: the row's Core
+        fields with its stored ``options`` (resolved ``!secret`` values
+        scrubbed), without the row's subentries."""
         if not read.rows:
             # An authoritative not-found, as Core's REST read raises it.
             raise HomeAssistantAPIError(
                 f"Config entry not found: {entry_id}", status_code=404
             )
-        entry, subentries = _split_component_entry_row(read.rows[0])
-        entry.setdefault("options", {})
+        entry = {k: v for k, v in read.rows[0].items() if k != "subentries"}
         resp: dict[str, Any] = {"success": True, "entry_id": entry_id, "entry": entry}
         if read.secret_scrub_degraded:
             resp["warnings"] = [SCRUB_DEGRADED_WARNING]
-        return resp, subentries
+        return resp
 
     async def _attach_log_level(self, resp: dict[str, Any]) -> None:
-        """The integration's effective logger level, as the list rows carry it."""
-        level_warnings: list[str] = []
-        logger_levels = await get_logger_levels(self._client, level_warnings)
-        level_info = logger_levels.get(resp["entry"].get("domain") or "")
-        # UNKNOWN, not DEFAULT: an unreadable level is not evidence that the
-        # integration runs at the default one (#1947).
-        resp["log_level"] = (
-            "UNKNOWN"
-            if level_warnings
-            else (level_info["name"] if level_info else "DEFAULT")
-        )
-        resp["log_level_raw"] = level_info["raw"] if level_info else None
-        if level_warnings:
-            resp.setdefault("warnings", []).extend(level_warnings)
+        """The level Home Assistant reports, as the list rows carry it."""
+        warnings: list[str] = []
+        levels = await get_logger_levels(self._client, warnings)
+        add_log_level(resp, resp["entry"].get("domain"), levels)
+        if warnings:
+            resp.setdefault("warnings", []).extend(warnings)
 
-    @staticmethod
-    def _read_options(
-        resp: dict[str, Any],
-        *,
-        from_component: bool,
-        options_step: dict[str, Any] | None,
+    async def _read_options(
+        self, resp: dict[str, Any], *, from_component: bool
     ) -> None:
         """Settle ``entry["options"]``: the component's stored mapping, redacted
-        under redact_secrets by the previewed options form or withheld without
-        one (#2157); without the component, read from that form, as Core has no
-        other read of them (#2987: no flow is opened for this)."""
+        under redact_secrets (#2157); without the component Core has no read of
+        them, and none is tried through the options flow (#2987)."""
         entry, entry_id = resp["entry"], resp["entry_id"]
-        warnings: list[str] = []
         if from_component:
-            if redaction_enabled() and options_step is not None:
-                redact_options_by_form(entry, options_step, warnings)
-            elif redaction_enabled() and withhold_component_options(entry):
-                warnings.append(options_withheld_warning(entry_id))
-        elif not entry.get("supports_options"):
-            entry.setdefault("options", {})
-        elif options_step is None:
-            warnings.append(options_unread_warning(entry_id))
-        elif options_step.get("type") == "form":
-            entry["options"] = options_from_form_flow(options_step)
+            warnings = await redact_component_options(self._client, [entry], entry_id)
         else:
-            warnings.append(
-                f"options of {entry_id} not read: the options flow opens with "
-                f"a {options_step.get('type')!r} step, not a form"
-            )
+            warnings = [options_unread_warning(entry_id)]
         if warnings:
             resp.setdefault("warnings", []).extend(warnings)
 
@@ -1284,11 +1048,13 @@ class IntegrationTools:
           ha_config_set_helper(helper_type="config_subentry").
         - Removing an entry: use ha_remove_helpers_integrations.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
-          UI, or (server settings, developer mode on) ha_dev_manage_settings /
-          ha_dev_manage_server.
+          UI, or (server settings, developer mode on) with
+          ha_dev_manage_mcp_server.
 
         Use ha_get_integration() to find entry IDs; its supports_options and
-        supports_reconfigure say which flows an entry has, and
+        supports_reconfigure say which flows an entry has unless it carries
+        config_flow_loaded: false (none is started for an entry with source
+        "ignore"), and
         ha_get_integration(entry_id=..., include_ws_commands=True) lists the
         commands ws_command accepts with their schemas.
 
@@ -1532,8 +1298,8 @@ class IntegrationTools:
         - YAML-configured helpers — they have no storage backend. Edit the
           YAML file and reload the relevant integration.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
-          UI, or (server settings, developer mode on) ha_dev_manage_settings /
-          ha_dev_manage_server.
+          UI, or (server settings, developer mode on) with
+          ha_dev_manage_mcp_server.
 
         ROUTING:
         - SIMPLE helper_type (input_button, input_boolean, input_select,

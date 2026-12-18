@@ -13,12 +13,8 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
-from .component_api import (
-    ask_component,
-    component_failed,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, component_failed, get_component_caps
 from .core_contract import command_payload, include_core_contract
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
@@ -253,17 +249,13 @@ class LogsManageTools:
         The component waits on the recorder itself. Core's own API shows only
         the queue length, and a job leaves the queue when it starts.
         """
-        try:
-            status = await ask_component(
-                self._client,
-                "recorder_status",
-                entity_ids=[],
-                wait=RECORDER_DRAIN_SECONDS,
-                _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
-            )
-        except HomeAssistantConnectionError as exc:
-            component_failed("ha_mcp_tools/recorder_status", repr(exc), exc)
-            status = None
+        status = await ask_component(
+            self._client,
+            "recorder_status",
+            entity_ids=[],
+            wait=RECORDER_DRAIN_SECONDS,
+            _wait_timeout=RECORDER_DRAIN_SECONDS + _REPLY_MARGIN_SECONDS,
+        )
         # A reply without the bridge's fields counts as no component.
         if status is not None and status.keys() >= _SETTLED_FIELDS:
             settled: bool = status["settled"]

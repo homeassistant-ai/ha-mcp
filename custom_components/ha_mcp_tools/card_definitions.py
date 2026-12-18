@@ -16,11 +16,19 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .card_page import CardCheck, CardToCheck
 from .card_runtime import async_ensure_runtime
-from .custom_cards import CustomCards, async_get_custom_cards, custom_load_status
+from .custom_cards import (
+    CustomCards,
+    PageCheck,
+    async_get_custom_cards,
+    custom_load_status,
+)
 from .frontend_build import (
     _MODULE_ID,
     FrontendBuild,
@@ -51,11 +59,20 @@ _I18N = "ui.panel.lovelace.editor.card."
 _MAX_WARNINGS = 20
 # Leave room for save/readback and transport within the 30-second command wait.
 CARD_WORK_SECONDS = 20.0
+# How long a save or describe waits for the custom-card refresh.
 CUSTOM_WAIT_SECONDS = 5.0
-_Queued = list[tuple[str, str, dict[str, Any]]]
-# Keys a card ignores but an installed plugin reads (card-mod); the editor
-# rejects them only because it cannot show them.
-_ACCEPTED_EXTRAS = frozenset({"card_mod"})
+# How long a save checks cards on the dashboard page.
+CARD_CHECK_SECONDS = 5.0
+# What a card throws because the page is not a browser (a missing API) says
+# nothing about its config, and a TypeError can be either: these are reported
+# as inconclusive. A runaway card the time limit cuts off never gets here:
+# QuickJS interrupts are uncatchable, and that card does not answer.
+_SANDBOX_ERRORS = frozenset(
+    {"ReferenceError", "RangeError", "SyntaxError", "InternalError"}
+)
+_INCONCLUSIVE_ERRORS = _SANDBOX_ERRORS | {"TypeError"}
+_NOT_CHECKED = "Cards were not checked: "
+_STARTING = _NOT_CHECKED + "card checking is still starting; try the save again"
 
 
 def _stored_fields(
@@ -289,140 +306,210 @@ class CardDefinitions(FrontendBuild):
         return self._struct_keys[card_type] is not None
 
     def validate(
-        self, config: dict[str, Any], custom: CustomCards | None = None
+        self,
+        config: dict[str, Any],
+        custom: CustomCards | None = None,
+        *,
+        unavailable: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        deadline: float | None = None,
+        states: dict[str, Any] | None = None,
     ) -> list[str]:
-        """Card type checks and advisory editor-schema diagnostics."""
-        warnings, checked, customs = self._triage(config)
-        notices: list[str] = []
-        unchecked = 0
-        if custom is not None:
-            findings, notices, unchecked = _custom_warnings(custom, customs)
-            warnings.extend(findings)
-        if checked:
-            payload = [{"key": t, "config": c} for _, t, c in checked]
-            results = self._js("validate", {"cards": payload}).get("value") or []
-            for (path, card_type, _), failures in zip(checked, results, strict=False):
-                explained = (self._explain(card_type, f) for f in failures)
-                warnings.extend(
-                    f"{path} ({card_type}): editor schema advisory; runtime support may differ: {e}"
-                    for e in explained
-                    if e
+        """What the frontend shows for each card: its error card and its visual
+        editor's warnings and errors; then inconclusive notices; then the cards
+        that were not checked: without ``custom`` (``unavailable`` says why),
+        on a resource that did not load, not answering, or past the time budget
+        (by ``clock``). A save that waited past ``deadline`` for the page
+        checks no card. ``states``: the state objects the frontend's
+        ``hass.states`` holds for the card editors (``config_states``)."""
+        partial_paths: set[str] = set()
+        positions = [
+            (path, CardToCheck(card, path in partial_paths))
+            for path, card in _cards(config, partial_paths)
+            if path not in partial_paths or _type_written(card)
+        ]
+        warnings: list[str] = []
+        not_checked: list[str] = []
+        if not positions:
+            pass
+        elif custom is None:
+            not_checked.append(unavailable or _unavailable(None))
+        else:
+            report = _page_report(
+                self, custom, config, positions, clock, deadline, states
+            )
+            if report is None:
+                not_checked.append(
+                    _unavailable("the dashboard page could not run them")
                 )
-        # Inconclusive inspection advice must not displace schema findings.
-        warnings.extend(notices)
+            else:
+                warnings = report.found
+                # Inconclusive checks and unanswered editors are coverage too.
+                not_checked = [*report.notices(), *report.not_checked()]
         if len(warnings) > _MAX_WARNINGS:
             more = len(warnings) - _MAX_WARNINGS
             noun = "diagnostic" if more == 1 else "diagnostics"
             warnings = [*warnings[:_MAX_WARNINGS], f"...and {more} more card {noun}"]
-        # Coverage is independent of the diagnostic cap: never hide the cutoff.
-        if unchecked:
-            noun = "card" if unchecked == 1 else "cards"
-            warnings.append(f"{unchecked} custom {noun} not checked (time budget)")
-        return warnings
-
-    def _triage(self, config: dict[str, Any]) -> tuple[list[str], _Queued, _Queued]:
-        """Flag missing or unknown types; queue the cards a validator can check."""
-        warnings: list[str] = []
-        checked: _Queued = []
-        customs: _Queued = []
-        partial: set[str] = set()
-        for path, card in _cards(config, partial):
-            card_type = card.get("type")
-            if not isinstance(card_type, str):
-                # The frontend's createCardElement error for an untyped card.
-                if path not in partial:
-                    warnings.append(f"{path}: no card type configured")
-            elif card_type.startswith("custom:"):
-                if path not in partial:
-                    customs.append((path, card_type, card))
-            elif path in partial and ("${" in card_type or "[[[" in card_type):
-                continue
-            elif card_type not in self._card_types:
-                warnings.append(f"{path}: unknown card type '{card_type}'")
-            elif path not in partial and self._struct_ready(card_type):
-                checked.append((path, card_type, card))
-        return warnings, checked, customs
-
-    def _explain(self, card_type: str, failure: dict[str, Any]) -> str | None:
-        path = ".".join(str(p) for p in failure.get("path") or [])
-        if path in _ACCEPTED_EXTRAS:
-            return None
-        if failure.get("type") == "never" and len(failure.get("path") or []) == 1:
-            return f"'{path}' is not listed in the {card_type} editor schema"
-        message = re.sub(r"^At path: \S+ -- ", "", failure.get("message", ""))
-        return f"{path}: {message}" if path else message
+        # Coverage is independent of the diagnostic cap: never hide what was
+        # not checked.
+        return [*warnings, *not_checked]
 
 
-def _custom_warnings(
-    custom: CustomCards, customs: _Queued
-) -> tuple[list[str], list[str], int]:
-    """Return card findings, grouped inconclusive notices, and unchecked count."""
-    found: list[str] = []
-    inconclusive: dict[tuple[str, str], tuple[str, int]] = {}
-    unchecked = 0
-    deadline = time.monotonic() + CUSTOM_WAIT_SECONDS
-    for index, (path, card_type, card) in enumerate(customs):
-        if time.monotonic() >= deadline:
-            unchecked = len(customs) - index
-            break
-        tag = card_type[len("custom:") :]
-        messages = custom.check(tag, card)
-        if messages is None and custom_load_status(custom).get("state") == "ready":
-            found.append(
-                f"{path} ({card_type}): not found in dashboard resources; "
-                "check the type spelling or whether it loads through extra JavaScript."
-            )
-        for message in messages or []:
-            if message["source"] == "inspection":
-                key = (card_type, message["message"])
-                first, count = inconclusive.get(key, (path, 0))
-                inconclusive[key] = (first, count + 1)
-                continue
-            explained = _explain_message(
-                tag,
-                message["message"],
-                editor=message["source"] == "editor",
-            )
-            if explained is not None:
-                found.append(f"{path} ({card_type}): {explained}")
-    notices = []
-    for (card_type, error), (path, count) in inconclusive.items():
-        location = (
-            f"{path} ({card_type})"
-            if count == 1
-            else f"{card_type} ({count} cards; first at {path})"
-        )
-        explained = _explain_message(card_type, error, inconclusive=True)
-        notices.append(f"{location}: {explained}")
-    return found, notices, unchecked
-
-
-def _explain_message(
-    tag: str, message: str, *, editor: bool = False, inconclusive: bool = False
-) -> str | None:
-    """A custom card's own error, with a struct's unknown-key wording made plain."""
-    if inconclusive:
-        return (
-            f"configuration check inconclusive ({message}); "
-            "this may reflect an unavailable browser API, so it does not establish invalid configuration"
-        )
-    unknown = re.match(r"At path: (\w+) -- Expected a value of type `never`", message)
-    if unknown:
-        key = unknown.group(1)
-        if key in _ACCEPTED_EXTRAS:
-            return None
-        message = (
-            f"'{key}' is not listed in the {tag} editor schema"
-            if editor
-            else f"'{key}' is not a {tag} card option"
-        )
-    else:
-        message = re.sub(r"^At path: (\S+) -- ", r"\1: ", message)
+def _type_written(card: dict[str, Any]) -> bool:
+    """A custom card's child whose type is written out, not left to the
+    parent's templates: the frontend looks that type up."""
+    card_type = card.get("type")
     return (
-        f"editor schema advisory; runtime support may differ: {message}"
-        if editor
-        else message
+        isinstance(card_type, str) and "${" not in card_type and "[[[" not in card_type
     )
+
+
+def _unavailable(reason: str | None) -> str:
+    detail = f" ({reason})" if reason else ""
+    return f"{_NOT_CHECKED}card checking is unavailable{detail}"
+
+
+class _Group:
+    """Cards that share one notice: how many, and the first one's path."""
+
+    def __init__(self) -> None:
+        self.first: dict[Any, str] = {}
+        self.count: dict[Any, int] = {}
+
+    def add(self, key: Any, path: str) -> None:
+        self.first.setdefault(key, path)
+        self.count[key] = self.count.get(key, 0) + 1
+
+    def where(self, key: Any, card_type: str) -> str:
+        path, count = self.first[key], self.count[key]
+        if count == 1:
+            return f"{path} ({card_type})"
+        return f"{card_type} ({count} cards; first at {path})"
+
+
+def _page_report(
+    build: FrontendBuild,
+    custom: CustomCards,
+    config: dict[str, Any],
+    positions: list[tuple[str, CardToCheck]],
+    clock: Callable[[], float],
+    deadline: float | None,
+    states: dict[str, Any] | None,
+) -> _PageReport | None:
+    """The page's answer for each card, or ``None`` when the page could not
+    check them (``deadline``: ``CustomCards.check_cards``)."""
+    try:
+        page: PageCheck = custom.check_cards(
+            build,
+            config,
+            [card for _, card in positions],
+            CARD_CHECK_SECONDS,
+            clock,
+            deadline,
+            states,
+        )
+    except Exception:
+        _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
+        return None
+    report = _PageReport(page)
+    for (path, (card, _)), result in zip(positions, page.cards, strict=True):
+        report.add(path, card, result)
+    return report
+
+
+class _PageReport:
+    """The page's answers turned into what the frontend reports for each card
+    (its error card, its editor's errors and warnings under the frontend's
+    headings), grouped notices, and the cards that were not checked."""
+
+    def __init__(self, page: PageCheck) -> None:
+        self._page = page
+        self.found: list[str] = []
+        self.unchecked = 0
+        self._inconclusive = _Group()
+        self._editorless = _Group()
+        self._unloaded = _Group()
+        self._unanswered = _Group()
+
+    def add(self, path: str, card: dict[str, Any], result: CardCheck) -> None:
+        card_type = str(card.get("type"))
+        if result.state == "unchecked":
+            self.unchecked += 1
+            return
+        if result.state == "unanswered":
+            self._unanswered.add(None, path)
+            return
+        where = f"{path} ({card_type})" if isinstance(card.get("type"), str) else path
+        error = result.error
+        if error is None:
+            pass
+        elif error.defined is False and self._page.not_loaded:
+            # A resource that did not load may define it.
+            self._unloaded.add(None, path)
+        elif error.exception in _INCONCLUSIVE_ERRORS:
+            self._inconclusive.add((card_type, error.exception, error.message), path)
+        else:
+            self.found.append(f"{where}: {error.message}")
+        editor = result.editor
+        if editor is not None and editor.exception is not None:
+            name, message = editor.exception
+            if name in _INCONCLUSIVE_ERRORS:
+                # The editor needs what the page lacks; its messages are no
+                # verdict on the config.
+                self._inconclusive.add((card_type, name, message), path)
+                editor = None
+        if editor is not None:
+            headings = self._page.headings
+            self.found.extend(
+                f"{where}: {headings['error']}: {m}" for m in editor.errors
+            )
+            self.found.extend(
+                f"{where}: {headings['warning']}: {m}" for m in editor.warnings
+            )
+        if result.editor_unchecked is not None:
+            self._editorless.add((card_type, result.editor_unchecked), path)
+
+    def notices(self) -> list[str]:
+        """Inconclusive checks and visual editors that were not checked."""
+        inconclusive, editorless = self._inconclusive, self._editorless
+        notices = [
+            f"{inconclusive.where(key, key[0])}: configuration check inconclusive "
+            f"({key[1]}: {key[2]}); this may reflect an unavailable browser API, "
+            "so it does not establish invalid configuration"
+            for key in inconclusive.first
+        ]
+        notices.extend(
+            f"{editorless.where(key, key[0])}: the card's visual editor "
+            f"was not checked: {key[1]}"
+            for key in editorless.first
+        )
+        return notices
+
+    def not_checked(self) -> list[str]:
+        """The cards that were not checked, and why."""
+        lines = []
+        if self._unloaded.first:
+            resources = "; ".join(
+                f"{r} ({why})" for r, why in self._page.not_loaded.items()
+            )
+            count = self._unloaded.count[None]
+            noun, it = ("custom card", "it") if count == 1 else ("custom cards", "them")
+            lines.append(
+                f"{count} {noun} not checked (first at {self._unloaded.first[None]}): "
+                "these resources did not load on the dashboard page and may define "
+                f"{it}: {resources}"
+            )
+        if self._unanswered.first:
+            count = self._unanswered.count[None]
+            noun, pronoun = ("card", "it") if count == 1 else ("cards", "they")
+            lines.append(
+                f"{count} {noun} not checked: {pronoun} did not answer in the "
+                f"dashboard page (first at {self._unanswered.first[None]})"
+            )
+        if self.unchecked:
+            noun = "card" if self.unchecked == 1 else "cards"
+            lines.append(f"{self.unchecked} {noun} not checked (time budget)")
+        return lines
 
 
 def _schema_expressions(body: str) -> list[str]:
@@ -466,8 +553,9 @@ def _walk_card(
     type_only: set[str] | None = None,
 ) -> None:
     """Collect card positions by the search walk's discovery heuristic (common
-    container keys, not a frontend contract); a custom card's children are
-    only type-checked (``partial``)."""
+    container keys, not a frontend contract). A custom card's children, which
+    that card may fill in or template before the frontend sees them, go in
+    ``type_only``: only their type is looked up."""
     if not isinstance(card, dict) or depth > 50:
         return
     if not container or "type" in card:
@@ -485,8 +573,8 @@ def _walk_card(
             partial=nested_partial,
             type_only=type_only,
         )
-    # entity-filter's ``card`` is skipped: the parent injects its ``entities``,
-    # so its editor struct cannot check it.
+    # entity-filter's ``card`` is skipped: the parent fills in its
+    # ``entities``, so the card as written is not what the frontend creates.
     if (
         card.get("type") == "conditional"
         or str(card.get("type", "")).startswith("custom:")
@@ -609,26 +697,70 @@ async def async_get_definitions(
     return _definitions
 
 
+def _starting(status: dict[str, Any]) -> bool:
+    """The card index or the custom-card refresh is still being built."""
+    building = _build_task is not None and not _build_task.done()
+    return building or status["state"] == "loading"
+
+
+def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:
+    """The state objects of the entities ``config`` names, as the frontend's
+    ``hass.states`` holds them: a card editor reads its entity's there."""
+    states: dict[str, Any] = {}
+    pending = [config]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif isinstance(value, str) and (state := hass.states.get(value)):
+            states[state.entity_id] = json.loads(state.as_dict_json)
+    return states
+
+
 async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> list[str]:
     """Advisory warnings for a saved dashboard; never fails the write."""
+    if not _cards(config):
+        return []
+    custom: CustomCards | None = None
+    deadline = time.monotonic() + CARD_WORK_SECONDS
     try:
         async with asyncio.timeout(CARD_WORK_SECONDS):
             definitions = await async_get_definitions(hass, timeout=15)
             if definitions is None:
-                return []
-            uses_custom = any(
-                str(card.get("type", "")).startswith("custom:")
-                for _, card in _cards(config)
-            )
-            custom = (
-                await async_get_custom_cards(hass, timeout=CUSTOM_WAIT_SECONDS)
-                if uses_custom
-                else None
-            )
+                status = custom_load_status(None)
+                if _starting(status):
+                    return [_STARTING]
+                return [
+                    _unavailable("the frontend's card definitions could not be read")
+                ]
+            custom = await async_get_custom_cards(hass, timeout=CUSTOM_WAIT_SECONDS)
+            unavailable = None
+            if custom is None:
+                status = custom_load_status(None)
+                unavailable = (
+                    _STARTING
+                    if _starting(status)
+                    else _unavailable(status.get("reason"))
+                )
             warnings: list[str] = await hass.async_add_executor_job(
-                definitions.validate, config, custom
+                partial(
+                    definitions.validate,
+                    config,
+                    custom,
+                    unavailable=unavailable,
+                    deadline=deadline,
+                    states=config_states(hass, config),
+                )
             )
             return warnings
+    except TimeoutError:
+        if _starting(custom_load_status(custom)):
+            return [_STARTING]
+        return [
+            f"{_NOT_CHECKED}checking them took longer than {CARD_WORK_SECONDS:g} seconds"
+        ]
     except Exception:
-        _LOGGER.debug("Card validation failed", exc_info=True)
-        return []
+        _LOGGER.warning("Card validation failed", exc_info=True)
+        return [_unavailable("the check failed; see the Home Assistant log")]

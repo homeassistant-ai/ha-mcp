@@ -1,8 +1,8 @@
 """The component's read commands on a real ``hass``: states, blueprints,
-overview, entity enrichment and Assist exposure.
+overview and entity enrichment.
 
-Every state, registry row, issue, notification, exposure setting and
-configuration value is Core's own; the commands run through Core's WebSocket
+Every state, registry row, issue, notification and configuration
+value is Core's own; the commands run through Core's WebSocket
 API (``component_ws``).
 """
 
@@ -15,11 +15,9 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.components import persistent_notification
-from homeassistant.components.homeassistant import exposed_entities
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant, State
 from homeassistant.core_config import async_process_ha_core_config
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -35,13 +33,12 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     WS_BLUEPRINT_GET,
     WS_ENTITY_ENRICH,
-    WS_EXPOSURE,
     WS_OVERVIEW,
     WS_SEARCH,
     WS_STATES,
 )
 
-from ._component_core import ws_call, ws_result
+from ._component_core import ws_result
 from ._core_setup import write_secrets
 from ._executor_spy import executor_jobs, jobs_from
 
@@ -403,7 +400,7 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     assert result["device_registry"] == [
         {
             "id": home["device"],
-            "area_id": home["office"],
+            "effective_area_id": home["office"],
             "labels": [],
             "name": "Lamp Device",
             "name_by_user": None,
@@ -431,6 +428,28 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     repair = next(r for r in result["repairs"] if r["issue_id"] == "active_issue")
     assert (repair["severity"], repair["ignored"]) == ("warning", False)
     assert result["slice_errors"] == []
+
+
+async def test_the_overview_places_a_child_device_in_its_parents_area(
+    hass: HomeAssistant,
+    device_registry: dr.DeviceRegistry,
+    component_ws: MockHAClientWebSocket,
+    home: dict[str, Any],
+) -> None:
+    """The overview would otherwise count its entities in no area."""
+    parent = device_registry.async_get(home["device"])
+    assert parent is not None
+    child = device_registry.async_get_or_create_child(
+        config_entry_id=parent.config_entry_id,
+        identifiers={("test", "child")},
+        name="Outlet",
+        parent_device_id=parent.id,
+    )
+
+    rows = (await ws_result(component_ws, WS_OVERVIEW))["device_registry"]
+
+    areas = {row["id"]: row["effective_area_id"] for row in rows}
+    assert areas[child.id] == home["office"]
 
 
 async def test_overview_leaves_out_the_sections_turned_off(
@@ -511,7 +530,6 @@ def enrich_home(
     )
     entity_registry.async_update_entity(
         lamp.entity_id,
-        aliases=["reading light"],
         area_id=office.id,
         labels={favorites.label_id},
     )
@@ -537,24 +555,30 @@ async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
     assert (await _enrich(component_ws, "light.lamp"))["light.lamp"] == {
+        "effective_area_id": "office",
         "area": "Office",
         "floor": "Upstairs",
         "labels": ["Favorites"],
-        "aliases": ["reading light"],
         "full_name": _full_name(hass, "light.lamp"),
+        "has_entity_name": False,
+        "friendly_name": "Lamp",
     }
 
 
-async def test_enrich_inherits_area_and_labels_from_the_device(
+async def test_enrich_inherits_the_area_but_not_the_labels_of_the_device(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    enriched = (await _enrich(component_ws, "switch.plug"))["switch.plug"]
-    del enriched["aliases"]
-    assert enriched == {
+    # A state without the friendly_name attribute.
+    hass.states.async_set("switch.plug", "on")
+
+    assert (await _enrich(component_ws, "switch.plug"))["switch.plug"] == {
+        "effective_area_id": "garage",
         "area": "Garage",
         "floor": "Downstairs",
-        "labels": ["Auto"],
+        "labels": [],
         "full_name": _full_name(hass, "switch.plug"),
+        "has_entity_name": False,
+        "friendly_name": None,
     }
 
 
@@ -563,11 +587,13 @@ async def test_enrich_keeps_an_unknown_id_with_empty_fields(
 ) -> None:
     """The caller keys the result back to its request."""
     assert (await _enrich(component_ws, "light.ghost"))["light.ghost"] == {
+        "effective_area_id": None,
         "area": None,
         "floor": None,
         "labels": [],
-        "aliases": [],
         "full_name": _full_name(hass, "light.ghost"),
+        "has_entity_name": None,
+        "friendly_name": None,
     }
 
 
@@ -580,112 +606,14 @@ async def test_enrich_of_no_ids_is_empty(
 async def test_enrich_and_search_name_an_entity_alike(
     component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    """Both read the same registry join, so they cannot drift apart."""
+    """For an entity without a device, whose labels search adds."""
     enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
     search = await ws_result(
         component_ws, WS_SEARCH, query="light.lamp", search_types=["entity"]
     )
 
     (hit,) = search["entities"]
-    shared = enriched.keys() - {"full_name"}
+    shared = enriched.keys() - {"effective_area_id", "full_name", "has_entity_name"}
     assert {key: hit[key] for key in shared} == {key: enriched[key] for key in shared}
     # Both carry the name Core composes: search as name, enrich as full_name.
     assert hit["name"] == enriched["full_name"]
-
-
-# --- exposure ---------------------------------------------------------------
-@pytest.fixture
-async def kitchen(
-    hass: HomeAssistant,
-    entity_registry: er.EntityRegistry,
-    area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
-) -> None:
-    """``light.kitchen`` and ``light.attic`` in the Kitchen on the Main floor,
-    with Core's exposed-entities store set up."""
-    assert await async_setup_component(hass, "homeassistant", {})
-    main = floor_registry.async_create("Main")
-    area = area_registry.async_create("Kitchen", floor_id=main.floor_id)
-    for object_id in ("kitchen", "attic"):
-        entry = entity_registry.async_get_or_create(
-            "light", "test", object_id, suggested_object_id=object_id
-        )
-        entity_registry.async_update_entity(entry.entity_id, area_id=area.id)
-
-
-async def test_exposure_reports_only_the_assistants_it_is_exposed_to(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, kitchen: None
-) -> None:
-    """Core's settings list every assistant with any stored option."""
-    exposed_entities.async_expose_entity(hass, "conversation", "light.kitchen", True)
-    exposed_entities.async_expose_entity(hass, "cloud.alexa", "light.kitchen", False)
-    exposed_entities.async_set_assistant_option(
-        hass, "cloud.google_assistant", "light.kitchen", "some_other_option", "x"
-    )
-    hass.states.async_set("light.kitchen", "on", {"friendly_name": "Kitchen Light"})
-
-    result = await ws_result(component_ws, WS_EXPOSURE, entity_id="light.kitchen")
-
-    assert result["exposed_entities"] == {"light.kitchen": {"conversation": True}}
-    info = result["entity_info"]["light.kitchen"]
-    assert (info["friendly_name"], info["domain"]) == ("Kitchen Light", "light")
-    assert (info["area"], info["floor"], info["state"]) == ("Kitchen", "Main", "on")
-
-
-async def test_an_unknown_entity_is_not_exposed_rather_than_an_error(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, kitchen: None
-) -> None:
-    """Core raises "Unknown entity" for it; the legacy list never errors on a
-    junk id."""
-    hass.states.async_set("light.ghost", "on", {"friendly_name": "Ghost"})
-
-    result = await ws_result(component_ws, WS_EXPOSURE, entity_id="light.ghost")
-
-    assert result["exposed_entities"] == {}
-    info = result["entity_info"]["light.ghost"]
-    assert (info["domain"], info["full_name"]) == ("light", None)
-
-
-async def test_an_entity_without_a_state_has_no_live_fields(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, kitchen: None
-) -> None:
-    exposed_entities.async_expose_entity(hass, "conversation", "light.attic", True)
-
-    result = await ws_result(component_ws, WS_EXPOSURE, entity_id="light.attic")
-
-    info = result["entity_info"]["light.attic"]
-    assert "friendly_name" not in info
-    assert "state" not in info
-    assert (info["domain"], info["area"]) == ("light", "Kitchen")
-
-
-@pytest.mark.parametrize(
-    "error",
-    [
-        # Same type as Core's "Unknown entity", another fault (#1813 F4).
-        HomeAssistantError("settings store read failed"),
-        ValueError("Unknown entity"),
-    ],
-)
-async def test_a_failed_settings_read_is_an_error_not_unexposed(
-    component_ws: MockHAClientWebSocket, kitchen: None, error: Exception
-) -> None:
-    """Only Core's own "Unknown entity" means not exposed."""
-    with patch.object(exposed_entities, "async_get_entity_settings", side_effect=error):
-        reply = await ws_call(component_ws, WS_EXPOSURE, entity_id="light.kitchen")
-
-    assert reply["success"] is False
-
-
-async def test_exposure_list_keeps_only_exposed_entities(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, kitchen: None
-) -> None:
-    """Like ``homeassistant/expose_entity/list``, with each id enriched."""
-    exposed_entities.async_expose_entity(hass, "conversation", "light.kitchen", True)
-    exposed_entities.async_expose_entity(hass, "cloud.alexa", "light.attic", False)
-    hass.states.async_set("light.kitchen", "on", {"friendly_name": "Kitchen Light"})
-
-    result = await ws_result(component_ws, WS_EXPOSURE)
-
-    assert result["exposed_entities"] == {"light.kitchen": {"conversation": True}}
-    assert set(result["entity_info"]) == {"light.kitchen"}

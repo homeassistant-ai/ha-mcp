@@ -10,7 +10,8 @@ from ..client.exceptions import HomeAssistantAPIError, HomeAssistantCommandNotSe
 from ..client.models import ErrorLogPage
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component, component_unusable_warning, get_component_caps
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, get_component_caps
 from .helpers import raise_tool_error
 from .supervisor_log_reader import component_journal_page, journal_fallback_warning
 
@@ -158,7 +159,17 @@ async def core_log_window(
                 ),
             )
         )
-    requested = max(MIN_LOG_WINDOW_LINES, lines if reply else (plain_lines or lines))
+    return await core_api_log_window(
+        client, lines if reply else (plain_lines or lines), offset, warning
+    )
+
+
+async def core_api_log_window(
+    client: Any, lines: int, offset: int | str, warning: str
+) -> CoreLogWindow:
+    """The window from Core's public log API, which needs no component;
+    ``warning`` says why the component did not serve it."""
+    requested = max(MIN_LOG_WINDOW_LINES, lines)
     try:
         page = await client.get_error_log(lines=requested, offset=offset)
     except HomeAssistantAPIError as exc:

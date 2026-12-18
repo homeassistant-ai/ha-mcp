@@ -147,19 +147,21 @@ def _legacy_restart_pending(hass: HomeAssistant) -> bool:
     return legacy_restart_pending(hass)
 
 
-def _bind_host_selector() -> SelectSelector:
+def _bind_host_selector(common: dict[str, str]) -> SelectSelector:
     """Network-access dropdown shared by the setup step and the options form.
 
-    Inline labels: hassfest forbids dots in translation keys, so the
-    IP-valued options cannot use strings.json selector translations.
+    hassfest forbids dots in translation keys, so the IP-valued options cannot
+    use strings.json selector translations; their labels come from ``common``.
     """
     return SelectSelector(
         SelectSelectorConfig(
             options=[
                 SelectOptionDict(
-                    value=BIND_HOST_LOOPBACK, label="This machine only (loopback)"
+                    value=BIND_HOST_LOOPBACK, label=common["network_access_loopback"]
                 ),
-                SelectOptionDict(value=BIND_HOST_ALL, label="Local network"),
+                SelectOptionDict(
+                    value=BIND_HOST_ALL, label=common["network_access_lan"]
+                ),
             ],
             mode=SelectSelectorMode.DROPDOWN,
         )
@@ -328,6 +330,7 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
                         ),
                     },
                 )
+        common, _ = await _common_strings(self.hass)
         return self.async_show_form(
             step_id="server",
             errors=errors,
@@ -357,7 +360,7 @@ class HaMcpToolsConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(
                         OPT_BIND_HOST,
                         default=values.get(OPT_BIND_HOST, BIND_HOST_LOOPBACK),
-                    ): _bind_host_selector(),
+                    ): _bind_host_selector(common),
                 }
             ),
         )
@@ -483,6 +486,7 @@ class HaMcpServerOptionsFlow(OptionsFlow):
         # as an intentional clear, matching Home Assistant's frontend payload.
         form_values = opts if user_input is None else {**opts, **user_input}
         suggested_values = opts if user_input is None else user_input
+        common, language = await _common_strings(getattr(self, "hass", None))
         schema = vol.Schema(
             {
                 # Authentication mode first, directly under the connect URLs
@@ -510,7 +514,7 @@ class HaMcpServerOptionsFlow(OptionsFlow):
                 vol.Required(
                     OPT_BIND_HOST,
                     default=form_values.get(OPT_BIND_HOST, DEFAULT_BIND_HOST),
-                ): _bind_host_selector(),
+                ): _bind_host_selector(common),
                 vol.Optional(
                     OPT_SERVER_URL,
                     # Only a genuinely saved override is suggested, and as
@@ -637,7 +641,6 @@ class HaMcpServerOptionsFlow(OptionsFlow):
         # the unsaved form state) when the panel is off so the link cannot point
         # at a route that 404s. The separator keeps the surrounding prose spaced
         # correctly whether the sentence is present or empty.
-        common, language = await _common_strings(getattr(self, "hass", None))
         panel_hint = (
             _sentence_prefix(
                 common["panel_hint"], language, _COMMON_FALLBACKS["panel_hint"]
@@ -854,6 +857,7 @@ class HaMcpServerOptionsFlow(OptionsFlow):
             lan = _fill(
                 common,
                 "connect_local_lan",
+                option=common["network_access_lan"],
                 url=f"http://<home-assistant-ip>:{port}{secret_path}",
             )
             hint += f"\n{lan}"
@@ -874,7 +878,13 @@ class HaMcpServerOptionsFlow(OptionsFlow):
         """
         configured_mode = str(self.config_entry.options.get(OPT_WEBHOOK_AUTH) or "")
         if configured_mode != WEBHOOK_AUTH_LEGACY:
-            return common["oauth_select_legacy_mode"]
+            modes = "selector.server_webhook_auth.options"
+            return _fill(
+                common,
+                "oauth_select_legacy_mode",
+                sign_in_mode=common[f"{modes}.{WEBHOOK_AUTH_HA}"],
+                secret_url_mode=common[f"{modes}.{WEBHOOK_AUTH_NONE}"],
+            )
         client_id = self.config_entry.data.get(DATA_OAUTH_CLIENT_ID)
         client_secret = self.config_entry.data.get(DATA_OAUTH_CLIENT_SECRET)
         if not client_id or not client_secret:

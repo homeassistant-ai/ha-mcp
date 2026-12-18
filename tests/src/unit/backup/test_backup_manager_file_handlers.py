@@ -287,8 +287,8 @@ async def test_restoring_a_whole_yaml_file_replaces_it_verbatim(
     core_client: HomeAssistantClient,
     file_snapshot_manager: bm.BackupManager,
 ) -> None:
-    """``write_file`` rejects config files, so the whole-file restore goes
-    through the YAML edit service's ``replace_file``."""
+    """``write_file`` by default rejects config files, so the whole-file restore
+    goes through the YAML edit service's ``replace_file``."""
     await write_config_files(hass, {"configuration.yaml": "a: changed\n"})
 
     await _handler(file_snapshot_manager, "yaml_file").restore(

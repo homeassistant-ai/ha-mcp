@@ -1,5 +1,5 @@
-"""``send_command``, ``send_command_collecting`` and ``send_command_with_event``
-against Core's ``websocket_api``.
+"""``send_command`` and ``send_command_collecting`` against Core's
+``websocket_api``, plus the never-sent guards of the subscribing commands.
 
 Core's answer, rejection or silence reaches the caller as what it is, and a
 caller that goes away leaves nothing registered behind it.
@@ -61,35 +61,6 @@ async def test_a_rejected_command_raises_with_cores_message_and_code(
     assert exc.value.code == "unknown_command"
 
 
-async def test_a_rejected_command_with_event_raises_with_cores_message(
-    core_client: HomeAssistantClient,
-) -> None:
-    async with connected_ws(core_client) as client:
-        with pytest.raises(HomeAssistantCommandError) as exc:
-            await client.send_command_with_event("no_such/command")
-
-    assert str(exc.value) == "Command failed: Unknown command."
-    assert exc.value.code == "unknown_command"
-
-
-async def test_an_event_before_the_result_is_paired_as_the_event(
-    core_client: HomeAssistantClient,
-) -> None:
-    """``render_template`` reports a template warning before its result (#2522).
-
-    Taken for the result, it made the command read as failed with an empty
-    error, and the warning was lost.
-    """
-    async with connected_ws(core_client) as client:
-        result, event = await client.send_command_with_event(
-            "render_template", template="{{ no_such_var }}", report_errors=True
-        )
-
-    assert (result["type"], result["success"]) == ("result", True)
-    assert event["event"]["level"] == "WARNING"
-    assert "no_such_var" in event["event"]["error"]
-
-
 async def test_a_cancelled_command_leaves_no_pending_future(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -116,26 +87,6 @@ async def test_a_cancelled_command_leaves_no_pending_future(
         await open_gate(hass)
 
 
-async def test_a_command_with_event_cancelled_in_its_send_leaves_nothing(
-    core_client: HomeAssistantClient,
-) -> None:
-    """Both the result and the event registration go with the caller."""
-    async with connected_ws(core_client) as client:
-        with registered() as seen, answers_unread(client):
-            with stalled_send(client) as written:
-                command = asyncio.create_task(
-                    client.send_command_with_event("subscribe_events", event_type=EVENT)
-                )
-                await written.wait()
-                assert await seen.alive() == ["pending", "event"]
-                command.cancel()
-                with pytest.raises(asyncio.CancelledError):
-                    _ = await command
-            del command
-
-            assert await seen.alive() == []
-
-
 async def test_collected_events_come_back_and_cores_subscription_is_released(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -144,9 +95,7 @@ async def test_collected_events_come_back_and_cores_subscription_is_released(
     async with connected_ws(core_client) as client:
         with registered() as seen:
             command = asyncio.create_task(
-                client.send_command_collecting(
-                    "subscribe_events", listen=1, event_type=EVENT
-                )
+                client.send_command_collecting("subscribe_events", 1, event_type=EVENT)
             )
             await until(lambda: subscribed(hass) == 1)
             for n in range(MAX_COLLECTED_EVENTS + 1):
@@ -169,9 +118,7 @@ async def test_a_dropped_connection_ends_the_listen_window_with_the_events_so_fa
     and the release, impossible now, is reported as unconfirmed."""
     async with connected_ws(core_client) as client:
         command = asyncio.create_task(
-            client.send_command_collecting(
-                "subscribe_events", listen=30, event_type=EVENT
-            )
+            client.send_command_collecting("subscribe_events", 30, event_type=EVENT)
         )
         await until(lambda: subscribed(hass) == 1)
         hass.bus.async_fire(EVENT, {"n": 0})
@@ -198,7 +145,7 @@ async def test_a_release_without_an_answer_is_tried_again(
         with received(hass, "unsubscribe_events") as core:
             async with unanswered(hass, "unsubscribe_events", monkeypatch):
                 out = await client.send_command_collecting(
-                    "subscribe_events", listen=0, event_type=EVENT
+                    "subscribe_events", 0, event_type=EVENT
                 )
             await until(lambda: subscribed(hass) == 0)
 
@@ -216,7 +163,7 @@ async def test_a_command_holding_no_subscription_says_so(
     core_client: HomeAssistantClient,
 ) -> None:
     async with connected_ws(core_client) as client:
-        out = await client.send_command_collecting("get_config", listen=0)
+        out = await client.send_command_collecting("get_config", 0)
 
     assert out["success"] is True
     assert (out["events"], out["held_subscription"]) == ([], False)
@@ -235,7 +182,7 @@ async def test_a_collecting_command_cancelled_in_its_send_releases_cores_subscri
             with stalled_send(client) as written:
                 command = asyncio.create_task(
                     client.send_command_collecting(
-                        "subscribe_events", listen=0, event_type=EVENT
+                        "subscribe_events", 0, event_type=EVENT
                     )
                 )
                 await written.wait()
@@ -261,7 +208,7 @@ async def test_a_collecting_command_cancelled_awaiting_its_answer_releases_at_on
             with answers_unread(client):
                 command = asyncio.create_task(
                     client.send_command_collecting(
-                        "subscribe_events", listen=0, event_type=EVENT
+                        "subscribe_events", 0, event_type=EVENT
                     )
                 )
                 await until(lambda: subscribed(hass) == 1)
@@ -287,7 +234,7 @@ async def test_a_collecting_command_left_unanswered_releases_on_a_late_answer(
         async with connected_ws(core_client) as client:
             with registered() as seen:
                 send = client.send_command_collecting(
-                    "execute_script", listen=0, sequence=HELD_SCRIPT, _wait_timeout=0.05
+                    "execute_script", 0, sequence=HELD_SCRIPT, _wait_timeout=0.05
                 )
                 if unanswered == "timed_out":
                     with pytest.raises(HomeAssistantCommandTimeout):
@@ -326,7 +273,7 @@ async def test_a_late_failure_of_an_unanswered_command_is_logged(
             with pytest.raises(HomeAssistantCommandTimeout):
                 await client.send_command_collecting(
                     "execute_script",
-                    listen=0,
+                    0,
                     sequence=[*HELD_SCRIPT, {"action": "no_such.action"}],
                     _wait_timeout=0.05,
                 )
@@ -339,29 +286,24 @@ async def test_a_late_failure_of_an_unanswered_command_is_logged(
         await open_gate(hass)
 
 
-async def test_a_command_with_event_cancelled_awaiting_its_event_leaves_nothing(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+async def test_a_late_refusal_is_logged_without_the_refused_value(
+    core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Once the caller is gone no event will ever claim the registration."""
+    """The value can be a secret, and this line shows at the default log level."""
     async with connected_ws(core_client) as client:
-        with registered() as seen:
-            command = asyncio.create_task(
-                client.send_command_with_event("subscribe_events", event_type=EVENT)
+        with answers_unread(client), pytest.raises(HomeAssistantCommandTimeout):
+            await client.send_command_collecting(
+                "subscribe_events", 0, event_type=8642975, _wait_timeout=0.05
             )
-            await until(lambda: subscribed(hass) == 1)
-            # Answered in order: the command has its result and waits for
-            # the event.
-            assert await client.ping() is True
-            result = seen.pending[0]()
-            assert result is not None and result.done()
-            del result
+        assert await client.ping() is True
 
-            command.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                _ = await command
-            del command
-
-            assert await seen.alive() == []
+    (late,) = [
+        record.getMessage()
+        for record in caplog.records
+        if "Late answer to subscribe_events" in record.getMessage()
+    ]
+    assert "'error_code': 'invalid_format'" in late
+    assert "8642975" not in late
 
 
 async def test_a_failed_send_raises_the_original_error_not_never_sent(
@@ -397,7 +339,33 @@ async def test_a_command_on_a_closed_socket_is_never_sent(
     with pytest.raises(HomeAssistantCommandNotSent):
         await client.send_command("ping")
     with pytest.raises(HomeAssistantCommandNotSent):
-        await client.send_command_collecting("ping", listen=0)
+        await client.send_command_collecting("ping", 0)
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_command("ping")
+    with pytest.raises(HomeAssistantCommandNotSent):
+        await client.subscribe_events("state_changed")
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        "send_command",
+        "subscribe_command",
+        "subscribe_events",
+    ],
+)
+async def test_a_command_left_without_a_socket_is_never_sent(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch, send: str
+) -> None:
+    """The readiness check passed, but a disconnect took the socket while the
+    command waited to send: nothing went out, and nothing is left registered
+    to keep the connection out of the pool's eviction."""
+    async with connected_ws(core_client) as client:
+        with monkeypatch.context() as gone:
+            gone.setattr(client, "websocket", None)
+            with pytest.raises(HomeAssistantCommandNotSent):
+                await getattr(client, send)("ping")
+        assert not client.in_use
 
 
 async def test_an_explicit_wait_replaces_the_default(
@@ -425,22 +393,30 @@ async def test_a_command_without_a_wait_gives_up_at_the_default(
             await client.send_command("ping")
 
 
-async def test_a_command_field_named_wait_timeout_is_sent(
-    core_client: HomeAssistantClient,
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [
+        ("send_command", ()),
+        ("send_command_collecting", (0,)),
+        ("subscribe_command", ()),
+    ],
+)
+@pytest.mark.parametrize("field", ["command_type", "listen", "wait_timeout", "self"])
+async def test_a_command_field_named_like_a_client_option_is_sent(
+    core_client: HomeAssistantClient, method: str, options: tuple[int, ...], field: str
 ) -> None:
     """Only the underscored control keyword is the client's; Core refuses the
     field here, which shows it arrived."""
     async with connected_ws(core_client) as client:
         with pytest.raises(HomeAssistantCommandError) as exc:
-            await client.send_command("ping", wait_timeout=99)
+            await getattr(client, method)("ping", *options, **{field: 99})
 
     assert exc.value.code == "invalid_format"
-    assert "'wait_timeout': 99" in str(exc.value)
+    assert f"'{field}': 99" in str(exc.value)
 
 
-@pytest.mark.parametrize("kind", ["pending_request", "event_response"])
-async def test_dropping_a_failed_future_retrieves_its_exception(kind: str) -> None:
-    """A connection drop fails every registered future; dropped unread, each
+async def test_dropping_a_failed_future_retrieves_its_exception() -> None:
+    """A connection drop fails every registered future; dropped unread, it
     logs an ERROR "Future exception was never retrieved" at collection."""
     loop = asyncio.get_running_loop()
     previous_handler = loop.get_exception_handler()
@@ -448,15 +424,15 @@ async def test_dropping_a_failed_future_retrieves_its_exception(kind: str) -> No
     loop.set_exception_handler(lambda _loop, context: reported.append(context))
     try:
         state = WebSocketConnectionState()
-        failed = getattr(state, f"register_{kind}")(7)
+        failed = state.register_pending_request(7)
         failed.set_exception(HomeAssistantConnectionError("connection went away"))
         del failed
-        getattr(state, f"cancel_{kind}")(7)
+        state.cancel_pending_request(7)
         gc.collect()
     finally:
         loop.set_exception_handler(previous_handler)
 
-    assert getattr(state, f"resolve_{kind}")(7) is None
+    assert state.resolve_pending_request(7) is None
     assert not [c for c in reported if "never retrieved" in str(c.get("message"))]
 
 
@@ -465,10 +441,7 @@ async def test_dropping_an_already_cancelled_future_does_not_raise() -> None:
     future's exception there would raise out of it."""
     state = WebSocketConnectionState()
     state.register_pending_request(7).cancel()
-    state.register_event_response(11).cancel()
 
     state.cancel_pending_request(7)
-    state.cancel_event_response(11)
 
     assert state.resolve_pending_request(7) is None
-    assert state.resolve_event_response(11) is None

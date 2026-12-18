@@ -10,11 +10,7 @@ cards through their real QuickJS sandbox.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
-import io
 import logging
-import tarfile
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -36,18 +32,19 @@ from .._card_definitions_core import (
     counted_full_collections,
     dcw,
     describe_mod,
+    not_in_the_editor,
     real_definitions,
 )
 from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
-from .._card_definitions_core import stalled_card_download as stalled_card_download
+from .._card_definitions_core import page_cards as page_cards
+from .._card_definitions_core import stalled_card_refresh as stalled_card_refresh
 
 __all__ = ["cc", "cd", "dcw", "describe_mod"]
 
 _PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
-_ADVISORY = "editor schema advisory; runtime support may differ"
 # A card type no frontend registers.
 _NO_SUCH_CARD = "no-such-card"
 # Built-in cards whose editor has no form.
@@ -60,7 +57,7 @@ _CARDS_WITHOUT_A_FORM = (
 
 
 def _paths(warnings: list[str]) -> list[str]:
-    return [warning.split(":")[0] for warning in warnings]
+    return [warning.split(":")[0].split(" (")[0] for warning in warnings]
 
 
 def _views(*cards: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +83,7 @@ def _option_names(fields: list[dict[str, Any]]) -> list[str]:
 
 
 def test_every_card_position_is_checked_except_an_entity_filters_card(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
     """A card in a stack, a section or a conditional is checked; an
     entity-filter's ``card`` is not (its parent fills it in)."""
@@ -103,7 +100,8 @@ def test_every_card_position_is_checked_except_an_entity_filters_card(
                     },
                     {
                         "type": "entity-filter",
-                        "entities": [],
+                        "entities": ["light.x"],
+                        "state_filter": ["on"],
                         "card": {"title": "rows"},
                     },
                 ],
@@ -113,7 +111,7 @@ def test_every_card_position_is_checked_except_an_entity_filters_card(
         ]
     }
 
-    assert _paths(definitions.validate(config)) == [
+    assert _paths(definitions.validate(config, page_cards)) == [
         "views[0].cards[0]",
         "views[0].cards[1].cards[0]",
         "views[0].cards[2].card",
@@ -122,8 +120,9 @@ def test_every_card_position_is_checked_except_an_entity_filters_card(
 
 
 def test_a_card_without_a_type_or_with_a_misspelt_one_is_flagged(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
+    """The frontend's own error card names each problem."""
     cards: list[dict[str, Any]] = [
         {"entity": "light.x"},
         {"type": "tyle"},
@@ -131,16 +130,17 @@ def test_a_card_without_a_type_or_with_a_misspelt_one_is_flagged(
         {"type": "tile", "entity": "light.x"},
     ]
 
-    warnings = definitions.validate(_views(*cards))
+    warnings = definitions.validate(_views(*cards), page_cards)
 
     assert warnings == [
-        "views[0].cards[0]: no card type configured",
-        "views[0].cards[1]: unknown card type 'tyle'",
+        "views[0].cards[0]: No card type configured",
+        "views[0].cards[1] (tyle): Unknown type encountered: tyle",
+        "views[0].cards[2] (custom:x-card): Custom element doesn't exist: x-card.",
     ]
 
 
 def test_header_and_a_custom_cards_children_are_checked_but_not_its_metadata(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
     config = {
         "views": [
@@ -169,18 +169,33 @@ def test_header_and_a_custom_cards_children_are_checked_but_not_its_metadata(
         ]
     }
 
-    assert definitions.validate(config) == [
-        f"views[0].header.card: unknown card type '{_NO_SUCH_CARD}'",
-        'views[0].cards[0].custom_fields["nested"].card.states["on"]: '
-        + "unknown card type 'tyle'",
+    assert definitions.validate(config, page_cards) == [
+        (
+            f"views[0].header.card ({_NO_SUCH_CARD}): "
+            f"Unknown type encountered: {_NO_SUCH_CARD}"
+        ),
+        (
+            "views[0].cards[0] (custom:button-card): "
+            "Custom element doesn't exist: button-card."
+        ),
+        (
+            'views[0].cards[0].custom_fields["nested"].card (custom:state-switch): '
+            "Custom element doesn't exist: state-switch."
+        ),
+        (
+            'views[0].cards[0].custom_fields["nested"].card.states["on"] (tyle): '
+            "Unknown type: tyle"
+        ),
     ]
 
 
 def test_warnings_are_capped_and_say_how_many_were_left_out(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
-    few = definitions.validate(_views({"type": "a"}, {"type": "b"}))
-    many = definitions.validate(_views(*({"type": f"t{i}"} for i in range(25))))
+    few = definitions.validate(_views({"type": "a"}, {"type": "b"}), page_cards)
+    many = definitions.validate(
+        _views(*({"type": f"t{i}"} for i in range(25))), page_cards
+    )
 
     assert len(few) == 2
     left_out = 25 - (len(many) - 1)
@@ -188,31 +203,31 @@ def test_warnings_are_capped_and_say_how_many_were_left_out(
     assert many[-1] == f"...and {left_out} more card diagnostics"
 
 
-def test_an_option_the_editor_does_not_list_is_flagged_but_card_mod_is_not(
-    definitions: cd.CardDefinitions,
+def test_an_option_the_editor_does_not_take_is_reported_as_the_frontend_does(
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
+    """The card's visual editor answers each config; with no card-mod installed
+    it does not take ``card_mod`` either."""
     cards: list[dict[str, Any]] = [
-        {"type": "tile", "colour": "red"},
-        {"type": "tile", "card_mod": {"style": "x"}},
-        {"type": "tile", "tap_action": {"action": "bad"}},
+        {"type": "tile", "entity": "light.x", "colour": "red"},
+        {"type": "tile", "entity": "light.x", "card_mod": {"style": "x"}},
+        {"type": "tile", "entity": "light.x", "tap_action": {"action": "bad"}},
         {"type": "tile", "entity": "light.x"},
     ]
 
-    warnings = definitions.validate(_views(*cards))
+    warnings = definitions.validate(_views(*cards), page_cards)
 
-    assert len(warnings) == 2
-    assert warnings[0] == (
-        f"views[0].cards[0] (tile): {_ADVISORY}: "
-        "'colour' is not listed in the tile editor schema"
-    )
-    assert warnings[1].startswith(
-        f"views[0].cards[2] (tile): {_ADVISORY}: tap_action.action: Expected one of"
-    )
-    assert '"bad"' in warnings[1]
+    assert warnings[:2] == [
+        f"views[0].cards[0] (tile): {not_in_the_editor('colour')}",
+        f"views[0].cards[1] (tile): {not_in_the_editor('card_mod')}",
+    ]
+    [action] = warnings[2:]
+    assert action.startswith("views[0].cards[2] (tile): ")
+    assert "'tap_action.action'" in action and '"bad"' in action
 
 
 def test_card_types_carry_the_names_the_frontend_translates(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
     listed = {card["type"]: card for card in definitions.card_types()}
 
@@ -221,11 +236,12 @@ def test_card_types_carry_the_names_the_frontend_translates(
         assert listed[card_type]["description"] == card_description(card_type)
     # A card the frontend registers but never names is known, not listed.
     assert "shopping-list" not in listed
-    assert definitions.validate(_views({"type": "shopping-list"})) == []
+    shopping_list = {"type": "shopping-list", "entity": "todo.shopping_list"}
+    assert definitions.validate(_views(shopping_list), page_cards) == []
 
 
 def test_the_index_keeps_inherited_cards_but_excludes_dialogs(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
     """A card with no translated name is a card when it implements, or inherits,
     ``setConfig`` (``shopping-list``); a dialog registered under a ``hui-*-card``
@@ -233,11 +249,11 @@ def test_the_index_keeps_inherited_cards_but_excludes_dialogs(
     cards: list[dict[str, Any]] = [
         {"type": "horizontal-stack", "cards": []},
         {"type": "dialog-edit"},
-        {"type": "shopping-list"},
+        {"type": "shopping-list", "entity": "todo.shopping_list"},
     ]
 
-    assert definitions.validate(_views(*cards)) == [
-        "views[0].cards[1]: unknown card type 'dialog-edit'"
+    assert definitions.validate(_views(*cards), page_cards) == [
+        "views[0].cards[1] (dialog-edit): Unknown type encountered: dialog-edit"
     ]
 
 
@@ -274,26 +290,36 @@ def test_a_card_without_an_editor_form_lists_no_fields_and_claims_no_coverage(
 
 
 def test_every_option_a_form_lists_is_accepted_and_an_unlisted_one_is_flagged(
-    definitions: cd.CardDefinitions,
+    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
 ) -> None:
     """A description that listed an editor-only option would have the caller write
-    a config the card rejects; the validator and the description agree for every
-    built-in card whose stored struct could be read."""
-    checked = []
-    for card in definitions.card_types():
-        card_type = card["type"]
-        described = definitions.describe(card_type)
-        assert described is not None
-        if described.get("field_coverage") != "partial":
-            continue
-        options = dict.fromkeys(_option_names(described["fields"]))
-        listed = definitions.validate(_views({"type": card_type, **options}))
-        unlisted = definitions.validate(_views({"type": card_type, "unlisted": 1}))
-        assert not [w for w in listed if "is not listed" in w], card_type
-        assert [w for w in unlisted if "'unlisted' is not listed" in w], card_type
-        checked.append(card_type)
+    a config the card rejects; the frontend's editor and the description agree
+    for every built-in card whose stored struct could be read."""
+    described = {
+        card["type"]: definitions.describe(card["type"])
+        for card in definitions.card_types()
+    }
+    options = {
+        card_type: dict.fromkeys(_option_names(d["fields"]))
+        for card_type, d in described.items()
+        if d is not None and d.get("field_coverage") == "partial"
+    }
+    # One page loads every card type; each check below reuses it.
+    definitions.validate(_views(*({"type": t} for t in options)), page_cards)
 
-    assert {"tile", "entity", "area", "map"} <= set(checked)
+    for card_type, names in options.items():
+        listed = definitions.validate(_views({"type": card_type, **names}), page_cards)
+        unlisted = definitions.validate(
+            _views({"type": card_type, "unlisted": 1}), page_cards
+        )
+        assert not [
+            w for w in listed if any(not_in_the_editor(n) in w for n in names)
+        ], card_type
+        assert (
+            f"views[0].cards[0] ({card_type}): {not_in_the_editor('unlisted')}"
+            in unlisted
+        ), card_type
+    assert {"tile", "entity", "area", "map"} <= set(options)
 
 
 def test_describe_lists_the_stored_options_the_form_lacks_once(
@@ -351,9 +377,12 @@ async def test_card_warnings_never_fail_a_write(
 ) -> None:
     """The check is advice: a dashboard it cannot check still saves."""
     unreadable = {"views": [{"cards": [{"type": "tile", "entity": object()}]}]}
-    flagged = {"views": [{"cards": [{"type": "tile", "colour": "red"}]}]}
+    flagged = {
+        "views": [{"cards": [{"type": "tile", "entity": "light.x", "colour": "red"}]}]
+    }
 
-    assert await cd.async_card_warnings(hass, unreadable) == []
+    [unchecked] = await cd.async_card_warnings(hass, unreadable)
+    assert "not checked" in unchecked
     assert len(await cd.async_card_warnings(hass, flagged)) == 1
 
 
@@ -376,18 +405,20 @@ async def test_first_use_shares_one_background_index_build(
 async def test_a_stuck_index_build_cannot_hold_a_saved_write(
     hass: HomeAssistant, card_index: CardIndex, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A save whose check outlasts its budget says the cards were not checked
+    and that a retry may check them, rather than saying nothing."""
     config = _views({"type": "tyle"})
     card_index.frontend.hold()
     with monkeypatch.context() as short_budget:
         short_budget.setattr(cd, "CARD_WORK_SECONDS", 0.05)
 
-        warnings = await asyncio.wait_for(cd.async_card_warnings(hass, config), 2)
+        [notice] = await asyncio.wait_for(cd.async_card_warnings(hass, config), 2)
 
-    assert warnings == []
+    assert "not checked" in notice and "try the save again" in notice
     card_index.frontend.release()
     assert await cd.async_get_definitions(hass, timeout=10) is not None
     assert await cd.async_card_warnings(hass, config) == [
-        "views[0].cards[0]: unknown card type 'tyle'"
+        "views[0].cards[0] (tyle): Unknown type encountered: tyle"
     ]
 
 
@@ -464,7 +495,7 @@ async def test_describe_without_the_component_says_so(
 async def test_describe_timeout_reaches_the_caller_as_a_timeout(
     hass: HomeAssistant,
     card_index: CardIndex,
-    stalled_card_download: None,
+    stalled_card_refresh: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -481,7 +512,7 @@ async def test_describe_timeout_reaches_the_caller_as_a_timeout(
 
 async def test_a_slow_custom_refresh_still_lists_the_builtin_cards(
     card_index: CardIndex,
-    stalled_card_download: None,
+    stalled_card_refresh: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -530,46 +561,67 @@ def test_resource_urls_map_to_files_inside_www(tmp_path: Path) -> None:
         assert cc.resource_path(tmp_path, url) is None, url
 
 
-def _tarball(worker: str) -> bytes:
-    buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        data = worker.encode()
-        info = tarfile.TarInfo("package/worker.js")
-        info.size = len(data)
-        archive.addfile(info, io.BytesIO(data))
-    return buffer.getvalue()
-
-
-def test_linkedom_is_checked_and_made_a_scoped_script(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_card_finds_the_templates_its_dashboard_defines(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:
-    tarball = _tarball(
-        "export const shared = 1;\n"
-        "function parseHTML() {}\nclass GlobalEvent {}\n"
-        "export { parseHTML, GlobalEvent as Event };\n"
+    """#3407: button-card reads ``button_card_templates`` from the dashboard the
+    frontend holds (``hui-root``), so a template defined there is not missing;
+    one defined nowhere is, in the card's own words."""
+    # button-card v7.1.1's own getLovelace(), as JavaScript
+    # (custom-cards/button-card, src/helpers.ts at tag v7.1.1).
+    get_lovelace = """
+function getLovelace() {
+  let root = document.querySelector('home-assistant');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('home-assistant-main');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('app-drawer-layout partial-panel-resolver, ha-drawer partial-panel-resolver');
+  root = (root && root.shadowRoot) || root;
+  root = root && root.querySelector('ha-panel-lovelace');
+  root = root && root.shadowRoot;
+  root = root && root.querySelector('hui-root');
+  if (root) {
+    const ll = root.lovelace;
+    ll.current_view = root?._curView ?? 0;
+    return ll;
+  }
+  return null;
+}
+"""
+    lookup = (
+        "var ll = getLovelace();"
+        "var templates = (ll && ll.config.button_card_templates) || {};"
+        "[].concat(c.template || []).forEach(function (t) {"
+        '  if (!templates[t]) throw new Error("Button-card template \'" + t'
+        '    + "\' is missing!"); });'
     )
-    digest = base64.b64encode(hashlib.sha512(tarball).digest()).decode()
-    monkeypatch.setattr(cc, "LINKEDOM_INTEGRITY", f"sha512-{digest}")
+    card = card_file(tmp_path / "button-card.js", "button-card", lookup)
+    card.write_text(get_lovelace + card.read_text(encoding="utf-8"), encoding="utf-8")
+    page_cards.refresh([card])
+    config = {
+        "button_card_templates": {"hw_statistik": {"color": "red"}},
+        **_views(
+            {"type": "custom:button-card", "template": "hw_statistik"},
+            {"type": "custom:button-card", "template": ["hw_statistik", "nowhere"]},
+        ),
+    }
 
-    script = cc.dom_script(tarball)
-
-    assert script.startswith("(function () {\nconst shared = 1;")
-    assert script.endswith(
-        "globalThis.__linkedom = {parseHTML: parseHTML, Event: GlobalEvent};\n})();"
-    )
-    monkeypatch.setattr(cc, "LINKEDOM_INTEGRITY", "sha512-other")
-    with pytest.raises(ValueError, match="integrity"):
-        cc.dom_script(tarball)
+    assert definitions.validate(config, page_cards) == [
+        (
+            "views[0].cards[1] (custom:button-card): "
+            "Button-card template 'nowhere' is missing!"
+        )
+    ]
 
 
 @pytest.mark.usefixtures("fresh_card_state")
-def test_custom_card_messages_read_plainly(
-    tmp_path: Path, custom_cards: cc.CustomCards, definitions: cd.CardDefinitions
+def test_a_custom_cards_message_reaches_the_save_as_the_frontend_shows_it(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:
-    """A card throws what its ``setConfig`` is told to; the warning names the
-    option and leaves out the struct's framing."""
+    """What a card's ``setConfig`` throws is the error card's text, unchanged."""
     never = "At path: colour -- Expected a value of type `never`, but received: `1`"
-    custom_cards.refresh(
+    page_cards.refresh(
         [
             card_file(
                 tmp_path / "my-card.js",
@@ -578,28 +630,18 @@ def test_custom_card_messages_read_plainly(
             )
         ]
     )
-    fails = [
-        never,
-        never.replace("colour", "card_mod"),
-        "At path: size -- Expected a number",
-        "value.series is missing",
-    ]
-    cards = [{"type": "custom:my-card", "fail": message} for message in fails]
+    cards = [{"type": "custom:my-card", "fail": never}, {"type": "custom:my-card"}]
 
-    warnings = definitions.validate(_views(*cards), custom_cards)
+    warnings = definitions.validate(_views(*cards), page_cards)
 
-    assert warnings == [
-        "views[0].cards[0] (custom:my-card): 'colour' is not a my-card card option",
-        "views[0].cards[2] (custom:my-card): size: Expected a number",
-        "views[0].cards[3] (custom:my-card): value.series is missing",
-    ]
+    assert warnings == [f"views[0].cards[0] (custom:my-card): {never}"]
 
 
 @pytest.mark.usefixtures("fresh_card_state")
 def test_custom_cards_report_their_own_problems_and_unknown_ones_are_named(
-    tmp_path: Path, custom_cards: cc.CustomCards, definitions: cd.CardDefinitions
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:
-    custom_cards.refresh(
+    page_cards.refresh(
         [
             card_file(tmp_path / "good.js", "good-card"),
             card_file(
@@ -615,27 +657,33 @@ def test_custom_cards_report_their_own_problems_and_unknown_ones_are_named(
         {"type": "custom:not-installed-card"},
     ]
 
-    warnings = definitions.validate(_views(*cards), custom_cards)
+    warnings = definitions.validate(_views(*cards), page_cards)
 
     assert warnings == [
         "views[0].cards[1] (custom:picky-card): picky-card needs an entity",
-        "views[0].cards[2] (custom:not-installed-card): not found in dashboard "
-        + "resources; check the type spelling or whether it loads through extra "
-        + "JavaScript.",
+        (
+            "views[0].cards[2] (custom:not-installed-card): "
+            "Custom element doesn't exist: not-installed-card."
+        ),
     ]
 
 
 @pytest.mark.usefixtures("fresh_card_state")
 def test_an_unknown_custom_card_is_not_reported_when_a_resource_could_not_run(
-    tmp_path: Path, custom_cards: cc.CustomCards, definitions: cd.CardDefinitions
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:
-    """A resource that did not run may have defined the card."""
+    """A resource that did not run may have defined the card: the save names
+    that resource instead of calling the card missing."""
     broken = tmp_path / "broken.js"
     broken.write_text("invalid code", encoding="utf-8")
-    custom_cards.refresh([broken])
+    page_cards.refresh([broken])
     cards = [{"type": "custom:maybe-in-the-broken-resource"}]
 
-    assert definitions.validate(_views(*cards), custom_cards) == []
+    [notice] = definitions.validate(_views(*cards), page_cards)
+
+    assert notice.startswith("1 custom card not checked (first at views[0].cards[0])")
+    assert str(broken) in notice
+    assert "doesn't exist" not in notice
 
 
 def test_removed_resources_are_unloaded(
@@ -643,11 +691,11 @@ def test_removed_resources_are_unloaded(
 ) -> None:
     card = card_file(tmp_path / "a-card.js", "a-card")
     custom_cards.refresh([card])
-    assert custom_cards.check("a-card", {"type": "custom:a-card"}) == []
+    assert custom_cards.describe("a-card") is not None
 
     custom_cards.refresh([])
 
-    assert custom_cards.check("a-card", {"type": "custom:a-card"}) is None
+    assert custom_cards.describe("a-card") is None
 
 
 def test_deleted_resource_files_are_evicted(
@@ -655,12 +703,12 @@ def test_deleted_resource_files_are_evicted(
 ) -> None:
     card = card_file(tmp_path / "deleted.js", "a-card")
     custom_cards.refresh([card])
-    assert custom_cards.check("a-card", {}) == []
+    assert custom_cards.describe("a-card") is not None
 
     card.unlink()
     custom_cards.refresh([card])  # The resource registration still exists.
 
-    assert custom_cards.check("a-card", {}) is None
+    assert custom_cards.describe("a-card") is None
     assert custom_cards.status()["state"] == "partial"
 
 
@@ -672,12 +720,12 @@ def test_capacity_skipped_resources_retry_without_file_changes(
     files = [card_file(tmp_path / f"{tag}.js", tag) for tag in ("a-card", "b-card")]
 
     custom_cards.refresh(files)
-    assert custom_cards.check("b-card", {}) is None
+    assert custom_cards.describe("b-card") is None
     assert custom_cards.status()["state"] == "partial"
 
     custom_cards.refresh(files[1:])  # the first one's room is free again
 
-    assert custom_cards.check("b-card", {}) == []
+    assert custom_cards.describe("b-card") is not None
 
 
 def test_bundle_admission_reserves_room_for_later_heap_growth(
@@ -691,7 +739,8 @@ def test_bundle_admission_reserves_room_for_later_heap_growth(
 
     custom_cards.refresh([card_file(tmp_path / f"{tag}.js", tag) for tag in tags])
 
-    assert [custom_cards.check(tag, {}) for tag in tags] == [[], [], None]
+    loaded = [custom_cards.describe(tag) is not None for tag in tags]
+    assert loaded == [True, True, False]
 
 
 def test_failed_resources_stay_cached_but_a_type_change_reloads(
@@ -716,11 +765,11 @@ def test_failed_resources_stay_cached_but_a_type_change_reloads(
         custom_cards.refresh([path])
         custom_cards.refresh([path])
         assert failed_loads() == 1
-        assert custom_cards.check("a-card", {}) is None
+        assert custom_cards.describe("a-card") is None
 
         custom_cards.refresh([path], {path})
 
-    assert custom_cards.check("a-card", {}) == []
+    assert custom_cards.describe("a-card") is not None
 
 
 def test_oversized_card_files_are_not_run(
@@ -733,13 +782,16 @@ def test_oversized_card_files_are_not_run(
 
     custom_cards.refresh([small, big])
 
-    assert custom_cards.check("small-card", {}) == []
-    assert custom_cards.check("huge-card", {}) is None
+    assert custom_cards.describe("small-card") is not None
+    assert custom_cards.describe("huge-card") is None
     assert custom_cards.status()["state"] == "partial"
 
 
 def test_engine_calls_skip_quickjs_full_garbage_collection(
-    tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    custom_cards: cc.CustomCards,
+    page_cards: cc.CustomCards,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """quickjs-ng's ``run_gc`` default runs ``gc.collect()`` under the GIL on
     every call, which stalls Home Assistant's event loop (#2744)."""
@@ -748,9 +800,10 @@ def test_engine_calls_skip_quickjs_full_garbage_collection(
     with counted_full_collections(monkeypatch) as collections:
         definitions = real_definitions()
         definitions.describe("tile")
-        definitions.validate(_views({"type": "tile", "x": 1}))
-        custom_cards.refresh([card_file(tmp_path / "a-card.js", "a-card")])
-        custom_cards.check("a-card", {})
+        card = card_file(tmp_path / "a-card.js", "a-card")
+        page_cards.refresh([card])
+        definitions.validate(_views({"type": "custom:a-card", "x": 1}), page_cards)
+        custom_cards.refresh([card])
         custom_cards.describe("a-card")
         assert collections == []
 

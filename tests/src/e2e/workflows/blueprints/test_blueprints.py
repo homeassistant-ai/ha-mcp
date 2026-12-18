@@ -315,23 +315,22 @@ class TestBlueprintManagement:
             logger.info("ha_manage_blueprints properly rejects invalid URL format")
 
     @pytest.mark.slow
-    async def test_import_blueprint_nonexistent_url(self, mcp_client):
+    async def test_import_blueprint_nonexistent_url(
+        self, mcp_client, local_blueprint_server
+    ):
         """
         Test: Import blueprint from non-existent URL
 
-        Validates proper error handling when URL doesn't exist or isn't accessible.
-        Note: This test makes an actual network request, hence marked as slow.
+        Validates proper error handling when a URL on the test Home Assistant's
+        own /local path has no file.
         """
         logger.info("Testing ha_manage_blueprints with non-existent URL...")
 
+        base_url = local_blueprint_server["base_url"]
         async with MCPAssertions(mcp_client) as mcp:
-            # Try with URL that doesn't exist
             result = await mcp.call_tool_failure(
                 "ha_manage_blueprints",
-                {
-                    "action": "import",
-                    "url": "https://example.com/nonexistent/blueprint.yaml",
-                },
+                {"action": "import", "url": f"{base_url}/nonexistent.yaml"},
             )
 
             # Should fail with appropriate error (suggestions nested under "error")
@@ -758,6 +757,7 @@ class TestBlueprintManagement:
         finally:
             served.cleanup()
 
+    @pytest.mark.component_topology
     @pytest.mark.slow
     async def test_save_without_extension_overwrites_the_installed_file(
         self, mcp_client, local_blueprint_server
@@ -777,13 +777,10 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                # Core's copy means the component can read the file to snapshot.
-                faithful_copy_available = detail["data"].get("yaml_source") in (
-                    "core",
-                    "file",
-                    "component",
-                    "tools_entry",
-                )
+                installed_copy = component_surface_available()
+                assert detail["data"].get("yaml_source") == (
+                    "core" if installed_copy else "source_url"
+                ), detail
                 edited = detail["data"]["yaml"].replace(served.marker, edited_marker)
                 saved = await mcp.call_tool_success(
                     "ha_manage_blueprints",
@@ -825,7 +822,7 @@ class TestBlueprintManagement:
                     if b.get("entity_id") == path
                     and b.get("domain") == "blueprint_automation"
                 ]
-                if faithful_copy_available:
+                if installed_copy:
                     assert matching, (
                         f"no pre-save snapshot under the path core wrote ({path}): "
                         f"{data}"
@@ -1166,6 +1163,7 @@ class TestBlueprintManagement:
                 )
             served.cleanup()
 
+    @pytest.mark.component_topology
     @pytest.mark.slow
     async def test_delete_blueprint_writes_auto_backup(
         self, mcp_client, local_blueprint_server
@@ -1184,12 +1182,10 @@ class TestBlueprintManagement:
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
                 )
-                faithful_copy_available = detail["data"].get("yaml_source") in (
-                    "core",
-                    "file",
-                    "component",
-                    "tools_entry",
-                )
+                installed_copy = component_surface_available()
+                assert detail["data"].get("yaml_source") == (
+                    "core" if installed_copy else "source_url"
+                ), detail
                 await served.delete(mcp, path)
                 backups = await mcp.call_tool_success(
                     "ha_manage_backup",
@@ -1213,7 +1209,7 @@ class TestBlueprintManagement:
                     if b.get("entity_id") == path
                     and b.get("domain") == "blueprint_automation"
                 ]
-                if faithful_copy_available:
+                if installed_copy:
                     assert matching, f"no pre-delete snapshot for {path}: {data}"
                 else:
                     assert not matching, (

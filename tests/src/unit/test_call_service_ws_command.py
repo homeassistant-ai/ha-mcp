@@ -21,6 +21,7 @@ from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.util_helpers import BLOCKED_WS_WRITE_COMMANDS, raw_ws_refusal
 
 from ._command_faults import unanswered
+from ._registered_tools import all_registered_tools
 from ._tool_errors import error_body, error_of
 
 
@@ -94,6 +95,18 @@ class TestWsCommandReachesCore:
 
         assert result["success"] is True
         assert result["ws_command"] == "repairs/list_issues"
+
+    async def test_the_general_settings_are_written_through_core(
+        self, hass: HomeAssistant, tools: ServiceTools
+    ) -> None:
+        """No dedicated tool writes the home's name, currency or units."""
+        assert await async_setup_component(hass, "config", {})
+
+        await tools.ha_call_service(
+            ws_command="config/core/update", data={"location_name": "Lighthouse"}
+        )
+
+        assert hass.config.location_name == "Lighthouse"
 
     async def test_core_error_reply_fails_the_call_with_cores_reason(
         self, tools: ServiceTools, issues: ir.IssueRegistry
@@ -254,8 +267,27 @@ def test_every_blocklisted_command_is_refused(command: str) -> None:
     """Every entry of BLOCKED_WS_WRITE_COMMANDS is refused by raw_ws_refusal,
     which ha_call_service's ws_command and Code Mode's ws_send both ask; the
     test above checks the ws_command wiring, and the E2E suite checks ws_send's
-    with config/core/update and lovelace/config/save."""
+    with lovelace/config/save."""
     assert raw_ws_refusal(command) is not None
+
+
+def test_the_sandbox_leaves_the_general_settings_to_ha_call_service() -> None:
+    refused = raw_ws_refusal("config/core/update", sandbox=True)
+
+    assert refused is not None
+    assert "ha_call_service" in refused.as_text()
+
+
+def test_every_tool_a_blocklisted_command_points_to_exists() -> None:
+    assert set(BLOCKED_WS_WRITE_COMMANDS.values()) <= all_registered_tools().keys()
+
+
+@pytest.mark.usefixtures("component_ws")
+async def test_every_blocklisted_command_is_registered(hass: HomeAssistant) -> None:
+    for integration in ("config", "lovelace"):
+        assert await async_setup_component(hass, integration, {})
+
+    assert BLOCKED_WS_WRITE_COMMANDS.keys() <= hass.data["websocket_api"].keys()
 
 
 class TestServiceMode:
@@ -361,6 +393,22 @@ async def test_a_command_core_does_not_answer_in_time_is_unverified(
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["status"] == "applied_but_unverified"
     assert not any("Retry" in s for s in body["error"]["suggestions"])
+
+
+async def test_a_read_core_does_not_answer_in_time_changed_nothing(
+    hass: HomeAssistant, tools: ServiceTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A command that only reads may be retried."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "assist_pipeline", {})
+
+    async with unanswered(hass, "assist_pipeline/language/list", monkeypatch):
+        with pytest.raises(ToolError) as excinfo:
+            await tools.ha_call_service(ws_command="assist_pipeline/language/list")
+
+    body = error_body(excinfo)
+    assert body["error"]["code"] == "TIMEOUT_OPERATION"
+    assert "status" not in body
 
 
 async def test_a_release_without_an_answer_is_reported(

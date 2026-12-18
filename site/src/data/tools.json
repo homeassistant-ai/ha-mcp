@@ -364,108 +364,44 @@
   },
   {
     "name": "ha_manage_pipeline",
-    "title": "Manage Assist Pipeline",
-    "description": "Manage Home Assistant Assist pipelines.\n\nUse action='list' to discover pipeline IDs, action='get' to inspect one\npipeline, action='create' or action='update' to write pipeline settings,\naction='set_preferred' to choose the preferred pipeline, and\naction='process' to run a sentence through Assist.\n\naction='process' sends the sentence straight to Assist's conversation\nagent, so a matched intent executes: it turns on the light rather than\nreporting that it would. Its result carries response_type\n('action_done', 'query_answer' or 'error') and, on an error, error_code\nsuch as 'no_intent_match' — Assist declining a sentence is an answer,\nnot a tool failure, so inspect those fields rather than expecting a\nraised error. Use ha_call_service to act on an entity directly; use\nthis to test what Assist itself understands. When the built-in agent\nanswers, a matching conversation trigger runs its automation: that\nagent checks its sentence triggers before it matches intents, so this\nis not limited to intents. Even with pipeline_id, the sentence goes\nto the agent directly. So with an agent other than the built-in one, neither\nsentence triggers nor prefer_local_intents apply — a full pipeline run\nis what adds those for other agents.\n\nEXAMPLES:\n- Get the preferred pipeline: ha_manage_pipeline(action=\"get\", pipeline_id=\"preferred\")\n- Create by cloning a pipeline: ha_manage_pipeline(action=\"create\", base_pipeline_id=\"preferred\", name=\"Local Assist\", conversation_engine=\"conversation.local_llm\")\n- Update the agent and clear the TTS voice: ha_manage_pipeline(action=\"update\", pipeline_id=\"preferred\", conversation_engine=\"conversation.local_llm\", tts_voice=\"\")\n- Run a sentence through one pipeline's agent: ha_manage_pipeline(action=\"process\", sentence=\"turn on the kitchen light\", pipeline_id=\"preferred\")\n- Continue a conversation: ha_manage_pipeline(action=\"process\", sentence=\"and the hallway?\", conversation_id=\"<id from the previous response>\")\n\nNon-nullable fields such as name, language, conversation_language, and\nconversation_engine must be omitted or non-empty.",
+    "title": "Manage Assist",
+    "description": "Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.\n\nNot for exposing entities to voice assistants (ha_get_entity,\nha_set_entity), and not for acting on an entity directly\n(ha_call_service).\n\nUse it to read and change pipelines, list what their fields accept\n(agents, engines, voices, wake words), read the debug record of past\nruns, configure satellites and the voice assistants of Home Assistant\nCloud, run a sentence through a pipeline ('assist_pipeline/run',\ncollected until the run ends) or straight to an agent\n('conversation/process'), test what the built-in agent matches\n('conversation/agent/homeassistant/debug'), and read and change timers.\nCore validates each call against the command's schema and answers with\nits own result and error text. The listing needs the ha_mcp_tools\ncomponent.\n\nCaveats: assist_pipeline/run and conversation/process execute what the\nsentence matches. The tool sends no audio. The cloud commands also\ncover remote access, webhooks and the cloud account, not only voice. A\npipeline delete returns the pipeline as stored (deleted_pipeline;\npipeline_before_delete on an error).\n\nExamples:\n- ha_manage_pipeline(integration=\"tts\")\n- ha_manage_pipeline(command=\"assist_pipeline/pipeline/list\")\n- ha_manage_pipeline(command=\"assist_pipeline/run\", data={\"start_stage\": \"intent\", \"end_stage\": \"intent\", \"input\": {\"text\": \"turn on the kitchen light\"}, \"pipeline\": \"<id>\"})\n- ha_manage_pipeline(command=\"conversation/process\", data={\"text\": \"what time is it\", \"device_id\": \"<satellite device>\"})\n- ha_manage_pipeline(command=\"timer_list.create_timer\", data={\"entity_id\": \"timer_list.kitchen\", \"duration\": \"00:05:00\"})",
     "inputSchema": {
       "properties": {
-        "action": {
-          "type": "PipelineAction",
-          "description": "Pipeline operation: list, get, create, update, set_preferred, or process."
-        },
-        "pipeline_id": {
+        "command": {
           "type": "str | None",
-          "description": "Assist pipeline ID. Required for get, update, and set_preferred. Optional for process, where it selects the conversation agent and language that pipeline is configured with.",
+          "description": "An Assist integration's WebSocket command (a slash, e.g. 'tts/engine/voices') or service (a dot, e.g. 'timer_list.create_timer'; ha_list_services lists them). Omit to list the commands.",
           "default": null
         },
-        "sentence": {
-          "type": "str | None",
-          "description": "Natural-language command to run through Assist. Required when action='process'.",
+        "integration": {
+          "type": "_Integration | None",
+          "description": "Without a command: list this integration's commands with their request schemas. Omit to list only the names, of every integration.",
           "default": null
         },
-        "conversation_id": {
-          "type": "str | None",
-          "description": "For process only, the conversation to continue. Returned in the response so follow-up sentences keep their context.",
+        "data": {
+          "type": "dict[str, Any] | None",
+          "description": "The command's fields as its schema in the listing names them, or a service's service data. A command's data may not hold 'id', 'type' or keys starting with '_'.",
           "default": null
         },
-        "agent_id": {
-          "type": "str | None",
-          "description": "For process only, the conversation agent entity ID to answer, e.g. 'conversation.home_assistant'. Overrides the agent taken from pipeline_id; omit both for the default agent.",
-          "default": null
+        "listen": {
+          "type": "float",
+          "description": "Seconds to keep collecting a subscription's events after its answer, e.g. for 'timer_list/item/subscribe'. Events sent before the answer are always returned.",
+          "default": 0,
+          "constraints": {
+            "ge": 0,
+            "le": 600
+          }
         },
-        "name": {
-          "type": "str | None",
-          "description": "Pipeline display name. Required when action='create'.",
-          "default": null
-        },
-        "conversation_engine": {
-          "type": "str | None",
-          "description": "Conversation agent entity ID or engine ID. Required when action='create'.",
-          "default": null
-        },
-        "base_pipeline_id": {
-          "type": "str | None",
-          "description": "Pipeline ID to clone when creating. Omit to clone the preferred pipeline. Ignored for non-create actions.",
-          "default": null
-        },
-        "conversation_language": {
-          "type": "str | None",
-          "description": "Conversation language, usually '*'.",
-          "default": null
-        },
-        "language": {
-          "type": "str | None",
-          "description": "Pipeline language, e.g. 'en'. For process, the language to recognise the sentence in.",
-          "default": null
-        },
-        "stt_engine": {
-          "type": "str | None",
-          "description": "Speech-to-text engine. Pass empty string to clear.",
-          "default": null
-        },
-        "stt_language": {
-          "type": "str | None",
-          "description": "Speech-to-text language. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_engine": {
-          "type": "str | None",
-          "description": "Text-to-speech engine. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_language": {
-          "type": "str | None",
-          "description": "Text-to-speech language. Pass empty string to clear.",
-          "default": null
-        },
-        "tts_voice": {
-          "type": "str | None",
-          "description": "Text-to-speech voice. Pass empty string to clear.",
-          "default": null
-        },
-        "wake_word_entity": {
-          "type": "str | None",
-          "description": "Wake-word entity ID. Pass empty string to clear.",
-          "default": null
-        },
-        "wake_word_id": {
-          "type": "str | None",
-          "description": "Wake-word ID. Pass empty string to clear.",
-          "default": null
-        },
-        "prefer_local_intents": {
-          "type": "bool | None",
-          "description": "Whether Home Assistant local intents should be preferred before the conversation engine.",
-          "default": null
-        },
-        "make_preferred": {
-          "type": "bool",
-          "description": "For create/update only, also set the resulting pipeline as preferred. Ignored for other actions.",
-          "default": false
+        "timeout": {
+          "type": "float | None",
+          "description": "Seconds to wait for the answer (default 30); for 'assist_pipeline/run', for the run to end (default 600), after which Core is asked to cancel it.",
+          "default": null,
+          "constraints": {
+            "ge": 1,
+            "le": 600
+          }
         }
-      },
-      "required": [
-        "action"
-      ]
+      }
     },
     "annotations": {
       "readOnlyHint": false,
@@ -1310,45 +1246,19 @@
     "source_file": "tools_resources.py"
   },
   {
-    "name": "ha_dev_manage_server",
+    "name": "ha_dev_manage_mcp_server",
     "title": "Manage MCP Server (dev)",
-    "description": "Manage the running ha-mcp server itself (developer mode).\n\nWhen to use: to read this server's deployment and version report,\nrestart it, or decide tool calls waiting on a security-policy\napproval.\n\nWhen NOT to use: to restart Home Assistant use ha_restart; to\nupdate Home Assistant Apps (add-ons) or Marketplace repositories use\nha_manage_app / ha_manage_hacs.\n\nRestart interrupts this MCP connection in embedded and app\ndeployments (the reply arrives just before the server goes down) and\nsupports those two deployments only (standalone processes must be\nrestarted externally). approve/deny require the separate\n'dev_tools_security_policy_access' setting, off by default.\n\nEXAMPLES:\nha_dev_manage_server(\"approve\", token=\"abc123\")",
+    "description": "Manage the running ha-mcp server and its settings (developer mode).\n\nWhen NOT to use: to restart Home Assistant use ha_restart; to\nupdate Home Assistant Apps (add-ons) or Marketplace repositories use\nha_manage_app / ha_manage_hacs; for HA entity/automation\nconfiguration use the ha_config_* tools.\n\nWhen to use: to read this server's deployment and version report,\nrestart it, decide tool calls waiting on a security-policy approval,\nor change what its web settings page changes: the server settings,\nthe Tools tab, the tool security policies and the auto-backup\nconfig. Only a person can change the settings that list and\nget_backup_config show as not editable.\n\nlist and list_tools return the settings page's own data. In\nlist_tools, a tool missing from states is enabled, and one with\ndisabled_by exists only after that setting is on and the server has\nrestarted.\n\nexport_settings / import_settings move tool states, security\npolicies, entity visibility, feature, server and backup settings, and\nthe File & YAML Tools permissions between HA-MCP installations; the\nHA-MCP Server entry's connection moves only through its sidebar panel.\n\nRestart interrupts this MCP connection in embedded and app\ndeployments (the reply arrives just before the server goes down) and\nsupports those two deployments only (standalone processes must be\nrestarted externally). Enable/disable/pin and most server settings\ntake effect only after a restart; LLM-API exposure, security gates,\nand policy edits apply live. Env-pinned settings/tools are read-only\nuntil the env var is unset.\n\nThese actions can flip security-sensitive state — treat with the\nsame care as editing the web UI. The policy-override surfaces\n(approve/deny, set_policy, set_tool with gated=, and set/reset of\nenable_tool_security_policies) additionally require the\n'dev_tools_security_policy_access' setting, which is off by\ndefault; reads are always available. That setting itself is never\nwritable by this tool — change it in the web settings UI or via\nHAMCP_DEV_SECURITY_POLICY_ACCESS.\n\nEXAMPLES:\nha_dev_manage_mcp_server(\"approve\", token=\"abc123\")\nha_dev_manage_mcp_server(\"set\", setting=\"log_level\", value=\"DEBUG\")\nha_dev_manage_mcp_server(\"set_tool\", tool=\"ha_write_file\", state=\"disabled\")\nha_dev_manage_mcp_server(\"set_tool\", tool=\"ha_call_service\", gated=True)\nha_dev_manage_mcp_server(\"set_backup_config\", backup={\"enable_auto_backup\": False})\nha_dev_manage_mcp_server(\"export_settings\")  # then, on the other server:\nha_dev_manage_mcp_server(\"import_settings\", settings_file=<its data.settings_file>)",
     "inputSchema": {
       "properties": {
         "action": {
-          "type": "Literal['info', 'restart', 'list_pending', 'approve', 'deny']",
-          "description": "info: deployment/version report; restart: restart this server; list_pending: list tool calls blocked on a security-policy approval; approve / deny: decide one blocked call by token"
+          "type": "Literal['info', 'restart', 'list_pending', 'approve', 'deny', 'list', 'set', 'reset', 'list_tools', 'set_tool', 'get_policy', 'set_policy', 'get_backup_config', 'set_backup_config', 'export_settings', 'import_settings']",
+          "description": "info: deployment/version report; restart: restart this server. Tool calls blocked on a security-policy approval: list_pending / approve / deny. Server settings: list / set / reset. Tools tab: list_tools / set_tool (enable-disable-pin, LLM-API, security gate). Security policies: get_policy / set_policy. Auto-backup config: get_backup_config / set_backup_config. The settings page's whole-file transfer: export_settings / import_settings."
         },
         "token": {
           "type": "str | None",
           "default": null,
           "description": "Approval token (required for approve/deny)"
-        }
-      },
-      "required": [
-        "action"
-      ]
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": true
-    },
-    "tags": [
-      "Developer"
-    ],
-    "source_file": "tools_dev.py"
-  },
-  {
-    "name": "ha_dev_manage_settings",
-    "title": "Manage Server Settings (dev)",
-    "description": "Manage ha-mcp server settings and the Tools/Policies/Backups surfaces (developer mode).\n\nDrives everything the web settings UI can change: the Server\nSettings matrix, the Tools tab, the Tool Security Policies editor,\nand agent-editable backup config. Snapshot Actions and Backup Read\nOnly are human-only controls. Use ha_dev_manage_server for\nthe live approval queue and to restart.\n\nWhen NOT to use: for HA entity/automation configuration use the\nha_config_* tools.\n\nexport_settings / import_settings move tool states, security\npolicies, entity visibility, feature, server and backup settings, and\nthe File & YAML Tools permissions between HA-MCP installations; the\nHA-MCP Server entry's connection moves only through its sidebar panel.\n\nCaveats: enable/disable/pin and most server settings take effect\nonly after a restart (ha_dev_manage_server action=\"restart\");\nLLM-API exposure, security gates, and policy edits apply live.\nEnv-pinned settings/tools are read-only until the env var is unset.\nThese actions can flip security-sensitive state — treat with the\nsame care as editing the web UI. The policy-override surfaces\n(set_policy, set_tool with gated=, and set/reset of\nenable_tool_security_policies) additionally require the\n'dev_tools_security_policy_access' setting, which is off by\ndefault; reads are always available. That setting itself is never\nwritable by these tools — change it in the web settings UI or via\nHAMCP_DEV_SECURITY_POLICY_ACCESS.\n\nEXAMPLES:\nha_dev_manage_settings(\"list_tools\")\nha_dev_manage_settings(\"set_tool\", tool=\"ha_write_file\", state=\"disabled\")\nha_dev_manage_settings(\"set_tool\", tool=\"ha_call_service\", gated=True)\nha_dev_manage_settings(\"get_policy\")\nha_dev_manage_settings(\"set_backup_config\", backup={\"enable_auto_backup\": False})\nha_dev_manage_settings(\"export_settings\")  # then, on the other server:\nha_dev_manage_settings(\"import_settings\", settings_file=<its settings_file>)",
-    "inputSchema": {
-      "properties": {
-        "action": {
-          "type": "Literal['list', 'set', 'reset', 'list_tools', 'set_tool', 'get_policy', 'set_policy', 'get_backup_config', 'set_backup_config', 'export_settings', 'import_settings']",
-          "description": "Server-settings matrix: list / set / reset. Tools tab: list_tools / set_tool (enable-disable-pin, LLM-API, security gate). Security policies: get_policy / set_policy. Auto-backup config: get_backup_config / set_backup_config. The settings page's whole-file transfer: export_settings / import_settings."
         },
         "setting": {
           "type": "str | None",
@@ -1398,7 +1308,7 @@
         "settings_file": {
           "type": "dict[str, Any] | None",
           "default": null,
-          "description": "import_settings: the settings_file from another server's export_settings, or a settings page's downloaded JSON"
+          "description": "import_settings: the data.settings_file from another server's export_settings, or a settings page's downloaded JSON"
         }
       },
       "required": [
@@ -1616,7 +1526,7 @@
   {
     "name": "ha_get_entity",
     "title": "Get Entity",
-    "description": "Get entity registry entries, or without an entity the registry settings and exposed entities.\n\nReturns each entry as Home Assistant's entity registry serves it\n(`config/entity_registry/get` / `get_entries`): area_id, name override,\noriginal_name, icon, disabled_by/hidden_by, aliases (a null alias is the\nentity's own name), labels, categories, device_class, capabilities,\nentity_category, per-domain options, platform, device_id,\nconfig_entry_id, unique_id and `next_name_part`. An entity with a\ndevice_id and no name of its own (`name: \"\"`, or `name: null` with no\n`original_name`) is the main entity of its device (the dialog's \"Main\nentity of the device\" switch). Plus the enrichment keys below.\n\nRESOLVER MODE:\nPass unique_id to resolve it to its entity_id(s). Since the registry's\nunique key is (domain, platform, unique_id), the same unique_id can match\nmultiple platforms — all matches are returned in entity_entries with a\n`matches` count. Narrow with domain/platform.\n\nWhen config_entry_id is non-null — e.g. for UI-created template / group /\nutility_meter / derivative helpers — pass it to\n``ha_get_integration(entry_id=..., include_options=True)`` to read the\nhelper's current config (template body, group members, etc.) without\nscanning a domain list.\n\nResolved-name enrichment on an entity_id or unique_id lookup, served by the\nha_mcp_tools component (absent without it, and a warning says which\nfields are missing and whether to install or update the component):\n`full_name` (the name Home Assistant shows, composed from the parent\ndevice, device and entity names; null when it has none),\n`area` (assigned area NAME, device-inherited when the entity has none),\n`floor`, and `label_names`. This tool's base `labels` carries the label ids;\nha_search result_fields and the exposure listing's `entity_info`\ninstead emit the resolved names under `labels`.\n\nVOICE ASSISTANT EXPOSURE:\nAn entity with a registry entry keeps its exposure in the entry's\n`options` (`options.<assistant>.should_expose`; absent while nothing is\nstored); ha_set_entity(expose_to=...) sets it. An entity without a\nregistry entry that has a state, or is stored as exposed, returns\n`entity_entry: null` with `exposed_to` (the assistants Home Assistant has\nstored as exposed) and\n`is_exposed_anywhere`; a list call returns such entities under\n`unregistered_entities`.\n\nWITHOUT entity_id AND unique_id: returns the registry-wide state:\n`settings` (Home Assistant's `config/entity_registry/settings/get`:\n`entity_id_parts`, the name parts new entity IDs are built from, null\nfor Home Assistant's default) and `exposed_entities`, the entities\nexposed to at least one voice assistant as Home Assistant's\n`expose_entity/list` map, with `count` and a per-assistant `summary`\n(an assistant with no exposed entity is left out). An entity missing\nfrom that map is not stored as exposed: either it is stored as not\nexposed, or nothing is stored yet and Home Assistant applies its own\ndefault when an assistant first asks (it depends on the assistant's\nexpose-new-entities flag and on the entity). When the ha_mcp_tools component\nanswers, `entity_info` names each listed entity: full_name (as above), domain,\narea, floor and labels (plus friendly_name and state when it has a state).\nWithout it there is no `entity_info`, and a warning says to install it.\n\nRELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()\nfor current state/attributes; ha_search() to find entities.\n\nEXAMPLES:\n- Single entity: ha_get_entity(\"sensor.temperature\")\n- Multiple entities: ha_get_entity([\"light.living_room\", \"switch.porch\"])\n- Resolve a unique_id: ha_get_entity(unique_id=\"00:11:22:33\", domain=\"sensor\")\n- Entities exposed to Alexa: ha_get_entity(exposed_to=\"cloud.alexa\")\n- Registry settings and all exposed entities: ha_get_entity()",
+    "description": "Get entity registry entries, or without an entity the registry settings and exposed entities.\n\nReturns each entry as Home Assistant's `config/entity_registry/get` /\n`get_entries` sends it, plus the enrichment keys below.\n\nRESOLVER MODE:\nPass unique_id to resolve it to its entity_id(s). It can match several\nentities — all are returned in entity_entries with a `matches` count.\n\nWhen config_entry_id is non-null, pass it to\n``ha_get_integration(entry_id=..., include_options=True)`` to read that\nentry's config, e.g. a helper's.\n\nEnrichment on an entity_id or unique_id lookup, served by the\nha_mcp_tools component: `full_name` (the name Home Assistant shows; null\nwhen it has none), `has_entity_name`, `effective_area_id` (the area Home\nAssistant places the entity in, by its device if it has none itself) with\nits name in `area` and its floor's in `floor`, and `label_names`, the names\nof the entity's own `labels` (ha_search's `labels` adds its device's).\n\nVOICE ASSISTANT EXPOSURE:\nAn entry's stored exposure is in its `options`, per assistant;\nha_set_entity(expose_to=...) sets it. An entity without a registry entry\nthat Home Assistant stores exposure for returns `entity_entry: null` with\nthat in `options`, `exposed_to` (the assistants stored as exposed) and\n`is_exposed_anywhere`, in a list call under `unregistered_entities`.\n\nWITHOUT entity_id AND unique_id: returns the registry-wide state:\n`settings` (Home Assistant's `config/entity_registry/settings/get`) and\n`exposed_entities` (its `homeassistant/expose_entity/list`), with `count`\nand a per-assistant `summary`. The map holds only what is stored as exposed:\nan entity missing from it is stored as not exposed, or has nothing stored.\nThe component adds `assistants`, each assistant's `expose_new_entities`, and\n`entity_info`: for each listed entity the enrichment above, the label names\nunder `labels`, and its state's `friendly_name`, which can differ from\n`full_name` and is the only name of an entity without a registry entry.\n\nRELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()\nfor current state/attributes; ha_search() to find entities.\n\nEXAMPLES:\n- Resolve a unique_id: ha_get_entity(unique_id=\"00:11:22:33\", domain=\"sensor\")\n- Registry settings and all exposed entities: ha_get_entity()",
     "inputSchema": {
       "properties": {
         "entity_id": {
@@ -1641,7 +1551,7 @@
         },
         "exposed_to": {
           "type": "str | None",
-          "description": "Without entity_id and unique_id: list only the entities exposed to this voice assistant, an ID Home Assistant knows (today 'conversation', 'cloud.alexa', 'cloud.google_assistant'). Adds `assistant` and its `expose_new_entities` flag; leaves out `summary`.",
+          "description": "Without entity_id and unique_id: list only the entities exposed to this voice assistant, an ID Home Assistant knows (e.g. 'conversation'). Adds `assistant` and its `expose_new_entities` flag; leaves out `summary` and `assistants`.",
           "default": null
         }
       }
@@ -1721,7 +1631,7 @@
         },
         "options": {
           "type": "dict[str, dict[str, Any]] | None",
-          "description": "Per-domain entity registry options (e.g. sensor 'display_precision', weather 'forecast_type'). Pass a dict mapping domain to a sub-dict, e.g. {\"sensor\": {\"display_precision\": 2}}. A sensor 'unit_of_measurement' must be one Home Assistant lists for the integration's device class; others are refused with it. For 'Show As' use device_class; for voice-assistant exposure use expose_to, not options.<assistant>.should_expose.",
+          "description": "Per-domain entity registry options (e.g. sensor 'display_precision', weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, e.g. {\"sensor\": {\"display_precision\": 2}}. A sensor or number 'unit_of_measurement' and a weather unit must be one Home Assistant offers for the entity; others are refused with the units it offers. For 'Show As' use device_class; for voice-assistant exposure use expose_to, not options.<assistant>.should_expose.",
           "default": null
         },
         "enabled": {
@@ -1805,7 +1715,7 @@
   {
     "name": "ha_delete_file",
     "title": "Delete File",
-    "description": "Delete a file from allowed directories in the Home Assistant config.\n\nha_manage_backup(scope=\"edits\") can restore a text file from its most\nrecent auto-backup snapshot; a binary file has no snapshot and its\ndeletion is permanent. Allowed directories:\n`www/`, `themes/`, `custom_templates/`, `dashboards/`, plus any custom\ndirectories OR HAOS sibling volumes (`/share`, `/media`, `/ssl`) configured\nin the ha-mcp settings UI; `/ssl` is read-only on HAOS and Supervised.\nConfiguration files cannot be deleted; path traversal (../) is blocked.\nA deleted theme or custom template is reloaded; a YAML dashboard or\ndashboard resource that still loads the file is named in a warning.\n\nEXAMPLE: ha_delete_file(path=\"www/deprecated-style.css\", confirm=True)",
+    "description": "Delete a file from allowed directories in the Home Assistant config.\n\nha_manage_backup(scope=\"edits\") can restore a text file from its most\nrecent auto-backup snapshot; a binary file has no snapshot and its\ndeletion is permanent. Allowed directories:\n`www/`, `themes/`, `custom_templates/`, `dashboards/`, plus any custom\npaths OR HAOS sibling volumes (`/share`, `/media`, `/ssl`) configured\nin the ha-mcp settings UI; `/ssl` is read-only on HAOS and Supervised.\nConfiguration files are refused unless listed there; traversal (../) is blocked.\nA deleted theme or custom template is reloaded; a YAML dashboard or\ndashboard resource that still loads the file is named in a warning.\n\nEXAMPLE: ha_delete_file(path=\"www/deprecated-style.css\", confirm=True)",
     "inputSchema": {
       "properties": {
         "path": {
@@ -1869,7 +1779,7 @@
   {
     "name": "ha_read_file",
     "title": "Read File",
-    "description": "Read a file from the Home Assistant config directory.\n\nGeneral-purpose escape hatch — prefer a dedicated tool when one exists:\nha_manage_blueprints(action=\"get\") for a blueprint body,\nha_config_get_yaml for a config key, ha_config_get_automation/script/scene\nfor storage-mode items. Reach for ha_read_file only for raw on-disk text\nthose tools don't expose.\n\nSome files have special handling:\n- `secrets.yaml`: Values are masked for security\n- `home-assistant.log` / `home-assistant.log.fault`: Prefer\n  ha_get_logs(source='error_log') and\n  ha_get_logs(source='fault_log') over reading these directly.\n\n**Allowed Read Paths:**\n- `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`\n- `secrets.yaml` (values masked)\n- `*.yaml` at any depth under `packages/` and under the folder bound by\n  `homeassistant: packages:`\n- `home-assistant.log`, `home-assistant.log.fault` (tail only)\n- `www/**`, `themes/**`, `custom_templates/**`, `dashboards/**`, `blueprints/**`\n- `custom_components/**/*.py` (read-only)\n- Plus any custom directories OR HAOS sibling volumes (`/share`,\n  `/media`, `/ssl`) configured in the ha-mcp settings UI\nPath traversal (../) is blocked.\n\nEXAMPLE: ha_read_file(path=\"packages/alert2.yaml\", yaml_path=\"alert2\")",
+    "description": "Read a file from the Home Assistant config directory.\n\nGeneral-purpose escape hatch — prefer a dedicated tool when one exists:\nha_manage_blueprints(action=\"get\") for a blueprint body,\nha_config_get_yaml for a config key, ha_config_get_automation/script/scene\nfor storage-mode items. Reach for ha_read_file only for raw on-disk text\nthose tools don't expose.\n\nSome files have special handling:\n- `secrets.yaml`: Values are masked for security\n- `home-assistant.log` / `home-assistant.log.fault`: Prefer\n  ha_get_logs(source='error_log') and\n  ha_get_logs(source='fault_log') over reading these directly.\n\n**Allowed Read Paths:**\n- `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`\n- `secrets.yaml` (values masked)\n- `*.yaml` at any depth under `packages/` and under the folder bound by\n  `homeassistant: packages:`\n- `home-assistant.log`, `home-assistant.log.fault` (tail only)\n- `www/**`, `themes/**`, `custom_templates/**`, `dashboards/**`, `blueprints/**`\n- `custom_components/**/*.py` (read-only)\n- Plus any custom paths OR HAOS sibling volumes (`/share`,\n  `/media`, `/ssl`) configured in the ha-mcp settings UI\nPath traversal (../) is blocked.\n\nEXAMPLE: ha_read_file(path=\"packages/alert2.yaml\", yaml_path=\"alert2\")",
     "inputSchema": {
       "properties": {
         "path": {
@@ -1910,7 +1820,7 @@
   {
     "name": "ha_write_file",
     "title": "Write File",
-    "description": "Write a file to allowed directories in the Home Assistant config.\n\nCreates or updates files (custom CSS/JS for dashboards, Jinja2 macro\ntemplates, theme YAML) in restricted directories only.\n\nNot for configuration: use ha_config_set_yaml for configuration.yaml and\npackages, and ha_config_set_automation, ha_config_set_script,\nha_config_set_scene or ha_config_set_dashboard for storage-mode items.\n\n**Allowed Write Directories:**\n- `www/` - Web assets for dashboards\n- `themes/` - Theme YAML files\n- `custom_templates/` - Jinja2 template files\n- `dashboards/` - YAML-mode dashboard files\n- Plus custom directories OR HAOS sibling volumes (`/share`, `/media`, `/ssl`)\n  from the ha-mcp settings UI; `/ssl` is read-only on HAOS and Supervised\nConfiguration files (configuration.yaml, etc.) cannot be written; path\ntraversal (../) is blocked.\n\nText content only. Overwriting a file that currently holds binary\ncontent still succeeds, but its prior bytes cannot be captured by\nauto-backup (only modifications/deletions of text files are\nsnapshotted); the skip is logged, the write is not blocked.\n\nWith edits, nothing is saved unless every edit applies, and the rest of\nthe file, line endings included, stays as it is. ha_read_file shows a\nCRLF file with LF; edits to it match either way. In a file that mixes\nCRLF and LF, a multi-line 'old' matches only lines stored with the line\nending it uses.\n\nAfter a write, the response says what Home Assistant needs before it\nuses the file: a theme or custom template is reloaded (post_action,\nreload_service), a custom template Home Assistant cannot load (not\n*.jinja, or over its size limit) gets a warning, as does a www/ file\nthat /local/ serves only after a restart, and a dashboards/ file lists the\nYAML dashboards that name it as their file (dashboards); they reread it\nwhen next opened. A file a dashboard !includes is not checked.\n\nEXAMPLE: ha_write_file(path=\"custom_templates/formatters.jinja\", content=\"{% macro shout(text) %}{{ text | upper }}{% endmacro %}\")\nEXAMPLE: ha_write_file(path=\"www/card.js\", edits=[{\"old\": \"const REFRESH = 30000;\", \"new\": \"const REFRESH = 10000;\"}])",
+    "description": "Write a file to allowed directories in the Home Assistant config.\n\nCreates or updates files (custom CSS/JS for dashboards, Jinja2 macro\ntemplates, theme YAML) in restricted directories only.\n\nNot for configuration: use ha_config_set_yaml for configuration.yaml and\npackages, and ha_config_set_automation, ha_config_set_script,\nha_config_set_scene or ha_config_set_dashboard for storage-mode items.\n\n**Allowed Write Directories:**\n- `www/` - Web assets for dashboards\n- `themes/` - Theme YAML files\n- `custom_templates/` - Jinja2 template files\n- `dashboards/` - YAML-mode dashboard files\n- Plus custom paths OR HAOS sibling volumes (`/share`, `/media`, `/ssl`)\n  from the ha-mcp settings UI; `/ssl` is read-only on HAOS and Supervised\nConfiguration files (configuration.yaml, etc.) are refused unless the user\nadded them as custom paths; path traversal (../) is blocked.\n\nText content only. Overwriting a file that currently holds binary\ncontent still succeeds, but its prior bytes cannot be captured by\nauto-backup (only modifications/deletions of text files are\nsnapshotted); the skip is logged, the write is not blocked.\n\nWith edits, nothing is saved unless every edit applies, and the rest of\nthe file, line endings included, stays as it is. ha_read_file shows a\nCRLF file with LF; edits to it match either way. In a file that mixes\nCRLF and LF, a multi-line 'old' matches only lines stored with the line\nending it uses.\n\nAfter a write, the response says what Home Assistant needs before it\nuses the file: a theme or custom template is reloaded (post_action,\nreload_service), a custom template Home Assistant cannot load (not\n*.jinja, or over its size limit) gets a warning, as does a www/ file\nthat /local/ serves only after a restart, and a dashboards/ file lists the\nYAML dashboards that name it as their file (dashboards); they reread it\nwhen next opened. A file a dashboard !includes is not checked.\n\nEXAMPLE: ha_write_file(path=\"custom_templates/formatters.jinja\", content=\"{% macro shout(text) %}{{ text | upper }}{% endmacro %}\")\nEXAMPLE: ha_write_file(path=\"www/card.js\", edits=[{\"old\": \"const REFRESH = 30000;\", \"new\": \"const REFRESH = 10000;\"}])",
     "inputSchema": {
       "properties": {
         "path": {
@@ -2430,7 +2340,7 @@
   {
     "name": "ha_remove_helpers_integrations",
     "title": "Remove Helper or Integration",
-    "description": "Remove a Home Assistant helper or integration config entry.\n\nUnifies three backend removal mechanisms — simple-helper websocket\ndelete, config-entry delete, and config-subentry delete — behind one\nentry point; helper_type picks the path, or the entity registry does\nwhen an entity_id comes without one.\n\nWHEN NOT TO USE:\n- Removing only an entity (without deleting its underlying helper or\n  config entry) — use `ha_remove_entity` instead.\n- YAML-configured helpers — they have no storage backend. Edit the\n  YAML file and reload the relevant integration.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) ha_dev_manage_settings /\n  ha_dev_manage_server.\n\nROUTING:\n- SIMPLE helper_type (input_button, input_boolean, input_select,\n  input_number, input_text, input_datetime, counter, timer, schedule,\n  zone, person, tag) + bare helper_id (its storage id) or entity_id →\n  websocket delete.\n- FLOW helper_type (any helper flow Home Assistant lists: template, group,\n  utility_meter, derivative, ...; custom helper integrations too)\n  + full entity_id → resolve entity_id to\n  config_entry_id via entity_registry, then delete the config entry. All\n  sub-entities (e.g. utility_meter tariffs) are removed together. An\n  entity registered by another integration is refused with\n  VALIDATION_INVALID_PARAMETER and nothing is deleted.\n- subentry_id (helper_type omitted or \"config_subentry\") + parent\n  entry_id → delete that one config subentry, whatever the target looks\n  like. A subentry_id with any other helper_type is refused.\n- helper_type=None + entity_id → the entity's registry entry names its\n  helper (storage type or helper flow); an entity of any other\n  integration is refused with VALIDATION_INVALID_PARAMETER.\n- helper_type=None + entry_id → direct config entry delete.\n\nA target that cannot be removed raises a structured error rather than\nreturning silent success: ENTITY_NOT_FOUND when the entity_id is absent\nfrom both the state machine and the entity registry, or for a bare\nhelper_id no stored helper has (a bare helper_id on a FLOW target also\nraises it — FLOW resolution needs a full entity_id); RESOURCE_NOT_FOUND\nwhen it exists but is not storage- or registry-managed (a YAML-configured helper, or an entity with a state\nbut no registry entry), for a config entry the backend reports as 404,\nor for a missing config subentry.\nCalling N times gives the same response. Transient connectivity failures\nraise their own codes (CONNECTION_FAILED, CONNECTION_TIMEOUT) so\nretry logic can branch separately.\n\nEXAMPLES:\n- Remove SIMPLE button: ha_remove_helpers_integrations(target=\"my_button\", helper_type=\"input_button\", confirm=True)\n- Remove FLOW utility_meter (any sub-entity works): ha_remove_helpers_integrations(target=\"sensor.energy_peak\", helper_type=\"utility_meter\", confirm=True)\n- Remove whatever helper owns an entity: ha_remove_helpers_integrations(target=\"sensor.energy_peak\", confirm=True)\n- Remove any integration by entry_id: ha_remove_helpers_integrations(target=\"01HXYZ...\", confirm=True)\n- Remove a config subentry: ha_remove_helpers_integrations(target=\"01HXYZ...\", helper_type=\"config_subentry\", subentry_id=\"subentry-123\", confirm=True)\n\nWARNING: Removing a helper or integration that is referenced by\nautomations, scripts, or other integrations may cause those to fail.\nUse ha_search() / ha_get_integration() to verify before removal.\nha_manage_backup(scope=\"edits\", action=\"restore\") recreates removed FLOW\nhelpers whose options could be snapshotted, and config subentries. It\ncannot recreate custom helper integrations (their options are withheld)\nor otp (no stored options); re-add those yourself, otp through the user\nin the HA UI.",
+    "description": "Remove a Home Assistant helper or integration config entry.\n\nUnifies three backend removal mechanisms — simple-helper websocket\ndelete, config-entry delete, and config-subentry delete — behind one\nentry point; helper_type picks the path, or the entity registry does\nwhen an entity_id comes without one.\n\nWHEN NOT TO USE:\n- Removing only an entity (without deleting its underlying helper or\n  config entry) — use `ha_remove_entity` instead.\n- YAML-configured helpers — they have no storage backend. Edit the\n  YAML file and reload the relevant integration.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) with\n  ha_dev_manage_mcp_server.\n\nROUTING:\n- SIMPLE helper_type (input_button, input_boolean, input_select,\n  input_number, input_text, input_datetime, counter, timer, schedule,\n  zone, person, tag) + bare helper_id (its storage id) or entity_id →\n  websocket delete.\n- FLOW helper_type (any helper flow Home Assistant lists: template, group,\n  utility_meter, derivative, ...; custom helper integrations too)\n  + full entity_id → resolve entity_id to\n  config_entry_id via entity_registry, then delete the config entry. All\n  sub-entities (e.g. utility_meter tariffs) are removed together. An\n  entity registered by another integration is refused with\n  VALIDATION_INVALID_PARAMETER and nothing is deleted.\n- subentry_id (helper_type omitted or \"config_subentry\") + parent\n  entry_id → delete that one config subentry, whatever the target looks\n  like. A subentry_id with any other helper_type is refused.\n- helper_type=None + entity_id → the entity's registry entry names its\n  helper (storage type or helper flow); an entity of any other\n  integration is refused with VALIDATION_INVALID_PARAMETER.\n- helper_type=None + entry_id → direct config entry delete.\n\nA target that cannot be removed raises a structured error rather than\nreturning silent success: ENTITY_NOT_FOUND when the entity_id is absent\nfrom both the state machine and the entity registry, or for a bare\nhelper_id no stored helper has (a bare helper_id on a FLOW target also\nraises it — FLOW resolution needs a full entity_id); RESOURCE_NOT_FOUND\nwhen it exists but is not storage- or registry-managed (a YAML-configured helper, or an entity with a state\nbut no registry entry), for a config entry the backend reports as 404,\nor for a missing config subentry.\nCalling N times gives the same response. Transient connectivity failures\nraise their own codes (CONNECTION_FAILED, CONNECTION_TIMEOUT) so\nretry logic can branch separately.\n\nEXAMPLES:\n- Remove SIMPLE button: ha_remove_helpers_integrations(target=\"my_button\", helper_type=\"input_button\", confirm=True)\n- Remove FLOW utility_meter (any sub-entity works): ha_remove_helpers_integrations(target=\"sensor.energy_peak\", helper_type=\"utility_meter\", confirm=True)\n- Remove whatever helper owns an entity: ha_remove_helpers_integrations(target=\"sensor.energy_peak\", confirm=True)\n- Remove any integration by entry_id: ha_remove_helpers_integrations(target=\"01HXYZ...\", confirm=True)\n- Remove a config subentry: ha_remove_helpers_integrations(target=\"01HXYZ...\", helper_type=\"config_subentry\", subentry_id=\"subentry-123\", confirm=True)\n\nWARNING: Removing a helper or integration that is referenced by\nautomations, scripts, or other integrations may cause those to fail.\nUse ha_search() / ha_get_integration() to verify before removal.\nha_manage_backup(scope=\"edits\", action=\"restore\") recreates removed FLOW\nhelpers whose options could be snapshotted, and config subentries. It\ncannot recreate custom helper integrations (their options are withheld)\nor otp (no stored options); re-add those yourself, otp through the user\nin the HA UI.",
     "inputSchema": {
       "properties": {
         "target": {
@@ -2862,7 +2772,7 @@
   {
     "name": "ha_get_integration",
     "title": "Get Integration",
-    "description": "Get integration (config entry) information with pagination.\n\nWithout an entry_id: Lists all configured integrations with optional filters.\nWith an entry_id: Returns detailed information including full\noptions/configuration, the integration's manifest, and\nflows_in_progress: the flows Home Assistant opened for the entry,\nsuch as a re-authentication request.\n\nWHEN NOT TO USE:\n- Changing an entry, or a setup form or a form behind a menu: use\n  ha_set_integration (without config it returns the step). Config\n  subentries are created and edited with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n\nEXAMPLES:\n- List / search: ha_get_integration(query=\"zigbee\")\n- An entry's options form: ha_get_integration(entry_id=\"abc123\", include_flow=\"options\")\n- Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id=\"abc123\", include_diagnostics=True, diagnostics_data_path=\"<list-valued path>\", diagnostics_data_limit=10, diagnostics_data_offset=20)\n- A subentry's reconfigure form: ha_get_integration(entry_id=\"abc123\", include_flow=\"subentry\", subentry_type=\"conversation\", subentry_id=\"sub123\")\n- List template entries with their options: ha_get_integration(domain=\"template\")\n- Only service integrations: ha_get_integration(integration_type=\"service\")\n- Integrations that can be set up: ha_get_integration(catalog=True, query=\"weather\")\n- An entry's panel commands: ha_get_integration(entry_id=\"abc123\", include_ws_commands=True)\n\nOPTIONS: with the component, ``options`` are the stored mapping as-is,\nso a field never set may be absent and a section's fields stay nested\nunder the section key (e.g. a template helper's ``additional_options``);\nvalues that match a ``secrets.yaml`` entry are returned as\n``\"**redacted**\"``. Without it, include_flow=\"options\" reads\n``options`` from the options form: unset fields at their schema\ndefault, a section's fields at the top level. With redact_secrets on,\nevery option value of an entry that has an options flow is redacted\nunless include_flow=\"options\" reads the form that names the password\nfields; an entry without an options flow has no such form, so its\noption values come back as stored.\n\nEach entry carries ``log_level``: the canonical Python logger level name\n(``DEBUG``/``INFO``/``WARNING``/``ERROR``/``CRITICAL``) when the\nintegration has a log-level override (set one with\n``ha_set_integration(log_level=...)``), or ``\"DEFAULT\"``\n(uppercase sentinel) when no override is set; and ``log_level_raw``: the\noriginal numeric level (e.g. ``10`` for DEBUG) when HA returned an int,\n``None`` otherwise. This is distinct from the app side, where\n``ha_get_app`` returns Supervisor's lowercase ``\"default\"`` literal — do\nnot cross-compare.",
+    "description": "Get integration (config entry) information with pagination.\n\nWithout an entry_id: Lists all configured integrations with optional filters.\nWith an entry_id: Returns that entry and the integration's manifest.\n\nWHEN NOT TO USE:\n- Changing an entry: ha_set_integration without config starts the flow\n  and returns Home Assistant's step (the options form, or with\n  reconfigure=True the reconfigure form). Config subentries are\n  created and edited with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n\nEXAMPLES:\n- Diagnostics dump, paged along a list-valued path: ha_get_integration(entry_id=\"abc123\", include_diagnostics=True, diagnostics_data_path=\"<list-valued path>\", diagnostics_data_limit=10, diagnostics_data_offset=20)\n- List template entries with their options: ha_get_integration(domain=\"template\")\n- Integrations that can be set up: ha_get_integration(catalog=True, query=\"weather\")\n- An entry's panel commands: ha_get_integration(entry_id=\"abc123\", include_ws_commands=True)\n\nOPTIONS are the stored mapping as-is, so a field never set may be\nabsent and a section's fields stay nested under the section key; values\nthat match a ``secrets.yaml`` entry are returned as ``\"**redacted**\"``.\nWith redact_secrets on, a value is redacted when a form the integration\ndeclares marks its field as a password. Where a form cannot be read\nwithout starting a flow, options no other form names are redacted too,\nand a warning says so; an entry with neither declared forms nor an\noptions flow is returned as stored.\n\n``config_flow_loaded: false`` on an entry (a disabled one, for example)\nmeans Home Assistant has not loaded the integration's config flow, so\n``supports_options``, ``supports_reconfigure`` and\n``supported_subentry_types`` are no answer.\n\n``log_level`` is the level Home Assistant reports for the integration,\nwith ``log_level_raw`` its number; both are absent when it reports\nnone. Set one with ``ha_set_integration(domain=..., log_level=...)``.",
     "inputSchema": {
       "properties": {
         "entry_id": {
@@ -2872,48 +2782,33 @@
         },
         "query": {
           "type": "str | None",
-          "description": "When listing, search by domain or title.",
+          "description": "catalog only: text to search for.",
           "default": null
         },
         "domain": {
           "type": "str | None",
-          "description": "Filter by integration domain (e.g. 'template', 'group'). When set, includes the full options/configuration for each entry.",
+          "description": "Filter by integration domain.",
           "default": null
         },
         "integration_type": {
           "type": "str | None",
-          "description": "When listing, keep only entries whose integration has this type, matched by Home Assistant itself (the manifest's integration_type, e.g. 'device', 'hub', 'service', 'helper'). Home Assistant does not reject an unknown type: for any type but 'helper' it also keeps entries whose integration it cannot find (e.g. a removed custom integration), so an unknown type returns only those.",
+          "description": "When listing, keep only entries whose integration has this integration_type (a field of its manifest), matched by Home Assistant itself, which does not reject an unknown type.",
           "default": null
         },
         "include_options": {
           "type": "bool",
-          "description": "Include the options object for each entry. Automatically enabled when domain filter is set. For UI-created flow-based helpers (template, group, utility_meter, derivative, ...), the current config — template body, group members, source entity, etc. — is here. Read through the ha_mcp_tools custom component; without it an entry that has an options flow comes back without options and a warning, and only include_flow='options' on that entry reads them.",
+          "description": "Include the options object for each entry. Automatically enabled when domain filter is set, and always on with entry_id. A helper created through a flow keeps its config here. Read through the ha_mcp_tools custom component; without it entries come back without options, and a warning says so.",
           "default": false
         },
-        "include_flow": {
-          "type": "Literal['options', 'reconfigure', 'subentry'] | None",
-          "description": "When entry_id is set, preview one of the entry's flows: start it, return Home Assistant's first step as flow_preview (a form's fields with the values it suggests, a menu's options, or an abort with its reason), and abort it. 'subentry' takes subentry_type, and subentry_id for an existing subentry's reconfigure flow. Starting a flow runs the integration's own flow code, and some integrations act there (Sonoff LAN signs in to its cloud); a read without include_flow starts none.",
-          "default": null
+        "include_options_form": {
+          "type": "bool",
+          "description": "When entry_id is set, add options_form: the steps of the entry's options flow as the integration declares them, read without starting the flow; a warning says when that is not possible. A helper with a form per type (template) returns them all. A form that is built while the flow runs is marked fields_depend_on_answers; ha_set_integration(entry_id=...) without config shows it. Needs the ha_mcp_tools custom component.",
+          "default": false
         },
         "include_subentries": {
           "type": "bool",
           "description": "When entry_id is set, include config subentries for the integration entry.",
           "default": false
-        },
-        "subentry_type": {
-          "type": "str | None",
-          "description": "With include_flow='subentry': the integration-defined subentry type whose flow to preview.",
-          "default": null
-        },
-        "subentry_id": {
-          "type": "str | None",
-          "description": "With include_flow='subentry': the existing subentry whose reconfigure flow to preview.",
-          "default": null
-        },
-        "exact_match": {
-          "type": "bool",
-          "description": "Use exact substring matching for query filter. Set to False for fuzzy matching when the query may contain typos.",
-          "default": true
         },
         "limit": {
           "type": "int",
@@ -2934,7 +2829,7 @@
         },
         "include_diagnostics": {
           "type": "bool",
-          "description": "When entry_id is set, also fetch the integration's diagnostics dump — integration-defined JSON (commonly includes redacted config, device list, state snapshots; exact top-level keys vary by integration), the same artifact as the UI's 'Download diagnostics'. Payloads can be large (Hue ~290 KB, ZHA/MQTT/ESPHome several MB) — pair with diagnostics_fields or diagnostics_truncate_at_bytes.",
+          "description": "When entry_id is set, also fetch the integration's diagnostics dump, the same JSON as the UI's 'Download diagnostics'. It can be several MB: pair with diagnostics_fields or diagnostics_truncate_at_bytes. When Home Assistant answers 404, handlers says which of config_entry and device the integration can dump; without handlers, error says why.",
           "default": false
         },
         "include_ws_commands": {
@@ -2983,27 +2878,27 @@
         },
         "catalog": {
           "type": "bool",
-          "description": "Instead of configured entries, list the integrations that can be set up (Home Assistant's Add integration dialog), each with its domain, name and categories; query matches the domain or name, as in list mode. Set one up with ha_set_integration(domain=...). Helper types are listed by ha_config_list_helpers(catalog=True).",
+          "description": "Instead of configured entries, search what can be set up through a config flow, with Home Assistant's own search. Takes query, category and offset, and returns Home Assistant's answer. Set an integration up with ha_set_integration(domain=...), a helper with ha_config_set_helper(helper_type=...); ha_config_list_helpers('all', catalog=True) lists every helper type. Needs the ha_mcp_tools custom component.",
           "default": false
         },
         "category": {
           "type": "str | None",
-          "description": "catalog only: keep the integrations in this Home Assistant category or its subcategories, e.g. 'energy', 'local_services'.",
+          "description": "catalog only: a Home Assistant integration category. Home Assistant validates it.",
           "default": null
         },
         "include_flows": {
           "type": "bool",
-          "description": "When listing, also return flows_in_progress: the config flows Home Assistant has open that no user started, such as discovered devices and re-authentication requests (handler, step_id, context with source, entry_id and title_placeholders). domain filters them to that integration. A discovered flow continues with ha_set_integration(domain=<handler>, flow_id=...) or is ignored with its ignore; a reauth flow continues with entry_id=<context.entry_id> and flow_id.",
+          "description": "When listing, also return flows_in_progress: the config flows Home Assistant has open that no user started, such as discovered devices and re-authentication requests (always on with entry_id, for that entry). domain filters them to that integration. A discovered flow continues with ha_set_integration(domain=<handler>, flow_id=...) or is ignored with its ignore; a reauth flow continues with entry_id=<context.entry_id> and flow_id.",
           "default": false
         },
         "include_related": {
           "type": "bool",
-          "description": "When entry_id is set, add related: Home Assistant's search/related answer for the entry (its devices and entities, plus the areas, automations, scripts and other items that refer to them, as the entry's Related list shows).",
+          "description": "When entry_id is set, add related: Home Assistant's search/related answer for the entry, as its Related list shows.",
           "default": false
         },
         "include_health": {
           "type": "bool",
-          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog: its state, enabled entities that are unavailable, Repairs issues, log errors and warnings, flows needing attention and setup time. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
+          "description": "When entry_id is set, add health: the entry's rating from the integration health dialog. Rated by the installed frontend's own code, which the HA-MCP component runs; without it a warning says so.",
           "default": false
         }
       }
@@ -3022,12 +2917,12 @@
   {
     "name": "ha_get_system_health",
     "title": "Get System Health (incl. ZHA/Z-Wave/Thread/Matter networks)",
-    "description": "Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.\n\nReturns health check results from integrations, system resources, and\nconnectivity; available information varies by installation type and\nloaded integrations. Each domain carries the ``name`` and key ``labels``\nthe System information dialog shows. Checks that Home Assistant runs in\nthe background are awaited up to a deadline; one still running shows as\npending, with a warning. Optional sections are selected with `include`.\n\nNot for one integration's diagnostics: use\nha_get_integration(include_diagnostics=True). Not for themes: use\nha_manage_theme(action='list'). Not for a single device's radio state:\nuse ha_get_device. Use this tool for the state of the whole\ninstallation: health checks, repairs, radio networks, Supervisor,\nstartup times and the configuration check.\n\nThe result may include ``ha_mcp_update`` ``{current, latest,\nupdate_available}``. When update_available is true, tell the user a newer\nha-mcp release is available (with ``python_required``, give ``upgrade_command``).\n\nEXAMPLES:\n- ha_get_system_health(include=\"repairs,zha_network,zwave_network,config_check\")\n- ha_get_system_health(include=\"supervisor,integration_startup\")",
+    "description": "Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.\n\nReturns health check results from integrations, system resources, and\nconnectivity; available information varies by installation type and\nloaded integrations. Each domain carries the ``name`` and key ``labels``\nthe System information dialog shows. Checks that Home Assistant runs in\nthe background are awaited up to a deadline; one still running shows as\npending, with a warning. Optional sections are selected with `include`.\n\nNot for one integration's diagnostics: use\nha_get_integration(entry_id=..., include_diagnostics=True). Not for themes: use\nha_manage_theme(action='list'). Not for a single device's radio state:\nuse ha_get_device. Use this tool for the state of the whole\ninstallation: health checks, repairs, radio networks, Supervisor,\nstartup times and the configuration check.\n\nThe result may include ``ha_mcp_update`` ``{current, latest,\nupdate_available}``. When update_available is true, tell the user a newer\nha-mcp release is available (with ``python_required``, give ``upgrade_command``).\n\nEXAMPLES:\n- ha_get_system_health(include=\"repairs,zha_network,zwave_network,config_check\")\n- ha_get_system_health(include=\"supervisor,integration_startup\")",
     "inputSchema": {
       "properties": {
         "include": {
           "type": "str | None",
-          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (ZHA devices with radio signal summary: name, LQI, RSSI); 'zha_network_full' (all ZHA device details; large on 100+ device networks); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each); 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
+          "description": "Comma-separated extra sections: 'repairs' (Repair items with the title, description and data the Repairs page shows, active only unless include_dismissed_repairs=True); 'zha_network' (up to 50 devices with LQI and RSSI), 'zha_network_full' (up to 25 complete device records); 'zwave_network' (Z-Wave JS driver connection, controller and node status); 'thread_network' (the Thread datasets Home Assistant knows, and its OTBR border routers; no network keys); 'matter_network' (what the Matter panel reads: Core's Matter config entry and network topology, nodes and connections capped at 50 each). With ha_mcp_tools, the ZHA, Z-Wave and Matter sections show Core's first enabled, non-ignored config entry and read the radio only while it is loaded; 'supervisor' (Supervisor installs: resolution info with the unhealthy and unsupported reasons, and the Core and Supervisor container stats); 'integration_startup' (each integration's setup time in seconds, slowest first); 'database_usage' (the recorder database size per table, entity and statistic, as the Storage card shows it, the 50 largest entities and statistics); 'config_check' (validate the HA configuration, the pre-restart check ha_restart runs automatically; returns Core's {result: valid|invalid, errors, warnings}, the messages as one string or null; warnings alone stay valid); 'dead_entities' (orphaned/stale entity-registry entries: config_entry_orphans whose owning integration instance is gone, and stale_restored entries HA restored on startup that the loaded integration no longer provides, each with entity_id + platform for cleanup via ha_remove_entity; unknown-state entities and merely-offline devices are excluded); 'config_flows' (the config flows no user started: discovered devices and re-authentication requests); 'config_entry_health' (with the HA-MCP component: each entry the integration health dialog rates other than ok, with its rating: state, unavailable entities, Repairs issues, log errors and warnings, flows needing attention).",
           "default": null
         },
         "include_dismissed_repairs": {
@@ -3061,7 +2956,7 @@
   {
     "name": "ha_set_integration",
     "title": "Set Integration",
-    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config): the domain's\n  config flow.\n- Update options: entry_id (+ menu_choice, + config): the entry's\n  options flow (the HA UI's \"Configure\").\n- Reconfigure: entry_id + reconfigure=True: the entry's reconfigure\n  flow (connection settings such as host, port, credentials).\n- Re-authenticate: entry_id + the reauth flow's flow_id\n  (ha_get_integration(entry_id=...) lists it in flows_in_progress).\n- Log level: log_level + domain (or entry_id); read it back with\n  ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data, ws_listen,\n  ws_timeout, confirm): what the integration's panel sends (KNX\n  project, entities, telegrams). Home Assistant marks none of these\n  commands as read-only, so a read such as knx/get_knx_project goes\n  through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows run one step per call, as the HA UI's dialog runs them: a call\nreturns Home Assistant's step with its flow_id, whatever its type (a\nform with its fields, a menu, a progress step, or the end of the\nflow). Answer with flow_id and config (a form) or menu_choice (a\nmenu). What Home Assistant refuses is an error with its text, and the\nflow stays open to correct it.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: create and reconfigure them with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) ha_dev_manage_settings /\n  ha_dev_manage_server.\n\nUse ha_get_integration() to find entry IDs; its supports_options and\nsupports_reconfigure say which flows an entry has, and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities).\nReconfigure edits the settings a live integration connects with: a\nwrong host or credential takes it offline, and there is no automatic\nrollback. A reconfigure or reauth flow that ends reports the entry's\nstate after the reload Home Assistant runs (entry_state) and whether\nthe entry changed (entry_updated); both are read through the\nha_mcp_tools component.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
+    "description": "Manage an integration (config entry): enable/disable, add, update options, reconfigure, or send its own commands.\n\nModes (pick one):\n- Enable/disable: entry_id + enabled.\n- Add integration: domain (+ menu_choice, + config): the domain's\n  config flow.\n- Update options: entry_id (+ menu_choice, + config): the entry's\n  options flow (the HA UI's \"Configure\").\n- Reconfigure: entry_id + reconfigure=True: the entry's reconfigure\n  flow (connection settings such as host, port, credentials).\n- Re-authenticate: entry_id + the reauth flow's flow_id\n  (ha_get_integration(entry_id=...) lists it in flows_in_progress).\n- Log level: log_level + domain (or entry_id); read it back with\n  ha_get_integration's log_level.\n- Integration command: entry_id + ws_command (+ ws_data, ws_listen,\n  ws_timeout, confirm): what the integration's panel sends (KNX\n  project, entities, telegrams). Home Assistant marks none of these\n  commands as read-only, so a read such as knx/get_knx_project goes\n  through this tool too.\n- Entry settings: entry_id (+ subentry_id) + entry_settings.\n- Discovered flow: domain + flow_id, as a setup flow; + ignore to\n  ignore it.\n\nFlows run one step per call, as the HA UI's dialog runs them: a call\nreturns Home Assistant's step with its flow_id, whatever its type (a\nform with its fields, a menu, a progress step, or the end of the\nflow). Answer with flow_id and config (a form) or menu_choice (a\nmenu). What Home Assistant refuses is an error with its text, and the\nflow stays open to correct it.\n\nWHEN NOT TO USE:\n- Helpers (template, group, utility_meter, ...): use\n  ha_config_set_helper. `otp` is the user's to set up in the HA UI: its\n  secret is a credential enrolled in an authenticator app; do not create it.\n- Config subentries: create and reconfigure them with\n  ha_config_set_helper(helper_type=\"config_subentry\").\n- Removing an entry: use ha_remove_helpers_integrations.\n- ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA\n  UI, or (server settings, developer mode on) with\n  ha_dev_manage_mcp_server.\n\nUse ha_get_integration() to find entry IDs; its supports_options and\nsupports_reconfigure say which flows an entry has unless it carries\nconfig_flow_loaded: false (none is started for an entry with source\n\"ignore\"), and\nha_get_integration(entry_id=..., include_ws_commands=True) lists the\ncommands ws_command accepts with their schemas.\n\nCaveats: adding an integration runs its config flow exactly as the HA\nUI would (may pair devices, scan the network, create entities).\nReconfigure edits the settings a live integration connects with: a\nwrong host or credential takes it offline, and there is no automatic\nrollback. A reconfigure or reauth flow that ends reports the entry's\nstate after the reload Home Assistant runs (entry_state) and whether\nthe entry changed (entry_updated); both are read through the\nha_mcp_tools component.\n\nEXAMPLES:\n- Add: ha_set_integration(domain=\"local_calendar\", config={\"calendar_name\": \"Chores\"})\n- Add in two steps: ha_set_integration(domain=\"knx\", config={\"connection_type\": \"routing\"}) returns the routing form and flow_id, then ha_set_integration(domain=\"knx\", flow_id=\"...\", config={})\n- Answer a menu: ha_set_integration(domain=\"...\", flow_id=\"...\", menu_choice=\"<one of menu_options>\")\n- See the setup form first: ha_set_integration(domain=\"workday\")\n- Update options: ha_set_integration(entry_id=\"abc123\", config={\"scan_interval\": 30})\n- Reconfigure: ha_set_integration(entry_id=\"abc123\", reconfigure=True), then ha_set_integration(entry_id=\"abc123\", reconfigure=True, flow_id=\"...\", config={\"host\": \"10.0.0.5\"})\n- Cancel a flow: ha_set_integration(domain=\"knx\", flow_id=\"...\", abort=True)\n- Debug logging: ha_set_integration(domain=\"zha\", log_level=\"DEBUG\"), then log_level=\"DEFAULT\" to stop\n- KNX project: ha_set_integration(entry_id=\"abc123\", ws_command=\"knx/get_knx_project\")\n- Rename, stop polling: ha_set_integration(entry_id=\"abc123\", entry_settings={\"title\": \"Garage\", \"pref_disable_polling\": True})\n- Ignore a discovered device: ha_set_integration(domain=\"matter\", flow_id=\"...\", ignore=\"Matter\")",
     "inputSchema": {
       "properties": {
         "entry_id": {
@@ -3936,7 +3831,7 @@
         "result_fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each entity-registry record to only the specified keys (e.g. [\"entity_id\", \"state\"]). None = full records. Base keys: entity_id, friendly_name, domain, state, score, match_type, name. name is the name Home Assistant shows, composed from the parent device, device and entity names (served by a current ha_mcp_tools component); friendly_name is the legacy state attribute and can differ from it. Opt-in enrichment/membership keys (computed on request): area, floor, labels, aliases, is_group, member_entity_ids. Membership is recognized only when HA explicitly exposes a valid group_entities or legacy entity_id collection; member IDs are sorted, direct (not recursively expanded), and omitted if visibility/include_hidden excludes a member. Requesting member_entity_ids also retains is_group. An unknown key is rejected."
+          "description": "Project each entity-registry record to only the specified keys (e.g. [\"entity_id\", \"state\"]). None = full records. Base keys: entity_id, friendly_name, domain, state, score, match_type, name. name is the name Home Assistant shows, composed from the parent device, device and entity names (served by a current ha_mcp_tools component); friendly_name is the legacy state attribute and can differ from it. Opt-in enrichment/membership keys (computed on request): area, floor, labels (its own and its device's; ha_get_entity's label_names are its own), aliases, is_group, member_entity_ids. Membership is recognized only when HA explicitly exposes a valid group_entities or legacy entity_id collection; member IDs are sorted, direct (not recursively expanded), and omitted if visibility/include_hidden excludes a member. Requesting member_entity_ids also retains is_group. An unknown key is rejected."
         },
         "fields": {
           "type": "str | list[str] | None",
@@ -4120,7 +4015,7 @@
         "ws_command": {
           "type": "str | None",
           "default": null,
-          "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. Service-invoking (call_service, execute_script) and confirm-gated radio commands are rejected. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning."
+          "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. ha_list_services(catalog='ws_commands') lists the commands, and which ones are refused here and why. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning, except that render_template returns its rendered result."
         }
       }
     },
@@ -4172,18 +4067,18 @@
   },
   {
     "name": "ha_list_services",
-    "title": "List Available Services",
-    "description": "List available Home Assistant services with optional pagination and detail control.\n\nDiscovers services/actions that can be called via ha_call_service.\n\nEXAMPLES:\n- Light services with full parameter details: ha_list_services(domain=\"light\", detail_level=\"full\")\n- Search: ha_list_services(query=\"temperature\")\n- Next page: ha_list_services(offset=50)",
+    "title": "List Services, Commands and LLM Tools",
+    "description": "List available Home Assistant services, WebSocket commands or LLM API tools.\n\nFor the own commands of an integration with a config entry, prefer\nha_get_integration(entry_id=..., include_ws_commands=True) with\nha_set_integration(entry_id=..., ws_command=...): it checks the entry, takes\nconfirm and can keep collecting events. catalog=\"ws_commands\" covers every\nintegration and Core itself, as ha_call_service(ws_command=...) sends them.\n\nEXAMPLES:\n- Light services with full parameter details: ha_list_services(domain=\"light\", detail_level=\"full\")\n- Search: ha_list_services(query=\"temperature\")\n- Next page: ha_list_services(offset=50)\n- KNX WebSocket commands with their schemas: ha_list_services(catalog=\"ws_commands\", domain=\"knx\", detail_level=\"full\")\n- Tools KNX provides to LLM APIs: ha_list_services(catalog=\"llm_tools\", domain=\"knx\")",
     "inputSchema": {
       "properties": {
         "domain": {
           "type": "str | None",
-          "description": "Filter by domain (e.g., 'light', 'switch', 'climate').",
+          "description": "Filter by domain (e.g., 'light', 'switch', 'climate'). For ws_commands the command's prefix before '/', for llm_tools the integration providing the tool.",
           "default": null
         },
         "query": {
           "type": "str | None",
-          "description": "Search in service names and descriptions.",
+          "description": "Search in service names and descriptions; command names for ws_commands; tool names, titles and descriptions for llm_tools.",
           "default": null
         },
         "limit": {
@@ -4193,7 +4088,7 @@
             "ge": 1,
             "le": 200
           },
-          "description": "Max services to return per page"
+          "description": "Max records to return per page"
         },
         "offset": {
           "type": "int",
@@ -4201,22 +4096,27 @@
           "constraints": {
             "ge": 0
           },
-          "description": "Number of services to skip for pagination"
+          "description": "Number of records to skip for pagination"
         },
         "detail_level": {
           "type": "Literal['summary', 'full']",
           "default": "summary",
-          "description": "'summary': name, description, domain, service, target and response when the service returns data. 'full': additionally include parameter field schemas."
+          "description": "'full' adds each record's parameters to its 'summary': fields for services, schema for ws_commands and llm_tools. service_fields lists the keys."
         },
         "service_fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each service record to only the specified keys. E.g. [\"name\", \"description\"] returns slim service records. None = full records. Unknown keys yield empty records. Available keys: name, description, domain, service, target (when present), response (when present), fields (full mode only)."
+          "description": "Project each service record to only the specified keys. E.g. [\"name\", \"description\"] returns slim service records. None = full records. Unknown keys yield empty records. Available keys: name, description, domain, service, target (when present), response (when present), fields (full mode only). ws_commands records: command, dispatchable, refusal (when refused), schema, description_complete, undescribed_fields (when present), the last three in full mode only. llm_tools records: api, name, title, description, integration, annotations, schema (full mode only)."
         },
         "fields": {
           "type": "str | list[str] | None",
           "default": null,
           "description": "Return only the specified top-level response keys to reduce response size (e.g. [\"services\"]). None = full response. Available keys: success, domains, services, total_count, count, offset, limit, has_more, next_offset, detail_level, filters_applied."
+        },
+        "catalog": {
+          "type": "Literal['services', 'ws_commands', 'llm_tools']",
+          "default": "services",
+          "description": "What to list; the records come back under services in every catalog. 'services': registered services, for ha_call_service(domain, service), keyed 'domain.service'. 'ws_commands': the WebSocket commands registered on the running instance, custom integrations' included, keyed by command; dispatchable tells whether ha_call_service(ws_command=...) sends the command, refusal says why not and names the tool to use where there is one. Its data is judged in the call. 'llm_tools': the tools integrations provide to Core's LLM APIs (ha-mcp's own excluded), keyed 'api.name', with the schema a model gets; ha_call_service cannot call them. The last two need the ha_mcp_tools component."
         }
       }
     },
@@ -4224,7 +4124,7 @@
       "readOnlyHint": true,
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false
+      "openWorldHint": true
     },
     "tags": [
       "Service & Device Control"
@@ -4509,7 +4409,7 @@
   {
     "name": "ha_manage_security_policy",
     "title": "Manage Security Policy",
-    "description": "Manage the tool security policy that gates high-stakes tool calls behind user approval.\n\nWhen NOT to use: this tool cannot see or decide pending approval\nrequests — listing, approving, and denying them is developer-mode\nonly (ha_dev_manage_server). For ordinary Home Assistant entity,\nautomation, or dashboard work use the ha_config_* tools.\n\nWhen to use: to read the current policy, to add or remove per-tool\napproval rules and their matching conditions, to switch the rule list\nbetween gating and approving the calls it matches, and to change the\napproval wait time or how long an approval is remembered.\n\nCaveats: set replaces the WHOLE document, so send back an edited\ncopy of what get returned, not a fragment. An omitted field is not\nleft alone, it reverts to its default: dropping\nevent_decisions_enabled switches off approving from Home Assistant\nevents, and the response says so in a warning when it does, while\ndropping rule_effect from an allow list is refused. Writes are\nversion-guarded: a concurrent edit is rejected instead of\nsilently overwritten. Rule edits apply to the running server\nimmediately and can remove approval gates. Whether this tool itself\nis registered is a separate setting that takes effect on restart.\n\nEXAMPLES:\nha_manage_security_policy(\"get\")\nha_manage_security_policy(\"set\", policy={\"wait_seconds\": 60, \"approval_ttl_minutes\": 5, \"event_decisions_enabled\": False, \"rules\": [{\"tool_name\": \"ha_call_service\"}], \"version\": 3})",
+    "description": "Manage the tool security policy that gates high-stakes tool calls behind user approval.\n\nWhen NOT to use: this tool cannot see or decide pending approval\nrequests — listing, approving, and denying them is developer-mode\nonly (ha_dev_manage_mcp_server). For ordinary Home Assistant entity,\nautomation, or dashboard work use the ha_config_* tools.\n\nWhen to use: to read the current policy, to add or remove per-tool\napproval rules and their matching conditions, to switch the rule list\nbetween gating and approving the calls it matches, and to change the\napproval wait time or how long an approval is remembered.\n\nCaveats: set replaces the WHOLE document, so send back an edited\ncopy of what get returned, not a fragment. An omitted field is not\nleft alone, it reverts to its default: dropping\nevent_decisions_enabled switches off approving from Home Assistant\nevents, and the response says so in a warning when it does, while\ndropping rule_effect from an allow list is refused. Writes are\nversion-guarded: a concurrent edit is rejected instead of\nsilently overwritten. Rule edits apply to the running server\nimmediately and can remove approval gates. Whether this tool itself\nis registered is a separate setting that takes effect on restart.\n\nEXAMPLES:\nha_manage_security_policy(\"get\")\nha_manage_security_policy(\"set\", policy={\"wait_seconds\": 60, \"approval_ttl_minutes\": 5, \"event_decisions_enabled\": False, \"rules\": [{\"tool_name\": \"ha_call_service\"}], \"version\": 3})",
     "inputSchema": {
       "properties": {
         "action": {
@@ -4995,7 +4895,7 @@
         "fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Return only the specified top-level response keys. None = full response. Typical: 'issue_title,issue_body,issue_url,duplicate_check_urls,anonymization_guide,missing_tool_hint,known_client_issues_hint,instructions'. issue_body already embeds the relevant logs, so the raw log keys are only needed for your own analysis. Available keys: diagnostic_info, recent_logs, startup_logs, addon_logs, core_error_log, log_count, startup_log_count, formatted_report, issue_title, issue_body, issue_url, anonymization_guide, duplicate_check_urls, missing_tool_hint, known_client_issues_hint, instructions."
+          "description": "Return only the specified top-level response keys. None = full response. Typical: 'issue_title,issue_body,issue_url,duplicate_check_urls,anonymization_guide,missing_tool_hint,known_client_issues_hint,instructions'. issue_body already embeds the relevant logs, so the raw log keys are only needed for your own analysis. Available keys: diagnostic_info, recent_logs, startup_logs, addon_logs, core_error_log, component_log, log_count, startup_log_count, formatted_report, issue_title, issue_body, issue_url, anonymization_guide, duplicate_check_urls, missing_tool_hint, known_client_issues_hint, instructions."
         }
       }
     },

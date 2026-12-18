@@ -347,6 +347,28 @@ async def test_describe_without_the_component_says_why_it_cannot(
     sent.assert_not_called()
 
 
+async def test_a_failed_describe_in_the_embedded_server_says_to_report_it(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    embedded: None,
+) -> None:
+    """The embedded server ships inside the component, so its warning never
+    says to update or install it."""
+
+    def fail(msg: dict[str, Any]) -> None:
+        raise HomeAssistantError("contract unavailable")
+
+    with before_handling(hass, core_contract.COMMAND, fail):
+        result = await _manage(
+            component_core_client, "recorder/adjust_sum_statistics", describe=True
+        )
+
+    assert result["result"]["status"] == "unavailable"
+    assert any("ha_report_issue" in w for w in result["warnings"])
+    assert not any("Update" in w or "Marketplace" in w for w in result["warnings"])
+
+
 @pytest.mark.parametrize(
     ("action", "kwargs"),
     [
@@ -358,7 +380,7 @@ async def test_describe_without_the_component_says_why_it_cannot(
 async def test_without_the_component_core_answers_and_the_component_is_named(
     client: HomeAssistantClient, action: str, kwargs: dict[str, Any]
 ) -> None:
-    from ha_mcp.tools.component_api import COMPONENT_VIA_MARKETPLACE
+    from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 
     result = await _manage(client, action, **kwargs)
     assert result["success"]

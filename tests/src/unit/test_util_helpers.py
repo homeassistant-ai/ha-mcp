@@ -269,7 +269,7 @@ class TestBuildPaginationMetadata:
 
 
 class TestNormalizeLogLevel:
-    """Test normalize_log_level function (shared by ha_get_logs and enrichment helpers)."""
+    """Test normalize_log_level function (ha_get_logs)."""
 
     @pytest.mark.parametrize(
         "numeric,expected",
@@ -286,8 +286,8 @@ class TestNormalizeLogLevel:
         assert normalize_log_level(numeric) == expected
 
     def test_unknown_numeric_level_is_labelled(self):
-        """Non-standard integers should be preserved verbatim (not discarded)."""
-        assert normalize_log_level(25) == "LEVEL_25"
+        """A number without a name of its own keeps its number in the label."""
+        assert normalize_log_level(25) == "Level 25"
 
     def test_string_is_uppercased(self):
         assert normalize_log_level("debug") == "DEBUG"
@@ -333,7 +333,7 @@ def api_logger() -> Iterator[logging.Logger]:
 class TestGetLoggerLevels:
     """get_logger_levels reads Core's ``logger/log_info``."""
 
-    async def test_numeric_levels_get_names_and_raws(
+    async def test_levels_are_the_numbers_core_sent(
         self, logger_client: HomeAssistantClient
     ) -> None:
         for integration, level in (("mqtt", "DEBUG"), ("ollama", "ERROR")):
@@ -347,19 +347,19 @@ class TestGetLoggerLevels:
             )
             assert reply["success"], reply
 
-        levels = await get_logger_levels(logger_client)
+        levels = await get_logger_levels(logger_client, [])
 
-        assert levels["mqtt"] == {"name": "DEBUG", "raw": 10}
-        assert levels["ollama"] == {"name": "ERROR", "raw": 40}
+        assert levels["mqtt"] == 10
+        assert levels["ollama"] == 40
 
     async def test_non_standard_level_keeps_its_raw_int(
         self, logger_client: HomeAssistantClient, api_logger: logging.Logger
     ) -> None:
         api_logger.setLevel(25)
 
-        levels = await get_logger_levels(logger_client)
+        levels = await get_logger_levels(logger_client, [])
 
-        assert levels["api"] == {"name": "LEVEL_25", "raw": 25}
+        assert levels["api"] == 25
 
     async def test_failed_command_is_an_empty_map_and_a_warning(
         self, core_client: HomeAssistantClient
@@ -380,7 +380,7 @@ class TestGetLoggerLevels:
             AsyncMock(side_effect=ConnectionError("websocket gone")),
         )
 
-        assert await get_logger_levels(logger_client) == {}
+        assert await get_logger_levels(logger_client, []) == {}
 
 
 def _create_issue(hass: HomeAssistant, issue_id: str, **fields: Any) -> None:

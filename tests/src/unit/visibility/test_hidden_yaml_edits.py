@@ -128,7 +128,7 @@ async def test_an_edit_while_the_configuration_does_not_load_is_refused(
 ) -> None:
     """No edit counts as a repair: nothing tells which file defines the hidden
     item, and both answers show the file's lines. The way out offered is one
-    that reaches the file: ha_write_file cannot write configuration.yaml."""
+    that reaches the file: ha_write_file by default refuses configuration.yaml."""
     broken = CONFIGURATION + "shell_command: !include missing.yaml\n"
     await write_config_files(hass, {"configuration.yaml": broken})
     monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", confirm)

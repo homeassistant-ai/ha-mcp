@@ -150,14 +150,11 @@ async def test_an_outdated_component_is_refused(
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
-async def test_a_component_that_does_not_know_the_check_is_asked_again_after_update(
+async def test_an_advertised_check_core_cannot_run_leaves_references_unchecked(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The component advertises the check, but Core answers the command the
-    server sends unknown_command: another component version runs, so the
-    tool says to update it, and the cached capabilities are dropped so the
-    next check probes the component again."""
+    """Advisory failures name the refusal and let the next call probe again."""
     monkeypatch.setattr(
         component_config_reads,
         "WS_CONFIG_REFERENCES",
@@ -166,11 +163,11 @@ async def test_a_component_that_does_not_know_the_check_is_asked_again_after_upd
     invalidated = MagicMock(wraps=component_config_reads.invalidate_caps)
     monkeypatch.setattr(component_config_reads, "invalidate_caps", invalidated)
 
-    body = await rejected_call_body(
-        validate_config_references(component_core_client, _CONFIG, "automation")
+    result = await validate_config_references(
+        component_core_client, _CONFIG, "automation"
     )
 
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert "unknown_command" in result["references_unchecked"]
     invalidated.assert_called_once_with(component_core_client)
 
 

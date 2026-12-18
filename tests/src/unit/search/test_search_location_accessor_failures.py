@@ -11,11 +11,9 @@ from unittest.mock import patch
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
-from pytest_homeassistant.common import MockConfigEntry
 
 from .._component_core import ws_result
 
@@ -93,43 +91,3 @@ async def test_missing_registry_entries_are_not_accessor_failures(
 
     assert result["partial"] is False
     assert result["entity_total_matches"] == (0 if area_filter else 1)
-
-
-@pytest.mark.parametrize("area_filter", ["Kitchen", None])
-async def test_search_reports_failed_device_collection(
-    hass: HomeAssistant,
-    component_ws: Any,
-    entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
-    area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
-    area_filter: str | None,
-) -> None:
-    """The light's area comes only from its device, so a device collection
-    that cannot be enumerated loses the area match and says so."""
-    floor = floor_registry.async_create("Ground floor")
-    kitchen = area_registry.async_create("Kitchen", floor_id=floor.floor_id)
-    config_entry = MockConfigEntry(domain="test")
-    config_entry.add_to_hass(hass)
-    device = device_registry.async_get_or_create(
-        config_entry_id=config_entry.entry_id, identifiers={("test", "kitchen")}
-    )
-    device_registry.async_update_device(device.id, area_id=kitchen.id)
-    entity_registry.async_get_or_create(
-        "light", "test", "kitchen", device_id=device.id, suggested_object_id="kitchen"
-    )
-    hass.states.async_set("light.kitchen", "on")
-
-    # Iterating the registry's devices reads the container's values.
-    with patch.object(
-        dr.ActiveDeviceRegistryItems,
-        "values",
-        side_effect=RuntimeError("device collection unavailable"),
-    ):
-        result = await _search(component_ws, area_filter)
-
-    assert result["entity_total_matches"] == (0 if area_filter else 1)
-    assert result["partial"] is True
-    assert "device" in result["partial_reason"]
-    diagnostic = "location" if area_filter else "entity"
-    assert result["diagnostics"][f"{diagnostic}_registries_unavailable"] == 1

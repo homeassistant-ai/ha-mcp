@@ -90,6 +90,11 @@ class ErrorCode(StrEnum):
     # The installed component failed a command, or the embedded server could
     # not run a path that serves installs without it.
     COMPONENT_COMMAND_FAILED = "COMPONENT_COMMAND_FAILED"
+    # Core has the entry but has not registered the commands yet.
+    COMPONENT_STARTING = "COMPONENT_STARTING"
+    COMPONENT_SETUP_FAILED = "COMPONENT_SETUP_FAILED"
+    # Safe and recovery mode load no custom integration.
+    COMPONENT_NOT_LOADED = "COMPONENT_NOT_LOADED"
     # The component answers but lacks a capability the tool needs.
     COMPONENT_OUTDATED = "COMPONENT_OUTDATED"
 
@@ -251,7 +256,6 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
         "Restart Home Assistant after the update",
     ],
     ErrorCode.COMPONENT_COMMAND_FAILED: [
-        "Update the ha_mcp_tools component if it is older than this server",
         "Report this issue with ha_report_issue if it persists",
     ],
 }

@@ -81,7 +81,6 @@ class Registered:
 
     def __init__(self) -> None:
         self.pending: list[weakref.ref[Any]] = []
-        self.events: list[weakref.ref[Any]] = []
         self.queues: list[weakref.ref[Any]] = []
 
     async def alive(self) -> list[str]:
@@ -91,7 +90,6 @@ class Registered:
             kind
             for kind, refs in (
                 ("pending", self.pending),
-                ("event", self.events),
                 ("queue", self.queues),
             )
             if any(ref() is not None for ref in refs)
@@ -100,7 +98,7 @@ class Registered:
 
 @contextmanager
 def registered() -> Iterator[Registered]:
-    """Record every pending future, event future and queue registered meanwhile."""
+    """Record every pending future and queue registered meanwhile."""
     seen = Registered()
 
     def recording(
@@ -120,11 +118,6 @@ def registered() -> Iterator[Registered]:
             WebSocketConnectionState,
             "register_pending_request",
             recording("register_pending_request", seen.pending),
-        ),
-        patch.object(
-            WebSocketConnectionState,
-            "register_event_response",
-            recording("register_event_response", seen.events),
         ),
         patch.object(
             WebSocketConnectionState,

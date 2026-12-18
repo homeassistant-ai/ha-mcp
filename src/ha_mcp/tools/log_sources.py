@@ -23,11 +23,8 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from .component_api import (
-    ask_component,
-    component_unusable_warning,
-    get_component_caps,
-)
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, get_component_caps
 from .core_log_reader import CoreLogWindow, core_log_window
 from .error_log_parsing import (
     _DEFAULT_TOP_N,

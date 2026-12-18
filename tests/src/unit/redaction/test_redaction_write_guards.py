@@ -51,7 +51,6 @@ from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import error_of
 from ._redaction_forms_core import STORED, add_entry
 from ._redaction_forms_core import redaction_core as redaction_core
-from ._redaction_forms_core import redaction_flows as redaction_flows
 
 
 @pytest.fixture

@@ -249,8 +249,8 @@ uses **9583**, so an existing app install does not conflict.
 Open **Settings → Devices & Services → “HA-MCP — Manage Home Assistant with AI” → HA-MCP Server → Configure** to change these. Saving the options reloads the server to
 apply the changes. A change to the OAuth callback list alone applies to the
 next sign-in without a reload, and **Turn access off after a restart** applies at
-the next Home Assistant start. (The **HA-MCP File & YAML Tools** entry has no
-options; its Configure screen only says so.)
+the next Home Assistant start. (The **HA-MCP File & YAML Tools** entry's own
+Configure screen holds its extra file paths and extra YAML write keys.)
 
 | Option | Default | What it does |
 |--------|---------|--------------|
@@ -285,7 +285,7 @@ this before it became optional keep it on.
 **Pre-release** switch of the HA-MCP repository (on its Marketplace device,
 where the entity starts disabled). Turn the switch off to receive the next stable release.
 
-A branch or pull request has no release. To try one, use the [dev environment](dev-ha-env.md), which builds it from source and loads later commits from a snapshot branch.
+A branch or pull request has no release. The [dev environment](dev-ha-env.md) builds it from source and follows a switch ref for later commits. Use a snapshot branch to test a Marketplace install or update.
 
 ### Upgrading from component 2.x
 
@@ -489,6 +489,8 @@ File & YAML Tools**); it changes nothing about how the in-process server runs.
 
 The File & YAML Tools entry can run on its own with an external server. A Tools-only install downloads no Python dependencies. The component ships the libraries it uses, and its manifest has an empty requirements list. Only the HA-MCP Server entry starts the bundled server.
 
+The File & YAML Tools device has one diagnostic **Version** sensor, the installed component version, so device-health checks do not report the device as having no entities.
+
 ## Troubleshooting
 
 **The server won't start.** If the server fails to start (for example, because
@@ -506,20 +508,35 @@ Marketplace, then restart Home Assistant.
 integration code at startup. After the Marketplace or a manual copy delivers a
 new version, **restart Home Assistant** for the update to take effect.
 
+**Claude Code cannot sign in with `ha_auth` over `http://`.** Claude Code
+sends the sign-in's token request only over HTTPS, or over plain HTTP to
+`localhost` or `127.0.0.1`, so a plain `http://` webhook URL on a LAN IP or
+hostname fails after you log in. To keep Home Assistant sign-in on a LAN
+without HTTPS, forward a local port to Home Assistant on the machine running
+Claude Code, for example `socat TCP-LISTEN:8123,bind=127.0.0.1,reuseaddr,fork
+TCP:<ha-ip>:8123` (macOS: `brew install socat`) or an `ssh -L` tunnel, and
+connect to `http://127.0.0.1:8123/api/webhook/<id>`. Keep the forward running:
+token refreshes use it too. Otherwise choose **Secret webhook URL**.
+
 **Reporting a problem without a working connection.** `ha_report_issue` needs a
 working MCP session. Without one, open the **HA-MCP integration**
 page, open the **⋮** menu of either entry and choose **Download
 diagnostics** (the item appears only while the entry is loaded), then attach the
-file to your issue. It lists each entry's state, whether the server is running,
-the last startup error, and the webhook auth mode. It also reports the server
+file to your issue. It lists each entry's state and Home Assistant's reason for it
+(such as a setup error), whether the server is running, the last startup error, and
+the webhook auth mode. It also reports the server
 version the component expects and the distribution version read from the installed
 server wheel. An unreadable or missing wheel reports no installed version.
 The file leaves out secrets such as the webhook ID,
 the access token or OAuth credentials, and replaces any that appear in the
-startup error with `**REDACTED**`. It only reports whether an external URL is set.
+startup error or an entry's reason with `**REDACTED**`. It only reports whether an
+external URL is set.
 
 **Where the logs are.** The in-process server logs into the normal Home Assistant
-log (**Settings → System → Logs**, or `home-assistant.log`). Its working data
+log (**Settings → System → Logs**, or `home-assistant.log`), under the
+integration's own name: **Enable debug logging** on the HA-MCP integration page
+and the integration filter on the Logs page cover the server's own lines as well
+as the component's. Its working data
 lives in `.ha_mcp/` under your Home Assistant config directory. Custom tools
 saved with `ha_manage_custom_tool` are kept there in `saved_tools.json`. To
 start with no saved tools, note the file shown as **Saved-tools path** in the

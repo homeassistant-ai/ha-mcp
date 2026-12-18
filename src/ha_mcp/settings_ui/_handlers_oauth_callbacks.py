@@ -46,20 +46,24 @@ async def _component_command(
     unreachable surfaces as a reachability error to retry, not as a component
     that lacks the commands.
     """
+    from .._vendor.fastmcp.exceptions import ToolError
     from ..client.websocket_client import get_websocket_client
-    from ..tools.component_api import ComponentDiscoveryError, get_component_caps
+    from ..tools.component_api import (
+        ComponentDiscoveryError,
+        component_supports,
+        get_component_caps,
+    )
+    from ..tools.helpers import extract_structured_error_reason
 
     client = server.client
     try:
         caps = await get_component_caps(client, strict=True)
+        if not component_supports(caps, CAPABILITY):
+            raise _Unavailable("The callback editor is unavailable.")
     except ComponentDiscoveryError as exc:
         raise HomeAssistantError(str(exc)) from exc
-    # The panel's own reply, not the tools' outdated-component error.
-    if caps is None or CAPABILITY not in caps.capabilities:
-        raise _Unavailable(
-            "This HA-MCP component cannot edit the callback list. Update the "
-            "HA-MCP integration in the Marketplace."
-        )
+    except ToolError as exc:
+        raise _Unavailable(extract_structured_error_reason(exc) or str(exc)) from exc
     ws = await get_websocket_client(
         url=client.base_url,
         token=client.token,

@@ -2,8 +2,8 @@
 
 The commands are the ones Core's own integrations register on a real ``hass``:
 Core's ``knx`` integration set up from its config entry (``_knx_core``) and
-Core's ``config`` integration. The bridge is called over a real WebSocket
-connection.
+Core's ``config`` and ``todo`` integrations. The bridge is called over a real
+WebSocket connection.
 """
 
 from __future__ import annotations
@@ -43,6 +43,21 @@ async def test_lists_only_the_domains_own_commands_with_their_schemas(
     assert delete["description_complete"] is True
 
 
+async def test_a_field_core_checks_more_strictly_is_typed_and_named(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Core's LLM serializer types ``cv.entity_id`` as a string. Core refuses
+    most strings there, so the schema is not complete."""
+    assert await async_setup_component(hass, "todo", {})
+
+    rows = {row["command"]: row for row in await _listing(component_ws, "todo")}
+
+    listing = rows["todo/item/list"]
+    assert listing["schema"]["properties"]["entity_id"] == {"type": "string"}
+    assert listing["description_complete"] is False
+    assert listing["undescribed_fields"] == ["entity_id"]
+
+
 async def test_a_domain_sharing_the_prefix_without_the_slash_is_not_listed(
     hass: HomeAssistant, component_ws: Any
 ) -> None:
@@ -70,7 +85,14 @@ async def test_a_command_without_fields_is_described_with_cores_message_schema(
     assert schema["required"] == ["id"]
 
 
-async def test_info_advertises_integration_commands(component_ws: Any) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
+async def test_without_a_domain_every_registered_command_is_listed(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    assert await async_setup_component(hass, "config", {})
 
-    assert "integration_commands" in info["capabilities"]
+    result = await ws_result(component_ws, "ha_mcp_tools/integration_commands")
+
+    assert result["domain"] is None
+    assert [row["command"] for row in result["commands"]] == sorted(
+        hass.data["websocket_api"]
+    )

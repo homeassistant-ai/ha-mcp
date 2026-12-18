@@ -19,8 +19,7 @@ server_pin = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(server_pin)
 
 SERVER_DISTS = server_pin.SERVER_DISTS
-_PLAIN_VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-_PIN_VERSION = re.compile(r"^\d+\.\d+\.\d+(\.dev\d+)?$")
+_BUILD_VERSION = re.compile(r"^\d+\.\d+\.\d+(\.dev\d+)?$")
 _COMPONENT_VERSION = re.compile(r'^COMPONENT_VERSION = "[^"]*"$', re.MULTILINE)
 _BUNDLED_VERSION = re.compile(r"^BUNDLED_SERVER_VERSION = .+$", re.MULTILINE)
 
@@ -31,9 +30,11 @@ def _is_server_requirement(requirement: str) -> bool:
 
 def stamp(component_dir: Path, version: str, pin: str, dist: str = "ha-mcp") -> None:
     """Rewrite ``manifest.json`` and ``const.py`` under ``component_dir``."""
-    if not _PLAIN_VERSION.match(version):
-        raise ValueError(f"component version must be X.Y.Z, got {version!r}")
-    if not _PIN_VERSION.match(pin):
+    if not _BUILD_VERSION.fullmatch(version):
+        raise ValueError(
+            f"component version must be X.Y.Z or X.Y.Z.devN, got {version!r}"
+        )
+    if not _BUILD_VERSION.fullmatch(pin):
         raise ValueError(f"pin must be X.Y.Z or X.Y.Z.devN, got {pin!r}")
     if dist not in SERVER_DISTS:
         raise ValueError(f"dist must be one of {SERVER_DISTS}, got {dist!r}")

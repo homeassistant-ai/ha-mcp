@@ -961,7 +961,7 @@ def test_bad_lenient_env_value_warns_and_keeps_the_default(
     the setting keeps its default and the log says which value was ignored."""
     from ha_mcp.config import Settings
 
-    with caplog.at_level("WARNING", logger="ha_mcp.config"):
+    with caplog.at_level("WARNING", logger="ha_mcp.config_settings"):
         settings = Settings(_env_file=None, **{env: value})  # type: ignore[arg-type]
 
     assert getattr(settings, field) == default

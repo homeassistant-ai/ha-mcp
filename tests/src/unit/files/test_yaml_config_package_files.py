@@ -8,6 +8,7 @@ import pytest
 import yaml
 from homeassistant.core import HomeAssistant
 
+from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.tools.tools_yaml_config import YamlConfigTools
 
@@ -109,6 +110,42 @@ async def test_a_refusal_by_the_component_carries_an_error_code(
         "script",
         "add",
     )
+
+
+@pytest.mark.parametrize("preview", [True, False])
+@pytest.mark.parametrize(
+    ("file", "file_tools", "named"),
+    [
+        pytest.param("template.yaml", True, "ha_write_file", id="file tools on"),
+        pytest.param(
+            "template.yaml", False, "ask the user to edit it", id="file tools off"
+        ),
+        pytest.param("packages/a.yaml", True, "include this file", id="unloaded"),
+        pytest.param("./packages/a.yaml", True, "include this file", id="dot path"),
+        pytest.param(".storage/a.yaml", True, "No file tool", id="never allowed"),
+        pytest.param("/config/a.yaml", True, "traversal", id="absolute path"),
+    ],
+)
+async def test_a_refused_file_comes_with_a_step_that_can_work(
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    preview: bool,
+    file: str,
+    file_tools: bool,
+    named: str,
+) -> None:
+    """The refusal of a file this tool never edits names a step that fits the
+    file and the enabled tools, also when the pre-write backup could not read it."""
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", preview)
+    monkeypatch.setattr(backup_settings, "enable_filesystem_tools", file_tools)
+
+    with pytest.raises(ToolError) as refused:
+        await tool.ha_config_set_yaml(file=file, yaml_path="template", action="remove")
+
+    error = error_body(refused)["error"]
+    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert named in str(error)
 
 
 @pytest.mark.parametrize(
@@ -248,10 +285,14 @@ async def test_a_package_file_holding_a_tag_is_written(
 
 
 async def test_a_file_a_package_includes_deeper_is_refused(
-    hass: HomeAssistant, tool: YamlConfigTools
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    backup_settings: config.Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The file holds a package's customize section, not a package: a top-level
-    key written there is not read."""
+    key written there is not read, but what the file defines can be edited."""
+    monkeypatch.setattr(backup_settings, "enable_filesystem_tools", True)
     customize = "light.desk:\n  icon: mdi:lamp\n"
     await write_config_files(
         hass,
@@ -270,7 +311,9 @@ async def test_a_file_a_package_includes_deeper_is_refused(
             content=SCRIPT,
         )
 
-    assert "File 'packages/lights.yaml' is not allowed" in str(refused.value)
+    error = error_body(refused)["error"]
+    assert "File 'packages/lights.yaml' is not allowed" in error["message"]
+    assert "use ha_write_file with edits" in str(error)
     assert await _read(hass, "packages/lights.yaml") == customize
 
 

@@ -1576,11 +1576,11 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.10" },
     { name = "authlib", specifier = ">=1.9.5" },
     { name = "certifi", specifier = ">=2026.10.19" },
-    { name = "cryptography", specifier = ">=48.0.0,<51" },
+    { name = "cryptography", specifier = ">=48.0.0" },
     { name = "cyclopts", specifier = ">=4.0.0" },
     { name = "exceptiongroup", specifier = ">=1.2.2" },
     { name = "griffelib", specifier = ">=2.0.0" },
-    { name = "httpx", extras = ["socks"], specifier = ">=0.28.1,<0.29" },
+    { name = "httpx", extras = ["socks"], specifier = ">=0.28.1" },
     { name = "httpx2", specifier = ">=2.10.0" },
     { name = "joserfc", specifier = ">=1.7.6" },
     { name = "jsonref", specifier = ">=1.1.0" },
@@ -1592,23 +1592,23 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.0.0" },
     { name = "psutil", specifier = ">=7.0.0" },
     { name = "py-key-value-aio", extras = ["filetree", "keyring", "memory"], specifier = ">=0.4.6,<0.6.0" },
-    { name = "pydantic", extras = ["email"], specifier = ">=2.13.4,<3" },
+    { name = "pydantic", extras = ["email"], specifier = ">=2.13.4" },
     { name = "pydantic-monty", specifier = "==0.0.18" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.1" },
     { name = "pyperclip", specifier = ">=1.9.0" },
-    { name = "python-dotenv", specifier = ">=1.2.4,<2" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "python-multipart", specifier = ">=0.0.26" },
     { name = "pywin32", marker = "sys_platform == 'win32'", specifier = ">=311" },
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "rich", specifier = ">=13.9.4" },
     { name = "sse-starlette", specifier = ">=3.0.0" },
     { name = "starlette", specifier = ">=1.0.1" },
-    { name = "truststore", specifier = ">=0.10.4,<0.11" },
+    { name = "truststore", specifier = ">=0.10.4" },
     { name = "typing-extensions", specifier = ">=4.13.0" },
     { name = "typing-inspection", specifier = ">=0.4.1" },
     { name = "tzdata", specifier = ">=2024.1" },
-    { name = "ulid-transform", specifier = ">=2.2.9,<3" },
+    { name = "ulid-transform", specifier = ">=2.2.9" },
     { name = "uncalled-for", specifier = ">=0.6.3" },
     { name = "uvicorn", marker = "sys_platform != 'emscripten'", specifier = ">=0.35" },
     { name = "watchfiles", specifier = ">=1.0.0" },
@@ -1638,7 +1638,7 @@ dev = [
     { name = "lefthook", specifier = ">=1.10.0" },
     { name = "matter-ble-proxy", specifier = "==0.7.1" },
     { name = "matter-python-client", specifier = "==1.6.1" },
-    { name = "mcp", specifier = ">=1.26.0,<2" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "mutagen", specifier = "==1.48.1" },
     { name = "mypy", specifier = ">=1.17.0" },
     { name = "numpy", specifier = "==2.3.2" },
@@ -1906,15 +1906,6 @@ wheels = [
 [package.optional-dependencies]
 socks = [
     { name = "socksio" },
-]
-
-[[package]]
-name = "httpx-sse"
-version = "0.4.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/6e/fa/66bd985dd0b7c109a3bcb89272ee0bfb7e2b4d06309ad7b38ff866734b2a/httpx_sse-0.4.1.tar.gz", hash = "sha256:8f44d34414bc7b21bf3602713005c5df4917884f76072479b21f68befa4ea26e", size = 12998, upload-time = "2025-06-24T13:21:05.71Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/25/0a/6269e3473b09aed2dab8aa1a600c70f31f00ae1349bee30658f7e358a159/httpx_sse-0.4.1-py3-none-any.whl", hash = "sha256:cba42174344c3a5b06f255ce65b350880f962d99ead85e776f23c6618a377a37", size = 8054, upload-time = "2025-06-24T13:21:04.772Z" },
 ]
 
 [[package]]
@@ -2237,15 +2228,15 @@ sqlite = [
 
 [[package]]
 name = "lefthook"
-version = "2.3.1"
+version = "2.3.2"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/db/99280c01673e0597c90c896a64a728cc9b9666d3af22bfa9415573b89f1a/lefthook-2.3.1-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:f3c44f0b8948a35f3bba57df625466e572ae9c6a87a34e59990924f4170d40dc", size = 5494747, upload-time = "2026-12-04T21:38:22.311Z" },
-    { url = "https://files.pythonhosted.org/packages/d2/98/d42bfabf5ef5bf7307a29c35cbfbf6d6fc09675643930c7010a94047a421/lefthook-2.3.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:f36ba729d53f79ece97abcaa44a29dc9d6f255bacd2cfb8ae59ce634a66a12f2", size = 5012574, upload-time = "2026-12-04T21:38:23.936Z" },
-    { url = "https://files.pythonhosted.org/packages/cb/0e/464b2ed416a6a1c262c6f40eef50e63a69f166d701c4b06ab7777db85c7a/lefthook-2.3.1-py3-none-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:08b2cc71bce056270e4a221997ddd857031adca65225a45dd440f4197ac5a848", size = 4839190, upload-time = "2026-12-04T21:38:25.283Z" },
-    { url = "https://files.pythonhosted.org/packages/a7/60/14e3ada708771df7e17ce48792b41ab09bd06efaa2b733fc647bf0f8a5e8/lefthook-2.3.1-py3-none-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:889d8f58e72628f97799750f2fe2448ed03df82a4bdee5501fe79f7f19c08381", size = 5420427, upload-time = "2026-12-04T21:38:26.795Z" },
-    { url = "https://files.pythonhosted.org/packages/a5/07/65718817d1f3957e632eede5ab5ec1d3ab26fdda61076da85b30aaeb46df/lefthook-2.3.1-py3-none-win_amd64.whl", hash = "sha256:abf76cf98c47510016173f0576137e1cafaa84fdcf96da86f2cbe4ba75c95557", size = 5571242, upload-time = "2026-12-04T21:38:28.442Z" },
-    { url = "https://files.pythonhosted.org/packages/13/87/73b40dbb7da9fc03f151f184bd2e216a22489a92aa291e8625555032266d/lefthook-2.3.1-py3-none-win_arm64.whl", hash = "sha256:d25df5854b0679dcda0e58da759268d9a59d3bec19c5f4e508b2d98d7613d835", size = 4923638, upload-time = "2026-12-04T21:38:29.615Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/1b/2a03697032c34eaed11f30f57b274f1ecf25e7e22adcac28795b2ce114bd/lefthook-2.3.2-py3-none-macosx_10_15_x86_64.whl", hash = "sha256:414e4e32f8ed6eae0cb0d8a4da36cf9f19036780566552580f698a1de0b43006", size = 5548233, upload-time = "2026-12-07T16:52:50.546Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/a0/2424644aa2982be1d570002485afa2917510c94d0f60e9f75da1d28b8453/lefthook-2.3.2-py3-none-macosx_11_0_arm64.whl", hash = "sha256:facc42d51d36102b4341757c5c565e7c397afc2c8f64036929650368fb7bbc2a", size = 5062781, upload-time = "2026-12-07T16:52:52.378Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/47/753551b617c5945160de1a22fb05ab901e20e5aef96e5f520a58d03e7eb8/lefthook-2.3.2-py3-none-manylinux_2_17_aarch64.musllinux_1_1_aarch64.whl", hash = "sha256:15568abb2187f41fe4433963d4c6ce34e1280f910d683cebb6d00e8d22243fd7", size = 4887030, upload-time = "2026-12-07T16:52:54.478Z" },
+    { url = "https://files.pythonhosted.org/packages/14/ef/a13db699cdb088f31bd68a253df39e0c177656cd20a1a165cf68142fb290/lefthook-2.3.2-py3-none-manylinux_2_17_x86_64.musllinux_1_1_x86_64.whl", hash = "sha256:c4c47efa91bbc6b9e8db4c467fb6cff2caafd2b49ef6916381898544f6be37ff", size = 5474688, upload-time = "2026-12-07T16:52:55.981Z" },
+    { url = "https://files.pythonhosted.org/packages/db/b9/ca248bfeabb6454fe4a35ea0c5666d07733ef57dfc9211615758c400d7ee/lefthook-2.3.2-py3-none-win_amd64.whl", hash = "sha256:3db594e7c7456a35012d081f78b597928e441a5a2af228e5b041245bea4a511b", size = 5628727, upload-time = "2026-12-07T16:52:57.82Z" },
+    { url = "https://files.pythonhosted.org/packages/18/fc/3eda03de70547d5c2c9d896d721ba73bcc7b695d1c21fbda28f8e6627a98/lefthook-2.3.2-py3-none-win_arm64.whl", hash = "sha256:4be52b23c83a8067f4990ad6ee1e3be63556a51e5e6374f1debb8160eff05186", size = 4971871, upload-time = "2026-12-07T16:52:59.474Z" },
 ]
 
 [[package]]
@@ -2403,15 +2394,15 @@ wheels = [
 
 [[package]]
 name = "mcp"
-version = "1.30.0"
+version = "2.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
-    { name = "httpx" },
-    { name = "httpx-sse" },
+    { name = "httpx2" },
     { name = "jsonschema" },
+    { name = "mcp-types" },
+    { name = "opentelemetry-api" },
     { name = "pydantic" },
-    { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
     { name = "python-multipart" },
     { name = "pywin32", marker = "sys_platform == 'win32'" },
@@ -2421,9 +2412,22 @@ dependencies = [
     { name = "typing-inspection" },
     { name = "uvicorn", marker = "sys_platform != 'emscripten'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ba/93/0142dc84a666daf8ad51a34268f34c12fd6fda4f3810c4be2504eecc8212/mcp-1.30.0.tar.gz", hash = "sha256:445414625fce5c295faa505bb11bacece661ab6f4028d57c935db57820b7a3e4", size = 680511, upload-time = "2026-09-07T14:34:15.845Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9d/8d/e0d339616f4810e9051d4aba6887afab289ab1f81875fe908b606cdfd0e3/mcp-2.3.0.tar.gz", hash = "sha256:8b147a50441cf059dc88c684e0aeed3687f0aa0f39c6cde7b90330effd2b34d8", size = 4171955, upload-time = "2026-10-02T22:06:56.091Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/f4/e58bc33317c92a0203664daaf00bf6f41166cc0149e5d6870a03f7cd004a/mcp-1.30.0-py3-none-any.whl", hash = "sha256:666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0", size = 234581, upload-time = "2026-09-07T14:34:14.266Z" },
+    { url = "https://files.pythonhosted.org/packages/20/d7/4a2878f128df729db3ca04e71bfce26405cc2e0c9ebe19c592feeb4c61b9/mcp-2.3.0-py3-none-any.whl", hash = "sha256:dd0c44c089d16453e8ae31a3877a0054d7a2314caaa81f5e0541b9b1734b2377", size = 368664, upload-time = "2026-10-02T22:06:52.119Z" },
+]
+
+[[package]]
+name = "mcp-types"
+version = "2.3.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9e/2d/7c251e34207f6c51000312fc8839111ac45cfe02023f90b44e7f1051dd8e/mcp_types-2.3.0.tar.gz", hash = "sha256:d1e46549edb35ee19a94940fcee6d1addd7e589ab7ea92dda83f5d84781fc362", size = 65898, upload-time = "2026-10-02T22:06:57.863Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ce/48/32583066b155bb5d4507e7887dc88ee23118cc4de8e2a12870c49719e2a8/mcp_types-2.3.0-py3-none-any.whl", hash = "sha256:968efdbdaedfab06adae40d378a34395f1090c5921d4be3c9cde283aaf76d91d", size = 69108, upload-time = "2026-10-02T22:06:54.099Z" },
 ]
 
 [[package]]

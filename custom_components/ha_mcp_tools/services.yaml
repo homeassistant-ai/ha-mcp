@@ -148,13 +148,15 @@ read_file:
 
 write_file:
   name: Write File
-  description: Write a file to allowed directories (www/, themes/, custom_templates/, dashboards/).
+  description: Write a file in www/, themes/, custom_templates/, dashboards/ or a path added in the ha-mcp settings.
   fields:
     path:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, or dashboards/.
+        custom_templates/, dashboards/, or a path added in the ha-mcp
+        settings; an absolute path for a HAOS sibling volume (/share, /media,
+        /ssl) added there.
       required: true
       example: "www/custom.css"
       selector:
@@ -192,7 +194,7 @@ edit_file:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, dashboards/, or a directory added in the ha-mcp
+        custom_templates/, dashboards/, or a path added in the ha-mcp
         settings; an absolute path for a HAOS sibling volume (/share, /media,
         /ssl) added there.
       required: true
@@ -211,13 +213,15 @@ edit_file:
 
 delete_file:
   name: Delete File
-  description: Delete a file from allowed directories (www/, themes/, custom_templates/, dashboards/).
+  description: Delete a file in www/, themes/, custom_templates/, dashboards/ or a path added in the ha-mcp settings.
   fields:
     path:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, or dashboards/.
+        custom_templates/, dashboards/, or a path added in the ha-mcp
+        settings; an absolute path for a HAOS sibling volume (/share, /media,
+        /ssl) added there.
       required: true
       example: "www/old-file.css"
       selector:

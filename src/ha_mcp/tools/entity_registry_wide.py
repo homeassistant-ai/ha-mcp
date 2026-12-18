@@ -11,18 +11,34 @@ settings as it returns them.
 
 from typing import Any
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import HomeAssistantCommandNotSent, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_api import (
+    ComponentDiscoveryError,
+    ask_component,
+    get_component_caps,
+)
 from .entity_expose_batch import read_expose_new
-from .entity_exposure import list_exposures, read_exposure
+from .entity_exposure import list_exposures
 from .entity_param_parsing import _parse_expose_to_param
+from .entity_registry_reads import read_enrichment
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     raise_core_refusal,
     raise_tool_error,
+    tool_error_code,
 )
 
 _SETTINGS_GET = {"type": "config/entity_registry/settings/get"}
+_EXPOSE_LIST = {"type": "homeassistant/expose_entity/list"}
+_WITHOUT_ENTITY_INFO = "the listing comes without entity_info (names and areas)"
+_WITHOUT_COMPONENT = (
+    "the listing comes without assistants and entity_info (names and areas)"
+)
 
 
 async def _registry_ws(
@@ -53,11 +69,37 @@ async def get_registry_wide(client: Any, assistant: str | None) -> dict[str, Any
     settings = await _registry_ws(
         client, _SETTINGS_GET, "Reading entity registry settings"
     )
-    exposed_entities, entity_info, warning = await read_exposure(client)
-    response = {
-        "settings": settings,
-        **list_exposures(exposed_entities, entity_info, assistant),
-    }
+    exposed = await _registry_ws(client, _EXPOSE_LIST, "Reading the exposed entities")
+    listing = list_exposures(exposed["exposed_entities"], assistant)
+    response: dict[str, Any] = {"settings": settings, **listing}
+    without = _WITHOUT_ENTITY_INFO if assistant else _WITHOUT_COMPONENT
+    try:
+        if assistant is None:
+            caps = await get_component_caps(client, strict=True)
+            exposure = await ask_component(client, "exposure_settings")
+            if exposure is None:
+                response["warnings"] = [component_unusable_warning(caps, without)]
+                return response
+            response["assistants"] = exposure["assistants"]
+            without = _WITHOUT_ENTITY_INFO
+        entity_info, warning = await read_enrichment(
+            client, list(listing["exposed_entities"]), without
+        )
+    except (ToolError, ComponentDiscoveryError) as exc:
+        if (
+            isinstance(exc, ToolError)
+            and tool_error_code(exc) != ErrorCode.COMPONENT_STARTING
+        ):
+            raise
+        # Core has answered with the settings and the list; only the names
+        # wait for the component.
+        response["partial"] = True
+        warning = component_unasked_warning(
+            extract_tool_error_message(str(exc)), without
+        )
+    else:
+        if entity_info:
+            response["entity_info"] = entity_info
     if warning:
         response["warnings"] = [warning]
     if assistant is not None:

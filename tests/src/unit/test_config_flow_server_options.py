@@ -43,6 +43,7 @@ from custom_components.ha_mcp_tools.server_credentials import (
 
 from ._config_flow_core import (
     STRINGS_COMMON,
+    STRINGS_SIGN_IN_MODES,
     WEBHOOK_ID,
     FlowResultDict,
     add_local_account,
@@ -341,7 +342,9 @@ async def test_other_modes_point_at_the_mode_selector(hass: HomeAssistant) -> No
     """Credentials left from an earlier legacy period stay hidden in another mode."""
     hint = await _creds_hint(hass, **{OPT_WEBHOOK_AUTH: WEBHOOK_AUTH_NONE})
 
-    assert hint == STRINGS_COMMON["oauth_select_legacy_mode"]
+    assert hint == STRINGS_COMMON["oauth_select_legacy_mode"].format(
+        **STRINGS_SIGN_IN_MODES
+    )
 
 
 async def test_legacy_mode_before_minting_says_they_appear_after_start(

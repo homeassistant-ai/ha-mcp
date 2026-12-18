@@ -19,7 +19,8 @@ with ``offset`` instead of reversing lines.
 from typing import Any, Literal
 
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component, component_unusable_warning, get_component_caps
+from .component_advice import component_unusable_warning
+from .component_api import ask_component, get_component_caps
 from .helpers import raise_tool_error
 from .log_common import (
     DEFAULT_LOG_LIMIT,

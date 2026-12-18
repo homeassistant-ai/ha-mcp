@@ -21,8 +21,8 @@ import json
 from typing import Any, NoReturn
 
 from .._vendor.fastmcp.exceptions import ToolError
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -60,6 +60,7 @@ from .flow_target import (
 )
 from .helpers import raise_tool_error, tool_error_from_response
 from .ignored_entries import refuse_ignored_entry
+from .integration_schema import declared_form
 
 __all__ = [
     "FlowKind",
@@ -139,7 +140,7 @@ class _ComponentRoute:
         submitted = params.get("user_input") or {}
         try:
             reply = await self._call(action, **params)
-        except _NO_ANSWER_ERRORS as lost:
+        except NO_ANSWER_ERRORS as lost:
             if isinstance(lost, HomeAssistantCommandNotSent) or auth_caused(lost):
                 raise
             raise_no_answer(lost, flow_id=params.get("flow_id"), submitted=submitted)
@@ -440,11 +441,7 @@ _OUTLINE_LOST_WARNING = (
 
 
 def _later_form(step: dict[str, Any], always: bool) -> dict[str, Any]:
-    form = dict(step)
-    if form.pop("schema_from_answers", False):
-        form["fields_depend_on_answers"] = True
-    if isinstance(form.get("data_schema"), list):
-        form["data_schema"] = redacted_step(form)["data_schema"]
+    form = declared_form(step)
     if not always:
         form["may_follow"] = True
     return form
@@ -504,7 +501,9 @@ async def _entry(
 ) -> dict[str, Any]:
     entry = await config_entry_of_domain(client, entry_id, expected_domain)
     refuse_component_entry(entry.get("domain"), action=action, entry_id=entry_id)
-    refuse_ignored_entry(entry, action=action, entry_id=entry_id)
+    if not component_supports(await get_component_caps(client, strict=True), _COMMAND):
+        # Core's REST endpoints start the flow; its flow tools refuse it.
+        refuse_ignored_entry(entry, action=action, entry_id=entry_id)
     return entry
 
 

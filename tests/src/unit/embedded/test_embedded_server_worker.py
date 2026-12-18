@@ -14,6 +14,7 @@ import errno
 import logging
 import os
 import socket
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -71,6 +72,32 @@ async def test_a_started_server_listens_until_it_is_stopped(
 
     assert not mgr.is_running
     assert await refuses(mgr.port)
+
+
+async def test_a_shared_package_updated_on_disk_under_core_still_serves(
+    hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another integration's install moved idna on disk under a running Core:
+    the server must still start, without asking for another restart."""
+    import idna
+
+    # The reported versions; Core's idna module keeps the one it loaded.
+    loaded, installed = "3.21", "3.22"
+    monkeypatch.setattr(idna, "__version__", loaded, raising=False)
+    dist_info = tmp_path / f"idna-{installed}.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: idna\nVersion: {installed}\n"
+    )
+    (dist_info / "RECORD").write_text("idna/__init__.py,,\n")
+    (tmp_path / "idna").mkdir()
+    (tmp_path / "idna" / "__init__.py").touch()
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(idna, "__file__", str(tmp_path / "idna" / "__init__.py"))
+
+    async with running_server(hass) as (mgr, _entry):
+        assert mgr.is_running
+        assert not await refuses(mgr.port)
 
 
 async def test_stopping_a_server_that_never_started_is_a_noop(
@@ -131,6 +158,26 @@ async def test_the_worker_sees_its_config_dir_and_no_secret_in_the_environment(
         assert "HOMEASSISTANT_URL" not in os.environ
         assert "HOMEASSISTANT_TOKEN" not in os.environ
         assert token not in os.environ.values()
+
+
+async def test_the_servers_settings_warnings_carry_the_integrations_name(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The integration's debug switch and log filter go by that name."""
+    settings = Path(hass.config.path(SERVER_CONFIG_SUBDIR))
+    await hass.async_add_executor_job(settings.mkdir)
+    broken = [settings / "feature_flags.json", settings / "backup_settings.json"]
+    for file in broken:
+        file.write_text("not json")
+
+    async with running_server(hass):
+        pass
+
+    for file in broken:
+        loggers = {r.name for r in caplog.records if str(file) in r.getMessage()}
+        assert loggers
+        for name in loggers:
+            assert name.startswith("custom_components.ha_mcp_tools.")
 
 
 async def test_the_worker_is_handed_the_connection_in_memory(

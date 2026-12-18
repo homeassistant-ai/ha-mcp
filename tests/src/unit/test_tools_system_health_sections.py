@@ -12,9 +12,12 @@ open fails the plugin's leftover-task check.
 import asyncio
 import json
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import zigpy.types
+import zigpy.zdo.types as zdo_t
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -30,6 +33,10 @@ from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 from ._zha_core import IEEE, set_up_zha, zigbee_network
 
+# Each device's last packet. Tests that read a device's state also start the
+# clock here: ZHA reports a device unheard for longer than its availability
+# window as unavailable.
+ZHA_PACKET_TIME = datetime(2026, 1, 1, tzinfo=UTC)
 OPTIONAL_SECTIONS = (
     "repairs",
     "zha_network",
@@ -59,9 +66,19 @@ async def _set_up_thread(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "thread", {})
 
 
-async def _set_up_zha(hass: HomeAssistant) -> None:
+async def _set_up_zha(hass: HomeAssistant, extra_devices: int = 0) -> None:
     await _set_up_config(hass)
-    await set_up_zha(hass, zigbee_network())
+    network = zigbee_network()
+    for n in range(extra_devices):
+        extra = network.add_device(
+            ieee=zigpy.types.EUI64(n.to_bytes(8, "little")),
+            nwk=zigpy.types.NWK(0x1000 + n),
+        )
+        extra.node_desc = zdo_t.NodeDescriptor(logical_type=zdo_t.LogicalType.EndDevice)
+    # Without a packet timestamp, ZHA renders the time of each read as last_seen.
+    for device in network.devices.values():
+        device.last_seen = ZHA_PACKET_TIME.timestamp()
+    await set_up_zha(hass, network)
 
 
 # Each WebSocket section, the integration that answers it and the command it
@@ -170,6 +187,7 @@ async def test_only_the_requested_sections_are_read(
     assert {s for s in OPTIONAL_SECTIONS if s in result} == {"repairs"}
 
 
+@pytest.mark.freeze_time(ZHA_PACKET_TIME, tick=True)
 async def test_zha_network_summarises_each_devices_signal(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -185,19 +203,60 @@ async def test_zha_network_summarises_each_devices_signal(
     assert zha["count"] == zha["total_count"] == len(zha["devices"])
 
 
+@pytest.mark.freeze_time(ZHA_PACKET_TIME, tick=True)
 async def test_zha_network_full_returns_zhas_whole_device(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await _health(hass)
+    await _set_up_zha(hass)
+    tools = SystemTools(component_core_client)
+
+    native = await component_core_client.send_websocket_message({"type": "zha/devices"})
+    summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
+    full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
+
+    assert full["devices"] == native["result"]
+    assert full["config_entry"] == summary["config_entry"]
+    summary_device = next(d for d in summary["devices"] if d["ieee"] == IEEE)
+    full_device = next(d for d in full["devices"] if d["ieee"] == IEEE)
+    assert set(full_device) > set(summary_device)
+    assert summary_device["nwk"] == full_device["nwk"]
+    assert (summary_device["lqi"], summary_device["rssi"]) == (200, -45)
+    assert not any(isinstance(v, (dict, list)) for v in summary_device.values())
+
+
+@pytest.mark.freeze_time(ZHA_PACKET_TIME, tick=True)
+async def test_without_the_component_the_full_zha_view_keeps_whole_devices(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     await _health(hass)
     await _set_up_zha(hass)
-    tools = SystemTools(core_client)
 
-    summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
-    full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
+    native = await core_client.send_websocket_message({"type": "zha/devices"})
+    result = await SystemTools(core_client).ha_get_system_health(
+        include="zha_network_full"
+    )
 
-    summary_device = next(d for d in summary["devices"] if d["ieee"] == IEEE)
-    full_device = next(d for d in full["devices"] if d["ieee"] == IEEE)
-    assert set(full_device) > set(summary_device)
+    assert result["zha_network"]["devices"] == native["result"]
+
+
+@pytest.mark.parametrize("include", ["zha_network", "zha_network_full"])
+async def test_a_large_zha_network_says_how_much_of_it_is_shown(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, include: str
+) -> None:
+    """An agent must not take a capped device list for the whole network."""
+    await _health(hass)
+    await _set_up_zha(hass, extra_devices=60)
+    native = await component_core_client.send_websocket_message({"type": "zha/devices"})
+
+    zha = (
+        await SystemTools(component_core_client).ha_get_system_health(include=include)
+    )["zha_network"]
+
+    assert zha["truncated"] is True
+    assert zha["count"] == len(zha["devices"]) < zha["total_count"]
+    assert zha["total_count"] == len(native["result"])
+    assert "command='zha/devices'" in zha["hint"]
 
 
 async def test_ws_sections_run_at_the_same_time(

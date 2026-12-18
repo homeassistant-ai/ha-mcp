@@ -53,7 +53,7 @@ uv run ast-grep scan --error       # AST lint (error handling patterns)
 uv run python scripts/error_wording.py  # No decision by an error's wording
 ```
 
-On every commit, hooks run `ruff check --fix` (lint), `ast-grep scan` (AST lint), `mypy` (type check), and unit tests in parallel via [lefthook](https://github.com/evilmartians/lefthook). When a commit changes files under `scripts/` or `.github/`, Markdown files, or locale and translation files, and no other Python file, they run the CI tests in `tests/src/unit/ci/` instead of the whole unit suite; when settings UI, consent form or site files change, they run the JSDOM-based UI tests. Both are skipped when another Python file or `pyproject.toml` is staged, because the whole unit suite then runs and includes them. On pull requests the **Fast Checks** CI job re-runs the lint, AST lint and type checks, plus `ruff format --check` on changed Python files, the `uv.lock` sync check, the HA-core constraint-alignment check, the docs-size check, the check that no test is exempted from the real-Core checks, the check that no public name is used only by the tests, the check that no test reaches a private name through a string, the check that no test stands in for a real integration under its name, the check that no production code decides by the wording of an error, and HACS and Hassfest validation. Unit tests run in the separate **Unit Tests** job.
+On every commit, hooks run `ruff check --fix` (lint), `ast-grep scan` (AST lint), `mypy` (type check), and unit tests in parallel via [lefthook](https://github.com/evilmartians/lefthook). When a commit changes files under `scripts/` or `.github/`, Markdown files, or locale and translation files, and no other Python file, they run the CI tests in `tests/src/unit/ci/` instead of the whole unit suite; when settings UI, consent form or site files change, they run the JSDOM-based UI tests. Both are skipped when another Python file or `pyproject.toml` is staged, because the whole unit suite then runs and includes them. On pull requests the **Fast Checks** CI job re-runs the lint, AST lint and type checks, plus `ruff format --check` on changed Python files, the `uv.lock` sync check, the HA-core constraint-alignment check, the docs-size check, the check that no test is exempted from the real-Core checks, the check that no public name is used only by the tests, the check that no test reaches a private name through a string, the check that no test stands in for a real integration under its name, the check that no production code decides by the wording of an error, the check that no new handwritten copy of a Home Assistant rule lands, and HACS and Hassfest validation. Unit tests run in the separate **Unit Tests** job.
 
 ## 🔄 Migrating from pre-commit to lefthook
 
@@ -74,8 +74,8 @@ uv run lefthook install --reset-hooks-path
   CodeRabbit nests some findings (Outside diff range, Nitpick) inside
   collapsed sections of its review bodies rather than inline threads — read
   the full bodies. See the [GitHub workflow reference](docs/agents/github-workflow.md#review-comments) for the sweep
-- **Translations**: A language ships on all four translated surfaces or not at
-  all. Read `src/ha_mcp/settings_ui/locales/README.md` first. Changing an
+- **Translations**: A new language is two catalogs you write; the rest is
+  generated. Read `src/ha_mcp/settings_ui/locales/README.md` first. Changing an
   English string owes no translations — the post-merge locale-sync workflow
   machine-fills them daily, and its verification rejects a catalog left
   byte-identical to English

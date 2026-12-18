@@ -12,6 +12,8 @@ Feature Flag: Set ENABLE_YAML_CONFIG_EDITING=true to enable.
 """
 
 import logging
+import posixpath
+from fnmatch import fnmatch
 from typing import Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
@@ -40,7 +42,11 @@ from .helpers import (
     register_tool_methods,
 )
 from .tool_hints import write_hints
-from .tools_filesystem import _assert_mcp_tools_available, call_mcp_tools_service
+from .tools_filesystem import (
+    _assert_mcp_tools_available,
+    call_mcp_tools_service,
+    is_filesystem_tools_enabled,
+)
 from .util_helpers import unwrap_service_response
 from .yaml_extra_keys import effective_extra_yaml_write_keys
 
@@ -102,15 +108,61 @@ def _disabled_packages_keys(settings: Any) -> list[str]:
     )
 
 
+def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[str]:
+    """What to do instead of editing ``file``, which ha_config_set_yaml refuses.
+
+    ``custom_path_allowed`` is the component's word on whether its settings UI
+    would take the file as a custom path.
+    """
+    suggestions = []
+    if custom_path_allowed and fnmatch(posixpath.normpath(file), "packages/*.yaml"):
+        # The file may still be loaded: a package can include it one level deeper.
+        suggestions.append(
+            "For a new key, use configuration.yaml or a package file Home Assistant "
+            "loads. If no loaded file includes this one, nothing in it takes effect: "
+            "ask the user to include this file under `homeassistant: packages:` first"
+        )
+    if not custom_path_allowed:
+        rest = (
+            "No file tool can change this file: leave anything else in it to the user"
+        )
+    elif is_filesystem_tools_enabled():
+        rest = (
+            "Those tools cannot change an item defined in any other YAML file: use "
+            "ha_write_file with edits for it. If that refuses the path, ask the "
+            "user to add it under Custom filesystem paths in the ha-mcp settings "
+            "UI. After the write, run "
+            "ha_get_system_health(include='config_check') and ha_reload_core: "
+            "ha_write_file does neither for configuration files"
+        )
+    else:
+        rest = (
+            "Those tools cannot change an item defined in any other YAML file: ask "
+            "the user to edit it"
+        )
+    return [
+        *suggestions,
+        (
+            "For a new item, one Home Assistant stores, such as the UI's items in "
+            "automations.yaml, scripts.yaml and scenes.yaml, or a blueprint file, "
+            "use its own tool: "
+            "ha_config_set_helper (template sensors and every other helper type), "
+            "ha_config_set_automation, ha_config_set_script, ha_config_set_scene, "
+            "ha_config_set_dashboard or ha_manage_blueprints"
+        ),
+        rest,
+    ]
+
+
 def _raise_component_failure(
     result: dict[str, Any], context: dict[str, Any]
 ) -> NoReturn:
     """Raise the component's failure as a structured error.
 
-    A failure with an ``error_code`` is not the request's fault: the file
-    holds YAML that does not parse as a mapping (``file_invalid``), could not
-    be written, or the caller token was refused. Every other one is the
-    component refusing the request.
+    ``file_unsupported`` and a failure without an ``error_code`` are the
+    component refusing the request. Any other code is not the request's fault:
+    the file holds YAML that does not parse as a mapping (``file_invalid``),
+    could not be written, or the caller token was refused.
     """
     message = str(result.get("error") or "edit_yaml_config failed")
     code = result.get("error_code")
@@ -123,6 +175,11 @@ def _raise_component_failure(
                 "user to repair its YAML"
             )
         ]
+    elif code == "file_unsupported":
+        error = ErrorCode.VALIDATION_INVALID_PARAMETER
+        suggestions = _unsupported_file_suggestions(
+            context["file"], result.get("custom_path_allowed")
+        )
     elif code:
         error = ErrorCode.SERVICE_CALL_FAILED
         suggestions = ["Check the Home Assistant logs for the detailed error"]
@@ -136,6 +193,31 @@ def _raise_component_failure(
             context={**context, "component_error_code": code} if code else context,
         )
     )
+
+
+async def _refuse_before_backup(
+    client: Any, tool_name: str, kwargs: dict[str, Any]
+) -> None:
+    """``with_auto_backup``'s ``precheck``. The mandatory backup reads the file
+    before the component judges the edit. Where that read is refused the edit is
+    too, so a preview asks the component for its refusal, to answer with that
+    and not with a failed backup."""
+    await refuse_editing_hidden_yaml(client, tool_name, kwargs)
+    target = {
+        "file": kwargs.get("file") or "configuration.yaml",
+        "yaml_path": kwargs.get("yaml_path"),
+        "action": kwargs.get("action"),
+    }
+    read = await call_mcp_tools_service(client, "read_file", {"path": target["file"]})
+    if unwrap_service_response(read).get("error_code") != "path_not_allowed":
+        return
+    preview = unwrap_service_response(
+        await call_mcp_tools_service(
+            client, "edit_yaml_config", {**target, "require_confirm": True}
+        )
+    )
+    if not preview.get("success", True):
+        _raise_component_failure(preview, target)
 
 
 def _append_yaml_result_warnings(result: dict[str, Any]) -> None:
@@ -188,7 +270,7 @@ class YamlConfigTools:
         ),
         mandatory=True,
         skip_fn=_is_preview_only_call,
-        precheck=refuse_editing_hidden_yaml,
+        precheck=_refuse_before_backup,
     )
     @log_tool_usage
     async def ha_config_set_yaml(

@@ -70,7 +70,13 @@ async def test_report_without_agent_text_has_its_type_sections_and_placeholders(
 
     for heading in SECTIONS[report_type]:
         assert f"\n{heading}" in f"\n{body}"
-    for row in ("**AI Model:**", "**MCP Client:**", "**MCP Transport:**"):
+    for row in (
+        "**AI Model:**",
+        "**MCP Client:**",
+        "**MCP Transport:**",
+        "**Custom Component:**",
+        "**Home Assistant Install:**",
+    ):
         assert row in body
     assert "## 💬 Triggering Prompt & Tool Call" in body
     assert "**User prompt:** <fill in>" in body
@@ -204,13 +210,14 @@ async def test_link_keeps_redacted_error_messages_and_leaves_the_logs_out(
 
 
 async def test_report_and_pasted_fences_stay_inside_their_code_blocks(
-    core_client: HomeAssistantClient,
+    write_error_log: Callable[[str], None], core_client: HomeAssistantClient
 ) -> None:
     """A chat UI closes a ``` block at the first inner ``` line, so a copied
     report lost everything after it (#2437); agent text with its own ~~~
     fence must not end its block early either."""
     await fail_a_tool_call(RuntimeError("Service not found"), "ha_call_service")
     tool_calls = "first line\n~~~\nlooks like a fence\n~~~~\nlast line"
+    write_error_log("# a log line\n~~~\n")
 
     body = (await report_issue(core_client, tool_calls=tool_calls))["issue_body"]
 
@@ -223,6 +230,7 @@ async def test_report_and_pasted_fences_stay_inside_their_code_blocks(
     assert fences[0].content == f"{body}\n"
     inner = [t for t in MarkdownIt().parse(body) if t.type == "fence"]
     assert any(t.content == f"{tool_calls}\n" for t in inner)
+    assert any("# a log line\n~~~\n" in t.content for t in inner)
 
 
 def _visible(markdown: str) -> str:

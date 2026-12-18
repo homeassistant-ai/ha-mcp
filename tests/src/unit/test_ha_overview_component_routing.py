@@ -136,6 +136,13 @@ def _total(spies: list[AsyncMock]) -> int:
     return sum(spy.await_count for spy in spies)
 
 
+def _only_asked_for_the_hidden_set(spies: list[AsyncMock]) -> bool:
+    """The component's hidden set is the one read beside its ``overview``."""
+    *reads, bridge = spies
+    (message,) = (call.args[0] for call in bridge.await_args_list)
+    return _total(reads) == 0 and message["type"] == "ha_mcp_tools/hidden_entities"
+
+
 def _overview_frames(spy: AsyncMock) -> int:
     return sum(1 for c in spy.call_args_list if c.args[0] == _OVERVIEW)
 
@@ -288,15 +295,14 @@ class TestVisibility:
         component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """Unlike ``ha_search``, the overview applies the visibility filter
-        server-side over the component's slices, so a visibility-enabled install
-        still takes the one-round-trip component path, and the denied entity is
-        excluded from the counts all the same."""
+        """Unlike ``ha_search``, the overview drops the hidden entities from the
+        component's slices itself; the component names them, and the denied
+        entity is excluded from the counts."""
         with sent_commands(socket) as sent:
             resp, spies = await _overview(client)
 
         assert _overview_frames(sent) == 1
-        assert _total(spies) == 0
+        assert _only_asked_for_the_hidden_set(spies)
         assert resp["system_summary"]["total_entities"] == 1
         assert "light" not in resp["domain_stats"]
 
@@ -318,7 +324,7 @@ class TestVisibility:
             _, spies = await _overview(client)
 
         assert _overview_frames(sent) == 1
-        assert _total(spies) == 0
+        assert _only_asked_for_the_hidden_set(spies)
 
 
 @pytest.mark.parametrize(
@@ -342,7 +348,10 @@ async def test_component_and_legacy_responses_match(
 
     component, spies = await _overview(second_client)
 
-    assert _total(spies) == 0
+    if visibility == "hidden":
+        assert _only_asked_for_the_hidden_set(spies)
+    else:
+        assert _total(spies) == 0
     assert component == legacy
 
 

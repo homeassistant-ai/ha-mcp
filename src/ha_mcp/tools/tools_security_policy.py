@@ -8,7 +8,7 @@ does not exist for MCP clients at all.
 
 The live approval QUEUE stays out of reach here by design: this tool reads
 and writes the policy document only. Listing, approving, and denying
-pending approvals remain developer-mode actions (``ha_dev_manage_server``).
+pending approvals remain developer-mode actions (``ha_dev_manage_mcp_server``).
 
 Feature Flag: Set ENABLE_SECURITY_POLICY_TOOL=true to enable this tool.
 """
@@ -105,7 +105,7 @@ class SecurityPolicyTools:
 
         When NOT to use: this tool cannot see or decide pending approval
         requests — listing, approving, and denying them is developer-mode
-        only (ha_dev_manage_server). For ordinary Home Assistant entity,
+        only (ha_dev_manage_mcp_server). For ordinary Home Assistant entity,
         automation, or dashboard work use the ha_config_* tools.
 
         When to use: to read the current policy, to add or remove per-tool

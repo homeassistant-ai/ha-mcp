@@ -1,43 +1,22 @@
-"""What Home Assistant can create: the helper types and integrations behind
-its Create helper and Add integration dialogs.
+"""What Home Assistant can create: the helper types behind its Create helper
+dialog, and Core's own search of what has a config flow to set it up.
 
-Both are read from Core's ``integration/descriptions``, the frontend's
-catalog: Core's and the custom integrations' entries (a brand's integrations
-included), each with its name and ``categories`` as Core sends them
-(``helpers.calculate_value``, ``energy.energy_prices``), and a name Core
-translates read from its ``title`` strings. Matching a query, a category and
-paging are this server's own, as in ``ha_get_integration``'s list mode.
+The helper types are read from Core's ``integration/descriptions``, the
+frontend's catalog: Core's and the custom integrations' entries, each with its
+name and ``categories`` as Core sends them, and a name Core translates read
+from its ``title`` strings.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from typing import Any, NamedTuple, NoReturn
 
 from ..errors import ErrorCode, create_error_response
+from .component_api import ask_component, component_absent
 from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .flow_translations import configured_language, fetch_flow_strings
 from .helper_flows import integration_descriptions
 from .helpers import raise_tool_error
-
-# ha_get_integration's parameters that list or read configured entries, which
-# a catalog call does not.
-CATALOG_UNUSED = (
-    "entry_id",
-    "domain",
-    "integration_type",
-    "include_options",
-    "include_flow",
-    "include_subentries",
-    "subentry_type",
-    "subentry_id",
-    "include_diagnostics",
-    "include_ws_commands",
-    "device_id",
-    "include_flows",
-    "include_related",
-    "include_health",
-)
 
 
 class _Row(NamedTuple):
@@ -45,62 +24,12 @@ class _Row(NamedTuple):
     meta: dict[str, Any]
 
 
-def filter_by_query(
-    entries: list[dict[str, Any]],
-    query: str,
-    exact_match: bool | None,
-    title_key: str = "title",
-) -> list[dict[str, Any]]:
-    """Entries whose domain or ``title_key`` holds ``query``, or with
-    ``exact_match`` off one of them close to it, best match first."""
-    matches: list[tuple[int, dict[str, Any]]] = []
-    query_lower = query.strip().lower()
-
-    for entry in entries:
-        domain_lower = (entry.get("domain") or "").lower()
-        title_lower = (entry.get(title_key) or "").lower()
-
-        # Check for exact substring matches first (highest priority)
-        if query_lower in domain_lower or query_lower in title_lower:
-            matches.append((100, entry))
-        elif not exact_match:
-            # Fuzzy matching only when exact_match is disabled
-            from ..utils.fuzzy_search import calculate_ratio
-
-            domain_score = calculate_ratio(query_lower, domain_lower)
-            title_score = calculate_ratio(query_lower, title_lower)
-            best_score = max(domain_score, title_score)
-
-            if best_score >= 70:  # threshold for fuzzy matches
-                matches.append((best_score, entry))
-
-    # Sort by score descending
-    matches.sort(key=lambda x: x[0], reverse=True)
-    return [match[1] for match in matches]
-
-
-def _entries(descriptions: dict[str, Any], kind: str) -> Iterator[_Row]:
-    """Each ``kind`` (``integration`` or ``helper``) entry, the custom ones
-    first: a custom integration replaces Core's of its domain, and Core drops
-    only a top-level entry for it, not one nested under a brand."""
-    for origin in ("custom", "core"):
-        entries = (descriptions.get(origin) or {}).get(kind) or {}
-        for key, meta in entries.items():
-            if not isinstance(meta, dict):
-                continue
-            if "integration_type" in meta or kind == "helper":
-                yield _Row(key, meta)
-            elif isinstance(sub := meta.get("integrations"), dict):
-                # A brand groups its integrations, as the Add dialog shows them.
-                yield from (_Row(d, m) for d, m in sub.items() if isinstance(m, dict))
-
-
 async def _names(
     client: Any, descriptions: dict[str, Any], rows: list[_Row]
 ) -> tuple[dict[str, str], list[str]]:
     """The name Core shows for each row, and a warning when the names Core
     translates could not be read."""
-    translated = set((descriptions.get("core") or {}).get("translated_name") or ())
+    translated = set(descriptions["core"]["translated_name"])
     wanted = sorted({r.domain for r in rows if not r.meta.get("name")} & translated)
     titles: dict[str, Any] = {}
     warnings: list[str] = []
@@ -153,10 +82,12 @@ async def helper_catalog(
     ha_config_set_helper creates (a helper flow, or a storage helper),
     ``helper_type`` one of them or ``all``."""
     descriptions = await integration_descriptions(client)
+    # Core drops its own entry for a domain a custom integration replaces.
+    helpers = descriptions["core"]["helper"] | descriptions["custom"]["helper"]
     rows = [
-        r
-        for r in _entries(descriptions, "helper")
-        if r.meta.get("config_flow") or r.domain in SIMPLE_HELPER_TYPES
+        _Row(domain, meta)
+        for domain, meta in helpers.items()
+        if meta.get("config_flow") or domain in SIMPLE_HELPER_TYPES
     ]
     matched = [
         r
@@ -192,62 +123,48 @@ async def helper_catalog(
     return response
 
 
-async def integration_catalog(
-    client: Any,
-    *,
-    query: str | None,
-    exact_match: bool,
-    category: str | None,
-    limit: int,
-    offset: int,
-) -> dict[str, Any]:
-    """The integrations set up through a config flow, by name, matched by
-    ``query`` as ``ha_get_integration``'s list mode matches, one page."""
-    descriptions = await integration_descriptions(client)
-    seen: set[str] = set()
-    rows: list[_Row] = []
-    for row in _entries(descriptions, "integration"):
-        # A domain can sit under more than one brand; its first row wins.
-        if row.domain in seen:
-            continue
-        seen.add(row.domain)
-        if row.meta.get("config_flow"):
-            rows.append(row)
-    in_category = [r for r in rows if _in_category(r, category)]
-    names, warnings = await _names(client, descriptions, in_category)
-    listed = sorted(
-        (
-            {
-                "domain": r.domain,
-                "name": names[r.domain],
-                "categories": r.meta.get("categories") or [],
-            }
-            for r in in_category
-        ),
-        key=lambda row: str(row["name"]).casefold(),
+async def search_integrations(client: Any, **search: Any) -> dict[str, Any]:
+    """Core's own search of what can be set up (``config__search_integrations``),
+    run by the component: ``search`` and the answer pass through as they are."""
+    reply = await ask_component(
+        client,
+        "integration_search",
+        search={key: value for key, value in search.items() if value is not None},
     )
-    if query and query.strip():
-        listed = filter_by_query(listed, query, exact_match, title_key="name")
-    warnings += _category_hint(rows, category)
-    response: dict[str, Any] = {
-        "success": True,
-        "total_count": len(listed),
-        "offset": offset,
-        "limit": limit,
-        "has_more": offset + limit < len(listed),
-        "catalog": listed[offset : offset + limit],
-    }
-    if warnings:
-        response["warnings"] = warnings
-    return response
+    if reply is None:
+        if component_absent(client):
+            code = ErrorCode.COMPONENT_NOT_INSTALLED
+            state = "is missing"
+        else:
+            # No WebSocket connection or, under legacy_component_fallback, an
+            # outdated or failed component.
+            code = ErrorCode.COMPONENT_COMMAND_FAILED
+            state = "is outdated, unreachable or failed (see the server log)"
+        raise_tool_error(
+            create_error_response(
+                code,
+                "catalog=True runs Home Assistant's own integration search "
+                f"through the ha_mcp_tools custom component, which {state}.",
+            )
+        )
+    if not reply["ok"]:
+        error = reply["error"]
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_FAILED,
+                str(error.get("error_text") or error.get("error")),
+                context={"core_error": error},
+            )
+        )
+    return {"success": True, **reply["answer"]}
 
 
-def refuse_category_without_catalog() -> NoReturn:
+def refuse_without_catalog(parameter: str) -> NoReturn:
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
-            "category applies only with catalog=True.",
-            suggestions=["Pass catalog=True, or drop category"],
+            f"{parameter} applies only with catalog=True.",
+            suggestions=[f"Pass catalog=True, or drop {parameter}"],
         )
     )
 
@@ -262,18 +179,3 @@ def warn_ignored(response: dict[str, Any], given: dict[str, Any]) -> dict[str, A
             "up, not what is configured"
         )
     return response
-
-
-async def integration_catalog_response(
-    client: Any,
-    *,
-    catalog: bool,
-    given: dict[str, Any],
-    **params: Any,
-) -> dict[str, Any]:
-    """``ha_get_integration(catalog=True)``; ``category`` without it is
-    refused. ``given`` holds the entry parameters the call set, which a
-    catalog ignores with a warning."""
-    if not catalog:
-        refuse_category_without_catalog()
-    return warn_ignored(await integration_catalog(client, **params), given)

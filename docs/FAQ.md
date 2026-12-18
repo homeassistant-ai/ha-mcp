@@ -22,7 +22,7 @@ If you run the app, you don't also need `uvx`: that would start a second, separa
 
 | Feature | Built-in HA MCP | ha-mcp |
 |---------|-----------------|--------|
-| Tools | ~15 basic tools | 87 comprehensive tools |
+| Tools | ~15 basic tools | 86 comprehensive tools |
 | Focus | Device control | Full system administration |
 | Automations | Limited | Create, edit, debug, trace |
 | Dashboards | No | Full dashboard management |
@@ -82,22 +82,6 @@ docker run --rm -v ha-mcp-data:/data alpine chown -R 999:999 /data
 ```
 
 Only if that fails and you accept losing the stored data, `docker volume rm ha-mcp-data` lets the current image recreate it from scratch. Back the volume up first.
-
----
-
-## Try Without Your Own Home Assistant
-
-Want to test before connecting to your own Home Assistant? Use our public demo:
-
-| Setting | Value |
-|---------|-------|
-| **URL** | `https://ha-mcp-demo-server.qc-h.net` |
-| **Token** | `demo` |
-| **Web UI** | Login with `mcp` / `mcp` |
-
-Set `HOMEASSISTANT_TOKEN` to `demo`, and ha-mcp uses the demo credentials automatically.
-
-The demo environment resets weekly. Your changes won't persist.
 
 ---
 
@@ -180,7 +164,7 @@ See [#783](https://github.com/homeassistant-ai/ha-mcp/issues/783) for more detai
 
 ### macOS: "All connection attempts failed" to local Home Assistant
 
-If ha-mcp on macOS connects to the demo server but cannot reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.), check the common causes below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
+If ha-mcp on macOS cannot reach your local Home Assistant (`192.168.x.x`, `10.x.x.x`, etc.), check the common causes below. See [#867](https://github.com/homeassistant-ai/ha-mcp/issues/867) (Local Network Privacy), [#630](https://github.com/homeassistant-ai/ha-mcp/issues/630) (env vars not reaching ha-mcp), and [#773](https://github.com/homeassistant-ai/ha-mcp/issues/773) (Python version/read-only filesystem) for related reports.
 
 **1. macOS Local Network Privacy (Sequoia 15+)**
 
@@ -478,7 +462,9 @@ independent experiments. Both default to **off** and require a server restart:
   are logged. The toggle automatically enables INFO for this diagnostic logger,
   including when Home Assistant defaults to WARNING, and restores the previous
   level when the HTTP app stops. Other loggers are unchanged. Explicit Home
-  Assistant overrides for `ha_mcp.http_transport` and logging filters still apply.
+  Assistant overrides for the in-process server's logger
+  (`custom_components.ha_mcp_tools._bundled.ha_mcp.http_transport`) and logging
+  filters still apply.
 - **JSON responses instead of streaming** (`HAMCP_HTTP_JSON_RESPONSE=true`):
   asks FastMCP to return a single JSON response instead of an SSE stream.
   This affects all HTTP clients connected to that server and removes streamed
@@ -577,16 +563,6 @@ Copilot CLI's remote MCP setup requires an OAuth **Client ID**: its `/mcp add` f
 Keep **Authentication mode** on `ha_auth`. Copilot CLI registers automatically and signs in with your Home Assistant account. If registration fails: set **Authentication mode** to `legacy`, restart Home Assistant when the repair prompts you, and copy the generated **Client ID** and **Client Secret** from the entry's **Configure** screen into Copilot CLI's required fields.
 
 The legacy fallback is the same self-hosted authorization path used for [Google Gemini Spark](#google-gemini-spark-legacy-mode-is-verified-ha_auth-expected), which can also use it as a fallback.
-
-### Test ha-mcp without configuring a client
-
-Before you set up a client, run a quick smoke test against the public demo server. It confirms that `uvx` is installed and ha-mcp launches correctly:
-
-```bash
-MCP_HOST=127.0.0.1 HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx --python 3.14 --from ha-mcp@latest ha-mcp-web
-```
-
-Leave the terminal open. Connect your client to http://127.0.0.1:8086/mcp and ask it to list the demo lights. Press Ctrl+C in the terminal to stop the server.
 
 ### Keep ha-mcp-web running in the background
 
@@ -809,7 +785,7 @@ The app remains a fully supported alternative on Home Assistant OS and Supervise
 | Variable | Description | Default | Required |
 |----------|-------------|---------|----------|
 | `HOMEASSISTANT_URL` | Your Home Assistant URL | - | Yes |
-| `HOMEASSISTANT_TOKEN` | Long-lived access token (or `demo` for demo env) | - | Yes |
+| `HOMEASSISTANT_TOKEN` | Long-lived access token from your Home Assistant profile | - | Yes |
 | `ENABLE_SNAPSHOT_ACTIONS` | Allow full HA snapshot actions through `ha_manage_backup`; deletion also requires `ENABLE_SNAPSHOT_DELETE`. `false` blocks listing too | `true` | No |
 | `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, and delete through `ha_manage_backup` | `false` | No |
 | `HA_MCP_DISABLE_SETTINGS_UI` | Set to `1` to skip the localhost settings-page sidecar that stdio installs spawn by default ([details](#how-do-i-open-the-ha-mcp-settings-page)) | - | No |
@@ -921,17 +897,18 @@ The filter uses a precedence ladder:
   If an area/label allowlist degrades open because the entity registry is empty
   and no `allow_entity_ids` are configured, no allow match remains to authorize
   past Assist, so this filter applies again.
-  Because HA offers no single "effective exposure" API, the decision is
-  reconstructed client-side from two extra websocket reads per search: the set
-  of entities explicitly exposed to the assistant (`expose_entity/list`, which
-  reports only the *exposed* ones) and the "expose new entities" flag that drives
-  the default branch; if either read fails the dimension is skipped with a
-  `warnings` note rather than hiding everything. A registry entity's explicit
-  override (exposed *or* un-exposed) is read directly from the entity-registry
+  With the `ha_mcp_tools` component installed, an entity's exposure is read
+  inside Home Assistant from the settings it stores, an explicit un-expose
+  included. Without the component, the decision is reconstructed client-side from
+  two extra websocket reads per search: the set of entities explicitly exposed to
+  the assistant (`expose_entity/list`, which reports only the *exposed* ones) and
+  the "expose new entities" flag that drives the default branch; if either read
+  fails the dimension is skipped with a `warnings` note rather than hiding
+  everything. A registry entity's explicit override (exposed *or* un-exposed) is read directly from the entity-registry
   `options` the registry list already carries, so an explicit un-expose is honored.
-  One residual limit: for an entity that lives only in the state machine (a
-  YAML/template entity with no entity-registry entry), HA surfaces it through
-  `expose_entity/list` only when it is *exposed*; an explicit un-expose cannot be
+  One limit without the component: for an entity that lives only in the state
+  machine (a YAML/template entity with no entity-registry entry), HA surfaces it
+  through `expose_entity/list` only when it is *exposed*; an explicit un-expose cannot be
   observed there, so such an entity falls to its domain/device-class default and
   stays visible (fail-open).
 
@@ -1047,7 +1024,7 @@ dimension. What it covers:
   may read but not change, and it turns readable once the configuration
   loads again and the file no longer defines the item. A hidden definition
   in a file these calls can replace (by default one under `www/`, `themes/`,
-  `custom_templates/` or `dashboards/`, plus any folder added in the File &
+  `custom_templates/` or `dashboards/`, plus any path added in the File &
   YAML Tools permissions, or one a backup `restore` puts back) is therefore
   not concealed from an agent set on reading it, and one in any other file
   once that file no longer defines it.
@@ -1076,10 +1053,10 @@ because its fixed examples can name such an entity_id. One of the checker's
 warnings, on the order of keys in a `variables` block, also repeats key names
 from the config it checks: when the tool builds that config from what is stored
 (`python_transform`, `take_control_of_blueprint`), a key can name a hidden
-entity_id, and that warning returns it unscanned. The developer-mode `ha_dev_*` tools are
-exempt too: developer mode is a development and testing override that can
-change settings and replace the running server, and it may bypass entity
-visibility, so a stored security-policy rule naming a hidden entity_id is
+entity_id, and that warning returns it unscanned. The developer-mode tool
+`ha_dev_manage_mcp_server` is exempt too: developer mode is a development and
+testing override that can change settings and restart the server, and it may
+bypass entity visibility, so a stored security-policy rule naming a hidden entity_id is
 returned as written.
 
 Another surface is deliberately **exempt by default**: `ha_report_issue`.
@@ -1094,7 +1071,9 @@ Except for those always-exempt tools and that default diagnostic escape hatch,
 enforce mode **fails closed**:
 if the entity registry (or the config file itself) cannot be loaded, the server
 falls back to the last good read from this session. With none available, tool
-calls are refused rather than risk leaking a restricted entity. If no
+calls are refused rather than risk leaking a restricted entity. A failing or
+outdated `ha_mcp_tools` component gets no such fallback: that state can last, so
+tool calls are refused with the component's own error. If no
 config can be read, `ha_report_issue` follows its safe unrestricted default;
 if a last-good config opted it in, it fails closed too.
 
@@ -1175,24 +1154,24 @@ A rule in **Tool Security Policies** holds the call and shows it in the
 settings UI, which only helps while that tab is open. Every held request is
 also announced on the Home Assistant event bus as
 `ha_mcp_approval_requested`, so you can build your own notification around
-it:
+it. To use one of the examples on this page, create a new automation (or
+script), open the ⋮ menu, choose **Edit in YAML**, paste it and save:
 
 ```yaml
-automation:
-  - alias: Notify me about pending ha-mcp approvals
-    triggers:
-      - trigger: event
-        event_type: ha_mcp_approval_requested
-    actions:
-      - action: notify.mobile_app_my_phone
-        data:
-          title: "Approval needed: {{ trigger.event.data.tool_name }}"
-          message: "{{ trigger.event.data.args }}"
-          data:
-            # Opens the panel on the tab and card this request names.
-            # clickAction is Android, url is iOS; the app ignores the other.
-            clickAction: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
-            url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
+alias: Notify me about pending ha-mcp approvals
+triggers:
+  - trigger: event
+    event_type: ha_mcp_approval_requested
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Approval needed: {{ trigger.event.data.tool_name }}"
+      message: "{{ trigger.event.data.args }}"
+      data:
+        # Opens the panel on the tab and card this request names.
+        # clickAction is Android, url is iOS; the app ignores the other.
+        clickAction: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
+        url: "/ha-mcp?tab=tool-security-policies&token={{ trigger.event.data.token }}"
 ```
 
 A dashboard shortcut has no token to name, so it can ask for the pending list
@@ -1255,7 +1234,7 @@ component requires an administrator's token, so it is not affected.
 
 Approving happens in the Tool Security Policies tab by default. Answering
 from an automation is possible too, behind a switch and a PIN; see the next
-question. (`ha_dev_manage_server` can also decide a pending request, but only
+question. (`ha_dev_manage_mcp_server` can also decide a pending request, but only
 where two separate settings are both on: developer mode, and
 `dev_tools_security_policy_access`. That is a testing tool and it says so.)
 
@@ -1264,26 +1243,103 @@ where two separate settings are both on: developer mode, and
 Off by default. On the **Tool Security Policies** tab, set an approval PIN
 and switch on *Allow approve/deny from Home Assistant events*. A pending
 request is then decided by firing `ha_mcp_approval_response` with the token
-from the request event, a decision and the PIN:
+from the request event, a decision and the PIN. This script does that:
 
 ```yaml
-script:
-  approve_ha_mcp_request:
-    fields:
-      token:
-        description: The token from the ha_mcp_approval_requested event
-    sequence:
-      - event: ha_mcp_approval_response
-        event_data:
-          token: "{{ token }}"
-          decision: approve        # or: deny
-          pin: !secret ha_mcp_approval_pin
+alias: Answer ha-mcp request
+mode: parallel
+fields:
+  token:
+    description: The token from the ha_mcp_approval_requested event
+  decision:
+    description: approve or deny
+sequence:
+  - condition: template
+    value_template: "{{ context.user_id == 'YOUR_USER_ID' }}"
+  - event: ha_mcp_approval_response
+    event_data:
+      token: "{{ token }}"
+      decision: "{{ decision }}"
+      pin: "YOUR_PIN"  # the PIN set on the Tool Security Policies tab
 ```
 
-Call that script from whatever answers for you (a notification action, a
-dashboard button, Developer Tools), passing the token the request event
-carried. Keep the PIN in `secrets.yaml`, not inline. The server does not
-care how the event was fired, which is exactly the limitation below.
+Run it from a dashboard button or Developer Tools, passing the token the
+request event carried. The server does not care how the event was fired,
+which is exactly the limitation below.
+
+Whatever fires the response holds the PIN, so it has to check who asked.
+Without the condition, an agent could run the script itself and approve its
+own request without ever knowing the PIN. `YOUR_USER_ID` is the ID of your
+own Home Assistant user (Settings > People > Users, with advanced mode on).
+The check only tells you and the agent apart when the server signs in as
+another user than yours. The app (add-on) does. The embedded integration does
+when it runs on the account its setup asks you to create for it, but not on a
+token of your own pasted instead; give a standalone server a token of its own
+user too. It gives no protection when the server, or a client, signs in to
+Home Assistant as you.
+
+To answer from the phone without opening Home Assistant, give the
+notification Approve and Deny buttons. The first automation shows the
+request: its tool, its arguments and when it expires.
+
+```yaml
+alias: Ask me about pending ha-mcp approvals
+mode: parallel
+triggers:
+  - trigger: event
+    event_type: ha_mcp_approval_requested
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: "Approval needed: {{ trigger.event.data.tool_name }}"
+      message: >-
+        {{ trigger.event.data.args }}
+        {% if trigger.event.data.expires_at %}(expires {{ trigger.event.data.expires_at }}){% endif %}
+      data:
+        tag: "ha_mcp_{{ trigger.event.data.token }}"
+        actions:
+          - action: "HA_MCP_APPROVE_{{ trigger.event.data.token }}"
+            title: Approve
+          - action: "HA_MCP_DENY_{{ trigger.event.data.token }}"
+            title: Deny
+```
+
+The second answers it when you press a button. The Companion app reports the
+press as the user it is signed in as, so the trigger's `context` takes only
+your own presses, and the token in the button's action means a button
+answers only the request it came with:
+
+```yaml
+alias: Answer ha-mcp approvals from the notification
+mode: parallel
+triggers:
+  - trigger: event
+    event_type: mobile_app_notification_action
+    context:
+      user_id: YOUR_USER_ID
+conditions:
+  - "{{ trigger.event.data.action.startswith('HA_MCP_') }}"
+actions:
+  - event: ha_mcp_approval_response
+    event_data:
+      # HA_MCP_<DECISION>_<token>; the token itself may contain "_".
+      token: "{{ trigger.event.data.action.split('_', 3)[3] }}"
+      decision: "{{ trigger.event.data.action.split('_', 3)[2] | lower }}"
+      pin: "YOUR_PIN"  # the PIN set on the Tool Security Policies tab
+```
+
+The arguments in the message are capped like the event's (see above), so a
+long one is cut short; to see it whole, open the request in the settings UI.
+
+The PIN in these is plain text, so an agent with enough access can read it.
+It can only use it by firing `ha_mcp_approval_response`, and these are the
+tools that can make that happen: `ha_call_event`, `ha_call_service`,
+`ha_bulk_control` (it runs scripts), `ha_config_set_automation` and
+`ha_config_set_script` (an automation or script it writes can fire the event),
+plus `ha_write_file` if you added `automations.yaml` or `scripts.yaml` as a
+custom write path. The safest setup gates every one of them unconditionally:
+switch on *security gated* for each on the **Tools** tab, so every call to
+them asks you first. In an allow list, leave them out of every rule instead.
 
 **What the PIN does and does not protect.** Home Assistant cannot tell an
 event fired by your automation from one fired by an AI agent: the agent can

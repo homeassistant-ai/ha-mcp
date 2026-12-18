@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import platform
-import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -18,14 +17,7 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from functools import cache
 from importlib import import_module
-from importlib.metadata import (
-    Distribution,
-    EntryPoint,
-    EntryPoints,
-    PackageNotFoundError,
-    distributions,
-    entry_points,
-)
+from importlib.metadata import EntryPoint, EntryPoints, distributions, entry_points
 from pathlib import Path
 from types import ModuleType
 from zipfile import BadZipFile, ZipFile
@@ -45,6 +37,10 @@ _LOCK = threading.Lock()
 
 class BundleStorageError(ImportError):
     """The bundle is intact but this host gave it nowhere to unpack."""
+
+
+class LoadedVersionMismatch(ImportError):
+    """The loaded component expects another server version than the wheel on disk."""
 
 
 def _extract(wheels: list[Path], destination: Path) -> None:
@@ -73,14 +69,6 @@ def _extract(wheels: list[Path], destination: Path) -> None:
         raise
     except (OSError, BadZipFile, RuntimeError, UnicodeDecodeError, zlib.error) as err:
         raise ImportError(f"Could not read {source.name}: {err}") from err
-
-
-def private_distribution(name: str) -> Distribution:
-    """Look up metadata in the bundle without advertising it to Core's installer."""
-    for directory in _bundled.__path__:
-        for path in Path(directory).glob(f"{name.replace('-', '_')}-*.dist-info"):
-            return Distribution.at(path)
-    raise PackageNotFoundError(name)
 
 
 def private_entry_points() -> EntryPoints:
@@ -249,99 +237,6 @@ def verify_private_modules() -> None:
         )
 
 
-class CoreAliasProbeError(RuntimeError):
-    """Core's import aliases could not be checked on this startup attempt."""
-
-
-@cache
-def _core_import_aliases() -> dict[str, tuple[str, str]]:
-    """Observe Core's imports before any custom integration can replace them."""
-    probe = """
-import json
-import logging
-import sys
-before = set(sys.modules)
-import homeassistant
-aliases = {}
-for name in sys.modules.keys() - before:
-    module = sys.modules[name]
-    spec = getattr(module, "__spec__", None)
-    if ("." not in name and spec and spec.origin and spec.name != name
-            and sys.modules.get(spec.name) is module):
-        aliases[name] = (spec.name, spec.origin)
-print(json.dumps(aliases))
-"""
-    try:
-        result = subprocess.run(
-            [sys.executable, "-I", "-c", probe],
-            capture_output=True,
-            check=True,
-            text=True,
-            timeout=30,
-        )
-        return {
-            name: (canonical, origin)
-            for name, (canonical, origin) in json.loads(result.stdout).items()
-        }
-    except (OSError, subprocess.SubprocessError, ValueError) as err:
-        stderr = str(getattr(err, "stderr", None) or "").strip().splitlines()
-        detail = f"{type(err).__name__}: {stderr[-1]}" if stderr else type(err).__name__
-        raise CoreAliasProbeError(
-            f"Could not identify Home Assistant's import aliases ({detail}). "
-            "Reload the integration to retry the check."
-        ) from err
-
-
-class LoadedVersionMismatch(ImportError):
-    """Core still holds a different version of the distribution installed on disk."""
-
-
-def _versions_differ(loaded: str, installed: str) -> bool:
-    """certifi's module says ``2026.07.22`` where its metadata says ``2026.7.22``."""
-    from ._bundled.packaging.version import InvalidVersion, Version
-
-    try:
-        return bool(Version(loaded) != Version(installed))
-    except InvalidVersion:
-        return False
-
-
-def verify_shared_distribution(dist: Distribution) -> None:
-    """Check imports already loaded by Core against the distribution we will use."""
-    directory = Path(str(dist.locate_file("")))
-    if str(directory) in _bundled.__path__:
-        return
-    for member in dist.files or ():
-        if len(member.parts) == 2 and member.name == "__init__.py":
-            name = member.parts[0]
-        elif len(member.parts) == 1 and member.suffix == ".py":
-            name = member.stem
-        else:
-            continue
-        module = sys.modules.get(name)
-        if module is None:
-            continue
-        origin = getattr(module, "__file__", None)
-        expected = directory / member
-        if alias := _core_import_aliases().get(name):
-            canonical_name, file = alias
-            if sys.modules.get(canonical_name) is not module:
-                raise ImportError(f"{name} no longer refers to Core's {canonical_name}")
-            expected = Path(file)
-        if not origin or Path(origin).resolve() != expected.resolve():
-            raise ImportError(f"{name} was loaded from {origin}, expected {expected}")
-        loaded_version = vars(module).get("__version__")
-        if (
-            not alias
-            and name == dist.name.lower().replace("-", "_")
-            and isinstance(loaded_version, str)
-            and _versions_differ(loaded_version, dist.version)
-        ):
-            raise LoadedVersionMismatch(
-                f"Core loaded {name} {loaded_version}, but {dist.version} is installed"
-            )
-
-
 def prepare_server() -> None:
     """Publish a complete private runtime once, after all files are extracted."""
     with _LOCK:
@@ -381,8 +276,8 @@ def _server_runtime() -> None:
         if not (BUNDLE / native).is_dir():
             raise ImportError(f"The component has no native wheels for {abi}")
         native_wheels = _wheel_group(native, inventory)
-    # A partial download can omit both a wheel and its row. Check the index
-    # against the overlay before the dependency audit attributes it to Core.
+    # A partial download can omit both a wheel and its row: check the index
+    # against the overlay, which the same build wrote.
     try:
         with ZipFile(BUNDLE / "private-imports.zip") as overlay:
             digest = hashlib.sha256(index.encode()).hexdigest().encode()

@@ -262,7 +262,6 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image, including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
 | `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. |
 | `haos-e2e-tests.yml` | Pull request or manual | External, embedded and app HAOS lanes against a baked qcow2; embedded and app cover both tool-entry states. A dispatch picks one `lane` and can keep the tools entry absent (`topology: without-tools`). |
-| `demo-health.yml` | Daily or manual | Check that the public demo Home Assistant homepage responds. |
 | `stdio-unit-tests.yml` | Manual | Run the frozen Local stdio tests in `tests/src/manual_stdio/`, kept for reference. |
 | `haos-e2e-stdio.yml` | Manual | Optional diagnostics for deprecated Local stdio over the installed `ha-mcp` command's stdio transport. |
 | `haos-e2e-beta-tests.yml` | Push to `master`, nightly, or manual | The inaddon and embedded HAOS lanes against the current beta OS, Supervisor, and Core; skipped on push and nightly only when all three equal stable. |
@@ -275,7 +274,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
 | `sync-tool-docs.yml` | Push to `master` touching tool sources or `scripts/extract_tools.py`, or manual; this repository only | Regenerate `tools.json`, README, and app `DOCS.md`. |
-| `sync-ratchet-baselines.yml` | Push to `master` touching counted sources or `pyproject.toml`, or manual; this repository only | Lower the module-size and duplicate-code baselines, which pull requests only check. |
+| `sync-ratchet-baselines.yml` | Push to `master` touching counted sources or `pyproject.toml`, or manual; this repository only | Lower the module-size, duplicate-code and native-contract baselines, which pull requests only check. |
 | `locale-sync.yml` | Daily or manual | Post-merge translations pushed directly to `master`. |
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
 | `test.yml` | Manual | Smoke-test the generic Codex action and secret refresh. |
@@ -301,17 +300,18 @@ step ahead of those validators without preserving that invariant.
 
 ## Bundle publication
 
-Nothing built is committed: git holds the component's source and
-`bundle/wheels.json`, and ignores the dependency wheels and the two
-source-derived archives. Each stable and development release builds a
-version-stamped `ha_mcp_tools.zip` (the component with that bundle) and
-attaches it before the release is published, because a published release is
-immutable. `hacs.json` names the ZIP (`zip_release`, `filename`) and hides the
-default branch, so the Marketplace installs a release's ZIP. The mirror's
-release job copies the ZIP from this repository's release of the same build.
-No workflow publishes a pull request's build. To load a branch's commit on a
-running dev environment, push a snapshot branch that holds the built bundle
-([dev environment guide](../dev-ha-env.md)).
+Nothing built is committed: git holds the component's source,
+`bundle/wheels.json`, `bundle/core-js.json` and `bundle/linkedom.json`, and
+ignores the dependency wheels, `bundle/core-js.js`, `bundle/linkedom.js` and
+the two source-derived archives. Each stable
+and development release builds a version-stamped `ha_mcp_tools.zip` (the
+component with that bundle) and attaches it before the release is published,
+because a published release is immutable. `hacs.json` names the ZIP
+(`zip_release`, `filename`) and hides the default branch, so the Marketplace
+installs a release's ZIP. The mirror's release job copies the ZIP from this
+repository's release of the same build. No workflow publishes a pull request's
+build. The [dev environment guide](../dev-ha-env.md) covers the switch ref
+for embedded builds and snapshot branches for Marketplace testing.
 
 ## Dependency scans and release policy
 

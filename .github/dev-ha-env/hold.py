@@ -5,14 +5,11 @@ runs it with pytest, so the E2E session fixture does the whole bring-up for the
 selected backend: the Docker container (standalone, standalone through
 ha-mcp-oauth with DEVENV_OAUTH, or embedded server) or HAOS
 (external, embedded or app). It writes the local targets to tunnel to
-DEVENV_TARGETS and keeps the instance up. The standalone and embedded servers
-run in developer mode, so a branch is iterated on with the same tools as on any
-live HA: a Marketplace branch download and Core restart for the component and
-its embedded server, ha_restart. The app is updated by installing the branch's build
-from an app repository (stage_app_repo.py; docs/dev-ha-env.md, step 5). The
-standalone server, which runs here on the runner, follows the run's switch ref
-(SWITCH_REF) in the fork: push a commit there and the holder restarts the
-server on it, or back on the previous commit if it does not come up.
+DEVENV_TARGETS and keeps the instance up. Standalone and embedded servers
+run in developer mode and follow the run's switch ref in the fork. Switching
+the embedded server replaces the component and restarts Core. A failed
+switch retries the previous commit. Use the Marketplace to test installation
+and updates, and an app repository for the app (docs/dev-ha-env.md, step 5).
 
 Status lines (STATUS {...}) go to the job log.
 """
@@ -26,6 +23,7 @@ import os
 import shlex
 import signal
 import subprocess
+import sys
 import tarfile
 import time
 from pathlib import Path
@@ -39,18 +37,21 @@ from haos_runtime import (
     SSHPASS_BIN,
     _home_assistant_ws_command,
     _ssh_debug_host_port,
+    _ws_connect_error_is_transient,
     wait_for_addon_mcp_ready,
 )
+from websockets.exceptions import WebSocketException
 
 from . import _conftest_embedded, _conftest_haos, _conftest_testcontainer
 from ._conftest_embedded import _wait_for_embedded_webhook_ready
 from ._conftest_readiness import _wait_for_ha_api_ready
+from ._conftest_topology import _request_restart, wait_for_core_job
 
 SRC = Path(__file__).resolve().parents[3]
 COMPONENT = Path("custom_components") / HA_MCP_SERVER_DOMAIN
 # A stale component applied at boot is retried this many times.
 MAX_TRIES = 3
-# The fork ref the standalone server follows. Only those who can push to the
+# The fork ref the holder follows. Only those who can push to the
 # fork can set it, as with track_ref; a commit named through HA or a tunnel
 # could be any commit of the fork network, which the fork serves by SHA.
 SWITCH_REF = f"refs/dev-ha-env/{os.environ.get('GITHUB_RUN_ID', 'local')}"
@@ -61,7 +62,7 @@ STRICT_BPS = os.environ.get("DEVENV_STRICT_BPS", "true") == "true"
 # server=oauth: the standalone server runs ha-mcp-oauth behind its tunnel.
 OAUTH = os.environ.get("DEVENV_OAUTH") == "1"
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_strict_mandatory_bps"] = STRICT_BPS
-# Developer mode exposes ha_dev_manage_server, which reports the build the
+# Developer mode exposes ha_dev_manage_mcp_server, which reports the build the
 # server runs and restarts it, as on a developer's own instance.
 _conftest_embedded._EMBEDDED_FEATURE_FLAGS["enable_dev_mode"] = True
 
@@ -146,14 +147,16 @@ def haos_shell(command: str, data: bytes | None = None, timeout: float = 300) ->
     return proc.stdout.decode()
 
 
-def supervisor_data(subpath: str, data: bytes) -> None:
-    """Untar ``data`` into Supervisor's data dir (``/mnt/data/supervisor``)."""
-    target = shlex.quote(f"/data/{subpath}")
-    haos_shell(
-        f"docker exec -i hassio_supervisor sh -c 'rm -rf {target} && mkdir -p "
-        f"$(dirname {target}) && tar -x -C $(dirname {target})'",
-        data,
-    )
+def _haos_jobs(timeout: float) -> list[dict[str, Any]]:
+    """Ask Supervisor directly when Core cannot relay the request."""
+    raw = haos_shell("ha jobs info --raw-json", timeout=timeout)
+    try:
+        jobs = json.loads(raw)["data"]["jobs"]
+    except (KeyError, TypeError, ValueError) as err:
+        raise RuntimeError("Could not read Supervisor jobs from the HA CLI") from err
+    if not isinstance(jobs, list):
+        raise RuntimeError("Supervisor did not return a job list")
+    return jobs
 
 
 def tar_dir(path: Path, arcname: str) -> bytes:
@@ -183,6 +186,7 @@ class Instance:
             )
         self.headers = {"Authorization": f"Bearer {env['token']}"}
         self.server: subprocess.Popen | None = None
+        self.active_component: tuple[str, list[str]] | None = None
 
     @property
     def standalone(self) -> bool:
@@ -252,8 +256,9 @@ class Instance:
         raise RuntimeError("the standalone server did not stop")
 
     def run_commit(self, sha: str) -> None:
-        """Restart the standalone server on ``sha``, prepared as the boot is."""
-        self.stop_server()
+        """Prepare the requested checkout and run it on this instance."""
+        if self.standalone:
+            self.stop_server()
         # Fetch only a commit the checkout lacks, so going back needs no network.
         try:
             git("cat-file", "-e", f"{sha}^{{commit}}")
@@ -262,6 +267,30 @@ class Instance:
         # uv can rewrite uv.lock while it syncs; the commit brings its own.
         git("checkout", "--quiet", "--force", "--detach", sha)
         git("submodule", "update", "--quiet", "--init", "--recursive")
+        if self.embedded:
+            # The Marketplace can replace the component between pushes. Reuse
+            # the running Core only if its installed files still match.
+            if (
+                self.active_component is not None
+                and self.active_component[0] == sha
+                and self.active_component == self.deployment(sha)
+            ):
+                self.wait_server()
+                return
+            subprocess.run(
+                [
+                    sys.executable,
+                    "scripts/bundle_component.py",
+                    "--check",
+                    "--archives",
+                    "build",
+                ],
+                cwd=SRC,
+                check=True,
+            )
+            self.update_component()
+            self.active_component = self.deployment(sha)
+            return
         subprocess.run(["uv", "sync", "--all-extras", "--dev"], cwd=SRC, check=True)
         self.start_server()
         self.wait_server()
@@ -283,19 +312,73 @@ class Instance:
             # Core may be restarting; the STATUS line still records it.
             log(ha_log_failed=f"{type(err).__name__}: {err}")
 
-    def update_component(self) -> None:
-        """Replace the HAOS component with the branch's, as the Marketplace
-        does, and restart Core."""
-        supervisor_data(
-            f"homeassistant/{COMPONENT.as_posix()}",
+    def in_config(self, script: str, data: bytes = b"") -> str:
+        """Run a deployment command in Home Assistant's config directory."""
+        root = "/data/homeassistant" if self.haos else "/config"
+        container = (
+            "hassio_supervisor"
+            if self.haos
+            else self.env["container"].get_wrapped_container().id
+        )
+        script = f"cd {root} && {script}"
+        command = ["docker", "exec", "-i", container, "sh", "-c", script]
+        if self.haos:
+            return haos_shell(shlex.join(command), data)
+        return subprocess.check_output(command, input=data, timeout=300).decode()
+
+    def deployment(self, sha: str) -> tuple[str, list[str]] | None:
+        """Identify a deployment including component-only changes outside the wheel."""
+        try:
+            files = self.in_config(
+                f"cd {COMPONENT} && find . -type f ! -path '*/__pycache__/*' "
+                "-exec sha256sum {} +"
+            )
+        except (subprocess.SubprocessError, RuntimeError, OSError) as err:
+            # Without a verified copy we must reinstall on rollback.
+            log(component_check_failed=f"{type(err).__name__}: {err}")
+            return None
+        return (sha, sorted(files.splitlines())) if files else None
+
+    def replace_component(self) -> None:
+        """Stage the whole component before replacing it. An overlay leaves old wheels."""
+        self.in_config(
+            "mkdir -p custom_components && "
+            'stage=$(mktemp -d .ha-mcp-XXXXXX) && tar -x -C "$stage" && '
+            f'rm -rf {COMPONENT} && mv "$stage/{COMPONENT.name}" {COMPONENT} && '
+            'rmdir "$stage"',
             tar_dir(SRC / COMPONENT, COMPONENT.name),
         )
+
+    def update_component(self) -> None:
+        """Restart Core on the replacement and wait for the server to answer."""
+        # The webhook can already answer while Supervisor still holds the
+        # previous restart lock. Leave the installed files alone until it clears.
+        via_cli = False
+        if self.haos:
+            try:
+                wait_for_core_job(self.env)
+            except (OSError, WebSocketException) as err:
+                if not _ws_connect_error_is_transient(err):
+                    raise RuntimeError("Core WebSocket connection failed") from err
+                # A broken build can take Core's API down with it. Keep the
+                # same job guard and restore the files before asking Core to answer.
+                wait_for_core_job(self.env, read_jobs=_haos_jobs)
+                via_cli = True
+        self.active_component = None
+        self.replace_component()
+        if via_cli:
+            # Supervisor waits for the restart, so the old process is already gone.
+            haos_shell("ha core restart", timeout=600)
+        else:
+            self._request_core_restart()
+        if not _wait_for_ha_api_ready(self.base_url, self.headers, timeout=600):
+            raise RuntimeError("Home Assistant did not come back after the restart")
+        self.wait_server()
+
+    def _request_core_restart(self) -> None:
+        """Ask Core to restart and wait for the old process to stop answering."""
         try:
-            requests.post(
-                f"{self.base_url}/api/services/homeassistant/restart",
-                headers=self.headers,
-                timeout=30,
-            )
+            _request_restart(self.env, self.headers).raise_for_status()
         except requests.ConnectionError:
             pass  # Core can drop the connection as it goes down.
         deadline = time.monotonic() + 120
@@ -305,9 +388,8 @@ class Instance:
             except requests.RequestException:
                 break
             time.sleep(2)
-        if not _wait_for_ha_api_ready(self.base_url, self.headers, timeout=600):
-            raise RuntimeError("Home Assistant did not come back after the restart")
-        self.wait_server()
+        else:
+            raise RuntimeError("Home Assistant did not stop for the restart")
 
     def wait_server(self) -> None:
         if self.standalone:
@@ -362,33 +444,43 @@ def apply_stale_component(inst: Instance, sha: str) -> None:
 
 
 def switch_server(inst: Instance, current: str, wanted: str) -> str:
-    """Run the standalone server on ``wanted``, or on ``current`` again if that
+    """Run the server on ``wanted``, or on ``current`` again if that
     fails; return that commit and report the outcome in HA's log."""
     log(sha=current, backend=inst.backend, switching_to=wanted)
+    kind = "embedded" if inst.embedded else "standalone"
     failures: list[str] = []
     for sha in (wanted, current):
         try:
             inst.run_commit(sha)
-        except (subprocess.SubprocessError, RuntimeError, OSError) as err:
+        except (
+            subprocess.SubprocessError,
+            RuntimeError,
+            OSError,
+            WebSocketException,
+        ) as err:
             failures.append(f"{type(err).__name__}: {err}")
             log(sha=sha, backend=inst.backend, ready=False, error=failures[-1])
-            if len(failures) == 1 and isinstance(err, RuntimeError):
+            if (
+                not inst.embedded
+                and len(failures) == 1
+                and isinstance(err, RuntimeError)
+            ):
                 # The agent cannot read server.log while the run lasts.
                 failures[0] += f"; server.log ends with:\n{server_log_tail()}"
             continue
         log(sha=sha, backend=inst.backend, ready=True)
         if sha == wanted:
-            inst.ha_log("warning", f"the standalone server now runs {wanted}")
+            inst.ha_log("warning", f"the {kind} server now runs {wanted}")
         else:
             inst.ha_log(
                 "error",
-                f"could not switch the standalone server to {wanted} "
+                f"could not switch the {kind} server to {wanted} "
                 f"({failures[0]}); it runs {current} again",
             )
         return sha
     inst.ha_log(
         "error",
-        f"could not switch the standalone server to {wanted} ({failures[0]}) "
+        f"could not switch the {kind} server to {wanted} ({failures[0]}) "
         f"nor go back to {current} ({failures[1]}); the server may not answer "
         "until the switch ref names a commit that starts",
     )
@@ -429,12 +521,14 @@ def test_hold_dev_ha_env(ha_container_with_fresh_config: dict[str, Any]) -> None
         if inst.haos and os.environ.get("DEVENV_COMPONENT_STALE") == "1":
             apply_stale_component(inst, sha)
         inst.wait_server()
+        if inst.embedded:
+            inst.active_component = inst.deployment(sha)
         log(sha=sha, backend=inst.backend, ready=True)
     except Exception as err:  # noqa: BLE001
-        # HA is up; fix the server through the tools, as on any instance.
+        # Keep the instance available for a switch to a working build.
         log(sha=sha, backend=inst.backend, ready=False, error=str(err))
     minutes = int(os.environ.get("DEVENV_MINUTES", "340"))
-    if inst.standalone:
+    if inst.standalone or inst.embedded:
         follow_switch_ref(inst, sha, time.monotonic() + 60 * minutes)
     else:
         time.sleep(60 * minutes)

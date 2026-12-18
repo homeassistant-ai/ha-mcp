@@ -111,7 +111,7 @@ def _place_names(view: _RegistryView) -> set[str]:
     rows: list[tuple[list[Any], tuple[str, ...]]] = [
         (_all_device_entries(view), ("name", "name_by_user")),
         (_all_area_entries(view), ("name",)),
-        (_iter_config_entries(view.hass) if view.hass else [], ("title",)),
+        (_iter_config_entries(view.hass), ("title",)),
     ]
     return {
         name

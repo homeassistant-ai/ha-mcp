@@ -74,7 +74,7 @@ class CommandCollectingMixin:
     """``send_command_collecting``, for a class that is a ``_CollectingClient``."""
 
     async def send_command_collecting(
-        self: _CollectingClient, command_type: str, *, listen: float, **kwargs: Any
+        self: _CollectingClient, command_type: str, listen: float, /, **kwargs: Any
     ) -> dict[str, Any]:
         """Send a command, collect the events Core sends on its id, then release it.
 

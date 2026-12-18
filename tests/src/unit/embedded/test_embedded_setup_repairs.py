@@ -7,6 +7,7 @@ registration (this component's own collaborators) are replaced.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -204,22 +205,6 @@ asyncio.run(check())
         assert "foreign_dependency" in issue.translation_placeholders["detail"]
         assert DATA_MANAGER not in hass.data.get(DOMAIN, {})
 
-    async def test_shared_pydantic_replaced_after_core_import_files_a_repair(
-        self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import pydantic
-
-        monkeypatch.setattr(pydantic, "__version__", "0.0.1")
-        _, entry = await new_manager(hass, token=True)
-        await esetup.async_bring_up_server(hass, entry)
-
-        issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_RESTART_NEEDED)
-        assert issue and issue.is_fixable and issue.data
-        detail = issue.data["detail"]
-        assert isinstance(detail, str)
-        assert "Core loaded pydantic 0.0.1" in detail
-        assert DATA_MANAGER not in hass.data.get(DOMAIN, {})
-
     async def test_package_failure_files_package_issue_and_skips_webhook(
         self, hass: HomeAssistant, collaborators: _Collaborators
     ) -> None:
@@ -238,6 +223,30 @@ asyncio.run(check())
         assert issue is not None
         assert issue.is_fixable is False
         assert issue.translation_placeholders == {"detail": "No module named 'jsonref'"}
+
+    async def test_a_failed_home_assistant_import_is_not_answered_with_a_redownload(
+        self, hass: HomeAssistant, collaborators: _Collaborators
+    ) -> None:
+        """A package Home Assistant supplies failed to import; redownloading
+        HA-MCP cannot bring it back."""
+        entry = add_server_entry(hass)
+        detail = "The underlying failure is: ModuleNotFoundError: pydantic_core."
+        collaborators.start.side_effect = esetup.EmbeddedServerError(
+            detail, kind="dependency"
+        )
+
+        await esetup.async_bring_up_server(hass, entry)
+
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_PACKAGE_FAILED)
+        assert issue and issue.translation_key and issue.translation_placeholders
+        catalog = json.loads(
+            Path(esetup.__file__).with_name("strings.json").read_text(encoding="utf-8")
+        )
+        text = catalog["issues"][issue.translation_key]["description"].format(
+            **issue.translation_placeholders
+        )
+        assert detail in text
+        assert "redownload" not in text.lower()
 
     async def test_start_failure_files_start_issue(
         self, hass: HomeAssistant, collaborators: _Collaborators
@@ -279,30 +288,6 @@ asyncio.run(check())
 
         collaborators.stop.assert_awaited_once()
         assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_START_FAILED)
-
-
-def test_a_bundle_fault_beside_a_stale_shared_module_never_asks_for_an_image_update():
-    """A bundled package's violation is a redownload; a stale shared module is a restart."""
-    from custom_components.ha_mcp_tools.dependency_diagnostics import (
-        DependencyViolation,
-        describe_dependency_failure,
-    )
-
-    bundled = DependencyViolation(
-        package="pygments",
-        installed="2.10.0",
-        requirement="pygments>=2.13",
-        required_by="rich 15.0.0",
-        bundled=True,
-    )
-    stale = bundled_server.LoadedVersionMismatch(
-        "certifi 2026.1.1 is loaded but 2026.10.19 is installed"
-    )
-
-    message = describe_dependency_failure(None, [bundled], [], loaded_errors=(stale,))
-
-    assert "official image" not in message
-    assert "Restart Home Assistant to load the installed package version." in message
 
 
 async def test_removing_the_last_entry_with_a_broken_bundle_cleans_up(

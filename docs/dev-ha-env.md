@@ -72,12 +72,15 @@ Run it **from your fork only**. The job refuses to run in
    cat dev-ha-env-urls.txt
    ```
    `HA:` is the HA UI and API. `MCP:` is your branch's server (streamable
-   HTTP, path included), ready to add to an MCP client.
+   HTTP, path included).
 
-   A tunnel that fails to start or stops later is restarted, which gives it a
-   new URL, and the run uploads `dev-ha-env-urls` again: download it into an
-   empty directory and decrypt it again. A tunnel still being retried shows
-   as `down`. After three restarts, newer URLs are only in the job log, as a
+   A new tunnel shows as `down` until the runner can resolve its name. The
+   **Keep running** step retries DNS every minute. It restarts a tunnel if
+   its process exits, except for OAuth's fixed issuer. When either address
+   changes, download `dev-ha-env-urls` into an empty directory and decrypt
+   it again. If DNS stays unavailable,
+   [run the client on the runner](#using-the-client-on-the-runner).
+   After three updates, newer URLs are only in the job log, as a
    `DEVENV_URLS` line holding the same encrypted file in base64. The API
    serves a job's log only once the run ends, so copy the latest value from
    the live log in the browser and decode it before decrypting as above:
@@ -104,11 +107,50 @@ Run it **from your fork only**. The job refuses to run in
    Do the setup and the checks with the tools as well. Creating or verifying
    state through `HA:`'s REST API routes around the tools under test, so a
    gap in them goes unnoticed.
-5. Iterate the way you would update ha-mcp on any Home Assistant. The run
-   starts on `track_ref`'s commit; the standalone and embedded servers run in
-   developer mode.
-   - Component and embedded server: no workflow publishes a branch's build.
-     Push a snapshot of the commit to your fork and download that.
+5. The run starts on `track_ref`'s commit. For a **standalone or embedded
+   server**, push the next commit to the run's switch ref on your fork.
+   Only push code you trust to run on the runner.
+
+   ```bash
+   git push -f <fork-remote> <commit>:refs/dev-ha-env/<run-id>
+   ```
+
+   The runner checks this ref every ten seconds. Both servers run in
+   developer mode and keep the same MCP URL. Reconnect if a call fails
+   during the switch.
+
+   - **Embedded** on Docker or HAOS builds the bundle on the runner,
+     replaces the entire component, restarts Core and waits for the
+     embedded webhook. On HAOS the runner waits for Supervisor to finish
+     the previous Core job before replacing the files, even if the webhook
+     already answers. Home Assistant keeps its configuration. Check
+     `ha_dev_manage_server(action="info")` after the restart. Both
+     `running_server_source` and `installed_server_source` should match
+     `git rev-parse <commit>:src/ha_mcp`. These IDs describe the server
+     source, so a component-only change can leave them unchanged.
+   - **Standalone** (`standalone` or `oauth`) syncs dependencies and
+     restarts only the server. Home Assistant stays up. Use the Marketplace
+     steps below for a component change on this kind of run.
+
+   Read the outcome with
+   `ha_get_logs(source="error_log", search="dev-ha-env")`. A successful
+   switch names the running commit. If an embedded build fails before
+   installation, Core stays up when the runner verifies that the previous
+   component is still installed. If you replaced it through the Marketplace
+   or the new server fails to start, the runner tries to reinstall the
+   previous commit and logs whether it recovered. The runner waits up to
+   ten minutes for Core's API and then up to five minutes for the webhook.
+   If Core's WebSocket is unreachable on HAOS, the runner uses the HA CLI
+   to check Supervisor's jobs and restart Core after restoring the files.
+   The runner tries each new ref value once. Push a different commit to
+   try again, including the starting commit to go back. If the server is
+   unavailable, the job log's `STATUS` lines show the switch and any errors.
+
+   For install and update testing, use the same route as a live installation.
+
+   - **Marketplace** exercises component installation, updates and bundle
+     loading. No workflow publishes a branch's build. Push a snapshot of
+     the commit to your fork and download that.
      1. On the commit to load (for someone else's pull request, run
         `gh pr checkout <number>` first), build the bundle and push it with
         the commit as a snapshot branch:
@@ -129,7 +171,7 @@ Run it **from your fork only**. The job refuses to run in
         built bundle for the next build. Delete the snapshot branch when
         you are done.
      2. In Settings > Marketplace, add your fork as a custom integration repository and download `marketplace/<name>`. With the MCP tools, use `ha_manage_hacs(action="add_repository", repository="<you>/ha-mcp", category="integration")`, then `ha_manage_hacs(action="download", repository_id=<id>, version="marketplace/<name>")`. On a new run, read and accept the Marketplace warning first.
-     3. Restart Core from the Marketplace Repairs card, then confirm the change through the server: `ha_dev_manage_server(action="info")` reports `running_server_source`, which equals `git rev-parse <sha>:src/ha_mcp` for the commit the running server was built from. `installed_server_source` is the archive on disk, and differs from it between a download and the restart. For each later commit, repeat step 1 with the same branch name, download the branch again and restart Core: the running server stays the old one until the restart.
+     3. Restart Core from the Marketplace Repairs card, then confirm the change through the server: `ha_dev_manage_mcp_server(action="info")` reports `running_server_source`, which equals `git rev-parse <sha>:src/ha_mcp` for the commit the running server was built from. `installed_server_source` is the archive on disk, and differs from it between a download and the restart. For each later commit, repeat step 1 with the same branch name, download the branch again and restart Core: the running server stays the old one until the restart.
    - App: install your branch's build as a second app and update it like
      any app. Stage the checkout as an app repository and push it to a
      branch of your fork:
@@ -151,29 +193,12 @@ Run it **from your fork only**. The job refuses to run in
      `ha_manage_app(action="check_updates")`, then use `ha_manage_updates`
      to list and install the app's update by entity ID, or use Settings → Apps.
      Reconnect after the server restarts and check the installed version.
-   - Standalone server (`server=standalone` or `oauth`): push the commit to
-     the run's ref in your fork:
-     ```bash
-     git push -f git@github.com:<you>/ha-mcp <commit>:refs/dev-ha-env/<run-id>
-     ```
-     The runner checks the ref every ten seconds and restarts the server on
-     the commit, with its dependencies synced, at the same `MCP:` URL; Home
-     Assistant and its state stay as they are. A request sent during the
-     switch can fail with a 502, so retry it. Read the outcome with
-     `ha_get_logs(source="error_log", search="dev-ha-env")`: "the standalone
-     server now runs <commit>", or an error naming the step that failed,
-     with the end of the server's output if it did not start, and that the
-     previous commit runs again. The outcome is usually there within 20
-     seconds of the push, later when new dependencies have to be downloaded;
-     a server that does not start can take two minutes more. A commit is
-     tried once; push another one to switch again, back to the start commit
-     included. This replaces only the server: load a component change
-     through steps 1 and 2 above.
 
-   The job log's `STATUS` lines show the commit the run started from, each
-   standalone switch, and any boot error. If the embedded server fails at
-   boot, Home Assistant stays up but the server's own tools are gone: log
-   in to `HA:` as `mcp` / `mcp` and open **Settings → System → Repairs** for the startup error. Redownload the installed version from the Marketplace and restart Home Assistant if the bundle cannot be imported.
+   If the embedded server fails at boot, push a working commit to the
+   switch ref. You can also log in to `HA:` as `mcp` / `mcp` and open
+   **Settings → System → Repairs** for the startup error. Redownload the
+   installed version from the Marketplace and restart Home Assistant if
+   the bundle cannot be imported.
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
@@ -188,11 +213,36 @@ Run it **from your fork only**. The job refuses to run in
    ```bash
    gh run cancel <run-id> -R <you>/ha-mcp
    ```
-   If you switched the standalone server, delete the run's ref as well:
-   `git push git@github.com:<you>/ha-mcp :refs/dev-ha-env/<run-id>`.
+   If you used the switch ref, delete it with
+   `git push <fork-remote> :refs/dev-ha-env/<run-id>`.
 
 Anyone who has a tunnel URL has admin on that instance through the public test
 credentials. Don't share the URLs, and don't put anything real in it.
+
+## Using the client on the runner
+
+If Cloudflare registers a tunnel but its name returns `NXDOMAIN`, the
+embedded server can still be healthy. To use the same MCP client on the
+Docker runner, add this step to a branch of your fork's `dev-ha-env.yml`
+before the first **Keep running** step. Dispatch with `--ref <workflow-branch>`
+and keep `track_ref` set to the revision you want to exercise.
+
+```yaml
+      - name: Check MCP from the runner
+        working-directory: src
+        run: |
+          umask 077
+          urls="$RUNNER_TEMP/runner-urls.txt"
+          printf 'MCP: %s%s\n' "$(cat ../tunnel-mcp.target)" "$(cat ../mcp-path)" > "$urls"
+          uv run --no-sync python .github/dev-ha-env/mcpshim.py "$urls" call ha_get_skill_guide '{}' > "$RUNNER_TEMP/guide.json"
+```
+
+Use `"$urls"` for further shim calls in that step. The target and webhook
+path are the ones the tunnel forwards to. A headless browser on the same
+runner can open the address in `../tunnel-ha.target` and sign in as above.
+These addresses work inside the job. Keep the URLs and tool output out of
+public logs and artifacts. Testing the public tunnel or OAuth still needs
+a working public URL.
 
 ## Radios without hardware
 

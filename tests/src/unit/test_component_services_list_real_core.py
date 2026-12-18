@@ -3,7 +3,8 @@
 Without the component the tool reads Core's REST ``/api/services`` and
 ``frontend/get_translations``; with it, one ``ha_mcp_tools/services_list``
 read. Both feed the same shaping, so for any filter the two answers must be
-equal. The component is sent ``domain`` only: its catalog is not trimmed by
+equal; only the component fills a placeholder name with a character outside
+``[A-Za-z0-9_]``. The component is sent ``domain`` only: its catalog is not trimmed by
 ``query``, so ``domains`` still lists every domain the filter keeps. The
 services and translations are Core's own, from ``counter`` and
 ``input_boolean`` set up in a real ``hass``.

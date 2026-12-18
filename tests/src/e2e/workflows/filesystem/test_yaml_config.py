@@ -546,8 +546,8 @@ class TestYamlConfigOperations:
 
         ``!include_dir_named`` walks subfolders and names each package after
         its file, so Core loads this one as package ``automations``. The key is
-        removed afterwards: ha_delete_file cannot reach a package folder, and
-        a loaded automation must not linger for later tests.
+        removed afterwards: ha_delete_file by default cannot reach a package
+        folder, and a loaded automation must not linger for later tests.
         """
 
         content = (
@@ -1527,7 +1527,7 @@ class TestYamlConfirmFlow:
                 assert "+command_line:" in done["diff"], done
         finally:
             # The session's Home Assistant would keep loading the sensor.
-            # ha_delete_file cannot reach a package folder, so remove the key.
+            # By default ha_delete_file reaches no package folder: remove the key.
             with CleanupSteps() as cleanup, cleanup.step():
                 async with MCPAssertions(mcp_client) as mcp:
                     await call_set_yaml_confirmed(
@@ -1602,7 +1602,7 @@ class TestExtraYamlKeysStorePathLive:
         base_url = ha_container_with_fresh_config["base_url"]
         token = await bootstrap_caller_token(base_url)
         # Session-scoped container: remove the key in finally so it does not
-        # linger for later tests (ha_delete_file cannot reach a package folder).
+        # linger for later tests (by default ha_delete_file reaches no package).
         fname = f"custom_packages/e2e_store_key_{uuid.uuid4().hex[:8]}.yaml"
         try:
             sr = await set_extra_yaml_keys(base_url, token, ["alert2_store"])

@@ -1,14 +1,14 @@
-"""Read Only Mode: the integration reads still preview an entry's flows (first step only).
+"""Read Only Mode: the integration reads run and open no flow.
 
-An integration with an options flow and a subentry flow is registered in a real
-``hass``; the tools read it through ``core_client``, so every flow form and
-abort is Core's own.
+An integration with an options flow is registered in a real ``hass``; the
+tools read it through ``core_client``, so every answer is Core's own.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import probatio
 import pytest
@@ -16,9 +16,7 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
-    ConfigSubentryFlow,
     OptionsFlow,
-    SubentryFlowResult,
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
@@ -46,13 +44,6 @@ def _host_schema() -> probatio.Schema:
     return probatio.Schema({probatio.Optional("host"): selector.TextSelector()})
 
 
-class _SubentryFlow(ConfigSubentryFlow):
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        return self.async_show_form(step_id="user", data_schema=_host_schema())
-
-
 class _OptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -73,19 +64,12 @@ class _ConfigFlow(ConfigFlow):
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         return _OptionsFlow()
 
-    @classmethod
-    @callback
-    def async_get_supported_subentry_types(
-        cls, config_entry: ConfigEntry
-    ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {"conversation": _SubentryFlow}
-
 
 @pytest.fixture
 async def entry(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> AsyncIterator[MockConfigEntry]:
-    """A config entry whose integration has an options and a subentry flow."""
+    """A config entry whose integration has an options flow."""
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(hass, "logger", {})
     mock_integration(hass, MockModule(_DOMAIN))
@@ -96,48 +80,44 @@ async def entry(
         yield config_entry
 
 
-@pytest.mark.parametrize(
-    ("call", "read_key"),
-    [
-        ({}, None),
-        ({"include_flow": "options"}, "flow_preview"),
-        (
-            {"include_flow": "subentry", "subentry_type": "conversation"},
-            "flow_preview",
-        ),
-    ],
-    ids=["entry", "options-preview", "subentry-preview"],
-)
-async def test_read_only_runs_the_entry_reads_and_flow_previews(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    entry: MockConfigEntry,
-    call: dict[str, Any],
-    read_key: str | None,
+async def test_read_only_runs_the_entry_read(
+    hass: HomeAssistant, core_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     tools = IntegrationTools(core_client)
 
-    with read_only_request():
-        result = await tools.ha_get_integration(entry_id=entry.entry_id, **call)
+    options = hass.config_entries.options
+    with (
+        read_only_request(),
+        patch.object(
+            options, "async_init", AsyncMock(wraps=options.async_init)
+        ) as start,
+    ):
+        result = await tools.ha_get_integration(
+            entry_id=entry.entry_id, include_subentries=True
+        )
 
     assert result["success"] is True
     assert result["entry"]["entry_id"] == entry.entry_id
-    if read_key is not None:
-        assert result[read_key]
-    assert hass.config_entries.options.async_progress() == []
-    assert hass.config_entries.subentries.async_progress() == []
+    start.assert_not_awaited()
 
 
 async def test_read_only_runs_the_domain_list_read(
-    core_client: HomeAssistantClient, entry: MockConfigEntry
+    hass: HomeAssistant, core_client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     tools = IntegrationTools(core_client)
 
-    with read_only_request():
+    options = hass.config_entries.options
+    with (
+        read_only_request(),
+        patch.object(
+            options, "async_init", AsyncMock(wraps=options.async_init)
+        ) as start,
+    ):
         result = await tools.ha_get_integration(domain=_DOMAIN)
 
     assert result["success"] is True
     assert [row["entry_id"] for row in result["entries"]] == [entry.entry_id]
+    start.assert_not_awaited()
 
 
 async def test_read_only_options_probe_reads_the_options_flow(

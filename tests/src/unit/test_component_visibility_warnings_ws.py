@@ -307,6 +307,8 @@ async def test_failing_exposure_read_hides_nothing(
     await _set_up_assist(hass, component_ws)
     _register(hass, entry, "light.a")
     async_expose_entity(hass, "conversation", "light.a", False)
+    # Not exposed by default, so falling back to the default would hide it.
+    _register(hass, entry, "sensor.a")
 
     def _fail(*_args: Any) -> Any:
         raise RuntimeError("exposure store unreadable")
@@ -315,7 +317,7 @@ async def test_failing_exposure_read_hides_nothing(
 
     result = await _search(component_ws, {"respect_assist_exposure": True})
 
-    assert _ids(result) == {"light.a"}
+    assert _ids(result) == {"light.a", "sensor.a"}
 
 
 async def test_search_leaves_assist_exposure_settings_unchanged(

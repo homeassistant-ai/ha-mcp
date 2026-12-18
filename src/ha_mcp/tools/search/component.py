@@ -681,10 +681,9 @@ class ComponentSearchMixin(LegacySearchMixin):
             return True, None
         if visibility is None:
             return False, None
-        authorized: VisibilityWire = {**visibility, "allowlist_authorization": True}
         if enforce:
-            authorized["enforce"] = True
-        return True, authorized
+            visibility["enforce"] = True
+        return True, visibility
 
     async def _ha_search_via_component(
         self,

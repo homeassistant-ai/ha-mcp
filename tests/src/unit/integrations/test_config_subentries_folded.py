@@ -227,55 +227,6 @@ async def test_an_entrys_subentries_are_listed_without_the_component(
     assert (subentry["subentry_id"], subentry["title"]) == (_EXISTING, "Existing")
 
 
-async def test_a_subentry_schema_read_shows_the_form_and_closes_its_flow(
-    hass: HomeAssistant, parent: MockConfigEntry, client: HomeAssistantClient
-) -> None:
-    """The flow is opened only to read its form: none is left open in Home
-    Assistant."""
-    result = await _get(
-        client,
-        entry_id=parent.entry_id,
-        include_flow="subentry",
-        subentry_type="model",
-    )
-
-    preview = result["flow_preview"]
-    assert preview["type"] == "form"
-    assert [field["name"] for field in preview["data_schema"]] == [
-        "name",
-        "max_tokens",
-    ]
-    assert open_flow_ids(hass) == []
-
-
-async def test_a_subentry_menu_schema_shows_the_menu_and_closes_its_flow(
-    hass: HomeAssistant, parent: MockConfigEntry, client: HomeAssistantClient
-) -> None:
-    result = await _get(
-        client,
-        entry_id=parent.entry_id,
-        include_flow="subentry",
-        subentry_type="menu",
-    )
-
-    preview = result["flow_preview"]
-    assert preview["type"] == "menu"
-    assert preview["menu_options"] == ["conversation"]
-    assert open_flow_ids(hass) == []
-
-
-async def test_a_subentry_schema_read_without_a_type_is_refused_unopened(
-    hass: HomeAssistant, parent: MockConfigEntry, client: HomeAssistantClient
-) -> None:
-    body = await rejected_call_body(
-        _get(client, entry_id=parent.entry_id, include_flow="subentry")
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "subentry_type" in body["error"]["message"]
-    assert open_flow_ids(hass) == []
-
-
 async def test_a_user_core_will_not_list_subentries_for_gets_cores_refusal(
     parent: MockConfigEntry,
     client: HomeAssistantClient,
@@ -291,16 +242,6 @@ async def test_a_user_core_will_not_list_subentries_for_gets_cores_refusal(
     message = body["error"]["message"]
     assert "Failed to list config subentries" in message
     assert "Unauthorized" in message
-
-
-async def test_list_mode_warns_only_about_the_detail_parameters_given(
-    parent: MockConfigEntry, client: HomeAssistantClient
-) -> None:
-    result = await _get(client, include_subentries=True, subentry_type="model")
-
-    (warning,) = [w for w in result["warnings"] if "include_subentries" in w]
-    assert "subentry_type" in warning
-    assert "include_diagnostics" not in warning
 
 
 # --- ha_config_set_helper ----------------------------------------------------------
