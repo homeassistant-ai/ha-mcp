@@ -330,6 +330,12 @@ use instead; the rule file shows what it matches and leaves alone:
   answer; set up what answers it.
 - `no-typed-core-objects`, `no-typed-core-frames`: a dict shaped like a Core
   state, registry row, config entry or WebSocket frame; get it from Core.
+- `no-typed-core-codes`: a Core error code, translation key or translation
+  domain typed into the code that maps or expects one (`core_error_code`,
+  `ha_error_code_field`, `expected_error_codes=`, a
+  `HomeAssistantCommandError` the test builds, a reply dict handed to
+  `ws_failure_code` or `raise_core_refusal`); pass what Core answered in the
+  test, or Core's constant where one is expected.
 
 `tests/core_stand_in_guard.py` also checks `sys.modules` after every test body
 and fails a test whose stand-in module is still there, which covers
