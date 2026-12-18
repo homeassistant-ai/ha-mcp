@@ -15,6 +15,7 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._tools_addons_core import Supervisor
@@ -77,15 +78,21 @@ async def test_integration_startup_lists_setup_times_slowest_first(
     assert names["frontend"] == "Home Assistant frontend"
 
 
-async def test_supervisor_is_reported_absent_without_hassio(
+async def test_without_hassio_the_section_carries_cores_refusal(
     hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
+    """Core serves its Supervisor relay only with hassio loaded; the section
+    says what Core answered instead of a sentence of its own."""
     await _set_up_frontend(hass, tmp_path)
+    reply = await core_client.send_websocket_message(
+        {"type": "supervisor/api", "endpoint": "/resolution/info", "method": "get"}
+    )
 
     result = await SystemTools(core_client).ha_get_system_health(include="supervisor")
 
     assert result["supervisor"] == {
-        "error": "Supervisor is not available on this installation"
+        "error": core_error_message(reply["error"]),
+        "error_code": reply["error_code"],
     }
 
 

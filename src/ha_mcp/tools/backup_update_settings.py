@@ -70,10 +70,15 @@ def _raise_refusal(reply: dict[str, Any], settings: dict[str, Any]) -> NoReturn:
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
-                "Home Assistant's backup-before-update settings need a "
-                "Supervisor installation (Home Assistant OS or Supervised); "
-                "this Home Assistant has none.",
+                core_error_message(reply.get("error", "")),
                 context={"ha_error_code": code},
+                suggestions=[
+                    (
+                        "Home Assistant registers these settings' commands only with "
+                        "its Supervisor (hassio) integration, on Home Assistant OS or "
+                        "a Supervised installation"
+                    )
+                ],
             )
         )
     if code == _UNAUTHORIZED:

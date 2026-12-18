@@ -95,6 +95,18 @@ async def _held(
     return reply.get("result") or {}, None
 
 
+async def _read_back(
+    ws_client: Any, actual_id: str
+) -> tuple[dict[str, Any] | None, list[str]]:
+    """``_held`` for an install, uninstall or refresh: the repository's row,
+    whose status says whether Home Assistant must restart, without its
+    README (third-party text, which ha_get_hacs_info(action='info') reads)."""
+    held, unread = await _held(ws_client, actual_id)
+    if held is not None:
+        held = {key: value for key, value in held.items() if key != "additional_info"}
+    return held, [unread] if unread else []
+
+
 def _done(
     action: str, actual_id: str, row: dict[str, Any] | None, message: str
 ) -> dict[str, Any]:
@@ -149,6 +161,7 @@ async def download(
             refusal_records=partial(ownership_refusal_records, ws_client),
             **fields,
         )
+    held, unread = await _read_back(ws_client, actual_id)
     return {
         **_done(
             "download",
@@ -157,10 +170,8 @@ async def download(
             "Installed {name}" + (f" version {version}" if version else ""),
         ),
         "version": version or "latest",
-        "note": "Restart Home Assistant to load an integration. The Marketplace "
-        "registers a dashboard card as a resource itself (storage mode); clear "
-        "the browser cache to load it.",
-        "warnings": [reroute_note] if reroute_note else [],
+        "repository_info": held,
+        "warnings": ([reroute_note] if reroute_note else []) + unread,
     }
 
 
@@ -174,10 +185,11 @@ async def remove(ws_client: Any, repository_id: str | None) -> dict[str, Any]:
         on_timeout=_outcome_unknown("removal", actual_id),
         repository=actual_id,
     )
+    held, unread = await _read_back(ws_client, actual_id)
     return {
         **_done("remove", actual_id, row, "Uninstalled {name}"),
-        "note": "Files are deleted, but an already-loaded integration module "
-        "persists until the next Home Assistant restart.",
+        "repository_info": held,
+        **({"warnings": unread} if unread else {}),
     }
 
 
@@ -195,6 +207,7 @@ async def update_information(
         on_timeout=_RETRY_IS_SAFE,
         repository=actual_id,
     )
+    held, unread = await _read_back(ws_client, actual_id)
     return {
         **_done(
             "update_information",
@@ -202,8 +215,8 @@ async def update_information(
             row,
             "Refreshed the repository information of {name}",
         ),
-        "note": "The Marketplace re-read this repository's releases from GitHub; "
-        "a newer release now shows there and, once installed, on its update entity.",
+        "repository_info": held,
+        **({"warnings": unread} if unread else {}),
     }
 
 

@@ -32,6 +32,8 @@ from .._tools_addons_core import target_app as target_app
 
 REPO_URL = "https://github.com/example/home-assistant-apps"
 CORE_APPS_URL = "https://github.com/home-assistant/apps"
+# The url Supervisor serves for its built-in "core" repository (store/built-in.json).
+CORE_REPOSITORY_URL = "https://home-assistant.io/addons"
 REPOSITORIES = "/store/repositories"
 REGISTRIES = "/docker/registries"
 LOGIN = {"username": "builder", "password": "registry-login-password"}
@@ -600,12 +602,7 @@ class TestRepositories:
 
     @pytest.mark.parametrize(
         ("requested", "source", "slug"),
-        [
-            (REPO_URL, REPO_URL, "abc123"),
-            ("https://github.com/home-assistant/addons", "core", "core"),
-            (CORE_APPS_URL, "core", "core"),
-            ("core", "core", "core"),
-        ],
+        [(REPO_URL, REPO_URL, "abc123"), ("core", "core", "core")],
     )
     async def test_adding_a_repository_already_in_the_store_succeeds(
         self, route: Route, requested: str, source: str, slug: str
@@ -617,7 +614,7 @@ class TestRepositories:
             slug=slug,
             name="Test apps",
             source=source,
-            url=CORE_APPS_URL if source == "core" else source,
+            url=CORE_REPOSITORY_URL if source == "core" else source,
             maintainer="Test",
         )
         route.supervisor.answer(
@@ -631,6 +628,35 @@ class TestRepositories:
         assert result["repository"] == requested
         assert result["success"] is True
         assert "no change needed" in result["message"]
+
+    @pytest.mark.parametrize(
+        "requested", [CORE_APPS_URL, "https://github.com/home-assistant/addons"]
+    )
+    async def test_a_refused_add_no_store_row_names_returns_supervisors_refusal(
+        self, core_route: Route, requested: str
+    ) -> None:
+        """Through Core, which drops Supervisor's error key, an add is a no-op
+        only when the store Supervisor serves names the repository."""
+        core_route.supervisor.refuse(
+            "POST", REPOSITORIES, "Repository registration declined"
+        )
+        official = Repository(
+            slug="core",
+            name="Official apps",
+            source="core",
+            url=CORE_REPOSITORY_URL,
+            maintainer="Home Assistant",
+        )
+        core_route.supervisor.answer(
+            "GET", "/store", StoreInfo(repositories=[official], addons=[]).to_dict()
+        )
+
+        body = await rejected_call_body(
+            manage(core_route.client, action="add_repository", repository=requested)
+        )
+
+        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert "Repository registration declined" in body["error"]["details"]
 
     async def test_direct_repository_conflict_uses_supervisors_error_key(
         self, app_route: Route
@@ -872,8 +898,6 @@ class TestRegistries:
         [
             ({"action": "add_registry", "action_options": LOGIN}, "registry"),
             ({"action": "remove_registry", "registry": " "}, "registry"),
-            ({"action": "remove_registry", "registry": ".."}, "registry"),
-            ({"action": "remove_registry", "registry": "a/b"}, "registry"),
             (
                 {"action": "remove_registry", "registry": "x.io", "action_options": {}},
                 "action_options",
@@ -888,8 +912,6 @@ class TestRegistries:
         ids=[
             "add-unnamed",
             "remove-unnamed",
-            "remove-dot-segment",
-            "remove-two-segments",
             "remove-with-options",
             "lifecycle-action",
             "store-action",

@@ -20,6 +20,7 @@ from .helpers import raise_tool_error
 from .integration_flow_steps import (
     FlowOutcome,
     FlowTarget,
+    _form_fields,
     abort_flow,
     advance_flow,
     step_response,
@@ -34,16 +35,13 @@ async def _target(ws_client: Any) -> FlowTarget:
     return FlowTarget("reconfigure", "marketplace", entry["entry_id"])
 
 
-def _unanswered_why(state: str | None) -> str:
-    """What the reload Core ran says, for a Marketplace that did not answer."""
-    if state is None:
-        return "its state after the reload Home Assistant ran was not read"
-    if state != "loaded":
-        return (
-            f"it reloaded with the new token and is '{state}', not loaded; the "
-            "Home Assistant log says why"
-        )
-    return "it had reloaded and was loaded"
+def _entry_after(outcome: FlowOutcome) -> str:
+    """The Marketplace entry's state and reason after the flow, as Core gave
+    them, for a Marketplace that did not answer."""
+    if outcome.entry_state is None:
+        return "its entry's state after the flow was not read"
+    reason = f": {outcome.entry_reason}" if outcome.entry_reason else ""
+    return f"its entry is '{outcome.entry_state}'{reason}"
 
 
 async def _outcome(
@@ -56,6 +54,7 @@ async def _outcome(
         "flow_id": flow_id,
         "step": outcome.step,
         "entry_state": outcome.entry_state,
+        "entry_reason": outcome.entry_reason,
     }
     warnings = list(outcome.warnings)
     try:
@@ -66,8 +65,8 @@ async def _outcome(
         HomeAssistantConnectionError,
     ) as err:
         warnings.append(
-            f"The Marketplace did not report its GitHub state ({err}): "
-            f"{_unanswered_why(outcome.entry_state)}. Read store.github_connected "
+            f"The Marketplace did not report its GitHub state ({err}); "
+            f"{_entry_after(outcome)}. Read store.github_connected "
             "with ha_get_hacs_info(action='search')."
         )
         return {**answer, "github_connected": None, "warnings": warnings}
@@ -117,9 +116,10 @@ async def connect_github(
     if flow_id is None:
         return await _open_step(client, target, await advance_flow(client, target))
     outcome = await advance_flow(client, target, flow_id=flow_id)
-    if outcome.is_open and outcome.step.get("type") == "form":
+    if outcome.is_open and _form_fields(outcome.step) is not None:
         # The confirmation form has no fields; answering it asks GitHub for
-        # the code.
+        # the code. GitHub's progress step is not answered: it waits for the
+        # user.
         outcome = await advance_flow(client, target, flow_id=flow_id, config={})
     if outcome.is_open:
         return await _open_step(client, target, outcome)
