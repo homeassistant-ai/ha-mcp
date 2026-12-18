@@ -192,7 +192,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         registry_type: Annotated[
             str | None,
             Field(
-                description="Search names with Home Assistant's own name ranking instead: 'all' or one of Home Assistant's types ('entity', 'device', 'area', 'floor', 'label', 'automation', 'script', 'scene'). Results come grouped under registry_matches, a fixed number per type; for more of one type, pass that type and its next_offset as offset. With include_disabled, disabled entities and devices are included."
+                description="Search names with Home Assistant's own name search (its search__search tool) instead: 'all', or one of the types it takes as `type`; an unknown type is refused with the list. Its answer comes whole under registry_matches, a few matches per type. Where it says to set type and offset, pass registry_type and offset here. With include_disabled, disabled entities and devices are included."
             ),
         ] = None,
         include_config: Annotated[
@@ -322,9 +322,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             queried entity ID. Driven by `query`; narrow with `search_types`.
 
         `registry_type` switches to a third mode: Home Assistant's own name
-        ranking over entities, devices, areas, floors, labels, automations,
-        scripts and scenes, grouped by type. It takes only `query`, `offset`
-        and `include_disabled`.
+        search, grouped by type. It takes only `query`, `offset` and
+        `include_disabled`.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for

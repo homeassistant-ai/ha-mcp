@@ -26,7 +26,6 @@ from custom_components.ha_mcp_tools import (
     config_keys,
     config_references,
     core_contract,
-    core_tool,
     energy_suggestions,
     entity_restore,
     entity_settings,
@@ -68,7 +67,8 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_REGISTRIES: {"registries": []},
     c.WS_REGISTRY_FIELDS: {"registry": "area", "item_id": "x"},
     c.WS_CALL_EVENT: {"event_type": "probe_event"},
-    core_tool.WS_INTEGRATION_SEARCH: {"search": {"query": "hue"}},
+    "ha_mcp_tools/integration_search": {"search": {"query": "hue"}},
+    "ha_mcp_tools/name_search": {"search": {"query": "kitchen", "type": "area"}},
     c.WS_HIDDEN_ENTITIES: {"visibility": {}},
     entity_settings.WS_EXPOSURE_SETTINGS: {},
     entity_settings.WS_SENSOR_OPTION_CHECK: {"entity_id": "sensor.x", "options": {}},
@@ -143,7 +143,6 @@ async def test_every_command_is_registered_and_config_get_is_not(
         core_contract.INTEGRATION_COMMAND,
         core_contract.LLM_TOOLS_COMMAND,
         "ha_mcp_tools/statistics_units",
-        "ha_mcp_tools/registry_name_search",
         card_definitions.WS_DASHBOARD_CARDS,
         todo_items.WS_TODO_ITEM,
         update_entities.WS_UPDATE_ENTITIES,
@@ -177,13 +176,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
 
 @pytest.mark.parametrize(
     ("command", "params"),
-    [
-        *_GATED_COMMANDS.items(),
-        (
-            "ha_mcp_tools/registry_name_search",
-            {"query": "kitchen", "registry_type": "area"},
-        ),
-    ],
+    list(_GATED_COMMANDS.items()),
 )
 async def test_a_non_admin_is_refused_every_command(
     component_ws_read_only: MockHAClientWebSocket,

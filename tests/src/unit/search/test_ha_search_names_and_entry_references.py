@@ -15,6 +15,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -24,6 +25,14 @@ from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
 
 from .._search_tool import _visibility, search_tools_on
+
+
+@pytest.fixture
+async def core_name_search(hass: HomeAssistant) -> None:
+    """Core's LLM API with its ``search__search`` tool, which the component's
+    manifest loads."""
+    for domain in ("llm", "search"):
+        assert await async_setup_component(hass, domain, {})
 
 
 async def _search(
@@ -69,6 +78,7 @@ async def test_name_search_reports_a_rejected_token(
         await client.close()
 
 
+@pytest.mark.usefixtures("core_name_search")
 async def test_name_search_pages_every_match_of_a_type(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -91,21 +101,20 @@ async def test_name_search_pages_every_match_of_a_type(
             **params,
         )
 
-    grouped = await page(registry_type="all")
-    first = grouped["registry_matches"]["area"]
+    grouped = (await page(registry_type="all"))["registry_matches"]
+    first = grouped["area"]
     rest = (await page(registry_type="area", offset=first["next_offset"]))[
         "registry_matches"
     ]["area"]
 
-    assert grouped["has_more"]
-    assert [hit["id"] for hit in grouped["registry_matches"]["entity"]["results"]] == [
-        "sensor.sleeping_room"
-    ]
-    names = [hit["name"] for hit in first["results"] + rest["results"]]
+    assert "instructions" in grouped
+    assert list(grouped["entity"]["results"]) == ["sensor.sleeping_room"]
+    names = [*first["results"].values(), *rest["results"].values()]
     assert sorted(names) == [f"Bedroom {index}" for index in range(6)]
     assert "next_offset" not in rest
 
 
+@pytest.mark.usefixtures("core_name_search")
 async def test_name_search_lists_a_disabled_entity_only_when_asked(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -134,26 +143,36 @@ async def test_name_search_lists_a_disabled_entity_only_when_asked(
         return found
 
     assert await matches(False) == {}
-    assert [hit["id"] for hit in (await matches(True))["entity"]["results"]] == [
-        "sensor.spare"
-    ]
+    assert list((await matches(True))["entity"]["results"]) == ["sensor.spare"]
 
 
-async def test_an_unknown_name_search_type_lists_the_types_home_assistant_has(
+@pytest.mark.usefixtures("core_name_search")
+@pytest.mark.parametrize(
+    ("registry_type", "offset", "core_says"),
+    [("room", 0, "'area'"), ("all", 5, "type")],
+)
+async def test_home_assistant_refuses_a_name_search_it_cannot_run(
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    registry_type: str,
+    offset: int,
+    core_says: str,
 ) -> None:
+    """An unknown type, or a next page without a type, is refused with
+    Home Assistant's own text."""
     refusal = await _refusal(
         component_core_client,
         tmp_path,
         monkeypatch,
         query="kitchen",
-        registry_type="room",
+        registry_type=registry_type,
+        offset=offset,
     )
 
-    assert refusal["parameter"] == "registry_type"
-    assert "area" in refusal["error"]["message"]
+    assert refusal["error"]["code"] == "VALIDATION_FAILED"
+    assert core_says in refusal["error"]["message"]
+    assert core_says in str(refusal["core_error"])
 
 
 async def test_name_search_refuses_the_other_search_options(

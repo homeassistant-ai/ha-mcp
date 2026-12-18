@@ -14,8 +14,12 @@ from .const import DOMAIN
 if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant
 
-WS_INTEGRATION_SEARCH = "ha_mcp_tools/integration_search"
-CAPABILITY = "integration_search"
+# Each command runs one of Core's tools: ``ha_mcp_tools/<command>`` -> tool.
+_TOOL_COMMANDS = {
+    "integration_search": "config__search_integrations",
+    "name_search": "search__search",
+}
+CAPABILITIES = list(_TOOL_COMMANDS)
 
 
 async def call_core_tool(
@@ -49,27 +53,25 @@ async def call_core_tool(
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers:
-    ``config__search_integrations`` with ``search`` as its arguments."""
+    """The (schema, handler, async prep) rows websocket_api registers, one per
+    Core tool, each with ``search`` as the tool's arguments."""
+    return [_command_spec(vol, name, tool) for name, tool in _TOOL_COMMANDS.items()]
 
+
+def _command_spec(vol: Any, name: str, tool: str) -> tuple[dict[Any, Any], Any, Any]:
     async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         ok, answer = await call_core_tool(
-            hass, msg["ha_mcp_context"], "config__search_integrations", msg["search"]
+            hass, msg["ha_mcp_context"], tool, msg["search"]
         )
         return {"result": {"ok": ok, "answer" if ok else "error": answer}}
 
-    def do_integration_search(
+    def do_core_tool(
         hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
     ) -> dict[str, Any]:
         return result
 
-    return [
-        (
-            {
-                vol.Required("type"): WS_INTEGRATION_SEARCH,
-                vol.Required("search"): dict,
-            },
-            do_integration_search,
-            prep,
-        )
-    ]
+    return (
+        {vol.Required("type"): f"ha_mcp_tools/{name}", vol.Required("search"): dict},
+        do_core_tool,
+        prep,
+    )
