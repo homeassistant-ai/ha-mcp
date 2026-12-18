@@ -42,9 +42,13 @@ def search_config_surface(
     saved_bodies: dict[str, dict[str, Any]] | None,
     references: set[str],
     secret_values: frozenset[str] = frozenset(),
+    scene_configs: Mapping[str, dict[str, Any]] | None = None,
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Score one config domain's loaded entities (raw_config indexed, not emitted for YAML).
+
+    A scene is matched on ``scene_configs``, Core's configuration of it; one
+    without is matched on its entity ID and name.
 
     An entity in ``references`` (Core's Related set) is listed even when its
     text does not match.
@@ -66,7 +70,7 @@ def search_config_surface(
         entity_id = getattr(entity, "entity_id", None)
         if not entity_id:
             continue
-        name, item_id, config_dict = _extract_config(domain, entity)
+        name, item_id, config_dict = _extract_config(domain, entity, scene_configs)
 
         if match_all:
             score: int | None = 100
@@ -119,23 +123,21 @@ def search_config_surface(
 
 
 def _extract_config(
-    domain: str, entity: Any
+    domain: str, entity: Any, scene_configs: Mapping[str, dict[str, Any]] | None
 ) -> tuple[str, str | None, dict[str, Any] | None]:
     """Return (display_name, item_id, config_dict) for a config entity.
 
     Uses defensive getattr because the exact accessor can drift across core
-    versions: automation/script expose ``raw_config``; scenes expose
-    ``scene_config`` (name/icon/id/states) rather than ``raw_config``. For a
-    scene the returned ``config_dict`` is the faithful MATCH corpus only (see
-    :func:`_scene_match_corpus`), never an emittable body.
+    versions: automation/script expose ``raw_config``. A scene's
+    ``config_dict`` is its configuration from Core's ``scene__get_config``
+    tool, used for matching only, never sent (see :func:`search_config_surface`).
     """
     entity_id = getattr(entity, "entity_id", "") or ""
     name = getattr(entity, "name", None) or entity_id
     unique_id = getattr(entity, "unique_id", None)
 
     if domain == SEARCH_TYPE_SCENE:
-        scene_config = getattr(entity, "scene_config", None)
-        config_dict = _scene_match_corpus(scene_config)
+        config_dict = (scene_configs or {}).get(entity_id)
         item_id = unique_id
         if item_id is None and config_dict is not None:
             item_id = config_dict.get("id")
@@ -151,44 +153,6 @@ def _extract_config(
     if item_id is None and config_dict is not None:
         item_id = config_dict.get("id")
     return str(name), (str(item_id) if item_id is not None else None), config_dict
-
-
-def _scene_match_corpus(scene_config: Any) -> dict[str, Any] | None:
-    """Faithful, minimal MATCH corpus for a scene — never an emittable body.
-
-    A ``HomeAssistantScene`` holds no raw storage dict: ``scene_config.states`` is
-    a ``{entity_id: State}`` map of RUNTIME ``State`` objects. Scoring/emitting
-    those (each stringifying to ``<state light.x=on; ...>``) was garbage and
-    diverged the component's scoring from any real body. Index only the faithful,
-    non-runtime facts instead: ``id`` / ``name`` / ``icon`` plus the entity-id
-    KEYS of ``states`` (so "which scenes touch ``light.x``" still matches) — no
-    State values, no timestamps or contexts. Used for MATCHING only; the scene
-    record never emits a ``config`` body (see :func:`search_config_surface`).
-    """
-    if scene_config is None:
-        return None
-    if isinstance(scene_config, Mapping):
-        src: Mapping[str, Any] = scene_config
-    else:
-        collected: dict[str, Any] = {}
-        for attr in ("id", "name", "icon", "states", "entities"):
-            val = getattr(scene_config, attr, None)
-            if val is not None:
-                collected[attr] = val
-        src = collected
-    out: dict[str, Any] = {}
-    for key in ("id", "name", "icon"):
-        val = src.get(key)
-        if val is not None:
-            out[key] = str(val)
-    entity_ids: set[str] = set()
-    for key in ("states", "entities"):
-        mapping = src.get(key)
-        if isinstance(mapping, Mapping):
-            entity_ids.update(str(k) for k in mapping)
-    if entity_ids:
-        out["entities"] = sorted(entity_ids)
-    return out or None
 
 
 def _too_large(config_dict: dict[str, Any]) -> bool:

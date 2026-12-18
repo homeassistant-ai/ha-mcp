@@ -26,9 +26,25 @@ async def call_core_tool(
     hass: HomeAssistant, context: Context, tool: str, args: dict[str, Any]
 ) -> tuple[bool, dict[str, Any]]:
     """Core's tool answer: ``(True, answer)`` or ``(False, error data)``."""
+    (answer,) = await call_core_tool_each(hass, context, tool, [args])
+    return answer
+
+
+async def call_core_tool_each(
+    hass: HomeAssistant, context: Context, tool: str, args_list: list[dict[str, Any]]
+) -> list[tuple[bool, dict[str, Any]]]:
+    """Core's answer to each call of one tool, all from one instance of Core's API."""
     import probatio
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import llm
+
+    def refused(err: Exception) -> tuple[bool, dict[str, Any]]:
+        # The shape Core's chat log gives a tool call that raises.
+        text = str(err)
+        return False, {
+            "error": type(err).__name__,
+            **({"error_text": text} if text else {}),
+        }
 
     llm_context = llm.LLMContext(
         platform=DOMAIN,
@@ -39,17 +55,21 @@ async def call_core_tool(
     )
     try:
         api = await llm.async_get_api(hass, llm.LLM_API_HOME_ASSISTANT, llm_context)
-        result = await api.async_call_tool(
-            llm.ToolInput(tool_name=tool, tool_args=args)
-        )
     except (HomeAssistantError, probatio.Invalid) as err:
-        # The shape Core's chat log gives a tool call that raises.
-        text = str(err)
-        return False, {
-            "error": type(err).__name__,
-            **({"error_text": text} if text else {}),
-        }
-    return not (result.error or "error" in result.data), dict(result.data)
+        return [refused(err)] * len(args_list)
+    answers: list[tuple[bool, dict[str, Any]]] = []
+    for args in args_list:
+        try:
+            result = await api.async_call_tool(
+                llm.ToolInput(tool_name=tool, tool_args=args)
+            )
+        except (HomeAssistantError, probatio.Invalid) as err:
+            answers.append(refused(err))
+            continue
+        answers.append(
+            (not (result.error or "error" in result.data), dict(result.data))
+        )
+    return answers
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:

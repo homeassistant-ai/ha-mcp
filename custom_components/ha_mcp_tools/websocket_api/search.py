@@ -12,6 +12,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.entity import entity_sources
 
+from ..core_tool import call_core_tool_each
 from ..search_locations import (
     add_location_metadata,
     add_registry_failures,
@@ -70,6 +71,7 @@ def do_search(  # noqa: PLR0915
     secret_values: frozenset[str] = frozenset(),
     secret_scrub_degraded: bool = False,
     saved_bodies: dict[str, dict[str, dict[str, Any]]] | None = None,
+    scene_configs: Mapping[str, dict[str, Any]] | None = None,
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
     helper_flows_degraded: bool = False,
@@ -224,6 +226,7 @@ def do_search(  # noqa: PLR0915
                     saved_bodies=(saved_bodies or {}).get(domain, {})
                     if include_config and domain in EDITOR_FILES
                     else None,
+                    scene_configs=scene_configs,
                     omit=omit,
                 )
             )
@@ -429,6 +432,8 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     if not any(st in search_types for st in scrub_surfaces):
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
+    if SEARCH_TYPE_SCENE in search_types:
+        prep["scene_configs"] = await _scene_configs(hass, msg["ha_mcp_context"])
     domains = [domain for domain in EDITOR_FILES if domain in search_types]
     if msg.get("include_config") and domains:
         prep["saved_bodies"] = await hass.async_add_executor_job(
@@ -448,6 +453,26 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         "secret_scrub_degraded": degraded,
         **prep,
         **await _flow_helper_domains(hass),
+    }
+
+
+async def _scene_configs(
+    hass: HomeAssistant, context: Any
+) -> dict[str, dict[str, Any]]:
+    """Each scene's configuration, as Core's ``scene__get_config`` tool returns
+    it: the state and attributes it sets on each entity. A scene Core gives no
+    configuration, such as one from an integration, is absent."""
+    entity_ids = hass.states.async_entity_ids(SEARCH_TYPE_SCENE)
+    answers = await call_core_tool_each(
+        hass,
+        context,
+        "scene__get_config",
+        [{"entity_id": entity_id} for entity_id in entity_ids],
+    )
+    return {
+        entity_id: answer["config"]
+        for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True)
+        if ok
     }
 
 

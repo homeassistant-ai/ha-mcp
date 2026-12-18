@@ -30,6 +30,13 @@ from .._executor_spy import executor_jobs, jobs_from
 _SECRET = "s3cr3tprobevaluexyz"
 
 
+@pytest.fixture(autouse=True)
+async def core_llm_api(hass: HomeAssistant) -> None:
+    """Core's LLM API, whose ``scene__get_config`` tool gives a scene's
+    configuration; ``llm`` is in the component's manifest dependencies."""
+    assert await async_setup_component(hass, "llm", {})
+
+
 def _automation(
     alias: str, *, item_id: str | None = None, **data: Any
 ) -> dict[str, Any]:
@@ -409,78 +416,6 @@ async def test_a_storage_body_is_withheld_without_include_config(
     assert result["automations"]
     assert all(hit["config"] is None for hit in result["automations"])
     assert all("config_hint" not in hit for hit in result["automations"])
-
-
-async def test_a_scene_matches_by_name_and_never_sends_a_body(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    await _set_up(
-        hass,
-        "scene",
-        [
-            {
-                "id": "scn-1",
-                "name": "Movie Night",
-                "icon": "mdi:movie",
-                "entities": {"light.tv": "on", "media_player.lr": "playing"},
-            }
-        ],
-    )
-
-    result = await _search(component_ws, query="movie", include_config=True)
-
-    (hit,) = result["scenes"]
-    assert hit["name"] == "Movie Night"
-    assert "source" not in hit
-    assert "config_hint" not in hit
-    assert hit["match_in_name"] is True
-    assert hit["config"] is None
-
-
-async def test_a_scene_matches_an_entity_it_sets(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    """ "Which scenes touch light.porch" finds the scene by its entity ids."""
-    await _set_up(
-        hass,
-        "scene",
-        [{"id": "scn-2", "name": "Evening", "entities": {"light.porch": "on"}}],
-    )
-
-    result = await _search(component_ws, query="light.porch", include_config=True)
-
-    (hit,) = result["scenes"]
-    assert hit["match_in_config"] is True
-    assert hit["config"] is None
-
-
-async def test_a_scenes_runtime_states_are_neither_matched_nor_sent(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    """A scene holds Core ``State`` objects; stringified they were garbage in
-    the match corpus and the reply."""
-    await _set_up(
-        hass,
-        "scene",
-        [
-            {
-                "id": "scn-1",
-                "name": "Movie Night",
-                "entities": {
-                    "light.tv": {"state": "on", "effect": "scenegarbagevalue"}
-                },
-            }
-        ],
-    )
-
-    by_value = await _search(
-        component_ws, query="scenegarbagevalue", include_config=True
-    )
-    by_name = await _search(component_ws, query="movie", include_config=True)
-
-    assert by_value["scenes"] == []
-    assert by_name["scenes"]
-    assert "scenegarbagevalue" not in json.dumps(by_name)
 
 
 _HIDING = {"deny_entity_ids": ["sensor.hidden"]}
