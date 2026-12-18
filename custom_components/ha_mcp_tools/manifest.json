@@ -1,6 +1,6 @@
 {
     "domain": "ha_mcp_tools",
-    "name": "HA-MCP — Manage Home Assistant with AI",
+    "name": "HA-MCP \u2014 Manage Home Assistant with AI",
     "after_dependencies": [
         "backup",
         "blueprint",
@@ -41,5 +41,5 @@
         "fastmcp.custom_components.ha_mcp_tools"
     ],
     "requirements": [],
-    "version": "9.5.0"
+    "version": "10.0.0.dev4096"
 }
