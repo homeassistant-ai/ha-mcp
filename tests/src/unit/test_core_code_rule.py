@@ -55,6 +55,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="read-of-a-written-dict",
         ),
         pytest.param(
+            'core_error_code([{"error_code": "not_found"}][0].get("error_code"))\n',
+            True,
+            id="read-chained-off-written-data",
+        ),
+        pytest.param(
+            "core_error_code((make_code  # .get\n)())\n",
+            True,
+            id="call-with-get-only-in-a-comment",
+        ),
+        pytest.param(
             'core_error_code(({"error_code": "not_found"}).get("error_code"))\n',
             True,
             id="get-of-a-written-dict",
@@ -246,6 +256,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-reply-from-dict",
         ),
         pytest.param(
+            'ws_failure_code(dict({"error_code": "not_found"}))\n',
+            True,
+            id="typed-reply-from-dict-of-a-mapping",
+        ),
+        pytest.param(
+            'ws_failure_code(dict(**{"error_code": "not_found"}))\n',
+            True,
+            id="typed-reply-from-dict-of-an-unpack",
+        ),
+        pytest.param(
             'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
         ),
         pytest.param(
@@ -382,10 +402,22 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param(
             "ws_failure_code(\n"
-            '    {"success": False, "error": "Command failed", "error_code": reply["error_code"]}\n'
+            '    {"success": False, "err" "or": "Command failed", "error_code": reply["error_code"]}\n'
             ")\n",
             False,
             id="reply-with-cores-code-and-other-fields",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    {**{"error_code": "not_found"}, "error_code": reply["error_code"]}\n'
+            ")\n",
+            False,
+            id="typed-field-a-later-key-replaces",
+        ),
+        pytest.param(
+            'core_error_code(reply . get("error_code"))\n',
+            False,
+            id="reply-get-with-spaces",
         ),
         pytest.param(
             'raise_core_refusal("x", reply, context | {"error_code": "not_found"})\n',

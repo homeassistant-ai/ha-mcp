@@ -29,13 +29,6 @@ utils:
         regex: '^\w*["'']{1,3}(error_code|error|code|translation_key|translation_domain)["'']{1,3}$'
       - kind: concatenated_string
         regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
-  # The same for the fields ws_failure_code reads from a reply dict.
-  reply-field:
-    any:
-      - kind: string
-        regex: '^\w*["'']{1,3}(error_code|translation_key|translation_domain)["'']{1,3}$'
-      - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
   # A string literal, whole: the pieces of a split one do not count alone.
   literal:
     any:
@@ -77,32 +70,36 @@ utils:
       - kind: dictionary_comprehension
       - kind: set_comprehension
       - kind: generator_expression
-  # The same, also in parentheses.
+  # The same, also in parentheses, and whatever is read out of it:
+  # [{"error_code": "not_found"}][0], {"error_code": "not_found"}.copy()
   written-data:
     any:
       - matches: written
       - kind: parenthesized_expression
         has:
-          stopBy:
-            not:
-              kind: parenthesized_expression
-          matches: written
-  # x.get where x is data the test wrote out: {"error_code": "not_found"}.get
-  written-receiver:
-    any:
+          matches: written-data
+      - kind: subscript
+        has:
+          field: value
+          matches: written-data
       - kind: attribute
         has:
           field: object
           matches: written-data
+      - kind: call
+        has:
+          field: function
+          matches: written-data
+  # The attribute named get, also in parentheses: reply.get, (reply.get)
+  get-callee:
+    any:
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^get$'
       - kind: parenthesized_expression
         has:
-          stopBy:
-            not:
-              kind: parenthesized_expression
-          kind: attribute
-          has:
-            field: object
-            matches: written-data
+          matches: get-callee
   # An empty string, also split: no code at all.
   empty:
     any:
@@ -117,6 +114,8 @@ utils:
       - matches: empty
       # refused.value.code
       - kind: attribute
+        not:
+          matches: written-data
       # reply["error_code"], rows[0]: of something that is not written-out
       # data, under a key that is not another map's
       - kind: subscript
@@ -133,11 +132,11 @@ utils:
         all:
           - has:
               field: function
-              regex: '\.get(?:[\s)]|#[^\n]*)*$'
+              matches: get-callee
           - not:
               has:
                 field: function
-                matches: written-receiver
+                matches: written-data
           - not:
               has:
                 field: arguments
@@ -319,28 +318,108 @@ utils:
             - kind: binary_operator
             - kind: dictionary_splat
           matches: reply-part
-  # A key that is one of the reply's code fields, or one the rule cannot
-  # read as plainly some other field (a name, an escape in the literal).
-  reply-field-key:
+      # dict({...}), dict(**{...}), dict(error_code=...)
+      - inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              regex: '^(?:[\s(]|#[^\n]*)*dict(?:[\s)]|#[^\n]*)*$'
+            matches: reply-part
+  # A key the rule can read and that is plainly a field's name, also split
+  # and in parentheses: "success", "err" "or".
+  plain-key:
     any:
-      - matches: reply-field
+      - kind: string
+        regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}(?:\s|#[^\n]*)*)+$'
       - kind: parenthesized_expression
         has:
-          stopBy:
-            not:
-              kind: parenthesized_expression
-          matches: reply-field
-      - not:
-          any:
-            - kind: string
-              regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
-            - kind: parenthesized_expression
-              has:
-                stopBy:
-                  not:
-                    kind: parenthesized_expression
-                kind: string
-                regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
+          matches: plain-key
+  # Each code field of a reply, however its key is spelled, and what sets it
+  # again later in the same dict.
+  field-error-code:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(error_code)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e)["'']{1,3}$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-error-code
+  later-error-code:
+    any:
+      - kind: pair
+        has:
+          field: key
+          matches: field-error-code
+      - kind: dictionary_splat
+        has:
+          kind: dictionary
+          has:
+            kind: pair
+            has:
+              field: key
+              matches: field-error-code
+  field-translation-key:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(translation_key)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y)["'']{1,3}$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-translation-key
+  later-translation-key:
+    any:
+      - kind: pair
+        has:
+          field: key
+          matches: field-translation-key
+      - kind: dictionary_splat
+        has:
+          kind: dictionary
+          has:
+            kind: pair
+            has:
+              field: key
+              matches: field-translation-key
+  field-translation-domain:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(translation_domain)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-translation-domain
+  later-translation-domain:
+    any:
+      - kind: pair
+        has:
+          field: key
+          matches: field-translation-domain
+      - kind: dictionary_splat
+        has:
+          kind: dictionary
+          has:
+            kind: pair
+            has:
+              field: key
+              matches: field-translation-domain
+  # A spy's own check, spy.assert_called_once_with(...), or mock's call(...)
+  expectation-callee:
+    any:
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^assert_\w+$'
+      - kind: parenthesized_expression
+        has:
+          matches: expectation-callee
+      - regex: '^(?:[\s(]|#[^\n]*)*((unittest(?:[\s)]|#[^\n]*)*\.(?:[\s(]|#[^\n]*)*)?mock(?:[\s)]|#[^\n]*)*\.\s*)?call(?:[\s)]|#[^\n]*)*$'
 rule:
   any:
     # core_error_code("not_found"), core_error_code(code),
@@ -414,7 +493,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '(\.assert_\w+|^(?:[\s(]|#[^\n]*)*call|^(?:[\s(]|#[^\n]*)*(unittest(?:[\s)]|#[^\n]*)*\.(?:[\s(]|#[^\n]*)*)?mock(?:[\s)]|#[^\n]*)*\.\s*call)(?:[\s)]|#[^\n]*)*$'
+                  matches: expectation-callee
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
@@ -439,13 +518,86 @@ rule:
     # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
     # raise_core_refusal("x", {...}), by position or as result=, with its
     # translation key and domain, and a dict its fields come from
-    # (reply | {...}, {**{...}}). raise_core_refusal's context dict is no
-    # reply.
+    # (reply | {...}, {**{...}}, dict({...})). A value that a later key of
+    # the same dict replaces never reaches the helper and is left alone.
+    # raise_core_refusal's context dict is no reply.
     - kind: pair
       all:
         - has:
             field: key
-            matches: reply-field-key
+            matches: field-error-code
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            matches: reply-part
+        - not:
+            precedes:
+              stopBy: end
+              matches: later-error-code
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: dictionary_splat
+                precedes:
+                  stopBy: end
+                  matches: later-error-code
+    - kind: pair
+      all:
+        - has:
+            field: key
+            matches: field-translation-key
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            matches: reply-part
+        - not:
+            precedes:
+              stopBy: end
+              matches: later-translation-key
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: dictionary_splat
+                precedes:
+                  stopBy: end
+                  matches: later-translation-key
+    - kind: pair
+      all:
+        - has:
+            field: key
+            matches: field-translation-domain
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            matches: reply-part
+        - not:
+            precedes:
+              stopBy: end
+              matches: later-translation-domain
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: dictionary_splat
+                precedes:
+                  stopBy: end
+                  matches: later-translation-domain
+    # A typed value under a key the rule cannot read as plainly some other
+    # field: a name, an escape in the literal.
+    - kind: pair
+      all:
+        - has:
+            field: key
+            not:
+              matches: plain-key
         - has:
             field: value
             matches: typed-in
