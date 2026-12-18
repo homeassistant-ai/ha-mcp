@@ -22,7 +22,7 @@ utils:
       - kind: concatenated_string
       - kind: string
         not:
-          regex: '^\w*(""|'''')$'
+          regex: '^\w*(""|''''|""""""|'''''''''''')$'
   # The same, also in parentheses.
   typed-value:
     any:
@@ -44,22 +44,46 @@ utils:
           field: arguments
           has:
             nthChild: {position: 2, ofRule: {matches: argument}}
-            matches: typed-value
-  # A string that is none of the keys Core's answer carries its code or
-  # translation under, also in parentheses.
-  foreign-key:
+            any:
+              - matches: typed-value
+              - matches: keyed-by-a-code
+  # A literal spelling one of the keys Core's answer carries its code or
+  # translation under: "error_code", triple-quoted, or split as "error_" "code".
+  core-key:
     any:
       - kind: string
+        regex: '^\w*["'']{1,3}(error_code|error|code|translation_key|translation_domain)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?c(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?d(?:["'']{1,3}\s*["'']{1,3})?e|e(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?r|c(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?d(?:["'']{1,3}\s*["'']{1,3})?e|t(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?s(?:["'']{1,3}\s*["'']{1,3})?l(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?t(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?k(?:["'']{1,3}\s*["'']{1,3})?e(?:["'']{1,3}\s*["'']{1,3})?y|t(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?s(?:["'']{1,3}\s*["'']{1,3})?l(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?t(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?d(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?m(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?n)["'']{1,3}$'
+  # The same for the fields ws_failure_code reads from a reply dict.
+  reply-field:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(error_code|translation_key|translation_domain)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?c(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?d(?:["'']{1,3}\s*["'']{1,3})?e|t(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?s(?:["'']{1,3}\s*["'']{1,3})?l(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?t(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?k(?:["'']{1,3}\s*["'']{1,3})?e(?:["'']{1,3}\s*["'']{1,3})?y|t(?:["'']{1,3}\s*["'']{1,3})?r(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?s(?:["'']{1,3}\s*["'']{1,3})?l(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?t(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?n(?:["'']{1,3}\s*["'']{1,3})?_(?:["'']{1,3}\s*["'']{1,3})?d(?:["'']{1,3}\s*["'']{1,3})?o(?:["'']{1,3}\s*["'']{1,3})?m(?:["'']{1,3}\s*["'']{1,3})?a(?:["'']{1,3}\s*["'']{1,3})?i(?:["'']{1,3}\s*["'']{1,3})?n)["'']{1,3}$'
+  # A string literal, whole: the pieces of a split one do not count alone.
+  literal:
+    any:
+      - kind: concatenated_string
+      - kind: string
         not:
-          regex: '^\w*["''](error_code|error|code|translation_key|translation_domain)["'']$'
+          inside:
+            kind: concatenated_string
+  # A literal that is none of Core's keys, also in parentheses.
+  foreign-key:
+    any:
+      - matches: literal
+        not:
+          matches: core-key
       - kind: parenthesized_expression
         has:
           stopBy:
             not:
               kind: parenthesized_expression
-          kind: string
+          matches: literal
           not:
-            regex: '^\w*["''](error_code|error|code|translation_key|translation_domain)["'']$'
+            matches: core-key
   # A typed code used as the key of another map: CODES["not_found"],
   # CODES.get("not_found").
   keyed-by-a-code:
@@ -232,28 +256,31 @@ rule:
               - matches: typed-in
               - has:
                   stopBy: end
-                  kind: string
+                  matches: literal
                   not:
-                    all:
-                      # One of the keys Core's answer carries its code under,
-                      - regex: '^\w*["''](error_code|error|code)["'']$'
-                      # used as a key: reply["error_code"] or
-                      # reply.get("error_code"), also in parentheses.
-                      - any:
-                          - inside:
-                              stopBy:
-                                not:
+                    any:
+                      - regex: '^\w*(""|''''|""""""|'''''''''''')$'
+                      - all:
+                          # One of Core's keys,
+                          - matches: core-key
+                          # used as a key: reply["error_code"] or
+                          # reply.get("error_code"), also in parentheses.
+                          - any:
+                              - inside:
+                                  stopBy:
+                                    not:
+                                      kind: parenthesized_expression
+                                  kind: subscript
+                              - matches: lookup-key
+                              - inside:
+                                  stopBy:
+                                    not:
+                                      kind: parenthesized_expression
                                   kind: parenthesized_expression
-                              kind: subscript
-                          - matches: lookup-key
-                          - inside:
-                              stopBy:
-                                not:
-                                  kind: parenthesized_expression
-                              kind: parenthesized_expression
-                              matches: lookup-key
-        # Only the call the keyword is given to: a real command nested in a
-        # spy's assertion is still checked.
+                                  matches: lookup-key
+        # Only the call the keyword is given to (the spy's assert_*, or a
+        # call(...) it is compared with): a real command nested in one is
+        # still checked.
         - not:
             inside:
               kind: argument_list
@@ -261,7 +288,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '\.assert_\w+[\s)]*$'
+                  regex: '(\.assert_\w+|(^|\.)call)[\s)]*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
@@ -291,7 +318,14 @@ rule:
       all:
         - has:
             field: key
-            regex: '^[\s(]*\w*["''](error_code|translation_key|translation_domain)["''][\s)]*$'
+            any:
+              - matches: reply-field
+              - kind: parenthesized_expression
+                has:
+                  stopBy:
+                    not:
+                      kind: parenthesized_expression
+                  matches: reply-field
         - has:
             field: value
             matches: typed-in

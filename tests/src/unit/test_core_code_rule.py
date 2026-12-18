@@ -33,6 +33,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(CODES["not_found"])\n', True, id="code-as-a-maps-key"
         ),
         pytest.param(
+            'core_error_code(CODES["not_" "found"])\n',
+            True,
+            id="split-code-as-a-maps-key",
+        ),
+        pytest.param(
+            'core_error_code(reply.get("error_code", CODES["not_found"]))\n',
+            True,
+            id="fallback-keyed-by-a-code",
+        ),
+        pytest.param(
             'core_error_code((CODES.get("not_found")))\n',
             True,
             id="code-as-a-maps-get-key",
@@ -93,9 +103,19 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="expected-codes-fallback",
         ),
         pytest.param(
-            f'{_RUN}frozenset({{CODES["not_found"], (str.lower)("not_found")}}))\n',
+            f'{_RUN}frozenset({{CODES["not_found"]}}))\n',
             True,
             id="expected-codes-keyed-by-a-code",
+        ),
+        pytest.param(
+            f'{_RUN}frozenset({{CODES.get("not_found")}}))\n',
+            True,
+            id="expected-codes-got-by-a-code",
+        ),
+        pytest.param(
+            f'{_RUN}frozenset({{(str.lower)("not_found")}}))\n',
+            True,
+            id="expected-codes-from-a-method-in-parentheses",
         ),
         pytest.param(
             f'spy.assert_called_once_with(\n    {_RUN}frozenset({{"not_found"}}))\n)\n',
@@ -156,6 +176,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
         pytest.param(
+            'ws_failure_code({"""error_code""": "not_found"})\n',
+            True,
+            id="typed-reply-under-a-triple-quoted-key",
+        ),
+        pytest.param(
+            'ws_failure_code({"error_" "code": "not_found"})\n',
+            True,
+            id="typed-reply-under-a-split-key",
+        ),
+        pytest.param(
             'ws_failure_code({( "error_code" ): "not_found"})\n',
             True,
             id="typed-reply-key-in-parentheses",
@@ -183,6 +213,22 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param(
             'core_error_code(reply["error"]["code"])\n', False, id="nested-reply-key"
+        ),
+        pytest.param(
+            'core_error_code(reply["""error_code"""])\n',
+            False,
+            id="triple-quoted-reply-key",
+        ),
+        pytest.param(
+            'core_error_code(reply["error_" "code"])\n', False, id="split-reply-key"
+        ),
+        pytest.param(f'{_RUN}frozenset({{""}}))\n', False, id="empty-expected-code"),
+        pytest.param(
+            "spy.assert_has_calls(\n"
+            '    [call(command, expected_error_codes=frozenset({"not_found"}))]\n'
+            ")\n",
+            False,
+            id="expected-value-of-a-spys-call",
         ),
         pytest.param(
             "core_error_code(\n"
