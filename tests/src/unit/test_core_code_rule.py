@@ -17,6 +17,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
     [
         pytest.param('core_error_code("not_found")\n', True, id="typed-code"),
         pytest.param(
+            'core_error_code(("not_found"))\n', True, id="typed-code-in-parentheses"
+        ),
+        pytest.param(
             '@pytest.mark.parametrize("code", ["not_found"])\n'
             "def test_x(code):\n    assert core_error_code(code) is expected\n",
             True,
@@ -71,7 +74,24 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             True,
             id="typed-reply-raised",
         ),
+        pytest.param(
+            'ws_failure_code(result={"error_code": "not_found"})\n',
+            True,
+            id="typed-reply-keyword",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    {"error_code": reply["error_code"], "translation_key": "service_not_found"}\n'
+            ")\n",
+            True,
+            id="typed-reply-translation-key",
+        ),
         pytest.param("core_error_code(refused.value.code)\n", False, id="cores-answer"),
+        pytest.param(
+            "core_error_code((refused.value.code))\n",
+            False,
+            id="cores-answer-in-parentheses",
+        ),
         pytest.param(
             'core_error_code(reply["error_code"], entity_id="light.x")\n',
             False,
@@ -127,6 +147,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="refusal-with-cores-code",
         ),
         pytest.param("ws_failure_code(reply)\n", False, id="cores-reply"),
+        pytest.param(
+            'raise_core_refusal("x", reply, context={"error_code": "not_found"})\n',
+            False,
+            id="another-arguments-dict",
+        ),
         pytest.param(
             'assert result == {"success": False, "error_code": "not_found"}\n',
             False,

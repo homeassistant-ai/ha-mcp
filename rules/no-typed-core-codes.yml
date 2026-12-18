@@ -14,7 +14,8 @@
 id: no-typed-core-codes
 language: python
 utils:
-  # Not read from an answer: a bare name or a string that says something.
+  # Not read from an answer: a bare name or a string that says something,
+  # also in parentheses.
   typed-in:
     any:
       - kind: identifier
@@ -22,6 +23,12 @@ utils:
       - kind: string
         not:
           regex: '^\w*(""|'''')$'
+      - kind: parenthesized_expression
+        has:
+          any:
+            - kind: identifier
+            - kind: concatenated_string
+            - kind: string
   core-error-code:
     kind: call
     has:
@@ -37,6 +44,14 @@ utils:
     has:
       field: function
       regex: '^(\w+\.)*HomeAssistantCommandError$'
+  # The arguments of the two helpers that code a reply dict.
+  reply-arguments:
+    kind: argument_list
+    inside:
+      kind: call
+      has:
+        field: function
+        regex: '^(\w+\.)*(ws_failure_code|raise_core_refusal)$'
 rule:
   any:
     # core_error_code("not_found"), core_error_code(code),
@@ -139,24 +154,27 @@ rule:
                 - has:
                     field: value
                     matches: typed-in
-    # ws_failure_code({"error_code": "not_found"}) and raise_core_refusal(...)
+    # ws_failure_code({"error_code": "not_found"}), raise_core_refusal(...),
+    # the dict given as result=, and its translation key or domain
     - kind: pair
       all:
         - has:
             field: key
-            regex: '^\w*["'']error_code["'']$'
+            regex: '^\w*["''](error_code|translation_key|translation_domain)["'']$'
         - has:
             field: value
             matches: typed-in
         - inside:
             kind: dictionary
             inside:
-              kind: argument_list
-              inside:
-                kind: call
-                has:
-                  field: function
-                  regex: '^(\w+\.)*(ws_failure_code|raise_core_refusal)$'
+              any:
+                - matches: reply-arguments
+                - kind: keyword_argument
+                  has:
+                    field: name
+                    regex: '^result$'
+                  inside:
+                    matches: reply-arguments
 files:
   - "tests/src/unit/**"
   - "tests/addon/**"
