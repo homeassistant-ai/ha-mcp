@@ -107,16 +107,11 @@ def _mark_unreturned_registry_fields(
     response: dict[str, Any],
     caps: ComponentCaps | None,
     parsed_result_fields: list[str] | None,
-    registry_eligible: bool,
-    component_answered: bool,
+    entities_unanswered: bool,
 ) -> None:
     """Mark the result partial for the registry fields asked for when entities
     were searched and the component, which alone returns them, did not answer."""
-    if (
-        registry_eligible
-        and not component_answered
-        and (unreturned := _registry_fields(parsed_result_fields))
-    ):
+    if entities_unanswered and (unreturned := _registry_fields(parsed_result_fields)):
         _mark_unsearched(
             response,
             caps,
@@ -505,8 +500,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         caps = await get_component_caps(self._client)
         served = component_supports(caps, "search")
         # With the component, a name ha_search does not know is a registry
-        # field the component checks against Core's record; when the
-        # component then does not answer, the result is marked partial.
+        # field the component checks against Core's record; when entities
+        # were searched and the component did not answer, the result is
+        # marked partial.
         _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,
@@ -553,7 +549,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 )
 
         # Without the entity search there is nothing for disabled_by to filter.
-        if disabled_by is not None and registry_eligible and not component_answered:
+        entities_unanswered = registry_eligible and not component_answered
+        if disabled_by is not None and entities_unanswered:
             _refuse_unapplied_disabled_by(caps, served, route_component)
         response = (
             component_response
@@ -581,7 +578,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 response, caps, "disabled registry entries were not searched"
             )
         _mark_unreturned_registry_fields(
-            response, caps, parsed_result_fields, registry_eligible, component_answered
+            response, caps, parsed_result_fields, entities_unanswered
         )
         return _omit_empty_warnings(response)
 

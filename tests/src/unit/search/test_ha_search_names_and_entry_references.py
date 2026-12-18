@@ -366,6 +366,7 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     )
 
     assert result["entities"] == [json.loads(json.dumps(record))]
+    assert not [w for w in result.get("warnings", []) if "were not returned" in w]
 
 
 async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
@@ -504,8 +505,8 @@ async def test_disabled_by_is_refused_when_the_component_search_fails(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With the fallback on, the legacy path answers a failed component search,
-    and it cannot filter by disabled_by."""
+    """With the fallback on, the legacy path would answer a failed component
+    search, and it cannot filter by disabled_by."""
     _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
 
     def _fails(*args: Any, **kwargs: Any) -> None:
@@ -531,7 +532,7 @@ async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A search pinned to dashboards searches no entity, so neither disabled_by
-    nor a registry field goes unapplied."""
+    nor a registry field is reported as unapplied."""
     _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
 
     result = await _search(
