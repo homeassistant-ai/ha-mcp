@@ -35,7 +35,12 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-fallback-in-parentheses",
         ),
         pytest.param(
-            '(core_error_code)("not_found")\n', True, id="helper-in-parentheses"
+            'core_error_code((reply.get)("error_code", "not_found"))\n',
+            True,
+            id="typed-fallback-of-a-read-in-parentheses",
+        ),
+        pytest.param(
+            '( core_error_code )("not_found")\n', True, id="helper-in-parentheses"
         ),
         pytest.param(
             'core_error_code(reply.get("error_code", FALLBACK))\n',
@@ -133,7 +138,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
         pytest.param(
-            'ws_failure_code({("error_code"): "not_found"})\n',
+            'ws_failure_code({( "error_code" ): "not_found"})\n',
             True,
             id="typed-reply-key-in-parentheses",
         ),

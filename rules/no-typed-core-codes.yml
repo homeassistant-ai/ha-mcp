@@ -39,7 +39,7 @@ utils:
     all:
       - has:
           field: function
-          regex: '\.get$'
+          regex: '\.get[\s)]*$'
       - has:
           field: arguments
           has:
@@ -76,17 +76,17 @@ utils:
     kind: call
     has:
       field: function
-      regex: '^\(*(\w+\.)*core_error_code\)*$'
+      regex: '^[\s(]*(\w+\.)*core_error_code[\s)]*$'
   error-code-field:
     kind: call
     has:
       field: function
-      regex: '^\(*(\w+\.)*ha_error_code_field\)*$'
+      regex: '^[\s(]*(\w+\.)*ha_error_code_field[\s)]*$'
   command-error:
     kind: call
     has:
       field: function
-      regex: '^\(*(\w+\.)*HomeAssistantCommandError\)*$'
+      regex: '^[\s(]*(\w+\.)*HomeAssistantCommandError[\s)]*$'
   # The argument that is the reply: ws_failure_code's first,
   # raise_core_refusal's second, or result= of either.
   reply:
@@ -98,7 +98,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^\(*(\w+\.)*ws_failure_code\)*$'
+              regex: '^[\s(]*(\w+\.)*ws_failure_code[\s)]*$'
       - nthChild: {position: 2, ofRule: {matches: argument}}
         inside:
           kind: argument_list
@@ -106,7 +106,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^\(*(\w+\.)*raise_core_refusal\)*$'
+              regex: '^[\s(]*(\w+\.)*raise_core_refusal[\s)]*$'
       - inside:
           kind: keyword_argument
           has:
@@ -121,7 +121,7 @@ utils:
       kind: call
       has:
         field: function
-        regex: '^\(*(\w+\.)*(ws_failure_code|raise_core_refusal)\)*$'
+        regex: '^[\s(]*(\w+\.)*(ws_failure_code|raise_core_refusal)[\s)]*$'
 rule:
   any:
     # core_error_code("not_found"), core_error_code(code),
@@ -240,7 +240,7 @@ rule:
       all:
         - has:
             field: key
-            regex: '^\(*\w*["''](error_code|translation_key|translation_domain)["'']\)*$'
+            regex: '^[\s(]*\w*["''](error_code|translation_key|translation_domain)["''][\s)]*$'
         - has:
             field: value
             matches: typed-in
