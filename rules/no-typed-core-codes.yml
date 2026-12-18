@@ -147,10 +147,17 @@ utils:
   # Data the test wrote out, not Core's answer: a literal or a collection.
   written:
     any:
-      - kind: dictionary
-      - kind: list
-      - kind: tuple
-      - kind: set
+      # a collection with something in it: (reply or {}) supplies no code
+      - any:
+          - kind: dictionary
+          - kind: list
+          - kind: tuple
+          - kind: set
+        has:
+          not:
+            any:
+              - kind: comment
+              - regex: '^[(){}\[\],]$'
       - kind: string
       - kind: concatenated_string
       - kind: integer
@@ -439,6 +446,9 @@ utils:
             - kind: parenthesized_expression
             - kind: binary_operator
             - kind: dictionary_splat
+            # reply if reply else {...}, reply or {...}
+            - kind: conditional_expression
+            - kind: boolean_operator
           matches: reply-part
       # dict({...}), dict(**{...}), dict(error_code=...)
       - inside:
@@ -460,8 +470,7 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: plain-key
-  # Each code field of a reply, however its key is spelled, and what sets it
-  # again later in the same dict.
+  # Each code field of a reply, however its key is spelled.
   field-error-code:
     any:
       - kind: string
@@ -471,32 +480,6 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: field-error-code
-  later-error-code:
-    any:
-      - kind: pair
-        has:
-          field: key
-          matches: field-error-code
-      - kind: dictionary_splat
-        has:
-          kind: dictionary
-          has:
-            kind: pair
-            has:
-              field: key
-              matches: field-error-code
-      - matches: sets-error-code
-  sets-error-code:
-    any:
-      - kind: dictionary
-        has:
-          kind: pair
-          has:
-            field: key
-            matches: field-error-code
-      - kind: parenthesized_expression
-        has:
-          matches: sets-error-code
   field-translation-key:
     any:
       - kind: string
@@ -506,32 +489,6 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: field-translation-key
-  later-translation-key:
-    any:
-      - kind: pair
-        has:
-          field: key
-          matches: field-translation-key
-      - kind: dictionary_splat
-        has:
-          kind: dictionary
-          has:
-            kind: pair
-            has:
-              field: key
-              matches: field-translation-key
-      - matches: sets-translation-key
-  sets-translation-key:
-    any:
-      - kind: dictionary
-        has:
-          kind: pair
-          has:
-            field: key
-            matches: field-translation-key
-      - kind: parenthesized_expression
-        has:
-          matches: sets-translation-key
   field-translation-domain:
     any:
       - kind: string
@@ -541,32 +498,11 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: field-translation-domain
-  later-translation-domain:
+  code-field:
     any:
-      - kind: pair
-        has:
-          field: key
-          matches: field-translation-domain
-      - kind: dictionary_splat
-        has:
-          kind: dictionary
-          has:
-            kind: pair
-            has:
-              field: key
-              matches: field-translation-domain
-      - matches: sets-translation-domain
-  sets-translation-domain:
-    any:
-      - kind: dictionary
-        has:
-          kind: pair
-          has:
-            field: key
-            matches: field-translation-domain
-      - kind: parenthesized_expression
-        has:
-          matches: sets-translation-domain
+      - matches: field-error-code
+      - matches: field-translation-key
+      - matches: field-translation-domain
   # A spy's own check, spy.assert_called_once_with(...), or mock's call(...)
   expectation-callee:
     any:
@@ -709,150 +645,21 @@ rule:
     # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
     # raise_core_refusal("x", {...}), by position or as result=, with its
     # translation key and domain, and a dict its fields come from
-    # (reply | {...}, {**{...}}, dict({...})). A value that a later key of
-    # the same dict replaces never reaches the helper and is left alone.
+    # (reply | {...}, {**{...}}, dict({...})). The code is reported where it
+    # is written, also when a later key of the same reply replaces it: a
+    # typed code that never reaches the helper is deleted, not kept.
     # raise_core_refusal's context dict is no reply.
     - kind: pair
       all:
         - has:
             field: key
-            matches: field-error-code
+            matches: code-field
         - has:
             field: value
             matches: typed-in
         - inside:
             kind: dictionary
             matches: reply-part
-        - not:
-            precedes:
-              stopBy: end
-              matches: later-error-code
-        # the same from further out, within the same reply: a dict
-        # unpacked before a later key, the left side of a | whose right
-        # side sets the field
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              inside:
-                any:
-                  - kind: dictionary
-                  - kind: binary_operator
-              precedes:
-                stopBy: end
-                matches: later-error-code
-        # dict({...}, error_code=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it. Only that dict(...):
-        # the search stops at the nearest call.
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              kind: argument_list
-              has:
-                kind: keyword_argument
-                has:
-                  field: name
-                  regex: '^error_code$'
-              inside:
-                kind: call
-                has:
-                  field: function
-                  matches: bare-dict
-    - kind: pair
-      all:
-        - has:
-            field: key
-            matches: field-translation-key
-        - has:
-            field: value
-            matches: typed-in
-        - inside:
-            kind: dictionary
-            matches: reply-part
-        - not:
-            precedes:
-              stopBy: end
-              matches: later-translation-key
-        # the same from further out, within the same reply: a dict
-        # unpacked before a later key, the left side of a | whose right
-        # side sets the field
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              inside:
-                any:
-                  - kind: dictionary
-                  - kind: binary_operator
-              precedes:
-                stopBy: end
-                matches: later-translation-key
-        # dict({...}, translation_key=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it. Only that dict(...):
-        # the search stops at the nearest call.
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              kind: argument_list
-              has:
-                kind: keyword_argument
-                has:
-                  field: name
-                  regex: '^translation_key$'
-              inside:
-                kind: call
-                has:
-                  field: function
-                  matches: bare-dict
-    - kind: pair
-      all:
-        - has:
-            field: key
-            matches: field-translation-domain
-        - has:
-            field: value
-            matches: typed-in
-        - inside:
-            kind: dictionary
-            matches: reply-part
-        - not:
-            precedes:
-              stopBy: end
-              matches: later-translation-domain
-        # the same from further out, within the same reply: a dict
-        # unpacked before a later key, the left side of a | whose right
-        # side sets the field
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              inside:
-                any:
-                  - kind: dictionary
-                  - kind: binary_operator
-              precedes:
-                stopBy: end
-                matches: later-translation-domain
-        # dict({...}, translation_domain=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it. Only that dict(...):
-        # the search stops at the nearest call.
-        - not:
-            inside:
-              stopBy:
-                kind: call
-              kind: argument_list
-              has:
-                kind: keyword_argument
-                has:
-                  field: name
-                  regex: '^translation_domain$'
-              inside:
-                kind: call
-                has:
-                  field: function
-                  matches: bare-dict
     # A typed value under a key the rule cannot read as plainly some other
     # field: a name, an escape in the literal.
     - kind: pair
@@ -867,6 +674,29 @@ rule:
         - inside:
             kind: dictionary
             matches: reply-part
+    # The same fields given to dict(...) as pairs:
+    # ws_failure_code(dict([("error_code", "not_found")]))
+    - kind: tuple
+      all:
+        - has:
+            nthChild: {position: 1, ofRule: {matches: argument}}
+            matches: code-field
+        - has:
+            nthChild: {position: 2, ofRule: {matches: argument}}
+            matches: typed-in
+        - inside:
+            any:
+              - kind: list
+              - kind: tuple
+              - kind: set
+            inside:
+              kind: argument_list
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: bare-dict
+                matches: reply-part
     # The same fields given to dict(...): ws_failure_code(dict(error_code=...))
     - kind: keyword_argument
       all:

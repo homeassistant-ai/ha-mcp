@@ -304,26 +304,21 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-reply-from-dict-of-an-unpack",
         ),
         pytest.param(
-            "ws_failure_code(\n"
-            '    dict({"error_code": reply["error_code"]}, error_code="not_found")\n'
-            ")\n",
+            'ws_failure_code(dict([("success", False), ("error_code", "not_found")]))\n',
             True,
-            id="typed-keyword-over-a-mapping",
+            id="typed-reply-from-dict-of-pairs",
         ),
         pytest.param(
-            "dict(\n"
-            '    error_code=reply["error_code"],\n'
-            '    mapped=ws_failure_code({"error_code": "not_found"}),\n'
-            ")\n",
+            'ws_failure_code(reply if reply else {"error_code": "not_found"})\n',
             True,
-            id="typed-reply-inside-another-dict-call",
+            id="typed-reply-under-a-condition",
         ),
         pytest.param(
             "ws_failure_code(\n"
-            '    {"error_code": reply["error_code"]} | {"error_code": "not_found"}\n'
+            '    {"error_code": "not_found"} | {"error_code": reply["error_code"]}\n'
             ")\n",
             True,
-            id="typed-field-on-the-right-of-a-merge",
+            id="typed-field-a-later-key-replaces",
         ),
         pytest.param(
             'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
@@ -478,27 +473,6 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="reply-with-cores-code-and-other-fields",
         ),
         pytest.param(
-            "ws_failure_code(\n"
-            '    {**{"error_code": "not_found"}, "error_code": reply["error_code"]}\n'
-            ")\n",
-            False,
-            id="typed-field-a-later-key-replaces",
-        ),
-        pytest.param(
-            "ws_failure_code(\n"
-            '    dict({**{"error_code": "not_found"}}, error_code=reply["error_code"])\n'
-            ")\n",
-            False,
-            id="typed-field-a-keyword-replaces",
-        ),
-        pytest.param(
-            "ws_failure_code(\n"
-            '    {"error_code": "not_found"} | extra | {"error_code": reply["error_code"]}\n'
-            ")\n",
-            False,
-            id="typed-field-a-later-merge-replaces",
-        ),
-        pytest.param(
             'core_error_code(dict(reply).get("error_code"))\n',
             False,
             id="get-of-a-copied-reply",
@@ -507,6 +481,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(dict(**reply).get("error_code"))\n',
             False,
             id="get-of-an-unpacked-reply",
+        ),
+        pytest.param(
+            'core_error_code((reply or {}).get("error_code"))\n',
+            False,
+            id="get-of-a-reply-or-nothing",
         ),
         pytest.param(
             'core_error_code(reply . get("error_code"))\n',
