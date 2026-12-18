@@ -30,6 +30,18 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-fallback",
         ),
         pytest.param(
+            'core_error_code(reply.get("error_code") or "not_found")\n',
+            True,
+            id="typed-or-fallback",
+        ),
+        pytest.param('core_error_code("ERR_" + "X")\n', True, id="composed-code"),
+        pytest.param(
+            'core_error_code(reply["error_code"] if flag else "x")\n',
+            True,
+            id="typed-branch-of-a-condition",
+        ),
+        pytest.param("core_error_code(make_code())\n", True, id="code-from-a-call"),
+        pytest.param(
             'core_error_code(CODES["not_found"])\n', True, id="code-as-a-maps-key"
         ),
         pytest.param(
@@ -109,6 +121,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             f'{_RUN}frozenset({{"not_found"}}))\n', True, id="typed-expected-codes"
         ),
         pytest.param(f"{_RUN}CODES)\n", True, id="expected-codes-from-a-name"),
+        pytest.param(
+            f"{_RUN}frozenset(CODES))\n", True, id="expected-codes-built-from-a-name"
+        ),
         pytest.param(
             f'{_RUN}frozenset({{reply.get("error_code", "not_found")}}))\n',
             True,
@@ -257,7 +272,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         pytest.param(
             "spy.assert_has_calls(\n"
             "    [\n"
-            "        (unittest.mock).call(\n"
+            "        ((unittest).mock).call(\n"
             '            command, expected_error_codes=frozenset({"not_found"})\n'
             "        )\n"
             "    ]\n"
@@ -281,6 +296,28 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="fallback-to-a-reply-picked-with-a-default",
         ),
         pytest.param(
+            f"{_RUN}frozenset(\n"
+            '    {reply.get("error_code", replies[settings.get("which", "primary")]["error_code"])}\n'
+            "))\n",
+            False,
+            id="expected-code-from-a-reply-picked-with-a-default",
+        ),
+        pytest.param(
+            'core_error_code(reply.get("error_code") or None)\n',
+            False,
+            id="read-or-no-code",
+        ),
+        pytest.param(
+            'core_error_code(reply["error_code"] if reply else None)\n',
+            False,
+            id="read-under-a-condition",
+        ),
+        pytest.param(
+            'core_error_code(getattr(refused.value, "code", None))\n',
+            False,
+            id="getattr-read",
+        ),
+        pytest.param(
             "core_error_code(\n"
             "    refused.value.code,\n"
             "    translation_domain=refused.value.translation_domain,\n"
@@ -296,6 +333,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="fallback-to-no-code",
         ),
         pytest.param('ha_error_code_field("")\n', False, id="empty-code"),
+        pytest.param('ha_error_code_field("" "")\n', False, id="split-empty-code"),
         pytest.param(
             f"{_RUN}frozenset({{ERR_NOT_FOUND}}))\n", False, id="cores-constant"
         ),

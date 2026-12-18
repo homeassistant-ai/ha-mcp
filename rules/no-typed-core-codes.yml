@@ -4,77 +4,23 @@
 # Make Core refuse in the test (a missing action, a schema it rejects, an
 # admin-only command on `read_only_client`) and hand on what it answered.
 # The rule knows the helpers by name and judges how the argument is written.
-# A read of Core's answer (`refused.value.code`, `reply["error_code"]`,
-# `reply.get("error_code")`), `None` and an empty string pass. A string, a
-# bare name and a `*`/`**` splat do not, wherever the value came from. It
-# cannot tell a row read as `row["code"]` or `case.code` from a read of
-# Core's answer, a reply dict the test built under a name from Core's reply,
-# nor a name inside `expected_error_codes=frozenset({...})` from Core's
-# constant: those are left to review. An expected value compared with what
-# the code returned is no argument and stays as it is.
+# Only a read of Core's answer passes: an attribute (`refused.value.code`),
+# a lookup under one of the keys Core's answer has (`reply["error_code"]`,
+# `reply.get("error_code")`, with a fallback that is such a read itself),
+# `None` and an empty string. Anything else is refused, wherever its value
+# came from: a string, a bare name, a call, a `+` or `if` expression, a
+# `*`/`**` splat. It cannot tell a row read as `row["code"]` or `case.code`
+# from a read of Core's answer, a reply dict the test built under a name
+# from Core's reply, nor a name inside `expected_error_codes=frozenset({...})`
+# from Core's constant: those are left to review. An expected value compared
+# with what the code returned is no argument and stays as it is.
 id: no-typed-core-codes
 language: python
 utils:
-  # A bare name or a string that says something.
-  written:
-    any:
-      - kind: identifier
-      - kind: concatenated_string
-      - kind: string
-        not:
-          regex: '^\w*(""|''''|""""""|'''''''''''')$'
-  # The same, also in parentheses.
-  typed-value:
-    any:
-      - matches: written
-      - kind: parenthesized_expression
-        has:
-          stopBy:
-            not:
-              kind: parenthesized_expression
-          matches: written
-  # A read whose own fallback is typed: reply.get("error_code", "not_found").
-  typed-fallback-read:
-    kind: call
-    all:
-      - has:
-          field: function
-          regex: '\.get[\s)]*$'
-      - has:
-          field: arguments
-          has:
-            nthChild: {position: 2, ofRule: {matches: argument}}
-            any:
-              - matches: typed-value
-              - matches: keyed-by-a-code
-              - kind: parenthesized_expression
-                has:
-                  stopBy:
-                    not:
-                      kind: parenthesized_expression
-                  matches: keyed-by-a-code
-  # A read with a typed fallback, its own or that of a read it falls back
-  # to: reply.get("error_code", reply.get("code", "not_found")).
-  fallback-read:
-    any:
-      - matches: typed-fallback-read
-      - kind: call
-        all:
-          - has:
-              field: function
-              regex: '\.get[\s)]*$'
-          - has:
-              field: arguments
-              has:
-                nthChild: {position: 2, ofRule: {matches: argument}}
-                any:
-                  - matches: fallback-read
-                  - kind: parenthesized_expression
-                    has:
-                      stopBy:
-                        not:
-                          kind: parenthesized_expression
-                      matches: fallback-read
+  # A comment between arguments is no argument and takes no position.
+  argument:
+    not:
+      kind: comment
   # A literal spelling one of the keys Core's answer carries its code or
   # translation under: "error_code", triple-quoted, or split as "error_" "code".
   core-key:
@@ -98,7 +44,8 @@ utils:
         not:
           inside:
             kind: concatenated_string
-  # A literal that is none of Core's keys, also in parentheses.
+  # A literal that is none of Core's keys, also in parentheses: as a lookup
+  # key it reads another map, CODES["not_found"].
   foreign-key:
     any:
       - matches: literal
@@ -112,61 +59,139 @@ utils:
           matches: literal
           not:
             matches: core-key
-  # A typed code used as the key of another map: CODES["not_found"],
-  # CODES.get("not_found").
-  keyed-by-a-code:
+  # An empty string, also split: no code at all.
+  empty:
     any:
+      - kind: string
+        regex: '^\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)+$'
+  # A read of Core's answer, and nothing typed.
+  cores-answer:
+    any:
+      - kind: none
+      - matches: empty
+      # refused.value.code
+      - kind: attribute
+      # reply["error_code"], rows[0]
       - kind: subscript
-        has:
-          field: subscript
-          matches: foreign-key
+        not:
+          has:
+            field: subscript
+            matches: foreign-key
+      # reply.get("error_code"), with a fallback that is a read itself
       - kind: call
         all:
           - has:
               field: function
               regex: '\.get[\s)]*$'
-          - has:
-              field: arguments
+          - not:
               has:
-                nthChild: {position: 1, ofRule: {matches: argument}}
-                matches: foreign-key
-  # Not read from an answer: a typed value, a read with a typed fallback, or
-  # a typed code used as another map's key, also in parentheses.
-  typed-in:
-    any:
-      - matches: typed-value
-      - matches: fallback-read
-      - matches: keyed-by-a-code
+                field: arguments
+                any:
+                  - has:
+                      nthChild: {position: 1, ofRule: {matches: argument}}
+                      matches: foreign-key
+                  - has:
+                      nthChild: {position: 2, ofRule: {matches: argument}}
+                      not:
+                        matches: cores-answer
+                  - has:
+                      any:
+                        - kind: keyword_argument
+                        - kind: list_splat
+                        - kind: dictionary_splat
+      # getattr(refused.value, "code", None)
+      - kind: call
+        all:
+          - has:
+              field: function
+              regex: '^[\s(]*getattr[\s)]*$'
+          - not:
+              has:
+                field: arguments
+                any:
+                  - has:
+                      nthChild: {position: 2, ofRule: {matches: argument}}
+                      matches: foreign-key
+                  - has:
+                      nthChild: {position: 3, ofRule: {matches: argument}}
+                      not:
+                        matches: cores-answer
+                  - has:
+                      any:
+                        - kind: keyword_argument
+                        - kind: list_splat
+                        - kind: dictionary_splat
       - kind: parenthesized_expression
         has:
-          stopBy:
-            not:
-              kind: parenthesized_expression
-          any:
-            - matches: fallback-read
-            - matches: keyed-by-a-code
-  # The key of a lookup: the first argument of a method call, as in
-  # reply.get("error_code").
-  lookup-key:
-    nthChild: {position: 1, ofRule: {matches: argument}}
-    inside:
-      kind: argument_list
-      inside:
-        kind: call
-        has:
-          field: function
-          any:
-            - kind: attribute
-            - kind: parenthesized_expression
-              has:
-                stopBy:
-                  not:
-                    kind: parenthesized_expression
-                kind: attribute
-  # A comment between arguments is no argument and takes no position.
-  argument:
+          matches: cores-answer
+      # reply.get("error_code") or None
+      - kind: boolean_operator
+        all:
+          - has:
+              field: left
+              matches: cores-answer
+          - has:
+              field: right
+              matches: cores-answer
+      # one read or another: the condition is not looked at
+      - kind: conditional_expression
+        all:
+          - has:
+              nthChild: {position: 1, ofRule: {matches: argument}}
+              matches: cores-answer
+          - has:
+              nthChild: {position: 3, ofRule: {matches: argument}}
+              matches: cores-answer
+  # Not a read of Core's answer. A keyword argument or a splat in the place
+  # of a positional one has its own branch below.
+  typed-in:
     not:
-      kind: comment
+      any:
+        - matches: cores-answer
+        - kind: keyword_argument
+        - kind: list_splat
+        - kind: dictionary_splat
+        - kind: comment
+  # {ERR_NOT_FOUND}, (reply["error_code"],): Core's constants and reads.
+  code-collection:
+    any:
+      - kind: set
+      - kind: list
+      - kind: tuple
+    not:
+      has:
+        not:
+          any:
+            - kind: identifier
+            - matches: cores-answer
+            - kind: comment
+            # the brackets and commas of the collection itself
+            - regex: '^[(){}\[\],]$'
+  # What expected_error_codes= may be given: None, or a collection of
+  # Core's constants and reads, bare or in frozenset(...).
+  expected-codes:
+    any:
+      - kind: none
+      - matches: code-collection
+      - kind: parenthesized_expression
+        has:
+          matches: expected-codes
+      - kind: call
+        all:
+          - has:
+              field: function
+              regex: '^[\s(]*(frozenset|set|tuple|list)[\s)]*$'
+          - not:
+              has:
+                field: arguments
+                has:
+                  not:
+                    any:
+                      - matches: expected-codes
+                      - kind: comment
+                      - regex: '^[(),]$'
   core-error-code:
     kind: call
     has:
@@ -267,10 +292,8 @@ rule:
                 - matches: command-error
           - matches: reply-arguments
     # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
-    # expected_error_codes=CODES. The key of a lookup in Core's answer
-    # (reply["error_code"], reply.get("error_code")) is no code; a fallback
-    # typed after it (reply.get("error_code", "not_found")) is one, and so is
-    # a code used as the key of another map (CODES["not_found"]).
+    # expected_error_codes=CODES: anything but None or a collection of Core's
+    # constants and reads.
     # send.assert_awaited_once_with(..., expected_error_codes=...) compares
     # what was sent with an expected value and stays.
     - kind: keyword_argument
@@ -280,32 +303,8 @@ rule:
       all:
         - has:
             field: value
-            any:
-              - matches: typed-in
-              - has:
-                  stopBy: end
-                  matches: literal
-                  not:
-                    any:
-                      - regex: '^\w*(""|''''|""""""|'''''''''''')$'
-                      - all:
-                          # One of Core's keys,
-                          - matches: core-key
-                          # used as a key: reply["error_code"] or
-                          # reply.get("error_code"), also in parentheses.
-                          - any:
-                              - inside:
-                                  stopBy:
-                                    not:
-                                      kind: parenthesized_expression
-                                  kind: subscript
-                              - matches: lookup-key
-                              - inside:
-                                  stopBy:
-                                    not:
-                                      kind: parenthesized_expression
-                                  kind: parenthesized_expression
-                                  matches: lookup-key
+            not:
+              matches: expected-codes
         # Only the call the keyword is given to (the spy's assert_*, or
         # mock's call(...) it is compared with): a real command nested in
         # one is still checked, and so is a client's own .call(...).
@@ -316,7 +315,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(unittest\.)?mock[\s)]*\.\s*call)[\s)]*$'
+                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(unittest[\s)]*\.[\s(]*)?mock[\s)]*\.\s*call)[\s)]*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
@@ -377,7 +376,8 @@ message: |
   `ws_failure_code` or `raise_core_refusal`: get it from Core. Make Core
   refuse in the test and pass what it answered where the helper is called
   (`refused.value.code`, `refused.value.translation_key`,
-  `reply["error_code"]`); a bare name or a splat is refused too. For
+  `reply["error_code"]`). Only such a read, `None` or an empty string
+  passes; a bare name, a call or a splat is refused too. For
   `expected_error_codes=`, write Core's own constants in the call
   (`frozenset({ERR_NOT_FOUND})` from
   `homeassistant.components.websocket_api.const`).
