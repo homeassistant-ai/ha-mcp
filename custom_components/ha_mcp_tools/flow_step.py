@@ -23,6 +23,8 @@ import asyncio
 import weakref
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.data_entry_flow import FlowResultType
+
 from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
@@ -36,7 +38,6 @@ CAPABILITY = "flow_step"
 _CONFIG_MANAGERS = ("config", "options", "subentries")
 _REPAIRS = "repairs"
 _KINDS = ("config", "options", "reconfigure", "subentry", "repair")
-_OPEN_STEP_TYPES = ("form", "menu")
 # How long a reply waits for the reload a changed entry gets.
 RELOAD_WAIT_S = 20.0
 
@@ -354,7 +355,11 @@ async def _step_reply(
     if held is not None:
         manager, record = held
         reply["flow"] = {"manager": manager, **record}
-        if step.get("type") in _OPEN_STEP_TYPES and flow_id is not None:
+        # The steps Core's flow tools take input at.
+        if (
+            step.get("type") in (FlowResultType.FORM, FlowResultType.MENU)
+            and flow_id is not None
+        ):
             await _add_texts(hass, manager, record, flow_id, step)
     if (entry_id := _created_entry_id(hass, step)) is not None:
         reply["entry_id"] = step["entry_id"] = entry_id
@@ -466,7 +471,7 @@ async def _send(
     reply["new_flows"] = _new_flows(hass, open_before, flow_id, ours)
     if entry is not None and "flow" not in reply:
         reply["entry"] = await _entry_after(entry, modified_before)
-    if answer.get("type") == "create_entry" and parent is not None:
+    if answer.get("type") == FlowResultType.CREATE_ENTRY and parent is not None:
         # Core's answer does not name the subentry it added.
         added = _subentry_ids(hass, parent) - before
         if len(added) == 1:

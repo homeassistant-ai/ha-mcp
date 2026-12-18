@@ -240,6 +240,24 @@ async def test_an_event_type_with_url_delimiters_fires_as_written(
     assert result["context_id"] == event.context.id
 
 
+@pytest.mark.parametrize("component", [False, True], ids=["core", "component"])
+@pytest.mark.parametrize("event_type", ["", "   "], ids=["empty", "whitespace"])
+async def test_a_blank_event_type_fires_as_written(
+    hass: HomeAssistant, tools: ServiceTools, component: bool, event_type: str
+) -> None:
+    """Core's fire_event schema takes any string within its length limit."""
+    if component:
+        async_register_commands(hass)
+    fired = async_capture_events(hass, event_type)
+
+    result = await tools.ha_call_event(event_type)
+    await hass.async_block_till_done()
+
+    (event,) = fired
+    assert result["event_type"] == event_type
+    assert result["context_id"] == event.context.id
+
+
 async def test_state_changed_keeps_the_rest_route_that_rebuilds_its_states(
     hass: HomeAssistant,
     tools: ServiceTools,
@@ -271,8 +289,8 @@ async def test_state_changed_keeps_the_rest_route_that_rebuilds_its_states(
 
 @pytest.mark.parametrize(
     ("event_type", "data"),
-    [("   ", None), ("my_event", "[1, 2, 3]"), ("my_event", "{not valid json")],
-    ids=["blank_event_type", "list_data", "invalid_json"],
+    [("my_event", "[1, 2, 3]"), ("my_event", "{not valid json")],
+    ids=["list_data", "invalid_json"],
 )
 async def test_an_invalid_call_is_refused_before_anything_fires(
     hass: HomeAssistant, tools: ServiceTools, event_type: str, data: str | None

@@ -254,34 +254,12 @@ def _judged(target: FlowTarget, outcome: FlowOutcome) -> FlowOutcome:
     return outcome
 
 
-def _refuse(message: str, flow_id: str | None) -> None:
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            message,
-            context={"flow_id": flow_id},
-        )
-    )
-
-
 async def _opened(
-    route: FlowRoute, target: FlowTarget, flow_id: str | None, both: bool
+    route: FlowRoute, target: FlowTarget, flow_id: str | None
 ) -> FlowOutcome:
     """The step the flow is at: a new flow's first, or the open flow's."""
     if flow_id is None:
-        if target.kind == "reauth":
-            _refuse(
-                "Home Assistant opens a reauth flow itself: continue it with "
-                "the flow_id its Repairs issue names",
-                None,
-            )
         return _judged(target, await route.start())
-    if both:
-        _refuse(
-            "Pass menu_choice or config, not both: with flow_id each answers "
-            "the step the flow is at",
-            flow_id,
-        )
     return _judged(target, await route.inspect(flow_id))
 
 
@@ -341,9 +319,7 @@ async def advance_flow(
     for given in answers:
         _reject_redaction_sentinels(given)
     route = await _route(client, target)
-    outcome = await _opened(
-        route, target, flow_id, menu_choice is not None and bool(answers)
-    )
+    outcome = await _opened(route, target, flow_id)
     pending: list[tuple[str | None, dict[str, Any]]] = [
         (None, given) for given in answers
     ]

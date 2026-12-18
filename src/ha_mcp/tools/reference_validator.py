@@ -19,7 +19,6 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from .component_config_reads import fetch_config_references_via_component
 
-ConfigKind = Literal["automation", "script", "scene"]
 RefKind = Literal["service", "entity", "device", "area", "floor", "label"]
 
 
@@ -73,7 +72,7 @@ def _warnings(answer: dict[str, Any]) -> list[ValidationWarning]:
 
 
 async def validate_config_references(
-    client: Any, config: dict[str, Any], kind: ConfigKind
+    client: Any, config: dict[str, Any], kind: str
 ) -> ValidationMeta:
     """Core's verdict on *config*'s references, as validation metadata.
 

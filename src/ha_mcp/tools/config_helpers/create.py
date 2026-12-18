@@ -3,7 +3,7 @@
 from typing import Any
 
 from ...client.rest_client import HomeAssistantError
-from ...errors import ErrorCode, create_error_response
+from ...errors import create_error_response
 from ...utils.registry_update_lock import registry_update_lock
 from ..component_helper_collections import (
     collection_payload,
@@ -109,18 +109,11 @@ async def _execute_create_simple_helper(
     MandatoryBPS: bool,
     fields: dict[str, Any],
 ) -> dict[str, Any]:
-    """Execute the create path for a simple (non-flow) helper type."""
-    # Core says which types need a name (a tag does not). A blank one it would
-    # store for a zone or person is refused, as their dialogs refuse it.
-    if name is not None and not name.strip():
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "name cannot be blank.",
-                context=_simple_helper_error_context(helper_type),
-            )
-        )
+    """Execute the create path for a simple (non-flow) helper type.
 
+    The name goes to Core as given: its schema for the type says whether one
+    is needed and what it takes.
+    """
     item_icon, registry_icon = await icon_targets(client, helper_type, "create", icon)
     message = _build_create_message(helper_type, name, item_icon, fields)
     native = await _create_via_component(

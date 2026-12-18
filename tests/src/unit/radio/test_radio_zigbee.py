@@ -249,26 +249,50 @@ async def test_a_device_is_removed_through_zhas_service_with_confirm(
     )
 
 
-@pytest.mark.parametrize(
-    "command", ["zha.REMOVE", "zha.Set_Zigbee_Cluster_Attribute", "zha"]
-)
-async def test_a_service_name_not_spelled_as_registered_is_refused(
+def _device_kept(hass: HomeAssistant, zha_entry: MockConfigEntry) -> bool:
+    devices = dr.async_get(hass)
+    return (
+        devices.async_get_device_by_identifier(("zha", IEEE), zha_entry.entry_id)
+        is not None
+    )
+
+
+@pytest.mark.parametrize("command", ["zha.REMOVE", "zha.Set_Zigbee_Cluster_Attribute"])
+async def test_a_confirm_listed_service_in_another_case_still_needs_confirm(
     hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry, command: str
 ) -> None:
-    """Core would find zha.remove under any case, around the confirm list."""
+    """Core calls a service under any case of its name, so the confirm list
+    matches it under any case too."""
     with received(hass, "call_service") as core, pytest.raises(ToolError) as exc:
         await radio.ha_manage_radio(
             radio="zigbee", command=command, data={"ieee": IEEE}
         )
 
-    assert error_of(exc)["code"] == "VALIDATION_FAILED"
+    assert "confirm=True" in error_of(exc)["message"]
     assert core["call_service"] == []
-    assert (
-        dr.async_get(hass).async_get_device_by_identifier(
-            ("zha", IEEE), zha_entry.entry_id
-        )
-        is not None
+    assert _device_kept(hass, zha_entry)
+
+
+async def test_a_service_in_another_case_runs_as_core_finds_it(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    out = await radio.ha_manage_radio(
+        radio="zigbee", command="zha.REMOVE", data={"ieee": IEEE}, confirm=True
     )
+    await hass.async_block_till_done()
+
+    assert out["success"] is True
+    assert not _device_kept(hass, zha_entry)
+
+
+async def test_a_command_without_a_service_is_cores_to_refuse(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
+) -> None:
+    with received(hass, "call_service") as core, pytest.raises(ToolError):
+        await radio.ha_manage_radio(radio="zigbee", command="zha", data={})
+
+    assert len(core["call_service"]) == 1
+    assert _device_kept(hass, zha_entry)
 
 
 async def test_the_listing_gives_the_integrations_services(

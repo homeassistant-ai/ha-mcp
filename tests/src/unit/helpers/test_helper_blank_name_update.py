@@ -1,24 +1,20 @@
-"""An update cannot blank a helper's name, as a create cannot (#2632)."""
+"""An update's blank name goes to Core, which judges it (#2632)."""
 
-import json
-
-import pytest
 from homeassistant.components.zone.const import DATA_ZONE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
 
-async def test_blank_name_update_is_refused_before_any_write(
+async def test_a_blank_zone_name_is_stored_as_cores_zone_schema_takes_it(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Core's zone schema would store a blank name, which the zone dialog
-    refuses, so the tool refuses it without writing."""
+    """Core's zone schema takes any string as a name; the tool must not
+    refuse one on Core's behalf."""
     # ``config`` serves the registry commands.
     for domain in ("config", "zone"):
         assert await async_setup_component(hass, domain, {})
@@ -29,15 +25,13 @@ async def test_blank_name_update_is_refused_before_any_write(
     entry = er.async_get(hass).async_get(entity_id)
     assert entry is not None
 
-    with pytest.raises(ToolError) as exc_info:
-        await HelperConfigTools(core_client).ha_config_set_helper(
-            helper_type="zone",
-            helper_id=entity_id,
-            config={"name": "  "},
-        )
+    await HelperConfigTools(core_client).ha_config_set_helper(
+        helper_type="zone",
+        helper_id=entity_id,
+        config={"name": "  "},
+        wait=False,
+    )
 
-    error = json.loads(str(exc_info.value))["error"]
-    assert "name cannot be blank" in error["message"]
     zones = hass.data[DATA_ZONE].storage_collection.async_items()
     stored = next(z for z in zones if z["id"] == entry.unique_id)
-    assert stored["name"] == "Home Office"
+    assert stored["name"] == "  "

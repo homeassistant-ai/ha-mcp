@@ -325,9 +325,11 @@ class TestSetGroup:
         assert "prefix" not in error.get("suggestion", "")
         assert hass.states.get("group.lights") is None
 
-    async def test_yaml_group_update_warns_reload_reverts_it(
+    async def test_a_yaml_group_update_reports_cores_auto_attribute(
         self, hass: HomeAssistant, tools: GroupTools
     ) -> None:
+        """Core marks a group.set group with ``auto``; a YAML group has none,
+        and the caller learns that from Core's state, not a claim."""
         await _setup_groups(hass, YAML_GROUP)
 
         result = await tools.ha_config_set_group(
@@ -335,7 +337,7 @@ class TestSetGroup:
         )
 
         assert result["message"] == "Successfully updated group: group.from_yaml"
-        assert any("YAML" in w for w in result["warnings"])
+        assert result["auto"] is False
         # Core merges add_entities through a set, so the order varies.
         assert sorted(_members(hass, "group.from_yaml")) == ["light.a", "light.b"]
 
@@ -509,14 +511,14 @@ class TestRemoveGroup:
         assert "without the 'group.' prefix" in error["suggestion"]
         sent.assert_not_called()
 
-    async def test_yaml_group_removal_warns_it_returns(
+    async def test_a_yaml_group_removal_reports_cores_auto_attribute(
         self, hass: HomeAssistant, tools: GroupTools
     ) -> None:
         await _setup_groups(hass, YAML_GROUP)
 
         result = await tools.ha_config_remove_group(object_id="from_yaml")
 
-        assert any("YAML" in w for w in result["warnings"])
+        assert result["auto"] is False
         assert hass.states.get("group.from_yaml") is None
 
 
