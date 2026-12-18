@@ -252,6 +252,27 @@ class TestValidate:
         assert _translate(repo, "x", "<b>y</b>", section="component") == "<b>y</b>"
 
     @pytest.mark.parametrize(
+        ("direction", "expected"),
+        [
+            ("rtl", "השתמשו ב־\u2066https://\u2069 כאן"),
+            ("ltr", "השתמשו ב־https:// כאן"),
+        ],
+    )
+    def test_isolates_only_where_the_page_reads_right_to_left(
+        self, repo: LocaleRepo, direction: str, expected: str
+    ) -> None:
+        """Written bare, ``https://`` shows as ``//:https`` on a Hebrew page.
+
+        The fixture's ``de`` catalog stands in for a right-to-left locale by
+        its ``meta.dir`` alone, which is all the sync reads.
+        """
+        catalog = repo.settings("de")
+        catalog["meta"]["dir"] = direction
+        repo.write_json(repo.settings_dir / "de.json", catalog)
+        written = _translate(repo, "Use https:// here", "השתמשו ב־https:// כאן")
+        assert written == expected
+
+    @pytest.mark.parametrize(
         ("target", "accepted"), [("tools", True), ("backups", False)]
     )
     def test_rejects_panel_link_target_drift(

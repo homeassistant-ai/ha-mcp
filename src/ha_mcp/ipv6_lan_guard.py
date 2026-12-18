@@ -42,8 +42,16 @@ _MIN_ON_LINK_PREFIX = 48
 _WARNED_PEERS_CAP = 256
 
 
+# Isolates the Hebrew help puts around its examples copy along; strip them, and
+# an LRM, from the ends. Not an RLM, ALM, RLI or FSI: one of those turns the
+# field's line right to left, so ``2001::1`` would show as ``1::2001``.
+_EDGE_MARKS = "\u200e\u2066\u2069"
+
+
 def _split_entries(text: str) -> list[str]:
-    return [e.strip() for e in text.replace(",", "\n").splitlines() if e.strip()]
+    entries = text.replace(",", "\n").splitlines()
+    stripped = (e.strip().strip(_EDGE_MARKS).strip() for e in entries)
+    return [e for e in stripped if e]
 
 
 def _parse_entry(entry: str) -> ipaddress.IPv6Network | None:

@@ -80,7 +80,12 @@ as `{}`. The smallest settings catalog CI accepts has:
   in a menu path points in reading direction (`←`). Between two `{placeholders}`
   it stays `→`, because entity IDs always read left to right. Put a path that
   is not in `<code>` between U+2066 and U+2069, or its first slash jumps to the
-  other end.
+  other end. Other bare tokens that mix letters or digits with punctuation can
+  reorder too: `https://` shows as `//:https`, `[::1]` as `[1::]`, `:8123` as
+  `8123:`. The sync isolates such tokens, a phrase of left-to-right words as
+  one, in what it writes, and CI names any left bare in a settings or
+  component catalog. Numbers and ranges such as
+  `5-600` are left to the language's own reading order.
 
 ### Languages Home Assistant does not offer
 
