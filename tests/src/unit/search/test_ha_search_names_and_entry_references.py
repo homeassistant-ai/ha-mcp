@@ -231,7 +231,15 @@ async def test_an_entity_id_search_finds_the_entry_with_or_without_search_types(
     ):
         result = await _search(component_core_client, tmp_path, monkeypatch, **params)
         assert "config_entry" in result["search_types"]
-        assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
+        assert result["config_entries"] == [
+            {
+                "domain": "test",
+                "entry_id": entry.entry_id,
+                "title": entry.title,
+                "match_in_config": True,
+                "score": 100,
+            }
+        ]
 
 
 def _settings_unsearched(result: dict[str, Any]) -> bool:

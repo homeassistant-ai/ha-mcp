@@ -3166,6 +3166,11 @@ exceptions:
   symbol: <module>
   expr: '_COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset({''automation'', ''script'', ''scene'', ''helper'', ''config_entry''})'
   reason: ha_search's own search types.
+- path: src/ha_mcp/tools/search/component.py
+  rule: string-list
+  symbol: <module>
+  expr: '_SHAPED_KEYS = frozenset({''alias'', ''name'', ''friendly_name'', ''entity_id'', ''entry_id'', ''config'', ''options'', ''config_hint''})'
+  reason: Keys of the component's search record that ha_search renames or shapes into its own result.
 - path: src/ha_mcp/tools/search/entities.py
   rule: core-value
   symbol: EntityEnrichmentMixin._fetch_entity_enrichment

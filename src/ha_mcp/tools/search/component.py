@@ -57,6 +57,21 @@ from .response import (
 logger = logging.getLogger(__name__)
 
 
+# The record keys _normalize_component_config_record renames or shapes.
+_SHAPED_KEYS = frozenset(
+    {
+        "alias",
+        "name",
+        "friendly_name",
+        "entity_id",
+        "entry_id",
+        "config",
+        "options",
+        "config_hint",
+    }
+)
+
+
 def _normalize_component_config_record(
     bucket: str, rec: dict[str, Any], include_config: bool
 ) -> dict[str, Any]:
@@ -69,7 +84,8 @@ def _normalize_component_config_record(
     ``friendly_name`` plus per-bucket id keys (``script_id``/``scene_id``) —
     so normalize here, at the single seam, rather than teaching the component
     the MCP envelope's vocabulary. Keep the component's explanations for
-    missing editor bodies and withheld helper options.
+    missing editor bodies and withheld helper options. Every key not renamed
+    or shaped here passes through as the component sent it.
 
     ``config`` key semantics mirror the legacy pipeline's include_config pop:
     present (possibly ``None`` for YAML/name-only matches) when
@@ -78,12 +94,10 @@ def _normalize_component_config_record(
     ``ConfigEntry.options``); legacy calls the same payload ``config``.
     """
     if bucket == "config_entries":
-        return {
-            key: rec[key] for key in ("entry_id", "domain", "title", "match_in_config")
-        }
+        return dict(rec)
     entity_id = rec.get("entity_id")
     name = rec.get("alias") or rec.get("name") or rec.get("friendly_name")
-    out: dict[str, Any] = {}
+    out = {key: value for key, value in rec.items() if key not in _SHAPED_KEYS}
     if bucket == "helpers":
         if rec.get("kind") == "flow" or (entity_id is None and rec.get("entry_id")):
             out["entry_id"] = rec.get("entry_id")
@@ -91,14 +105,12 @@ def _normalize_component_config_record(
             out["entity_id"] = entity_id
         out["helper_type"] = rec.get("helper_type")
         out["name"] = name
-        if rec.get("options_withheld") is not None:
-            out["options_withheld"] = rec["options_withheld"]
     else:
         out["entity_id"] = entity_id
         if bucket == "scripts":
-            out["script_id"] = rec.get("id")
+            out["script_id"] = out.pop("id", None)
         elif bucket == "scenes":
-            out["scene_id"] = rec.get("id")
+            out["scene_id"] = out.pop("id", None)
         out["friendly_name"] = name if name is not None else entity_id
     out["score"] = rec.get("score")
     out["match_in_name"] = bool(rec.get("match_in_name"))
