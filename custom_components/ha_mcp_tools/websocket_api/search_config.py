@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
+from homeassistant.components.websocket_api import DOMAIN as WS_DOMAIN
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
 
 from ..helper_collections import collection_owner
 from .constants import (
-    COLLECTION_HELPER_DOMAINS,
     ENTITY_COMPONENTS_KEY,
     FLOW_HELPER_DOMAINS,
     MAX_BODY_BYTES,
@@ -221,6 +222,24 @@ def _entity_configs(hass: HomeAssistant, domains: Iterable[str]) -> dict[str, An
     return configs
 
 
+def _helper_collection_types(hass: HomeAssistant) -> frozenset[str]:
+    """The storage helpers Core runs right now: the loaded built-in integrations
+    whose manifest says ``helper`` and that register ``<type>/create``. A custom
+    one is left out: nothing here knows which of its fields hold credentials."""
+    types = set()
+    for command in hass.data.get(WS_DOMAIN) or {}:
+        helper_type, _, verb = command.rpartition("/")
+        if verb != "create":
+            continue
+        try:
+            integration = async_get_loaded_integration(hass, helper_type)
+        except IntegrationNotLoaded:
+            continue
+        if integration.is_built_in and integration.integration_type == "helper":
+            types.add(helper_type)
+    return frozenset(types)
+
+
 def _helper_bodies(
     hass: HomeAssistant, view: _RegistryView, domains: Iterable[str]
 ) -> dict[str, Any]:
@@ -267,11 +286,12 @@ def _search_helpers(
     # + ``initial``, …), falling back to the live state attributes for a helper
     # with no config (see _helper_bodies). The name still comes from the CURRENT
     # friendly_name, not the creation-time storage name.
-    bodies = _helper_bodies(hass, view, COLLECTION_HELPER_DOMAINS)
+    collection_domains = _helper_collection_types(hass)
+    bodies = _helper_bodies(hass, view, collection_domains)
     for state in _iter_states(hass):
         entity_id = getattr(state, "entity_id", "") or ""
         domain = entity_id.split(".")[0] if "." in entity_id else ""
-        if domain not in COLLECTION_HELPER_DOMAINS:
+        if domain not in collection_domains:
             continue
         attrs = getattr(state, "attributes", None) or {}
         name = attrs.get("friendly_name", entity_id)

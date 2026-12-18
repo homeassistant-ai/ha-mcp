@@ -17,9 +17,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
+from custom_components.ha_mcp_tools import helper_collections as hc
 from custom_components.ha_mcp_tools.websocket_api.constants import WS_SEARCH
 
 from .._component_core import ws_result
@@ -935,3 +936,40 @@ async def test_a_config_search_reads_secrets_yaml_off_the_event_loop(
 
     assert jobs_from(spy, "secrets") == 1
     assert result["automations"] == []
+
+
+async def test_the_helper_collections_searched_are_the_frontends_helper_domains(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Zone, person and tag have collections too, but their manifests do not
+    say helper, so the helper search leaves them out."""
+    for helper_type in hc.SIMPLE_HELPER_TYPES:
+        assert await async_setup_component(hass, helper_type, {})
+        hass.states.async_set(f"{helper_type}.probe", "on", {"friendly_name": "Probe"})
+
+    result = await _search(component_ws, query="probe", search_types=["helper"])
+
+    assert {hit["helper_type"] for hit in _kind(result, "collection")} == set(
+        hc.FRONTEND_HELPER_DOMAINS
+    )
+
+
+@pytest.mark.parametrize("built_in", [True, False])
+async def test_a_custom_helper_collection_is_left_out(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, built_in: bool
+) -> None:
+    """A helper integration serving counter's collection under its own type
+    is searched only when it ships with Core."""
+    assert await async_setup_component(hass, "counter", {})
+    mock_integration(
+        hass,
+        MockModule("my_counter", partial_manifest={"integration_type": "helper"}),
+        built_in=built_in,
+    )
+    handlers = hass.data["websocket_api"]
+    handlers["my_counter/create"] = handlers["counter/create"]
+    hass.states.async_set("my_counter.probe", "1", {"friendly_name": "Probe"})
+
+    result = await _search(component_ws, query="probe", search_types=["helper"])
+
+    assert bool(result["helpers"]) is built_in
