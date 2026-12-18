@@ -485,6 +485,18 @@ utils:
             has:
               field: key
               matches: field-error-code
+      - matches: sets-error-code
+  sets-error-code:
+    any:
+      - kind: dictionary
+        has:
+          kind: pair
+          has:
+            field: key
+            matches: field-error-code
+      - kind: parenthesized_expression
+        has:
+          matches: sets-error-code
   field-translation-key:
     any:
       - kind: string
@@ -508,6 +520,18 @@ utils:
             has:
               field: key
               matches: field-translation-key
+      - matches: sets-translation-key
+  sets-translation-key:
+    any:
+      - kind: dictionary
+        has:
+          kind: pair
+          has:
+            field: key
+            matches: field-translation-key
+      - kind: parenthesized_expression
+        has:
+          matches: sets-translation-key
   field-translation-domain:
     any:
       - kind: string
@@ -531,6 +555,18 @@ utils:
             has:
               field: key
               matches: field-translation-domain
+      - matches: sets-translation-domain
+  sets-translation-domain:
+    any:
+      - kind: dictionary
+        has:
+          kind: pair
+          has:
+            field: key
+            matches: field-translation-domain
+      - kind: parenthesized_expression
+        has:
+          matches: sets-translation-domain
   # A spy's own check, spy.assert_called_once_with(...), or mock's call(...)
   expectation-callee:
     any:
@@ -691,19 +727,27 @@ rule:
             precedes:
               stopBy: end
               matches: later-error-code
+        # the same from further out, within the same reply: a dict
+        # unpacked before a later key, the left side of a | whose right
+        # side sets the field
         - not:
             inside:
-              kind: dictionary
+              stopBy:
+                kind: call
               inside:
-                kind: dictionary_splat
-                precedes:
-                  stopBy: end
-                  matches: later-error-code
+                any:
+                  - kind: dictionary
+                  - kind: binary_operator
+              precedes:
+                stopBy: end
+                matches: later-error-code
         # dict({...}, error_code=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it
+        # mapping, also of one unpacked into it. Only that dict(...):
+        # the search stops at the nearest call.
         - not:
             inside:
-              stopBy: end
+              stopBy:
+                kind: call
               kind: argument_list
               has:
                 kind: keyword_argument
@@ -730,19 +774,27 @@ rule:
             precedes:
               stopBy: end
               matches: later-translation-key
+        # the same from further out, within the same reply: a dict
+        # unpacked before a later key, the left side of a | whose right
+        # side sets the field
         - not:
             inside:
-              kind: dictionary
+              stopBy:
+                kind: call
               inside:
-                kind: dictionary_splat
-                precedes:
-                  stopBy: end
-                  matches: later-translation-key
+                any:
+                  - kind: dictionary
+                  - kind: binary_operator
+              precedes:
+                stopBy: end
+                matches: later-translation-key
         # dict({...}, translation_key=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it
+        # mapping, also of one unpacked into it. Only that dict(...):
+        # the search stops at the nearest call.
         - not:
             inside:
-              stopBy: end
+              stopBy:
+                kind: call
               kind: argument_list
               has:
                 kind: keyword_argument
@@ -769,19 +821,27 @@ rule:
             precedes:
               stopBy: end
               matches: later-translation-domain
+        # the same from further out, within the same reply: a dict
+        # unpacked before a later key, the left side of a | whose right
+        # side sets the field
         - not:
             inside:
-              kind: dictionary
+              stopBy:
+                kind: call
               inside:
-                kind: dictionary_splat
-                precedes:
-                  stopBy: end
-                  matches: later-translation-domain
+                any:
+                  - kind: dictionary
+                  - kind: binary_operator
+              precedes:
+                stopBy: end
+                matches: later-translation-domain
         # dict({...}, translation_domain=...): the keyword replaces the field of the
-        # mapping, also of one unpacked into it
+        # mapping, also of one unpacked into it. Only that dict(...):
+        # the search stops at the nearest call.
         - not:
             inside:
-              stopBy: end
+              stopBy:
+                kind: call
               kind: argument_list
               has:
                 kind: keyword_argument

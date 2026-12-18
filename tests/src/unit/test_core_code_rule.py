@@ -311,6 +311,21 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-keyword-over-a-mapping",
         ),
         pytest.param(
+            "dict(\n"
+            '    error_code=reply["error_code"],\n'
+            '    mapped=ws_failure_code({"error_code": "not_found"}),\n'
+            ")\n",
+            True,
+            id="typed-reply-inside-another-dict-call",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    {"error_code": reply["error_code"]} | {"error_code": "not_found"}\n'
+            ")\n",
+            True,
+            id="typed-field-on-the-right-of-a-merge",
+        ),
+        pytest.param(
             'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
         ),
         pytest.param(
@@ -475,6 +490,13 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             ")\n",
             False,
             id="typed-field-a-keyword-replaces",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    {"error_code": "not_found"} | extra | {"error_code": reply["error_code"]}\n'
+            ")\n",
+            False,
+            id="typed-field-a-later-merge-replaces",
         ),
         pytest.param(
             'core_error_code(dict(reply).get("error_code"))\n',
