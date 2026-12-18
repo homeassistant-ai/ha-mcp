@@ -43,6 +43,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="fallback-keyed-by-a-code",
         ),
         pytest.param(
+            'core_error_code(reply.get("error_code", (CODES["not_found"])))\n',
+            True,
+            id="fallback-keyed-by-a-code-in-parentheses",
+        ),
+        pytest.param(
             'core_error_code((CODES.get("not_found")))\n',
             True,
             id="code-as-a-maps-get-key",
@@ -123,6 +128,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="command-inside-a-spy-assertion",
         ),
         pytest.param(
+            'client.call(command, expected_error_codes=frozenset({"not_found"}))\n',
+            True,
+            id="clients-own-call",
+        ),
+        pytest.param(
             'HomeAssistantCommandError("Command failed", "not_found")\n',
             True,
             id="typed-refusal",
@@ -181,7 +191,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-reply-under-a-triple-quoted-key",
         ),
         pytest.param(
-            'ws_failure_code({"error_" "code": "not_found"})\n',
+            'ws_failure_code({"error_" r"code": "not_found"})\n',
             True,
             id="typed-reply-under-a-split-key",
         ),
@@ -220,7 +230,7 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="triple-quoted-reply-key",
         ),
         pytest.param(
-            'core_error_code(reply["error_" "code"])\n', False, id="split-reply-key"
+            'core_error_code(reply["error_" r"code"])\n', False, id="split-reply-key"
         ),
         pytest.param(f'{_RUN}frozenset({{""}}))\n', False, id="empty-expected-code"),
         pytest.param(
