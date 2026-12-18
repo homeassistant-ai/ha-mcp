@@ -215,6 +215,40 @@ async def test_cores_name_rank_comes_before_a_typo_match(
     assert hits[1]["score"] > hits[0]["score"]
 
 
+async def test_within_one_rank_the_better_typo_match_comes_first(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core ranks neither, so the score orders them, not the entity ID."""
+    hass.states.async_set("light.a_kitchxm", "on", {"friendly_name": "Kitchxm"})
+    hass.states.async_set("light.b_kitchem", "on", {"friendly_name": "Kitchem"})
+
+    hits = await _entities(component_ws, query="kitchen", exact=False)
+
+    assert [hit["entity_id"] for hit in hits] == ["light.b_kitchem", "light.a_kitchxm"]
+    assert hits[0]["score"] > hits[1]["score"]
+
+
+async def test_a_hidden_entity_core_ranks_higher_comes_before_a_visible_one(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    entity_registry: er.EntityRegistry,
+    area_registry: ar.AreaRegistry,
+) -> None:
+    """Being hidden orders entities within one Core rank, not across ranks."""
+    desk = area_registry.async_create("Desk")
+    in_area = _register(entity_registry, "sensor.a_area", "Lamp")
+    entity_registry.async_update_entity(in_area.entity_id, area_id=desk.id)
+    _register(
+        entity_registry, "sensor.b_name", "Desk", hidden_by=er.RegistryEntryHider.USER
+    )
+    for entity_id in ("sensor.a_area", "sensor.b_name"):
+        hass.states.async_set(entity_id, "on")
+
+    hits = await _entities(component_ws, query="desk", include_hidden=True)
+
+    assert [hit["entity_id"] for hit in hits] == ["sensor.b_name", "sensor.a_area"]
+
+
 async def test_within_one_rank_a_visible_entity_comes_before_a_hidden_one(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,

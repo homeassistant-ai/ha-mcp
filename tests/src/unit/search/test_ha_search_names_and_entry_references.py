@@ -177,10 +177,12 @@ async def test_home_assistant_refuses_a_name_search_it_cannot_run(
     assert core_says in str(refusal["core_error"])
 
 
+@pytest.mark.parametrize("option", [{"limit": 5}, {"disabled_by": "user"}])
 async def test_name_search_refuses_the_other_search_options(
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    option: dict[str, Any],
 ) -> None:
     refusal = await _refusal(
         component_core_client,
@@ -188,7 +190,7 @@ async def test_name_search_refuses_the_other_search_options(
         monkeypatch,
         query="kitchen",
         registry_type="all",
-        limit=5,
+        **option,
     )
 
     assert refusal["parameter"] == "registry_type"
@@ -364,6 +366,28 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     )
 
     assert result["entities"] == [json.loads(json.dumps(record))]
+
+
+async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A state alone has no registry record, so its fields are left out, not null."""
+    _spare(entity_registry, "spare", None)
+    hass.states.async_set("sensor.loose", "1", {"friendly_name": "Loose"})
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="sensor.loose",
+        result_fields=["entity_id", "platform"],
+    )
+
+    assert result["entities"] == [{"entity_id": "sensor.loose"}]
 
 
 async def test_disabled_by_keeps_only_that_reason_before_the_count(
