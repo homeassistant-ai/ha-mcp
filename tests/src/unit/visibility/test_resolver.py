@@ -16,9 +16,6 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.components.homeassistant.exposed_entities import (
-    async_expose_entity,
-)
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
@@ -28,6 +25,7 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.component_devices import device_list_reply
 from ha_mcp.visibility import resolver
@@ -37,7 +35,6 @@ from ha_mcp.visibility.resolver import (
     VisibilityDataUnavailable,
     config_has_active_hide_dimensions,
     hidden_entity_ids,
-    load_hidden_set,
     visibility_state_and_wire,
 )
 
@@ -296,10 +293,11 @@ def test_each_dimension_activates_the_filter(kwargs: dict[str, Any]) -> None:
     assert config_has_active_hide_dimensions(_cfg(**kwargs)) is True
 
 
-def test_an_unknown_category_alone_activates_nothing() -> None:
-    """A typo'd category is none the resolver would hide on."""
+def test_an_unknown_category_alone_activates_the_filter() -> None:
+    """Which categories exist is Core's to say: the component names one it
+    does not know."""
     config = VisibilityConfig(enabled=True, exclude_categories=["typo_not_a_category"])
-    assert config_has_active_hide_dimensions(config) is False
+    assert config_has_active_hide_dimensions(config) is True
 
 
 def _active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> bool:
@@ -353,16 +351,16 @@ async def test_categories_hide_only_when_enabled(core: Core) -> None:
     assert (hidden, warnings) == ({"sensor.batt", "number.cfg"}, [])
 
 
-async def test_an_unknown_category_is_dropped_with_a_warning(core: Core) -> None:
+async def test_an_unknown_category_hides_nothing(core: Core) -> None:
     core.entity("sensor.d", category=EntityCategory.DIAGNOSTIC)
+    core.entity("light.lr")
 
     hidden, warnings = hidden_entity_ids(
         await core.registry(),
         VisibilityConfig(enabled=True, exclude_categories=["diagnostic", "typo"]),
     )
 
-    assert hidden == {"sensor.d"}
-    assert any("typo" in w for w in warnings)
+    assert (hidden, warnings) == ({"sensor.d"}, [])
 
 
 async def test_exclude_hidden_hides_what_the_user_hid(core: Core) -> None:
@@ -541,103 +539,43 @@ async def test_an_empty_registry_drops_an_area_allowlist_instead_of_blanking(
 # --- Assist exposure -------------------------------------------------------------------
 
 
-@pytest.fixture
-async def assist(core: Core, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Core's Assist exposure, and the resolver over a saved config."""
-    assert await async_setup_component(core.hass, "homeassistant", {})
-    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
-
-    async def resolve(config: VisibilityConfig, *, expose_new: bool) -> set[str]:
-        reply = await core.client.send_websocket_message(
-            {
-                "type": "homeassistant/expose_new_entities/set",
-                "assistant": "conversation",
-                "expose_new": expose_new,
-            }
-        )
-        assert reply["success"], reply
-        save_visibility_config(tmp_path, config)
-        hidden, _ = await load_hidden_set(
-            await core.registry(),
-            await core.states(),
-            core.client,
-        )
-        return hidden
-
-    return resolve
-
-
-def _assist_cfg(**kw: Any) -> VisibilityConfig:
-    return _cfg(respect_assist_exposure=True, **kw)
-
-
-async def test_an_exposed_entity_shows_even_in_a_hidden_category(
-    core: Core, assist: Any
+async def test_assist_exposure_without_the_component_is_skipped_with_a_warning(
+    core: Core,
 ) -> None:
-    """An explicit setting wins outright, as in Core's async_should_expose."""
-    core.entity("sensor.x", category=EntityCategory.DIAGNOSTIC)
-    async_expose_entity(core.hass, "conversation", "sensor.x", True)
-
-    assert await assist(_assist_cfg(), expose_new=True) == set()
-
-
-@pytest.mark.parametrize(
-    ("entity_id", "device_class", "hidden"),
-    [
-        ("light.a", None, False),
-        ("sensor.random", None, True),
-        ("binary_sensor.front", "door", False),
-    ],
-    ids=["default-domain", "other-domain", "default-device-class"],
-)
-async def test_new_entities_follow_cores_default_exposure(
-    core: Core, assist: Any, entity_id: str, device_class: str | None, hidden: bool
-) -> None:
-    core.entity(entity_id, device_class=device_class)
-    # The entity writes its device class into its state, as Core's do.
-    attributes = {"device_class": device_class} if device_class else {}
-    core.hass.states.async_set(entity_id, "on", attributes)
-
-    assert (entity_id in await assist(_assist_cfg(), expose_new=True)) is hidden
-
-
-async def test_a_device_class_core_reads_from_the_state_counts(
-    core: Core, assist: Any
-) -> None:
-    core.entity("sensor.temp")
-    core.hass.states.async_set("sensor.temp", "21", {"device_class": "temperature"})
-
-    assert await assist(_assist_cfg(), expose_new=True) == set()
-
-
-async def test_a_category_entity_is_never_exposed_by_default(
-    core: Core, assist: Any
-) -> None:
-    core.entity("light.cfg", category=EntityCategory.CONFIG)
-
-    assert await assist(_assist_cfg(), expose_new=True) == {"light.cfg"}
-
-
-async def test_without_expose_new_an_unconfigured_entity_is_hidden(
-    core: Core, assist: Any
-) -> None:
+    """Home Assistant's Assist exposure is read through the component; without
+    it the dimension hides nothing and says so."""
     core.entity("light.a")
 
-    assert await assist(_assist_cfg(), expose_new=False) == {"light.a"}
-
-
-async def test_an_allowlist_match_overrides_assist_exposure(
-    core: Core, assist: Any
-) -> None:
-    core.entity("sensor.allowed", category=EntityCategory.DIAGNOSTIC)
-    core.entity("sensor.not_allowed")
-    for entity_id in ("sensor.allowed", "sensor.not_allowed"):
-        async_expose_entity(core.hass, "conversation", entity_id, False)
-    config = VisibilityConfig(
-        enabled=True,
-        exclude_categories=["diagnostic"],
-        allow_entity_ids=["sensor.allowed"],
-        respect_assist_exposure=True,
+    hidden, warnings = hidden_entity_ids(
+        await core.registry(), _cfg(respect_assist_exposure=True), await core.states()
     )
 
-    assert await assist(config, expose_new=False) == {"sensor.not_allowed"}
+    assert hidden == set()
+    assert any("respect_assist_exposure" in w for w in warnings)
+
+
+async def test_strict_assist_exposure_without_the_component_fails_closed(
+    core: Core,
+) -> None:
+    """Enforce mode refuses, with the component's own error."""
+    core.entity("light.a")
+
+    with pytest.raises(ToolError, match="install it via the Marketplace"):
+        hidden_entity_ids(
+            await core.registry(),
+            _cfg(respect_assist_exposure=True),
+            await core.states(),
+            strict=True,
+        )
+
+
+async def test_an_allowlist_leaves_no_assist_dimension_to_skip(core: Core) -> None:
+    core.entity("sensor.allowed")
+    core.entity("sensor.not_allowed")
+    config = _cfg(allow_entity_ids=["sensor.allowed"], respect_assist_exposure=True)
+
+    hidden, warnings = hidden_entity_ids(
+        await core.registry(), config, await core.states()
+    )
+
+    assert (hidden, warnings) == ({"sensor.not_allowed"}, [])

@@ -376,7 +376,7 @@ def build_edit_file_handler(
             "edits_applied": len(edits),
             "message": "File updated successfully",
         }
-        response.update(await after_file_write(hass, rel_path, result["size"]))
+        response.update(await after_file_write(hass, rel_path))
         return response
 
     return handle_edit_file

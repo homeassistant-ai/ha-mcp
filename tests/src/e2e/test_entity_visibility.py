@@ -515,12 +515,13 @@ async def test_visibility_enforce_conceals_and_refuses_across_tools(
 
 @pytest.mark.asyncio
 @pytest.mark.external_only
+@pytest.mark.requires_component_surface
 async def test_visibility_respect_assist_honors_explicit_unexpose(
     mcp_client, ha_container_with_fresh_config, tmp_path, monkeypatch
 ):
-    """respect_assist_exposure reads the explicit per-entity ``should_expose`` from
-    the registry entry ``options`` (carried by ``config/entity_registry/list``), so
-    an explicitly un-exposed entity is hidden — the regression for the round-2
+    """respect_assist_exposure reads the explicit per-entity ``should_expose``
+    through the component (without it the dimension is skipped), so an
+    explicitly un-exposed entity is hidden — the regression for the round-2
     Assist finding, where exposure was read from expose_entity/list (True-only) and
     an explicit un-expose was invisible. The explicit expose->unexpose transition
     keeps the assertion independent of domain defaults (input_boolean is not

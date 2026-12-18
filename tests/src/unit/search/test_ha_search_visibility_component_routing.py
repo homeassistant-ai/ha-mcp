@@ -12,7 +12,8 @@ as its ``visibility`` param and excludes hidden entities itself:
   also carries ``allowlist_authorization: True``, on the capability alone;
 - filter active + only ``search``: the legacy path;
 - filter inactive: the component, without the param;
-- an unloadable config: the legacy path, never an unfiltered component;
+- an unloadable config: the component without the param, with the warning
+  the legacy path gives (both fail open);
 - the component's search failing, unknown or unreachable: the legacy path, which
   applies the filter itself.
 
@@ -404,13 +405,22 @@ async def test_an_unreachable_component_socket_falls_back_with_a_warning(
     invalidate.assert_not_called()
 
 
-async def test_an_unloadable_config_never_routes_an_unfiltered_component_search(
+async def test_an_unloadable_config_is_searched_by_the_component_and_says_so(
     tmp_path: Path, client: HomeAssistantClient
 ) -> None:
+    """With the component installed the search never takes the route built for
+    installations without it: an unreadable config gets the component's
+    answer with the filter off and the warning the legacy route gives, which
+    fails open the same way."""
     (tmp_path / VISIBILITY_FILENAME).write_text("{ not valid json", encoding="utf-8")
 
     searched = await _search(client)
 
     assert searched.response["success"] is True
-    assert searched.frames == []
-    assert searched.legacy_reads == 1
+    assert searched.legacy_reads == 0
+    (frame,) = searched.frames
+    assert "visibility" not in frame
+    assert any(
+        "could not be loaded" in w for w in searched.response.get("warnings", [])
+    )
+    assert _entity_ids(searched.response) == {"light.kitchen", "sensor.kitchen_temp"}

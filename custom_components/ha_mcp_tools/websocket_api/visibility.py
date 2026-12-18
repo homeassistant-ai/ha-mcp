@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from homeassistant.const import EntityCategory
 from homeassistant.helpers import entity_registry as er
 
 from .registry import (
@@ -17,15 +18,13 @@ from .registry import (
 # =============================================================================
 # ha_mcp_tools/search — search_visibility (opt-in hidden-set exclusion)
 # =============================================================================
-# HA's EntityCategory enum values (homeassistant.const). Mirrors the server
-# resolver's KNOWN_ENTITY_CATEGORIES so an unknown exclude_category hides nothing.
-_KNOWN_ENTITY_CATEGORIES = frozenset({"config", "diagnostic"})
+# Core's EntityCategory values, so an unknown exclude_category hides nothing.
+_KNOWN_ENTITY_CATEGORIES = frozenset(category.value for category in EntityCategory)
 
-# Degradation warnings surfaced when a visibility dimension fails open (mirrors the
-# server resolver so the two paths emit byte-identical text — pinned by the
-# cross-seam warnings contract test). The component cannot import the server
-# package (it ships through the Marketplace independently), so these strings are duplicated here
-# and the contract test asserts they stay equal to ``visibility.resolver``'s.
+# Degradation warnings surfaced when a visibility dimension fails open. The
+# empty-registry allowlist one mirrors the server resolver's text, which the cross-seam
+# contract test pins: the component cannot import the server package (it ships
+# through the Marketplace independently). Assist is the component's alone.
 _ASSIST_UNAVAILABLE_WARNING = (
     "Entity visibility filter is enabled with respect_assist_exposure but the "
     "Assist exposure data was unavailable; that dimension is skipped for this "
@@ -71,8 +70,7 @@ def _visibility_allowlist_state(
     ``degraded`` deliberately remains true when an explicit ``allow_entity_ids``
     list keeps restrict mode active: only the registry-derived allow dimensions
     degraded, so callers still warn while the explicit ID allowlist remains in
-    force. This differs from the resolver's pre-fetch predicate, which asks only
-    whether degradation would make Assist relevant again.
+    force.
 
     ``authorized`` additionally requires the ``allowlist_authorization`` wire flag:
     an active allowlist alone keeps the legacy conjunctive precedence.
@@ -101,10 +99,12 @@ def _visibility_inventory(
 
 
 def _unknown_categories_warning(unknown_categories: set[str]) -> str:
-    """The resolver's unknown-``exclude_categories`` warning text (byte-identical)."""
+    """The unknown-``exclude_categories`` warning, naming Core's EntityCategory
+    values as the valid ones."""
     return (
         "Entity visibility: ignoring unknown exclude_categories "
-        f"{sorted(unknown_categories)} (valid: config, diagnostic)."
+        f"{sorted(unknown_categories)} "
+        f"(valid: {', '.join(sorted(_KNOWN_ENTITY_CATEGORIES))})."
     )
 
 
@@ -130,8 +130,7 @@ def _visibility_hidden_set(
     Assist dimension delegates to the injectable ``should_expose_fn(entity_id) ->
     bool`` (:func:`_assist_should_expose` in production — a READ-ONLY reconstruction
     of core's ``async_should_expose`` from the explicit exposure map + expose_new +
-    domain defaults, matching the resolver; a fake in tests), the injection point the
-    cross-seam contract test aligns with the server's own Assist result. The
+    Core's domain defaults; a fake in tests). The
     production seam is read-only by design: core's own ``async_should_expose`` writes
     computed defaults back, which this fast path must not do (see
     :func:`_assist_should_expose`).
