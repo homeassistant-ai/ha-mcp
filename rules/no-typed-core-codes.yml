@@ -28,14 +28,14 @@ utils:
       - kind: string
         regex: '^\w*["'']{1,3}(error_code|error|code|translation_key|translation_domain)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n)["'']{1,3}$'
+        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
   # The same for the fields ws_failure_code reads from a reply dict.
   reply-field:
     any:
       - kind: string
         regex: '^\w*["'']{1,3}(error_code|translation_key|translation_domain)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})?n)["'']{1,3}$'
+        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
   # A string literal, whole: the pieces of a split one do not count alone.
   literal:
     any:
@@ -44,21 +44,65 @@ utils:
         not:
           inside:
             kind: concatenated_string
-  # A literal that is none of Core's keys, also in parentheses: as a lookup
-  # key it reads another map, CODES["not_found"].
+  # A lookup key with a typed string in it that is none of Core's keys: it
+  # reads another map, CODES["not_found"] or CODES["not_" + "found"]. A name
+  # or a number is a key the rule cannot judge and lets through.
   foreign-key:
     any:
       - matches: literal
-        not:
-          matches: core-key
+      - has:
+          stopBy: end
+          matches: literal
+    not:
+      any:
+        - matches: core-key
+        - kind: parenthesized_expression
+          has:
+            stopBy:
+              not:
+                kind: parenthesized_expression
+            matches: core-key
+  # Data the test wrote out, not Core's answer: a literal or a collection.
+  written:
+    any:
+      - kind: dictionary
+      - kind: list
+      - kind: tuple
+      - kind: set
+      - kind: string
+      - kind: concatenated_string
+      - kind: integer
+      - kind: float
+      - kind: list_comprehension
+      - kind: dictionary_comprehension
+      - kind: set_comprehension
+      - kind: generator_expression
+  # The same, also in parentheses.
+  written-data:
+    any:
+      - matches: written
       - kind: parenthesized_expression
         has:
           stopBy:
             not:
               kind: parenthesized_expression
-          matches: literal
-          not:
-            matches: core-key
+          matches: written
+  # x.get where x is data the test wrote out: {"error_code": "not_found"}.get
+  written-receiver:
+    any:
+      - kind: attribute
+        has:
+          field: object
+          matches: written-data
+      - kind: parenthesized_expression
+        has:
+          stopBy:
+            not:
+              kind: parenthesized_expression
+          kind: attribute
+          has:
+            field: object
+            matches: written-data
   # An empty string, also split: no code at all.
   empty:
     any:
@@ -73,18 +117,27 @@ utils:
       - matches: empty
       # refused.value.code
       - kind: attribute
-      # reply["error_code"], rows[0]
+      # reply["error_code"], rows[0]: of something that is not written-out
+      # data, under a key that is not another map's
       - kind: subscript
         not:
-          has:
-            field: subscript
-            matches: foreign-key
+          any:
+            - has:
+                field: subscript
+                matches: foreign-key
+            - has:
+                field: value
+                matches: written-data
       # reply.get("error_code"), with a fallback that is a read itself
       - kind: call
         all:
           - has:
               field: function
-              regex: '\.get[\s)]*$'
+              regex: '\.get(?:[\s)]|#[^\n]*)*$'
+          - not:
+              has:
+                field: function
+                matches: written-receiver
           - not:
               has:
                 field: arguments
@@ -106,11 +159,14 @@ utils:
         all:
           - has:
               field: function
-              regex: '^[\s(]*getattr[\s)]*$'
+              regex: '^(?:[\s(]|#[^\n]*)*getattr(?:[\s)]|#[^\n]*)*$'
           - not:
               has:
                 field: arguments
                 any:
+                  - has:
+                      nthChild: {position: 1, ofRule: {matches: argument}}
+                      matches: written-data
                   - has:
                       nthChild: {position: 2, ofRule: {matches: argument}}
                       matches: foreign-key
@@ -165,6 +221,12 @@ utils:
         not:
           any:
             - kind: identifier
+            - kind: parenthesized_expression
+              has:
+                stopBy:
+                  not:
+                    kind: parenthesized_expression
+                kind: identifier
             - matches: cores-answer
             - kind: comment
             # the brackets and commas of the collection itself
@@ -182,7 +244,7 @@ utils:
         all:
           - has:
               field: function
-              regex: '^[\s(]*(frozenset|set|tuple|list)[\s)]*$'
+              regex: '^(?:[\s(]|#[^\n]*)*(frozenset|set|tuple|list)(?:[\s)]|#[^\n]*)*$'
           - not:
               has:
                 field: arguments
@@ -196,17 +258,17 @@ utils:
     kind: call
     has:
       field: function
-      regex: '^[\s(]*(\w+\.)*core_error_code[\s)]*$'
+      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*core_error_code(?:[\s)]|#[^\n]*)*$'
   error-code-field:
     kind: call
     has:
       field: function
-      regex: '^[\s(]*(\w+\.)*ha_error_code_field[\s)]*$'
+      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*ha_error_code_field(?:[\s)]|#[^\n]*)*$'
   command-error:
     kind: call
     has:
       field: function
-      regex: '^[\s(]*(\w+\.)*HomeAssistantCommandError[\s)]*$'
+      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*HomeAssistantCommandError(?:[\s)]|#[^\n]*)*$'
   # The argument that is the reply: ws_failure_code's first,
   # raise_core_refusal's second, or result= of either.
   reply:
@@ -218,7 +280,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^[\s(]*(\w+\.)*ws_failure_code[\s)]*$'
+              regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*ws_failure_code(?:[\s)]|#[^\n]*)*$'
       - nthChild: {position: 2, ofRule: {matches: argument}}
         inside:
           kind: argument_list
@@ -226,7 +288,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^[\s(]*(\w+\.)*raise_core_refusal[\s)]*$'
+              regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*raise_core_refusal(?:[\s)]|#[^\n]*)*$'
       - inside:
           kind: keyword_argument
           has:
@@ -241,7 +303,44 @@ utils:
       kind: call
       has:
         field: function
-        regex: '^[\s(]*(\w+\.)*(ws_failure_code|raise_core_refusal)[\s)]*$'
+        regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*(ws_failure_code|raise_core_refusal)(?:[\s)]|#[^\n]*)*$'
+  # The reply, or a part its fields come from: in parentheses, one side of
+  # reply | {...}, or unpacked into it as {**{...}}.
+  reply-part:
+    any:
+      - matches: reply
+      - kind: dictionary_splat
+        inside:
+          kind: dictionary
+          matches: reply-part
+      - inside:
+          any:
+            - kind: parenthesized_expression
+            - kind: binary_operator
+            - kind: dictionary_splat
+          matches: reply-part
+  # A key that is one of the reply's code fields, or one the rule cannot
+  # read as plainly some other field (a name, an escape in the literal).
+  reply-field-key:
+    any:
+      - matches: reply-field
+      - kind: parenthesized_expression
+        has:
+          stopBy:
+            not:
+              kind: parenthesized_expression
+          matches: reply-field
+      - not:
+          any:
+            - kind: string
+              regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
+            - kind: parenthesized_expression
+              has:
+                stopBy:
+                  not:
+                    kind: parenthesized_expression
+                kind: string
+                regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
 rule:
   any:
     # core_error_code("not_found"), core_error_code(code),
@@ -315,7 +414,7 @@ rule:
                 kind: call
                 has:
                   field: function
-                  regex: '(\.assert_\w+|^[\s(]*call|^[\s(]*(unittest[\s)]*\.[\s(]*)?mock[\s)]*\.\s*call)[\s)]*$'
+                  regex: '(\.assert_\w+|^(?:[\s(]|#[^\n]*)*call|^(?:[\s(]|#[^\n]*)*(unittest(?:[\s)]|#[^\n]*)*\.(?:[\s(]|#[^\n]*)*)?mock(?:[\s)]|#[^\n]*)*\.\s*call)(?:[\s)]|#[^\n]*)*$'
     # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
     # written by the test, for the code that maps it. Its translation key
     # and domain count like its code.
@@ -339,34 +438,37 @@ rule:
                     matches: typed-in
     # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
     # raise_core_refusal("x", {...}), by position or as result=, with its
-    # translation key and domain. raise_core_refusal's context dict is no
+    # translation key and domain, and a dict its fields come from
+    # (reply | {...}, {**{...}}). raise_core_refusal's context dict is no
     # reply.
     - kind: pair
       all:
         - has:
             field: key
-            any:
-              - matches: reply-field
-              - kind: parenthesized_expression
-                has:
-                  stopBy:
-                    not:
-                      kind: parenthesized_expression
-                  matches: reply-field
+            matches: reply-field-key
         - has:
             field: value
             matches: typed-in
         - inside:
             kind: dictionary
-            any:
-              - matches: reply
-              # ws_failure_code(({...})): the dict in parentheses
-              - inside:
-                  stopBy:
-                    not:
-                      kind: parenthesized_expression
-                  kind: parenthesized_expression
-                  matches: reply
+            matches: reply-part
+    # The same fields given to dict(...): ws_failure_code(dict(error_code=...))
+    - kind: keyword_argument
+      all:
+        - has:
+            field: name
+            regex: '^(error_code|translation_key|translation_domain)$'
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: argument_list
+            inside:
+              kind: call
+              has:
+                field: function
+                regex: '^(?:[\s(]|#[^\n]*)*dict(?:[\s)]|#[^\n]*)*$'
+              matches: reply-part
 files:
   - "tests/src/unit/**"
   - "tests/addon/**"

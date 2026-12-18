@@ -45,6 +45,22 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(CODES["not_found"])\n', True, id="code-as-a-maps-key"
         ),
         pytest.param(
+            'core_error_code(CODES["not_" + "found"])\n',
+            True,
+            id="composed-code-as-a-maps-key",
+        ),
+        pytest.param(
+            'core_error_code({"error_code": "not_found"}["error_code"])\n',
+            True,
+            id="read-of-a-written-dict",
+        ),
+        pytest.param(
+            'core_error_code(({"error_code": "not_found"}).get("error_code"))\n',
+            True,
+            id="get-of-a-written-dict",
+        ),
+        pytest.param('core_error_code("not_found"[:])\n', True, id="slice-of-a-code"),
+        pytest.param(
             'core_error_code(CODES["not_" "found"])\n',
             True,
             id="split-code-as-a-maps-key",
@@ -215,12 +231,30 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
         pytest.param(
+            'ws_failure_code({**{"error_code": "not_found"}})\n',
+            True,
+            id="typed-reply-unpacked",
+        ),
+        pytest.param(
+            'raise_core_refusal("x", result=reply | {"error_code": "not_found"})\n',
+            True,
+            id="typed-reply-merged",
+        ),
+        pytest.param(
+            'ws_failure_code(dict(error_code="not_found"))\n',
+            True,
+            id="typed-reply-from-dict",
+        ),
+        pytest.param(
+            'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
+        ),
+        pytest.param(
             'ws_failure_code({"""error_code""": "not_found"})\n',
             True,
             id="typed-reply-under-a-triple-quoted-key",
         ),
         pytest.param(
-            'ws_failure_code({"error_" r"code": "not_found"})\n',
+            'ws_failure_code({"error_" "" r"code": "not_found"})\n',
             True,
             id="typed-reply-under-a-split-key",
         ),
@@ -259,7 +293,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="triple-quoted-reply-key",
         ),
         pytest.param(
-            'core_error_code(reply["error_" r"code"])\n', False, id="split-reply-key"
+            'core_error_code(reply["error_" "" r"code"])\n',
+            False,
+            id="split-reply-key",
         ),
         pytest.param(f'{_RUN}frozenset({{""}}))\n', False, id="empty-expected-code"),
         pytest.param(
@@ -272,7 +308,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         pytest.param(
             "spy.assert_has_calls(\n"
             "    [\n"
-            "        ((unittest).mock).call(\n"
+            "        (\n"
+            "            (unittest).mock  # the expected call\n"
+            "        ).call(\n"
             '            command, expected_error_codes=frozenset({"not_found"})\n'
             "        )\n"
             "    ]\n"
@@ -336,6 +374,23 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         pytest.param('ha_error_code_field("" "")\n', False, id="split-empty-code"),
         pytest.param(
             f"{_RUN}frozenset({{ERR_NOT_FOUND}}))\n", False, id="cores-constant"
+        ),
+        pytest.param(
+            f"{_RUN}frozenset({{(ERR_NOT_FOUND)}}))\n",
+            False,
+            id="cores-constant-in-parentheses",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    {"success": False, "error": "Command failed", "error_code": reply["error_code"]}\n'
+            ")\n",
+            False,
+            id="reply-with-cores-code-and-other-fields",
+        ),
+        pytest.param(
+            'raise_core_refusal("x", reply, context | {"error_code": "not_found"})\n',
+            False,
+            id="context-dict-merged",
         ),
         pytest.param(
             f'{_RUN}frozenset({{reply["error_code"]}}))\n',
