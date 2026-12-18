@@ -69,6 +69,18 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             True,
             id="get-of-a-written-dict",
         ),
+        pytest.param(
+            'core_error_code(dict(error_code="not_found").get("error_code"))\n',
+            True,
+            id="get-of-a-filled-in-dict",
+        ),
+        pytest.param(
+            "core_error_code(\n"
+            '    (reply if flag else {"error_code": "not_found"}).get("error_code")\n'
+            ")\n",
+            True,
+            id="get-of-written-data-under-a-condition",
+        ),
         pytest.param('core_error_code("not_found"[:])\n', True, id="slice-of-a-code"),
         pytest.param(
             'core_error_code(CODES["not_" "found"])\n',
@@ -109,6 +121,16 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param(
             '( core_error_code )("not_found")\n', True, id="helper-in-parentheses"
+        ),
+        pytest.param(
+            '((responses).core_error_code)("not_found")\n',
+            True,
+            id="helper-of-a-module-in-parentheses",
+        ),
+        pytest.param(
+            'responses . core_error_code("not_found")\n',
+            True,
+            id="helper-of-a-module-with-spaces",
         ),
         pytest.param(
             'core_error_code(reply.get("error_code", FALLBACK))\n',
@@ -179,6 +201,12 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'client.call(command, expected_error_codes=frozenset({"not_found"}))\n',
             True,
             id="clients-own-call",
+        ),
+        pytest.param(
+            "(client.run_ws_command  # .assert_fake\n"
+            ')(command, expected_error_codes={"not_found"})\n',
+            True,
+            id="command-with-assert-only-in-a-comment",
         ),
         pytest.param(
             "make_client(mock).call(\n"
@@ -266,6 +294,13 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-reply-from-dict-of-an-unpack",
         ),
         pytest.param(
+            "ws_failure_code(\n"
+            '    dict({"error_code": reply["error_code"]}, error_code="not_found")\n'
+            ")\n",
+            True,
+            id="typed-keyword-over-a-mapping",
+        ),
+        pytest.param(
             'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
         ),
         pytest.param(
@@ -313,9 +348,19 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="triple-quoted-reply-key",
         ),
         pytest.param(
-            'core_error_code(reply["error_" "" r"code"])\n',
+            'core_error_code(reply["" "error_" "" r"code" ""])\n',
             False,
             id="split-reply-key",
+        ),
+        pytest.param(
+            "spy.assert_has_calls(\n"
+            "    [\n"
+            "        mock.  # the expectation\n"
+            '        call(command, expected_error_codes=frozenset({"not_found"}))\n'
+            "    ]\n"
+            ")\n",
+            False,
+            id="expected-value-of-mocks-call-after-a-comment",
         ),
         pytest.param(f'{_RUN}frozenset({{""}}))\n', False, id="empty-expected-code"),
         pytest.param(
@@ -413,6 +458,18 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             ")\n",
             False,
             id="typed-field-a-later-key-replaces",
+        ),
+        pytest.param(
+            "ws_failure_code(\n"
+            '    dict({"error_code": "not_found"}, error_code=reply["error_code"])\n'
+            ")\n",
+            False,
+            id="typed-field-a-keyword-replaces",
+        ),
+        pytest.param(
+            'core_error_code(dict(reply).get("error_code"))\n',
+            False,
+            id="get-of-a-copied-reply",
         ),
         pytest.param(
             'core_error_code(reply . get("error_code"))\n',

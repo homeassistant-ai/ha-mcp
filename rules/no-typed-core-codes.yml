@@ -21,6 +21,95 @@ utils:
   argument:
     not:
       kind: comment
+  # The helpers, matched by their nodes: the name itself, or the last name
+  # of a dotted one, also in parentheses.
+  named-core-error-code:
+    any:
+      - kind: identifier
+        regex: '^(core_error_code)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(core_error_code)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-core-error-code
+  named-error-code-field:
+    any:
+      - kind: identifier
+        regex: '^(ha_error_code_field)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ha_error_code_field)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-error-code-field
+  named-command-error:
+    any:
+      - kind: identifier
+        regex: '^(HomeAssistantCommandError)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(HomeAssistantCommandError)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-command-error
+  named-ws-failure-code:
+    any:
+      - kind: identifier
+        regex: '^(ws_failure_code)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ws_failure_code)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-ws-failure-code
+  named-raise-core-refusal:
+    any:
+      - kind: identifier
+        regex: '^(raise_core_refusal)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(raise_core_refusal)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-raise-core-refusal
+  named-reply-helper:
+    any:
+      - kind: identifier
+        regex: '^(ws_failure_code|raise_core_refusal)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ws_failure_code|raise_core_refusal)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-reply-helper
+  bare-getattr:
+    any:
+      - kind: identifier
+        regex: '^(getattr)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-getattr
+  bare-collection:
+    any:
+      - kind: identifier
+        regex: '^(frozenset|set|tuple|list)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-collection
+  bare-dict:
+    any:
+      - kind: identifier
+        regex: '^(dict)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-dict
   # A literal spelling one of the keys Core's answer carries its code or
   # translation under: "error_code", triple-quoted, or split as "error_" "code".
   core-key:
@@ -28,7 +117,7 @@ utils:
       - kind: string
         regex: '^\w*["'']{1,3}(error_code|error|code|translation_key|translation_domain)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
   # A string literal, whole: the pieces of a split one do not count alone.
   literal:
     any:
@@ -90,6 +179,29 @@ utils:
         has:
           field: function
           matches: written-data
+      # dict(error_code="not_found"), dict({...}): a dict the test fills in.
+      # dict(reply) only copies and is not.
+      - kind: call
+        all:
+          - has:
+              field: function
+              matches: bare-dict
+          - has:
+              field: arguments
+              has:
+                any:
+                  - kind: keyword_argument
+                  - kind: dictionary
+                  - kind: dictionary_splat
+      # written data on either side of an if
+      - kind: conditional_expression
+        any:
+          - has:
+              nthChild: {position: 1, ofRule: {matches: argument}}
+              matches: written-data
+          - has:
+              nthChild: {position: 3, ofRule: {matches: argument}}
+              matches: written-data
   # The attribute named get, also in parentheses: reply.get, (reply.get)
   get-callee:
     any:
@@ -158,7 +270,7 @@ utils:
         all:
           - has:
               field: function
-              regex: '^(?:[\s(]|#[^\n]*)*getattr(?:[\s)]|#[^\n]*)*$'
+              matches: bare-getattr
           - not:
               has:
                 field: arguments
@@ -243,7 +355,7 @@ utils:
         all:
           - has:
               field: function
-              regex: '^(?:[\s(]|#[^\n]*)*(frozenset|set|tuple|list)(?:[\s)]|#[^\n]*)*$'
+              matches: bare-collection
           - not:
               has:
                 field: arguments
@@ -257,17 +369,17 @@ utils:
     kind: call
     has:
       field: function
-      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*core_error_code(?:[\s)]|#[^\n]*)*$'
+      matches: named-core-error-code
   error-code-field:
     kind: call
     has:
       field: function
-      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*ha_error_code_field(?:[\s)]|#[^\n]*)*$'
+      matches: named-error-code-field
   command-error:
     kind: call
     has:
       field: function
-      regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*HomeAssistantCommandError(?:[\s)]|#[^\n]*)*$'
+      matches: named-command-error
   # The argument that is the reply: ws_failure_code's first,
   # raise_core_refusal's second, or result= of either.
   reply:
@@ -279,7 +391,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*ws_failure_code(?:[\s)]|#[^\n]*)*$'
+              matches: named-ws-failure-code
       - nthChild: {position: 2, ofRule: {matches: argument}}
         inside:
           kind: argument_list
@@ -287,7 +399,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*raise_core_refusal(?:[\s)]|#[^\n]*)*$'
+              matches: named-raise-core-refusal
       - inside:
           kind: keyword_argument
           has:
@@ -302,7 +414,7 @@ utils:
       kind: call
       has:
         field: function
-        regex: '^(?:[\s(]|#[^\n]*)*(\w+\.)*(ws_failure_code|raise_core_refusal)(?:[\s)]|#[^\n]*)*$'
+        matches: named-reply-helper
   # The reply, or a part its fields come from: in parentheses, one side of
   # reply | {...}, or unpacked into it as {**{...}}.
   reply-part:
@@ -325,7 +437,7 @@ utils:
             kind: call
             has:
               field: function
-              regex: '^(?:[\s(]|#[^\n]*)*dict(?:[\s)]|#[^\n]*)*$'
+              matches: bare-dict
             matches: reply-part
   # A key the rule can read and that is plainly a field's name, also split
   # and in parentheses: "success", "err" "or".
@@ -345,7 +457,7 @@ utils:
       - kind: string
         regex: '^\w*["'']{1,3}(error_code)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e)["'']{1,3}$'
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
       - kind: parenthesized_expression
         has:
           matches: field-error-code
@@ -368,7 +480,7 @@ utils:
       - kind: string
         regex: '^\w*["'']{1,3}(translation_key)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y)["'']{1,3}$'
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
       - kind: parenthesized_expression
         has:
           matches: field-translation-key
@@ -391,7 +503,7 @@ utils:
       - kind: string
         regex: '^\w*["'']{1,3}(translation_domain)["'']{1,3}$'
       - kind: concatenated_string
-        regex: '^\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}$'
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
       - kind: parenthesized_expression
         has:
           matches: field-translation-domain
@@ -419,7 +531,40 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: expectation-callee
-      - regex: '^(?:[\s(]|#[^\n]*)*((unittest(?:[\s)]|#[^\n]*)*\.(?:[\s(]|#[^\n]*)*)?mock(?:[\s)]|#[^\n]*)*\.\s*)?call(?:[\s)]|#[^\n]*)*$'
+      # call(...), mock.call(...), unittest.mock.call(...)
+      - kind: identifier
+        regex: '^call$'
+      - kind: attribute
+        all:
+          - has:
+              field: attribute
+              regex: '^call$'
+          - has:
+              field: object
+              matches: mock-module
+  # mock, unittest.mock, also in parentheses
+  mock-module:
+    any:
+      - kind: identifier
+        regex: '^mock$'
+      - kind: attribute
+        all:
+          - has:
+              field: attribute
+              regex: '^mock$'
+          - has:
+              field: object
+              matches: unittest-name
+      - kind: parenthesized_expression
+        has:
+          matches: mock-module
+  unittest-name:
+    any:
+      - kind: identifier
+        regex: '^unittest$'
+      - kind: parenthesized_expression
+        has:
+          matches: unittest-name
 rule:
   any:
     # core_error_code("not_found"), core_error_code(code),
@@ -544,6 +689,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-error-code
+        # dict({...}, error_code=...): the keyword replaces the mapping's field
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: argument_list
+                has:
+                  kind: keyword_argument
+                  has:
+                    field: name
+                    regex: '^error_code$'
+                inside:
+                  kind: call
+                  has:
+                    field: function
+                    matches: bare-dict
     - kind: pair
       all:
         - has:
@@ -567,6 +728,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-translation-key
+        # dict({...}, translation_key=...): the keyword replaces the mapping's field
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: argument_list
+                has:
+                  kind: keyword_argument
+                  has:
+                    field: name
+                    regex: '^translation_key$'
+                inside:
+                  kind: call
+                  has:
+                    field: function
+                    matches: bare-dict
     - kind: pair
       all:
         - has:
@@ -590,6 +767,22 @@ rule:
                 precedes:
                   stopBy: end
                   matches: later-translation-domain
+        # dict({...}, translation_domain=...): the keyword replaces the mapping's field
+        - not:
+            inside:
+              kind: dictionary
+              inside:
+                kind: argument_list
+                has:
+                  kind: keyword_argument
+                  has:
+                    field: name
+                    regex: '^translation_domain$'
+                inside:
+                  kind: call
+                  has:
+                    field: function
+                    matches: bare-dict
     # A typed value under a key the rule cannot read as plainly some other
     # field: a name, an escape in the literal.
     - kind: pair
@@ -619,7 +812,7 @@ rule:
               kind: call
               has:
                 field: function
-                regex: '^(?:[\s(]|#[^\n]*)*dict(?:[\s)]|#[^\n]*)*$'
+                matches: bare-dict
               matches: reply-part
 files:
   - "tests/src/unit/**"
