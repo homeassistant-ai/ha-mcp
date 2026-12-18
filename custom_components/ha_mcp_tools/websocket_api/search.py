@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
-import probatio
+import voluptuous as vol
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
@@ -110,7 +110,7 @@ def do_search(  # noqa: PLR0915
     visibility = params.get("visibility")
 
     view = _resolve_registries(hass)
-    _check_registry_fields(view, registry_fields)
+    _check_registry_fields(view, params)
     diagnostics: dict[str, int] = {}
     partial_reasons: list[str] = []
     # Visibility degradation warnings (unknown category /
@@ -452,25 +452,23 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 # --- Entity join + scoring ---------------------------------------------------
-def _check_registry_fields(view: _RegistryView, names: list[str]) -> None:
-    """Refuse a name that is not a field of Core's entity registry record.
+def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> None:
+    """Validate ``registry_fields`` against the fields of Core's entity registry
+    record, so Core refuses one it lacks as it refuses the command's other keys.
 
     ``options`` is withheld: it holds a lock's or alarm panel's code in plain text.
     """
-    if not names:
+    if not params.get("registry_fields"):
         return
     # shortcut: the field names are read from an existing entry, so with an
     # empty entity registry every name is refused; no entity could carry one.
     entries = _all_entity_entries(view)
-    fields = dict(entries[0].as_partial_dict) if entries else {}
-    fields.pop("options", None)
-    unknown = [name for name in names if name not in fields]
-    if unknown:
-        raise probatio.Invalid(
-            f"{unknown} are not fields of the entity registry record, "
-            f"which has: {sorted(fields)}",
-            path=["registry_fields"],
-        )
+    fields = set(entries[0].as_partial_dict) if entries else set()
+    fields.discard("options")
+    vol.Schema(
+        {vol.Optional("registry_fields"): [vol.In(sorted(fields))]},
+        extra=vol.ALLOW_EXTRA,
+    )(dict(params))
 
 
 def _registry_values(

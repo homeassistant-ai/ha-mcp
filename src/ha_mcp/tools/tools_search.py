@@ -269,7 +269,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "With the component, also any field of Home Assistant's "
                     "entity registry record except options, such as disabled_by "
                     "or platform; name and labels keep the meaning above, and a "
-                    "field the record lacks is refused with the record's fields. "
+                    "field the record lacks is refused by Home Assistant, which "
+                    "lists the record's fields and calls the key registry_fields. "
                     "Without the component an unknown key is rejected."
                 ),
             ),
@@ -397,7 +398,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
-                or disabled_by
+                or disabled_by is not None
                 or include_config
                 or group_by_domain
                 or per_domain_limit is not None
@@ -498,7 +499,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     req, ctx, visibility=visibility, disabled_by=disabled_by
                 )
 
-        if disabled_by and not component_answered:
+        if disabled_by is not None and not component_answered:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.COMPONENT_NOT_INSTALLED,

@@ -3152,6 +3152,11 @@ exceptions:
   expr: '{''warnings'': ["Check the actions'' effects before sending them again: a second run would repeat any step the first one has already done."]}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/search/component.py
+  rule: core-value
+  symbol: ComponentSearchMixin._send_component_search
+  expr: disabled_by is not None
+  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
+- path: src/ha_mcp/tools/search/component.py
   rule: result-prose
   symbol: _component_listing_metadata
   expr: 'payload[''message''] = f''No {qualifier}entities found in area: {area}'''
@@ -5371,6 +5376,11 @@ exceptions:
   symbol: _require_created_resource_id
   expr: 'create_error_response(code=ErrorCode.SERVICE_CALL_FAILED, message=''Home Assistant reported the resource was created but returned no resource_id, so it cannot be updated or deleted by this tool'', context={''action'': action}, suggestions=[''Run ha_config_list_dashboard_resources() to locate the resource and confirm whether it was created''])'
   reason: HA-MCP's own report of what the tool did.
+- path: src/ha_mcp/tools/tools_search.py
+  rule: core-value
+  symbol: SearchTools.ha_search
+  expr: disabled_by is not None
+  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
 - path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: SearchTools.ha_get_overview

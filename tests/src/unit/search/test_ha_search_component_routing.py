@@ -197,13 +197,14 @@ class TestComponentPath:
         self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
     ) -> None:
         """A name ha_search does not know is a field of Core's entity registry
-        record to the component, which refuses one the record lacks."""
+        record to the component, and Home Assistant refuses one the record
+        lacks in its own words."""
         with routes(client, socket) as spies, pytest.raises(ToolError) as excinfo:
             await _search(client, query="kitchen", result_fields=["frobnicate"])
 
         refusal = str(excinfo.value)
-        assert "frobnicate" in refusal
-        assert "not fields of the entity registry record" in refusal
+        assert "value must be one of" in refusal
+        assert "Got 'frobnicate'" in refusal
         spies.states.assert_not_called()
 
     async def test_component_supported_search_types_still_route_component(

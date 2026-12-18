@@ -924,6 +924,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         request = _build_component_search_request(req, dashboard_split=dashboard_split)
         if visibility is not None:
             request["visibility"] = visibility
-        if disabled_by:
+        if disabled_by is not None:
             request["disabled_by"] = disabled_by
         return await ws.send_command("ha_mcp_tools/search", **request)
