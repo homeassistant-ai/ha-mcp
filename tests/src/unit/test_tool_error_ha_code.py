@@ -27,8 +27,8 @@ def test_a_body_without_a_string_code_has_none(text: str) -> None:
     assert tool_error_ha_code(ToolError(text)) is None
 
 
-@pytest.mark.parametrize("code", [None, ""])
-def test_a_failure_row_without_a_code_gets_no_key(code: object) -> None:
+def test_a_failure_row_without_a_code_gets_no_key() -> None:
     """A failure without a string code from Core (a lost connection, a fault
     on this side) gets no key rather than null."""
-    assert ha_error_code_field(code) == {}
+    assert ha_error_code_field(None) == {}
+    assert ha_error_code_field("") == {}

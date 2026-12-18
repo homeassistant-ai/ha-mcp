@@ -298,7 +298,7 @@
   "src/ha_mcp/client/rest_client.py": [
     {
       "expr": "'hassio' in components",
-      "line": 969,
+      "line": 880,
       "rule": "core-value",
       "symbol": "HomeAssistantClient._is_supervised_install",
       "why": "integration domain value compared with 'components'"
