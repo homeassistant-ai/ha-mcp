@@ -179,7 +179,7 @@ def do_search(  # noqa: PLR0915
                 r for r in scored_entities if r["entity_id"] not in hidden
             ]
         scored_entities.sort(
-            key=lambda r: (-r["score"], r["_name_rank"], r["entity_id"])
+            key=lambda r: (r["_name_rank"], r["_hidden"], -r["score"], r["entity_id"])
         )
         entity_total = len(scored_entities)
         page = scored_entities[offset : offset + limit]
@@ -592,8 +592,9 @@ def search_entities(
                 exact=exact,
             )
         rec["score"] = score
-        # Among equal scores: the queried entity ID first, then Core's name
-        # rank, then entities Core did not rank.
+        # The order: the queried entity ID first, then Core's name rank, then
+        # entities Core did not rank; within one, visible before hidden, then
+        # the score.
         rec["_name_rank"] = (
             -1 if rec["entity_id"] == query_lower else rank if rank is not None else 4
         )
