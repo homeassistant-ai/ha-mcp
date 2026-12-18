@@ -30,6 +30,14 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="typed-fallback",
         ),
         pytest.param(
+            'core_error_code((reply.get("error_code", "not_found")))\n',
+            True,
+            id="typed-fallback-in-parentheses",
+        ),
+        pytest.param(
+            '(core_error_code)("not_found")\n', True, id="helper-in-parentheses"
+        ),
+        pytest.param(
             'core_error_code(reply.get("error_code", FALLBACK))\n',
             True,
             id="fallback-from-a-name",
@@ -125,6 +133,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
         ),
         pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
         pytest.param(
+            'ws_failure_code({("error_code"): "not_found"})\n',
+            True,
+            id="typed-reply-key-in-parentheses",
+        ),
+        pytest.param(
             "ws_failure_code(\n"
             '    {"error_code": reply["error_code"], "translation_key": "service_not_found"}\n'
             ")\n",
@@ -173,6 +186,11 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             f'{_RUN}frozenset({{reply.get("error_code")}}))\n',
             False,
             id="expected-codes-from-a-reply-get",
+        ),
+        pytest.param(
+            f'{_RUN}frozenset({{reply.get(("error_code")), reply[("error_code")]}}))\n',
+            False,
+            id="expected-codes-reply-key-in-parentheses",
         ),
         pytest.param(
             "send.assert_awaited_once_with(\n"
