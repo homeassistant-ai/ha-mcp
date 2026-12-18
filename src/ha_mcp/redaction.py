@@ -755,6 +755,10 @@ class RedactSecretsMiddleware(Middleware):
             # ValueError carrying a credential would leak through. Mutating
             # args preserves the exception type and traceback.
             if redaction_enabled():
+                # A tool error's text is its error response as JSON.
+                exc.args = tuple(
+                    [await self._redact_error_arg(arg) for arg in exc.args]
+                )
                 secrets = with_serialized_variants(known_secret_values())
                 if secrets and getattr(exc, "args", None):
                     # scrub_obj covers non-string args too (dicts/lists a
@@ -778,6 +782,20 @@ class RedactSecretsMiddleware(Middleware):
         if structured is not None:
             result.structured_content = scrub_obj(structured, secrets)
         return result
+
+    async def _redact_error_arg(self, arg: Any) -> Any:
+        # Local import: redaction_configs imports this module.
+        from .redaction_configs import ConfigCredentialRedactor
+
+        if not isinstance(arg, str):
+            return arg
+        try:
+            parsed = json.loads(arg)
+        except ValueError:
+            return arg
+        redactor = ConfigCredentialRedactor(self._get_client)
+        redacted = await redactor.redact(parsed)
+        return json.dumps(redacted, indent=2, default=str) if redactor.changed else arg
 
     async def _redact_config_credentials(self, result: Any) -> None:
         # Local import: redaction_configs imports this module.

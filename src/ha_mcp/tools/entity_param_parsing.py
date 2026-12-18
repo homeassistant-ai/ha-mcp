@@ -3,9 +3,19 @@
 import json
 from typing import Any
 
-from ..errors import ErrorCode, create_error_response
+from ..errors import ErrorCode, create_error_response, create_validation_error
+from ..redaction import sentinel_option_keys
 from .coercion import parse_json_param, parse_string_list_param
 from .helpers import raise_tool_error
+
+
+def _unique_entity_ids(entity_ids: list[str]) -> list[str]:
+    """Each entity once, as the caller first spelled it: Core lowercases an
+    entity_id, so ``light.a`` and ``LIGHT.A`` are one entity."""
+    first: dict[str, str] = {}
+    for eid in entity_ids:
+        first.setdefault(eid.lower(), eid)
+    return list(first.values())
 
 
 def _parse_string_list_field(
@@ -129,6 +139,17 @@ def _parse_options_param(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "options sub-values must be dicts, got non-dict for: "
                     f"{', '.join(bad_subs)}",
+                )
+            )
+        if placeholders := sentinel_option_keys(parsed_opts):
+            raise_tool_error(
+                create_validation_error(
+                    "options carries redaction placeholders at: "
+                    + ", ".join(placeholders)
+                    + ". Home Assistant would store them over the real values. "
+                    "Leave out each domain entry that carries one: ha_set_entity "
+                    "updates only the domains that options names.",
+                    parameter="options",
                 )
             )
         return parsed_opts

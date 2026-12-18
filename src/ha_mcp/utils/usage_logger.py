@@ -325,6 +325,8 @@ def preserve_startup_collector() -> Iterator[None]:
 _SENSITIVE_PARAM_KEYS = frozenset(
     {
         "code",
+        # A lock's or alarm panel's code in its entity options.
+        "default_code",
         "pin",
         "password",
         "passwd",
@@ -435,6 +437,22 @@ def _names_only(
         else _REDACTED_VALUE
         for name, value in parameters.items()
     }
+
+
+def _masked_error(message: str) -> str:
+    """A structured error's text with the data beside its ``error`` object
+    masked as the parameters are; the ``error`` object keeps its code."""
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return message
+    if not isinstance(body, dict):
+        return message
+    masked = {
+        key: value if key == "error" else _redact_parameters(value)
+        for key, value in body.items()
+    }
+    return message if masked == body else json.dumps(masked, indent=2, default=str)
 
 
 def _error_codes(message: str) -> str:
@@ -620,6 +638,7 @@ class UsageLogger:
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
             redacted_parameters = _redact_parameters(parameters)
+            error_message = error_message and _masked_error(error_message)
             if shown := _NAMES_ONLY_TOOLS.get(tool_name):
                 # After the masking, which parses an object sent as a JSON string.
                 redacted_parameters = _names_only(redacted_parameters, shown)

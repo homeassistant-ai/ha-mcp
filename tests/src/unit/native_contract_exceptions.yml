@@ -821,6 +821,11 @@ exceptions:
   symbol: <module>
   expr: ('automation', 'script')
   reason: 'The domains the tool or command serves: each has its own Core API (automation and script configs, traces, scenes).'
+- path: src/ha_mcp/redaction_configs.py
+  rule: core-value
+  symbol: <module>
+  expr: ('lock', 'alarm_control_panel')
+  reason: 'HA-MCP''s own policy: the entity option domains whose default_code redact_secrets hides; it redacts every reply, with or without the component.'
 - path: src/ha_mcp/tools/addon_configuration.py
   rule: refusal
   symbol: build_config_payload
@@ -2196,6 +2201,11 @@ exceptions:
   symbol: _parse_options_param
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''options must be a dict mapping domain to a sub-dict (got {type(parsed_opts).__name__}), e.g. {{"sensor": {{"display_precision": 2}}}}'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/entity_param_parsing.py
+  rule: refusal
+  symbol: _parse_options_param
+  expr: 'create_validation_error(''options carries redaction placeholders at: '' + '', ''.join(placeholders) + ''. Home Assistant would store them over the real values. Leave out each domain entry that carries one: ha_set_entity updates only the domains that options names.'', parameter=''options'')'
+  reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
 - path: src/ha_mcp/tools/entity_param_parsing.py
   rule: refusal
   symbol: _parse_string_list_field
@@ -4761,6 +4771,11 @@ exceptions:
   symbol: EnergyTools._set_prefs
   expr: '{''message'': ''Energy prefs updated.''}'
   reason: HA-MCP's own report of what the tool did.
+- path: src/ha_mcp/tools/tools_entities.py
+  rule: core-value
+  symbol: _validate_enabled_constraint
+  expr: ('automation', 'script')
+  reason: 'HA-MCP''s own policy: it does not registry-disable these entities and names the domain''s own tool instead.'
 - path: src/ha_mcp/tools/tools_entities.py
   rule: refusal
   symbol: EntityTools._bulk_remove_entities
