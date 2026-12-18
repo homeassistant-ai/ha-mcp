@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from homeassistant.const import EntityCategory
 from homeassistant.helpers import entity_registry as er
 
 from .registry import (
@@ -17,9 +18,8 @@ from .registry import (
 # =============================================================================
 # ha_mcp_tools/search — search_visibility (opt-in hidden-set exclusion)
 # =============================================================================
-# HA's EntityCategory enum values (homeassistant.const). Mirrors the server
-# resolver's KNOWN_ENTITY_CATEGORIES so an unknown exclude_category hides nothing.
-_KNOWN_ENTITY_CATEGORIES = frozenset({"config", "diagnostic"})
+# Core's entity categories, so an unknown exclude_category hides nothing.
+_KNOWN_ENTITY_CATEGORIES = frozenset(category.value for category in EntityCategory)
 
 # Degradation warnings surfaced when a visibility dimension fails open (mirrors the
 # server resolver so the two paths emit byte-identical text — pinned by the

@@ -7,6 +7,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components.search import ItemType, Searcher
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
@@ -857,7 +858,7 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
     """Normalize HA's modern or historical explicit group membership."""
     if not isinstance(attributes, Mapping):
         return None
-    for key in ("group_entities", "entity_id"):
+    for key in (ATTR_GROUP_ENTITIES, ATTR_ENTITY_ID):
         raw = attributes.get(key)
         if isinstance(raw, (str, bytes, bytearray, Mapping)):
             continue
