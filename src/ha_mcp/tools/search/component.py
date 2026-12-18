@@ -28,6 +28,7 @@ from ..component_api import (
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
+    _ALLOWED_RESULT_FIELDS,
     _COMPOSED_NAME_FIELD,
     _ENTITY_RECORD_KEYS,
     _requested_enrichment,
@@ -208,11 +209,9 @@ def _build_component_search_request(
         "limit": (req.offset + req.limit) if dashboard_split else req.limit,
         "offset": 0 if dashboard_split else req.offset,
     }
-    membership_fields = _requested_membership(
-        _parse_component_result_fields(req.result_fields)
+    request.update(
+        _requested_field_params(_parse_component_result_fields(req.result_fields))
     )
-    if membership_fields:
-        request["result_fields"] = list(membership_fields)
     if req.query_text:
         request["query"] = req.query_text
     domain_filter = _normalized_domain_filter(req.domain_filter)
@@ -231,6 +230,22 @@ def _build_component_search_request(
         # it searches only when Core's valid_entity_id accepts the query.
         del request["search_types"]
     return request
+
+
+def _requested_field_params(parsed_result_fields: list[str] | None) -> dict[str, Any]:
+    """The request's ``result_fields`` (membership) and ``registry_fields``,
+    each only when a name of it was asked for."""
+    params = {
+        "result_fields": list(_requested_membership(parsed_result_fields)),
+        "registry_fields": _registry_fields(parsed_result_fields),
+    }
+    return {key: names for key, names in params.items() if names}
+
+
+def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
+    """The requested names that are not ha_search's own record keys: fields of
+    Home Assistant's entity registry record, which the component reads."""
+    return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
 
 
 def _dashboard_split_requested(req: _ResolvedSearch) -> bool:
@@ -564,14 +579,22 @@ def _shape_component_search_response(
         # area/floor/labels/aliases registry join; requested membership fields
         # append its opt-in state-derived metadata.
         membership = _requested_membership(parsed_result_fields)
+        # An entity outside the registry has no registry fields.
+        registry_fields = _registry_fields(parsed_result_fields)
         record_keys = (
             *_ENTITY_RECORD_KEYS,
             _COMPOSED_NAME_FIELD,
             "disabled_by",
             *_requested_enrichment(parsed_result_fields),
             *membership,
+            *registry_fields,
         )
-        conditional_keys = {_COMPOSED_NAME_FIELD, "disabled_by", *membership}
+        conditional_keys = {
+            _COMPOSED_NAME_FIELD,
+            "disabled_by",
+            *membership,
+            *registry_fields,
+        }
         entities = [
             {
                 key: rec.get(key)
@@ -691,6 +714,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         ctx: Context | None,
         *,
         visibility: VisibilityWire | None = None,
+        disabled_by: str | None = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve ha_search from the component; ``None`` ⇒ run the legacy path.
 
@@ -710,10 +734,12 @@ class ComponentSearchMixin(LegacySearchMixin):
             if not _dashboard_split_serviceable(req):
                 return None, False
             return await self._component_search_with_dashboards(
-                req, ctx, visibility=visibility
+                req, ctx, visibility=visibility, disabled_by=disabled_by
             )
         try:
-            raw = await self._send_component_search(req, visibility)
+            raw = await self._send_component_search(
+                req, visibility, disabled_by=disabled_by
+            )
         except Exception as exc:  # noqa: BLE001
             return await self._component_search_fallback(req, ctx, exc), False
         response = _shape_component_search_response(req, raw.get("result") or {})
@@ -777,6 +803,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         ctx: Context | None,
         *,
         visibility: VisibilityWire | None,
+        disabled_by: str | None = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve a ``dashboard``-including request from both legs (issue #2289).
 
@@ -797,7 +824,9 @@ class ComponentSearchMixin(LegacySearchMixin):
         is the tool's error (``component_failed``).
         """
         component_task = asyncio.ensure_future(
-            self._send_component_search(req, visibility, dashboard_split=True)
+            self._send_component_search(
+                req, visibility, dashboard_split=True, disabled_by=disabled_by
+            )
         )
         dashboard_task = asyncio.ensure_future(self._search_dashboards_leg(req))
         try:
@@ -878,6 +907,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         visibility: VisibilityWire | None = None,
         *,
         dashboard_split: bool = False,
+        disabled_by: str | None = None,
     ) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/search`` command over the per-client WebSocket.
 
@@ -894,4 +924,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         request = _build_component_search_request(req, dashboard_split=dashboard_split)
         if visibility is not None:
             request["visibility"] = visibility
+        if disabled_by:
+            request["disabled_by"] = disabled_by
         return await ws.send_command("ha_mcp_tools/search", **request)

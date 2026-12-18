@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
+import probatio
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
@@ -102,11 +103,14 @@ def do_search(  # noqa: PLR0915
     area_filter = params.get("area_filter")
     state_filter = params.get("state_filter")
     membership_requested = bool(params.get("result_fields"))
+    registry_fields = params.get("registry_fields") or []
+    disabled_by = params.get("disabled_by")
     # Opt-in visibility filter (search_visibility capability). A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
     visibility = params.get("visibility")
 
     view = _resolve_registries(hass)
+    _check_registry_fields(view, registry_fields)
     diagnostics: dict[str, int] = {}
     partial_reasons: list[str] = []
     # Visibility degradation warnings (unknown category /
@@ -160,6 +164,8 @@ def do_search(  # noqa: PLR0915
             state_filter=state_filter,
             include_membership=membership_requested,
             include_disabled=params.get("include_disabled", False),
+            registry_fields=registry_fields,
+            disabled_by=disabled_by,
         )
         # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
         # exactly where the legacy path drops ``visibility_hidden`` entities at the
@@ -446,6 +452,38 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 # --- Entity join + scoring ---------------------------------------------------
+def _check_registry_fields(view: _RegistryView, names: list[str]) -> None:
+    """Refuse a name that is not a field of Core's entity registry record.
+
+    ``options`` is withheld: it holds a lock's or alarm panel's code in plain text.
+    """
+    if not names:
+        return
+    # shortcut: the field names are read from an existing entry, so with an
+    # empty entity registry every name is refused; no entity could carry one.
+    entries = _all_entity_entries(view)
+    fields = dict(entries[0].as_partial_dict) if entries else {}
+    fields.pop("options", None)
+    unknown = [name for name in names if name not in fields]
+    if unknown:
+        raise probatio.Invalid(
+            f"{unknown} are not fields of the entity registry record, "
+            f"which has: {sorted(fields)}",
+            path=["registry_fields"],
+        )
+
+
+def _registry_values(
+    view: _RegistryView, entity_id: str, names: list[str]
+) -> dict[str, Any]:
+    """The named fields of the entity's registry record, none without one."""
+    entry = _reg_entity(view, entity_id) if names else None
+    if entry is None:
+        return {}
+    record = entry.as_partial_dict
+    return {name: record[name] for name in names}
+
+
 def _entity_candidates(
     hass: HomeAssistant, view: _RegistryView, include_disabled: bool
 ) -> Iterator[Any]:
@@ -471,6 +509,8 @@ def search_entities(
     state_filter: str | None,
     include_membership: bool = False,
     include_disabled: bool = False,
+    registry_fields: list[str] | None = None,
+    disabled_by: str | None = None,
 ) -> list[dict[str, Any]]:
     """Score every state, and with ``include_disabled`` every disabled registry
     entry without a state, against the query over the joined registry view."""
@@ -480,8 +520,15 @@ def search_entities(
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
     query_folded = query_lower.casefold()
-    for state in _entity_candidates(hass, view, include_disabled):
-        rec = _entity_record(state, view, include_membership=include_membership)
+    for state in _entity_candidates(hass, view, include_disabled or bool(disabled_by)):
+        rec = _entity_record(
+            state,
+            view,
+            include_membership=include_membership,
+            registry_fields=registry_fields or [],
+        )
+        if disabled_by and rec.get("disabled_by") != disabled_by:
+            continue
         if domain_filter and rec["domain"] != domain_filter:
             continue
         if rec["_hidden"] and not include_hidden:
@@ -651,7 +698,11 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
 
 
 def _entity_record(
-    state: Any, view: _RegistryView, *, include_membership: bool = False
+    state: Any,
+    view: _RegistryView,
+    *,
+    include_membership: bool = False,
+    registry_fields: list[str] | None = None,
 ) -> dict[str, Any]:
     """Join a state, or a disabled registry entry without one, with the
     entity/device/area/floor/label registries."""
@@ -719,14 +770,17 @@ def _entity_record(
         "_hidden": join["_hidden"],
         "_area_id": join["_area_id"],
         "_match_texts": match_texts,
+        "_registry": _registry_values(view, entity_id, registry_fields or []),
     }
 
 
 def _project_entity(
     rec: dict[str, Any], *, include_membership: bool = False
 ) -> dict[str, Any]:
-    """Strip internal ``_``-prefixed keys for the wire response."""
+    """Strip internal ``_``-prefixed keys for the wire response. Requested
+    registry fields come first, so a record key of the same name wins."""
     return {
+        **rec["_registry"],
         "entity_id": rec["entity_id"],
         "name": rec["name"],
         "friendly_name": rec["friendly_name"],

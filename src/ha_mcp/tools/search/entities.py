@@ -110,14 +110,18 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
-def _validate_result_field_names(parsed: list[str] | None) -> None:
+def _validate_result_field_names(
+    parsed: list[str] | None, *, registry_fields: bool = False
+) -> None:
     """Reject unknown ``result_fields`` names with the standard validation error.
 
     ``result_fields`` now drives area/floor/labels/aliases enrichment (issue #1813
     C1), so an unrecognised name is a hard error rather than a silently-empty
     projection: the server must know which fields to compute. Empty is rejected too
     (omit the parameter for full records). Called once in ``ha_search`` so both the
-    component and legacy serving paths share one contract.
+    component and legacy serving paths share one contract. With
+    ``registry_fields`` (the component serves the search) an unknown name is
+    a field of Core's entity registry record, which the component checks.
     """
     if parsed is None:
         return
@@ -130,7 +134,7 @@ def _validate_result_field_names(parsed: list[str] | None) -> None:
             )
         )
     unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
-    if unknown:
+    if unknown and not registry_fields:
         raise_tool_error(
             create_validation_error(
                 f"Unknown result_fields: {unknown}. "

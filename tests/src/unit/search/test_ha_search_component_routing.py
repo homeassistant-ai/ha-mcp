@@ -193,16 +193,17 @@ class TestComponentPath:
         }
         spies.bridge.assert_not_called()
 
-    async def test_unknown_result_field_rejected(
+    async def test_unknown_result_field_is_refused_against_cores_record(
         self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
     ) -> None:
-        """An unknown result_fields name is a hard validation error, rejected
-        before any backend was consulted."""
+        """A name ha_search does not know is a field of Core's entity registry
+        record to the component, which refuses one the record lacks."""
         with routes(client, socket) as spies, pytest.raises(ToolError) as excinfo:
             await _search(client, query="kitchen", result_fields=["frobnicate"])
 
-        assert "Unknown result_fields" in str(excinfo.value)
-        spies.component.assert_not_called()
+        refusal = str(excinfo.value)
+        assert "frobnicate" in refusal
+        assert "not fields of the entity registry record" in refusal
         spies.states.assert_not_called()
 
     async def test_component_supported_search_types_still_route_component(

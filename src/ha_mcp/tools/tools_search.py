@@ -11,10 +11,11 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..errors import create_validation_error
+from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from .component_advice import component_unusable_warning
 from .component_api import (
     component_supports,
     get_component_caps,
@@ -189,6 +190,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description="Include disabled entity registry entries, even when they have no state. Requires the component."
             ),
         ] = False,
+        disabled_by: Annotated[
+            str | None,
+            Field(
+                description="Only disabled entities with this reason, the disabled_by of Home Assistant's entity registry; an unknown reason is refused with Home Assistant's list. Includes disabled entities by itself and applies before the count and the page. Requires the component."
+            ),
+        ] = None,
         registry_type: Annotated[
             str | None,
             Field(
@@ -259,7 +266,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "member IDs are sorted, direct (not recursively expanded), "
                     "and omitted if visibility/include_hidden excludes a member. "
                     "Requesting member_entity_ids also retains is_group. "
-                    "An unknown key is rejected."
+                    "With the component, also any field of Home Assistant's "
+                    "entity registry record except options, such as disabled_by "
+                    "or platform; name and labels keep the meaning above, and a "
+                    "field the record lacks is refused with the record's fields. "
+                    "Without the component an unknown key is rejected."
                 ),
             ),
         ] = None,
@@ -386,6 +397,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
+                or disabled_by
                 or include_config
                 or group_by_domain
                 or per_domain_limit is not None
@@ -407,11 +419,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         _validate_search_types(parsed_search_types)
         parsed_fields = _search_list(fields, "fields")
 
-        # Validate result_fields once up front so BOTH serving paths reject an
-        # unknown enrichment key identically (the sub-paths re-parse the same raw
-        # value for their own projection).
+        # Validated once the route is known, below (the sub-paths re-parse the
+        # same raw value for their own projection).
         parsed_result_fields = _search_list(result_fields, "result_fields")
-        _validate_result_field_names(parsed_result_fields)
 
         # Normalise the caller-input strings once; the eligibility helper
         # below is purely a function of normalized inputs so it stays
@@ -442,6 +452,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         caps = await get_component_caps(self._client)
         served = component_supports(caps, "search")
+        # With the component, a name ha_search does not know is a registry
+        # field the component checks against Core's record.
+        _validate_result_field_names(parsed_result_fields, registry_fields=served)
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -481,8 +494,17 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 (
                     component_response,
                     component_answered,
-                ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
+                ) = await self._ha_search_via_component(
+                    req, ctx, visibility=visibility, disabled_by=disabled_by
+                )
 
+        if disabled_by and not component_answered:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.COMPONENT_NOT_INSTALLED,
+                    component_unusable_warning(caps, "disabled_by was not applied"),
+                )
+            )
         response = (
             component_response
             if component_response is not None

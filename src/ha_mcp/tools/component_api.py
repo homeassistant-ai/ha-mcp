@@ -599,6 +599,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "search_editor_bodies",
         "search_entity_membership",
         "search_entry_references",
+        "search_registry_fields",
         "search_unified",
         "search_visibility",
         "search_visibility_allowlist_authorization",

@@ -315,3 +315,103 @@ async def test_a_disabled_entity_comes_back_marked_when_asked(
     assert await found() == []
     (hit,) = await found(include_disabled=True)
     assert (hit["entity_id"], hit["disabled_by"]) == ("sensor.spare", "user")
+
+
+def _spare(
+    entity_registry: er.EntityRegistry,
+    object_id: str,
+    disabled_by: er.RegistryEntryDisabler | None,
+) -> er.RegistryEntry:
+    return entity_registry.async_get_or_create(
+        "sensor",
+        "test",
+        object_id,
+        suggested_object_id=object_id,
+        original_name=f"Spare {object_id}",
+        disabled_by=disabled_by,
+    )
+
+
+async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    record = dict(entry.as_partial_dict)
+    # options holds a lock's code; name and labels are ha_search's own keys.
+    for withheld in ("options", "name", "labels"):
+        del record[withheld]
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="sensor.spare",
+        include_disabled=True,
+        result_fields=list(record),
+    )
+
+    assert result["entities"] == [json.loads(json.dumps(record))]
+
+
+async def test_disabled_by_keeps_only_that_reason_before_the_count(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare_user", er.RegistryEntryDisabler.USER)
+    _spare(entity_registry, "spare_integration", er.RegistryEntryDisabler.INTEGRATION)
+    _spare(entity_registry, "spare_enabled", None)
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        disabled_by="user",
+        limit=1,
+    )
+
+    assert [hit["entity_id"] for hit in result["entities"]] == ["sensor.spare_user"]
+    assert result["entity_total_matches"] == 1
+
+
+@pytest.mark.parametrize(
+    ("params", "named"),
+    [
+        ({"result_fields": ["entity_id", "options"]}, "options"),
+        ({"disabled_by": "nobody"}, "integration"),
+    ],
+)
+async def test_home_assistant_refuses_a_registry_field_or_reason_it_lacks(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    params: dict[str, Any],
+    named: str,
+) -> None:
+    _spare(entity_registry, "spare", None)
+
+    refusal = await _refusal(
+        component_core_client, tmp_path, monkeypatch, query="spare", **params
+    )
+
+    assert refusal["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert named in refusal["error"]["message"]
+
+
+async def test_without_the_component_disabled_by_is_refused(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refusal = await _refusal(
+        core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"
+    )
+
+    assert refusal["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert "disabled_by was not applied" in refusal["error"]["message"]
