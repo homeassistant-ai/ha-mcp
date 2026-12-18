@@ -193,7 +193,9 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="expected-codes-from-a-reply-get",
         ),
         pytest.param(
-            f'{_RUN}frozenset({{reply.get(("error_code")), reply[("error_code")]}}))\n',
+            f"{_RUN}frozenset(\n"
+            '    {reply.get(("error_code")), reply[("error_code")], (reply.get)("error_code")}\n'
+            "))\n",
             False,
             id="expected-codes-reply-key-in-parentheses",
         ),

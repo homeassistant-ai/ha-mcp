@@ -67,7 +67,14 @@ utils:
         kind: call
         has:
           field: function
-          kind: attribute
+          any:
+            - kind: attribute
+            - kind: parenthesized_expression
+              has:
+                stopBy:
+                  not:
+                    kind: parenthesized_expression
+                kind: attribute
   # A comment between arguments is no argument and takes no position.
   argument:
     not:
