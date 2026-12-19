@@ -714,8 +714,9 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
     def _build_helper_registry_map(
         prefetched_registry: Any,
         helper_types: set[str],
-    ) -> dict[str, tuple[str, str | None]]:
-        """Map each storage helper's ``unique_id`` to its current ``(entity_id, name)``.
+    ) -> dict[tuple[str, str], tuple[str, str | None]]:
+        """Map each storage helper's type and ``unique_id`` to its current
+        ``(entity_id, name)``: each type numbers its own storage ids.
 
         Derived from the entity-registry snapshot the ha_search orchestrator
         already fetched — never fetched here, so the map adds no request
@@ -738,7 +739,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             isinstance(prefetched_registry, dict) and prefetched_registry.get("success")
         ):
             return {}
-        out: dict[str, tuple[str, str | None]] = {}
+        out: dict[tuple[str, str], tuple[str, str | None]] = {}
         for entry in prefetched_registry.get("result") or []:
             if not isinstance(entry, dict):
                 continue
@@ -749,7 +750,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             if not uid or not entity_id:
                 continue
             current_name = entry.get("name") or entry.get("original_name")
-            out[uid] = (entity_id, current_name)
+            out[entry["platform"], uid] = (entity_id, current_name)
         return out
 
     async def search_helper_type(
@@ -759,7 +760,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         exact_match: bool,
         semaphore: asyncio.Semaphore,
         *,
-        registry_by_uid: dict[str, tuple[str, str | None]] | None = None,
+        registry_by_key: dict[tuple[str, str], tuple[str, str | None]] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """Fetch one storage helper type via WS list and return query matches.
 
@@ -773,7 +774,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         zero-match from a partial backend outage (helpers run on every
         default ``ha_search`` call).
 
-        ``registry_by_uid`` maps a helper's storage ``unique_id`` to its
+        ``registry_by_key`` maps a helper's type and storage id to its
         CURRENT ``(entity_id, name)`` from the entity registry (built by
         ``_deep_search_helpers`` from the orchestrator's registry snapshot). A
         UI rename updates only the registry, so the ``<type>/list`` record
@@ -785,7 +786,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         ``deep_search`` callers with no snapshot) degrades to the storage
         values — today's behaviour.
         """
-        registry_by_uid = registry_by_uid or {}
+        registry_by_key = registry_by_key or {}
         async with semaphore:
             try:
                 resp = await self.client.send_websocket_message(
@@ -810,8 +811,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     # rename; fall back to the storage-derived values when this
                     # helper isn't in the snapshot (or no snapshot was handed
                     # down at all).
-                    reg_entity_id, reg_name = registry_by_uid.get(
-                        helper_id, (None, None)
+                    reg_entity_id, reg_name = registry_by_key.get(
+                        (helper_type, helper_id), (None, None)
                     )
                     entity_id = reg_entity_id or f"{helper_type}.{helper_id}"
                     display_name = reg_name or storage_name
@@ -887,7 +888,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
 
         ``prefetched_registry`` is the orchestrator's already-fetched
         ``config/entity_registry/list`` response, reused (never re-fetched here)
-        to map each storage helper's ``unique_id`` to its CURRENT entity_id +
+        to map each storage helper's type and id to its CURRENT entity_id +
         name so a UI rename doesn't hide the helper from a search for its new
         name (#1794). ``None`` on the direct ``deep_search`` path yields an
         empty map and storage-name-only matching.
@@ -895,7 +896,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         helper_types, types_failed = await storage_helper_types(self.client)
         failed_type_count = int(types_failed)
 
-        registry_by_uid = self._build_helper_registry_map(
+        registry_by_key = self._build_helper_registry_map(
             prefetched_registry, set(helper_types)
         )
 
@@ -907,7 +908,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     query_lower,
                     exact_match,
                     semaphore,
-                    registry_by_uid=registry_by_uid,
+                    registry_by_key=registry_by_key,
                 )
                 for ht in helper_types
             ],

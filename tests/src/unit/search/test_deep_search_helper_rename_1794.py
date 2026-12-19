@@ -108,6 +108,32 @@ async def test_a_renamed_helper_is_found_by_its_current_name(
 
 
 @pytest.mark.usefixtures("config")
+async def test_two_helper_types_sharing_a_storage_id_keep_their_own_entities(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    suffix: str,
+) -> None:
+    """Each type numbers its own storage ids, so an input_boolean and a
+    counter of one name share one; each keeps its own registry entry."""
+    renamed = {
+        (
+            helper_type,
+            await _renamed(hass, core_client, entity_registry, suffix, helper_type),
+        )
+        for helper_type in ("input_boolean", "counter")
+    }
+    snapshot = await core_client.send_websocket_message(_REGISTRY_LIST)
+
+    helpers = await _search_helpers(core_client, f"Old Name {suffix}", snapshot)
+
+    assert len({entity_registry.entities[eid].unique_id for _, eid in renamed}) == 1
+    assert {
+        (helper["helper_type"], helper["entity_id"]) for helper in helpers
+    } == renamed
+
+
+@pytest.mark.usefixtures("config")
 async def test_the_pre_rename_name_still_finds_the_renamed_helper(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
