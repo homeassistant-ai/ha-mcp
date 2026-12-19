@@ -276,8 +276,42 @@ async function policyClearPin() {
 function policyShowPendingMessage(list, message, {emphasis = true, isError = false} = {}) {
   delete list.dataset.pendingTokens;
   list.classList.add('backup-empty');
+  const focusLeaves = list !== document.activeElement && list.contains(document.activeElement);
   list.innerHTML = emphasis ? '<em>' + escapeHtml(message) + '</em>' : escapeHtml(message);
+  if (focusLeaves) policyFocusPendingList();
+  policySyncBulkActions();
   policyAnnouncePending(message, {isError});
+}
+
+// A decided or expired card leaves the page, and the bar hides once fewer
+// than two cards remain. Focus that was on one of their buttons stays at the
+// list instead of dropping to the top of the page.
+function policyFocusPendingList() {
+  const list = document.getElementById('policy-pending-list');
+  list.tabIndex = -1;
+  list.focus();
+}
+
+function policyPendingCards() {
+  return Array.from(document.getElementById('policy-pending-list').querySelectorAll('[data-pending-token]'));
+}
+
+// Approve all / Deny all are offered once a second card makes them save a
+// click. The list is polled, so a label is written only when it changed.
+function policySyncBulkActions() {
+  const bar = document.getElementById('policy-pending-bulk');
+  if (!bar) return;
+  const count = policyPendingCards().length;
+  if (count < 2 && bar.contains(document.activeElement)) policyFocusPendingList();
+  bar.hidden = count < 2;
+  for (const [id, key, label] of [
+    ['policy-approve-all-btn', 'policies.pending.approve_all', 'Approve all'],
+    ['policy-deny-all-btn', 'policies.pending.deny_all', 'Deny all'],
+  ]) {
+    const button = document.getElementById(id);
+    const text = t(key, {count}, label + ' (' + count + ')');
+    if (button.textContent !== text) button.textContent = text;
+  }
 }
 
 // The list is polled, so only a changed message is written here: a rewrite
@@ -406,7 +440,11 @@ async function policyLoadPending() {
     }
     return card;
   });
-  existing.forEach(card => card.remove());
+  existing.forEach(card => {
+    const focusLeaves = card.contains(document.activeElement);
+    card.remove();
+    if (focusLeaves) policyFocusPendingList();
+  });
   // Walk backwards to retain server order without moving the focused card.
   // Other cards can move around it if the queue is reordered.
   let next = null;
@@ -418,6 +456,7 @@ async function policyLoadPending() {
     }
     next = card;
   }
+  policySyncBulkActions();
   if (queueChanged) changed.unshift(t(
     'policies.pending.announcement',
     {count: pending.length},
@@ -429,74 +468,144 @@ async function policyLoadPending() {
   return pending;
 }
 
-async function policyDecide(token, action) {
-  let resp;
+async function policyReportDecisionFailure(resp) {
+  // Only a body that actually parsed can carry a server message, so an
+  // unparsable one leaves serverError empty rather than standing in with the
+  // status line: a stand-in reads as a server message to both branches that
+  // consult it — the 503 default and the generic detail — and shadows the
+  // translated line meant to cover exactly this case.
+  let body = {};
+  let serverError = '';
   try {
-    resp = await fetch('./api/policy/' + action, {
+    body = (await resp.json()) || {};
+    if (typeof body.error === 'string') serverError = body.error;
+  } catch (_) { /* not JSON — no server message to show */ }
+  if (resp.status === 409 && body.current_decision) {
+    // current_decision is a backend enum, not display text: interpolating it
+    // raw leaves an English word inside a translated sentence.
+    const decision = t(
+      'policies.pending.decision.' + body.current_decision,
+      {},
+      body.current_decision
+    );
+    alert(t(
+      'policies.pending.already_decided',
+      {decision},
+      'This approval was already ' + decision + ', possibly by another tab or session.'
+    ));
+  } else if (resp.status === 404) {
+    alert(t('policies.pending.invalid_token', {}, 'This approval token is no longer valid (already consumed or expired).'));
+  } else if (resp.status === 503) {
+    // Same three causes as policyLoadPending's 503, answered the same way.
+    // The 503 body is a fixed English paragraph, so folding it into
+    // 'policies.pending.action_failed' spliced five English lines into the
+    // middle of a translated clause.
+    if (policyState.enabledKnown && !policyState.enabled) {
+      alert(t(
+        'policies.pending.disabled',
+        {},
+        'Tool Security Policies is turned off. Toggle it on (top of this tab or in Server Settings) and restart the App (add-on) to enable gating.'
+      ));
+    } else {
+      // Feature is on (or we could not determine the flag). The server's
+      // message names which of the remaining causes applied, so it stands
+      // on its own rather than inside a sentence. Without one — a 503 from
+      // an ingress or reverse proxy in front of us — the translated line is
+      // all the user gets, which is what policyLoadPending does too.
+      alert(serverError || t(
+        'policies.pending.unavailable',
+        {},
+        'Live approvals unavailable. Check the App (add-on) log for ImportError / RuntimeError details.'
+      ));
+    }
+  } else {
+    const detail = serverError || resp.statusText || 'HTTP ' + resp.status;
+    alert(t('policies.pending.action_failed', {detail}, 'Approval action failed: ' + detail));
+  }
+}
+
+// Returns the response, or undefined after alerting that the request never
+// reached the server.
+async function policyPostDecision(action, body) {
+  try {
+    return await fetch('./api/policy/' + action, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({token: token}),
+      body: JSON.stringify(body),
     });
   } catch (e) {
     alert(t('errors.network', {message: e.message}, 'Network error: ' + e.message));
-    return;
   }
-  if (!resp.ok) {
-    // Only a body that actually parsed can carry a server message, so an
-    // unparsable one leaves serverError empty rather than standing in with the
-    // status line: a stand-in reads as a server message to both branches that
-    // consult it — the 503 default and the generic detail — and shadows the
-    // translated line meant to cover exactly this case.
-    let body = {};
-    let serverError = '';
-    try {
-      body = (await resp.json()) || {};
-      if (typeof body.error === 'string') serverError = body.error;
-    } catch (_) { /* not JSON — no server message to show */ }
-    if (resp.status === 409 && body.current_decision) {
-      // current_decision is a backend enum, not display text: interpolating it
-      // raw leaves an English word inside a translated sentence.
-      const decision = t(
-        'policies.pending.decision.' + body.current_decision,
-        {},
-        body.current_decision
-      );
-      alert(t(
-        'policies.pending.already_decided',
-        {decision},
-        'This approval was already ' + decision + ', possibly by another tab or session.'
-      ));
-    } else if (resp.status === 404) {
-      alert(t('policies.pending.invalid_token', {}, 'This approval token is no longer valid (already consumed or expired).'));
-    } else if (resp.status === 503) {
-      // Same three causes as policyLoadPending's 503, answered the same way.
-      // The 503 body is a fixed English paragraph, so folding it into
-      // 'policies.pending.action_failed' spliced five English lines into the
-      // middle of a translated clause.
-      if (policyState.enabledKnown && !policyState.enabled) {
-        alert(t(
-          'policies.pending.disabled',
-          {},
-          'Tool Security Policies is turned off. Toggle it on (top of this tab or in Server Settings) and restart the App (add-on) to enable gating.'
-        ));
-      } else {
-        // Feature is on (or we could not determine the flag). The server's
-        // message names which of the remaining causes applied, so it stands
-        // on its own rather than inside a sentence. Without one — a 503 from
-        // an ingress or reverse proxy in front of us — the translated line is
-        // all the user gets, which is what policyLoadPending does too.
-        alert(serverError || t(
-          'policies.pending.unavailable',
-          {},
-          'Live approvals unavailable. Check the App (add-on) log for ImportError / RuntimeError details.'
-        ));
-      }
-    } else {
-      const detail = serverError || resp.statusText || 'HTTP ' + resp.status;
-      alert(t('policies.pending.action_failed', {detail}, 'Approval action failed: ' + detail));
+}
+
+async function policyDecide(token, action) {
+  const resp = await policyPostDecision(action, {token: token});
+  if (!resp) return;
+  if (!resp.ok) await policyReportDecisionFailure(resp);
+  await policyLoadPending();
+}
+
+function policyToolTally(cards) {
+  const perTool = new Map();
+  for (const card of cards) {
+    const tool = card.querySelector('strong').textContent;
+    perTool.set(tool, (perTool.get(tool) || 0) + 1);
+  }
+  return Array.from(perTool, ([tool, calls]) => tool + ' × ' + calls);
+}
+
+// Decides the cards on the page, never "whatever is pending": a request that
+// arrives after the click was not shown to the person deciding.
+async function policyDecideAll(action) {
+  const cards = policyPendingCards();
+  if (!cards.length) return;
+  const count = cards.length;
+  if (action === 'approve') {
+    const tools = policyToolTally(cards).join('\n');
+    if (!confirm(t(
+      'policies.pending.confirm_approve_all',
+      {count, tools},
+      'Approve all ' + count + ' pending requests?\n\n' + tools + '\n\nEach runs with the arguments shown on its card.'
+    ))) return;
+  }
+  const focused = document.activeElement;
+  const tokens = cards.map(card => card.dataset.pendingToken);
+  // A second click, on either button, would send the same cards again and
+  // report that none of them was decided.
+  const buttons = ['approve', 'deny'].map(name => document.getElementById('policy-' + name + '-all-btn'));
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const resp = await policyPostDecision(action, {tokens});
+    if (!resp) return;
+    if (!resp.ok) {
+      await policyReportDecisionFailure(resp);
+      return;
+    }
+    const results = (await resp.json()).results;
+    const applied = cards.filter(card => results[card.dataset.pendingToken] === 'applied').length;
+    const parts = [action === 'approve'
+      ? t('policies.pending.bulk_approved', {applied, count}, 'Approved ' + applied + ' of ' + count + ' requests.')
+      : t('policies.pending.bulk_denied', {applied, count}, 'Denied ' + applied + ' of ' + count + ' requests.')];
+    // The cards are about to leave the page, so say here which were not decided.
+    for (const [outcome, fallback] of [
+      ['expired', 'Expired before your decision: '],
+      ['already_decided', 'Already decided: '],
+      ['unknown_token', 'No longer pending: '],
+    ]) {
+      const tools = policyToolTally(cards.filter(card => results[card.dataset.pendingToken] === outcome)).join(', ');
+      if (tools) parts.push(t('policies.pending.bulk_' + outcome, {tools}, fallback + tools + '.'));
+    }
+    showToast(parts.join(' '), {isError: applied < count});
+  } finally {
+    await policyLoadPending();
+    buttons.forEach(button => { button.disabled = false; });
+    // A disabled button can lose focus to the page; give it back unless the
+    // person has moved on, or to the list when the bar has gone.
+    if (document.activeElement === document.body && buttons.includes(focused)) {
+      if (focused.closest('[hidden]')) policyFocusPendingList();
+      else focused.focus();
     }
   }
-  policyLoadPending();
 }
 
 // Shared failed-save handling for the three feature-flag toggles (policy
@@ -562,6 +671,10 @@ async function handleFailedFlagSave(checkbox, previous, saved, spec) {
 }
 
 document.getElementById('policy-save-global-btn').addEventListener('click', () => policyWriteOnce(saveGlobalSettings));
+for (const action of ['approve', 'deny']) {
+  const button = document.getElementById('policy-' + action + '-all-btn');
+  if (button) button.addEventListener('click', () => policyDecideAll(action));
+}
 document.getElementById('policy-set-pin-btn').addEventListener('click', policySetPin);
 // Removing the PIN can also save the policy (it switches event decisions
 // off when they were on), so it queues like any other policy write.

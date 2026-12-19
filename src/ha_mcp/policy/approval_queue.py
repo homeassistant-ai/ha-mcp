@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import secrets
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -242,19 +243,25 @@ class ApprovalQueue:
         thing from a token nobody ever issued, and a caller that has to
         tell the user which one it was cannot get that from a bool.
         """
-        action = "approve" if decision == "approve" else "deny"
-        if self._expire(token, action):
+        if self._expire([token], decision):
             return DecisionOutcome.EXPIRED
+        return self._decide_swept(token, decision)
+
+    def _decide_swept(
+        self, token: str, action: Literal["approve", "deny"]
+    ) -> DecisionOutcome:
+        """Decide ``token`` after ``_expire`` has swept and reported on it."""
         entry = self._by_token.get(token)
         if entry is None:
             # WARNING because on a security-gating endpoint this means
             # either a UI bug, a stale tab racing the sweeper, or an
             # attacker probing tokens -- operator should see it. An entry
-            # that merely ran out of TTL is handled above, at INFO, so a
-            # late click on a phone notification does not read as a probe.
+            # that merely ran out of TTL was reported by ``_expire``, at
+            # INFO, before this ran, so a late click on a phone notification
+            # does not read as a probe.
             logger.warning("approval_queue.%s: unknown token %s", action, token)
             return DecisionOutcome.UNKNOWN_TOKEN
-        if entry.decide("approved" if decision == "approve" else "denied"):
+        if entry.decide("approved" if action == "approve" else "denied"):
             return DecisionOutcome.APPLIED
         # INFO -- could be a legitimate race (two approvers, or a quick
         # double-click) rather than a security signal.
@@ -266,16 +273,36 @@ class ApprovalQueue:
         )
         return DecisionOutcome.ALREADY_DECIDED
 
+    def decide_many(
+        self, tokens: Iterable[str], decision: Literal["approve", "deny"]
+    ) -> dict[str, DecisionOutcome]:
+        """Decide each listed token once and say what happened to each.
+
+        Only the listed tokens: the caller names what it showed the user.
+        One sweep covers the whole list: a sweep per token would remove an
+        expired neighbour before its own turn and report it as unknown.
+        Nothing awaits between the sweep and the decisions, so no other task
+        can remove a listed token in between and turn it into an unknown one.
+        """
+        listed = list(dict.fromkeys(tokens))
+        expired = self._expire(listed, decision)
+        return {
+            token: DecisionOutcome.EXPIRED
+            if token in expired
+            else self._decide_swept(token, decision)
+            for token in listed
+        }
+
     def approve(self, token: str) -> bool:
         """Mark the entry approved. False if unknown, expired or already decided.
 
         The sweep is what makes the TTL binding for every decider, not only
-        for the ones that happen to read the queue first. The settings UI
-        calls ``get`` before approving and so expires the entry on the way
-        in; a decision arriving on the event bus does not, and without this
-        an entry whose TTL elapsed while its caller was retrying could still
-        be approved -- waking a retry that is holding the same row and
-        dispatching the tool long after the window closed.
+        for the ones that happen to read the queue first. The settings UI's
+        single-card route calls ``get`` before approving and so expires the
+        entry on the way in; a decision arriving on the event bus does not,
+        and without this an entry whose TTL elapsed while its caller was
+        retrying could still be approved -- waking a retry that is holding
+        the same row and dispatching the tool long after the window closed.
         """
         return self.decide_with_outcome(token, "approve") is DecisionOutcome.APPLIED
 
@@ -287,24 +314,24 @@ class ApprovalQueue:
         """
         return self.decide_with_outcome(token, "deny") is DecisionOutcome.APPLIED
 
-    def _expire(self, token: str, action: str) -> bool:
-        """Sweep, and report whether ``token`` is gone because its TTL ran out.
+    def _expire(self, tokens: Iterable[str], action: str) -> set[str]:
+        """Sweep, and report which of ``tokens`` are gone because their TTL ran out.
 
         The sweep is what makes the TTL binding for a decision, and the
         return value is what keeps an ordinary expiry distinguishable from
         an unknown token: both leave the queue without the entry, but only
         one of them is worth an operator's attention.
         """
-        known_before = token in self._by_token
+        known_before = [token for token in tokens if token in self._by_token]
         self._sweep_expired()
-        if known_before and token not in self._by_token:
+        expired = {token for token in known_before if token not in self._by_token}
+        for token in expired:
             logger.info(
                 "approval_queue.%s: token %s expired before the decision reached it",
                 action,
                 token,
             )
-            return True
-        return False
+        return expired
 
     def remove(self, token: str) -> None:
         self._by_token.pop(token, None)
