@@ -2330,7 +2330,7 @@ def trigger_dev_addon_update(
         # store registry (inherited from the base image) does not re-scan local
         # addons on its own, so ``/update`` returns "No update available" and
         # the inaddon session ERRORs at setup (issue #1594). ``/store/reload``
-        # forces the re-scan, like ``build_image._reload_store`` does before the
+        # forces the re-scan, like ``store_calls.reload_store`` does before the
         # bake installs its freshly-staged local addons.
         #
         # Best-effort, NOT hard-fail: the reload sits on the setup path of every
