@@ -86,15 +86,20 @@ def _is_cloudhooks(value: Any) -> bool:
     )
 
 
-def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
-    """A JSON-Patch op on a ``webhook_id`` key, which only a webhook trigger has."""
+def _is_patch_on(node: dict[str, Any], suffixes: str | tuple[str, ...]) -> bool:
+    """A JSON-Patch op whose path ends in one of ``suffixes``."""
     path = node.get("path")
     return (
         "op" in node
         and "value" in node
         and isinstance(path, str)
-        and path.endswith("/webhook_id")
+        and path.endswith(suffixes)
     )
+
+
+def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
+    """A JSON-Patch op on a ``webhook_id`` key, which only a webhook trigger has."""
+    return _is_patch_on(node, "/webhook_id")
 
 
 def _holds_code(node: Any) -> bool:
@@ -103,18 +108,13 @@ def _holds_code(node: Any) -> bool:
 
 def _is_code_patch(node: dict[str, Any], suffix: str) -> bool:
     """A JSON-Patch op whose path is a code domain's options plus ``suffix``."""
-    path = node.get("path")
-    return (
-        "op" in node
-        and "value" in node
-        and isinstance(path, str)
-        and any(path.endswith(f"/{domain}{suffix}") for domain in _CODE_DOMAINS)
-    )
+    return _is_patch_on(node, tuple(f"/{domain}{suffix}" for domain in _CODE_DOMAINS))
 
 
 def default_code_redacted(domain: str, options: dict[str, Any]) -> dict[str, Any]:
     """A code domain's entity options with their ``default_code`` replaced while
-    ``redact_secrets`` is on, for text the response redaction cannot read."""
+    ``redact_secrets`` is on, for text the response redaction cannot read;
+    another domain's options come back unchanged."""
     if (
         not redaction_enabled()
         or domain not in _CODE_DOMAINS

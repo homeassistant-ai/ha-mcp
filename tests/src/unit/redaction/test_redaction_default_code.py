@@ -237,6 +237,7 @@ async def test_an_edit_backups_diff_does_not_show_the_code(
     assert CODE not in text
 
 
+@pytest.mark.parametrize("door", ["lock"], indirect=True)
 async def test_another_domains_default_code_option_stays_readable(
     core_client: HomeAssistantClient,
     door: str,
