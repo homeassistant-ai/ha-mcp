@@ -254,6 +254,11 @@ exceptions:
   symbol: _request
   expr: '{''error'': f''The app refused the WebSocket handshake: {exc.message}''}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: custom_components/ha_mcp_tools/app_ingress.py
+  rule: string-list
+  symbol: <module>
+  expr: _FRAMING_HEADERS = frozenset({'content-encoding', 'content-length', 'transfer-encoding'})
+  reason: HTTP framing headers of the wire encoding aiohttp undid, removed from HA-MCP's own reply of the decoded body; not Home Assistant values.
 - path: custom_components/ha_mcp_tools/automation_config.py
   rule: core-value
   symbol: <module>
@@ -1309,6 +1314,16 @@ exceptions:
   symbol: list_backups
   expr: 'listing[''warnings''] = [f"Partial list: these backup agents failed to list their backups: {'', ''.join(failed)}"]'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/backup_snapshot.py
+  rule: result-prose
+  symbol: create_backup
+  expr: 'warnings.append(f"The name {given_name!r} was not sent: the backup was made with backup/generate_with_automatic_settings, and Home Assistant stored it as {entry.get(''name'')!r}")'
+  reason: HA-MCP's own report of what the tool did, passing on the name Home Assistant stored the backup under.
+- path: src/ha_mcp/tools/backup_snapshot.py
+  rule: result-prose
+  symbol: create_backup
+  expr: 'warnings.append(f"The backup Home Assistant lists does not hold {'', ''.join(missing)}.")'
+  reason: Passes on what Core returned for the backup it made (the apps its entry lists), beside the apps the caller asked for.
 - path: src/ha_mcp/tools/backup_snapshot_restore.py
   rule: refusal
   symbol: _check_restore_request
@@ -2477,13 +2492,13 @@ exceptions:
 - path: src/ha_mcp/tools/hacs_github.py
   rule: result-prose
   symbol: _outcome
-  expr: 'warnings.append(f"The Marketplace did not report its GitHub state ({err}): {_unanswered_why(outcome.entry_state)}. Read store.github_connected with ha_get_hacs_info(action=''search'').")'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+  expr: '{''message'': ''The sign-in flow ended, and the Marketplace reports GitHub as connected.''}'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/hacs_github.py
   rule: result-prose
   symbol: _outcome
-  expr: '{''message'': ''The sign-in flow ended, and the Marketplace reports GitHub as connected.''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+  expr: 'warnings.append(f"The Marketplace did not report its GitHub state ({err}); {_entry_after(outcome)}. Read store.github_connected with ha_get_hacs_info(action=''search'').")'
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/hacs_own_repository.py
   rule: refusal
   symbol: route_own_repository_download
@@ -2669,6 +2684,11 @@ exceptions:
   symbol: history_fields
   expr: create_validation_error(str(exc), parameter='fields')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/history_pages.py
+  rule: result-prose
+  symbol: resolve_entities
+  expr: warnings.append(f"Home Assistant resolved the target to no primary entities; it also holds {', '.join(left_out)}, which entity_ids can name.")
+  reason: Passes on what Core's own resolution of the target (extract_from_target with primary_entities_only false) holds beyond the primary entities it read.
 - path: src/ha_mcp/tools/history_response.py
   rule: result-prose
   symbol: summary_warnings
@@ -3511,11 +3531,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/system_health_sections.py
   rule: result-prose
-  symbol: read_supervisor
-  expr: '{''error'': f''Supervisor data not available: {exc}''}'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/system_health_sections.py
-  rule: result-prose
   symbol: read_zha_network
   expr: section['hint'] = f"Showing {limit} of {len(devices)} devices. Use ha_manage_radio(radio='zigbee', command='zha/devices') for the full list."
   reason: Discloses an HA-MCP response or workload bound.
@@ -3562,13 +3577,23 @@ exceptions:
 - path: src/ha_mcp/tools/system_restart.py
   rule: result-prose
   symbol: restart_home_assistant
-  expr: '{''message'': ''Home Assistant restart scheduled. This MCP server runs inside Home Assistant and goes down with it; calls fail until it is back (1-5 minutes).''}'
-  reason: HA-MCP's own report of what the tool did.
+  expr: '{''warnings'': [''Connection will be lost during restart. Wait for Home Assistant to become available again.'']}'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/system_restart.py
   rule: result-prose
   symbol: restart_home_assistant
-  expr: '{''warnings'': [''Connection will be lost during restart. Wait for Home Assistant to become available again.'']}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+  expr: '{''message'': ''Home Assistant restart scheduled. This MCP server runs inside Home Assistant and goes down with it; calls fail until it is back.''}'
+  reason: HA-MCP's own report of what the tool did.
+- path: src/ha_mcp/tools/system_restart.py
+  rule: result-prose
+  symbol: _embedded_precheck
+  expr: 'warnings.append(f"safe_mode: {described or ''no description could be read.''} This server is a custom integration, so it stays down until Home Assistant is next restarted normally.")'
+  reason: Passes on Core's own description of the restart service's safe_mode field, beside HA-MCP's statement about itself (it is a custom integration).
+- path: src/ha_mcp/tools/system_restart.py
+  rule: result-prose
+  symbol: restart_home_assistant
+  expr: '{''message'': ''Home Assistant restart initiated.''}'
+  reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tool_search_hint_middleware.py
   rule: result-prose
   symbol: ToolSearchHintMiddleware.on_call_tool
@@ -3959,6 +3984,11 @@ exceptions:
   symbol: AddOnTools
   expr: '_WS_ONLY_PARAMS: ClassVar[frozenset[str]] = frozenset({''message_limit'', ''message_offset'', ''summarize'', ''subprotocols'', ''send_messages'', ''wait_for_close''})'
   reason: The tool's own actions, operations and parameter names.
+- path: src/ha_mcp/tools/tools_addons.py
+  rule: refusal
+  symbol: _validate_addon_access
+  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, f"App (add-on) ''{addon_name}'' does not support Ingress", suggestions=ingress_suggestions, context={''slug'': slug})'
+  reason: 'Refuses against Supervisor''s own ingress: false for this app, read live from /addons/<slug>/info; with no ingress entry there is no native endpoint to send the request to.'
 - path: src/ha_mcp/tools/tools_areas.py
   rule: core-value
   symbol: AreaTools._fetch_area_floor_registries
@@ -5706,11 +5736,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_system.py
   rule: result-prose
-  symbol: SystemTools._reload_config_entry
-  expr: '{''message'': f''Reloaded config entry {entry_id}''}'
-  reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_system.py
-  rule: result-prose
   symbol: SystemTools.ha_reload_core
   expr: '{''message'': f''Home Assistant ran {domain}.{service}''}'
   reason: HA-MCP's own report of what the tool did.
@@ -6199,6 +6224,11 @@ exceptions:
   symbol: _repair_items
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"''{action}'' requires repairs: a list of {{''domain'': ..., ''issue_id'': ...}} objects" + ('', exactly one.'' if action == ''fix_repair'' else ''.''), suggestions=["Read domain and issue_id from ha_get_overview''s repairs (include_dismissed_repairs=True lists ignored ones too)"], context={''action'': action})'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/update_repairs.py
+  rule: result-prose
+  symbol: _issue_gone
+  expr: 'warnings.append(f''The fix flow ended, but whether Home Assistant still holds the issue could not be read ({reason})'')'
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/util_helpers.py
   rule: result-prose
   symbol: get_logger_levels

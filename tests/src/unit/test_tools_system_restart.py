@@ -8,7 +8,9 @@ server as the proxy's own error (#612, #1666): ``_gateway`` is that proxy.
 """
 
 import asyncio
+import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import aiohttp
@@ -27,6 +29,13 @@ from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
 from ._tool_errors import rejected_call_body
+
+
+def _no_downtime_claimed(result: dict[str, Any]) -> bool:
+    """Home Assistant says nothing about how long it is down; neither does the
+    result."""
+    return "minute" not in json.dumps(result)
+
 
 RESTART_PATH = "/api/services/homeassistant/restart"
 
@@ -97,7 +106,7 @@ async def test_a_restart_whose_answer_is_lost_is_reported_as_restarting(
     assert stops == [True]
     assert gateway.requests.count(f"POST {RESTART_PATH}") == 1
     assert result["success"] is True
-    assert any("Wait 1-5 minutes" in w for w in result["warnings"])
+    assert _no_downtime_claimed(result)
 
 
 @pytest.fixture
@@ -207,7 +216,8 @@ async def test_a_lost_websocket_reports_only_what_the_client_knows(
     assert gateway.requests.count(f"POST {RESTART_PATH}") == 1
     assert [call.args[0]["type"] for call in ws.await_args_list] == ["call_service"]
     if accept_upgrade:
-        assert any("Wait 1-5 minutes" in w for w in result["warnings"])
+        assert result["success"] is True
+        assert _no_downtime_claimed(result)
     else:
         # The socket never opened, so nothing was sent.
         assert stops == []
@@ -293,3 +303,4 @@ async def test_a_restart_core_answers_warns_that_the_connection_will_drop(
     assert stops == [True]
     assert result["success"] is True
     assert any("Connection will be lost" in w for w in result["warnings"])
+    assert _no_downtime_claimed(result)

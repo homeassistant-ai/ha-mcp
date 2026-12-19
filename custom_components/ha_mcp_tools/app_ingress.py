@@ -243,8 +243,10 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
                     re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\Z")
                 ),
                 vol.Required("path"): str,
-                vol.Optional("method", default="GET"): vol.In(
-                    ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+                # Any HTTP method token: Core's ingress view answers one it
+                # does not take.
+                vol.Optional("method", default="GET"): vol.Match(
+                    re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+\Z")
                 ),
                 vol.Optional("headers"): {str: str},
                 vol.Exclusive("body", "body"): str,

@@ -40,25 +40,21 @@ async def resolve_entities(
         for key, value in resolved.items()
         if key.startswith("missing_") and value
     }
-    if not entities:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "The target matches no entities",
-                context=missing,
-                suggestions=[
-                    (
-                        "Core resolves a target to its primary entities only; name a "
-                        "diagnostic or configuration entity in entity_ids"
-                    )
-                ],
-            )
-        )
-    return entities, [
+    warnings = [
         f"Home Assistant found no {key.removeprefix('missing_')[:-1]} "
         f"{', '.join(value)}; the target's other matches were read."
         for key, value in missing.items()
     ]
+    if not entities:
+        # What Core leaves out comes from Core: the same target resolved with
+        # its non-primary entities.
+        whole = await _resolve_target(client, target, primary_entities_only=False)
+        if left_out := sorted(whole["referenced_entities"]):
+            warnings.append(
+                "Home Assistant resolved the target to no primary entities; "
+                f"it also holds {', '.join(left_out)}, which entity_ids can name."
+            )
+    return entities, warnings
 
 
 def _parse_entity_ids(entity_ids: str | list[str]) -> list[str]:
@@ -103,10 +99,12 @@ def _parse_entity_ids(entity_ids: str | list[str]) -> list[str]:
     return entity_ids
 
 
-async def _resolve_target(client: Any, target: dict[str, Any]) -> dict[str, Any]:
+async def _resolve_target(
+    client: Any, target: dict[str, Any], **options: bool
+) -> dict[str, Any]:
     """Core's own expansion of a target, with what it could not find."""
     reply = await client.send_websocket_message(
-        {"type": "extract_from_target", "target": target}
+        {"type": "extract_from_target", "target": target, **options}
     )
     if not reply.get("success"):
         raise_core_refusal("extract_from_target failed", reply)
@@ -136,9 +134,11 @@ async def history_pages(
     if answer is not None and isinstance(answer.get("entities"), dict):
         return answer["entities"], []
     if answer == {}:
-        # The component's answer to a query Core's schema refuses: Core's own
-        # command gives the refusal and its code.
-        await _core_refusal(client, query)
+        # The component's answer to a query it leaves to Core's own command:
+        # Core gives the refusal and its code, or its empty history for a read
+        # of no entities.
+        if not (await _core_refusal(client, query))["result"]:
+            return {}, []
     if answer is not None:
         component_failed("ha_mcp_tools/history_page", "reply without entities")
     return await _core_history_pages(client, query, limit, offset, order, start, until)
