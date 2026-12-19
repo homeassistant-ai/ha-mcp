@@ -43,16 +43,12 @@ def _raise(
     *,
     ignored: bool = False,
     fixable: bool = True,
-    persistent: bool = False,
-    config_entry_id: str | None = None,
 ) -> None:
     ir.async_create_issue(
         hass,
         "demo",
         issue_id,
-        config_entry_id=config_entry_id,
         is_fixable=fixable,
-        is_persistent=persistent,
         severity=ir.IssueSeverity.WARNING,
         translation_key="demo_issue",
     )

@@ -264,6 +264,10 @@ class OverviewMixin(SearchToolsBase):
                 if dismissed_count := len(all_issues) - len(visible_issues):
                     result["dismissed_repair_count"] = dismissed_count
                 result["repairs"] = visible_issues
+                if text_warnings := await add_repair_texts(
+                    self._client, visible_issues
+                ):
+                    result.setdefault("warnings", []).extend(text_warnings)
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (
@@ -276,11 +280,6 @@ class OverviewMixin(SearchToolsBase):
         except Exception as e:
             logger.warning("Failed to fetch repairs for overview: %s", e, exc_info=True)
             result["repairs_error"] = f"Could not fetch repairs: {e}"
-        # Outside the fetch's try: a failure here is not a failed fetch.
-        if result["repairs"] and (
-            text_warnings := await add_repair_texts(self._client, result["repairs"])
-        ):
-            result.setdefault("warnings", []).extend(text_warnings)
 
     async def _collect_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
         """Assemble the HA-sourced overview, preferring the in-process component.

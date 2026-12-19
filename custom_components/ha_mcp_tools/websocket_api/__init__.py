@@ -290,7 +290,7 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/system_snapshot`` — one consistent synchronous pass over the
   live objects the health path reads: ``config_entries`` (identity fields only —
   no options/subentries), ``issues`` (the ``repairs/list_issues`` rows; served
-  when asked, no server caller asks today),
+  unless ``include_issues=False``, which every server caller sends),
   ``entities`` (the ``registry_lookup`` row shape), ``states``
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.

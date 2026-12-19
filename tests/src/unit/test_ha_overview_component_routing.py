@@ -346,9 +346,9 @@ async def test_component_and_legacy_responses_match(
     visibility: str,
 ) -> None:
     """The component path and the legacy path give the same overview of the
-    same Core: the component's entity rows carry the effective area the legacy
-    path derives from the device registry, with or without an active
-    visibility filter."""
+    same Core, with or without an active visibility filter: the component's
+    entity rows carry the area Core resolves, the legacy path joins the device
+    registry."""
     request.getfixturevalue(visibility)
     # Probed before the component is registered: this client stays legacy.
     legacy, legacy_reads = await _overview(client)

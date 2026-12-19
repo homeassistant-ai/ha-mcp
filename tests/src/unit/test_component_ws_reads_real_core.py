@@ -354,7 +354,7 @@ async def home(
         lamp.entity_id, area_id=office.id, labels={label.label_id}
     )
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    return {"device": device.id, "office": office.id}
+    return {"office": office.id}
 
 
 async def test_overview_returns_each_raw_slice_the_server_reads(

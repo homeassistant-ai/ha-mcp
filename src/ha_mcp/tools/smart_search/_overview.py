@@ -72,9 +72,7 @@ class SystemOverviewMixin(_SearchBase):
         try:
             if prefetched_slices is not None:
                 # Component raw-slice path: the reads were already returned in
-                # one WS round-trip, so use them instead of fetching. States and
-                # services are bare lists; the registries carry the
-                # {success, result} envelope.
+                # one WS round-trip, so use them instead of fetching.
                 results: list[Any] = [
                     prefetched_slices["states"],
                     prefetched_slices["services"],

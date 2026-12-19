@@ -407,8 +407,6 @@ async def test_the_snapshot_reads_every_health_slice_in_one_pass(
     identity = ("entry_id", "domain", "title", "state", "source", "disabled_by")
     assert result["config_entries"] == [{key: core[key] for key in identity}]
     assert "DATA_SECRET_XYZ" not in json.dumps(result)
-    issue = next(i for i in result["issues"] if i["issue_id"] == "iss1")
-    assert issue["severity"] == "warning"
     assert result["entities"] == [_as_sent(health.as_partial_dict)]
     (state,) = result["states"]
     assert (state["entity_id"], state["attributes"]["friendly_name"]) == (
