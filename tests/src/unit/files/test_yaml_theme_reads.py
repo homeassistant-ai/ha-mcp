@@ -167,10 +167,39 @@ class TestThemesCoreReads:
         )
 
         assert result["success"] is False
-        assert "does not read any theme" in result["error"]
+        assert "does not read theme 'dark'" in result["error"]
         assert (tmp_path / "themes" / "dark.yaml").read_text() == (
             "dark:\n  primary-color: red\n"
         )
+
+    async def test_a_restore_is_refused_for_a_theme_another_file_overrides(
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """Each theme the restored file defines must be read from it: one a
+        later file of the folder overrides is not, though another theme is."""
+        stored = "dark:\n  primary-color: red\n"
+        await write_config_files(
+            hass,
+            {
+                "configuration.yaml": _THEMES_FOLDER,
+                "themes/a.yaml": stored,
+                "themes/b.yaml": "dark:\n  primary-color: blue\n",
+            },
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "themes/a.yaml",
+                "action": "replace_file",
+                "yaml_path": "",
+                "content": "dark:\n  primary-color: green\nonly-a:\n  primary-color: red\n",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is False
+        assert "does not read theme 'dark'" in result["error"]
+        assert (tmp_path / "themes" / "a.yaml").read_text() == stored
 
     async def test_a_whole_theme_file_restores_into_an_emptied_bound_file(
         self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path

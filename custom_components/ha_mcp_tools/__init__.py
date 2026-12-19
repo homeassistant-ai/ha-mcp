@@ -1357,15 +1357,21 @@ async def _classify_edit_yaml_target(
 
 
 async def theme_unread(
-    hass: HomeAssistant, normalized: str, rel_path: str, name: str | None
+    hass: HomeAssistant, normalized: str, rel_path: str, names: list[str]
 ) -> dict[str, Any] | None:
-    """Why Home Assistant does not read theme ``name`` (any theme, for None)
-    from the file, by its own loader, or None. A configuration that does not
-    load answers None, as for ``package_file_loaded``."""
-    names = await themes_read_from(hass, normalized)
-    if names is None or (name in names if name else names):
+    """Why Home Assistant does not read each theme of ``names`` (any theme,
+    for none) from the file, by its own loader, or None. A configuration that
+    does not load answers None, as for ``package_file_loaded``."""
+    read = await themes_read_from(hass, normalized)
+    unread = [name for name in names if name not in (read or ())]
+    if read is None or (not unread if names else read):
         return None
-    theme = f"theme '{name}'" if name else "any theme"
+    theme = (
+        f"theme{'s' if len(unread) > 1 else ''} "
+        + ", ".join(f"'{name}'" for name in unread)
+        if unread
+        else "any theme"
+    )
     return file_read_error(
         "file_unsupported",
         f"Home Assistant does not read {theme} from {rel_path}: "
@@ -1489,7 +1495,11 @@ async def _apply_replace_file(
             is_theme
             and (whole or not read_before)
             and not unchanged
-            and (unread := await theme_unread(hass, normalized, rel_path, None))
+            and (
+                unread := await theme_unread(
+                    hass, normalized, rel_path, [str(name) for name in whole]
+                )
+            )
         ):
             await _undo_write(hass, target_file, before)
             return unread
@@ -2009,7 +2019,7 @@ async def _write_edit(
     Home Assistant's loader must read it from the file: checked before a
     removal, and after any other write, which is undone when it does not."""
     if theme is not None and theme[3] == "remove":
-        if unread := await theme_unread(hass, *theme[:3]):
+        if unread := await theme_unread(hass, theme[0], theme[1], [theme[2]]):
             return unread
         theme = None
     before = await hass.async_add_executor_job(_bytes_or_none, target_file)
@@ -2019,7 +2029,9 @@ async def _write_edit(
         lambda: target_file.parent.mkdir(parents=True, exist_ok=True)
     )
     await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
-    if theme is not None and (unread := await theme_unread(hass, *theme[:3])):
+    if theme is not None and (
+        unread := await theme_unread(hass, theme[0], theme[1], [theme[2]])
+    ):
         await _undo_write(hass, target_file, before)
         return unread
     return None
