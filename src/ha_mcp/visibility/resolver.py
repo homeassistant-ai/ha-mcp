@@ -13,11 +13,6 @@ import asyncio
 import logging
 from typing import Any
 
-from .._vendor.fastmcp.exceptions import ToolError
-from ..tools.component_advice import (
-    component_unusable_warning,
-    raise_component_unusable,
-)
 from ..tools.component_api import ask_component
 from ..tools.component_devices import device_areas, device_list_reply, entity_area
 from ..tools.no_component import no_component_only
@@ -27,16 +22,58 @@ from .persistence import load_visibility_config
 
 logger = logging.getLogger(__name__)
 
+# HA's EntityCategory enum has exactly these two values (homeassistant.const).
+# Unknown categories are dropped with a warning rather than hard-rejected, so a
+# future HA category can never turn a config into a load failure that fails the
+# whole filter open; the drop is surfaced through the response warnings channel.
+KNOWN_ENTITY_CATEGORIES = frozenset({"config", "diagnostic"})
+
+# Mirror of HA-core's default-exposure constants for the Assist ("conversation")
+# assistant, from homeassistant/components/homeassistant/exposed_entities.py
+# (home-assistant/core dev, verified 2026-07-04). HA has no websocket command
+# that returns computed effective exposure, so respect_assist_exposure must
+# reconstruct async_should_expose client-side. These are small and stable but do
+# couple to HA internals: if HA changes them, the mirror drifts until updated.
+DEFAULT_EXPOSED_DOMAINS = frozenset(
+    {
+        "climate",
+        "cover",
+        "fan",
+        "humidifier",
+        "light",
+        "media_player",
+        "scene",
+        "switch",
+        "todo",
+        "vacuum",
+        "water_heater",
+    }
+)
+DEFAULT_EXPOSED_BINARY_SENSOR_DEVICE_CLASSES = frozenset(
+    {"door", "garage_door", "lock", "motion", "opening", "presence", "window"}
+)
+DEFAULT_EXPOSED_SENSOR_DEVICE_CLASSES = frozenset(
+    {
+        "aqi",
+        "co",
+        "co2",
+        "humidity",
+        "pm10",
+        "pm25",
+        "temperature",
+        "volatile_organic_compounds",
+    }
+)
+
 _REGISTRY_UNAVAILABLE_WARNING = (
     "Entity visibility filter is enabled but the entity registry was "
     "unavailable; registry-derived filters are skipped (the denylist and "
     "explicit allow_entity_ids still apply)."
 )
-# Home Assistant's Assist exposure is read through the component.
-_ASSIST_NEEDS_COMPONENT_WARNING = component_unusable_warning(
-    None,
-    "the entity visibility filter skips respect_assist_exposure for this "
-    "request (other dimensions still apply)",
+_ASSIST_UNAVAILABLE_WARNING = (
+    "Entity visibility filter is enabled with respect_assist_exposure but the "
+    "Assist exposure data was unavailable; that dimension is skipped for this "
+    "request (other dimensions still apply)."
 )
 _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
     "Entity visibility filter is enabled with an area/label allowlist but the "
@@ -55,10 +92,10 @@ class VisibilityDataUnavailable(Exception):
     tolerate that — a silently dropped area/label deny would leak the very entities
     it must conceal — so it calls the resolver with ``strict=True``, turning every
     degradation that would otherwise surface a degraded-dimension warning
-    (``_REGISTRY_UNAVAILABLE_WARNING``, ``_ALLOWLIST_REGISTRY_EMPTY_WARNING``, an
-    unusable device registry, or a config-load failure) into this exception
-    (fail closed). ``respect_assist_exposure`` without the component raises the
-    component's own error instead, which says to install it.
+    (``_REGISTRY_UNAVAILABLE_WARNING``, ``_ALLOWLIST_REGISTRY_EMPTY_WARNING``,
+    ``_ASSIST_UNAVAILABLE_WARNING``, an unusable device registry, or a config-load
+    failure) into this exception (fail closed). Benign notes (unknown
+    ``exclude_categories``) never raise.
     """
 
 
@@ -106,6 +143,41 @@ def _effective_labels(
     if isinstance(device_id, str) and device_id in device_labels:
         result = result + device_labels[device_id]
     return result
+
+
+def _is_assist_exposed(
+    eid: str,
+    entry: dict[str, Any] | None,
+    device_class: str | None,
+    overrides: dict[str, bool],
+    expose_new: bool,
+) -> bool:
+    """Reconstruct HA-core ``async_should_expose`` for the conversation assistant.
+
+    Precedence (exposed_entities.py, verified 2026-07-04): an explicit per-entity
+    override wins outright (even over entity_category/hidden_by); otherwise, if
+    the instance exposes new entities, fall back to ``_is_default_exposed``
+    (blocked by entity_category/hidden_by, then domain, then device-class);
+    otherwise not exposed.
+    """
+    if eid in overrides:
+        return overrides[eid]
+    if not expose_new:
+        return False
+    # _is_default_exposed: config/diagnostic or hidden entities are never a
+    # default exposure, regardless of domain.
+    if entry is not None and (
+        entry.get("entity_category") is not None or entry.get("hidden_by") is not None
+    ):
+        return False
+    domain = eid.split(".", maxsplit=1)[0]
+    if domain in DEFAULT_EXPOSED_DOMAINS:
+        return True
+    if domain == "binary_sensor":
+        return device_class in DEFAULT_EXPOSED_BINARY_SENSOR_DEVICE_CLASSES
+    if domain == "sensor":
+        return device_class in DEFAULT_EXPOSED_SENSOR_DEVICE_CLASSES
+    return False
 
 
 def _index_registry_by_id(entries: list[Any]) -> dict[str, dict[str, Any]]:
@@ -166,32 +238,74 @@ def _excluded_by_dimensions(
     return excluded
 
 
-def _not_allowed(
+def _build_assist_overrides(
+    registry_by_id: dict[str, dict[str, Any]],
+    assist_overrides: dict[str, bool] | None,
+    assist_active: bool,
+) -> dict[str, bool]:
+    """Effective explicit-override map for the Assist dimension.
+
+    Start with the True-only exposures from expose_entity/list (the only source
+    for states-only entities), then layer each registry entry's explicit
+    should_expose (True *or* False) read from the payload options — it is
+    authoritative and wins over the list's True-only view.
+    """
+    overrides: dict[str, bool] = {}
+    if assist_active:
+        overrides.update(assist_overrides or {})
+        for eid, entry in registry_by_id.items():
+            explicit = _registry_assist_override(entry)
+            if explicit is not None:
+                overrides[eid] = explicit
+    return overrides
+
+
+def _candidate_hidden(
     candidate_ids: set[str],
     hidden: set[str],
     registry_by_id: dict[str, dict[str, Any]],
+    state_device_class: dict[str, str | None],
+    allow_active: bool,
     allow_entity_ids: set[str],
     allow_areas: set[str],
     allow_labels: set[str],
     device_area: dict[str, str | None],
     device_labels: dict[str, list[str]],
+    assist_active: bool,
+    overrides: dict[str, bool],
+    expose_new: bool,
 ) -> set[str]:
-    """Return the candidates an active allowlist hides: those matching none of
-    its dimensions."""
+    """Return candidates hidden by the allowlist or the Assist-exposure dimension."""
     newly_hidden: set[str] = set()
     for eid in candidate_ids:
         if eid in hidden:
             continue
         entry = registry_by_id.get(eid)
-        if not (
-            eid in allow_entity_ids
-            or (entry is not None and entity_area(entry, device_area) in allow_areas)
-            or (
-                entry is not None
-                and allow_labels.intersection(_effective_labels(entry, device_labels))
-            )
-        ):
-            newly_hidden.add(eid)
+        if allow_active:
+            if not (
+                eid in allow_entity_ids
+                or (
+                    entry is not None and entity_area(entry, device_area) in allow_areas
+                )
+                or (
+                    entry is not None
+                    and allow_labels.intersection(
+                        _effective_labels(entry, device_labels)
+                    )
+                )
+            ):
+                newly_hidden.add(eid)
+            # A match authorizes the entity past the broad Assist filter; a miss
+            # is already hidden by restrict mode.
+            continue
+        if assist_active:
+            # Effective device_class: a registry override wins, else the live
+            # entity's (from state attributes) - matching get_device_class.
+            device_class = (
+                entry.get("device_class") if entry is not None else None
+            ) or state_device_class.get(eid)
+            if not _is_assist_exposed(eid, entry, device_class, overrides, expose_new):
+                newly_hidden.add(eid)
     return newly_hidden
 
 
@@ -233,6 +347,8 @@ def hidden_entity_ids(
     registry_result: object,
     config: VisibilityConfig,
     states_result: object | None = None,
+    assist_overrides: dict[str, bool] | None = None,
+    expose_new: bool = False,
     device_registry_result: object | None = None,
     *,
     strict: bool = False,
@@ -243,18 +359,22 @@ def hidden_entity_ids(
     it) flips every fail-open degradation that would produce a degraded-dimension
     warning into a :class:`VisibilityDataUnavailable` raise instead, so a degraded
     registry never silently leaks the entities an enforced area/label/allow deny should conceal.
+    Benign notes (unknown ``exclude_categories``) still warn, never raise.
 
     ``hidden`` is empty when disabled. When the registry payload is unusable the
     registry-derived dimensions fail open (never hide on bad input); the denylist
     and an explicit ``allow_entity_ids`` list need no registry data and are
     honored regardless. ``warnings`` carries operator-facing
-    notes (degraded registry, an empty-registry allowlist degradation, an Assist
-    dimension that needs the component) for the caller to surface at the
+    notes (degraded registry, dropped unknown categories, an empty-registry
+    allowlist degradation, missing Assist data) for the caller to surface at the
     response level.
 
-    ``states_result`` (the live states list the seam already holds) widens the
-    allowlist to states-only entities (YAML/template entities absent from the
-    registry). Without it the allowlist matches registry entities only.
+    ``states_result`` (the live states list the seam already holds) is used for
+    two things when provided: it widens the allowlist and Assist dimensions to
+    states-only entities (YAML/template entities absent from the registry), and
+    it supplies the effective ``device_class`` (HA reads it from the live entity,
+    not the registry) for the Assist default-exposure check. Without it, both
+    dimensions degrade to registry-only.
 
     ``device_registry_result`` (``device_list_reply``) supplies the device
     area/labels an entity inherits: HA resolves an entity's effective area as its
@@ -265,17 +385,32 @@ def hidden_entity_ids(
     payload those dimensions fall back to entity-level matching only, which misses
     device-bound entities (most real ones).
 
-    This is a pure function. Assist exposure is Home Assistant's own, read
-    through the component; this route skips that dimension with a warning.
-    Hard ID/area/label exclusions win, then an allow match authorizes past the
-    broad category and hidden filters.
+    This is a pure function. For the Assist dimension, a registry entry's explicit
+    ``conversation`` ``should_expose`` (True *or* False) is read directly from the
+    entry ``options`` in this payload (``config/entity_registry/list`` already
+    carries ``options``). ``assist_overrides`` supplies the True-only exposures
+    ``_fetch_assist_exposure`` reads from ``homeassistant/expose_entity/list`` —
+    the only exposure source for states-only entities with no registry entry — and
+    ``expose_new`` is HA's "expose new entities" flag. Note the ha-mcp visibility
+    precedence is separate from HA's own ``async_should_expose`` precedence:
+    hard ID/area/label exclusions win, then an allow match authorizes past the
+    broad category/hidden/Assist filters.
     """
     if not config.enabled:
         return set(), []
 
     warnings: list[str] = []
-    # A category no registry entry carries hides nothing.
-    categories = set(config.exclude_categories)
+    # Categories are validated independently of the registry: an unknown value is
+    # dropped with a warning (not hard-rejected), so a typo silently hides nothing
+    # yet is still surfaced.
+    requested_categories = set(config.exclude_categories)
+    categories = requested_categories & KNOWN_ENTITY_CATEGORIES
+    unknown_categories = requested_categories - KNOWN_ENTITY_CATEGORIES
+    if unknown_categories:
+        warnings.append(
+            "Entity visibility: ignoring unknown exclude_categories "
+            f"{sorted(unknown_categories)} (valid: config, diagnostic)."
+        )
 
     denied = set(config.deny_entity_ids)
     allow_entity_ids = set(config.allow_entity_ids)
@@ -296,8 +431,9 @@ def hidden_entity_ids(
             }
         return hidden_without_registry, warnings
 
-    # Index the registry by entity_id and the live states, the states-only
-    # entity universe (an allowlist must be
+    # Index the registry by entity_id and index the live states for device_class
+    # lookups (Assist reads the effective device_class from the entity, not the
+    # registry) plus the states-only entity universe (allowlist/Assist must be
     # able to hide YAML/template entities that have no registry entry).
     registry_by_id = _index_registry_by_id(entries)
     state_device_class = _index_state_device_class(states_result)
@@ -353,28 +489,132 @@ def hidden_entity_ids(
         automatic_excludes_active=not allow_active,
     )
 
-    # An allowlist reaches states-only entities and authorizes past Assist.
-    if allow_active:
-        hidden |= _not_allowed(
-            set(registry_by_id) | set(state_device_class),
+    # Allowlist and Assist both reach states-only entities. An effective allowlist
+    # authorizes past Assist. Only a full degradation re-enables Assist: when the
+    # guard above fired and no allow_entity_ids remain, allow_active is False.
+    assist_applies = config.respect_assist_exposure and not allow_active
+    if allow_active or assist_applies:
+        candidate_ids = set(registry_by_id)
+        candidate_ids |= set(state_device_class)
+        assist_active = assist_applies and assist_overrides is not None
+        if assist_applies and assist_overrides is None:
+            # The seam could not supply Assist data; skip that dimension rather
+            # than hide everything, and tell the operator. Under strict mode a
+            # skipped Assist dimension could leak an un-exposed entity, so raise.
+            if strict:
+                raise VisibilityDataUnavailable(_ASSIST_UNAVAILABLE_WARNING)
+            warnings.append(_ASSIST_UNAVAILABLE_WARNING)
+        overrides = _build_assist_overrides(
+            registry_by_id, assist_overrides, assist_active
+        )
+        hidden |= _candidate_hidden(
+            candidate_ids,
             hidden,
             registry_by_id,
+            state_device_class,
+            allow_active,
             allow_entity_ids,
             allow_areas,
             allow_labels,
             device_area,
             device_labels,
+            assist_active,
+            overrides,
+            expose_new,
         )
-    elif config.respect_assist_exposure:
-        # Under strict mode a skipped dimension could leak an un-exposed
-        # entity, so the call fails with what to do about it.
-        if strict:
-            raise_component_unusable(
-                None, "enforce mode cannot apply respect_assist_exposure"
-            )
-        warnings.append(_ASSIST_NEEDS_COMPONENT_WARNING)
 
     return hidden, warnings
+
+
+def _registry_assist_override(entry: dict[str, Any]) -> bool | None:
+    """Return a registry entry's explicit conversation ``should_expose``, else None.
+
+    Read from the ``options`` the ``config/entity_registry/list`` payload already
+    carries (HA's ``as_partial_dict`` includes ``options``), so no extra
+    per-entity websocket read is needed to see an explicit expose *or* un-expose.
+    """
+    options = entry.get("options")
+    conv = options.get("conversation") if isinstance(options, dict) else None
+    if isinstance(conv, dict) and "should_expose" in conv:
+        return bool(conv["should_expose"])
+    return None
+
+
+async def _fetch_assist_exposure(
+    client: Any,
+) -> tuple[dict[str, bool] | None, bool]:
+    """Fetch the ``conversation`` Assist exposure inputs over websocket.
+
+    Two reads, in parallel: ``homeassistant/expose_entity/list`` (the set of
+    entities explicitly exposed to an assistant) and
+    ``homeassistant/expose_new_entities/get`` (the "expose new entities" flag that
+    drives the default-exposure branch).
+
+    Returns ``(overrides, expose_new)`` where ``overrides`` maps each
+    conversation-exposed entity_id to ``True``. HA-core's list command only ever
+    returns exposed (True) entities and omits an explicitly un-exposed one, so this
+    contributes True-only overrides — the only exposure source for states-only
+    entities that have no registry entry. A registry entity's explicit setting
+    (True *or* False) is read separately from its ``options`` in the registry list
+    payload the resolver already holds, so it does not depend on this fetch; an
+    explicit un-expose of a states-only entity cannot be expressed by the list
+    command and stays fail-open (it falls to its domain/device-class default).
+
+    Fails soft: on any error, or if either read is unsuccessful, returns
+    ``(None, False)`` so only the Assist dimension degrades (the resolver warns and
+    applies the other dimensions) rather than the whole filter failing.
+    """
+    try:
+        exposed_res, new_res = await asyncio.gather(
+            client.send_websocket_message({"type": "homeassistant/expose_entity/list"}),
+            client.send_websocket_message(
+                {
+                    "type": "homeassistant/expose_new_entities/get",
+                    "assistant": "conversation",
+                }
+            ),
+        )
+        if not (isinstance(exposed_res, dict) and exposed_res.get("success")):
+            logger.warning(
+                "assist exposure fetch: expose_entity/list unsuccessful (%s); "
+                "dimension skipped",
+                exposed_res,
+            )
+            return None, False
+        if not (isinstance(new_res, dict) and new_res.get("success")):
+            logger.warning(
+                "assist exposure fetch: expose_new_entities/get unsuccessful (%s); "
+                "dimension skipped",
+                new_res,
+            )
+            # Without the expose_new flag the default-exposure branch can't be
+            # computed; degrade the whole dimension (skip + warn) rather than
+            # assume a value - assuming False would wrongly hide default-domain
+            # entities whenever the instance actually exposes new entities.
+            return None, False
+        overrides: dict[str, bool] = {}
+        result = exposed_res.get("result", {})
+        exposed = result.get("exposed_entities") if isinstance(result, dict) else None
+        if isinstance(exposed, dict):
+            for eid, assistants in exposed.items():
+                if (
+                    isinstance(assistants, dict)
+                    and assistants.get("conversation") is True
+                ):
+                    overrides[eid] = True
+        new_result = new_res.get("result", {})
+        expose_new = (
+            bool(new_result.get("expose_new", False))
+            if isinstance(new_result, dict)
+            else False
+        )
+        return overrides, expose_new
+    except Exception:
+        # No warning appended here: returning ``None`` is exactly the state
+        # ``hidden_entity_ids`` already reports as _ASSIST_UNAVAILABLE_WARNING,
+        # so recording a second one would double-warn on one root cause.
+        logger.warning("assist exposure fetch failed; dimension skipped", exc_info=True)
+        return None, False
 
 
 def _registry_allowlist_degrades(
@@ -385,10 +625,39 @@ def _registry_allowlist_degrades(
 ) -> bool:
     """The empty-registry fail-open guard: area/label allow dimensions cannot match.
 
-    ``hidden_entity_ids`` then drops those dimensions.
+    Shared by ``hidden_entity_ids`` (which then drops those dimensions) and the
+    Assist prefetch predicate below, so the two cannot drift apart.
     """
     return bool(
         (allow_areas or allow_labels) and not registry_by_id and state_device_class
+    )
+
+
+def _allowlist_degrades_without_registry(
+    registry_result: object,
+    states_result: object | None,
+    config: VisibilityConfig,
+) -> bool:
+    """Whether the empty-registry guard drops every configured allow dimension.
+
+    ``_hidden_set_without_component`` uses it to decide whether Assist exposure
+    data must still be fetched: a surviving ``allow_entity_ids`` list keeps the
+    allowlist active, so Assist stays irrelevant.
+    """
+    if config.allow_entity_ids or not (config.allow_areas or config.allow_labels):
+        return False
+    if not isinstance(registry_result, dict) or not registry_result.get("success"):
+        return False
+    entries = registry_result.get("result", [])
+    # A successful response with no ``result`` key is an empty registry, not a
+    # malformed payload; keep this in sync with ``_usable_registry_entries``.
+    if not isinstance(entries, list):
+        return False
+    return _registry_allowlist_degrades(
+        set(config.allow_areas),
+        set(config.allow_labels),
+        _index_registry_by_id(entries),
+        _index_state_device_class(states_result),
     )
 
 
@@ -414,14 +683,15 @@ def config_has_active_hide_dimensions(config: VisibilityConfig) -> bool:
 
     An ``enabled=True`` config with every dimension cleared (including
     ``exclude_categories=[]``) hides nothing, so a search needs no ``visibility``.
-    Active is any ``exclude_categories`` entry (which ones Core has is the
-    component's to say), ``exclude_hidden``, a deny/allow list, an area/label
-    exclude/allow, or ``respect_assist_exposure``.
+    Active is a known ``exclude_category``, ``exclude_hidden``, a deny/allow list,
+    an area/label exclude/allow, or ``respect_assist_exposure``: the dimensions the
+    ``hidden_entity_ids`` resolver actually consults, so a config that hides
+    something here is exactly one that would hide something there.
     """
     if not config.enabled:
         return False
     return bool(
-        config.exclude_categories
+        (set(config.exclude_categories) & KNOWN_ENTITY_CATEGORIES)
         or config.exclude_hidden
         or config.deny_entity_ids
         or config.exclude_areas
@@ -438,9 +708,8 @@ async def visibility_state_and_wire() -> tuple[bool, VisibilityWire | None, bool
 
     The component ``search_visibility`` gate needs all three from one config
     snapshot; ``enforce`` says whether the active filter is in enforce mode.
-    Reports ``(True, None, True)`` on a load error: the filter counts as
-    active, with no config to serialize, so the component search runs without
-    one and says so.
+    Fails **closed** to ``(True, None, True)`` on a load error: keep the
+    legacy, filter-applying path, and there is no config to serialize.
     """
     try:
         config = await asyncio.to_thread(load_visibility_config, get_data_dir())
@@ -462,7 +731,7 @@ async def load_hidden_set(
     The component resolves the set from Home Assistant's own registries. Without
     one the server resolves it from the snapshots the caller holds
     (:func:`_hidden_set_without_component`): ``states_result`` widens the
-    allowlist to states-only entities.
+    allowlist/Assist dimensions to states-only entities and supplies device_class.
 
     A config that cannot be loaded fails open: an empty hidden set and a warning,
     so a config problem never blanks the instance from the agent. A component
@@ -472,9 +741,7 @@ async def load_hidden_set(
     ``strict`` (the enforcement middleware and the bulk selector) fails CLOSED
     instead: a config-load failure or any dimension that could not be applied
     raises :class:`VisibilityDataUnavailable` rather than returning a smaller
-    set, so the enforcement path never leaks on degraded data. Benign notes
-    (an ``exclude_categories`` entry the component says Core does not have)
-    still warn, never raise.
+    set, so the enforcement path never leaks on degraded data.
     """
     try:
         config = await asyncio.to_thread(load_visibility_config, get_data_dir())
@@ -538,19 +805,32 @@ async def _hidden_set_without_component(
     config: VisibilityConfig,
     strict: bool,
 ) -> tuple[set[str], list[str]]:
-    """Resolve the hidden set from Core's lists, with the device registry
-    fetched when ``config`` needs it. Assist exposure needs the component."""
+    """Resolve the hidden set from Core's lists.
+
+    The device registry and, with ``respect_assist_exposure``, the two Assist
+    exposure reads are fetched here when ``config`` needs them; those reads fail
+    soft (only their dimension drops) unless ``strict``.
+    """
     try:
+        assist_overrides: dict[str, bool] | None = None
+        expose_new = False
+        allowlist_active = config.allowlist_active
+        assist_needed = not allowlist_active or _allowlist_degrades_without_registry(
+            registry_result, states_result, config
+        )
+        if config.respect_assist_exposure and assist_needed and client is not None:
+            assist_overrides, expose_new = await _fetch_assist_exposure(client)
         return hidden_entity_ids(
             registry_result,
             config,
             states_result,
+            assist_overrides,
+            expose_new,
             await _needed_device_list(client, config, strict),
             strict=strict,
         )
-    except VisibilityDataUnavailable, ToolError:
-        # Strict degradation from the pure resolver, or the component's own
-        # error — propagate (fail closed).
+    except VisibilityDataUnavailable:
+        # Strict degradation from the pure resolver — propagate (fail closed).
         raise
     except Exception as exc:
         if strict:

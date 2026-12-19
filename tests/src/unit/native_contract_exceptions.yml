@@ -6301,3 +6301,6 @@ frozen_routes:
 - path: src/ha_mcp/visibility/resolver.py
   symbol: _excluded_by_dimensions
   reason: Called only by hidden_entity_ids, which only _hidden_set_without_component (no_component_only) calls.
+- path: src/ha_mcp/visibility/resolver.py
+  symbol: _is_assist_exposed
+  reason: Called only by _candidate_hidden, from hidden_entity_ids, which only _hidden_set_without_component (no_component_only) calls.
