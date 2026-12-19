@@ -45,7 +45,7 @@ def _strings(value: object, prefix: str = "") -> dict[str, str]:
 
 
 def test_right_to_left_catalogs_are_discovered() -> None:
-    assert "he" in _rtl_locales()
+    assert {"he", "ar"} <= set(_rtl_locales())
 
 
 @pytest.mark.parametrize("locale", _rtl_locales())
@@ -101,6 +101,11 @@ def test_a_right_to_left_catalog_shows_left_to_right_text_as_written(
         ("ראו -- http:// -- כאן", "ראו -- \u2066http://\u2069 -- כאן"),
         ("ראו foo://\nbar:// כאן", "ראו \u2066foo://\u2069\n\u2066bar://\u2069 כאן"),
         ("ראו docs/beta.md עכשיו", "ראו docs/beta.md עכשיו"),
+        # with unequal « and » counts the mark at the run's edge stays outside;
+        # with equal counts the marks go into the isolate
+        ("«تهيئة File & YAML Tools» الآن", "«تهيئة File & YAML Tools» الآن"),
+        ("راجع «https:// الخاص» الآن", "راجع «\u2066https://\u2069 الخاص» الآن"),
+        ("راجع «skill://» الآن", "راجع \u2066«skill://»\u2069 الآن"),
         ("פתחו Home Assistant :8123 כאן", "פתחו Home Assistant :8123 כאן"),
         ("راجع docs/beta.md الآن", "راجع docs/beta.md الآن"),
         ("טווח (fc00::/7) פרטי", "טווח (fc00::/7) פרטי"),

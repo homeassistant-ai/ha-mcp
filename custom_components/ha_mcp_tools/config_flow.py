@@ -431,7 +431,11 @@ class HaMcpToolsInfoOptionsFlow(OptionsFlow):
         from . import _apply_allowed_paths
         from .extra_yaml_keys import _apply_extra_yaml_keys
 
-        await _apply_allowed_paths(self.hass, user_input.get("allowed_dirs", []))
+        # the Hebrew and Arabic help isolate the paths they name (the Hebrew one
+        # with an RLM before /media): drop marks copied with them
+        marks = str.maketrans("", "", "\u200e\u200f\u2066\u2069")
+        dirs = [d.translate(marks).strip() for d in user_input.get("allowed_dirs", [])]
+        await _apply_allowed_paths(self.hass, dirs)
         await _apply_extra_yaml_keys(self.hass, user_input.get("extra_yaml_keys", []))
         return self.async_create_entry(title="", data={})
 

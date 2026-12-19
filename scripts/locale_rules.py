@@ -803,11 +803,14 @@ def _isolate_run(
     side of the text the run was found in.
     """
     found, start = run.group(), run.start()
-    head = found.lstrip("(\"'")
+    # with unequal « and » counts the marks at the run's edges stay outside:
+    # unlike a bracket, bidi does not pair a quote mark with its partner
+    quotes = "«»" if found.count("«") != found.count("»") else ""
+    head = found.lstrip("(\"'" + quotes)
     if start and not run.string[start - 1].isspace():
         # a hyphen glued to a prefix letter (ב-http://) belongs to the prefix
         head = head.removeprefix("-")
-    token = head.rstrip(".,;:!?)\"'")
+    token = head.rstrip(".,;:!?)\"'" + quotes)
     stripped = head[len(token) :]
     if stripped[:2] in ("..", "::"):
         # an ellipsis or a trailing :: is part of the token (fe80::)
