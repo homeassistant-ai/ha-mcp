@@ -286,13 +286,15 @@ async def test_entry_parameters_beside_catalog_are_named_as_ignored(
     helpers: HelperConfigTools, integrations: IntegrationTools
 ) -> None:
     helper = await helpers.ha_config_list_helpers(
-        "derivative", catalog=True, describe=True
+        "derivative", catalog=True, describe=True, limit=10, offset=5
     )
     integration = await integrations.ha_get_integration(
         catalog=True, query="met", domain="met", include_options=True, limit=1
     )
 
-    assert any("describe" in w for w in helper["warnings"])
+    (helper_warning,) = helper["warnings"]
+    for name in ("describe", "limit", "offset"):
+        assert name in helper_warning
     (warning,) = integration["warnings"]
     for name in ("domain", "include_options", "limit"):
         assert name in warning

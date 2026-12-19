@@ -1,57 +1,53 @@
-"""Routing of ``ha_config_list_helpers`` over the ``ha_mcp_tools`` component.
+"""``ha_config_list_helpers`` lists Home Assistant's own answers whole.
 
-When the component advertises ``helpers_list``, one ``ha_mcp_tools/helpers_list``
-command serves the listing and the ``{helper_type}/list`` read is skipped. Each
-record keeps its storage ``id`` and gains the current ``entity_id`` and display
-``name`` from the entity registry (#1794). A storage type falls back to
-``{helper_type}/list``: silently when the component no longer knows the command
-or did not enumerate the type, with a warning when its command fails, times out
-or cannot be sent. A flow type (``template``, ...) and ``helper_type="all"`` have
-no such list, so every component miss is a ``COMPONENT_NOT_INSTALLED`` error.
+A storage type is Core's ``{helper_type}/list``, each item as Core sent it, with
+the entity-registry row Core keys by the item's id beside it as ``entity``
+(read through the component's ``registry_lookup``). A flow type is Core's
+config-entry rows (the component's ``config_entries``) with the registry rows
+of each entry beside as ``entities``. ``helper_type="all"`` takes its storage
+types from Core's ``integration/descriptions`` and needs the component, like a
+flow type. Without the component a storage type is Core's list as served, with
+a warning.
 
 The server's own client runs on a real ``hass``. Helpers are created through
-Core's own commands, flow helpers are ``MockConfigEntry`` rows, and Core answers
-both the component's command and the legacy list. A spy on the pooled socket
-records which of them the tool sent.
+Core's own commands, flow helpers are ``MockConfigEntry`` rows, and Core and the
+component answer every command. A spy on the pooled socket records what the
+tool sent.
 """
 
 from __future__ import annotations
 
-import shutil
 import uuid
-from pathlib import Path
 from typing import Any, NamedTuple
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.loader import async_clear_custom_components_cache
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
+from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools import component_api, tools_config_helpers
-from ha_mcp.tools.component_api import invalidate_caps
 
+from .._assist_pipeline_core import core_result
 from .._client_spies import sent_commands
-from .._core_setup import install_custom_helper
 from .._routing_core import (
     held_command,
     list_helpers,
     pooled_socket,
-    sent_frames,
     sent_types,
     setup_every_simple_type,
     setup_storage_booleans,
 )
-from .._tool_errors import error_body, error_of
+from .._tool_errors import error_body
 
 HELPERS_LIST = "ha_mcp_tools/helpers_list"
-CUSTOM = "my_custom_helper"
+REGISTRY_LOOKUP = "ha_mcp_tools/registry_lookup"
 
 
 class Renamed(NamedTuple):
@@ -72,15 +68,6 @@ async def client(
     core: None, component_core_client: HomeAssistantClient
 ) -> HomeAssistantClient:
     return component_core_client
-
-
-@pytest.fixture
-def custom_helper_installed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enable_custom_integrations: None
-) -> Path:
-    """A custom helper integration installed where Core's loader looks; its folder."""
-    install_custom_helper(tmp_path, monkeypatch, CUSTOM)
-    return tmp_path / "extra" / "custom_components" / CUSTOM
 
 
 async def _renamed_boolean(hass: HomeAssistant, client: HomeAssistantClient) -> Renamed:
@@ -114,296 +101,54 @@ def _template_helper(hass: HomeAssistant) -> tuple[MockConfigEntry, str]:
     return entry, entity.entity_id
 
 
+def _registry_row(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    """Core's own row for ``entity_id``, as ``config/entity_registry/list`` sends it."""
+    entry = er.async_get(hass).async_get(entity_id)
+    assert entry is not None
+    return dict(entry.as_partial_dict)
+
+
 async def _rejected(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
     with pytest.raises(ToolError) as exc:
         await list_helpers(client, **kwargs)
     return error_body(exc)
 
 
-def _legacy_warning(response: dict[str, Any]) -> bool:
-    return any("served via legacy path" in w for w in response.get("warnings", []))
+def _without(record: dict[str, Any], *keys: str) -> dict[str, Any]:
+    return {k: v for k, v in record.items() if k not in keys}
 
 
-async def _register_failing_helpers_list(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The component with a ``helpers_list`` whose handler raises: Core answers
-    the command with an error."""
-
-    def fail(*args: Any, **kwargs: Any) -> Any:
-        raise HomeAssistantError("helpers_list failed")
-
-    monkeypatch.setattr(
-        "custom_components.ha_mcp_tools.websocket_api.do_helpers_list", fail
-    )
-    component_ws_api.async_register_commands(hass)
+# --- storage types: Core's items with the registry row beside --------------------
 
 
-# --- storage types served by the component -------------------------------------
-
-
-async def test_the_component_serves_a_storage_type_and_is_probed_once(
+async def test_a_storage_item_is_cores_item_with_its_registry_row_beside(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    await _renamed_boolean(hass, client)
+    """Every key Core sends stays as sent; a rename shows in the registry row,
+    not in place of Core's stored name."""
+    renamed = await _renamed_boolean(hass, client)
+    (core_item,) = await core_result(client, type="input_boolean/list")
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent:
-        first = await list_helpers(client, helper_type="input_boolean")
-        second = await list_helpers(client, helper_type="input_boolean")
-
-    assert (first["success"], first["helper_type"]) == (True, "input_boolean")
-    assert first["count"] == second["count"] == 1
-    types = sent_types(sent)
-    assert "input_boolean/list" not in types
-    assert types.count("ha_mcp_tools/info") == 1
-    frames = sent_frames(sent, HELPERS_LIST)
-    assert len(frames) == 2
-    assert frames[0]["helper_types"] == ["input_boolean"]
-    assert frames[0]["include_flow_helpers"] is False
-
-
-async def test_a_renamed_helper_keeps_its_storage_id_and_shows_its_current_name(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    renamed = await _renamed_boolean(hass, client)
-
-    resp = await list_helpers(client, helper_type="input_boolean")
-
-    (record,) = resp["helpers"]
-    assert record["id"] == renamed.storage_id
-    assert record["icon"] == "mdi:flash"
-    assert record["entity_id"] == renamed.entity_id
-    assert record["name"] == renamed.new_name
-
-
-@pytest.mark.legacy_component_fallback
-async def test_the_component_and_the_legacy_list_return_the_same_envelope(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await _renamed_boolean(hass, client)
-    component = await list_helpers(client, helper_type="input_boolean")
-    # Without the command Core answers unknown_command: the legacy list serves.
-    monkeypatch.delitem(hass.data["websocket_api"], HELPERS_LIST)
-
-    legacy = await list_helpers(client, helper_type="input_boolean")
-
-    assert set(component) == set(legacy)
-    assert component["success"] == legacy["success"] is True
-    assert component["helper_type"] == legacy["helper_type"] == "input_boolean"
-    assert component["count"] == legacy["count"] == 1
-    assert "warnings" not in component
-    assert "warnings" not in legacy
-
-
-@pytest.mark.legacy_component_fallback
-async def test_a_component_without_the_command_falls_back_silently(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A component downgraded since the capability probe: Core answers
-    unknown_command, the cached capabilities are dropped and the legacy list
-    serves without a warning."""
-    await _renamed_boolean(hass, client)
-    assert await component_api.get_component_caps(client) is not None
-    monkeypatch.delitem(hass.data["websocket_api"], HELPERS_LIST)
-    socket = await pooled_socket(client)
-
-    with (
-        sent_commands(socket) as sent,
-        patch.object(
-            tools_config_helpers, "invalidate_caps", wraps=invalidate_caps
-        ) as invalidate,
-    ):
         resp = await list_helpers(client, helper_type="input_boolean")
 
-    assert resp["success"] is True
-    assert resp["count"] == 1
-    assert sent_types(sent).count("input_boolean/list") == 1
-    assert not _legacy_warning(resp)
-    invalidate.assert_called_once_with(client)
-
-
-@pytest.mark.legacy_component_fallback
-async def test_a_failing_component_command_falls_back_with_a_warning(
-    hass: HomeAssistant,
-    core: None,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The fallback record joins the registry like the inline legacy body
-    (#1945): a renamed helper shows its current entity_id and name."""
-    await _register_failing_helpers_list(hass, monkeypatch)
-    renamed = await _renamed_boolean(hass, core_client)
-    socket = await pooled_socket(core_client)
-
-    with sent_commands(socket) as sent:
-        resp = await list_helpers(core_client, helper_type="input_boolean")
-
-    assert resp["success"] is True
-    assert sent_types(sent).count("input_boolean/list") == 1
-    assert _legacy_warning(resp)
     (record,) = resp["helpers"]
-    assert record["entity_id"] == renamed.entity_id
-    assert record["name"] == renamed.new_name
-    assert record["original_name"] == renamed.old_name
-
-
-@pytest.mark.legacy_component_fallback
-async def test_an_unreachable_component_socket_falls_back_with_a_warning(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """The socket for the component read cannot be opened after the probe;
-    the legacy list still answers, and joins the registry too (#1945)."""
-    renamed = await _renamed_boolean(hass, client)
-    assert await component_api.get_component_caps(client) is not None
-    socket = await pooled_socket(client)
-
-    with (
-        patch.object(
-            tools_config_helpers,
-            "get_websocket_client",
-            AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
-        ),
-        sent_commands(socket) as sent,
-    ):
-        resp = await list_helpers(client, helper_type="input_boolean")
-
-    assert resp["success"] is True
-    assert sent_types(sent).count("input_boolean/list") == 1
-    assert _legacy_warning(resp)
-    (record,) = resp["helpers"]
-    assert (record["entity_id"], record["name"], record["original_name"]) == (
-        renamed.entity_id,
-        renamed.new_name,
-        renamed.old_name,
-    )
-
-
-async def test_a_dead_socket_is_a_structured_connection_error(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """A dead socket is a Home Assistant connection error, with the helper type."""
-    await _renamed_boolean(hass, client)
-    assert await component_api.get_component_caps(client) is not None
-
-    with (
-        patch.object(
-            tools_config_helpers,
-            "get_websocket_client",
-            AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
-        ),
-        patch.object(
-            client,
-            "send_websocket_message",
-            AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
-        ),
-    ):
-        body = await _rejected(client, helper_type="input_boolean")
-
-    assert body["error"]["code"] == "CONNECTION_FAILED"
-    assert body["helper_type"] == "input_boolean"
-
-
-@pytest.mark.legacy_component_fallback
-async def test_a_timed_out_component_command_falls_back_with_a_warning(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    await _renamed_boolean(hass, client)
-    socket = await pooled_socket(client)
-
-    async with held_command(hass, client, HELPERS_LIST):
-        with sent_commands(socket) as sent:
-            resp = await list_helpers(client, helper_type="input_boolean")
-
-    assert resp["success"] is True
-    assert sent_types(sent).count("input_boolean/list") == 1
-    assert _legacy_warning(resp)
-
-
-@pytest.mark.legacy_component_fallback
-async def test_the_person_fallback_flattens_storage_and_yaml_persons(
-    hass: HomeAssistant,
-    core: None,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """``person/list`` answers ``{"storage": [...], "config": [...]}``; the
-    fallback lists both halves as records and paginates them."""
-    assert await async_setup_component(
-        hass, "person", {"person": [{"id": "bob", "name": "Bob"}]}
-    )
-    created = await core_client.send_websocket_message(
-        {"type": "person/create", "name": "Alice"}
-    )
-    await _register_failing_helpers_list(hass, monkeypatch)
-
-    resp = await list_helpers(core_client, helper_type="person")
-
-    assert _legacy_warning(resp)
-    assert sorted(h["id"] for h in resp["helpers"]) == sorted(
-        [created["result"]["id"], "bob"]
-    )
-    assert resp["count"] == resp["total_count"] == 2
-    assert resp["has_more"] is False
-    assert resp["next_offset"] is None
-
-
-async def test_without_the_component_the_legacy_list_serves(
-    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
-) -> None:
-    await _renamed_boolean(hass, core_client)
-    socket = await pooled_socket(core_client)
-
-    with sent_commands(socket) as sent:
-        resp = await list_helpers(core_client, helper_type="input_boolean")
-
-    assert resp["success"] is True
-    assert resp["count"] == 1
+    assert _without(record, "entity") == core_item
+    assert record["name"] == renamed.old_name
+    assert record["entity"] == _registry_row(hass, renamed.entity_id)
+    assert record["entity"]["name"] == renamed.new_name
     types = sent_types(sent)
     assert types.count("input_boolean/list") == 1
     assert HELPERS_LIST not in types
-    assert not _legacy_warning(resp)
+    assert "warnings" not in resp
 
 
-async def test_a_flow_helper_never_shows_in_a_storage_type_listing(
+async def test_a_renamed_zone_keeps_its_storage_id_beside_its_new_entity_id(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    renamed = await _renamed_boolean(hass, client)
-    _template_helper(hass)
-
-    resp = await list_helpers(client, helper_type="input_boolean")
-
-    (record,) = resp["helpers"]
-    assert record["id"] == renamed.storage_id
-    assert "entry_id" not in record
-    assert "options" not in record
-
-
-async def test_a_storage_type_the_component_did_not_enumerate_is_listed_by_core(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """The component cannot enumerate tags; its empty answer is not taken as
-    "no tags", and the legacy list serves without a warning."""
-    assert await async_setup_component(hass, "tag", {})
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
-    socket = await pooled_socket(client)
-
-    with sent_commands(socket) as sent:
-        resp = await list_helpers(client, helper_type="tag")
-
-    types = sent_types(sent)
-    assert types.count(HELPERS_LIST) == 1
-    assert types.count("tag/list") == 1
-    assert resp["helper_type"] == "tag"
-    assert [h["id"] for h in resp["helpers"]] == ["tag-42"]
-    assert not _legacy_warning(resp)
-
-
-async def test_a_renamed_zone_is_listed_by_its_storage_id(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """The component's object id follows the entity_id; the record's ``id``
-    must stay the storage id an update needs."""
+    """The registry row is found by Core's own key, the storage id, so an
+    entity_id changed since creation still joins."""
     assert await async_setup_component(hass, "zone", {})
     created = await client.send_websocket_message(
         {
@@ -427,127 +172,268 @@ async def test_a_renamed_zone_is_listed_by_its_storage_id(
 
     (record,) = resp["helpers"]
     assert record["id"] == storage_id
-    assert record["entity_id"] == f"zone.workplace_{storage_id}"
+    assert record["entity"]["entity_id"] == f"zone.workplace_{storage_id}"
 
 
-# --- flow types: the component or an error --------------------------------------
+async def test_persons_are_listed_from_both_groups_of_cores_answer(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """person/list answers ``{"storage": [...], "config": [...]}``: each person
+    is a record of its own, marked with its group as ``source``."""
+    assert await async_setup_component(
+        hass, "person", {"person": [{"id": "bob", "name": "Bob"}]}
+    )
+    created = await client.send_websocket_message(
+        {"type": "person/create", "name": "Alice"}
+    )
+    alice = created["result"]["id"]
+    answer = await core_result(client, type="person/list")
+
+    resp = await list_helpers(client, helper_type="person")
+
+    by_id = {h["id"]: h for h in resp["helpers"]}
+    assert set(by_id) == {alice, "bob"}
+    assert _without(by_id[alice], "entity", "source") == answer["storage"][0]
+    assert _without(by_id["bob"], "entity", "source") == answer["config"][0]
+    assert (by_id[alice]["source"], by_id["bob"]["source"]) == ("storage", "config")
+    assert by_id[alice]["entity"]["unique_id"] == alice
+    assert by_id["bob"]["entity"]["unique_id"] == "bob"
+    assert (resp["count"], resp["total_count"]) == (2, 2)
 
 
-async def test_a_flow_type_is_served_by_the_component(
+async def test_a_tag_carries_the_name_core_gives_it(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "tag", {})
+    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
+    (core_item,) = await core_result(client, type="tag/list")
+
+    resp = await list_helpers(client, helper_type="tag")
+
+    (record,) = resp["helpers"]
+    assert _without(record, "entity") == core_item
+    assert record["entity"]["unique_id"] == "tag-42"
+
+
+async def test_an_entry_of_another_platform_with_the_same_id_is_not_joined(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """The helper's own registry entry is gone and a sensor's entry carries
+    its storage id as unique_id: the helper has no registry row."""
+    renamed = await _renamed_boolean(hass, client)
+    registry = er.async_get(hass)
+    registry.async_remove(renamed.entity_id)
+    registry.async_get_or_create("sensor", "template", renamed.storage_id)
+    await hass.async_block_till_done()
+
+    resp = await list_helpers(client, helper_type="input_boolean")
+
+    (record,) = resp["helpers"]
+    assert record["id"] == renamed.storage_id
+    assert record["entity"] is None
+
+
+async def test_a_flow_helper_never_shows_in_a_storage_type_listing(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    renamed = await _renamed_boolean(hass, client)
+    _template_helper(hass)
+
+    resp = await list_helpers(client, helper_type="input_boolean")
+
+    assert [h["id"] for h in resp["helpers"]] == [renamed.storage_id]
+
+
+async def test_a_yaml_helper_is_not_listed_as_a_stored_helper(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """``input_boolean/list`` lists stored helpers only, and so does the tool."""
+    client = component_core_client
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(
+        hass, "input_boolean", {"input_boolean": {"yaml_flag": {"name": "YAML Flag"}}}
+    )
+    renamed = await _renamed_boolean(hass, client)
+    assert hass.states.get("input_boolean.yaml_flag") is not None
+
+    resp = await list_helpers(client, helper_type="input_boolean")
+
+    assert [h["entity"]["entity_id"] for h in resp["helpers"]] == [renamed.entity_id]
+
+
+async def test_without_the_component_cores_list_is_served_as_sent(
+    hass: HomeAssistant, core: None, core_client: HomeAssistantClient
+) -> None:
+    await _renamed_boolean(hass, core_client)
+    core_items = await core_result(core_client, type="input_boolean/list")
+    socket = await pooled_socket(core_client)
+
+    with sent_commands(socket) as sent:
+        resp = await list_helpers(core_client, helper_type="input_boolean")
+
+    assert resp["helpers"] == core_items
+    assert REGISTRY_LOOKUP not in sent_types(sent)
+    (warning,) = resp["warnings"]
+    assert "'entity'" in warning
+
+
+async def test_an_empty_storage_list_reads_no_registry(
+    client: HomeAssistantClient,
+) -> None:
+    socket = await pooled_socket(client)
+
+    with sent_commands(socket) as sent:
+        resp = await list_helpers(client, helper_type="input_boolean")
+
+    assert (resp["helpers"], resp["count"]) == ([], 0)
+    assert REGISTRY_LOOKUP not in sent_types(sent)
+    assert "warnings" not in resp
+
+
+async def test_a_component_without_the_registry_keys_is_outdated(
+    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server needs every capability of its release: an older component is
+    the update error, never Core's list without the registry rows."""
+    await _renamed_boolean(hass, client)
+    advertised = [c for c in system.CAPABILITIES if c != "registry_lookup_keys"]
+    monkeypatch.setattr(system, "CAPABILITIES", advertised)
+
+    body = await _rejected(client, helper_type="input_boolean")
+
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+
+
+async def test_a_failing_registry_lookup_is_cores_error(
+    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _renamed_boolean(hass, client)
+
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        raise HomeAssistantError("registry_lookup failed")
+
+    monkeypatch.setattr(component_ws_api, "_do_registry_lookup", fail)
+    component_ws_api.async_register_commands(hass)
+
+    body = await _rejected(client, helper_type="input_boolean")
+
+    assert body["ha_error_code"] == "home_assistant_error"
+
+
+async def test_a_timed_out_registry_lookup_is_an_error(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    await _renamed_boolean(hass, client)
+
+    async with held_command(hass, client, REGISTRY_LOOKUP):
+        body = await _rejected(client, helper_type="input_boolean")
+
+    assert body["error"]["code"] == "CONNECTION_TIMEOUT"
+
+
+async def test_cores_refusal_of_the_list_is_passed_on(
+    client: HomeAssistantClient,
+) -> None:
+    """A storage type Core has not set up: Core's own unknown_command."""
+    body = await _rejected(client, helper_type="counter")
+
+    assert body["ha_error_code"] == "unknown_command"
+    assert body["helper_type"] == "counter"
+
+
+async def test_a_dead_socket_is_a_structured_connection_error(
+    client: HomeAssistantClient,
+) -> None:
+    with patch.object(
+        client,
+        "send_websocket_message",
+        AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
+    ):
+        body = await _rejected(client, helper_type="input_boolean")
+
+    assert body["error"]["code"] == "CONNECTION_FAILED"
+    assert body["helper_type"] == "input_boolean"
+
+
+# --- flow types: Core's config-entry rows ------------------------------------------
+
+
+async def test_a_flow_helper_is_cores_entry_row_with_options_and_entities(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     entry, entity_id = _template_helper(hass)
+    (core_row,) = await core_result(
+        client, type="config_entries/get", domain="template"
+    )
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent:
         resp = await list_helpers(client, helper_type="template")
 
-    assert (resp["success"], resp["helper_type"], resp["count"]) == (
-        True,
-        "template",
-        1,
-    )
     (record,) = resp["helpers"]
-    assert record["helper_type"] == "template"
+    assert {k: record[k] for k in core_row} == core_row
     assert record["entry_id"] == entry.entry_id
-    assert record["entity_id"] == entity_id
-    assert record["name"] == "Templated Sensor"
     assert record["options"] == {"state": "{{ 1 + 1 }}"}
-    assert "id" not in record
-    assert "template/list" not in sent_types(sent)
-    (frame,) = sent_frames(sent, HELPERS_LIST)
-    assert frame["helper_types"] == ["template"]
-    assert frame["include_flow_helpers"] is True
+    assert record["entities"] == [_registry_row(hass, entity_id)]
+    types = sent_types(sent)
+    assert HELPERS_LIST not in types
+    assert "template/list" not in types
+
+
+async def test_a_disabled_flow_helper_says_so(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """Core's own fields come through, the ones a hand-picked record dropped."""
+    entry = MockConfigEntry(
+        domain="template",
+        title="Off",
+        options={"state": "{{ 0 }}"},
+        disabled_by=ConfigEntryDisabler.USER,
+    )
+    entry.add_to_hass(hass)
+
+    resp = await list_helpers(client, helper_type="template")
+
+    (record,) = resp["helpers"]
+    assert (record["entry_id"], record["disabled_by"]) == (entry.entry_id, "user")
+    assert record["entities"] == []
 
 
 async def test_a_flow_type_without_the_component_is_an_error(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
     _template_helper(hass)
-    socket = await pooled_socket(core_client)
 
-    with sent_commands(socket) as sent:
-        body = await _rejected(core_client, helper_type="template")
+    body = await _rejected(core_client, helper_type="template")
 
     assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
     assert "flow-based" in body["error"]["message"]
-    assert not {HELPERS_LIST, "template/list"} & set(sent_types(sent))
 
 
-async def test_a_flow_type_whose_component_command_fails_is_an_error(
-    hass: HomeAssistant,
-    core: None,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    await _register_failing_helpers_list(hass, monkeypatch)
-    _template_helper(hass)
-    socket = await pooled_socket(core_client)
-
-    with sent_commands(socket) as sent:
-        body = await _rejected(core_client, helper_type="template")
-
-    assert body["ha_error_code"] == "home_assistant_error"
-    assert "template/list" not in sent_types(sent)
-
-
-async def test_a_flow_type_on_a_component_without_the_command_is_an_error(
+async def test_a_flow_type_whose_entry_read_fails_is_an_error(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _template_helper(hass)
-    assert await component_api.get_component_caps(client) is not None
-    monkeypatch.delitem(hass.data["websocket_api"], HELPERS_LIST)
-    socket = await pooled_socket(client)
 
-    with sent_commands(socket) as sent:
-        body = await _rejected(client, helper_type="template")
+    def fail(*args: Any, **kwargs: Any) -> Any:
+        raise HomeAssistantError("config_entries failed")
 
-    assert body["ha_error_code"] == "unknown_command"
-    assert "template/list" not in sent_types(sent)
+    monkeypatch.setattr(component_ws_api, "_do_config_entries", fail)
+    component_ws_api.async_register_commands(hass)
 
+    body = await _rejected(client, helper_type="template")
 
-async def test_a_flow_type_whose_component_command_times_out_is_an_error(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    _template_helper(hass)
-    socket = await pooled_socket(client)
-
-    async with held_command(hass, client, HELPERS_LIST):
-        with sent_commands(socket) as sent:
-            body = await _rejected(client, helper_type="template")
-
-    assert body["error"]["code"] == "TIMEOUT_OPERATION"
-    assert "template/list" not in sent_types(sent)
-
-
-@pytest.mark.usefixtures("custom_helper_installed")
-async def test_a_custom_helper_flow_left_out_by_a_failed_loader_read_names_it(
-    client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An installed component whose loader read failed is not told to update."""
-    monkeypatch.setattr(
-        "custom_components.ha_mcp_tools.websocket_api.flow_domains"
-        ".async_get_config_flows",
-        AsyncMock(side_effect=HomeAssistantError("loader failed")),
-    )
-
-    with pytest.raises(ToolError) as exc:
-        await list_helpers(client, helper_type=CUSTOM)
-
-    error = error_of(exc)
-    assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "loader" in error["message"]
-    assert CUSTOM in error["message"]
+    assert body["ha_error_code"] == "home_assistant_error"
 
 
 # --- helper_type="all" -----------------------------------------------------------
 
 
-async def test_all_types_merges_the_component_listing_with_persons_and_tags(
+async def test_all_types_lists_every_helper_with_its_type(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """The component enumerates storage and flow helpers; persons and tags,
-    which it cannot enumerate, come from their own lists."""
+    """Storage types come from Core's helper descriptions plus person, tag and
+    zone; ``manual``, described without a list, is left out."""
     await setup_every_simple_type(hass)
     renamed = await _renamed_boolean(hass, client)
     entry, _ = _template_helper(hass)
@@ -558,97 +444,18 @@ async def test_all_types_merges_the_component_listing_with_persons_and_tags(
     with sent_commands(socket) as sent:
         resp = await list_helpers(client, helper_type="all")
 
-    assert (resp["success"], resp["helper_type"], resp["count"]) == (True, "all", 4)
-    by_type = {h.get("helper_type"): h for h in resp["helpers"]}
+    by_type = {h["helper_type"]: h for h in resp["helpers"]}
     assert set(by_type) == {"input_boolean", "template", "person", "tag"}
-    assert (by_type["input_boolean"]["id"], by_type["input_boolean"]["name"]) == (
-        renamed.storage_id,
-        renamed.new_name,
-    )
-    assert by_type["input_boolean"]["entity_id"] == renamed.entity_id
+    assert by_type["input_boolean"]["id"] == renamed.storage_id
+    assert by_type["input_boolean"]["entity"]["entity_id"] == renamed.entity_id
     assert by_type["template"]["entry_id"] == entry.entry_id
     assert by_type["template"]["options"] == {"state": "{{ 1 + 1 }}"}
-    assert by_type["person"]["name"] == "Alice"
+    assert by_type["person"]["source"] == "storage"
     assert by_type["tag"]["id"] == "tag-42"
+    assert (resp["helper_type"], resp["count"]) == ("all", 4)
     types = sent_types(sent)
-    assert (types.count("person/list"), types.count("tag/list")) == (1, 1)
-    (frame,) = sent_frames(sent, HELPERS_LIST)
-    assert "helper_types" not in frame
-    assert frame["include_flow_helpers"] is True
-
-
-@pytest.mark.parametrize("helper_type", ["input_boolean", "all"])
-async def test_a_yaml_helper_is_not_listed_as_a_stored_helper(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    helper_type: str,
-) -> None:
-    """``input_boolean/list`` lists stored helpers only; a YAML one must not
-    appear as though its state attributes were its stored config."""
-    client = component_core_client
-    assert await async_setup_component(hass, "config", {})
-    assert await async_setup_component(
-        hass, "input_boolean", {"input_boolean": {"yaml_flag": {"name": "YAML Flag"}}}
-    )
-    await setup_every_simple_type(hass)
-    renamed = await _renamed_boolean(hass, client)
-    assert hass.states.get("input_boolean.yaml_flag") is not None
-
-    resp = await list_helpers(client, helper_type=helper_type)
-
-    listed = {h.get("entity_id") for h in resp["helpers"]}
-    assert renamed.entity_id in listed
-    assert "input_boolean.yaml_flag" not in listed
-
-
-async def test_all_types_reads_the_helper_flows_afresh(
-    hass: HomeAssistant, custom_helper_installed: Path, client: HomeAssistantClient
-) -> None:
-    """A helper integration uninstalled since the cached read is not reported
-    as missing from the component's listing."""
-    await setup_every_simple_type(hass)
-    assert (await list_helpers(client, helper_type=CUSTOM))["success"] is True
-    # Uninstalled as the Marketplace does it: folder removed, loader rescans.
-    shutil.rmtree(custom_helper_installed)
-    async_clear_custom_components_cache(hass)
-
-    resp = await list_helpers(client, helper_type="all")
-
-    assert resp["success"] is True
-
-
-async def test_all_types_with_an_unreadable_helper_flow_list_is_a_connection_error(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await setup_every_simple_type(hass)
-    monkeypatch.setattr(
-        "ha_mcp.tools.helper_flows.fetch_helper_flow_types",
-        AsyncMock(side_effect=HomeAssistantConnectionError("flow_handlers down")),
-    )
-    socket = await pooled_socket(client)
-
-    with sent_commands(socket) as sent:
-        body = await _rejected(client, helper_type="all")
-
-    assert body["error"]["code"] == "CONNECTION_FAILED"
-    assert body["helper_type"] == "all"
-    assert not [t for t in sent_types(sent) if t.endswith("/list")]
-
-
-async def test_all_types_surfaces_a_failed_registry_join_as_a_warning(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A type served by its own list joins the registry (#1945); when that
-    read fails (here Core no longer knows the command), the merged listing
-    says so."""
-    await setup_every_simple_type(hass)
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
-    monkeypatch.delitem(hass.data["websocket_api"], "config/entity_registry/list")
-
-    resp = await list_helpers(client, helper_type="all")
-
-    assert resp["success"] is True
-    assert any("entity registry" in w for w in resp.get("warnings", []))
+    assert "manual/list" in types
+    assert HELPERS_LIST not in types
 
 
 async def test_all_types_without_the_component_is_an_error(
@@ -661,23 +468,4 @@ async def test_all_types_without_the_component_is_an_error(
         body = await _rejected(core_client, helper_type="all")
 
     assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-    types = sent_types(sent)
-    assert HELPERS_LIST not in types
-    assert not [t for t in types if t.endswith("/list")]
-
-
-async def test_all_types_whose_component_command_fails_is_an_error(
-    hass: HomeAssistant,
-    core: None,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    await setup_every_simple_type(hass)
-    await _register_failing_helpers_list(hass, monkeypatch)
-    socket = await pooled_socket(core_client)
-
-    with sent_commands(socket) as sent:
-        body = await _rejected(core_client, helper_type="all")
-
-    assert body["ha_error_code"] == "home_assistant_error"
     assert not [t for t in sent_types(sent) if t.endswith("/list")]

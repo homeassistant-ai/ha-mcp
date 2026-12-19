@@ -194,6 +194,10 @@ CAPABILITIES: list[str] = [
     # the REST list's ``?type=``, so the server lists by type in one read.
     "config_entries_type_filter",
     "registry_lookup",
+    # A flag on registry_lookup: gates its ``unique_ids`` (with ``domain`` +
+    # ``platform``, Core's own ``async_get_entity_id`` key) and
+    # ``config_entry_ids`` targets.
+    "registry_lookup_keys",
     "system_snapshot",
     "entity_lookup",
     # A flag on entity_lookup: each match carries ``loaded``, whether the

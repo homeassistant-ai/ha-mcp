@@ -83,6 +83,17 @@ async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:
     return frozenset(str(domain) for domain in helpers)
 
 
+async def storage_helper_types(client: Any) -> frozenset[str]:
+    """Core's own helper integrations without a config flow: the ``core.helper``
+    domains of ``integration/descriptions`` whose ``config_flow`` is false."""
+    helpers = (await integration_descriptions(client))["core"]["helper"]
+    return frozenset(
+        str(domain)
+        for domain, description in helpers.items()
+        if isinstance(description, dict) and description.get("config_flow") is False
+    )
+
+
 def _cached(cache: _Cache, client: Any) -> frozenset[str] | None:
     try:
         cached = cache.get(client)

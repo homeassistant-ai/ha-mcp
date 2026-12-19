@@ -26,15 +26,6 @@ from ...utilities.wait_helpers import (
 logger = logging.getLogger(__name__)
 
 
-def _helper_key(helper: dict) -> str | None:
-    """Identify a helper record across pages.
-
-    Component-served records carry entity_id; legacy ones carry the storage id.
-    Neither is guaranteed on every record, so callers must handle None.
-    """
-    return helper.get("entity_id") or helper.get("id")
-
-
 def get_entity_id_from_response(data: dict, helper_type: str) -> str | None:
     """Extract entity_id from helper create response.
 
@@ -119,10 +110,8 @@ class TestInputBooleanCRUD:
         assert second["offset"] == 2
 
         # Offset advanced the window, so no record repeats across the pages.
-        # Records without either key are dropped rather than collected as None,
-        # which would collide across the pages and fail a correct listing.
-        first_ids = {k for h in first["helpers"] if (k := _helper_key(h))}
-        second_ids = {k for h in second["helpers"] if (k := _helper_key(h))}
+        first_ids = {h["id"] for h in first["helpers"]}
+        second_ids = {h["id"] for h in second["helpers"]}
         assert not (first_ids & second_ids), (
             f"pages must not overlap: {first_ids & second_ids}"
         )
@@ -180,9 +169,8 @@ class TestInputBooleanCRUD:
                 found_helper = helper
                 break
         assert found_helper, f"Created helper not found in list: {helper_name}"
-        # #1794: the list joins the entity registry, so each record carries the
-        # current entity_id (not just the storage id / creation name).
-        assert found_helper.get("entity_id") == entity_id, (
+        # #1794: each record carries its entity-registry row beside Core's item.
+        assert (found_helper.get("entity") or {}).get("entity_id") == entity_id, (
             f"list_helpers should surface the current entity_id, got: {found_helper}"
         )
         logger.info("Input boolean verified in list")
@@ -230,8 +218,8 @@ class TestInputBooleanCRUD:
     ):
         """#1794 regression: after a rename the storage collection keeps the
         creation-time id/name, while ha_config_list_helpers must surface the
-        registry's current entity_id/name — and that surfaced entity_id must be a
-        working key for ha_config_set_helper.
+        registry's current entity_id/name beside them as ``entity`` — and that
+        surfaced entity_id must be a working key for ha_config_set_helper.
 
         A dedicated test rather than an extension of the lifecycle case above:
         the rename swaps the entity_id, so folding it into that flow would leave
@@ -275,8 +263,8 @@ class TestInputBooleanCRUD:
             f"Renamed entity not registered: {new_entity_id}"
         )
 
-        # LIST — the join must surface the renamed entity_id/name; storage keeps
-        # its creation-time id/original_name (the exact divergence #1794 is about).
+        # LIST — Core's item keeps its creation-time id/name; the registry row
+        # beside it carries the renamed entity_id/name (the divergence of #1794).
         list_data = assert_mcp_success(
             await mcp_client.call_tool(
                 "ha_config_list_helpers", {"helper_type": "input_boolean"}
@@ -284,21 +272,18 @@ class TestInputBooleanCRUD:
             "List after rename",
         )
         record = next(
-            (
-                h
-                for h in list_data.get("helpers", [])
-                if h.get("original_name") == original_name
-            ),
+            (h for h in list_data.get("helpers", []) if h.get("name") == original_name),
             None,
         )
-        assert record, f"renamed helper not found by original_name: {list_data}"
-        assert record.get("entity_id") == new_entity_id, (
+        assert record, f"renamed helper not found by its stored name: {list_data}"
+        entity = record.get("entity") or {}
+        assert entity.get("entity_id") == new_entity_id, (
             f"list must surface the renamed entity_id, got: {record}"
         )
-        assert record.get("name") == new_name, (
+        assert entity.get("name") == new_name, (
             f"list must surface the current display name, got: {record}"
         )
-        assert record.get("entity_id") != f"input_boolean.{record.get('id')}", (
+        assert entity.get("entity_id") != f"input_boolean.{record.get('id')}", (
             f"entity_id should diverge from the storage-id slug after rename: {record}"
         )
 
@@ -308,7 +293,7 @@ class TestInputBooleanCRUD:
                 "ha_config_set_helper",
                 {
                     "helper_type": "input_boolean",
-                    "helper_id": record["entity_id"],
+                    "helper_id": entity["entity_id"],
                     "icon": "mdi:check",
                 },
             ),
