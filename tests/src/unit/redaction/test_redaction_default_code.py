@@ -269,13 +269,16 @@ async def test_an_automations_own_default_code_key_stays_readable(
     assert CODE in text
 
 
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_the_usage_log_does_not_keep_the_code(
     core_client: HomeAssistantClient,
     door: str,
     monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
 ) -> None:
     """ha_report_issue returns the usage log and puts its errors in an issue
-    body: neither the code sent nor the one in the error's entry stays there."""
+    body: neither the code sent nor the one in the error's entry stays there,
+    with redact_secrets off as well."""
     expose_raises(monkeypatch)
     await _call(
         core_client,
@@ -286,10 +289,13 @@ async def test_the_usage_log_does_not_keep_the_code(
             "options": _code(door, NEW_CODE),
             "expose_to": {"conversation": True},
         },
+        redact=redact,
         refused=True,
     )
 
-    text, _ = await _call(core_client, monkeypatch, "ha_report_issue", {})
+    text, _ = await _call(
+        core_client, monkeypatch, "ha_report_issue", {}, redact=redact
+    )
 
     assert "options_succeeded" in text
     assert NEW_CODE not in text
