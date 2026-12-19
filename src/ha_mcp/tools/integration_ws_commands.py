@@ -447,7 +447,10 @@ async def _refuse_own_matter_fabric(
 
 
 async def _returns_response(client: Any, domain: str, service: str) -> bool:
-    """Whether Core's description of the service says it returns data."""
+    """Whether Core's description of the service says it returns data. Core
+    lowercases a service's domain and name when it calls it, and lists them
+    lowercase."""
+    domain, service = domain.lower(), service.lower()
     services = (await client.send_websocket_message({"type": "get_services"})).get(
         "result"
     )

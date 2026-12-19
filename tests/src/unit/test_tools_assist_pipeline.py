@@ -353,6 +353,22 @@ async def test_process_returns_cores_answer(
     assert "warnings" not in result
 
 
+@pytest.mark.parametrize("command", ["conversation.process", "conversation.PROCESS"])
+async def test_a_service_returns_its_response_in_any_case(
+    tool: AssistPipelineTools, agent: RecordingAgent, command: str
+) -> None:
+    """Core lists and calls a service lowercase, so its response is asked for
+    whatever case the call spells it in."""
+    result = await tool.ha_manage_pipeline(
+        command=command,
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
+    )
+
+    assert result["result"]["response"]["response"]["data"]["success"][0]["id"] == (
+        "light.kitchen"
+    )
+
+
 async def test_process_warns_of_targets_that_failed(
     tool: AssistPipelineTools, agent: RecordingAgent
 ) -> None:
