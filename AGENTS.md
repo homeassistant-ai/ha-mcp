@@ -77,7 +77,7 @@ After every push, inspect human and automated feedback. Codex and CodeRabbit fin
 
 CodeRabbit intentionally reviews drafts with `reviews.auto_review.drafts: true` and `auto_pause_after_reviewed_commits: 0`. Bot-authored dependency and promotion pull requests are excluded from automatic review but retain manual review commands. Exact configuration and rationale are in the [GitHub workflow reference](docs/agents/github-workflow.md#automated-review).
 
-For an accepted inline finding, implement the fix, reply with evidence, resolve the thread, and include one pull-request-level summary when the review had inline comments. Leave a thread open only while requesting clarification.
+For an accepted inline finding, implement the fix and resolve the thread without a reply or a pull-request-level summary. Reply only to decline a finding, with the reason. Leave a thread open only while requesting clarification.
 
 ## Git & PR Policies
 

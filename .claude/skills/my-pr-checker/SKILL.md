@@ -9,7 +9,7 @@ allowed-tools: Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch
 
 Review and resolve all outstanding issues on PR #$ARGUMENTS in `homeassistant-ai/ha-mcp`.
 
-`AGENTS.md` § Issue & PR Management, § Automated Code Review and § Git & PR Policies control this workflow, and the [pull-request lifecycle](../../../docs/agents/github-workflow.md#pull-request-lifecycle) gives its loop. Pushing, replying, resolving threads, editing the PR and posting comments are writes. Each needs the user's authorization: show the exact text of every reply, summary or description edit, and post it only after the user approves it, unless they already approved that text.
+`AGENTS.md` § Issue & PR Management, § Automated Code Review and § Git & PR Policies control this workflow, and the [pull-request lifecycle](../../../docs/agents/github-workflow.md#pull-request-lifecycle) gives its loop. Pushing, replying, resolving threads, editing the PR and posting comments are writes. Each needs the user's authorization: show the exact text of every reply or description edit, and post it only after the user approves it, unless they already approved that text.
 
 If no PR number was given, ask the user for it before running anything. Below, `$ARGUMENTS` stands for that number.
 
@@ -105,28 +105,18 @@ A draft's description may stay provisional. Refresh it before the PR is marked r
 gh pr edit "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --body-file <file>
 ```
 
-## Step 4: Reply and Resolve Each Thread
+## Step 4: Resolve Each Thread
 
-For each accepted inline finding: fix it, reply with evidence, and resolve the thread. Leave a thread open only while asking for clarification. Replies are plain text: no emojis, no status labels.
+For each accepted finding: push the fix and resolve the thread, with no reply and no PR-level summary. Reply only to decline a finding, with the reason and its source, then resolve. Leave a thread open only while asking for clarification. Replies are plain text: no emojis, no status labels.
 
 ```bash
-# 1. Reply on the inline thread
-gh api repos/homeassistant-ai/ha-mcp/pulls/"$ARGUMENTS"/comments/<COMMENT_ID>/replies \
-  -f body="Fixed in <sha>: <what changed>."
-# or, when dismissed:
+# Only when declining: reply on the inline thread
 gh api repos/homeassistant-ai/ha-mcp/pulls/"$ARGUMENTS"/comments/<COMMENT_ID>/replies \
   -f body="Not changing this: <reason, with source>."
 
-# 2. Resolve the thread
+# Resolve the thread
 gh api graphql -f query='mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }' \
   -f threadId="<PRRT_...>"
-```
-
-When the review had inline comments, add one PR-level summary:
-
-```bash
-gh pr review "$ARGUMENTS" --repo homeassistant-ai/ha-mcp \
-  --comment --body "Addressed review feedback in <sha>: <summary>."
 ```
 
 Unresolved threads block merging even after approval.
