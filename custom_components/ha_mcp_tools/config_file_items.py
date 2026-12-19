@@ -154,8 +154,9 @@ async def themes_read_from(hass: HomeAssistant, path: str) -> set[str] | None:
         core = conf.get(HOMEASSISTANT_DOMAIN)
         packages = core.get(CONF_PACKAGES) if isinstance(core, dict) else None
         # Core's own merge; the package errors it logs were logged at startup.
+        # It fails outright where a package gives a mapping for a scalar.
         await merge_packages_config(hass, conf, packages or {}, lambda *_: None)
-    except (*_LOAD_ERRORS, probatio.Invalid) as err:
+    except (*_LOAD_ERRORS, probatio.Invalid, AttributeError, TypeError) as err:
         _LOGGER.debug("Cannot tell which themes %s holds: %s", path, err)
         return None
     return await hass.async_add_executor_job(_themes_read_from, conf, config_dir, path)
