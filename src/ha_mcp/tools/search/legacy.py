@@ -524,7 +524,7 @@ class LegacySearchMixin(EntityModesMixin):
         **NOTE:** Dashboards and badges are NOT searched by default. Add 'dashboard' to
         search_types to include them.
 
-        The 'helper' search covers both the storage helpers Core has loaded (input_boolean, counter, ...)
+        The 'helper' search covers both input_* helpers (input_boolean, input_number, ...)
         and UI-created flow-based helpers (template, group, utility_meter, derivative, ...).
         For flow-helpers, results carry the parent config entry id under ``entry_id``.
         When ``include_config=False`` (the default), pair with

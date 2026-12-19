@@ -14,9 +14,9 @@ logger = logging.getLogger(__name__)
 
 
 _YAML_ITEM_GAP = "not scanned (per-id config endpoint returned 404"
-# Without the component only storage helpers' and helper entries' settings are
+# Without the component only input_* helpers' and helper entries' settings are
 # searched; the search says so and points at the component.
-_HELPER_HINT = "only storage helpers and helper config entries were searched"
+_HELPER_HINT = "only input_* helpers and helper config entries were searched"
 _SETTINGS_UNSEARCHED = "integration settings were not searched"
 
 

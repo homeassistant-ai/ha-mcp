@@ -8,9 +8,7 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
-from ..component_api import UNKNOWN_COMMAND_CODE
 from ..dashboard_read_errors import no_stored_config
-from ..helper_flows import storage_helper_types
 from ..helpers import exception_to_structured_error, safe_progress
 from ..tools_config_dashboards import (
     _dashboards_via_component,
@@ -216,7 +214,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             }
 
             # Diagnostic counters for the Attempt-C path on automations/
-            # scripts and the storage helper-type gather. Non-zero values
+            # scripts and the input_* helper-type gather. Non-zero values
             # surface as ``partial: True`` so callers can detect "incomplete
             # zero" / "incomplete partial" results vs a true complete answer.
             # ``_skipped`` = budget exhausted before fetch; ``_failed`` =
@@ -714,13 +712,12 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
     def _build_helper_registry_map(
         prefetched_registry: Any,
         helper_types: set[str],
-    ) -> dict[tuple[str, str], tuple[str, str | None]]:
-        """Map each storage helper's type and ``unique_id`` to its current
-        ``(entity_id, name)``: each type numbers its own storage ids.
+    ) -> dict[str, tuple[str, str | None]]:
+        """Map each input_* helper's storage ``unique_id`` to current ``(entity_id, name)``.
 
         Derived from the entity-registry snapshot the ha_search orchestrator
-        already fetched — never fetched here, so the map adds no request
-        (see ``_deep_search_helpers``). A UI rename updates only the
+        already fetched — never fetched here, so the helper branch adds no
+        request (see ``_deep_search_helpers``). A UI rename updates only the
         entity registry, so this lets helper scoring match a helper's CURRENT
         entity_id and name while the ``<type>/list`` storage record still
         carries its creation-time slug/name (issue #1794). For a storage helper
@@ -729,7 +726,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         current name is the registry ``name`` (user override) falling back to
         ``original_name`` — left ``None`` when both are absent so the caller
         keeps the storage name. Entries with no usable ``unique_id`` /
-        ``entity_id``, another platform, or a non-dict shape are skipped.
+        ``entity_id``, a non-input_* platform, or a non-dict shape are skipped.
 
         Returns ``{}`` when no snapshot was handed down (direct ``deep_search``
         callers) or the snapshot is a soft failure — the caller then degrades
@@ -739,7 +736,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             isinstance(prefetched_registry, dict) and prefetched_registry.get("success")
         ):
             return {}
-        out: dict[tuple[str, str], tuple[str, str | None]] = {}
+        out: dict[str, tuple[str, str | None]] = {}
         for entry in prefetched_registry.get("result") or []:
             if not isinstance(entry, dict):
                 continue
@@ -750,7 +747,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             if not uid or not entity_id:
                 continue
             current_name = entry.get("name") or entry.get("original_name")
-            out[entry["platform"], uid] = (entity_id, current_name)
+            out[uid] = (entity_id, current_name)
         return out
 
     async def search_helper_type(
@@ -760,21 +757,20 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         exact_match: bool,
         semaphore: asyncio.Semaphore,
         *,
-        registry_by_key: dict[tuple[str, str], tuple[str, str | None]] | None = None,
+        registry_by_uid: dict[str, tuple[str, str | None]] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
-        """Fetch one storage helper type via WS list and return query matches.
+        """Fetch one input_* helper type via WS list and return query matches.
 
         Returns ``(matches, failed)``. ``failed`` is True when the
         ``<type>/list`` backend was unreachable (raised) or returned a
-        non-success response other than ``unknown_command`` (no list for the
-        type) — distinct from a successful empty match set.
+        non-success response — distinct from a successful empty match set.
         A soft ``{"success": False}`` is a backend failure, not a "no
         helpers" signal, so it must surface as ``partial`` rather than be
         swallowed to an empty list: otherwise the caller cannot tell a real
         zero-match from a partial backend outage (helpers run on every
         default ``ha_search`` call).
 
-        ``registry_by_key`` maps a helper's type and storage id to its
+        ``registry_by_uid`` maps a helper's storage ``unique_id`` to its
         CURRENT ``(entity_id, name)`` from the entity registry (built by
         ``_deep_search_helpers`` from the orchestrator's registry snapshot). A
         UI rename updates only the registry, so the ``<type>/list`` record
@@ -786,7 +782,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         ``deep_search`` callers with no snapshot) degrades to the storage
         values — today's behaviour.
         """
-        registry_by_key = registry_by_key or {}
+        registry_by_uid = registry_by_uid or {}
         async with semaphore:
             try:
                 resp = await self.client.send_websocket_message(
@@ -796,10 +792,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 # raise; match that documented shape explicitly so it surfaces
                 # as a backend failure instead of a clean zero-match.
                 if isinstance(resp, dict) and resp.get("success") is False:
-                    if resp.get("error_code") == UNKNOWN_COMMAND_CODE:
-                        # Core keeps no list for this helper (a flow helper, or an
-                        # alarm platform such as ``manual``): nothing unsearched.
-                        return [], False
                     logger.debug(f"{helper_type}/list returned non-success: {resp!r}")
                     return [], True
 
@@ -811,8 +803,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     # rename; fall back to the storage-derived values when this
                     # helper isn't in the snapshot (or no snapshot was handed
                     # down at all).
-                    reg_entity_id, reg_name = registry_by_key.get(
-                        (helper_type, helper_id), (None, None)
+                    reg_entity_id, reg_name = registry_by_uid.get(
+                        helper_id, (None, None)
                     )
                     entity_id = reg_entity_id or f"{helper_type}.{helper_id}"
                     display_name = reg_name or storage_name
@@ -869,38 +861,47 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         *,
         prefetched_registry: Any = None,
     ) -> tuple[list[dict[str, Any]], int, int]:
-        """Deep-search helpers: parallel storage helper WS lists plus flow-based helpers.
+        """Deep-search helpers: parallel input_* WS lists plus flow-based helpers.
 
-        Returns ``(results, failed_type_count, unsearched)`` — ``failed_type_count``
-        counts each helper backend that failed: the ``manifest/list`` read of the
-        storage helper types, a ``<type>/list`` fetch that failed (see
-        ``search_helper_type``), plus the flow-helper surface when its config-entries or
-        helper-flow read fails or the entries come back in an unexpected shape, plus
-        each per-entry flow-helper options-flow probe that failed (the flow raised or
-        returned a non-form first step — the config body was then never searched);
-        ``unsearched`` counts the flow-helper entries whose body was not probed because
-        the flow is not Home Assistant's own (see ``_search_flow_helpers``). Per-entry
-        flow-helper *scoring* failures (a code bug processing a response the backend did
-        return) stay tolerated inside ``_search_flow_helpers`` and don't surface here.
-        Helpers run on every default ``ha_search`` call, so silent gaps here mean the
-        caller cannot tell "no helpers match" from "helper backend partially down" —
+        Returns ``(results, failed_type_count, unsearched)`` —
+        ``failed_type_count`` counts each helper backend that failed: an
+        ``input_*`` ``<type>/list`` fetch that raised or returned a non-success
+        response, plus the flow-helper surface when its config-entries or
+        helper-flow read fails or the entries come back in an unexpected shape,
+        plus each per-entry flow-helper options-flow probe that failed (the flow
+        raised or returned a non-form first step — the config body was then
+        never searched); ``unsearched`` counts the flow-helper entries whose
+        body was not probed because the flow is not Home Assistant's own (see
+        ``_search_flow_helpers``). Per-entry flow-helper *scoring* failures (a
+        code bug processing a response the backend did return) stay tolerated
+        inside ``_search_flow_helpers`` and don't surface here. Helpers run on
+        every default ``ha_search`` call, so silent gaps here mean the caller
+        cannot tell "no helpers match" from "helper backend partially down" —
         surfaced via ``partial: True``.
 
         ``prefetched_registry`` is the orchestrator's already-fetched
-        ``config/entity_registry/list`` response, reused (never re-fetched here)
-        to map each storage helper's type and id to its CURRENT entity_id +
-        name so a UI rename doesn't hide the helper from a search for its new
-        name (#1794). ``None`` on the direct ``deep_search`` path yields an
-        empty map and storage-name-only matching.
+        ``config/entity_registry/list`` response, reused (never re-fetched
+        here — this path adds no request) to map each input_* helper's storage
+        ``unique_id`` to its CURRENT entity_id + name so a UI rename doesn't
+        hide the helper from a search for its new name (#1794). ``None`` on the
+        direct ``deep_search`` path yields an empty map and
+        storage-name-only matching.
         """
-        helper_types, types_failed = await storage_helper_types(self.client)
-        failed_type_count = int(types_failed)
+        helper_types = [
+            "input_boolean",
+            "input_number",
+            "input_select",
+            "input_text",
+            "input_datetime",
+            "input_button",
+        ]
 
-        registry_by_key = self._build_helper_registry_map(
+        registry_by_uid = self._build_helper_registry_map(
             prefetched_registry, set(helper_types)
         )
 
         results: list[dict[str, Any]] = []
+        failed_type_count = 0
         type_results = await asyncio.gather(
             *[
                 self.search_helper_type(
@@ -908,7 +909,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     query_lower,
                     exact_match,
                     semaphore,
-                    registry_by_key=registry_by_key,
+                    registry_by_uid=registry_by_uid,
                 )
                 for ht in helper_types
             ],
@@ -932,7 +933,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         # WebSocket endpoint. Pull them via the standard
         # /config/config_entries/entry REST surface and probe each entry's
         # options flow so the helper's current config is searchable alongside
-        # the storage helpers above.
+        # the input_* helpers above.
         flow_results, flow_failed_count, unsearched = await self._search_flow_helpers(
             query_lower,
             exact_match,
@@ -1491,8 +1492,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         )
         if helper_failed:
             reasons.append(
-                f"{helper_failed} helper backend(s) not scanned (the storage helper "
-                "types, which leave every storage helper unsearched, a per-type list, "
+                f"{helper_failed} helper backend(s) not scanned (per-type list, "
                 "flow-entries list, or flow-entry options: the OptionsFlow could not be read)"
                 " — their match status is unknown; this result is not exhaustive."
             )

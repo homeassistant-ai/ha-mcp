@@ -34,16 +34,12 @@ def suffix() -> str:
 
 
 async def _create_boolean(
-    hass: HomeAssistant,
-    client: HomeAssistantClient,
-    name: str,
-    helper_type: str = "input_boolean",
+    hass: HomeAssistant, client: HomeAssistantClient, name: str
 ) -> str:
-    """A stored helper, an input_boolean unless ``helper_type`` says otherwise;
-    returns its storage id."""
-    assert await async_setup_component(hass, helper_type, {})
+    """A stored input_boolean; returns its storage id."""
+    assert await async_setup_component(hass, "input_boolean", {})
     created = await client.send_websocket_message(
-        {"type": f"{helper_type}/create", "name": name}
+        {"type": "input_boolean/create", "name": name}
     )
     assert created["success"], created
     await hass.async_block_till_done()
@@ -66,14 +62,13 @@ async def _renamed(
     client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     suffix: str,
-    helper_type: str = "input_boolean",
 ) -> str:
     """``Old Name <suffix>`` renamed in the registry to ``New Name`` with a
     new entity_id; returns that entity_id."""
-    helper_id = await _create_boolean(hass, client, f"Old Name {suffix}", helper_type)
-    new_entity_id = f"{helper_type}.new_name_{suffix}"
+    helper_id = await _create_boolean(hass, client, f"Old Name {suffix}")
+    new_entity_id = f"input_boolean.new_name_{suffix}"
     entity_registry.async_update_entity(
-        f"{helper_type}.{helper_id}", new_entity_id=new_entity_id, name="New Name"
+        f"input_boolean.{helper_id}", new_entity_id=new_entity_id, name="New Name"
     )
     await hass.async_block_till_done()
     return new_entity_id
@@ -86,18 +81,13 @@ async def config(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.usefixtures("config")
-@pytest.mark.parametrize("helper_type", ["input_boolean", "counter"])
 async def test_a_renamed_helper_is_found_by_its_current_name(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     suffix: str,
-    helper_type: str,
 ) -> None:
-    """Every storage helper type Core lists, not only an ``input_*`` one."""
-    new_entity_id = await _renamed(
-        hass, core_client, entity_registry, suffix, helper_type
-    )
+    new_entity_id = await _renamed(hass, core_client, entity_registry, suffix)
     snapshot = await core_client.send_websocket_message(_REGISTRY_LIST)
 
     (helper,) = await _search_helpers(core_client, "New Name", snapshot)
@@ -105,32 +95,6 @@ async def test_a_renamed_helper_is_found_by_its_current_name(
     assert helper["entity_id"] == new_entity_id
     assert helper["name"] == "New Name"
     assert helper["match_in_name"] is True
-
-
-@pytest.mark.usefixtures("config")
-async def test_two_helper_types_sharing_a_storage_id_keep_their_own_entities(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    entity_registry: er.EntityRegistry,
-    suffix: str,
-) -> None:
-    """Each type numbers its own storage ids, so an input_boolean and a
-    counter of one name share one; each keeps its own registry entry."""
-    renamed = {
-        (
-            helper_type,
-            await _renamed(hass, core_client, entity_registry, suffix, helper_type),
-        )
-        for helper_type in ("input_boolean", "counter")
-    }
-    snapshot = await core_client.send_websocket_message(_REGISTRY_LIST)
-
-    helpers = await _search_helpers(core_client, f"Old Name {suffix}", snapshot)
-
-    assert len({entity_registry.entities[eid].unique_id for _, eid in renamed}) == 1
-    assert {
-        (helper["helper_type"], helper["entity_id"]) for helper in helpers
-    } == renamed
 
 
 @pytest.mark.usefixtures("config")

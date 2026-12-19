@@ -285,7 +285,7 @@ async def test_without_the_component_a_helper_search_points_at_it(
     result = await _search(core_client, tmp_path, monkeypatch, query="kitchen")
 
     assert any(
-        "only storage helpers" in warning and COMPONENT_INSTALL_HINT in warning
+        "only input_* helpers" in warning and COMPONENT_INSTALL_HINT in warning
         for warning in result["warnings"]
     )
 

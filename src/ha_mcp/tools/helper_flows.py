@@ -7,13 +7,10 @@ custom ones (``core_helper_domains``). Both are cached per client for a few
 minutes so a tool call does not pay a round-trip each time; a type missing from
 a cached copy is re-read once before it counts as unlisted
 (``listed_helper_flows``), so a newly installed helper integration is found.
-The storage helper types, which have no flow, come from ``manifest/list``
-(``storage_helper_types``).
 """
 
 from __future__ import annotations
 
-import logging
 import time
 import weakref
 from typing import Any, NoReturn
@@ -28,8 +25,6 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .helpers import exception_to_structured_error, raise_tool_error
-
-logger = logging.getLogger(__name__)
 
 _TTL_SECONDS = 300.0
 _Cache = weakref.WeakKeyDictionary[Any, tuple[float, frozenset[str]]]
@@ -79,31 +74,6 @@ async def integration_descriptions(client: Any) -> dict[str, Any]:
             f"{answer!r}"[:300]
         )
     return result
-
-
-async def storage_helper_types(client: Any) -> tuple[list[str], bool]:
-    """The helper types Core may keep a storage list for, from ``manifest/list``:
-    its loaded built-in helper integrations. Core answers ``<type>/list`` for the
-    storage helpers and ``unknown_command`` for the others. A custom one is left
-    out, as the component leaves it out.
-
-    Returns ``(types, failed)``: ``failed`` when Core did not answer, so no
-    storage helper type is known."""
-    try:
-        resp = await client.send_websocket_message({"type": "manifest/list"})
-    except Exception as e:  # noqa: BLE001
-        logger.debug(f"Could not read the loaded manifests: {e}")
-        return [], True
-    if not (isinstance(resp, dict) and resp.get("success")):
-        logger.debug(f"manifest/list returned non-success: {resp!r}")
-        return [], True
-    return sorted(
-        manifest["domain"]
-        for manifest in resp.get("result") or []
-        if isinstance(manifest, dict)
-        and manifest.get("integration_type") == "helper"
-        and manifest.get("is_built_in")
-    ), False
 
 
 async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:

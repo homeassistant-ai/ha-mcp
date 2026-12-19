@@ -38,16 +38,14 @@ def _cancel_second(real_method):
 
 
 async def test_helper_type_cancellation_propagates(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    core_client: HomeAssistantClient,
 ) -> None:
-    """A cancelled storage helper list fetch must not become a silent no-result.
+    """A cancelled input_* list fetch must not become a silent no-result.
 
     The second helper type's task is cancelled. Before the guard, the
     ``CancelledError`` matched neither loop arm and the search returned
     normally with the cancelled type simply missing.
     """
-    for helper_type in ("input_boolean", "counter"):
-        assert await async_setup_component(hass, helper_type, {})
     tools = SmartSearchTools(client=core_client)
     one_cancelled = _cancel_second(tools.search_helper_type)
 
