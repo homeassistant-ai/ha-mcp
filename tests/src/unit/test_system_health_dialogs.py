@@ -130,3 +130,34 @@ async def test_supervisor_reads_resolution_and_both_container_stats(
     assert section["resolution"]["unhealthy"] == ["docker"]
     assert section["core_stats"]["cpu_percent"] == 3.5
     assert "Not available" in section["supervisor_stats"]["error"]
+
+
+async def test_a_refused_resolution_read_stays_inside_the_supervisor_section(
+    hass: HomeAssistant,
+    core_supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+) -> None:
+    """An unhealthy Supervisor refusing one read costs that read, not the
+    health result or the other Supervisor reads."""
+    await _set_up_frontend(hass, tmp_path)
+    core_supervisor.refuse("GET", "/resolution/info", "Unknown error", status=500)
+    core_stats = HomeAssistantStats(
+        cpu_percent=3.5,
+        memory_usage=0,
+        memory_limit=1024,
+        memory_percent=0,
+        network_rx=0,
+        network_tx=0,
+        blk_read=0,
+        blk_write=0,
+    )
+    core_supervisor.answer("GET", "/core/stats", core_stats.to_dict())
+    core_supervisor.refuse("GET", "/supervisor/stats", "Unknown error", status=500)
+
+    result = await SystemTools(core_client).ha_get_system_health(include="supervisor")
+
+    section = result["supervisor"]
+    assert "Not available" in section["resolution"]["error"]
+    assert section["core_stats"]["cpu_percent"] == 3.5
+    assert "health_info" in result
