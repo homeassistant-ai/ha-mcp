@@ -2,15 +2,18 @@
 
 Covers only the positions the frontend types as arrays: ``views`` and view
 ``cards`` / ``sections`` / ``badges``, and section ``cards``. A card's own
-options are the card's to judge: the save reports what the installed frontend
-shows for it.
+options are the card's to judge: the component's save reports what the
+installed frontend shows for it. Without the component, the ``cards`` of core
+stack cards are checked before the save (:func:`reject_malformed_card_lists`).
 """
 
 import re
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from .coercion import loads_if_json_container_str
 from .helpers import reject_malformed_list_fields
+from .no_component import no_component_only
 
 
 def _items(value: Any) -> list[Any]:
@@ -99,4 +102,66 @@ def reject_malformed_dashboard_patch(
             _LIST_ITEM_COLLECTORS[kind](value, label, fields)
     reject_malformed_list_fields(
         fields, tuple(fields), {"url_path": url_path, "action": "patch"}, source="patch"
+    )
+
+
+def _view_and_section_cards(config: Any) -> Iterator[tuple[Any, str]]:
+    """Each card a view or a section of ``config`` lists, with its path."""
+    views = config.get("views") if isinstance(config, dict) else None
+    for v, view in enumerate(_items(views)):
+        if not isinstance(view, dict):
+            continue
+        for i, card in enumerate(_items(view.get("cards"))):
+            yield card, f"views[{v}].cards[{i}]"
+        for n, section in enumerate(_items(view.get("sections"))):
+            if isinstance(section, dict):
+                for i, card in enumerate(_items(section.get("cards"))):
+                    yield card, f"views[{v}].sections[{n}].cards[{i}]"
+
+
+@no_component_only
+def reject_malformed_card_lists(
+    config: Any,
+    url_path: str,
+    *,
+    source: Literal["config", "patch", "python_transform"] = "config",
+) -> None:
+    """Without the component no frontend judges a saved dashboard's cards, so
+    this route checks, as it always has, the ``cards`` of core stack cards
+    (also inside core wrapper cards) before the save (issue #2548)."""
+    # Core stack cards; custom cards may give ``cards`` any shape, so they are skipped.
+    stack_card_types = frozenset({"vertical-stack", "horizontal-stack", "grid"})
+    # Core cards that wrap one card under ``card``.
+    card_wrapper_types = frozenset({"conditional", "entity-filter"})
+    fields: dict[str, Any] = {}
+
+    def collect(card: Any, path: str) -> None:
+        if not isinstance(card, dict):
+            return
+        if card.get("type") in card_wrapper_types:
+            collect(card.get("card"), f"{path}.card")
+        elif card.get("type") in stack_card_types:
+            fields[f"{path}.cards"] = card.get("cards")
+            for i, child in enumerate(_items(card.get("cards"))):
+                collect(child, f"{path}.cards[{i}]")
+
+    for card, path in _view_and_section_cards(config):
+        collect(card, path)
+    reject_malformed_list_fields(
+        fields, tuple(fields), {"url_path": url_path}, source=source
+    )
+
+
+@no_component_only
+def patch_may_write_card_lists(patch: list[dict[str, Any]]) -> bool:
+    """Whether an add/replace of the patch could carry a card's list field: a
+    mapping or list value, or a value written at a ``cards`` key."""
+    return any(
+        isinstance(op, dict)
+        and op.get("op") in ("add", "replace")
+        and (
+            isinstance(op.get("value"), (dict, list))
+            or str(op.get("path", "")).rsplit("/", 1)[-1] == "cards"
+        )
+        for op in patch
     )

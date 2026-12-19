@@ -7,6 +7,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantCommandNotSent
 from ..errors import ErrorCode, create_error_response
+from ..utils.dashboard_patch import apply_dashboard_patch
 from .component_advice import component_unusable_warning
 from .component_api import get_component_caps
 from .dashboard_edit_errors import (
@@ -14,7 +15,23 @@ from .dashboard_edit_errors import (
     raise_dashboard_edit_unsent,
     raise_known_dashboard_save_rejection,
 )
+from .dashboard_list_checks import (
+    patch_may_write_card_lists,
+    reject_malformed_card_lists,
+)
 from .helpers import exception_to_structured_error, raise_tool_error
+
+
+def apply_patch(
+    current: dict[str, Any], patch: list[dict[str, Any]], url_path: str
+) -> dict[str, Any]:
+    """The config ``patch`` makes of ``current`` on this route, its card lists
+    checked when the patch could have written one, as this route always did.
+    Raises ``ValueError`` for a patch that does not apply."""
+    updated = apply_dashboard_patch(current, patch)
+    if patch_may_write_card_lists(patch):
+        reject_malformed_card_lists(updated, url_path, source="patch")
+    return updated
 
 
 async def cards_unchecked(client: Any, *warnings: str | None) -> list[str]:
@@ -37,7 +54,16 @@ async def save_dashboard_config(
     *,
     action: str = "set",
 ) -> None:
-    """Save through the legacy API with a consistent outcome for every edit mode."""
+    """Save through the legacy API with a consistent outcome for every edit mode.
+    A replacement or transformed config has its card lists checked first, as
+    this route always did; a patch has them checked where it is applied
+    (:func:`apply_patch`)."""
+    if action != "patch":
+        reject_malformed_card_lists(
+            config_dict,
+            url_path,
+            source="python_transform" if action == "python_transform" else "config",
+        )
     config_save_data: dict[str, Any] = {
         "type": "lovelace/config/save",
         "config": config_dict,
