@@ -496,8 +496,13 @@ class TestThemeEditHandler:
             "dark:\n  primary-color: red\n"
         )
 
+    @pytest.mark.parametrize(
+        "content",
+        ["dark:\n  primary-color: blue\n", "dark: {primary-color: red}\n"],
+        ids=["other-theme", "same-theme-spelled-otherwise"],
+    )
     async def test_a_whole_theme_file_core_does_not_read_is_refused(
-        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path, content: str
     ) -> None:
         await write_config_files(
             hass,
@@ -512,14 +517,16 @@ class TestThemeEditHandler:
                 "file": "themes/dark.yaml",
                 "action": "replace_file",
                 "yaml_path": "",
-                "content": "dark:\n  primary-color: blue\n",
+                "content": content,
                 "backup": False,
             }
         )
 
         assert result["success"] is False
         assert "does not read any theme" in result["error"]
-        assert "red" in (tmp_path / "themes" / "dark.yaml").read_text()
+        assert (tmp_path / "themes" / "dark.yaml").read_text() == (
+            "dark:\n  primary-color: red\n"
+        )
 
     async def test_a_whole_theme_file_restores_into_an_emptied_bound_file(
         self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
