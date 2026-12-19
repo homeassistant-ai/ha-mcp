@@ -120,13 +120,17 @@ def _replace_file_sync(target_file: Path, content: str) -> dict[str, Any]:
 
 
 def write_text_atomic(target_file: Path, content: str) -> None:
-    """Write ``content`` as stored, swapping an existing file in atomically.
+    """Write ``content`` as stored, swapping an existing file in atomically."""
+    write_bytes_atomic(target_file, content.encode("utf-8"))
+
+
+def write_bytes_atomic(target_file: Path, data: bytes) -> None:
+    """Write ``data`` as given, swapping an existing file in atomically.
 
     An existing file goes through ``_replace_contents``, so a sibling file, a
     symlink and the file's mode survive. A new file has nothing to protect and
     is created in place; a failed write removes it again.
     """
-    data = content.encode("utf-8")
     if target_file.exists():
         _replace_contents(target_file, data)
         return
@@ -376,7 +380,7 @@ def build_edit_file_handler(
             "edits_applied": len(edits),
             "message": "File updated successfully",
         }
-        response.update(await after_file_write(hass, rel_path, result["size"]))
+        response.update(await after_file_write(hass, rel_path))
         return response
 
     return handle_edit_file

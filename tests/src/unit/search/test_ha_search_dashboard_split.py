@@ -10,9 +10,9 @@ These tests pin the split: the component's ``search`` command serves the
 surfaces it has (``dashboard`` never reaches it: its schema has no such value,
 issue #2008), the dashboards leg serves that bucket (the component's
 ``ha_mcp_tools/dashboards`` doc search, else the legacy per-dashboard walk),
-and the server merges the two into one score-sorted page. The corner cases
-that send the call to the legacy path whole, and the leg's partial semantics,
-are pinned too.
+and the server merges the two into one score-sorted page; a dashboard-only
+call is the leg alone, never the legacy path. The leg's partial semantics are
+pinned too.
 
 Everything runs on a real ``hass``: automations, scripts and scenes are
 Core's, dashboards are Lovelace's storage and YAML dashboards.
@@ -31,6 +31,8 @@ from homeassistant.setup import async_setup_component
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools.smart_search import SmartSearchTools
+from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import save_visibility_config
 
 from .._component_frames import frames, pooled
 from .._search_routing import DASHBOARDS, SEARCH, bridge_types, fell_back, routes
@@ -190,9 +192,10 @@ class TestDashboardSplitRoute:
         await _storage_dashboard(client, "kitchen-view", _KITCHEN_VIEW)
 
         with routes(client, socket) as spies:
-            resp = await _search(client, search_types=["dashboard"])
+            resp = await _search(client, search_types=["dashboard"], limit=3)
 
         assert [d["url_path"] for d in resp["dashboards"]] == ["kitchen-view"]
+        assert (resp["offset"], resp["limit"]) == (0, 3)
         assert not resp.get("partial")
         assert not fell_back(resp)
         assert len(resp["warnings"]) == 1
@@ -202,6 +205,63 @@ class TestDashboardSplitRoute:
             "search"
         ]
         assert _lovelace_reads(spies) == []
+
+    async def test_a_mixed_search_echoes_its_page(
+        self, hass: HomeAssistant, client: HomeAssistantClient
+    ) -> None:
+        """The page a mixed search was asked for comes back with it, as the
+        legacy route's reply carries it."""
+        await _lovelace(hass)
+        await _automations(hass, "Kitchen lights")
+        await _storage_dashboard(client, "kitchen-view", _KITCHEN_VIEW)
+
+        resp = await _search(client, search_types=_MIXED, offset=1, limit=2)
+
+        assert (resp["offset"], resp["limit"]) == (1, 2)
+
+    @pytest.mark.parametrize("limit", [1, 10])
+    async def test_enforce_mode_leaves_a_hidden_dashboard_out_before_the_page(
+        self,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        tmp_path: Path,
+        limit: int,
+    ) -> None:
+        """A dashboard whose config names a hidden entity is left out of a
+        dashboard-only search before the page is cut, so the page and the
+        total hold the visible match only."""
+        assert await async_setup_component(hass, "config", {})
+        hass.states.async_set("light.kitchen", "on")
+        save_visibility_config(
+            tmp_path,
+            VisibilityConfig(
+                enabled=True,
+                enforce=True,
+                exclude_categories=[],
+                deny_entity_ids=["light.kitchen"],
+            ),
+        )
+        await _lovelace(hass)
+        await _storage_dashboard(
+            client,
+            "aa-hidden",
+            {
+                "views": [
+                    {
+                        "title": "Kitchen",
+                        "cards": [{"type": "entities", "entities": ["light.kitchen"]}],
+                    }
+                ]
+            },
+        )
+        await _storage_dashboard(client, "kitchen-view", _KITCHEN_VIEW)
+
+        resp = await _search(
+            client, search_types=["dashboard"], include_config=True, limit=limit
+        )
+
+        assert [d["url_path"] for d in resp["dashboards"]] == ["kitchen-view"]
+        assert resp["config_total_matches"] == 1
 
     @pytest.mark.parametrize("server", ["standalone", "embedded"])
     async def test_a_dashboard_search_with_disabled_entries_is_no_component_failure(

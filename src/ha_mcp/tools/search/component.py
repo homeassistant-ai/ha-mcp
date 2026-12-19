@@ -16,10 +16,8 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
+from ...visibility.gate import component_visibility_state
 from ...visibility.model import VisibilityWire
-from ...visibility.resolver import (
-    visibility_state_and_wire,
-)
 from ..component_api import (
     component_failed,
     invalidate_caps,
@@ -117,17 +115,9 @@ def _normalize_component_config_record(
     return out
 
 
-# Body surfaces the ``ha_mcp_tools`` component's ``search`` command accepts
-# (its voluptuous allowlist also has ``entity``, appended separately by
-# ``_build_component_search_request``). ``dashboard`` is deliberately absent:
-# the command has no dashboard scanner and its ``vol.In(ALL_SEARCH_TYPES)``
-# rejects the value, which bounced every such call off the component schema
-# into a warning-laden fallback (issue #2008). The value is still ROUTE-
-# eligible: a request naming it keeps the fast path for the surfaces above
-# while the dashboards leg fills that bucket and the server merges the two
-# (issue #2289) — only the wire request drops it.
-_COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset(
-    {"automation", "script", "scene", "helper", "config_entry"}
+# What ``load_hidden_set`` says on the legacy route for the same failure.
+_VISIBILITY_UNLOADED_WARNING = (
+    "Entity visibility config could not be loaded; the filter is disabled."
 )
 
 
@@ -142,29 +132,6 @@ _DASHBOARD_SEARCH_TYPE = "dashboard"
 _COMPONENT_CONFIG_BUCKETS: tuple[str, ...] = tuple(
     bucket for bucket in _CONFIG_BUCKETS if bucket != "dashboards"
 )
-
-
-def _component_serves_search_types(req: _ResolvedSearch) -> bool:
-    """True when the component route can serve every requested surface.
-
-    Only an explicit ``search_types`` list can name a surface the component's
-    ``search`` command lacks, and only the body-eligible branch forwards it — a
-    body-ineligible request sends the entity surface alone, which the component
-    always accepts.
-
-    ``dashboard`` is served ALONGSIDE the command rather than by it: the wire
-    request drops the value (``_build_component_search_request``) and the
-    dashboards leg fills the bucket, merged server-side (issue #2289). Any
-    other unsupported surface still sends the whole request to the legacy path,
-    silently — the same treatment as the other route-ineligible modes, not the
-    warning-emitting failure fallback.
-    """
-    if not req.body_eligible or req.parsed_search_types is None:
-        return True
-    return all(
-        t in _COMPONENT_BODY_SEARCH_TYPES or t == _DASHBOARD_SEARCH_TYPE
-        for t in req.parsed_search_types
-    )
 
 
 def _component_body_search_types(req: _ResolvedSearch) -> list[str]:
@@ -243,14 +210,9 @@ def _dashboard_split_requested(req: _ResolvedSearch) -> bool:
 
 
 def _dashboard_split_serviceable(req: _ResolvedSearch) -> bool:
-    """True when the split can serve the request; False ⇒ legacy serves it whole.
-
-    Nothing is left for the component command once ``dashboard`` is stripped:
-    an explicit ``search_types`` pin also drops the entity surface, so
-    ``search_types=["dashboard"]`` would send an empty request and leave the
-    split as a dashboards leg wearing a component envelope — the legacy path
-    already produces exactly that, with its own bucket.
-    """
+    """False when nothing is left for the component command once ``dashboard``
+    is stripped (``search_types=["dashboard"]``): the dashboards leg alone
+    serves the call."""
     serves_body = req.body_eligible and bool(_component_body_search_types(req))
     return req.registry_eligible or serves_body
 
@@ -491,6 +453,9 @@ def _component_config_payload(
         "total_matches": int(component_result.get("config_total_matches", 0) or 0),
         "has_more": config_has_more,
         "next_offset": (req.offset + req.limit) if config_has_more else None,
+        # The page asked for, as the legacy route's payload carries it.
+        "offset": req.offset,
+        "limit": req.limit,
     }
     for bucket in _CONFIG_BUCKETS:
         if bucket in component_result:
@@ -656,34 +621,34 @@ class ComponentSearchMixin(LegacySearchMixin):
 
     async def _resolve_component_search_visibility(
         self,
-    ) -> tuple[bool, VisibilityWire | None]:
-        """Decide the ha_search route under the entity-visibility gate.
+    ) -> tuple[VisibilityWire | None, list[str]]:
+        """The component search's ``visibility`` param and its warnings.
 
-        Returns ``(route_component, visibility_param)`` for a caller that has
-        already confirmed the component advertises ``search``:
+        For a caller that has already confirmed the component advertises
+        ``search``:
 
-        - filter inactive → ``(True, None)``: the plain component search.
-        - filter active and config serialized → ``(True, <wire dict>)`` with
+        - filter inactive → ``(None, [])``: the plain component search.
+        - filter active and config serialized → ``(<wire dict>, [])`` with
           ``allowlist_authorization: True`` (an allow match authorizes past
           category, HA-hidden, and Assist filters) and, in enforce mode,
           ``enforce: True`` (the component omits the config records that
           reference a hidden entity).
-        - config could not be loaded → ``(False, None)``: the legacy path applies
-          the filter server-side before the counts/pagination (fail-closed to
-          legacy, matching ``visibility_state_and_wire``'s fail-closed pairing).
+        - config could not be loaded → ``(None, [warning])``: the component
+          searches with no filter and the warning ``load_hidden_set`` gives on
+          the route without the component; enforce mode's middleware still
+          applies its last good config.
 
-        ``visibility_state_and_wire`` loads the config once for both the active
-        gate and its wire form, instead of the active check and the wire fetch
-        each hitting the (memoized) config read separately.
+        ``component_visibility_state`` loads the config once for both the
+        active gate and its wire form; the component judges category names.
         """
-        active, visibility, enforce = await visibility_state_and_wire()
+        active, visibility, enforce = await component_visibility_state()
         if not active:
-            return True, None
+            return None, []
         if visibility is None:
-            return False, None
+            return None, [_VISIBILITY_UNLOADED_WARNING]
         if enforce:
             visibility["enforce"] = True
-        return True, visibility
+        return visibility, []
 
     async def _ha_search_via_component(
         self,
@@ -698,17 +663,17 @@ class ComponentSearchMixin(LegacySearchMixin):
         response the failure fallback took from the legacy path.
 
         ``visibility`` is the serialized hide config the component applies
-        in-process (``None`` ⇒ no filter: the caller routes here then only
-        when the filter is inactive).
+        in-process (``None`` ⇒ no filter: the filter is inactive, or its
+        config could not be loaded and the caller says so).
 
         A ``search_types`` naming ``dashboard`` splits the work — the command
         serves the surfaces it has, the dashboards leg serves that bucket, and
-        the two are merged (issue #2289). ``_dashboard_split_serviceable``
-        names the corner case that sends the whole call to legacy instead.
+        the two are merged (issue #2289); with nothing else requested the
+        dashboards leg alone serves it.
         """
         if _dashboard_split_requested(req):
             if not _dashboard_split_serviceable(req):
-                return None, False
+                return await self._dashboards_only_search(req), True
             return await self._component_search_with_dashboards(
                 req, ctx, visibility=visibility
             )
@@ -844,6 +809,27 @@ class ComponentSearchMixin(LegacySearchMixin):
         )
         await _scrub_component_config_buckets(response, self._client)
         return response, True
+
+    async def _dashboards_only_search(self, req: _ResolvedSearch) -> dict[str, Any]:
+        """A ``search_types=["dashboard"]`` call, from the dashboards leg. In
+        enforce mode a dashboard that references a hidden entity is left out
+        before the page is cut, as the legacy route does."""
+        from ...visibility.enforcement import active_hidden_matcher, scrub_records
+
+        leg = await self._search_dashboards_leg(req)
+        records = leg.records
+        if (
+            matcher := await active_hidden_matcher(self._client, [records])
+        ) is not None:
+            records = scrub_records(records, matcher)
+        windowed, page = _merge_dashboard_window(req, {}, records)
+        return _shape_component_search_response(
+            req,
+            windowed,
+            dashboard_leg=_DashboardLeg(
+                records=page, failed=leg.failed, error=leg.error
+            ),
+        )
 
     async def _search_dashboards_leg(self, req: _ResolvedSearch) -> _DashboardLeg:
         """The dashboards bucket for a merged component search.
