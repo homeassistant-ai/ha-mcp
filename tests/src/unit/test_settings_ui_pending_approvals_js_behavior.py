@@ -764,6 +764,44 @@ def test_focus_stays_at_the_list_when_the_pressed_button_leaves_the_page(
     assert probe(result, "focus-at-list") == "true"
 
 
+@pytest.mark.parametrize(
+    ("focus", "left"),
+    [
+        ("document.getElementById('policy-approve-all-btn')", ("tok-1",)),
+        ("""list.querySelector('[data-pending-token="tok-2"] button')""", ("tok-1",)),
+        ("list.querySelector('[data-policy-action]')", ()),
+    ],
+    ids=["bar-hides", "its-card-goes", "last-card-goes"],
+)
+def test_focus_stays_at_the_list_when_a_poll_takes_the_focused_button_away(
+    settings_script: str, focus: str, left: tuple[str, ...]
+) -> None:
+    """A request can expire while focus is on its card, or on the bar it
+    shares with one other card. The next poll removes that button, and a
+    keyboard user would be sent back to the top of the page."""
+    result = _run(
+        settings_script,
+        _fetches(
+            {
+                "responses": [
+                    _queue(_entry("tok-1"), _entry("tok-2")),
+                    _queue(*(_entry(token) for token in left)),
+                ]
+            }
+        ),
+        f"""
+          await window.policyLoadPending();
+          {focus}.focus();
+          list.dataset.focusBefore = String(document.activeElement !== document.body);
+          await window.policyLoadPending();
+          list.dataset.focusAtList = String(document.activeElement === list);
+        """,
+    )
+
+    assert probe(result, "focus-before") == "true"
+    assert probe(result, "focus-at-list") == "true"
+
+
 def test_focus_the_person_moved_during_a_decision_is_left_alone(
     settings_script: str,
 ) -> None:

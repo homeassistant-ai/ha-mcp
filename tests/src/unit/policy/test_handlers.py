@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -209,15 +209,15 @@ def test_one_request_decides_only_the_listed_tokens(tmp_path, route, decided):
     assert decision_of(queue, arrived_later.token) == "pending"
 
 
-def test_a_batch_reports_what_became_of_each_token(tmp_path):
+def test_a_batch_reports_what_became_of_each_token(tmp_path, freezer):
     """One stale card must not fail the rest of the batch, and the page has
     to say which requests the click did not reach."""
     queue = ApprovalQueue()
     pending = queue.create("ha_x", "hash-pending", {}, ttl_minutes=5)
     denied = queue.create("ha_x", "hash-denied", {}, ttl_minutes=5)
     queue.deny(denied.token)
-    expired = queue.create("ha_x", "hash-expired", {}, ttl_minutes=5)
-    expired.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    expired = queue.create("ha_x", "hash-expired", {}, ttl_minutes=1)
+    freezer.tick(timedelta(minutes=2))
     c = make_app(tmp_path, queue)
 
     r = c.post(
@@ -667,7 +667,7 @@ def test_setting_the_pin_does_not_hash_on_the_event_loop(
     assert loop_thread[0] not in hashed_on
 
 
-def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
+def test_approving_an_expired_request_reports_it_as_unknown(tmp_path, freezer):
     """The tab reads the queue first, so an expired entry is simply gone.
 
     ``queue.get`` sweeps on the way in, so by the time the handler would
@@ -676,12 +676,10 @@ def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
     it changes what a decision arriving on the event bus does, not what
     this endpoint answers.
     """
-    from datetime import UTC, datetime, timedelta
-
     queue = ApprovalQueue()
     c = make_app(tmp_path, queue)
     entry = queue.create("ha_call_service", "h", {}, ttl_minutes=5)
-    entry.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    freezer.tick(timedelta(minutes=6))
 
     r = c.post("/api/policy/approve", json={"token": entry.token})
 

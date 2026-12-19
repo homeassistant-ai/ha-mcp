@@ -276,9 +276,20 @@ async function policyClearPin() {
 function policyShowPendingMessage(list, message, {emphasis = true, isError = false} = {}) {
   delete list.dataset.pendingTokens;
   list.classList.add('backup-empty');
+  const focusLeaves = list !== document.activeElement && list.contains(document.activeElement);
   list.innerHTML = emphasis ? '<em>' + escapeHtml(message) + '</em>' : escapeHtml(message);
+  if (focusLeaves) policyFocusPendingList();
   policySyncBulkActions();
   policyAnnouncePending(message, {isError});
+}
+
+// A decided or expired card leaves the page, and the bar hides once fewer
+// than two cards remain. Focus that was on one of their buttons stays at the
+// list instead of dropping to the top of the page.
+function policyFocusPendingList() {
+  const list = document.getElementById('policy-pending-list');
+  list.tabIndex = -1;
+  list.focus();
 }
 
 function policyPendingCards() {
@@ -291,6 +302,7 @@ function policySyncBulkActions() {
   const bar = document.getElementById('policy-pending-bulk');
   if (!bar) return;
   const count = policyPendingCards().length;
+  if (count < 2 && bar.contains(document.activeElement)) policyFocusPendingList();
   bar.hidden = count < 2;
   for (const [id, key, label] of [
     ['policy-approve-all-btn', 'policies.pending.approve_all', 'Approve all'],
@@ -428,7 +440,11 @@ async function policyLoadPending() {
     }
     return card;
   });
-  existing.forEach(card => card.remove());
+  existing.forEach(card => {
+    const focusLeaves = card.contains(document.activeElement);
+    card.remove();
+    if (focusLeaves) policyFocusPendingList();
+  });
   // Walk backwards to retain server order without moving the focused card.
   // Other cards can move around it if the queue is reordered.
   let next = null;
@@ -522,29 +538,11 @@ async function policyPostDecision(action, body) {
   }
 }
 
-// A decided card leaves the page, and so does the bar once fewer than two
-// cards remain. Focus that was on one of their buttons stays at the list
-// instead of dropping to the top of the page; focus the person has since
-// moved elsewhere is left alone.
-function policyRefocusAfterDecision(control) {
-  const active = document.activeElement;
-  if (active !== document.body && active !== control) return;
-  if (control.isConnected && !control.closest('[hidden]')) {
-    control.focus();
-    return;
-  }
-  const list = document.getElementById('policy-pending-list');
-  list.tabIndex = -1;
-  list.focus();
-}
-
 async function policyDecide(token, action) {
-  const focused = document.activeElement;
   const resp = await policyPostDecision(action, {token: token});
   if (!resp) return;
   if (!resp.ok) await policyReportDecisionFailure(resp);
   await policyLoadPending();
-  policyRefocusAfterDecision(focused);
 }
 
 function policyToolTally(cards) {
@@ -601,7 +599,12 @@ async function policyDecideAll(action) {
   } finally {
     await policyLoadPending();
     buttons.forEach(button => { button.disabled = false; });
-    policyRefocusAfterDecision(focused);
+    // A disabled button can lose focus to the page; give it back unless the
+    // person has moved on, or to the list when the bar has gone.
+    if (document.activeElement === document.body && buttons.includes(focused)) {
+      if (focused.closest('[hidden]')) policyFocusPendingList();
+      else focused.focus();
+    }
   }
 }
 
