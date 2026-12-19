@@ -314,7 +314,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "Requesting member_entity_ids also retains is_group. "
                     "With the component, also any field of Home Assistant's "
                     "entity registry record except options, such as disabled_by "
-                    "or platform; name and labels keep the meaning above, and a "
+                    "or platform; name, labels and aliases keep the meaning above, and a "
                     "field the record lacks is refused by Home Assistant, which "
                     "lists the record's fields and calls the key registry_fields. "
                     "Without the component an unknown key is rejected."

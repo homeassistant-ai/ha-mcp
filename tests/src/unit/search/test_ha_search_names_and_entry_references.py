@@ -342,6 +342,10 @@ def _spare(
         suggested_object_id=object_id,
         original_name=f"Spare {object_id}",
         disabled_by=disabled_by,
+        # Values for fields that only extended_dict has, so the field test sees them.
+        capabilities={"state_class": "measurement"},
+        original_device_class="timestamp",
+        original_icon="mdi:probe",
     )
 
 
@@ -351,7 +355,8 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    entry = _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    entry = entity_registry.async_update_entity("sensor.spare", device_class="date")
     # The record Core's config/entity_registry/get returns.
     record = dict(entry.extended_dict)
     # options holds a lock's code; name, labels and aliases are ha_search's own keys.

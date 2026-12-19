@@ -528,13 +528,10 @@ def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> No
 
 
 def _registry_values(
-    view: _RegistryView, entity_id: str, names: Sequence[str]
+    entry: er.RegistryEntry | None, names: Sequence[str]
 ) -> dict[str, Any]:
     """The named fields of the entity's registry record, none without one."""
-    if not names:
-        return {}
-    entry = _reg_entity(view, entity_id)
-    if entry is None:
+    if not names or entry is None:
         return {}
     record = entry.extended_dict
     return {name: record[name] for name in names}
@@ -808,7 +805,8 @@ def _entity_record(
         "friendly_name": friendly,
         "domain": domain,
         "state": getattr(state, "state", None),
-        # From the registry: a state Core has not removed yet has no reason.
+        # A State has no disabled_by; the registry entry keeps it, also while a
+        # disabled entity's state is still up.
         **({"disabled_by": entry.disabled_by} if entry and entry.disabled_by else {}),
         "area": area_name,
         "floor": floor_name,
@@ -825,7 +823,7 @@ def _entity_record(
         "_hidden": join["_hidden"],
         "_area_id": join["_area_id"],
         "_match_texts": match_texts,
-        "_registry": _registry_values(view, entity_id, registry_fields),
+        "_registry": _registry_values(entry, registry_fields),
     }
 
 
