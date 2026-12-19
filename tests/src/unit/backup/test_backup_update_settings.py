@@ -115,15 +115,19 @@ async def test_core_refusal_comes_back_with_its_text_and_stores_nothing(
     assert entry.options == before
 
 
-async def test_configure_without_a_supervisor_says_it_needs_one(
+async def test_configure_without_a_supervisor_passes_on_cores_refusal(
     core_client: HomeAssistantClient,
 ) -> None:
+    """Core registers the settings commands only with its hassio integration."""
+    settings = {"core_backup_before_update": True}
+    reply = await core_client.send_websocket_message({"type": UPDATE, **settings})
+
     with pytest.raises(ToolError) as exc_info:
-        await configure(core_client, {"core_backup_before_update": True})
+        await configure(core_client, settings)
 
     assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
-    assert "Supervisor installation" in error_of(exc_info)["message"]
-    assert error_body(exc_info)["ha_error_code"] == "unknown_command"
+    assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
+    assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
 
 
 async def test_a_user_core_does_not_answer_is_told_who_may(

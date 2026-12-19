@@ -24,6 +24,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._command_faults import arrival
@@ -372,12 +373,17 @@ async def test_without_the_health_baseline_config_check_still_returns(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     await _set_up_config(hass)
+    refused = await core_client.send_websocket_message({"type": "system_health/info"})
 
     result = await SystemTools(core_client).ha_get_system_health(include="config_check")
 
     assert result["success"] is True
     assert result["baseline_available"] is False
     assert "result" in result["config_check"]
+    # Core's refusal of the baseline, not a sentence of the tool's own.
+    reason = core_error_message(refused["error"])
+    assert any(reason in w for w in result["warnings"])
+    assert not any("baseline unavailable" in w for w in result["warnings"])
 
 
 async def test_without_the_health_baseline_ws_sections_say_they_need_it(

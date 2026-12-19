@@ -259,26 +259,25 @@ class TestBackupTools:
             logger.error(f"❌ Backup restore validation test failed: {e}")
             raise
 
-    async def test_backup_of_an_app_that_is_not_installed_is_refused(self, mcp_client):
-        """Supervisor leaves a slug it does not have out of a backup without an
-        error, so the request is refused before a backup starts; a Core install
-        refuses any app. The installed dev app must not be named: an app list
-        read as empty would name it too."""
-        expected = (
-            "apps not installed: e2e_not_installed"
-            if is_haos_backend_selected()
-            else "need a Supervisor install"
-        )
+    async def test_backup_naming_an_app_that_is_not_installed(self, mcp_client):
+        """Supervisor makes the backup without an app it does not have, and the
+        result lists the apps the backup holds; on a Core install Home
+        Assistant's backup manager refuses any app itself."""
+        params = {
+            "scope": "snapshot",
+            "action": "create",
+            "include_addons": [HA_MCP_DEV_ADDON_SLUG, "e2e_not_installed"],
+        }
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_backup",
-                {
-                    "scope": "snapshot",
-                    "action": "create",
-                    "include_addons": [HA_MCP_DEV_ADDON_SLUG, "e2e_not_installed"],
-                },
-                expected_error=expected,
-            )
+            if not is_haos_backend_selected():
+                await mcp.call_tool_failure(
+                    "ha_manage_backup",
+                    params,
+                    expected_error="Addons and folders are not supported by core backup",
+                )
+                return
+            data = await mcp.call_tool_success("ha_manage_backup", params)
+        assert [app["slug"] for app in data["addons"]] == [HA_MCP_DEV_ADDON_SLUG]
 
     async def test_snapshot_list(self, mcp_client):
         """

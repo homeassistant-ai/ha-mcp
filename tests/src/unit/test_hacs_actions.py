@@ -227,13 +227,20 @@ class TestDownload:
                 action="download", repository_id=CARD_ID
             )
 
-        assert store_commands(spy) == [INSTALL]
+        # The repository is read back as the Marketplace holds it afterwards.
+        assert store_commands(spy) == [INSTALL, REPO_INFO]
         [sent] = seen[INSTALL]
         assert sent["repository"] == CARD_ID
         assert "version" not in sent
         row = await _row(socket, CARD_ID)
         assert row["installed_version"] == row["available_version"]
         assert result["data"]["version"] == "latest"
+        held = result["data"]["repository_info"]
+        assert (held["status"], held["installed_version"]) == (
+            row["status"],
+            row["installed_version"],
+        )
+        assert "note" not in result["data"]
 
     async def test_a_version_reaches_cores_install(
         self,
@@ -260,7 +267,7 @@ class TestDownload:
                 version="main",
                 confirm_replace_built_in=True,
             )
-        assert store_commands(spy) == [REPO_INFO, INSTALL]
+        assert store_commands(spy) == [REPO_INFO, INSTALL, REPO_INFO]
         assert (await _row(socket, YOUTUBE_ID))["installed"] is True
 
     async def test_an_owner_repo_name_installs_the_listed_repository(
@@ -269,7 +276,7 @@ class TestDownload:
         with sent_commands(socket) as spy:
             result = await tools.ha_manage_hacs(action="download", repository_id=CARD)
 
-        assert store_commands(spy) == [LIST, INSTALL]
+        assert store_commands(spy) == [LIST, INSTALL, REPO_INFO]
         assert [s["repository"] for s in sent_with(spy, INSTALL)] == [CARD_ID]
         assert result["data"]["repository"] == CARD
 
@@ -343,10 +350,12 @@ class TestRemove:
         with sent_commands(socket) as spy:
             result = await tools.ha_manage_hacs(action="remove", repository_id=CARD_ID)
 
-        assert store_commands(spy) == [UNINSTALL]
-        assert (await _row(socket, CARD_ID))["installed"] is False
-        # Deleting the files does not unload a loaded integration.
-        assert "restart" in result["data"]["note"]
+        assert store_commands(spy) == [UNINSTALL, REPO_INFO]
+        row = await _row(socket, CARD_ID)
+        assert row["installed"] is False
+        # Whether a restart is pending is the Marketplace's to say, not a note's.
+        assert result["data"]["repository_info"]["status"] == row["status"]
+        assert "note" not in result["data"]
 
     async def test_a_repository_never_installed_is_cores_refusal(
         self, tools: HacsTools
@@ -399,6 +408,13 @@ class TestRepositorySettings:
         assert sent["repository"] == CARD_ID
         assert sent["_wait_timeout"] > DEFAULT_COMMAND_WAIT_TIMEOUT
         assert result["data"]["repository_id"] == CARD_ID
+        row = await _row(socket, CARD_ID)
+        held = result["data"]["repository_info"]
+        assert (held["available_version"], held["pending_upgrade"]) == (
+            row["available_version"],
+            row["pending_upgrade"],
+        )
+        assert "note" not in result["data"]
 
     async def test_an_unanswered_refresh_reports_its_own_budget(
         self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
@@ -534,8 +550,11 @@ class TestRepositorySettings:
         [
             ({"action": "set_version", "version": "main"}, ("selected_tag", "main")),
             ({"action": "set_beta", "show_beta": True}, ("beta", True)),
+            ({"action": "download"}, ("installed", True)),
+            ({"action": "remove"}, ("installed", False)),
+            ({"action": "update_information"}, ("id", CARD_ID)),
         ],
-        ids=["set_version", "set_beta"],
+        ids=["set_version", "set_beta", "download", "remove", "update_information"],
     )
     async def test_a_readback_without_an_answer_keeps_the_accepted_write(
         self,
@@ -546,7 +565,7 @@ class TestRepositorySettings:
         arguments: dict[str, Any],
         written: tuple[str, Any],
     ) -> None:
-        """Core answers the write with no body, and its repository read can
+        """The repository is read back after each write, and that read can
         reach GitHub; a read that gets no answer after the write was accepted
         must not report the write as failed."""
         before = timers(hass)

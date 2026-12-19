@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_NOT_FOUND
 from homeassistant.config_entries import ConfigEntryState, ConfigFlow
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant
@@ -37,6 +38,7 @@ from pytest_homeassistant.common import (
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
+from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import (
     RELOAD_ALL_FAILED_HINT,
     RELOAD_WAIT_SECONDS,
@@ -172,16 +174,20 @@ async def test_one_target_calls_only_its_service(
 async def test_a_domain_core_cannot_reload_is_refused_with_the_ones_it_can(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """An integration that is not loaded has no reload service; Core's list of
-    services says which domains do."""
+    """An integration that is not loaded has no reload service: Core refuses
+    the call, and its list of services says which domains do."""
     async_mock_service(hass, "automation", "reload")
+    reply = await core_client.send_websocket_message(
+        {"type": "call_service", "domain": "group", "service": "reload"}
+    )
     calls = _service_calls(hass)
 
     with pytest.raises(ToolError) as excinfo:
         await SystemTools(core_client).ha_reload_core(target="group")
 
     response = json.loads(str(excinfo.value))
-    assert response["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert response["ha_error_code"] == reply["error_code"]
+    assert core_error_message(reply["error"]) in response["error"]["message"]
     assert {"all", "core", "themes", "custom_templates", "automation"} <= set(
         response["valid_targets"]
     )
@@ -200,7 +206,9 @@ async def test_the_plural_of_a_reloadable_domain_is_answered_with_the_domain(
     with pytest.raises(ToolError) as excinfo:
         await SystemTools(core_client).ha_reload_core(target="automations")
 
-    assert "'automation'" in _error(excinfo)["message"]
+    response = json.loads(str(excinfo.value))
+    assert response["ha_error_code"] == ERR_NOT_FOUND
+    assert any("'automation'" in hint for hint in response["error"]["suggestions"])
 
 
 @pytest.mark.usefixtures("core_reloads")
@@ -331,9 +339,13 @@ async def test_an_entry_that_failed_to_unload_says_a_restart_is_needed(
 
     result = await SystemTools(core_client).ha_reload_core(entry_id=entry_id)
 
-    assert result["reloaded"] is False
-    assert result["require_restart"] is True
-    assert "restart" in result["message"].lower()
+    # Core's own answer, with no text of the tool's about what it means.
+    assert result == {
+        "success": True,
+        "reloaded": False,
+        "require_restart": True,
+        "entry_id": entry_id,
+    }
 
 
 @pytest.mark.usefixtures("probe_flow")
@@ -348,13 +360,18 @@ async def test_an_entry_core_will_not_reload_is_not_reported_as_an_auth_failure(
     assert entry is not None
     assert entry.state is ConfigEntryState.FAILED_UNLOAD
 
+    refused = await core_client.guarded_request(
+        "POST", f"/config/config_entries/entry/{entry_id}/reload"
+    )
+
     with pytest.raises(ToolError) as excinfo:
         await SystemTools(core_client).ha_reload_core(entry_id=entry_id)
 
-    error = _error(excinfo)
-    assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "cannot be reloaded" in error["message"]
-    assert entry_id in error["message"]
+    body = json.loads(str(excinfo.value))
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    # Core's reason, not a claim that the integration cannot reload.
+    assert refused.json()["message"] in body["error"]["message"]
+    assert body["entry_id"] == entry_id
 
 
 async def test_an_unknown_entry_id_is_reported_as_not_found(

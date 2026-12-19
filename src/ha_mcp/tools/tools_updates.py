@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 _INSTALL_ALL_CATEGORIES = ("addons", "hacs", "devices", "other")
 _PROTECTED_UPDATE_CATEGORIES = ("core", "os", "supervisor")
 _CATEGORY_ORDER = (*_PROTECTED_UPDATE_CATEGORIES, *_INSTALL_ALL_CATEGORIES)
+# The categories of Supervisor's own update entities (Core's hassio classes).
+_SUPERVISOR_CATEGORIES = (*_PROTECTED_UPDATE_CATEGORIES, "addons")
 _ACTIONS = (
     "list",
     "get",
@@ -269,7 +271,7 @@ class UpdateTools:
             "categories": categories,
             "include_skipped": include_skipped,
         }
-        if any(row["platform"] == "hassio" for row in rows):
+        if any(row["category"] in _SUPERVISOR_CATEGORIES for row in rows):
             try:
                 result["channel"] = await supervisor_channel(self._client)
             except ToolError as e:
@@ -637,7 +639,7 @@ class UpdateTools:
             )
             if not reply.get("success"):
                 raise_core_refusal("Home Assistant did not check for updates", reply)
-            if any(row["platform"] == "hassio" for row in asked):
+            if any(row["category"] in _SUPERVISOR_CATEGORIES for row in asked):
                 await asyncio.sleep(_SUPERVISOR_CHECK_WAIT)
         result = await self._list_updates(include_skipped)
         result["refreshed"] = len(entity_ids)

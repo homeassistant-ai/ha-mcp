@@ -16,6 +16,7 @@ from ..client.exceptions import (
 )
 from ..client.rest_client import HomeAssistantConnectionError
 from ..errors import ErrorCode, create_error_response
+from .flow_translations import configured_language, fetch_flow_strings, flow_text
 from .helpers import exception_to_structured_error, raise_tool_error
 
 logger = logging.getLogger(__name__)
@@ -85,16 +86,32 @@ async def _core_info(client: Any, msg_type: str) -> dict[str, Any] | None:
     return result if isinstance(result, dict) else None
 
 
+async def _safe_mode_description(client: Any) -> str | None:
+    """Core's description of the restart service's ``safe_mode`` field, in
+    Home Assistant's language; None when Core's strings could not be read."""
+    language, _ = await configured_language(client, "safe_mode")
+    strings = await fetch_flow_strings(
+        client, "homeassistant", "services", language=language
+    )
+    return flow_text(
+        strings or {},
+        "homeassistant",
+        "services.restart.fields.safe_mode.description",
+        None,
+    )
+
+
 async def _embedded_precheck(client: Any, *, safe_mode: bool) -> list[str]:
     """Refuse what Core would refuse; return the warnings for the reply."""
     warnings = [
         "Calls may fail while this server starts. Try again after a few seconds."
     ]
     if safe_mode:
+        described = await _safe_mode_description(client)
         warnings.append(
-            "Safe mode loads no custom integrations, and this server is "
-            "one: it stays down until Home Assistant is next "
-            "restarted normally."
+            f"safe_mode: {described or 'no description could be read.'} "
+            "This server is a custom integration, so it stays down until "
+            "Home Assistant is next restarted normally."
         )
     # A missing field (a renamed key) means the check was not made,
     # so it warns like an unanswered command instead of passing silently.
@@ -206,7 +223,7 @@ async def restart_home_assistant(
                 "message": (
                     "Home Assistant restart scheduled. This MCP server runs "
                     "inside Home Assistant and goes down with it; calls fail "
-                    "until it is back (1-5 minutes)."
+                    "until it is back."
                 ),
                 "warnings": warnings,
             }
@@ -216,10 +233,7 @@ async def restart_home_assistant(
 
         return {
             "success": True,
-            "message": (
-                "Home Assistant restart initiated. "
-                "The system will be unavailable for 1-5 minutes."
-            ),
+            "message": "Home Assistant restart initiated.",
             "warnings": [
                 (
                     "Connection will be lost during restart. "
@@ -238,7 +252,6 @@ async def restart_home_assistant(
                     "Home Assistant restart initiated. "
                     "Connection was closed as expected during restart."
                 ),
-                "warnings": ["Wait 1-5 minutes for Home Assistant to restart."],
             }
 
         exception_to_structured_error(e)
