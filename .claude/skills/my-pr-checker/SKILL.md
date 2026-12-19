@@ -158,10 +158,12 @@ case "$STATE" in
     done
     # The checks must belong to the commit CodeRabbit reviewed.
     NOW=$(gh pr view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json headRefOid --jq .headRefOid)
-    if [ "$NOW" = "$HEAD" ]; then
-      gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required
+    CHECKS=$(gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required)
+    AFTER=$(gh pr view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json headRefOid --jq .headRefOid)
+    if [ "$NOW" = "$HEAD" ] && [ "$AFTER" = "$HEAD" ]; then
+      echo "$CHECKS"
     else
-      echo "head moved from $HEAD to $NOW during the wait: start the round again"
+      echo "head moved from $HEAD during the wait: start the round again"
     fi ;;
   completed*) echo "CodeRabbit did not review $HEAD: $STATE" ;;
   *) echo "CodeRabbit has not reviewed $HEAD after 20 minutes" ;;
