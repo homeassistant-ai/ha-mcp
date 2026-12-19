@@ -9,6 +9,7 @@ tool as given and Core's result comes back whole.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any, NoReturn
 
 from ..client.rest_client import (
@@ -26,6 +27,7 @@ from .component_api import (
     invalidate_caps,
     raise_malformed_reply,
 )
+from .config_entry_flow import is_component_domain
 from .core_contract import available, llm_tools
 from .helpers import raise_tool_error
 from .integration_ws_commands import raise_unanswered
@@ -38,6 +40,20 @@ _LISTING = "ha_manage_pipeline() lists the LLM APIs"
 def _own(api: str) -> str:
     """An API the bridge leaves out: its tools are this server's own."""
     return f"LLM API {api!r}, which serves ha-mcp's own tools,"
+
+
+def _own_actions(value: Any) -> Iterator[str]:
+    """The ``ha_mcp_tools`` actions named anywhere in a tool's arguments."""
+    if isinstance(value, str):
+        domain, dot, _ = value.partition(".")
+        if dot and is_component_domain(domain):
+            yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _own_actions(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _own_actions(item)
 
 
 def _tools_of(api: str) -> str:
@@ -104,6 +120,17 @@ async def call_llm_tool(
 ) -> dict[str, Any]:
     """Call a tool with ``data`` as its arguments and return Core's result."""
     context = {"llm_api": api, "command": tool}
+    # A tool that calls actions, such as Core's own, is not a way around the
+    # reserved domain that ha_call_service and run_sequence refuse.
+    if named := sorted(set(_own_actions(data))):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"An LLM API tool cannot run 'ha_mcp_tools' actions ({', '.join(named)}); "
+                "use the dedicated ha-mcp tools.",
+                context=context,
+            )
+        )
     if refusal := redacted_values_refusal(data):
         raise_tool_error(
             create_error_response(

@@ -221,6 +221,25 @@ async def test_without_the_component_every_llm_call_says_it_needs_it(
 
 
 @pytest.mark.usefixtures("pantry")
+async def test_a_tool_that_calls_actions_cannot_run_ha_mcps_own(
+    tool: AssistPipelineTools, component_core_client: HomeAssistantClient
+) -> None:
+    """Core's action tool returned the File & YAML caller token, which
+    ha_call_service and run_sequence refuse to fetch."""
+    with sent_messages(component_core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                llm_api="homeassistant",
+                command="homeassistant__call_action",
+                data={"action": "ha_mcp_tools.get_caller_token"},
+            )
+        )
+
+    assert "ha_mcp_tools.get_caller_token" in body["error"]["message"]
+    spy.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("pantry")
 async def test_a_redaction_placeholder_never_reaches_a_tool(
     tool: AssistPipelineTools, component_core_client: HomeAssistantClient
 ) -> None:
