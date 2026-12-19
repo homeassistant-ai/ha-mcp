@@ -451,7 +451,7 @@ class EntityTools:
             )
             options_succeeded[opts_domain] = opts_sub
             updates_made.append(
-                f"options[{opts_domain}]={default_code_redacted(opts_sub)}"
+                f"options[{opts_domain}]={default_code_redacted(opts_domain, opts_sub)}"
             )
 
         return entity_entry, options_succeeded

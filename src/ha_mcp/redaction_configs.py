@@ -105,16 +105,21 @@ def _is_code_patch(node: dict[str, Any], suffix: str) -> bool:
     """A JSON-Patch op whose path is a code domain's options plus ``suffix``."""
     path = node.get("path")
     return (
-        "value" in node
+        "op" in node
+        and "value" in node
         and isinstance(path, str)
         and any(path.endswith(f"/{domain}{suffix}") for domain in _CODE_DOMAINS)
     )
 
 
-def default_code_redacted(options: dict[str, Any]) -> dict[str, Any]:
-    """One domain's entity options with their ``default_code`` replaced while
+def default_code_redacted(domain: str, options: dict[str, Any]) -> dict[str, Any]:
+    """A code domain's entity options with their ``default_code`` replaced while
     ``redact_secrets`` is on, for text the response redaction cannot read."""
-    if not redaction_enabled() or _DEFAULT_CODE not in options:
+    if (
+        not redaction_enabled()
+        or domain not in _CODE_DOMAINS
+        or _DEFAULT_CODE not in options
+    ):
         return options
     return {**options, _DEFAULT_CODE: sentinel_replacement(options[_DEFAULT_CODE])}
 

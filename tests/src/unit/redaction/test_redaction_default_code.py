@@ -237,10 +237,36 @@ async def test_an_edit_backups_diff_does_not_show_the_code(
     assert CODE not in text
 
 
+async def test_another_domains_default_code_option_stays_readable(
+    core_client: HomeAssistantClient,
+    door: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core keeps a code only in a lock's and an alarm panel's options."""
+    _, structured = await _call(
+        core_client,
+        monkeypatch,
+        "ha_set_entity",
+        {"entity_id": door, "options": {"custom_domain": {"default_code": NEW_CODE}}},
+    )
+
+    assert NEW_CODE in str(structured["updates"])
+
+
+@pytest.mark.parametrize(
+    "variables",
+    [
+        {"default_code": CODE},
+        # A JSON-Patch op's path and value, without its op.
+        {"step": {"path": "/options/lock/default_code", "value": CODE}},
+    ],
+    ids=["key", "path-and-value"],
+)
 async def test_an_automations_own_default_code_key_stays_readable(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    variables: dict[str, Any],
 ) -> None:
     """Only the place Core keeps the code is redacted: a key of the same name
     the user chose elsewhere is theirs, and a read of it can be written back."""
@@ -252,7 +278,7 @@ async def test_an_automations_own_default_code_key_stays_readable(
             {
                 "id": "own_key",
                 "alias": "Own key",
-                "variables": {"default_code": CODE},
+                "variables": variables,
                 "triggers": [{"trigger": "event", "event_type": "own_key"}],
                 "actions": [],
             }
