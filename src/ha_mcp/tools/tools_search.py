@@ -545,7 +545,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     component_response,
                     component_answered,
                 ) = await self._ha_search_via_component(
-                    req, ctx, visibility=visibility, disabled_by=disabled_by
+                    req,
+                    ctx,
+                    visibility=visibility,
+                    # Without entities to filter, a reason is neither applied nor refused.
+                    disabled_by=disabled_by if registry_eligible else None,
                 )
 
         # Without the entity search there is nothing for disabled_by to filter.

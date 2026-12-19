@@ -578,3 +578,22 @@ async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     assert not [
         w for w in result.get("warnings", []) if "disabled_by" in w or "platform" in w
     ]
+
+
+async def test_an_unknown_disabled_by_is_not_refused_in_a_search_without_entities(
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An automation search the component serves searches no entity either, so
+    it does not refuse a reason it cannot apply, as on the legacy path."""
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        search_types=["automation"],
+        disabled_by="nobody",
+    )
+
+    assert result["entities"] == []
