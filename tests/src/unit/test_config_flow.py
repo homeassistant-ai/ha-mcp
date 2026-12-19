@@ -201,32 +201,6 @@ async def test_tools_options_submit_saves_the_validated_directories_and_keys(
     assert keys["keys"] == ["alert2"]
 
 
-async def test_tools_options_submit_drops_direction_marks_copied_with_a_path(
-    hass: HomeAssistant,
-) -> None:
-    """The Hebrew and Arabic help isolate the paths they name; a path copied
-    from there carries the marks, which would otherwise name another folder."""
-    call = await make_file_service(hass)
-    [entry] = hass.config_entries.async_entries(DOMAIN)
-    form = await start_options_flow(hass, entry)
-
-    await submit_options_step(
-        hass,
-        form["flow_id"],
-        {
-            "allowed_dirs": [
-                "\u200e\u2066pyscript\u2069",
-                " \u200f\u2066www\u2069 ",
-                "\u2066/share\u2069/music",
-            ],
-            "extra_yaml_keys": [],
-        },
-    )
-
-    paths = (await call(SERVICE_GET_ALLOWED_PATHS, {}))["paths"]
-    assert paths == ["pyscript", "www", "/share/music"]
-
-
 async def test_tools_options_submit_without_input_shows_the_form_again(
     hass: HomeAssistant,
 ) -> None:

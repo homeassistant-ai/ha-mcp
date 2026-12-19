@@ -207,6 +207,8 @@ class TestValidate:
                 "call ha_get_skill_guide, then ha_get_skill_guide again",
                 "rufe ha_get_skill_guide, dann wrong_tool erneut",
             ),
+            ("under /share", "\u05ea\u05d7\u05ea \u2066/share\u2069"),
+            ("under /share", "\u05ea\u05d7\u05ea \u200f/share"),
         ],
     )
     def test_rejects_output_the_merge_gate_would_refuse(
@@ -219,8 +221,9 @@ class TestValidate:
         red every day, the push is held back whole, and the run re-spends its
         quota planning work it cannot land. One rejection and one retry costs
         a single string instead. The first three cases are the faults #2180
-        repaired by hand; the rest are a wrong unit, a dropped unit, and a
-        repeated identifier the translation corrupts once.
+        repaired by hand; the rest are a wrong unit, a dropped unit, a
+        repeated identifier the translation corrupts once, and a path behind
+        bidi isolates or a mark.
         """
         assert _translate(repo, english, bad) is None, (
             f"the engine's {bad!r} for {english!r} was written, which the "
@@ -246,31 +249,15 @@ class TestValidate:
         english = "Five wrong PINs within five minutes close the channel."
         _expect(repo, english, translated, accepted=accepted)
 
+    def test_a_tag_before_a_number_is_no_comparison(self, repo: LocaleRepo) -> None:
+        """``<code>127.0.0.1`` is an address in markup, not "code > 127"."""
+        english = "from <code>127.0.0.1</code>"
+        _expect(repo, english, "von <code>127.0.0.1</code>", accepted=True)
+
     def test_markup_rules_apply_only_to_messages(self, repo: LocaleRepo) -> None:
         """Tool and component strings render through escapeHtml / HA core, so
         the settings-UI markup allowlist deliberately does not gate them."""
         assert _translate(repo, "x", "<b>y</b>", section="component") == "<b>y</b>"
-
-    @pytest.mark.parametrize(
-        ("direction", "expected"),
-        [
-            ("rtl", "השתמשו ב־\u2066https://\u2069 כאן"),
-            ("ltr", "השתמשו ב־https:// כאן"),
-        ],
-    )
-    def test_isolates_only_where_the_page_reads_right_to_left(
-        self, repo: LocaleRepo, direction: str, expected: str
-    ) -> None:
-        """Written bare, ``https://`` shows as ``//:https`` on a Hebrew page.
-
-        The fixture's ``de`` catalog stands in for a right-to-left locale by
-        its ``meta.dir`` alone, which is all the sync reads.
-        """
-        catalog = repo.settings("de")
-        catalog["meta"]["dir"] = direction
-        repo.write_json(repo.settings_dir / "de.json", catalog)
-        written = _translate(repo, "Use https:// here", "השתמשו ב־https:// כאן")
-        assert written == expected
 
     @pytest.mark.parametrize(
         ("target", "accepted"), [("tools", True), ("backups", False)]

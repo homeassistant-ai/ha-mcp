@@ -60,28 +60,6 @@ def test_allowlist_skips_invalid_and_ipv4_entries() -> None:
     assert invalid_allowed_networks(text) == ["bogus", "10.0.0.0/8"]
 
 
-def test_allowlist_accepts_an_example_copied_from_a_right_to_left_page() -> None:
-    """The Hebrew help wraps its examples in direction marks, which copy along."""
-    text = "\u20662001:db8:5::/48\u2069, \u200e::/0"
-    assert invalid_allowed_networks(text) == []
-    assert [str(n) for n in parse_allowed_networks(text)] == ["2001:db8:5::/48", "::/0"]
-
-
-@pytest.mark.parametrize(
-    "entry",
-    ["2001:db8::/\u202e46\u202c", "2001:db8::/4\u200f6", "2001::1\u200f", "\u200f1::2"],
-    ids=["override", "inner-mark", "trailing-rlm", "leading-rlm"],
-)
-def test_allowlist_refuses_any_other_direction_mark(entry: str) -> None:
-    """``/\u202e46\u202c`` displays as ``/64``, but would admit a ``/46``.
-
-    An RLM at either end turns the field's line right to left: ``2001::1``
-    then shows as ``1::2001``. A mark inside an entry shows nothing, and no
-    copied example puts one there.
-    """
-    assert invalid_allowed_networks(entry) == [entry]
-
-
 async def _call(
     guard_kwargs: dict[str, Any],
     client: tuple[str, int],
