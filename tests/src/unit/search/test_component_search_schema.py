@@ -42,6 +42,7 @@ _RETAINED = {
     "exact_match",
     "include_hidden",
     "include_disabled",
+    "disabled_by",
     "registry_type",
     "limit",
     "offset",

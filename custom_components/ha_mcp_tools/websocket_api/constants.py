@@ -38,7 +38,6 @@ __all__ = [
     "CALL_SERVICE_DEFAULT_TIMEOUT",
     "CALL_SERVICE_MAX_TIMEOUT",
     "CAPABILITIES",
-    "COLLECTION_HELPER_DOMAINS",
     "CONFIG_SEARCH_TYPES",
     "DEFAULT_LIMIT",
     "ENTITY_COMPONENTS_KEY",
@@ -143,10 +142,12 @@ CAPABILITIES: list[str] = [
     "search_editor_bodies",
     "search_entry_references",
     "search_disabled_entities",
-    "registry_name_search",
     # A flag on search: gates its additive result_fields request and generic
     # is_group/member_entity_ids response fields.
     "search_entity_membership",
+    # A flag on search: it takes registry_fields, fields of Core's entity
+    # registry record, and disabled_by, a filter on the disable reason.
+    "search_registry_fields",
     # A flag on search and overview: an entity row carries the name Core
     # composes (``name`` on a search record, ``full_name`` on an overview
     # registry row) and search matches on it.
@@ -275,7 +276,7 @@ CAPABILITIES: list[str] = [
     update_entities.CAPABILITY,
     flow_outline.CAPABILITY,
     flow_step.CAPABILITY,
-    core_tool.CAPABILITY,
+    *core_tool.CAPABILITIES,
     scene_editor.CAPABILITY,
     config_keys.CAPABILITY,
     energy_suggestions.CAPABILITY,
@@ -351,10 +352,6 @@ CONFIG_SEARCH_TYPES = (
     SEARCH_TYPE_SCENE,
 )
 
-# Collection ("storage collection") helpers — entities in the state machine.
-# Matched on entity_id / friendly_name AND the live state-attribute body (an
-# input_select's ``options``, an input_number's ``min``/``max``/``step``, …).
-COLLECTION_HELPER_DOMAINS = frozenset(helper_collections.FRONTEND_HELPER_DOMAINS)
 # Core's generated FLOWS["helper"]: the default without the async pre-step, the
 # fallback when its loader read fails, and the split that decides whose options are
 # withheld (``custom_domains = flows - FLOW_HELPER_DOMAINS``). Indexed from
@@ -362,17 +359,17 @@ COLLECTION_HELPER_DOMAINS = frozenset(helper_collections.FRONTEND_HELPER_DOMAINS
 FLOW_HELPER_DOMAINS = frozenset(FLOWS["helper"])
 
 # Collection helper domains enumerated by ``ha_mcp_tools/helpers_list``: the
-# collection helpers ``search`` indexes PLUS zone, which ``ha_get_zone`` and the
-# server's ``ha_config_list_helpers`` read through it. Kept SEPARATE from
-# :data:`COLLECTION_HELPER_DOMAINS` so zones are not indexed as "helpers" by
-# ``ha_mcp_tools/search``.
+# collection helpers PLUS zone, which ``ha_get_zone`` and the server's
+# ``ha_config_list_helpers`` read through it.
 #
 # Each is read from its storage collection, which is exactly what its stock
 # ``<type>/list`` handler sends. ``person/list`` also sends the YAML persons
 # and ``tag/list`` adds registry names, so those two are left OUT of
 # ``covered_types`` and the server lists them with ``person/list`` /
 # ``tag/list``. See :func:`do_helpers_list`.
-HELPERS_LIST_COLLECTION_DOMAINS = COLLECTION_HELPER_DOMAINS | frozenset({"zone"})
+HELPERS_LIST_COLLECTION_DOMAINS = frozenset(
+    (*helper_collections.FRONTEND_HELPER_DOMAINS, "zone")
+)
 
 # Every ``EntityComponent`` self-registers here (core's
 # ``entity_component.DATA_INSTANCES``), so this is how each entity's ``_config``

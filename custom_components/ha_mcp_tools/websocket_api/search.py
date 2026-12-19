@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any
 
+import voluptuous as vol
+from homeassistant.components.homeassistant.scene import HomeAssistantScene
+from homeassistant.components.scene import DATA_COMPONENT as SCENE_COMPONENT
 from homeassistant.components.search import ItemType, Searcher
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.entity import entity_sources
 
+from ..core_tool import call_core_tool_each
 from ..search_locations import (
     add_location_metadata,
     add_registry_failures,
@@ -69,6 +74,8 @@ def do_search(  # noqa: PLR0915
     secret_values: frozenset[str] = frozenset(),
     secret_scrub_degraded: bool = False,
     saved_bodies: dict[str, dict[str, dict[str, Any]]] | None = None,
+    scene_configs: Mapping[str, dict[str, Any]] | None = None,
+    scene_refusals: Collection[str] = (),
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
     helper_flows_degraded: bool = False,
@@ -88,7 +95,10 @@ def do_search(  # noqa: PLR0915
     the pre-step for a helper search) adds :data:`SCRUB_DEGRADED_WARNING` to
     ``warnings`` when ``include_config`` is set and
     :data:`SCRUB_DEGRADED_MATCH_WARNING` when it is not; a failed read of Core's
-    helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`.
+    helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`. ``scene_configs``
+    are the scenes' configurations the scene search matches on;
+    ``scene_refusals`` the scenes whose configuration Core refused, each with
+    Core's reason, which mark the result partial.
     """
     query_lower = (params.get("query") or "").strip().lower()
     match_all = not query_lower
@@ -102,13 +112,16 @@ def do_search(  # noqa: PLR0915
     area_filter = params.get("area_filter")
     state_filter = params.get("state_filter")
     membership_requested = bool(params.get("result_fields"))
+    registry_fields = params.get("registry_fields") or ()
+    disabled_by = params.get("disabled_by")
     # Opt-in visibility filter (search_visibility capability). A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
     visibility = params.get("visibility")
 
     view = _resolve_registries(hass)
+    _check_registry_fields(view, params)
     diagnostics: dict[str, int] = {}
-    partial_reasons: list[str] = []
+    partial_reasons = _scene_refusal_reasons(scene_refusals)
     # Visibility degradation warnings (unknown category /
     # empty-registry allowlist / Assist unavailable), collected in the entity block
     # below when a visibility filter is applied. Surfaced additively so the fast
@@ -159,7 +172,9 @@ def do_search(  # noqa: PLR0915
             area_filter=location.area_ids if location else None,
             state_filter=state_filter,
             include_membership=membership_requested,
-            include_disabled=params.get("include_disabled", False),
+            include_disabled=params.get("include_disabled", False) or bool(disabled_by),
+            registry_fields=registry_fields,
+            disabled_by=disabled_by,
         )
         # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
         # exactly where the legacy path drops ``visibility_hidden`` entities at the
@@ -171,7 +186,7 @@ def do_search(  # noqa: PLR0915
                 r for r in scored_entities if r["entity_id"] not in hidden
             ]
         scored_entities.sort(
-            key=lambda r: (-r["score"], r["_name_rank"], r["entity_id"])
+            key=lambda r: (r["_name_rank"], r["_hidden"], -r["score"], r["entity_id"])
         )
         entity_total = len(scored_entities)
         page = scored_entities[offset : offset + limit]
@@ -218,6 +233,7 @@ def do_search(  # noqa: PLR0915
                     saved_bodies=(saved_bodies or {}).get(domain, {})
                     if include_config and domain in EDITOR_FILES
                     else None,
+                    scene_configs=scene_configs,
                     omit=omit,
                 )
             )
@@ -412,7 +428,9 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     handler never blocks the event loop. The loaded set, for a helper or
     config-entry search the degraded flag (which skips the entry search), and
     for a helper search the :func:`_flow_helper_domains` keys, are handed to
-    :func:`do_search`.
+    :func:`do_search`. For a scene search, Core's ``scene__get_config`` gives
+    each configured scene's configuration, one tool call per scene, and the
+    scenes it refused (:func:`_scene_configs`).
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
     scrub_surfaces = (
@@ -423,6 +441,10 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     if not any(st in search_types for st in scrub_surfaces):
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
+    if SEARCH_TYPE_SCENE in search_types:
+        configs, refusals = await _scene_configs(hass, msg["ha_mcp_context"])
+        prep["scene_configs"] = configs
+        prep["scene_refusals"] = refusals
     domains = [domain for domain in EDITOR_FILES if domain in search_types]
     if msg.get("include_config") and domains:
         prep["saved_bodies"] = await hass.async_add_executor_job(
@@ -445,7 +467,79 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     }
 
 
+def _scene_refusal_reasons(scene_refusals: Collection[str]) -> list[str]:
+    """The partial reason naming the scenes whose configuration Core refused."""
+    if not scene_refusals:
+        return []
+    return [
+        "Core gave no configuration of these scenes, so they were matched "
+        "without it: " + ", ".join(scene_refusals)
+    ]
+
+
+async def _scene_configs(
+    hass: HomeAssistant, context: Any
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Each scene's configuration, as Core's ``scene__get_config`` tool returns
+    it (the state and attributes it sets on each entity), and each scene whose
+    configuration Core refused, with Core's reason. Only a scene Home Assistant
+    keeps a configuration of is asked for: one from an integration has none."""
+    component = hass.data.get(SCENE_COMPONENT)
+    entity_ids = [
+        entity.entity_id
+        for entity in (component.entities if component is not None else ())
+        if isinstance(entity, HomeAssistantScene)
+    ]
+    answers = await call_core_tool_each(
+        hass,
+        context,
+        "scene__get_config",
+        [{"entity_id": entity_id} for entity_id in entity_ids],
+    )
+    configs: dict[str, dict[str, Any]] = {}
+    refusals: list[str] = []
+    for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True):
+        if ok:
+            configs[entity_id] = answer["config"]
+        else:
+            reason = answer.get("error_text") or answer.get("error")
+            refusals.append(f"{entity_id} ({reason})")
+    return configs, refusals
+
+
 # --- Entity join + scoring ---------------------------------------------------
+def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> None:
+    """Validate ``registry_fields`` against the fields of Core's entity registry
+    record, so Core refuses one it lacks as it refuses the command's other keys.
+
+    ``options`` is withheld: it holds a lock's or alarm panel's code in plain text.
+    """
+    if not params.get("registry_fields"):
+        return
+    # shortcut: the field names are read from an existing entry, so with an
+    # empty entity registry every name is refused; no entity could carry one.
+    entries = _all_entity_entries(view)
+    fields = set(entries[0].as_partial_dict) if entries else set()
+    fields.discard("options")
+    vol.Schema(
+        {vol.Optional("registry_fields"): [vol.In(sorted(fields))]},
+        extra=vol.ALLOW_EXTRA,
+    )(dict(params))
+
+
+def _registry_values(
+    view: _RegistryView, entity_id: str, names: Sequence[str]
+) -> dict[str, Any]:
+    """The named fields of the entity's registry record, none without one."""
+    if not names:
+        return {}
+    entry = _reg_entity(view, entity_id)
+    if entry is None:
+        return {}
+    record = entry.as_partial_dict
+    return {name: record[name] for name in names}
+
+
 def _entity_candidates(
     hass: HomeAssistant, view: _RegistryView, include_disabled: bool
 ) -> Iterator[Any]:
@@ -471,6 +565,8 @@ def search_entities(
     state_filter: str | None,
     include_membership: bool = False,
     include_disabled: bool = False,
+    registry_fields: Sequence[str] = (),
+    disabled_by: str | None = None,
 ) -> list[dict[str, Any]]:
     """Score every state, and with ``include_disabled`` every disabled registry
     entry without a state, against the query over the joined registry view."""
@@ -481,7 +577,14 @@ def search_entities(
     state_filter_lower = state_filter.lower() if state_filter is not None else None
     query_folded = query_lower.casefold()
     for state in _entity_candidates(hass, view, include_disabled):
-        rec = _entity_record(state, view, include_membership=include_membership)
+        rec = _entity_record(
+            state,
+            view,
+            include_membership=include_membership,
+            registry_fields=registry_fields,
+        )
+        if disabled_by and rec.get("disabled_by") != disabled_by:
+            continue
         if domain_filter and rec["domain"] != domain_filter:
             continue
         if rec["_hidden"] and not include_hidden:
@@ -522,8 +625,9 @@ def search_entities(
                 exact=exact,
             )
         rec["score"] = score
-        # Among equal scores: the queried entity ID first, then Core's name
-        # rank, then entities Core did not rank.
+        # The order: the queried entity ID first, then Core's name rank, then
+        # entities Core did not rank; within one, visible before hidden, then
+        # the score.
         rec["_name_rank"] = (
             -1 if rec["entity_id"] == query_lower else rank if rank is not None else 4
         )
@@ -651,7 +755,11 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
 
 
 def _entity_record(
-    state: Any, view: _RegistryView, *, include_membership: bool = False
+    state: Any,
+    view: _RegistryView,
+    *,
+    include_membership: bool = False,
+    registry_fields: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Join a state, or a disabled registry entry without one, with the
     entity/device/area/floor/label registries."""
@@ -719,14 +827,17 @@ def _entity_record(
         "_hidden": join["_hidden"],
         "_area_id": join["_area_id"],
         "_match_texts": match_texts,
+        "_registry": _registry_values(view, entity_id, registry_fields),
     }
 
 
 def _project_entity(
     rec: dict[str, Any], *, include_membership: bool = False
 ) -> dict[str, Any]:
-    """Strip internal ``_``-prefixed keys for the wire response."""
+    """Strip internal ``_``-prefixed keys for the wire response. Requested
+    registry fields come first, so a record key of the same name wins."""
     return {
+        **rec["_registry"],
         "entity_id": rec["entity_id"],
         "name": rec["name"],
         "friendly_name": rec["friendly_name"],
@@ -779,7 +890,7 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
     """Normalize HA's modern or historical explicit group membership."""
     if not isinstance(attributes, Mapping):
         return None
-    for key in ("group_entities", "entity_id"):
+    for key in (ATTR_GROUP_ENTITIES, ATTR_ENTITY_ID):
         raw = attributes.get(key)
         if isinstance(raw, (str, bytes, bytearray, Mapping)):
             continue

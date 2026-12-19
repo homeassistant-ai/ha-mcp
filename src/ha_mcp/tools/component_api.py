@@ -586,6 +586,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "log_time_window",
         "logbook_events",
         "logbook_scoped_pages",
+        "name_search",
         "oauth_callbacks",
         "overview",
         "read_file_line_endings",
@@ -595,7 +596,6 @@ REQUIRED_CAPABILITIES = frozenset(
         "registries",
         "registry_fields",
         "registry_lookup",
-        "registry_name_search",
         "scene_ignored_domains",
         "script_lookup",
         "search",
@@ -603,6 +603,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "search_editor_bodies",
         "search_entity_membership",
         "search_entry_references",
+        "search_registry_fields",
         "search_unified",
         "search_visibility",
         "search_visibility_allowlist_authorization",
@@ -710,3 +711,19 @@ async def ask_component(
         return result
     component_failed(name, "answered without a result")
     return None
+
+
+def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
+    """The answer of a Core tool the component ran (``core_tool.py``), or a
+    tool error carrying what Core refused it with."""
+    if reply["ok"]:
+        answer: dict[str, Any] = reply["answer"]
+        return answer
+    error = reply["error"]
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_FAILED,
+            str(error.get("error_text") or error.get("error")),
+            context={"core_error": error},
+        )
+    )

@@ -21,8 +21,9 @@ surfaces stop returning operator secrets verbatim:
    marks as secret (its ``secret`` flag or a password text selector) are
    replaced the same way.
 3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
-   trigger's ``webhook_id`` and the automatic-backup settings'
-   ``create_backup.password``, in the structured content of any tool
+   trigger's ``webhook_id``, the automatic-backup settings'
+   ``create_backup.password`` and a lock's or alarm panel's ``default_code``
+   under its domain's entity options, in the structured content of any tool
    response. The config's own shape names the field, not a schema; see
    :mod:`ha_mcp.redaction_configs`.
 4. **Every other tool response**: the secret values seen while serving 1 and
@@ -461,8 +462,9 @@ def sentinel_option_keys(options: Any) -> list[str]:
     """Dotted paths of submitted values that carry a redaction sentinel.
 
     The write guards use it to reject round-tripping a redacted read back
-    into a live config: app options, automation and script configs, and raw
-    WebSocket command data.
+    into a live config: app options, automation and script configs, raw
+    WebSocket command data, and the entity registry options ha_set_entity
+    writes.
     """
     return _matching_option_keys(options, carries_sentinel)
 
@@ -728,11 +730,12 @@ def scrub_known_secrets(text: str) -> str:
 
 
 class RedactSecretsMiddleware(Middleware):
-    """Redact config credentials in every tool response, and scrub known
-    secret values from every tool response and tool error.
+    """Redact config credentials, and scrub known secret values, in every
+    tool response and tool error.
 
     Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
-    response's structured content, and in a text block that holds JSON.
+    response's structured content, in a text block that holds JSON, and in a
+    tool error's JSON text.
 
     Registered immediately BEFORE the visibility outbound scan, which must
     stay innermost so it sees truly raw output (a secret value could embed a
@@ -755,8 +758,12 @@ class RedactSecretsMiddleware(Middleware):
             # ValueError carrying a credential would leak through. Mutating
             # args preserves the exception type and traceback.
             if redaction_enabled():
+                # A tool error's text is its error response as JSON.
+                exc.args = tuple(
+                    [await self._redact_error_arg(arg) for arg in exc.args]
+                )
                 secrets = with_serialized_variants(known_secret_values())
-                if secrets and getattr(exc, "args", None):
+                if secrets and exc.args:
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
@@ -778,6 +785,20 @@ class RedactSecretsMiddleware(Middleware):
         if structured is not None:
             result.structured_content = scrub_obj(structured, secrets)
         return result
+
+    async def _redact_error_arg(self, arg: Any) -> Any:
+        # Local import: redaction_configs imports this module.
+        from .redaction_configs import ConfigCredentialRedactor
+
+        if not isinstance(arg, str):
+            return arg
+        try:
+            parsed = json.loads(arg)
+        except ValueError:
+            return arg
+        redactor = ConfigCredentialRedactor(self._get_client)
+        redacted = await redactor.redact(parsed)
+        return json.dumps(redacted, indent=2, default=str) if redactor.changed else arg
 
     async def _redact_config_credentials(self, result: Any) -> None:
         # Local import: redaction_configs imports this module.

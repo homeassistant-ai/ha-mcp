@@ -13,8 +13,10 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -23,8 +25,17 @@ from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import VISIBILITY_FILENAME
 
 from .._search_tool import _visibility, search_tools_on
+
+
+@pytest.fixture
+async def core_name_search(hass: HomeAssistant) -> None:
+    """Core's LLM API with its ``search__search`` tool, which the component's
+    manifest loads."""
+    for domain in ("llm", "search"):
+        assert await async_setup_component(hass, domain, {})
 
 
 async def _search(
@@ -70,6 +81,7 @@ async def test_name_search_reports_a_rejected_token(
         await client.close()
 
 
+@pytest.mark.usefixtures("core_name_search")
 async def test_name_search_pages_every_match_of_a_type(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -92,21 +104,20 @@ async def test_name_search_pages_every_match_of_a_type(
             **params,
         )
 
-    grouped = await page(registry_type="all")
-    first = grouped["registry_matches"]["area"]
+    grouped = (await page(registry_type="all"))["registry_matches"]
+    first = grouped["area"]
     rest = (await page(registry_type="area", offset=first["next_offset"]))[
         "registry_matches"
     ]["area"]
 
-    assert grouped["has_more"]
-    assert [hit["id"] for hit in grouped["registry_matches"]["entity"]["results"]] == [
-        "sensor.sleeping_room"
-    ]
-    names = [hit["name"] for hit in first["results"] + rest["results"]]
+    assert "instructions" in grouped
+    assert list(grouped["entity"]["results"]) == ["sensor.sleeping_room"]
+    names = [*first["results"].values(), *rest["results"].values()]
     assert sorted(names) == [f"Bedroom {index}" for index in range(6)]
     assert "next_offset" not in rest
 
 
+@pytest.mark.usefixtures("core_name_search")
 async def test_name_search_lists_a_disabled_entity_only_when_asked(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -135,32 +146,44 @@ async def test_name_search_lists_a_disabled_entity_only_when_asked(
         return found
 
     assert await matches(False) == {}
-    assert [hit["id"] for hit in (await matches(True))["entity"]["results"]] == [
-        "sensor.spare"
-    ]
+    assert list((await matches(True))["entity"]["results"]) == ["sensor.spare"]
 
 
-async def test_an_unknown_name_search_type_lists_the_types_home_assistant_has(
+@pytest.mark.usefixtures("core_name_search")
+@pytest.mark.parametrize(
+    ("registry_type", "offset", "core_says"),
+    [("room", 0, "'area'"), ("all", 5, "type")],
+)
+async def test_home_assistant_refuses_a_name_search_it_cannot_run(
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    registry_type: str,
+    offset: int,
+    core_says: str,
 ) -> None:
+    """An unknown type, or a next page without a type, is refused with
+    Home Assistant's own text."""
     refusal = await _refusal(
         component_core_client,
         tmp_path,
         monkeypatch,
         query="kitchen",
-        registry_type="room",
+        registry_type=registry_type,
+        offset=offset,
     )
 
-    assert refusal["parameter"] == "registry_type"
-    assert "area" in refusal["error"]["message"]
+    assert refusal["error"]["code"] == "VALIDATION_FAILED"
+    assert core_says in refusal["error"]["message"]
+    assert core_says in str(refusal["core_error"])
 
 
+@pytest.mark.parametrize("option", [{"limit": 5}, {"disabled_by": "user"}])
 async def test_name_search_refuses_the_other_search_options(
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    option: dict[str, Any],
 ) -> None:
     refusal = await _refusal(
         component_core_client,
@@ -168,7 +191,7 @@ async def test_name_search_refuses_the_other_search_options(
         monkeypatch,
         query="kitchen",
         registry_type="all",
-        limit=5,
+        **option,
     )
 
     assert refusal["parameter"] == "registry_type"
@@ -213,7 +236,15 @@ async def test_an_entity_id_search_finds_the_entry_with_or_without_search_types(
     ):
         result = await _search(component_core_client, tmp_path, monkeypatch, **params)
         assert "config_entry" in result["search_types"]
-        assert [row["entry_id"] for row in result["config_entries"]] == [entry.entry_id]
+        assert result["config_entries"] == [
+            {
+                "domain": "test",
+                "entry_id": entry.entry_id,
+                "title": entry.title,
+                "match_in_config": True,
+                "score": 100,
+            }
+        ]
 
 
 def _settings_unsearched(result: dict[str, Any]) -> bool:
@@ -297,3 +328,225 @@ async def test_a_disabled_entity_comes_back_marked_when_asked(
     assert await found() == []
     (hit,) = await found(include_disabled=True)
     assert (hit["entity_id"], hit["disabled_by"]) == ("sensor.spare", "user")
+
+
+def _spare(
+    entity_registry: er.EntityRegistry,
+    object_id: str,
+    disabled_by: er.RegistryEntryDisabler | None,
+) -> er.RegistryEntry:
+    return entity_registry.async_get_or_create(
+        "sensor",
+        "test",
+        object_id,
+        suggested_object_id=object_id,
+        original_name=f"Spare {object_id}",
+        disabled_by=disabled_by,
+    )
+
+
+async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    record = dict(entry.as_partial_dict)
+    # options holds a lock's code; name and labels are ha_search's own keys.
+    for withheld in ("options", "name", "labels"):
+        del record[withheld]
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="sensor.spare",
+        include_disabled=True,
+        result_fields=list(record),
+    )
+
+    assert result["entities"] == [json.loads(json.dumps(record))]
+    assert not [w for w in result.get("warnings", []) if "were not returned" in w]
+
+
+async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A state alone has no registry record, so its fields are left out, not null."""
+    # The component reads the field names from a registry entry; it needs one.
+    _spare(entity_registry, "spare", None)
+    hass.states.async_set("sensor.loose", "1", {"friendly_name": "Loose"})
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="sensor.loose",
+        result_fields=["entity_id", "platform"],
+    )
+
+    assert result["entities"] == [{"entity_id": "sensor.loose"}]
+
+
+async def test_disabled_by_keeps_only_that_reason_before_the_count(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare_user", er.RegistryEntryDisabler.USER)
+    _spare(entity_registry, "spare_integration", er.RegistryEntryDisabler.INTEGRATION)
+    _spare(entity_registry, "spare_enabled", None)
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        disabled_by="user",
+        limit=1,
+    )
+
+    assert [hit["entity_id"] for hit in result["entities"]] == ["sensor.spare_user"]
+    assert result["entity_total_matches"] == 1
+
+
+@pytest.mark.parametrize(
+    ("params", "named"),
+    [
+        ({"result_fields": ["entity_id", "options"]}, "options"),
+        ({"disabled_by": "nobody"}, "integration"),
+    ],
+)
+async def test_home_assistant_refuses_a_registry_field_or_reason_it_lacks(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    params: dict[str, Any],
+    named: str,
+) -> None:
+    _spare(entity_registry, "spare", None)
+
+    refusal = await _refusal(
+        component_core_client, tmp_path, monkeypatch, query="spare", **params
+    )
+
+    assert refusal["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert named in refusal["error"]["message"]
+
+
+async def test_without_the_component_disabled_by_is_refused(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    refusal = await _refusal(
+        core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"
+    )
+
+    assert refusal["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert "disabled_by was not applied" in refusal["error"]["message"]
+
+
+def _component_skipped(
+    client: HomeAssistantClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> SearchTools:
+    """ha_search with the component installed but its search not taken: the
+    visibility config cannot be loaded, so the filter runs on the legacy path."""
+    tools = search_tools_on(client, tmp_path, monkeypatch)
+    (tmp_path / VISIBILITY_FILENAME).write_text("{ not valid json", encoding="utf-8")
+    return tools
+
+
+async def test_registry_fields_the_component_did_not_return_are_reported(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare", None)
+    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
+
+    result = await tools.ha_search(
+        query="sensor.spare", result_fields=["entity_id", "platform"]
+    )
+
+    assert result["partial"] is True
+    assert any("platform" in warning for warning in result["warnings"])
+
+
+async def test_with_the_component_disabled_by_is_refused_as_not_applied(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
+
+    with pytest.raises(ToolError) as excinfo:
+        await tools.ha_search(query="spare", disabled_by="user")
+    refusal = json.loads(str(excinfo.value))
+
+    assert refusal["error"]["code"] == "CONFIG_INVALID"
+    assert "visibility config could not be loaded" in refusal["error"]["message"]
+    assert "disabled_by was not applied" in refusal["error"]["message"]
+
+
+@pytest.mark.legacy_component_fallback
+async def test_disabled_by_is_refused_when_the_component_search_fails(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the fallback on, the legacy path would answer a failed component
+    search, and it cannot filter by disabled_by."""
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+
+    def _fails(*args: Any, **kwargs: Any) -> None:
+        raise HomeAssistantError("boom")
+
+    monkeypatch.setattr(
+        "custom_components.ha_mcp_tools.websocket_api.search.search_entities",
+        _fails,
+    )
+
+    refusal = await _refusal(
+        component_core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"
+    )
+
+    assert refusal["error"]["code"] == "COMPONENT_COMMAND_FAILED"
+    assert "disabled_by was not applied" in refusal["error"]["message"]
+
+
+async def test_disabled_by_filters_nothing_in_a_search_without_entities(
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A search pinned to dashboards searches no entity, so neither disabled_by
+    nor a registry field is reported as unapplied."""
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        search_types=["dashboard"],
+        disabled_by="user",
+        result_fields=["entity_id", "platform"],
+    )
+
+    assert result["entities"] == []
+    assert not [
+        w for w in result.get("warnings", []) if "disabled_by" in w or "platform" in w
+    ]

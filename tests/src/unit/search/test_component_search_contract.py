@@ -6,7 +6,8 @@ against the same design contract but never against each other's code. Here
 answers the component's commands (``component_core_client``), and its records
 are pinned to the legacy ``ha_search`` record shapes, so a vocabulary drift on
 either side (``alias`` vs ``friendly_name``, ``options`` vs ``config``, id-key
-renames) fails here instead of shipping.
+renames) fails here instead of shipping. The component's other record keys
+pass through on top of them.
 
 Legacy per-bucket record keys (the contract being pinned; see
 ``smart_search/_deep.py`` / ``_scenes.py`` record builders):
@@ -84,6 +85,10 @@ HELPER_FLOW_KEYS = HELPER_COLLECTION_KEYS - {"entity_id"} | {"entry_id"}
 ENTITY_KEYS = {"entity_id", "friendly_name", "domain", "state", "score", "match_type"}
 # The component path adds the name Core composes, which only it can ask for.
 COMPONENT_ENTITY_KEYS = ENTITY_KEYS | {"name"}
+# ...and passes on the other keys of its config records.
+COMPONENT_AUTOMATION_KEYS = AUTOMATION_KEYS | {"id"}
+COMPONENT_COLLECTION_KEYS = HELPER_COLLECTION_KEYS | {"kind", "object_id"}
+COMPONENT_FLOW_KEYS = HELPER_FLOW_KEYS | {"kind"}
 SECRET = "hunter2-contractmarker-secret"
 
 
@@ -188,8 +193,8 @@ async def test_all_surfaces_match_and_shape_to_legacy_keys(
     }
     editor = autos["automation.contractmarker_storage_automation"]
     package = autos["automation.yaml_automation"]
-    assert set(editor) == AUTOMATION_KEYS | {"config"}
-    assert set(package) == AUTOMATION_KEYS | {"config", "config_hint"}
+    assert set(editor) == COMPONENT_AUTOMATION_KEYS | {"config"}
+    assert set(package) == COMPONENT_AUTOMATION_KEYS | {"config", "config_hint"}
     assert "ha_config_get_yaml" in package["config_hint"]
     assert all(rec["friendly_name"] for rec in autos.values())
     for rec in _records(shaped, "scripts"):
@@ -205,8 +210,8 @@ async def test_all_surfaces_match_and_shape_to_legacy_keys(
         ("flow" if "entry_id" in r else "collection"): r
         for r in _records(shaped, "helpers")
     }
-    assert set(by_kind["collection"]) == HELPER_COLLECTION_KEYS | {"config"}
-    assert set(by_kind["flow"]) == HELPER_FLOW_KEYS | {"config"}
+    assert set(by_kind["collection"]) == COMPONENT_COLLECTION_KEYS | {"config"}
+    assert set(by_kind["flow"]) == COMPONENT_FLOW_KEYS | {"config"}
     # The flow helper's body rides `options` component-side, `config` here.
     assert by_kind["flow"]["config"] == {"template": "{{ 1 }}"}
 

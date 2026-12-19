@@ -4,18 +4,20 @@ Search and discovery tools for Home Assistant MCP server.
 This module provides entity search, system overview, deep search, and state retrieval tools.
 """
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NoReturn
 
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..errors import create_validation_error
+from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
+    ComponentCaps,
     component_supports,
     get_component_caps,
 )
@@ -32,6 +34,7 @@ from .search.component import (
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
     _composed_name_notes,
+    _registry_fields,
     _validate_result_field_names,
 )
 from .search.notes import (
@@ -70,6 +73,50 @@ def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | N
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
     return parsed
+
+
+def _refuse_unapplied_disabled_by(
+    caps: ComponentCaps | None, served: bool, routed: bool
+) -> NoReturn:
+    """Refuse a disabled_by the component did not apply; without it the result
+    would also hold the entities the filter leaves out."""
+    if served and not routed:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.CONFIG_INVALID,
+                component_unasked_warning(
+                    "the entity visibility config could not be loaded",
+                    "disabled_by was not applied",
+                ),
+            )
+        )
+    if caps is None:
+        code = ErrorCode.COMPONENT_NOT_INSTALLED
+    elif not served:
+        code = ErrorCode.COMPONENT_OUTDATED
+    else:
+        code = ErrorCode.COMPONENT_COMMAND_FAILED
+    raise_tool_error(
+        create_error_response(
+            code, component_unusable_warning(caps, "disabled_by was not applied")
+        )
+    )
+
+
+def _mark_unreturned_registry_fields(
+    response: dict[str, Any],
+    caps: ComponentCaps | None,
+    parsed_result_fields: list[str] | None,
+    entities_unanswered: bool,
+) -> None:
+    """Mark the result partial for the registry fields asked for when entities
+    were searched and the component, which alone returns them, did not answer."""
+    if entities_unanswered and (unreturned := _registry_fields(parsed_result_fields)):
+        _mark_unsearched(
+            response,
+            caps,
+            f"the registry fields {', '.join(unreturned)} were not returned",
+        )
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -177,8 +224,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             Field(
                 default=True,
                 description=(
-                    "Include hidden entities in registry results (with a "
-                    "score penalty so they sort below visible matches). "
+                    "Include hidden entities in registry results, sorted "
+                    "after the visible entities that match as well. "
                     "Set False to exclude entirely."
                 ),
             ),
@@ -189,10 +236,16 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description="Include disabled entity registry entries, even when they have no state. Requires the component."
             ),
         ] = False,
+        disabled_by: Annotated[
+            str | None,
+            Field(
+                description="Only disabled entities with this reason, the disabled_by of Home Assistant's entity registry; an unknown reason is refused with Home Assistant's list. Includes disabled entities by itself and applies before the count and the page. Requires the component."
+            ),
+        ] = None,
         registry_type: Annotated[
             str | None,
             Field(
-                description="Search names with Home Assistant's own name ranking instead: 'all' or one of Home Assistant's types ('entity', 'device', 'area', 'floor', 'label', 'automation', 'script', 'scene'). Results come grouped under registry_matches, a fixed number per type; for more of one type, pass that type and its next_offset as offset. With include_disabled, disabled entities and devices are included."
+                description="Search names with Home Assistant's own name search (its search__search tool) instead: 'all', or one of the types it takes as `type`; an unknown type is refused with the list. Its answer comes whole under registry_matches, a few matches per type. Where it says to set type and offset, pass registry_type and offset here. With include_disabled, disabled entities and devices are included."
             ),
         ] = None,
         include_config: Annotated[
@@ -259,7 +312,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "member IDs are sorted, direct (not recursively expanded), "
                     "and omitted if visibility/include_hidden excludes a member. "
                     "Requesting member_entity_ids also retains is_group. "
-                    "An unknown key is rejected."
+                    "With the component, also any field of Home Assistant's "
+                    "entity registry record except options, such as disabled_by "
+                    "or platform; name and labels keep the meaning above, and a "
+                    "field the record lacks is refused by Home Assistant, which "
+                    "lists the record's fields and calls the key registry_fields. "
+                    "Without the component an unknown key is rejected."
                 ),
             ),
         ] = None,
@@ -322,9 +380,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             queried entity ID. Driven by `query`; narrow with `search_types`.
 
         `registry_type` switches to a third mode: Home Assistant's own name
-        ranking over entities, devices, areas, floors, labels, automations,
-        scripts and scenes, grouped by type. It takes only `query`, `offset`
-        and `include_disabled`.
+        search, grouped by type. It takes only `query`, `offset` and
+        `include_disabled`.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for
@@ -387,6 +444,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
+                or disabled_by is not None
                 or include_config
                 or group_by_domain
                 or per_domain_limit is not None
@@ -408,11 +466,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         _validate_search_types(parsed_search_types)
         parsed_fields = _search_list(fields, "fields")
 
-        # Validate result_fields once up front so BOTH serving paths reject an
-        # unknown enrichment key identically (the sub-paths re-parse the same raw
-        # value for their own projection).
+        # Validated once the route is known, below (the sub-paths re-parse the
+        # same raw value for their own projection).
         parsed_result_fields = _search_list(result_fields, "result_fields")
-        _validate_result_field_names(parsed_result_fields)
 
         # Normalise the caller-input strings once; the eligibility helper
         # below is purely a function of normalized inputs so it stays
@@ -443,6 +499,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         caps = await get_component_caps(self._client)
         served = component_supports(caps, "search")
+        # With the component, a name ha_search does not know is a registry
+        # field the component checks against Core's record; when entities
+        # were searched and the component did not answer, the result is
+        # marked partial.
+        _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -472,6 +533,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         component_response: dict[str, Any] | None = None
         component_answered = False
+        route_component = False
         editor_body_notes = _check_editor_body_support(req, caps)
         if served:
             (
@@ -482,8 +544,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 (
                     component_response,
                     component_answered,
-                ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
+                ) = await self._ha_search_via_component(
+                    req, ctx, visibility=visibility, disabled_by=disabled_by
+                )
 
+        # Without the entity search there is nothing for disabled_by to filter.
+        entities_unanswered = registry_eligible and not component_answered
+        if disabled_by is not None and entities_unanswered:
+            _refuse_unapplied_disabled_by(caps, served, route_component)
         response = (
             component_response
             if component_response is not None
@@ -509,6 +577,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             _mark_unsearched(
                 response, caps, "disabled registry entries were not searched"
             )
+        _mark_unreturned_registry_fields(
+            response, caps, parsed_result_fields, entities_unanswered
+        )
         return _omit_empty_warnings(response)
 
     @tool(

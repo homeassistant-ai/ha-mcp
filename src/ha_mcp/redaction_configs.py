@@ -7,7 +7,9 @@ in Core's own list of registered webhooks (``webhook/list``). Home Assistant
 Cloud's ``cloud/status`` lists the webhooks it forwards to by id, each with the
 public URL that runs it.
 The automatic-backup settings' ``create_backup.password`` is the backup
-encryption key; Core's backup diagnostics redact it too.
+encryption key; Core's backup diagnostics redact it too. A lock's or alarm
+panel's entity registry options hold the ``default_code`` that opens or
+disarms it, in plain text, under the entity's domain.
 
 Each is replaced where the config's own shape names it. A config built from a
 blueprint holds a webhook id only as an input, so Core renders the blueprint
@@ -15,6 +17,9 @@ blueprint holds a webhook id only as an input, so Core renders the blueprint
 render it, or a template builds the id, every input of that config is withheld. The backup key joins the
 known-value scrub. Webhook ids do not: people choose readable ones, and
 scrubbing ``doorbell`` from every response would hide ``binary_sensor.doorbell``.
+Nor does a code: a short PIN such as ``1234`` would be scrubbed from every
+number. Another config's own ``default_code`` key, such as an automation
+variable, stays readable.
 """
 
 from __future__ import annotations
@@ -39,6 +44,11 @@ logger = logging.getLogger(__name__)
 
 # The domains whose blueprints can hold a webhook trigger.
 _BLUEPRINT_DOMAINS = ("automation", "script")
+
+# The entity option of a lock or an alarm panel that holds its code, and the
+# option domains Core keeps it under.
+_DEFAULT_CODE = "default_code"
+_CODE_DOMAINS = ("lock", "alarm_control_panel")
 
 # What makes Core read a string as a template (its ``is_template_string``).
 _TEMPLATE_MARKERS = ("{{", "{%", "{#")
@@ -85,6 +95,28 @@ def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
         and isinstance(path, str)
         and path.endswith("/webhook_id")
     )
+
+
+def _holds_code(node: Any) -> bool:
+    return isinstance(node, dict) and _DEFAULT_CODE in node
+
+
+def _is_code_patch(node: dict[str, Any], suffix: str) -> bool:
+    """A JSON-Patch op whose path is a code domain's options plus ``suffix``."""
+    path = node.get("path")
+    return (
+        "value" in node
+        and isinstance(path, str)
+        and any(path.endswith(f"/{domain}{suffix}") for domain in _CODE_DOMAINS)
+    )
+
+
+def default_code_redacted(options: dict[str, Any]) -> dict[str, Any]:
+    """One domain's entity options with their ``default_code`` replaced while
+    ``redact_secrets`` is on, for text the response redaction cannot read."""
+    if not redaction_enabled() or _DEFAULT_CODE not in options:
+        return options
+    return {**options, _DEFAULT_CODE: sentinel_replacement(options[_DEFAULT_CODE])}
 
 
 def _blueprint_reference(node: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -261,6 +293,7 @@ class ConfigCredentialRedactor:
             self._set(out, "webhook_id")
         if _is_webhook_id_patch(obj):
             self._set(out, "value")
+        self._codes(obj, out)
         if _is_cloudhooks(obj.get("cloudhooks")):
             self._set(out, "cloudhooks")
         self._variables(obj, out, warnings)
@@ -308,6 +341,17 @@ class ConfigCredentialRedactor:
                 out["changed_variables"], {str(value) for value in fired}
             )
             self.changed = self.changed or hit
+
+    def _codes(self, obj: dict[str, Any], out: dict[str, Any]) -> None:
+        """A lock's or alarm panel's code where Core keeps it, in the domain's
+        entity options, and in a JSON-Patch op that puts it back."""
+        if _is_code_patch(obj, f"/{_DEFAULT_CODE}"):
+            self._set(out, "value")
+        if _is_code_patch(obj, "") and _holds_code(out["value"]):
+            self._set(out["value"], _DEFAULT_CODE)
+        for domain in _CODE_DOMAINS:
+            if _holds_code(out.get(domain)):
+                self._set(out[domain], _DEFAULT_CODE)
 
     def _set(self, node: dict[str, Any], key: str) -> None:
         replaced = sentinel_replacement(node[key])

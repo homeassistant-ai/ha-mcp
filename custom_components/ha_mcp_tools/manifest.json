@@ -14,7 +14,6 @@
         "lovelace",
         "network",
         "recorder",
-        "search",
         "system_log",
         "template",
         "trace"
@@ -32,6 +31,7 @@
         "config",
         "llm",
         "repairs",
+        "search",
         "webhook"
     ],
     "documentation": "https://github.com/homeassistant-ai/ha-mcp",

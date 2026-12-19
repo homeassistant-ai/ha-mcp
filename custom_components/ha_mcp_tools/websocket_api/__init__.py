@@ -3,9 +3,7 @@
 This module registers versioned ``ha_mcp_tools/*`` WebSocket commands that the
 ha-mcp server calls in-process (same HA core, no REST/WS round-trips) behind a
 capability gate. It advertises command capabilities and additive flags
-(dashboards_doc_search, device_registry_child_semantics, search_visibility,
-search_entity_membership, search_visibility_allowlist_authorization, and
-search_unified);
+(``CAPABILITIES`` in ``constants.py``);
 the info handshake carries no capability entry:
 
 * ``ha_mcp_tools/info`` — the handshake: ``schema_version`` + ``capabilities[]``
@@ -145,9 +143,10 @@ the info handshake carries no capability entry:
   user, with full ids and the texts Core's formatter does not present (submit
   label, menu option descriptions, select option and object field labels).
   See ``flow_step.py``.
-* ``ha_mcp_tools/integration_search`` — Core's own search of the integrations
-  and helpers that can be set up (``config__search_integrations``), its
-  arguments and answer passed through. See ``core_tool.py``.
+* ``ha_mcp_tools/integration_search`` and ``ha_mcp_tools/name_search`` — Core's
+  own search of the integrations and helpers that can be set up
+  (``config__search_integrations``) and its name search (``search__search``),
+  their arguments and answers passed through. See ``core_tool.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
@@ -201,7 +200,8 @@ the info handshake carries no capability entry:
   additionally accepts a raw ``visibility`` config dict; when present it excludes
   the server's opt-in hidden entities before counts/pagination (the pure
   :func:`_visibility_hidden_set` mirrors the server's ``hidden_entity_ids``, with
-  the Assist dimension delegated to core's ``async_should_expose``), so
+  the Assist dimension delegated to Core's read-only
+  ``ExposedEntities.async_get_should_expose``), so
   ``ha_search`` can route through the component even with an active filter. A
   second ``search_visibility_allowlist_authorization`` capability declares that
   this component understands the ``allowlist_authorization`` wire key, which the
@@ -411,7 +411,6 @@ from .. import (
     loaded_config,
     log_time_window,
     recorder_status,
-    registry_name_search,
     scene_editor,
     supervisor_log,
     system_log_entries,
@@ -610,7 +609,6 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *loaded_config.command_specs(vol),
         *recorder_status.command_specs(vol),
         *blueprint_checks.command_specs(vol),
-        *registry_name_search.command_specs(),
         *dashboard_cards_ws.command_specs(vol),
         *_oauth_callback_specs(),
         *history_page.command_specs(vol),

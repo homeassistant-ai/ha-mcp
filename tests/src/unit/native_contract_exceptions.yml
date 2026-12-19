@@ -824,6 +824,11 @@ exceptions:
   symbol: <module>
   expr: ('automation', 'script')
   reason: 'The domains the tool or command serves: each has its own Core API (automation and script configs, traces, scenes).'
+- path: src/ha_mcp/redaction_configs.py
+  rule: core-value
+  symbol: <module>
+  expr: ('lock', 'alarm_control_panel')
+  reason: 'HA-MCP''s own policy: the entity option domains whose default_code redact_secrets hides; it redacts every reply, with or without the component.'
 - path: src/ha_mcp/tools/addon_configuration.py
   rule: refusal
   symbol: build_config_payload
@@ -1387,8 +1392,13 @@ exceptions:
 - path: src/ha_mcp/tools/component_api.py
   rule: string-list
   symbol: <module>
-  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
+  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'name_search', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_registry_fields', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
   reason: HA-MCP's own capability names (component handshake).
+- path: src/ha_mcp/tools/component_api.py
+  rule: refusal
+  symbol: core_tool_answer
+  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, str(error.get(''error_text'') or error.get(''error'')), context={''core_error'': error})'
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/component_automation.py
   rule: core-value
   symbol: automation_describe
@@ -2194,6 +2204,11 @@ exceptions:
   symbol: _parse_options_param
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''options must be a dict mapping domain to a sub-dict (got {type(parsed_opts).__name__}), e.g. {{"sensor": {{"display_precision": 2}}}}'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/entity_param_parsing.py
+  rule: refusal
+  symbol: _parse_options_param
+  expr: 'create_validation_error(''options carries redaction placeholders at: '' + '', ''.join(placeholders) + ''. Home Assistant would store them over the real values. Leave out each domain entry that carries one: ha_set_entity updates only the domains that options names.'', parameter=''options'')'
+  reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
 - path: src/ha_mcp/tools/entity_param_parsing.py
   rule: refusal
   symbol: _parse_string_list_field
@@ -3150,6 +3165,11 @@ exceptions:
   expr: '{''warnings'': ["Check the actions'' effects before sending them again: a second run would repeat any step the first one has already done."]}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/search/component.py
+  rule: core-value
+  symbol: ComponentSearchMixin._send_component_search
+  expr: disabled_by is not None
+  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
+- path: src/ha_mcp/tools/search/component.py
   rule: result-prose
   symbol: _component_listing_metadata
   expr: 'payload[''message''] = f''No {qualifier}entities found in area: {area}'''
@@ -3159,6 +3179,11 @@ exceptions:
   symbol: <module>
   expr: '_COMPONENT_BODY_SEARCH_TYPES: frozenset[str] = frozenset({''automation'', ''script'', ''scene'', ''helper'', ''config_entry''})'
   reason: ha_search's own search types.
+- path: src/ha_mcp/tools/search/component.py
+  rule: string-list
+  symbol: <module>
+  expr: '_SHAPED_KEYS = frozenset({''alias'', ''name'', ''friendly_name'', ''entity_id'', ''entry_id'', ''config'', ''options'', ''config_hint''})'
+  reason: Keys of the component's search record that ha_search renames or shapes into its own result.
 - path: src/ha_mcp/tools/search/entities.py
   rule: core-value
   symbol: EntityEnrichmentMixin._fetch_entity_enrichment
@@ -3182,7 +3207,7 @@ exceptions:
 - path: src/ha_mcp/tools/search/entities.py
   rule: refusal
   symbol: _validate_result_field_names
-  expr: 'create_validation_error(f''Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.'', parameter=''result_fields'')'
+  expr: 'create_validation_error(f"Unknown result_fields: {unknown}. Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of Home Assistant''s entity registry record need a current ha_mcp_tools component.", parameter=''result_fields'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/search/entities.py
   rule: result-prose
@@ -3269,11 +3294,6 @@ exceptions:
   symbol: search_registry_names
   expr: create_error_response(ErrorCode.CONFIG_INVALID, 'The native name search cannot apply the active entity visibility filter to this type. Omit registry_type to search visible entities.')
   reason: 'HA-MCP visibility policy: the filter cannot be applied to this search.'
-- path: src/ha_mcp/tools/search/registry_names.py
-  rule: refusal
-  symbol: search_registry_names
-  expr: 'create_validation_error(f"Unknown registry_type {reply[''invalid_type'']!r}. Home Assistant searches: {'', ''.join(reply[''types''])}.", parameter=''registry_type'')'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/search/response.py
   rule: refusal
   symbol: _parse_component_result_fields
@@ -4755,6 +4775,11 @@ exceptions:
   expr: '{''message'': ''Energy prefs updated.''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_entities.py
+  rule: core-value
+  symbol: _validate_enabled_constraint
+  expr: ('automation', 'script')
+  reason: 'HA-MCP''s own policy: it does not registry-disable these entities and names the domain''s own tool instead.'
+- path: src/ha_mcp/tools/tools_entities.py
   rule: refusal
   symbol: EntityTools._bulk_remove_entities
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'All entity_id values must be strings')
@@ -5375,6 +5400,11 @@ exceptions:
   expr: 'create_error_response(code=ErrorCode.SERVICE_CALL_FAILED, message=''Home Assistant reported the resource was created but returned no resource_id, so it cannot be updated or deleted by this tool'', context={''action'': action}, suggestions=[''Run ha_config_list_dashboard_resources() to locate the resource and confirm whether it was created''])'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_search.py
+  rule: core-value
+  symbol: SearchTools.ha_search
+  expr: disabled_by is not None
+  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
+- path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: SearchTools.ha_get_overview
   expr: create_validation_error(str(exc), parameter='domains')
@@ -5409,6 +5439,11 @@ exceptions:
   symbol: SearchTools.ha_search
   expr: create_validation_error('ha_search requires a non-empty query, or one of domain_filter / area_filter / state_filter to enumerate.', parameter='query')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/tools_search.py
+  rule: refusal
+  symbol: _refuse_unapplied_disabled_by
+  expr: create_error_response(ErrorCode.CONFIG_INVALID, component_unasked_warning('the entity visibility config could not be loaded', 'disabled_by was not applied'))
+  reason: HA-MCP's own visibility config could not be loaded, so ha_search did not ask the component; the filter is refused rather than dropped.
 - path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: _search_list

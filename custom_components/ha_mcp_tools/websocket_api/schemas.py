@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.helpers import entity_registry as er
 
 from .constants import (
     ALL_SEARCH_TYPES,
@@ -129,7 +130,13 @@ def _search_schema() -> dict[Any, Any]:
         vol.Optional("result_fields"): [vol.In(("is_group", "member_entity_ids"))],
         vol.Optional("exact", default=True): bool,
         vol.Optional("include_hidden", default=True): bool,
+        # Fields of Core's entity registry record, checked against it in search.py.
+        vol.Optional("registry_fields"): [str],
         vol.Optional("include_disabled", default=False): bool,
+        # Only disabled entities with this reason; implies include_disabled.
+        vol.Optional("disabled_by"): vol.In(
+            [disabler.value for disabler in er.RegistryEntryDisabler]
+        ),
         vol.Optional("include_config", default=False): bool,
         vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(int, vol.Range(min=1)),
         vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),

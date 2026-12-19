@@ -97,9 +97,10 @@ def _composed_name_notes(
     return notes
 
 
-# Every field name result_fields= accepts — base record keys plus opt-in
-# enrichment and membership keys. Unknown names are rejected up front rather
-# than silently projecting to empty records.
+# ha_search's own field names for result_fields= — base record keys plus
+# opt-in enrichment and membership keys. Without the component any other name
+# is rejected up front rather than silently projecting to empty records; with
+# it, any other name is a field of Core's entity registry record.
 _ALLOWED_RESULT_FIELDS: frozenset[str] = (
     frozenset(_ENTITY_RECORD_KEYS)
     | frozenset(_ENRICHMENT_FIELDS)
@@ -108,14 +109,24 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
-def _validate_result_field_names(parsed: list[str] | None) -> None:
+def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
+    """The requested names that are not ha_search's own record keys, which the
+    component checks as fields of Home Assistant's entity registry record."""
+    return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
+
+
+def _validate_result_field_names(
+    parsed: list[str] | None, *, allow_registry_fields: bool = False
+) -> None:
     """Reject unknown ``result_fields`` names with the standard validation error.
 
     ``result_fields`` now drives area/floor/labels/aliases enrichment (issue #1813
     C1), so an unrecognised name is a hard error rather than a silently-empty
     projection: the server must know which fields to compute. Empty is rejected too
-    (omit the parameter for full records). Called once in ``ha_search`` so both the
-    component and legacy serving paths share one contract.
+    (omit the parameter for full records). With ``allow_registry_fields`` (the
+    component serves the search) a name ha_search does not know is a field of
+    Core's entity registry record, which the component checks; ``ha_search``
+    marks the result partial when the component then does not answer.
     """
     if parsed is None:
         return
@@ -127,12 +138,16 @@ def _validate_result_field_names(parsed: list[str] | None) -> None:
                 parameter="result_fields",
             )
         )
-    unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
+    if allow_registry_fields:
+        return
+    unknown = _registry_fields(parsed)
     if unknown:
         raise_tool_error(
             create_validation_error(
                 f"Unknown result_fields: {unknown}. "
-                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.",
+                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of "
+                "Home Assistant's entity registry record need a current "
+                "ha_mcp_tools component.",
                 parameter="result_fields",
             )
         )
