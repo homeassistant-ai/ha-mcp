@@ -14,9 +14,6 @@ Both runs are ``ha_search(query, domain_filter="light", exact_match=True)``,
 an entity-only substring search, so only the visibility filter can make them
 differ. Every entity_id carries ``vismark``, which nothing else does.
 Registries, states and Assist exposure are Core's, set up through its API.
-Assist exposure and which categories exist are Core's to say, so only the
-component filters on them; the server's route without it says it needs the
-component (``visibility/test_resolver.py``).
 """
 
 from __future__ import annotations
@@ -215,6 +212,12 @@ _SCENARIOS = [
         ),
     ),
     _Scenario(
+        id="assist_exposure",
+        ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
+        exposed=frozenset({"light.vismark_b"}),
+        config=_cfg(respect_assist_exposure=True),
+    ),
+    _Scenario(
         id="include_hidden_true_keeps_hidden",
         ents=(
             _Ent("light.vismark_normal"),
@@ -236,11 +239,31 @@ _SCENARIOS = [
     ),
     # Each of these degrades one dimension, which both filters skip and warn about.
     _Scenario(
+        id="unknown_category_warns",
+        ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
+        # exclude_hidden keeps the config active (a config with only an unknown
+        # category reads as inactive, so the search would carry no visibility);
+        # it hides nothing here. Every category Core has is known.
+        config=VisibilityConfig(
+            enabled=True,
+            exclude_categories=[*(c.value for c in EntityCategory), "bogus"],
+            exclude_hidden=True,
+        ),
+    ),
+    _Scenario(
         id="empty_registry_allowlist_warns",
         enforce_refuses=True,
         ents=(),
         states_only=("light.vismark_g1", "light.vismark_g2"),
-        config=_cfg(allow_areas=["office"]),
+        exposed=frozenset({"light.vismark_g1"}),
+        config=_cfg(allow_areas=["office"], respect_assist_exposure=True),
+    ),
+    _Scenario(
+        id="assist_unavailable_warns",
+        enforce_refuses=True,
+        ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
+        config=_cfg(respect_assist_exposure=True),
+        assist_available=False,
     ),
     _Scenario(
         id="explicit_allow_survives_empty_registry_area_degradation",
@@ -265,7 +288,10 @@ async def _core(
     if scenario.assist_available:
         assert await async_setup_component(hass, "homeassistant", {})
     if scenario.exposed is not None:
-        # New entities stay unexposed, so only each entity's own setting counts.
+        # Core lists only the entities exposed to Assist, so with new entities
+        # exposed by default the server cannot see a states-only entity's
+        # explicit un-expose (resolver.py says so); new entities stay unexposed
+        # here, as the two filters are compared on what both can see.
         reply = await client.send_websocket_message(
             {
                 "type": "homeassistant/expose_new_entities/set",
