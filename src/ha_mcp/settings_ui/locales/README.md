@@ -80,9 +80,10 @@ as `{}`. The smallest settings catalog CI accepts has:
   in a menu path points in reading direction (`←`). Between two `{placeholders}`
   it stays `→`, because entity IDs always read left to right. Never add
   U+200E, U+200F, U+061C, U+202A to U+202E or U+2066 to U+2069: they are
-  invisible, and a reader who copies a path copies them into the input too.
-  A path keeps the form its English gives it, and in `<code>` the page shows
-  it left to right.
+  invisible, a reader who copies a path copies them into the input too, and
+  the sync and CI refuse them. A path keeps the form its English gives it: in
+  `<code>` the page shows it left to right, and outside `<code>` its slash may
+  show at the other end, which is accepted.
 
 ### Languages Home Assistant does not offer
 
