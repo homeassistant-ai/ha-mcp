@@ -22,10 +22,10 @@ surfaces stop returning operator secrets verbatim:
    replaced the same way.
 3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
    trigger's ``webhook_id``, the automatic-backup settings'
-   ``create_backup.password`` and a lock's or alarm panel's ``default_code``
-   under its domain's entity options, in the structured content of any tool
-   response. The config's own shape names the field, not a schema; see
-   :mod:`ha_mcp.redaction_configs`.
+   ``create_backup.password`` and a ``default_code`` under any domain of an
+   entity's options (a lock's or alarm panel's code), in the structured
+   content of any tool response. The config's own shape names the field, not
+   a schema; see :mod:`ha_mcp.redaction_configs`.
 4. **Every other tool response**: the secret values seen while serving 1 and
    2, and the backup key of 3, are remembered in a process-local known-secrets set, and
    :class:`RedactSecretsMiddleware` (registered just outside the

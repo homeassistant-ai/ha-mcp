@@ -824,11 +824,6 @@ exceptions:
   symbol: <module>
   expr: ('automation', 'script')
   reason: 'The domains the tool or command serves: each has its own Core API (automation and script configs, traces, scenes).'
-- path: src/ha_mcp/redaction_configs.py
-  rule: core-value
-  symbol: <module>
-  expr: ('lock', 'alarm_control_panel')
-  reason: 'HA-MCP''s own policy: the entity option domains whose default_code redact_secrets hides; it redacts every reply, with or without the component.'
 - path: src/ha_mcp/tools/addon_configuration.py
   rule: refusal
   symbol: build_config_payload

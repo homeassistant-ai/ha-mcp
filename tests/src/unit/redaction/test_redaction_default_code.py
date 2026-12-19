@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import homeassistant.components
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -30,7 +31,28 @@ CODE = "code-4711"
 NEW_CODE = "code-0815"
 
 
-@pytest.fixture(params=["lock", "alarm_control_panel"])
+def _core_code_domains() -> list[str]:
+    """The entity domains whose Core module reads CONF_DEFAULT_CODE from the
+    entity's registry options: a new one runs every test here."""
+    components = Path(homeassistant.components.__file__).parent
+    # shortcut: a text scan, so a reader that names the option another way escapes it.
+    return sorted(
+        module.parent.name
+        for module in components.glob("*/*.py")
+        if "registry_entry.options" in (text := module.read_text(encoding="utf-8"))
+        and "CONF_DEFAULT_CODE" in text
+    )
+
+
+CODE_DOMAINS = _core_code_domains()
+
+
+def test_core_keeps_a_code_in_the_entity_options_of_some_domain() -> None:
+    """An empty scan would leave every test that takes a door uncollected."""
+    assert CODE_DOMAINS
+
+
+@pytest.fixture(params=CODE_DOMAINS)
 async def door(
     request: pytest.FixtureRequest,
     hass: HomeAssistant,
@@ -237,21 +259,24 @@ async def test_an_edit_backups_diff_does_not_show_the_code(
     assert CODE not in text
 
 
-@pytest.mark.parametrize("door", ["lock"], indirect=True)
-async def test_another_domains_default_code_option_stays_readable(
+@pytest.mark.parametrize("door", CODE_DOMAINS[:1], indirect=True)
+async def test_a_code_under_any_options_domain_is_replaced(
     core_client: HomeAssistantClient,
     door: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Core keeps a code only in a lock's and an alarm panel's options."""
-    _, structured = await _call(
+    """The server keeps no list of the domains Core reads a code for, so a
+    ``default_code`` under any domain of the options is replaced, in the
+    ``updates`` text and in the entry alike."""
+    text, structured = await _call(
         core_client,
         monkeypatch,
         "ha_set_entity",
         {"entity_id": door, "options": {"custom_domain": {"default_code": NEW_CODE}}},
     )
 
-    assert NEW_CODE in str(structured["updates"])
+    assert "custom_domain" in str(structured["updates"])
+    assert NEW_CODE not in text
 
 
 @pytest.mark.parametrize(
@@ -260,8 +285,29 @@ async def test_another_domains_default_code_option_stays_readable(
         {"default_code": CODE},
         # A JSON-Patch op's path and value, without its op.
         {"step": {"path": "/options/lock/default_code", "value": CODE}},
+        # The shape of an entity's options, without the entity.
+        {"options": {"lock": {"default_code": CODE}}},
+        # A JSON-Patch op whose path is not rooted at an entity entry.
+        {
+            "step": {
+                "op": "add",
+                "path": "/actions/0/data/options/lock/default_code",
+                "value": CODE,
+            }
+        },
+        # input_select.set_options data: an entity with a list of options.
+        {"data": {"entity_id": "input_select.mode", "options": ["away", CODE]}},
+        # An entity whose options hold values that are not a domain's options.
+        {"data": {"entity_id": "select.mode", "options": {"lock": None, "x": CODE}}},
     ],
-    ids=["key", "path-and-value"],
+    ids=[
+        "key",
+        "path-and-value",
+        "options-without-entity",
+        "unrooted-patch",
+        "option-list",
+        "option-value",
+    ],
 )
 async def test_an_automations_own_default_code_key_stays_readable(
     hass: HomeAssistant,

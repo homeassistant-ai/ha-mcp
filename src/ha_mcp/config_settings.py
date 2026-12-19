@@ -542,8 +542,8 @@ class Settings(BaseSettings):
     # option values whose schema entry carries ``format: password`` and
     # integration option fields marked secret or with a password selector are
     # replaced with set/empty sentinels, as are webhook trigger ids, the backup
-    # encryption key and a lock's or alarm panel's default_code
-    # (redaction_configs.py), and any tool response is scrubbed of the option
+    # encryption key and a default_code under any domain of an entity's
+    # options (redaction_configs.py), and any tool response is scrubbed of the option
     # secrets and the backup key already seen while serving those surfaces, not
     # of webhook ids or codes (see redaction.py). Off by default; no redaction
     # runs while off, with one deliberate exception: the sentinel write guards
