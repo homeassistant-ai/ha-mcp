@@ -84,6 +84,7 @@ from .file_ops import (
     register_edit_file,
     run_file_job,
     run_locked,
+    write_bytes_atomic,
     write_text_atomic,
 )
 from .file_post_action import (
@@ -1466,7 +1467,7 @@ async def _apply_replace_file(
     target_file = config_dir / normalized
     try:
         before = (
-            await hass.async_add_executor_job(_text_or_none, target_file)
+            await hass.async_add_executor_job(_bytes_or_none, target_file)
             if is_theme
             else None
         )
@@ -1477,10 +1478,12 @@ async def _apply_replace_file(
         write_meta = await hass.async_add_executor_job(
             _replace_file_sync, target_file, content
         )
-        # An empty mapping is what removing a file's last theme leaves.
+        # An empty mapping is what removing a file's last theme leaves, and a
+        # restore that leaves the file as it was changes nothing.
         if (
             is_theme
             and (whole or not read_before)
+            and before != content.encode("utf-8")
             and (unread := await theme_unread(hass, normalized, rel_path, None))
         ):
             await _undo_write(hass, target_file, before)
@@ -1944,7 +1947,6 @@ async def _apply_yaml_key_edit(
             hass,
             target_file,
             new_content,
-            raw_content,
             theme if kind == "theme" else None,
         ):
             return not_written
@@ -1996,7 +1998,6 @@ async def _write_edit(
     hass: HomeAssistant,
     target_file: Path,
     new_content: str,
-    raw_content: str,
     theme: tuple[str, str, str, str] | None,
 ) -> dict[str, Any] | None:
     """Write the edit. For a theme ``(normalized, rel_path, name, action)``,
@@ -2006,7 +2007,7 @@ async def _write_edit(
         if unread := await theme_unread(hass, *theme[:3]):
             return unread
         theme = None
-    existed = await hass.async_add_executor_job(target_file.exists)
+    before = await hass.async_add_executor_job(_bytes_or_none, target_file)
     # Create parent directories if needed (for new package files).
     # mkdir(exist_ok=True) is idempotent so no pre-check is required.
     await hass.async_add_executor_job(
@@ -2014,23 +2015,23 @@ async def _write_edit(
     )
     await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
     if theme is not None and (unread := await theme_unread(hass, *theme[:3])):
-        await _undo_write(hass, target_file, raw_content if existed else None)
+        await _undo_write(hass, target_file, before)
         return unread
     return None
 
 
-def _text_or_none(path: Path) -> str | None:
-    """The file's text, or None when it does not exist."""
-    return path.read_text(encoding="utf-8") if path.exists() else None
+def _bytes_or_none(path: Path) -> bytes | None:
+    """The file's bytes as stored, or None when it does not exist."""
+    return path.read_bytes() if path.exists() else None
 
 
 async def _undo_write(
-    hass: HomeAssistant, target_file: Path, raw_content: str | None
+    hass: HomeAssistant, target_file: Path, before: bytes | None
 ) -> None:
-    """Put back what the file held before the write (``raw_content``); a file
-    the write created (None) is removed."""
-    if raw_content is not None:
-        await hass.async_add_executor_job(write_text_atomic, target_file, raw_content)
+    """Put back the bytes the file held before the write; a file the write
+    created (None) is removed."""
+    if before is not None:
+        await hass.async_add_executor_job(write_bytes_atomic, target_file, before)
     else:
         await hass.async_add_executor_job(target_file.unlink)
 

@@ -569,6 +569,104 @@ class TestThemeEditHandler:
         assert result["success"] is True, result
         assert (tmp_path / "themes" / "night.yaml").read_text() == "{}\n"
 
+    async def test_an_emptied_theme_file_restores_again(
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """The same ``{}`` backup restored a second time changes nothing."""
+        await write_config_files(
+            hass,
+            {"configuration.yaml": _THEMES_FOLDER, "themes/night.yaml": "{}\n"},
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "themes/night.yaml",
+                "action": "replace_file",
+                "yaml_path": "",
+                "content": "{}\n",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+
+    @pytest.mark.parametrize(
+        ("action", "yaml_path", "content"),
+        [
+            ("replace_file", "", "dark:\n  primary-color: blue\n"),
+            ("add", "dusk", "primary-color: blue"),
+        ],
+        ids=["whole file", "key edit"],
+    )
+    async def test_a_refused_theme_write_puts_back_the_files_bytes(
+        self,
+        hass: HomeAssistant,
+        edit_yaml: EditYaml,
+        tmp_path: Path,
+        action: str,
+        yaml_path: str,
+        content: str,
+    ) -> None:
+        """The undo writes back what the file held, CRLF line endings too."""
+        await write_config_files(
+            hass,
+            {"configuration.yaml": _THEMES_FOLDER.replace(" themes\n", " mine\n")},
+        )
+        stored = b"dark:\r\n  primary-color: red\r\n"
+        theme_file = tmp_path / "themes" / "dark.yaml"
+        theme_file.parent.mkdir(parents=True, exist_ok=True)
+        theme_file.write_bytes(stored)
+
+        result = await edit_yaml(
+            {
+                "file": "themes/dark.yaml",
+                "action": action,
+                "yaml_path": yaml_path,
+                "content": content,
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is False
+        assert result["error_code"] == "file_unsupported"
+        assert theme_file.read_bytes() == stored
+
+    @pytest.mark.parametrize(
+        ("target", "written"), [("themes/b.yaml", True), ("themes/a.yaml", False)]
+    )
+    async def test_a_theme_two_files_define_is_read_from_the_one_core_keeps(
+        self,
+        hass: HomeAssistant,
+        edit_yaml: EditYaml,
+        tmp_path: Path,
+        target: str,
+        written: bool,
+    ) -> None:
+        """Core merges the folder in file order and keeps the later value."""
+        reload_calls = async_mock_service(hass, "frontend", "reload_themes")
+        await write_config_files(
+            hass,
+            {
+                "configuration.yaml": _THEMES_FOLDER,
+                "themes/a.yaml": "dark:\n  primary-color: red\n",
+                "themes/b.yaml": "dark:\n  primary-color: blue\n",
+            },
+        )
+
+        result = await edit_yaml(
+            {
+                "file": target,
+                "action": "replace",
+                "yaml_path": "dark",
+                "content": "primary-color: green",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is written, result
+        assert ("green" in (tmp_path / target).read_text()) is written
+        assert bool(reload_calls) is written
+
     async def test_a_configuration_core_cannot_read_leaves_the_theme_written(
         self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
     ) -> None:

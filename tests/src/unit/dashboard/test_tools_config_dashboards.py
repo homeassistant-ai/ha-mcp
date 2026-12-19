@@ -425,7 +425,11 @@ class TestDeleteDashboard:
         assert "yaml-dash" in body["error"]["message"]
         # The mode comes from Core's own listed row, and points to the YAML tool.
         assert body["mode"] == "yaml"
-        assert "lovelace.dashboards.yaml-dash" in body["error"]["suggestion"]
+        assert body["ha_error_code"] == "not_found"
+        # Without the File & YAML Tools no file was found, so none is named.
+        suggestion = body["error"]["suggestion"]
+        assert "lovelace.dashboards.yaml-dash" in suggestion
+        assert "configuration.yaml" not in suggestion
         assert "lovelace/dashboards/delete" in _sent_types(spy)
         assert "yaml-dash" in await _listed_url_paths(core_client)
 

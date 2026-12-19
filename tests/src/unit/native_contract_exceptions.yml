@@ -1994,11 +1994,6 @@ exceptions:
   symbol: raise_unresolved_delete
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Dashboard ''{url_path}'' not found", details=f"No dashboard found with URL path or internal ID ''{url_path}''.", suggestions=[DASHBOARD_LIST_SUGGESTION], context={''action'': ''delete'', ''url_path'': url_path, ''available_dashboard_ids'': available_ids})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/dashboard_read_errors.py
-  rule: result-prose
-  symbol: raise_delete_refusal
-  expr: 'create_error_response(ws_failure_code(response), f"Failed to delete dashboard: {response.get(''error'')}", suggestions=suggestions, context=context)'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/dev_backup.py
   rule: refusal
   symbol: apply_dev_backup_config

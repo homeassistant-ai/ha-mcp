@@ -7,12 +7,27 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantCommandNotSent
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning
+from .component_api import get_component_caps
 from .dashboard_edit_errors import (
     raise_dashboard_edit_error,
     raise_dashboard_edit_unsent,
     raise_known_dashboard_save_rejection,
 )
 from .helpers import exception_to_structured_error, raise_tool_error
+
+
+async def cards_unchecked(client: Any, *warnings: str | None) -> list[str]:
+    """``warnings`` and one that says a save took the no-component route: only
+    the component's save reports what the frontend makes of each card."""
+    try:
+        caps = await get_component_caps(client)
+    except ToolError:  # The save is done: its warning must not fail it.
+        caps = None
+    unchecked = component_unusable_warning(
+        caps, "the frontend did not check the saved dashboard's cards"
+    )
+    return [*filter(None, warnings), unchecked]
 
 
 async def save_dashboard_config(

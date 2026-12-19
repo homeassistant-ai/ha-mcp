@@ -1,0 +1,6 @@
+{
+  "reason": "#3446 marks tests/src/e2e/test_entity_visibility.py::test_visibility_respect_assist_honors_explicit_unexpose requires_component_surface: Assist exposure is read through the component alone, so the test skips at collection on the plain container no-tools lane. The HAOS inaddon lane already skips it as external_only.",
+  "deltas": {
+    "container_no_tools": 1
+  }
+}

@@ -80,7 +80,7 @@ from .dashboard_edit_errors import (
     raise_dashboard_edit_fetch_error,
     raise_unverified_replacement,
 )
-from .dashboard_legacy_save import save_dashboard_config
+from .dashboard_legacy_save import cards_unchecked, save_dashboard_config
 from .dashboard_list_checks import (
     reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
@@ -1194,6 +1194,8 @@ async def attach_dashboard_render_paths_after_write(
     screenshot-targeting fallback only when that readback fails.
     """
     result.update(config_hash=None, write_committed=True, post_write_verified=False)
+    if fallback_config is not None:
+        result["warnings"] = await cards_unchecked(client, *result.get("warnings", []))
     try:
         authoritative_config, config_hash = await _get_dashboard_config_internal(
             client, url_path, expected_error_codes=_NO_CONFIG_CODES
@@ -2913,7 +2915,7 @@ class DashboardConfigTools:
             "config_hash": config_hash,
             "write_committed": True,
             "post_write_verified": warning is None,
-            "warnings": [warning] if warning else [],
+            "warnings": await cards_unchecked(self._client, warning),
         }
 
     async def _run_dashboard_patch(
@@ -3575,9 +3577,8 @@ class DashboardConfigTools:
     async def _attach_panel_after_delete(
         self, result: dict[str, Any], url_path: str
     ) -> None:
-        """Set ``result["panel"]`` to the panel Core serves at ``url_path``
-        after the delete (None when none), or add a warning when the panel
-        read fails."""
+        """Set ``result["panel"]`` to what Core serves at ``url_path`` after the
+        delete (None for nothing), or add a warning when that read fails."""
         panels: Any = None
         try:
             reply = await self._client.send_websocket_message({"type": "get_panels"})

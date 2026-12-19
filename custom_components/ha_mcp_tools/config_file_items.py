@@ -36,6 +36,7 @@ from homeassistant.const import CONF_ID, CONF_PACKAGES
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.yaml import load_yaml
 
 from .const import TAILED_LOG_FILES
 
@@ -155,17 +156,30 @@ def _themes_read_from(config_dir: str, path: str) -> set[str] | None:
         _LOGGER.debug("Cannot tell which themes %s holds: %s", path, err)
         return None
     target = os.path.realpath(os.path.join(config_dir, path))
+    try:
+        own = load_yaml(target, Secrets(Path(config_dir)))
+    except _LOAD_ERRORS:
+        own = None
+    if not isinstance(own, dict):
+        return set()
     names: set[str] = set()
     for source in (conf, *_packages(conf).values()):
         frontend = source.get(FRONTEND_DOMAIN) if isinstance(source, dict) else None
         themes = frontend.get(CONF_THEMES) if isinstance(frontend, dict) else None
-        if isinstance(themes, dict):
-            names.update(
-                str(name)
-                for name in themes
-                if os.path.realpath(getattr(name, "__config_file__", "")) == target
-            )
+        if not isinstance(themes, dict):
+            continue
+        # A merged folder keeps the first file's key and the last file's value:
+        # the file must hold the name and the value Core kept for it.
+        names.update(
+            str(name)
+            for name, value in themes.items()
+            if target in {_file_of(name), _file_of(value)} and own.get(name) == value
+        )
     return names
+
+
+def _file_of(node: Any) -> str:
+    return os.path.realpath(getattr(node, "__config_file__", ""))
 
 
 def _empty(path: str) -> bool:
