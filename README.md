@@ -484,11 +484,83 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **[@cbowns](https://github.com/cbowns)** — Fixed inconsistent hyphen in setup.astro Codex CLI docs.
 - **[@Shaan-alpha](https://github.com/Shaan-alpha)** — Extended `ha_restart` known-good error patterns to cover 502/503 responses from reverse proxies.
 - **[@rebelancap](https://github.com/rebelancap)** — Fixed UTC-to-local timezone conversion in `add_timezone_metadata`.
-- **[@saevras](https://github.com/saevras)** — Fixed blueprint import E2E test to use local URL instead of host-to-container networking.
+- **[@avienor](https://github.com/avienor)** — Fixed blueprint import E2E test to use local URL instead of host-to-container networking.
 - **[@jasonjhofmann](https://github.com/jasonjhofmann)** — Recurring calendar events via `rrule` support in `ha_config_set_calendar_event`.
 - **[@vpciii](https://github.com/vpciii)** — Coerce JSON-encoded strings on dict/list tool params.
 - **[@pburtchaell](https://github.com/pburtchaell)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
 - **[@norpol](https://github.com/norpol)** — Built the [OpenAI Tunnel for HA-MCP](https://github.com/norpol/hass-codex-tunnel-mcp) companion integration, connecting ChatGPT to a firewalled Home Assistant MCP server (#1811).
+- **[@JohnBarton27](https://github.com/JohnBarton27)** — Added the Linux installer and setup guide.
+- **[@kbuck1](https://github.com/kbuck1)** — Clarified helper state restoration and the filesystem and YAML settings.
+- **[@loganrosen](https://github.com/loganrosen)** — Fixed nested helper options and upgrades from older embedded server versions.
+- **[@ghhamcp](https://github.com/ghhamcp)** — Automated Codex review requests for pull requests.
+- **[@FWSpider](https://github.com/FWSpider)** — Added an optional `/healthz` endpoint for uptime monitoring.
+- **[@SHAREN](https://github.com/SHAREN)** — Added settings UI localization, Russian translations and checks for translated tool placeholders.
+- **[@shbatm](https://github.com/shbatm)** — Added external OpenID Connect authentication for standalone deployments.
+- **[@nofuturekid](https://github.com/nofuturekid)** — Excluded inactive repair issues from `ha_get_overview`.
+- **[@whoamiTM](https://github.com/whoamiTM)** — Included a sample error when deep search fails to fetch individual items.
+- **[@Sanjays2402](https://github.com/Sanjays2402)** — Fixed overlapping results across overview pages.
+- **[@partymola](https://github.com/partymola)** — Documented the authentication package in the architecture overview.
+- **[@C3H3-AI](https://github.com/C3H3-AI)** — Added Simplified Chinese translations for the settings UI.
+- **[@cyphercodes](https://github.com/cyphercodes)** — Preserved defaults in required sections of integration setup forms.
+- **[@Locodice67](https://github.com/Locodice67)** — Added French translations.
+- **[@crs2007](https://github.com/crs2007)** — Added structured error log summaries and kept release notes within GitHub’s size limit.
+- **[@cnotin](https://github.com/cnotin)** — Added area ID validation to `ha_set_entity`.
+- **[@jeter-1](https://github.com/jeter-1)** — Fixed updates to existing dashboards with hyphenless URLs and added child device area support.
+- **[@LINEdev-ipc](https://github.com/LINEdev-ipc)** — Added support for reconfiguring existing integrations through Home Assistant’s own setup flow.
+- **[@swissmo](https://github.com/swissmo)** — Added group membership and floor filters to search, bulk selectors and faster feedback for unavailable targets.
+- **[@hyeok-yoo](https://github.com/hyeok-yoo)** — Added Korean translations.
+- **[@Elioooon](https://github.com/Elioooon)** — Limited Supervisor log fetch times, reduced tool metadata and improved private key redaction.
+- **[@grinco](https://github.com/grinco)** — Added concise tool descriptions for `ha_manage_backup` and `ha_report_issue`.
+- **[@justadityaraj](https://github.com/justadityaraj)** — Fixed custom sizing for dashboard screenshots.
+- **[@vishalhabib99](https://github.com/vishalhabib99)** — Documented missing `ha_call_service` parameters.
+- **[@MasterDevwi](https://github.com/MasterDevwi)** — Added concurrency limits and history query safeguards, and reduced work for partial overview requests.
+- **[@JasonPeng99](https://github.com/JasonPeng99)** — Added Traditional Chinese translations.
+- **[@ItsColby](https://github.com/ItsColby)** — Added backup and restore support for Template helper options.
+- **[@harbinresearcher](https://github.com/harbinresearcher)** — Consolidated pytest configuration in `pyproject.toml`.
+- **[@davidcoulson](https://github.com/davidcoulson)** — Added the `check_updates` action to refresh the Home Assistant app store.
+- **[@tarzan77cz](https://github.com/tarzan77cz)** — Added support for assigning labels to areas.
+- **[@jamalkamaladdin](https://github.com/jamalkamaladdin)** — Added Azerbaijani translations.
+- **[@Tethys0](https://github.com/Tethys0)** — Added support for enabling and disabling automations at runtime.
+- **[@lzyruc](https://github.com/lzyruc)** — Prevented unintended password autofill and validated direct access paths and webhook IDs.
+- **[@rmaher001](https://github.com/rmaher001)** — Limited oversized system log entries in compact responses.
+- **[@ziptbm](https://github.com/ziptbm)** — Added Z-Wave parameter reads for devices without configuration entities.
+- **[@matiasmacera](https://github.com/matiasmacera)** — Added object key matching to tool security policies.
+- **[@joshstewart](https://github.com/joshstewart)** — Preserved the caller’s context in service calls from the integration.
+- **[@plevart](https://github.com/plevart)** — Added snapshot size and retrieval time to camera image results.
+- **[@akshatshahh](https://github.com/akshatshahh)** — Made automation and script validation errors explain how to correct the request.
+- **[@levoniust](https://github.com/levoniust)** — Fixed false dashboard validation warnings for `custom:button-card` styles.
+- **[@MatScheifi](https://github.com/MatScheifi)** — Added the `custom_instructions` setting for server owners.
+- **[@Mattheinrichs](https://github.com/Mattheinrichs)** — Used native Home Assistant data for logs, services and traces, preserved YAML `!input` tags and improved container tests.
+- **[@jpav88](https://github.com/jpav88)** — Added safe mode restarts and blocked embedded restarts during database upgrades.
+- **[@zfz2005](https://github.com/zfz2005)** — Made backup diffs show changes to the final newline.
+- **[@janvt](https://github.com/janvt)** — Fixed visibility checks for hidden scripts, scenes and automations, and aligned pending approval cards.
+- **[@Nischay-Pro](https://github.com/Nischay-Pro)** — Added discovery of the WPE Screenshot Engine for dashboard screenshots.
+- **[@zollak](https://github.com/zollak)** — Restricted usage log permissions and blocked raw WebSocket commands that manage users or credentials.
+- **[@bulldoguk](https://github.com/bulldoguk)** — Removed the unavailable `/backup` directory from the embedded file tools’ root choices.
+- **[@felldo](https://github.com/felldo)** — Added exact search and replace for stored text files and inline dashboard resources.
+- **[@jlapenna](https://github.com/jlapenna)** — Added separate endpoint URLs for full and searchable tool catalogs.
+- **[@Apeksha9389](https://github.com/Apeksha9389)** — Switched webhook proxy liveness tests to real Home Assistant Core.
+- **[@viwe-monai](https://github.com/viwe-monai)** — Fixed the README license badge link.
+- **[@cpmarexel2f](https://github.com/cpmarexel2f)** — Added Serbian translations in Cyrillic and Latin scripts.
+- **[@FenjuFu](https://github.com/FenjuFu)** — Clarified how to leave missing translations for the automatic sync.
+- **[@benjamin-m-holden](https://github.com/benjamin-m-holden)** — Fixed time filtering for Supervisor and system service logs.
+- **[@Totopo27](https://github.com/Totopo27)** — Migrated server credential tests to real Home Assistant Core.
+- **[@cpruijsen](https://github.com/cpruijsen)** — Built `ha_get_system_health` on Home Assistant’s health, repair and configuration data.
+- **[@xunguangzlj-cloud](https://github.com/xunguangzlj-cloud)** — Fixed edit backups for long identifiers by limiting filename length.
+- **[@cyberthreed](https://github.com/cyberthreed)** — Added support for `image.*` entities to `ha_get_camera_image`.
+- **[@rwlove](https://github.com/rwlove)** — Marked the static tool catalog as publicly cacheable.
+- **[@Edenglish92](https://github.com/Edenglish92)** — Added shortcuts to settings tabs, individual approvals and the pending approvals list.
+- **[@Bsector](https://github.com/Bsector)** — Added Brazilian Portuguese translations.
+- **[@A1phaCat](https://github.com/A1phaCat)** — Added a read-only mode switch for the embedded server.
+- **[@Burakceliks](https://github.com/Burakceliks)** — Added Turkish translations.
+- **[@daswass](https://github.com/daswass)** — Added a hash-only option for reading automation configurations.
+- **[@GitDakky](https://github.com/GitDakky)** — Fixed tools rejecting `BestPracticeKey` when the key does not apply.
+- **[@rril](https://github.com/rril)** — Added Hebrew translations.
+- **[@SeLavi7](https://github.com/SeLavi7)** — Made long argument lists in pending approvals scrollable and accessible.
+- **[@AbsSadhu](https://github.com/AbsSadhu)** — Split backup adapters into dedicated modules and unified WebSocket error mapping.
+- **[@lumpen-mya](https://github.com/lumpen-mya)** — Excluded templated targets from automation reference lookups.
+- **[@moamen-ui](https://github.com/moamen-ui)** — Added Arabic translations.
+- **[@mariomaz87](https://github.com/mariomaz87)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
 ---
 
 ## 💬 Community
