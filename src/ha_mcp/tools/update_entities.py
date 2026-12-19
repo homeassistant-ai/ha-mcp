@@ -15,7 +15,7 @@ from ..errors import ErrorCode, create_error_response
 from .component_advice import install_hint_if_absent
 from .component_api import ask_component, component_failed
 from .helpers import get_entity_state_or_none, raise_tool_error
-from .update_categories import categorize_update
+from .update_categories import bridge_category, categorize_update
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +52,7 @@ def _row(
     state: dict[str, Any],
     platform: str | None,
     features: list[str] | None,
-    *,
-    platform_known: bool = True,
-    hassio_kind: str | None = None,
+    category: str | None,
 ) -> dict[str, Any]:
     attributes: dict[str, Any] = state.get("attributes") or {}
     return {
@@ -63,9 +61,7 @@ def _row(
         "state": state["state"],
         "update_available": state["state"] == "on",
         "platform": platform,
-        "category": categorize_update(platform, attributes, hassio_kind)
-        if platform_known
-        else None,
+        "category": category,
         "features": features,
         "can_install": None
         if features is None
@@ -83,9 +79,9 @@ def _bridge_row(row: Any) -> dict[str, Any] | None:
         and isinstance(row.get("hassio_kind"), str | None)
     ):
         return None
-    return _row(
-        row, row.get("platform"), row["features"], hassio_kind=row.get("hassio_kind")
-    )
+    platform = row.get("platform")
+    category = bridge_category(platform, row["attributes"], row.get("hassio_kind"))
+    return _row(row, platform, row["features"], category)
 
 
 async def _bridge_rows(
@@ -148,15 +144,15 @@ async def _core_rows(
     platforms = await _update_platforms(client)
     if platforms is None:
         warnings.append(_NO_CATEGORIES_WARNING)
-    rows = [
-        _row(
-            s,
-            (platforms or {}).get(s["entity_id"]),
-            None,
-            platform_known=platforms is not None,
+    rows = []
+    for s in states:
+        platform = (platforms or {}).get(s["entity_id"])
+        category = (
+            None
+            if platforms is None
+            else categorize_update(platform, s.get("attributes") or {})
         )
-        for s in states
-    ]
+        rows.append(_row(s, platform, None, category))
     return rows, warnings
 
 

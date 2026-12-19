@@ -13,8 +13,6 @@ over WebSocket for a non-admin token.
 
 import re
 
-_ANY_METHOD = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE"})
-
 _ADMIN_ONLY_ROUTES: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
     (frozenset(methods), re.compile(pattern))
     for methods, pattern in (
@@ -23,7 +21,7 @@ _ADMIN_ONLY_ROUTES: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = tuple(
         ({"GET"}, r"stream"),
         ({"POST"}, r"template"),
         ({"GET"}, r"error_log"),
-        (_ANY_METHOD, r"config/(automation|script|scene)/config/[^/]+"),
+        ({"GET", "POST", "DELETE"}, r"config/(automation|script|scene)/config/[^/]+"),
         ({"POST"}, r"config/core/check_config"),
         ({"GET"}, r"diagnostics/[^/]+/[^/]+(/[^/]+/[^/]+)?"),
         ({"DELETE"}, r"config/config_entries/entry/[^/]+"),

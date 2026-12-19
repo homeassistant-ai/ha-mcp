@@ -2,8 +2,6 @@
 Device Registry management tools for Home Assistant.
 
 This module provides tools for managing devices (list, get details, update, remove).
-
-Important: Device renaming does NOT cascade to entities - they are independent registries.
 """
 
 import logging
@@ -629,7 +627,6 @@ class RegistryTools:
                 "updates": updates_made,
                 "device_entry": result.get("result"),
                 "message": f"Device updated: {', '.join(updates_made)}",
-                "note": "Remember: Device rename does NOT cascade to entities. Use ha_set_entity(new_entity_id=...) to rename entities.",
             }
 
         except ToolError:
@@ -857,12 +854,8 @@ class RegistryTools:
         """
         Update device properties such as name, area, disabled state, or labels.
 
-        IMPORTANT: Renaming a device does NOT rename its entities!
-        Device and entity names are independent. To rename entities, use ha_set_entity(new_entity_id=...).
-
-        Common workflow for full rename:
-        1. ha_set_device(device_id="abc", name="Living Room Sensor")  # Rename device
-        2. ha_set_entity("sensor.old", new_entity_id="sensor.living_room")  # Rename entities separately
+        A rename keeps the entity IDs of the device's entities; change one with
+        ha_set_entity(new_entity_id=...).
 
         EXAMPLES:
         - Rename device: ha_set_device("abc123", name="Living Room Hub")

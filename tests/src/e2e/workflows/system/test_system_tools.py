@@ -273,15 +273,9 @@ class TestSystemTools:
 
         logger.info(f"Reload invalid target result: {data}")
 
-        # Should fail with helpful error
+        # Core refuses the service it does not have, with its own code
         assert data.get("success") is False, "Reload should fail for invalid target"
-        error = data.get("error", {})
-        error_msg = (
-            error.get("message", str(error)) if isinstance(error, dict) else str(error)
-        )
-        assert "invalid" in error_msg.lower(), (
-            f"Expected 'invalid' in error, got: {error_msg}"
-        )
+        assert data.get("ha_error_code") == "not_found", data
 
         # Should provide valid targets (returned at top level in error response)
         assert "valid_targets" in data, "Should provide list of valid targets"
@@ -661,9 +655,8 @@ class TestSystemTools:
 
         supervisor = data["supervisor"]
         if "error" in supervisor:
-            assert supervisor["error"] == (
-                "Supervisor is not available on this installation"
-            )
+            # Core registers its Supervisor relay only with hassio loaded.
+            assert supervisor["error_code"] == "unknown_command"
         else:
             assert isinstance(supervisor["resolution"]["unhealthy"], list)
             assert "cpu_percent" in supervisor["core_stats"]

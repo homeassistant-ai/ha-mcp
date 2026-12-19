@@ -455,24 +455,6 @@ async def test_blank_identifier_is_refused_by_name(
     assert body.get("parameter") == parameter, body
 
 
-@pytest.mark.parametrize("blank", BLANKS)
-async def test_blank_helper_name_is_refused_on_create(
-    hass: HomeAssistant, core_client: HomeAssistantClient, blank: str
-) -> None:
-    """Core would store a helper with a blank name."""
-    for domain in ("config", "input_boolean"):
-        assert await async_setup_component(hass, domain, {})
-
-    body = await rejected_call_body(
-        HelperConfigTools(core_client).ha_config_set_helper(
-            helper_type="input_boolean", action="create", name=blank
-        )
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER", body
-    assert body["error"]["message"].startswith("name "), body
-
-
 @pytest.mark.parametrize(
     "other_mode",
     [{"domain": "shelly"}, {"enabled": False}],

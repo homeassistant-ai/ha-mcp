@@ -18,7 +18,7 @@ from .registry import (
 # =============================================================================
 # ha_mcp_tools/search — search_visibility (opt-in hidden-set exclusion)
 # =============================================================================
-# Core's entity categories, so an unknown exclude_category hides nothing.
+# Core's EntityCategory values, so an unknown exclude_category hides nothing.
 _KNOWN_ENTITY_CATEGORIES = frozenset(category.value for category in EntityCategory)
 
 # Degradation warnings surfaced when a visibility dimension fails open (mirrors the
@@ -101,10 +101,12 @@ def _visibility_inventory(
 
 
 def _unknown_categories_warning(unknown_categories: set[str]) -> str:
-    """The resolver's unknown-``exclude_categories`` warning text (byte-identical)."""
+    """The unknown-``exclude_categories`` warning, naming Core's EntityCategory
+    values as the valid ones."""
     return (
         "Entity visibility: ignoring unknown exclude_categories "
-        f"{sorted(unknown_categories)} (valid: config, diagnostic)."
+        f"{sorted(unknown_categories)} "
+        f"(valid: {', '.join(sorted(_KNOWN_ENTITY_CATEGORIES))})."
     )
 
 

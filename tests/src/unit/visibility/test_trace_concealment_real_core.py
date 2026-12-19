@@ -209,6 +209,33 @@ class TestRawTraceCommandTargets:
 
         assert error_of(exc_info)["code"] == "ENTITY_NOT_FOUND"
 
+    async def test_a_hidden_scene_key_is_concealed_whatever_domain_core_traces(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
+    ) -> None:
+        """Which domains have traces is Core's to say: a ``domain`` + ``item_id``
+        naming a hidden scene's config id is concealed like a script's, instead
+        of reaching Core because the server kept its own list of traced
+        domains."""
+        _register(hass, entity_registry, "scene.open_up", "1727266720448")
+        _enforce(set_config, "scene.open_up")
+        mw = _ChainedEnforcement(lambda: core_client)
+        context = make_context(
+            "ha_call_service",
+            {
+                "ws_command": "trace/list",
+                "data": {"domain": "scene", "item_id": "1727266720448"},
+            },
+        )
+
+        with pytest.raises(ToolError) as exc_info:
+            await mw.on_call_tool(context, _unreached_call_next)
+
+        assert error_of(exc_info)["code"] == "ENTITY_NOT_FOUND"
+
     async def test_a_raw_trace_command_naming_a_visible_item_id_passes(
         self,
         hass: HomeAssistant,

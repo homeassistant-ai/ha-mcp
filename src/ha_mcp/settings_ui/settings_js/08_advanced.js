@@ -17,7 +17,7 @@ async function loadAdvancedSettings() {
     console.error('loadAdvancedSettings fetch failed:', err);
     if (errSlot) errSlot.innerHTML =
       '<div class="adv-row"><div class="adv-help">' +
-      escapeHtml(t('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching /api/settings/advanced).')) +
+      tHtml('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching <code>/api/settings/advanced</code>).') +
       '</div></div>';
     return;
   }

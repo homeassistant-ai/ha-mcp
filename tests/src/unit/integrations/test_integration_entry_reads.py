@@ -36,6 +36,7 @@ from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_system import SystemTools
 
 from .._card_definitions_core import fresh_card_state as fresh_card_state
+from .._command_faults import dropped_on, pooled_socket
 from .._tool_errors import rejected_call_body
 from ._integration_flow_steps_core import (
     DISCOVERED,
@@ -167,18 +168,81 @@ async def test_include_flows_lists_the_discovered_devices_of_the_domain(
     assert other["flows_in_progress"] == []
 
 
-async def test_ignoring_a_discovered_flow_ends_it_and_keeps_an_ignored_entry(
-    hass: HomeAssistant, flow_tools: IntegrationTools
+async def test_ignoring_a_discovered_flow_returns_the_entry_core_stored(
+    hass: HomeAssistant, flow_client: HomeAssistantClient, flow_tools: IntegrationTools
 ) -> None:
+    """Core answers an ignore with nothing; the entry it stored is read back
+    and returned as Core lists it."""
     flow_id = await start_discovery(hass)
 
-    await flow_tools.ha_set_integration(
+    result = await flow_tools.ha_set_integration(
         domain=STEPS, flow_id=flow_id, ignore=DISCOVERED
     )
 
     assert config_flow_ids(hass) == []
     (ignored,) = hass.config_entries.async_entries(STEPS, include_ignore=True)
     assert (ignored.source, ignored.title) == (SOURCE_IGNORE, DISCOVERED)
+    listed = await flow_client.send_websocket_message(
+        {"type": "config_entries/get", "domain": STEPS}
+    )
+    assert result["entries"] == listed["result"]
+
+
+async def test_an_ignore_whose_entry_read_before_is_lost_ignores_nothing(
+    hass: HomeAssistant, flow_client: HomeAssistantClient, flow_tools: IntegrationTools
+) -> None:
+    """The entries are read before the ignore to tell the new one apart; when
+    that read gets no answer the flow is left as it is."""
+    flow_id = await start_discovery(hass)
+    socket = await pooled_socket(flow_client)
+
+    with dropped_on(hass, "config_entries/get", socket):
+        body = await rejected_call_body(
+            flow_tools.ha_set_integration(
+                domain=STEPS, flow_id=flow_id, ignore=DISCOVERED
+            )
+        )
+
+    assert "Nothing was ignored" in body["error"]["message"]
+    assert config_flow_ids(hass) == [flow_id]
+    assert hass.config_entries.async_entries(STEPS, include_ignore=True) == []
+
+
+async def test_an_ignore_returns_only_the_entry_it_stored(
+    hass: HomeAssistant, flow_client: HomeAssistantClient, flow_tools: IntegrationTools
+) -> None:
+    """An entry the domain already had is not in the result: only the
+    ignore entry Core stored is."""
+    MockConfigEntry(domain=STEPS, title="Kept", unique_id="kept").add_to_hass(hass)
+    flow_id = await start_discovery(hass)
+
+    result = await flow_tools.ha_set_integration(
+        domain=STEPS, flow_id=flow_id, ignore=DISCOVERED
+    )
+
+    assert [row["title"] for row in result["entries"]] == [DISCOVERED]
+    assert [row["source"] for row in result["entries"]] == [SOURCE_IGNORE]
+
+
+async def test_an_ignore_whose_entry_read_back_is_lost_says_the_ignore_ran(
+    hass: HomeAssistant, flow_client: HomeAssistantClient, flow_tools: IntegrationTools
+) -> None:
+    """The ignore is done when the read-back loses its connection: the reply
+    says it was ignored and that the entries were not read, never an error
+    that invites ignoring it again."""
+    flow_id = await start_discovery(hass)
+    socket = await pooled_socket(flow_client)
+
+    with dropped_on(hass, "config_entries/get", socket, after=1):
+        result = await flow_tools.ha_set_integration(
+            domain=STEPS, flow_id=flow_id, ignore=DISCOVERED
+        )
+
+    assert result["success"] is True
+    assert "entries" not in result
+    assert any("not read back" in warning for warning in result["warnings"])
+    (ignored,) = hass.config_entries.async_entries(STEPS, include_ignore=True)
+    assert ignored.source == SOURCE_IGNORE
 
 
 @pytest.mark.parametrize("named", ["gone", "other_domain"])

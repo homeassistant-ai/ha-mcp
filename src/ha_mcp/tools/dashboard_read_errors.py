@@ -20,7 +20,13 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..error_wording import dashboard_has_no_config, dashboard_unknown
 from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
-from .helpers import extract_tool_error_message, raise_tool_error, tool_error_ha_code
+from .helpers import (
+    extract_tool_error_message,
+    raise_core_refusal,
+    raise_tool_error,
+    tool_error_ha_code,
+)
+from .no_component import no_component_only
 
 CONFIG_NOT_FOUND_CODE = "config_not_found"
 DASHBOARD_FETCH_FAILED_PREFIX = "Dashboard fetch failed: "
@@ -65,8 +71,12 @@ def read_failure_code(reply: dict[str, Any]) -> ErrorCode:
     return ErrorCode.SERVICE_CALL_FAILED
 
 
+@no_component_only
 def raise_registry_read_error(*, action: str, url_path: str) -> NoReturn:
-    """Raise the shared user-facing error for an unreadable dashboard registry."""
+    """Raise the shared user-facing error for an unreadable dashboard registry.
+
+    Only ``fetch_dashboards_list``'s no-component read answers without a list.
+    """
     raise_tool_error(
         create_error_response(
             ErrorCode.SERVICE_CALL_FAILED,
@@ -89,20 +99,7 @@ DASHBOARD_LIST_SUGGESTION = (
 def raise_unresolved_delete(
     url_path: str, dashboards: list[dict[str, Any]]
 ) -> NoReturn:
-    """Raise the delete error for an identifier with no collection item."""
-    # YAML rows carry no collection id, so ``_resolve_dashboard`` skips them.
-    if any(
-        d.get("url_path") == url_path and d.get("mode") == "yaml" for d in dashboards
-    ):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Dashboard '{url_path}' is a YAML-mode dashboard",
-                details="It is defined in configuration.yaml; the "
-                "Home Assistant API cannot delete it.",
-                context={"action": "delete", "url_path": url_path},
-            )
-        )
+    """Raise the delete error for an identifier Core lists no dashboard under."""
     available_ids = [d.get("url_path") for d in dashboards[:10] if d.get("url_path")]
     raise_tool_error(
         create_error_response(
@@ -117,3 +114,33 @@ def raise_unresolved_delete(
             },
         )
     )
+
+
+async def raise_delete_refusal(
+    client: Any,
+    url_path: str,
+    response: dict[str, Any],
+    listed: dict[str, Any] | None,
+) -> NoReturn:
+    """Raise Core's refusal of a dashboard delete. ``listed`` is the row Core
+    lists for ``url_path`` without a collection id: its ``mode`` says how the
+    dashboard is defined, so the refusal points to its YAML entry, in the file
+    Core's loader read it from."""
+    from .tools_yaml_read import _find_yaml_key_files
+
+    context: dict[str, Any] = {"action": "delete", "url_path": url_path}
+    suggestions = [DASHBOARD_LIST_SUGGESTION]
+    if listed is not None:
+        context["mode"] = listed.get("mode")
+        yaml_path = f"lovelace.dashboards.{url_path}"
+        found = await _find_yaml_key_files(client, "*", yaml_path)
+        listing = f"Home Assistant lists '{url_path}' with mode '{listed.get('mode')}'"
+        suggestions.insert(
+            0,
+            f"{listing}: remove its entry with ha_config_set_yaml(file="
+            f"'{found[0]}', yaml_path='{yaml_path}', action='remove')"
+            if found
+            else f"{listing}, from a YAML file ha-mcp could not find: remove "
+            f"its {yaml_path} entry from the file that declares it",
+        )
+    raise_core_refusal("Failed to delete dashboard", response, context, suggestions)

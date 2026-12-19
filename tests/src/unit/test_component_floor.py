@@ -19,6 +19,8 @@ import custom_components.ha_mcp_tools as component
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import tools_filesystem
+from ha_mcp.tools.component_advice import raise_component_unusable
+from ha_mcp.tools.component_api import REQUIRED_CAPABILITIES, ComponentCaps
 from ha_mcp.tools.util_helpers import unwrap_service_response
 
 from ._file_services import make_file_service
@@ -92,3 +94,34 @@ async def test_a_refused_component_works_again_once_it_is_updated(
         core_client, "list_files", {"path": "www"}
     )
     assert unwrap_service_response(listing)["success"] is True
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "code"),
+    [
+        (None, "COMPONENT_NOT_INSTALLED"),
+        (frozenset(), "COMPONENT_OUTDATED"),
+        (REQUIRED_CAPABILITIES, "COMPONENT_COMMAND_FAILED"),
+    ],
+    ids=["no-component", "outdated-component", "current-component"],
+)
+def test_an_unusable_component_is_refused_with_the_code_its_advice_follows(
+    capabilities: frozenset[str] | None, code: str
+) -> None:
+    """A missing component is told to install, one too old for the command to
+    update, and the code says which; a current one failed the command."""
+    caps = (
+        None
+        if capabilities is None
+        else ComponentCaps(
+            schema_version=1,
+            component_version="0.0.0",
+            capabilities=capabilities,
+            limits={},
+        )
+    )
+
+    with pytest.raises(ToolError) as refused:
+        raise_component_unusable(caps, "the read is unavailable")
+
+    assert error_of(refused)["code"] == code

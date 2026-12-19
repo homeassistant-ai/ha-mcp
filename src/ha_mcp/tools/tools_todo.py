@@ -106,18 +106,6 @@ def _refuse_namesake(entity_id: str, ref: str, item: str) -> NoReturn:
     )
 
 
-def _require_todo_entity(entity_id: str) -> None:
-    if not entity_id.startswith("todo."):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid entity_id: {entity_id}. Must start with 'todo.'",
-                context={"entity_id": entity_id},
-                suggestions=["Use ha_get_todo() to find valid todo list entity IDs"],
-            )
-        )
-
-
 class TodoTools:
     """Todo/Shopping List management tools for Home Assistant."""
 
@@ -364,7 +352,6 @@ class TodoTools:
                     "message": f"Found {len(todo_lists)} todo list(s)",
                 }
 
-            _require_todo_entity(entity_id)
             state = await self._list_state(entity_id)
             if state.get("state") == "unavailable":
                 return await self._read_unavailable(entity_id, state, status)
@@ -516,8 +503,6 @@ class TodoTools:
         - Rename item: ha_set_todo_item("todo.tasks", item="Old task", rename="New task name")
         - Move to top: ha_set_todo_item("todo.tasks", item="Pay bills", move_after="")
         """
-        _require_todo_entity(entity_id)
-
         # ``item`` is the implicit create/update discriminator: ``None`` routes
         # to create, anything else to update, so a blank ``item`` must not
         # reach Core as an update of an empty name.
@@ -839,7 +824,6 @@ class TodoTools:
         - ha_remove_todo_item("todo.shopping_list", ["Buy milk", "Bread"])
         - ha_remove_todo_item("todo.shopping_list", remove_completed=True)
         """
-        _require_todo_entity(entity_id)
         if item == []:
             raise_tool_error(
                 create_error_response(

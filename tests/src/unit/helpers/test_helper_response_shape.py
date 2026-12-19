@@ -17,21 +17,18 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
-from aiohasupervisor.models.addons import AddonsConfigValidate
 from homeassistant.components.homeassistant import async_set_stop_handler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.backup_snapshot_restore import restore_backup
-from ha_mcp.tools.tools_addons import register_addon_tools
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 from ha_mcp.tools.tools_energy import EnergyTools
@@ -44,8 +41,6 @@ from .._config_writes import automation_tools, script_tools
 from .._core_setup import add_test_entry
 from .._helper_tool_core import create_item, fresh_name, set_up, stored_item
 from .._receipt_faults import at_entity_wait, lose_state_reads, on_receipt, revoke
-from .._supervisor_core import load_supervisor_api
-from .._tools_addons_core import app_info
 
 REGISTRY_UPDATE = "config/entity_registry/update"
 
@@ -567,45 +562,6 @@ class TestSweepWarningsShape:
 
         _assert_warnings_at_top_level(result)
         assert any("device_id" in w for w in result["warnings"])
-
-    async def test_app_options_ignored_fields_warnings_shape(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        aioclient_mock: AiohttpClientMocker,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Options mode answers ``status: "pending_restart"``, no ``success``."""
-        await load_supervisor_api(
-            hass,
-            aioclient_mock,
-            monkeypatch,
-            {
-                ("get", "/addons/test_addon/info"): app_info(
-                    "test_addon",
-                    options={"log_level": "info"},
-                    schema=[{"name": "log_level", "required": False, "type": "str"}],
-                ),
-                ("post", "/addons/test_addon/options/validate"): AddonsConfigValidate(
-                    message="", valid=True, pwned=False
-                ).to_dict(),
-                ("post", "/addons/test_addon/options"): {},
-            },
-        )
-        # The server is not in an app: it reaches Supervisor through Core.
-        monkeypatch.delenv("SUPERVISOR_TOKEN")
-        registered: dict[str, Any] = {}
-        mcp = MagicMock(
-            tool=lambda *a, **k: lambda fn: registered.setdefault(fn.__name__, fn)
-        )
-        register_addon_tools(mcp, core_client)
-
-        result = await registered["ha_manage_app"](
-            slug="test_addon", options={"log_level": "debug", "zombie_field": "ghost"}
-        )
-
-        _assert_warnings_at_top_level(result)
-        assert result["ignored_fields"] == ["zombie_field"]
 
     async def test_energy_preview_validate_failure_warnings_shape(
         self, core_client: HomeAssistantClient

@@ -222,11 +222,15 @@ class TestConnectGitHub:
         tools: HacsTools,
     ) -> None:
         """Core's progress step, which gives GitHub's URL and the code, is
-        returned while GitHub waits for the user; the flow stays open."""
+        returned while GitHub waits for the user, again on the next call; the
+        flow stays open."""
         entry = await self._signing_in(hass, aioclient_mock, hass_storage, PENDING)
         try:
             flow_id = await self._flow_id(tools)
             device = (
+                await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
+            )["data"]["step"]
+            again = (
                 await tools.ha_manage_hacs(action="connect_github", flow_id=flow_id)
             )["data"]["step"]
             still_open = flow_id in self._open(hass)
@@ -239,6 +243,7 @@ class TestConnectGitHub:
 
         assert (device["type"], device["step_id"]) == ("progress", "device")
         assert USER_CODE in str(device)
+        assert again == device
         assert still_open
 
     @WITH_COMPONENT
@@ -353,7 +358,7 @@ class TestConnectGitHub:
         tools: HacsTools,
     ) -> None:
         """The Marketplace answers nothing after a reload that failed: the
-        call says what the reload ended in, not that it did not answer yet."""
+        call passes on the state and the reason Core gives the entry."""
         entry = await self._signing_in(hass, aioclient_mock, hass_storage, CONFIRMED)
         try:
             flow_id = await self._flow_id(tools)
@@ -369,9 +374,11 @@ class TestConnectGitHub:
             await hass.config_entries.async_unload(entry.entry_id)
 
         failed = ConfigEntryState.SETUP_ERROR.value
+        reason = "GitHub refused the token"
         assert outcome["data"]["github_connected"] is None
         assert outcome["data"]["entry_state"] == failed
-        assert any(failed in w for w in outcome["warnings"])
+        assert outcome["data"]["entry_reason"] == reason
+        assert any(failed in w and reason in w for w in outcome["warnings"])
 
     @pytest.mark.parametrize("fault", ["unanswered", "dropped"])
     async def test_a_finished_sign_in_whose_status_read_gets_no_answer_says_so(

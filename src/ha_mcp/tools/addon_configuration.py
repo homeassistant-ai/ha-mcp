@@ -58,12 +58,10 @@ def reject_redacted_options(submitted: dict[str, Any], parameter: str) -> None:
 
 def prepare_app_options(
     slug: str, info: dict[str, Any], submitted: dict[str, Any], *, merge: bool
-) -> tuple[dict[str, Any], list[str]]:
+) -> dict[str, Any]:
     """The options Supervisor validates and saves: ``submitted`` merged into the
     saved options (``merge``, where ``None`` drops a key) or replacing them.
-    Their secret values are registered for redaction, and keys outside the
-    app's schema are dropped from a merge and refused in a replacement, since
-    Supervisor only logs and drops them."""
+    Their secret values are registered for redaction."""
     current = info.get("options") or {}
     candidate = dict(current) if merge else {}
     for name, value in submitted.items():
@@ -75,27 +73,12 @@ def prepare_app_options(
             candidate[name] = value
 
     schema = info.get("schema")
-    if not isinstance(schema, list):
-        return candidate, []
-    if redaction_enabled():
+    if isinstance(schema, list) and redaction_enabled():
         register_known_secret_values(
             collect_addon_secret_values(current, schema, slug)
             | collect_addon_secret_values(candidate, schema, slug)
         )
-    # Supervisor accepts and then drops unknown keys. A replacement that loses
-    # a key is refused; a merge reports the keys it dropped.
-    allowed = {item["name"] for item in schema if "name" in item}
-    ignored = [name for name in submitted if name not in allowed]
-    if ignored and not merge:
-        raise_tool_error(
-            create_validation_error(
-                f"Unknown app options: {ignored}. See ha_get_app for this app's schema.",
-                parameter="configuration",
-            )
-        )
-    for name in ignored:
-        candidate.pop(name, None)
-    return candidate, ignored
+    return candidate
 
 
 def build_config_payload(

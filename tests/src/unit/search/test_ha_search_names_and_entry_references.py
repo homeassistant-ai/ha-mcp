@@ -25,7 +25,6 @@ from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
-from ha_mcp.visibility.persistence import VISIBILITY_FILENAME
 
 from .._search_tool import _visibility, search_tools_on
 
@@ -290,6 +289,22 @@ async def test_without_the_component_a_helper_search_points_at_it(
     )
 
 
+async def test_without_the_component_a_definition_search_says_it_may_miss_bodies(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the component reads the editor's saved automation and script bodies."""
+    result = await _search(
+        core_client, tmp_path, monkeypatch, query="kitchen", include_config=True
+    )
+
+    assert any(
+        "definition searches may be incomplete" in warning
+        for warning in result["warnings"]
+    )
+
+
 async def test_without_the_component_disabled_entities_are_reported_unsearched(
     core_client: HomeAssistantClient,
     tmp_path: Path,
@@ -482,49 +497,38 @@ async def test_without_the_component_disabled_by_is_refused(
     assert "disabled_by was not applied" in refusal["error"]["message"]
 
 
-def _component_skipped(
-    client: HomeAssistantClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> SearchTools:
-    """ha_search with the component installed but its search not taken: the
-    visibility config cannot be loaded, so the filter runs on the legacy path."""
-    tools = search_tools_on(client, tmp_path, monkeypatch)
-    (tmp_path / VISIBILITY_FILENAME).write_text("{ not valid json", encoding="utf-8")
-    return tools
+def _component_entity_search_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _fails(*args: Any, **kwargs: Any) -> None:
+        raise HomeAssistantError("boom")
+
+    monkeypatch.setattr(
+        "custom_components.ha_mcp_tools.websocket_api.search.search_entities",
+        _fails,
+    )
 
 
+@pytest.mark.legacy_component_fallback
 async def test_registry_fields_the_component_did_not_return_are_reported(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """With the fallback on, the legacy path answers a failed component search,
+    and it returns no registry field."""
     _spare(entity_registry, "spare", None)
-    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
+    _component_entity_search_fails(monkeypatch)
 
-    result = await tools.ha_search(
-        query="sensor.spare", result_fields=["entity_id", "platform"]
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="sensor.spare",
+        result_fields=["entity_id", "platform"],
     )
 
     assert result["partial"] is True
     assert any("platform" in warning for warning in result["warnings"])
-
-
-async def test_with_the_component_disabled_by_is_refused_as_not_applied(
-    component_core_client: HomeAssistantClient,
-    entity_registry: er.EntityRegistry,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
-    tools = _component_skipped(component_core_client, tmp_path, monkeypatch)
-
-    with pytest.raises(ToolError) as excinfo:
-        await tools.ha_search(query="spare", disabled_by="user")
-    refusal = json.loads(str(excinfo.value))
-
-    assert refusal["error"]["code"] == "CONFIG_INVALID"
-    assert "visibility config could not be loaded" in refusal["error"]["message"]
-    assert "disabled_by was not applied" in refusal["error"]["message"]
 
 
 @pytest.mark.legacy_component_fallback
@@ -537,14 +541,7 @@ async def test_disabled_by_is_refused_when_the_component_search_fails(
     """With the fallback on, the legacy path would answer a failed component
     search, and it cannot filter by disabled_by."""
     _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
-
-    def _fails(*args: Any, **kwargs: Any) -> None:
-        raise HomeAssistantError("boom")
-
-    monkeypatch.setattr(
-        "custom_components.ha_mcp_tools.websocket_api.search.search_entities",
-        _fails,
-    )
+    _component_entity_search_fails(monkeypatch)
 
     refusal = await _refusal(
         component_core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"

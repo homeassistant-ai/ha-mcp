@@ -17,7 +17,7 @@ import importlib.util
 import sys
 import threading
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from types import ModuleType
@@ -58,6 +58,35 @@ def cold_bundle(directory: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return loader
 
 
+@contextmanager
+def _server_modules_restored() -> Iterator[None]:
+    """Drop the server modules loaded inside, keeping those loaded before."""
+    saved = {
+        name: module
+        for name, module in sys.modules.items()
+        if name == PRIVATE_SERVER or name.startswith(PRIVATE_SERVER + ".")
+    }
+    yield
+    if config := sys.modules.get(PRIVATE_SERVER + ".config"):
+        config.reset_embedded_connection()
+        config.reset_global_settings()
+    for name in [
+        n
+        for n in sys.modules
+        if n == PRIVATE_SERVER or n.startswith(PRIVATE_SERVER + ".")
+    ]:
+        del sys.modules[name]
+    sys.modules.update(saved)
+
+
+@pytest.fixture
+def bundled_server_modules() -> Iterator[None]:
+    """Drop the server modules a test loads, so a later start in this process
+    is cold and reads its settings."""
+    with _server_modules_restored():
+        yield
+
+
 @pytest.fixture
 def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Keep what a started worker changes in this process from the next test.
@@ -74,32 +103,18 @@ def embedded_server_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         monkeypatch.delenv(name)
     for name in ("HOMEASSISTANT_URL", "HOMEASSISTANT_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    saved = {
-        name: module
-        for name, module in sys.modules.items()
-        if name == PRIVATE_SERVER or name.startswith(PRIVATE_SERVER + ".")
-    }
-    yield
-    workers = [w for w in threading.enumerate() if w.name == WORKER_THREAD]
-    for worker in workers:
-        worker.join(timeout=_WORKER_JOIN_SECONDS)
-    if any(worker.is_alive() for worker in workers):
-        # Restoring the module cache under a worker still importing breaks it.
-        pytest.fail(
-            f"an {WORKER_THREAD} worker still runs after {_WORKER_JOIN_SECONDS}s; "
-            "the ha_mcp module cache is left as it is",
-            pytrace=False,
-        )
-    if config := sys.modules.get(PRIVATE_SERVER + ".config"):
-        config.reset_embedded_connection()
-        config.reset_global_settings()
-    for name in [
-        n
-        for n in sys.modules
-        if n == PRIVATE_SERVER or n.startswith(PRIVATE_SERVER + ".")
-    ]:
-        del sys.modules[name]
-    sys.modules.update(saved)
+    with _server_modules_restored():
+        yield
+        workers = [w for w in threading.enumerate() if w.name == WORKER_THREAD]
+        for worker in workers:
+            worker.join(timeout=_WORKER_JOIN_SECONDS)
+        if any(worker.is_alive() for worker in workers):
+            # Restoring the module cache under a worker still importing breaks it.
+            pytest.fail(
+                f"an {WORKER_THREAD} worker still runs after "
+                f"{_WORKER_JOIN_SECONDS}s; the ha_mcp module cache is left as it is",
+                pytrace=False,
+            )
 
 
 def shorten(monkeypatch: pytest.MonkeyPatch, **seconds: float) -> None:

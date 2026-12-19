@@ -15,7 +15,7 @@ from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_advice import component_unusable_warning
 from .component_api import (
     ComponentCaps,
     component_supports,
@@ -29,7 +29,6 @@ from .helpers import (
 from .response_helpers import project_fields
 from .search.component import (
     ComponentSearchMixin,
-    _component_serves_search_types,
 )
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
@@ -75,21 +74,9 @@ def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | N
     return parsed
 
 
-def _refuse_unapplied_disabled_by(
-    caps: ComponentCaps | None, served: bool, routed: bool
-) -> NoReturn:
+def _refuse_unapplied_disabled_by(caps: ComponentCaps | None, served: bool) -> NoReturn:
     """Refuse a disabled_by the component did not apply; without it the result
     would also hold the entities the filter leaves out."""
-    if served and not routed:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.CONFIG_INVALID,
-                component_unasked_warning(
-                    "the entity visibility config could not be loaded",
-                    "disabled_by was not applied",
-                ),
-            )
-        )
     if caps is None:
         code = ErrorCode.COMPONENT_NOT_INSTALLED
     elif not served:
@@ -528,34 +515,30 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             include_disabled=include_disabled and served,
         )
 
-        if not _component_serves_search_types(req):
-            return _omit_empty_warnings(await self._legacy_ha_search(req, ctx))
-
         component_response: dict[str, Any] | None = None
         component_answered = False
-        route_component = False
-        editor_body_notes = _check_editor_body_support(req, caps)
+        editor_body_notes = _check_editor_body_support(req) if caps is None else []
+        visibility_warnings: list[str] = []
         if served:
             (
-                route_component,
                 visibility,
+                visibility_warnings,
             ) = await self._resolve_component_search_visibility()
-            if route_component:
-                (
-                    component_response,
-                    component_answered,
-                ) = await self._ha_search_via_component(
-                    req,
-                    ctx,
-                    visibility=visibility,
-                    # Without entities to filter, a reason is neither applied nor refused.
-                    disabled_by=disabled_by if registry_eligible else None,
-                )
+            (
+                component_response,
+                component_answered,
+            ) = await self._ha_search_via_component(
+                req,
+                ctx,
+                visibility=visibility,
+                # Without entities to filter, a reason is neither applied nor refused.
+                disabled_by=disabled_by if registry_eligible else None,
+            )
 
         # Without the entity search there is nothing for disabled_by to filter.
         entities_unanswered = registry_eligible and not component_answered
         if disabled_by is not None and entities_unanswered:
-            _refuse_unapplied_disabled_by(caps, served, route_component)
+            _refuse_unapplied_disabled_by(caps, served)
         response = (
             component_response
             if component_response is not None
@@ -570,6 +553,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             and not response.get("entity_total_matches")
             and not response.get("config_total_matches"),
         )
+        # A legacy answer loaded the config again and warns for itself.
+        if component_answered:
+            response.setdefault("warnings", []).extend(visibility_warnings)
         response.setdefault("warnings", []).extend(editor_body_notes + notes)
         _describe_entry_search(response, req, caps, component_answered)
         _describe_helper_search(response, req, caps, component_answered)
