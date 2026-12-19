@@ -149,8 +149,13 @@ done
 case "$STATE" in
   *[Rr]ate\ limit*) echo "CodeRabbit is rate limited and did not review $HEAD: $STATE" ;;
   "completed success"*)
-    timeout 60m gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --watch \
-      || gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required ;;
+    # gh pr checks exits 8 while a check is pending; stop waiting after 60 minutes.
+    for i in $(seq 1 120); do
+      gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required > /dev/null; RC=$?
+      [ "$RC" -ne 8 ] && break
+      [ "$i" -lt 120 ] && sleep 30
+    done
+    gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required ;;
   completed*) echo "CodeRabbit did not review $HEAD: $STATE" ;;
   *) echo "CodeRabbit has not reviewed $HEAD after 20 minutes" ;;
 esac
@@ -179,7 +184,7 @@ Improvements found during review are fixed in place per `AGENTS.md` § Boy Scout
 
 Each of these needs the user's approval for that exact action first:
 - **Mark ready**: refresh the description and confirm the current head's required checks and reviews first, then `gh pr ready "$ARGUMENTS" --repo homeassistant-ai/ha-mcp`
-- **Rebase**: in the worktree, `git fetch origin <baseRefName> && git rebase origin/<baseRefName>` (the PR's base from Step 1, which is not `master` for a stacked PR), then push as in Step 3 with `--force-with-lease=<headRefName>:<headRefOid>` (a push to a URL has no tracking ref, so the lease needs the expected SHA)
+- **Rebase**: in the worktree, `git fetch origin <baseRefName> && git rebase FETCH_HEAD` (the PR's base from Step 1, which is not `master` for a stacked PR), then push as in Step 3 with `--force-with-lease=<headRefName>:<headRefOid>` (a push to a URL has no tracking ref, so the lease needs the expected SHA)
 - **Re-create PR**: `gh pr close "$ARGUMENTS" --repo homeassistant-ai/ha-mcp`, then `gh pr create --draft` on the same branch
 - **Delete a comment**: a PR-level comment with `gh api -X DELETE repos/homeassistant-ai/ha-mcp/issues/comments/<id>`, an inline review comment with `gh api -X DELETE repos/homeassistant-ai/ha-mcp/pulls/comments/<id>`
 - **Update title**: `gh pr edit "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --title "<new title>"`
