@@ -13,6 +13,7 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
+from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
     component_supports,
@@ -244,10 +245,15 @@ class OverviewMixin(SearchToolsBase):
     ) -> None:
         """Attach Core's ``repairs/list_issues`` rows, recording failures in repairs_error.
 
-        Dismissed ("ignored") repairs are left out unless asked for, as on the
-        Repairs page, and ``dismissed_repair_count`` counts them. Each repair
-        gets the title and description the Repairs page shows.
+        A failed component probe is the tool's error instead, as for the whole
+        overview, so the probe stays outside the error handling. Dismissed
+        ("ignored") repairs are left out unless asked for, as on the Repairs
+        page, and ``dismissed_repair_count`` counts them. With the component a
+        repair gets the title and description Core has for it; without it, a
+        frozen route, the rows pass on without them and a warning says so.
         """
+        caps = await get_component_caps(self._client)
+        with_texts = component_supports(caps, "overview")
         result["repair_count"] = 0
         result["repairs"] = []
         try:
@@ -264,10 +270,17 @@ class OverviewMixin(SearchToolsBase):
                 if dismissed_count := len(all_issues) - len(visible_issues):
                     result["dismissed_repair_count"] = dismissed_count
                 result["repairs"] = visible_issues
-                if text_warnings := await add_repair_texts(
-                    self._client, visible_issues
-                ):
-                    result.setdefault("warnings", []).extend(text_warnings)
+                if with_texts:
+                    if text_warnings := await add_repair_texts(
+                        self._client, visible_issues
+                    ):
+                        result.setdefault("warnings", []).extend(text_warnings)
+                elif visible_issues:
+                    result.setdefault("warnings", []).append(
+                        component_unusable_warning(
+                            caps, "repairs carry no title or description"
+                        )
+                    )
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (

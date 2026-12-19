@@ -1,9 +1,10 @@
 """``ha_get_overview`` repairs: dismissed ones filtered, Core's rows passed on.
 
 Regression coverage for issue #1307: dismissed repairs are filtered by default
-(matching the Home Assistant Repairs UI), and each repair is Core's own row with
-the Repairs page text. The issues are raised and ignored through Core's issue
-registry and read back by the tool over the server's own client.
+(matching the Home Assistant Repairs UI), and each repair is Core's own row,
+with the Repairs page text when the component is installed. The issues
+are raised and ignored through Core's issue registry and read back by the tool
+over the server's own client.
 """
 
 from __future__ import annotations
@@ -17,12 +18,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
+
+from ._component_frames import older_component
+from ._tool_errors import error_of
 
 
 def _tools(client: HomeAssistantClient) -> SearchTools:
@@ -94,15 +100,12 @@ async def test_include_dismissed_lists_every_repair_without_separate_count(
     assert _ids(result) == {"active_one", "dismissed_one"}
 
 
-async def test_each_repair_is_cores_row_with_the_repairs_page_text(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    repairs: None,
-    tmp_path: Path,
-) -> None:
-    """Core's ``repairs/list_issues`` row passes through whole, with the title
-    and description the Repairs page shows. The development-repo path keeps
-    the frontend, which serves the strings, off its package files."""
+async def _raise_with_cores_strings(
+    hass: HomeAssistant, client: HomeAssistantClient, tmp_path: Path
+) -> dict[str, Any]:
+    """A repair Core has a title and description for, as Core lists it. The
+    development-repo path keeps the frontend, which serves the strings, off its
+    package files."""
     config = {"frontend": {"development_repo": str(tmp_path)}}
     assert await async_setup_component(hass, "frontend", config)
     ir.async_create_issue(
@@ -115,22 +118,100 @@ async def test_each_repair_is_cores_row_with_the_repairs_page_text(
         translation_key="deprecated_yaml",
         translation_placeholders={"domain": "probe", "integration_title": "Probe"},
     )
-    listed = await core_client.send_websocket_message({"type": "repairs/list_issues"})
+    listed = await client.send_websocket_message({"type": "repairs/list_issues"})
     (core_row,) = listed["result"]["issues"]
+    return core_row
 
-    (repair,) = (await _overview(core_client))["repairs"]
+
+async def test_each_repair_is_cores_row_with_the_repairs_page_text(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    tmp_path: Path,
+) -> None:
+    """With the component, Core's ``repairs/list_issues`` row passes through
+    whole, with the title and description the Repairs page shows."""
+    core_row = await _raise_with_cores_strings(hass, component_core_client, tmp_path)
+
+    (repair,) = (await _overview(component_core_client))["repairs"]
 
     assert repair.items() >= core_row.items()
     assert "Probe" in repair["title"]
     assert "Probe" in repair["description"]
 
 
+@pytest.mark.parametrize(
+    "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
+)
+async def test_without_the_component_repairs_are_cores_rows_without_text(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    repairs: None,
+    tmp_path: Path,
+    fields: list[str] | None,
+) -> None:
+    """The route without the component is frozen: it passes Core's row on
+    without the Repairs page text, even where Core has it, and says that the
+    text needs the component."""
+    core_row = await _raise_with_cores_strings(hass, core_client, tmp_path)
+
+    result = await _overview(core_client, fields=fields)
+
+    assert result["repairs"] == [core_row]
+    assert any(
+        "repairs carry no title or description" in warning
+        and COMPONENT_INSTALL_HINT in warning
+        for warning in result["warnings"]
+    )
+
+
+@pytest.mark.parametrize(
+    "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
+)
+async def test_repairs_through_an_outdated_component_say_to_update_it(
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: list[str] | None,
+) -> None:
+    """An outdated component is the tool's error, also when only the repairs
+    are asked for."""
+    older_component(monkeypatch, "overview_effective_area")
+
+    with pytest.raises(ToolError) as exc_info:
+        await _overview(component_core_client, fields=fields)
+
+    assert error_of(exc_info)["code"] == "COMPONENT_OUTDATED"
+
+
+@pytest.mark.legacy_component_fallback
+async def test_repairs_through_an_outdated_component_with_the_fallback_say_to_update_it(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the legacy fallback the overview answers, and the repairs' missing
+    text points to the update, not to an install."""
+    older_component(monkeypatch, "overview_effective_area")
+    _raise(hass, "active_one")
+
+    result = await _overview(component_core_client, fields=["repairs"])
+
+    (repair,) = result["repairs"]
+    assert "title" not in repair
+    assert any(
+        "repairs carry no title or description" in warning and "Update it" in warning
+        for warning in result["warnings"]
+    )
+
+
 async def test_repairs_without_cores_strings_say_why_they_carry_no_title(
-    hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, repairs: None
 ) -> None:
     _raise(hass, "active_one")
 
-    result = await _overview(core_client)
+    result = await _overview(component_core_client)
 
     (repair,) = result["repairs"]
     assert "title" not in repair
@@ -147,6 +228,7 @@ async def test_no_repairs_yields_zero_count_and_empty_list(
     assert result["repair_count"] == 0
     assert result["repairs"] == []
     assert "dismissed_repair_count" not in result
+    assert "warnings" not in result
 
 
 async def test_only_dismissed_repairs_report_none_active(
