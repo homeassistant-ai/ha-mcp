@@ -53,6 +53,7 @@ from ..utils.python_sandbox import (
     get_security_documentation,
     safe_execute,
 )
+from . import dashboard_legacy_save as legacy_save
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .component_api import (
@@ -81,7 +82,6 @@ from .dashboard_edit_errors import (
 )
 from .dashboard_legacy_save import apply_patch, cards_unchecked, save_dashboard_config
 from .dashboard_list_checks import (
-    reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
     reject_malformed_dashboard_patch,
 )
@@ -3470,7 +3470,7 @@ class DashboardConfigTools:
         MandatoryBPS: bool,
     ) -> dict[str, Any] | ToolResult:
         """Execute config-replacement mode (create-or-update) and return the tool response."""
-        reject_malformed_dashboard_config(config, url_path)
+        await legacy_save.reject_malformed_replacement(self._client, config, url_path)
         if config is not None and config_hash is None and not force_replace:
             pre_fetched_dashboards = await self._require_hash_to_replace(
                 url_path, pre_fetched_dashboards

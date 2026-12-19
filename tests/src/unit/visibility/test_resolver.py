@@ -321,12 +321,14 @@ def test_the_saved_config_decides_whether_the_filter_is_active(
     assert _active(tmp_path, monkeypatch) is active
 
 
-def test_a_malformed_config_keeps_the_filtered_path(
+def test_a_malformed_config_reads_as_active_with_no_config_to_send(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A config that cannot be read must not route to the unfiltered component."""
+    """A config that cannot be read is not taken for a filter that is off;
+    there is no config to send, so the caller warns that it could not load."""
     (tmp_path / "entity_visibility.json").write_text("{not json", encoding="utf-8")
-    assert _active(tmp_path, monkeypatch) is True
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    assert asyncio.run(component_visibility_state()) == (True, None, True)
 
 
 # --- categories, hidden, deny -------------------------------------------------------
