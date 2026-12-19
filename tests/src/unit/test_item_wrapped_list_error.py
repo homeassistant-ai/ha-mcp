@@ -19,11 +19,12 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.config_entry_flow_form import form_submission
 from ha_mcp.tools.dashboard_list_checks import (
-    patch_may_write_card_lists,
+    patch_writes_inside_card,
     reject_malformed_card_lists,
     reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
     reject_malformed_dashboard_patch,
+    reject_malformed_patch_card_lists,
 )
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
@@ -329,10 +330,20 @@ def test_a_custom_cards_options_pass_without_the_component(config: dict) -> None
         ({"op": "remove", "path": "/views/0/cards/0/cards/0"}, False),
     ],
 )
-def test_only_a_structural_patch_has_its_card_lists_checked(
+def test_patch_writes_inside_card_only_for_structural_edits(
     op: dict, expected: bool
 ) -> None:
-    assert patch_may_write_card_lists([op]) is expected
+    assert patch_writes_inside_card([op]) is expected
+
+
+def test_a_stack_a_patch_adds_is_named_without_the_component() -> None:
+    op = {"op": "add", "path": "/views/0/sections/1/cards/-", "value": _STACK}
+    with pytest.raises(ToolError) as exc_info:
+        reject_malformed_patch_card_lists([op], "test-dash")
+    assert (
+        "'patch[0].value (/views/0/sections/1/cards/-).cards'"
+        in error_of(exc_info)["message"]
+    )
 
 
 async def _stored_dashboard(
@@ -418,6 +429,49 @@ async def test_a_replacement_with_a_malformed_stack_is_refused_without_the_compo
     )
 
     assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
+
+
+async def test_a_view_added_beside_a_stored_malformed_stack_is_written_without_the_component(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Only the cards the patch writes are checked, not the stored ones."""
+    tools, config_hash = await _stored_dashboard(
+        hass, core_client, {"views": [{"cards": [_STACK]}]}
+    )
+
+    await tools.ha_config_set_dashboard(
+        url_path=SEARCH_URL_PATH,
+        patch=[{"op": "add", "path": "/views/-", "value": {"cards": []}}],
+        config_hash=config_hash,
+        MandatoryBPS=False,
+    )
+
+    stored = await core_client.send_websocket_message(
+        {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
+    )
+    assert stored["result"]["views"] == [{"cards": [_STACK]}, {"cards": []}]
+
+
+async def test_a_dashboard_created_with_a_malformed_stack_is_not_left_behind(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Without the component the replacement is refused before the create."""
+    assert await async_setup_component(hass, "lovelace", {})
+    tools = DashboardConfigTools(core_client)
+
+    with pytest.raises(ToolError) as exc_info:
+        await tools.ha_config_set_dashboard(
+            url_path="new-dash",
+            title="New",
+            config={"views": [{"cards": [_STACK]}]},
+            MandatoryBPS=False,
+        )
+
+    assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
+    listed = await core_client.send_websocket_message(
+        {"type": "lovelace/dashboards/list"}
+    )
+    assert all(row["url_path"] != "new-dash" for row in listed["result"])
 
 
 async def test_a_custom_cards_option_is_written_without_the_component(
