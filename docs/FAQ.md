@@ -1238,6 +1238,52 @@ question. (`ha_dev_manage_mcp_server` can also decide a pending request, but onl
 where two separate settings are both on: developer mode, and
 `dev_tools_security_policy_access`. That is a testing tool and it says so.)
 
+### Approving several requests at once
+
+When more than one request is waiting, the Pending list shows **Approve all**
+and **Deny all** below the cards. One click decides the requests on the page
+at that moment, and **Approve all** first asks you to confirm how many
+requests, and for which tools. A request that arrives after the click stays
+pending.
+
+Nothing about a single request changes: each is decided exactly as if you
+had pressed the button on its own card, for its own tool, arguments and
+expiry. If a request expired or was decided elsewhere in the meantime, the
+others are still decided, and the page says how many were and names the tools
+whose requests were not.
+
+Requests collect in the list because a request outlives the call that made
+it. A call that is not decided within `wait_seconds` ends with the
+approval-required error, and its request stays in the list for
+`approval_ttl_minutes` (the single-use requests above excepted). So let the
+agent make its calls one after another, approve them together, and have it
+repeat them. A shorter `wait_seconds` makes that quicker.
+
+Every request is still announced by its own `ha_mcp_approval_requested` event.
+To get one notification for the list instead of one per request, give the
+notification a fixed `tag`, so each new request replaces it, and link to the
+list:
+
+```yaml
+alias: Notify me once about pending ha-mcp approvals
+mode: queued
+triggers:
+  - trigger: event
+    event_type: ha_mcp_approval_requested
+actions:
+  - action: notify.mobile_app_my_phone
+    data:
+      title: ha-mcp approvals waiting
+      message: "Latest: {{ trigger.event.data.tool_name }}"
+      data:
+        tag: ha_mcp_pending
+        clickAction: /ha-mcp?tab=tool-security-policies&focus=pending
+        url: /ha-mcp?tab=tool-security-policies&focus=pending
+```
+
+An `ha_mcp_approval_response` event still decides one request, the one whose
+token it carries.
+
 ### Approving or denying from a notification instead of the settings tab
 
 Off by default. On the **Tool Security Policies** tab, set an approval PIN
