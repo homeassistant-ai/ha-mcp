@@ -809,6 +809,48 @@ class TestThemeEditHandler:
         assert "light:" in (tmp_path / target).read_text()
 
     @pytest.mark.parametrize(
+        ("variables", "written"),
+        [("primary-color: green", False), ("accent-color: green", True)],
+        ids=["leaf-core-keeps-from-the-configuration", "leaf-only-the-package-sets"],
+    )
+    async def test_a_package_theme_counts_where_core_keeps_its_leaves(
+        self,
+        hass: HomeAssistant,
+        edit_yaml: EditYaml,
+        tmp_path: Path,
+        variables: str,
+        written: bool,
+    ) -> None:
+        """Core merges a package's theme into the configuration's one leaf by
+        leaf and keeps the configuration's value where both set a leaf."""
+        await write_config_files(
+            hass,
+            {
+                "configuration.yaml": (
+                    "homeassistant:\n  packages: !include_dir_named packages\n"
+                    "frontend:\n  themes:\n    dark:\n      primary-color: red\n"
+                ),
+                "packages/look.yaml": (
+                    "frontend:\n  themes: !include_dir_merge_named ../themes\n"
+                ),
+                "themes/dark.yaml": "dark:\n  border-radius: 4px\n",
+            },
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "themes/dark.yaml",
+                "action": "replace",
+                "yaml_path": "dark",
+                "content": variables,
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is written, result
+        assert ("green" in (tmp_path / "themes" / "dark.yaml").read_text()) is written
+
+    @pytest.mark.parametrize(
         "configuration",
         [
             "frontend:\n  themes:\n    dark: !include themes/dark.yaml\n",
