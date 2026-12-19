@@ -1472,18 +1472,23 @@ async def _apply_replace_file(
             else None
         )
         read_before = await themes_read_from(hass, normalized) if is_theme else None
+        # A restore that leaves the file's bytes, or an empty mapping where the
+        # file held no key, changes nothing Core reads.
+        unchanged = is_theme and (
+            before == content.encode("utf-8")
+            or (not whole and await hass.async_add_executor_job(_holds_no_key, before))
+        )
         # Write the backup content verbatim (faithful restore). Bundles
         # mkdir + atomic temp-write+rename + stat into one offload, like
         # _write_file_sync.
         write_meta = await hass.async_add_executor_job(
             _replace_file_sync, target_file, content
         )
-        # An empty mapping is what removing a file's last theme leaves, and a
-        # restore that leaves the file holding what it held changes nothing.
+        # An empty mapping is what removing a file's last theme leaves.
         if (
             is_theme
             and (whole or not read_before)
-            and not _holds(before, whole)
+            and not unchanged
             and (unread := await theme_unread(hass, normalized, rel_path, None))
         ):
             await _undo_write(hass, target_file, before)
@@ -2020,10 +2025,10 @@ async def _write_edit(
     return None
 
 
-def _holds(stored: bytes | None, whole: Any) -> bool:
-    """Whether ``stored`` loads as the mapping ``whole`` (blank as empty)."""
+def _holds_no_key(stored: bytes | None) -> bool:
+    """Whether ``stored`` loads as nothing or an empty mapping."""
     try:
-        return stored is not None and (yaml.safe_load(stored) or {}) == whole
+        return stored is not None and yaml.safe_load(stored) in (None, {})
     except yaml.YAMLError:
         return False
 
