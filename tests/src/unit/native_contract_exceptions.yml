@@ -2827,6 +2827,11 @@ exceptions:
 - path: src/ha_mcp/tools/llm_api_tools.py
   rule: refusal
   symbol: call_llm_tool
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"An LLM API tool cannot run 'ha_mcp_tools' actions ({', '.join(named)}); use the dedicated ha-mcp tools.", context=context)
+  reason: Protects HA-MCP's own integration and app from being changed through themselves.
+- path: src/ha_mcp/tools/llm_api_tools.py
+  rule: refusal
+  symbol: call_llm_tool
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, refusal.message, context=context, suggestions=refusal.suggestions)
   reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
 - path: src/ha_mcp/tools/llm_api_tools.py
