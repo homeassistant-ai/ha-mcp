@@ -27,6 +27,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
+from .component_advice import raise_component_unusable
 from .component_api import (
     component_supports,
     get_component_caps,
@@ -319,6 +320,14 @@ async def advance_flow(
     for given in answers:
         _reject_redaction_sentinels(given)
     route = await _route(client, target)
+    if flow_id and menu_choice is not None and answers:
+        if isinstance(route, RestFlowRoute):
+            # Without the component an open flow takes one step per call.
+            raise_component_unusable(
+                None,
+                "an open flow's menu choice and its form are answered in two "
+                "calls, one step each",
+            )
     outcome = await _opened(route, target, flow_id)
     pending: list[tuple[str | None, dict[str, Any]]] = [
         (None, given) for given in answers
