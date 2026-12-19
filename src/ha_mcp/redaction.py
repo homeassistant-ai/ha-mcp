@@ -21,8 +21,9 @@ surfaces stop returning operator secrets verbatim:
    marks as secret (its ``secret`` flag or a password text selector) are
    replaced the same way.
 3. **Credentials in Home Assistant's own configs** (#3293, #3298): a webhook
-   trigger's ``webhook_id`` and the automatic-backup settings'
-   ``create_backup.password``, in the structured content of any tool
+   trigger's ``webhook_id``, the automatic-backup settings'
+   ``create_backup.password`` and a lock's or alarm panel's ``default_code``
+   under its domain's entity options, in the structured content of any tool
    response. The config's own shape names the field, not a schema; see
    :mod:`ha_mcp.redaction_configs`.
 4. **Every other tool response**: the secret values seen while serving 1 and
