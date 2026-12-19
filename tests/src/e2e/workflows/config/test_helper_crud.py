@@ -9,6 +9,7 @@ Tests the complete lifecycle of input_* helpers including:
 
 import json
 import logging
+import uuid
 
 import pytest
 
@@ -67,9 +68,8 @@ class TestInputBooleanCRUD:
         """Test that limit/offset paginate the helper listing (issue #1869).
 
         ha_config_list_helpers builds its envelope and slices it in one place
-        (helpers_response). Driven end-to-end because
-        the unit suite calls the tool function directly and so never exercises
-        the MCP parameter schema.
+        (helpers_response). Driven end-to-end because the unit suite calls the
+        tool function directly and so never exercises the MCP parameter schema.
 
         Every assertion holds against the response it came from rather than a
         baseline captured earlier: many other e2e modules create input_boolean
@@ -222,12 +222,17 @@ class TestInputBooleanCRUD:
 
         A dedicated test rather than an extension of the lifecycle case above:
         the rename swaps the entity_id, so folding it into that flow would leave
-        its later update/delete steps pointing at the stale id.
+        its later update/delete steps pointing at the stale id. The names are
+        unique per run: Core restores a deleted registry row (renamed
+        entity_id included) for a helper re-created with the same id, and
+        component_topology runs this twice against one instance on the
+        combined lanes.
         """
-        original_name = "E2E Rename Join"
-        original_entity_id = "input_boolean.e2e_rename_join"
-        new_entity_id = "input_boolean.e2e_rename_join_renamed"
-        new_name = "E2E Rename Join Renamed"
+        suffix = uuid.uuid4().hex[:8]
+        original_name = f"E2E Rename Join {suffix}"
+        original_entity_id = f"input_boolean.e2e_rename_join_{suffix}"
+        new_entity_id = f"{original_entity_id}_renamed"
+        new_name = f"E2E Rename Join Renamed {suffix}"
 
         # CREATE
         create_data = assert_mcp_success(

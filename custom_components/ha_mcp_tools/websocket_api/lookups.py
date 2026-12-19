@@ -403,12 +403,11 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       [...]}``, ``missing`` holding the unique_ids Core has no entity for).
 
     Pure O(n)/O(id) in-memory registry reads. Exactly one target is meaningful —
-    the schema rejects two being present; none present (or only an
-    empty-string ``config_entry_id`` / empty list / list of empty strings — no
-    usable target)
-    raises ``HomeAssistantError`` (see :func:`_registry_lookup_missing_target`)
-    rather than silently returning an empty result the caller could mistake for "no
-    matches".
+    the schema rejects two being present; none present (or only an empty-string
+    ``config_entry_id``, an empty list, or ``config_entry_ids`` holding only
+    empty strings — no usable target) raises ``HomeAssistantError`` (see
+    :func:`_registry_lookup_missing_target`) rather than silently returning an
+    empty result the caller could mistake for "no matches".
     """
     config_entry_id = params.get("config_entry_id")
     entity_ids = params.get("entity_ids") or []
@@ -462,7 +461,8 @@ def _registry_lookup_missing_target() -> Exception:
 
     Raised so a request with no usable target — none of ``entity_ids``,
     ``config_entry_id``, ``config_entry_ids`` and ``unique_ids`` (with its
-    ``domain`` and ``platform``), OR only an empty-string / empty-list one — fails instead of
+    ``domain`` and ``platform``), or only an empty ``config_entry_id``, an
+    empty list, or ``config_entry_ids`` of empty strings — fails instead of
     returning ``{entities: [], missing: []}``, a shape indistinguishable from a
     genuine "nothing matched" result. (This is a deliberate divergence from
     ``config_entries``, whose empty-string ``entry_id`` is an authoritative empty

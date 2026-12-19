@@ -85,8 +85,9 @@ async def _storage_helper_records(
 
     The row is the one Core's collection keys by the item's id
     (``async_get_entity_id(type, type, id)``). When the component does not
-    answer, the items go out as Core sent them, with a warning. ``None`` items
-    as :func:`_core_list` gives them.
+    answer, the items go out as Core sent them, with a warning. The items are
+    ``None`` when Core answers ``unknown_command`` and ``unknown_is_empty`` is
+    set, as in :func:`_core_list`.
     """
     items = await _core_list(client, helper_type, unknown_is_empty=unknown_is_empty)
     if not items:
@@ -112,8 +113,8 @@ async def _flow_helper_records(
     Each is the component's config-entry row (``options_withheld`` in place of
     a custom helper integration's ``options``) with ``entities`` beside, the
     entity-registry rows of the entry; without an answer to that read the
-    records carry no ``entities`` and a warning. ``None`` when no component
-    answers.
+    records leave ``entities`` out and a warning says so. ``None`` when no
+    component answers.
     """
     read = await fetch_config_entries(
         client, domain=helper_type, integration_type="helper"
@@ -147,9 +148,7 @@ async def _flow_helper_records(
     return records, warnings
 
 
-async def _all_helper_records(
-    client: Any,
-) -> tuple[list[dict[str, Any]], list[str]]:
+async def _all_helper_records(client: Any) -> tuple[list[dict[str, Any]], list[str]]:
     """Every helper, each record with its ``helper_type`` beside.
 
     The storage types are Core's helper integrations without a config flow that
@@ -171,7 +170,7 @@ async def _all_helper_records(
         if records is None:
             # A type HA-MCP manages has a <type>/list once set up; Core
             # describes others (manual) that never have one.
-            if helper_type in SIMPLE_HELPER_TYPES | _MANAGED_STORAGE_TYPES:
+            if helper_type in SIMPLE_HELPER_TYPES:
                 not_set_up.append(helper_type)
             continue
         helpers.extend({**r, "helper_type": helper_type} for r in records)

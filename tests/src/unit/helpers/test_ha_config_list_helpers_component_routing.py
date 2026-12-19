@@ -532,6 +532,7 @@ async def test_all_types_with_unreadable_helper_descriptions_is_an_error(
     body = await _rejected(client, helper_type="all")
 
     assert body["helper_type"] == "all"
+    assert "descriptions unavailable" in body["error"]["message"]
 
 
 async def test_all_types_without_the_component_is_an_error(
