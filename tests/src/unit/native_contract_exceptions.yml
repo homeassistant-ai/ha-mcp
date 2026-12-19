@@ -3254,6 +3254,11 @@ exceptions:
   symbol: EntityModesMixin._search_state_only
   expr: '{''note'': f"Listing all entities in state ''{state_filter}'' (state_filter with no query/domain/area)"}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/search/notes.py
+  rule: core-value
+  symbol: _check_editor_body_support
+  expr: '{''automation'', ''script''}'
+  reason: ha_search's own search types.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>

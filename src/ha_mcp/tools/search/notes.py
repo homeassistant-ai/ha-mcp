@@ -78,6 +78,6 @@ def _describe_helper_search(
     ):
         response.setdefault("warnings", []).append(
             component_unusable_warning(
-                caps, "only input_* helpers and helper config entries were searched"
+                caps, "only storage helpers and helper config entries were searched"
             )
         )

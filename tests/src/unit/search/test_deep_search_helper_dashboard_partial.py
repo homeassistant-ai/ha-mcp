@@ -37,7 +37,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.smart_search import SmartSearchTools
 
-from .._command_faults import dropped_on, pooled_socket, received
+from .._command_faults import dropped_on, pooled_socket, received, remove_commands
 from .._core_setup import install_custom_helper, set_up_domain
 from .._deep_search_core import search_tools
 from .._held_command import held_command
@@ -54,6 +54,7 @@ INPUT_HELPERS = (
     "input_button",
 )
 CUSTOM = "my_custom_helper"
+LISTLESS = "my_listless_helper"
 NO_MATCH = "zzznomatch"
 EMPTY_VIEWS: dict[str, Any] = {"views": []}
 MARKER_VIEWS: dict[str, Any] = {"views": [{"title": "marker"}]}
@@ -229,6 +230,97 @@ async def test_helper_backends_that_all_answer_leave_the_result_complete(
     await _load(hass, "config", *INPUT_HELPERS)
 
     _assert_complete(await _search(core_client, ["helper"]))
+
+
+@pytest.mark.parametrize("helper_type", ["counter", "timer", "schedule"])
+async def test_every_storage_helper_core_lists_is_searched(
+    hass: HomeAssistant, core_client: HomeAssistantClient, helper_type: str
+) -> None:
+    """The helper types come from the manifests Core has loaded, not from a
+    list of ``input_*`` types: a counter, timer or schedule is found too."""
+    await _load(hass, "config", helper_type)
+    created = await core_client.send_websocket_message(
+        {"type": f"{helper_type}/create", "name": "Zzprobe Helper"}
+    )
+    assert created["success"], created
+
+    response = await _search(core_client, ["helper"], query="zzprobe")
+
+    _assert_complete(response)
+    assert [hit["entity_id"] for hit in response["helpers"]] == [
+        f"{helper_type}.zzprobe_helper"
+    ]
+
+
+async def test_a_loaded_alarm_platform_without_a_list_is_not_a_gap(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """``manual`` is a built-in helper integration without a config flow, but
+    Core keeps no list for it: its unknown command leaves nothing unsearched."""
+    await _load(hass, "config")
+    await set_up_domain(hass, "alarm_control_panel", [{"platform": "manual"}])
+
+    with received(hass, "manifest/list") as seen:
+        response = await _search(core_client, ["helper"])
+
+    assert seen["manifest/list"]
+    _assert_complete(response)
+
+
+async def test_flow_and_custom_helpers_get_no_list_read(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+) -> None:
+    """A flow helper is searched through its config entry, and a custom helper
+    is left out as the component leaves it out: only the built-in storage
+    helper's list is read."""
+    await create_template_sensor(hass, "on")
+    mock_integration(
+        hass,
+        MockModule(LISTLESS, partial_manifest={"integration_type": "helper"}),
+        built_in=False,
+    )
+    await _load(hass, LISTLESS, "input_boolean")
+
+    with patch.object(
+        core_client,
+        "send_websocket_message",
+        wraps=core_client.send_websocket_message,
+    ) as sent:
+        await _search(core_client, ["helper"])
+
+    lists = {
+        message["type"]
+        for (message, *_), _ in sent.await_args_list
+        if message["type"].endswith("/list") and message["type"] != "manifest/list"
+    }
+    assert lists == {"input_boolean/list"}
+
+
+async def test_a_refused_manifest_list_is_a_helper_scan_gap(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core refusing ``manifest/list`` is a gap too: ``unknown_command`` is a
+    clean zero only for a helper type's own list."""
+    await _load(hass, "config", *INPUT_HELPERS)
+    remove_commands(hass, "manifest/list")
+
+    response = await _search(core_client, ["helper"])
+
+    _assert_gap(response, r"\b1 helper backend\(s\) not scanned")
+
+
+async def test_an_unanswered_manifest_list_is_a_helper_scan_gap(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Without Core's manifests the storage helper types are unknown: that is
+    one helper backend not scanned, not a clean zero."""
+    await _load(hass, "config", *INPUT_HELPERS)
+
+    with dropped_on(hass, "manifest/list", await pooled_socket(core_client)):
+        response = await _search(core_client, ["helper"])
+
+    _assert_gap(response, r"\b1 helper backend\(s\) not scanned")
 
 
 # --------------------------------------------------------------------------
