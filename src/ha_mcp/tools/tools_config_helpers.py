@@ -23,14 +23,7 @@ from .config_helpers.core_payload import storage_fields
 from .config_helpers.create import _execute_create_simple_helper
 from .config_helpers.describe import describe_helper_response
 from .config_helpers.flow import _handle_flow_helper, _handle_set_config_subentry
-from .config_helpers.listing import (
-    _paginate_helpers_response,
-    _raise_flow_requires_component,
-    all_helper_records,
-    flow_helper_records,
-    helpers_response,
-    storage_helper_records,
-)
+from .config_helpers.listing import helper_records, helpers_response
 from .config_helpers.registry import (
     _check_name_collision,
     validate_registry_ids,
@@ -173,10 +166,11 @@ class HelperConfigTools:
         Returns one page of helpers; `total_count` and `has_more` report the full
         set. A storage helper is the item Home Assistant's ``{type}/list`` sends
         (its stored `id`, `name` and settings), with its entity-registry row
-        beside as `entity` (`entity_id`, the current `name`, area, labels; null
-        when the registry holds none). A renamed helper keeps its stored `name`;
-        the current one is in `entity`, and `entity.entity_id` is what
-        ha_config_set_helper resolves. As ``{type}/list`` does, a storage type
+        beside as `entity`, Home Assistant's own registry row (`entity_id`,
+        `name`, `area_id`, `labels`, ...; null when the registry holds none). A
+        rename through the entity registry (ha_set_entity) shows in `entity`, not
+        in the stored item. ha_config_set_helper takes `id` or
+        `entity.entity_id`. As ``{type}/list`` does, a storage type
         lists the helpers created in the UI or API, not YAML ones; `person` adds
         its YAML persons, each record marked by `source` ("storage" or "config").
 
@@ -186,13 +180,12 @@ class HelperConfigTools:
         integration's options are withheld, marked `options_withheld`.
 
         Without the ha_mcp_tools component, a storage type lists Home
-        Assistant's items without `entity`, and flow types and "all" return
-        COMPONENT_NOT_INSTALLED. With helper_type="all", each record carries its
-        own `helper_type`.
+        Assistant's items without `entity`, with a warning, and flow types and
+        "all" return COMPONENT_NOT_INSTALLED. With helper_type="all", each
+        record carries its own `helper_type`.
 
-        describe=True returns Home Assistant's own description of what
-        ha_config_set_helper takes, plus the later_forms Home Assistant
-        declares for a flow helper. Call it before ha_config_set_helper.
+        Call describe=True before ha_config_set_helper; for a flow helper it
+        adds the later_forms Home Assistant declares.
 
         EXAMPLES:
         - List all counters: ha_config_list_helpers("counter")
@@ -230,20 +223,9 @@ class HelperConfigTools:
                 )
             return described
         try:
-            if helper_type == "all":
-                helpers, warnings = await all_helper_records(self._client)
-            elif helper_type in SIMPLE_HELPER_TYPES:
-                records, warnings = await storage_helper_records(
-                    self._client, helper_type
-                )
-                helpers = records or []
-            else:
-                flows = await flow_helper_records(self._client, helper_type)
-                if flows is None:
-                    _raise_flow_requires_component(helper_type)
-                helpers, warnings = flows
-            return _paginate_helpers_response(
-                helpers_response(helper_type, helpers, warnings), offset, limit
+            helpers, warnings = await helper_records(self._client, helper_type)
+            return helpers_response(
+                helper_type, helpers, warnings, offset=offset, limit=limit
             )
         except ToolError:
             raise

@@ -361,7 +361,7 @@ async def all_types(
     return component_core_client
 
 
-async def test_all_types_pages_the_listing_merged_with_tags(
+async def test_all_types_pages_after_every_type_is_listed(
     all_types: HomeAssistantClient,
 ) -> None:
     """The slice runs after every type is listed: 120 helpers + 1 tag, paged."""

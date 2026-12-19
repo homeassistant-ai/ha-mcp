@@ -1647,18 +1647,18 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: _raise_all_requires_component
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, "Listing all helper types in one call (helper_type=''all'') requires the ha_mcp_tools custom component (>= 1.1.0); without it, list a specific helper_type instead.", context={''helper_type'': ''all''})'
+  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, "Listing all helper types in one call (helper_type=''all'') requires the ha_mcp_tools custom component; without it, list a storage helper_type (input_boolean, counter, ...) instead.", context={''helper_type'': ''all''})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: _raise_flow_requires_component
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"Listing ''{helper_type}'' (a flow-based helper) requires the ha_mcp_tools custom component (>= 1.1.0); the built-in listing path cannot enumerate flow helpers.", context={''helper_type'': helper_type})'
+  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"Listing ''{helper_type}'' (a flow-based helper) requires the ha_mcp_tools custom component, which serves each entry''s options.", context={''helper_type'': helper_type})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: core-value
   symbol: <module>
   expr: frozenset({'person', 'tag', 'zone'})
-  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core files as system and entity integrations.'
+  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: helpers_response
@@ -1668,7 +1668,7 @@ exceptions:
   rule: string-list
   symbol: <module>
   expr: _MANAGED_STORAGE_TYPES = frozenset({'person', 'tag', 'zone'})
-  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core files as system and entity integrations.'
+  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
 - path: src/ha_mcp/tools/config_helpers/registry.py
   rule: refusal
   symbol: _raise_if_unknown_area

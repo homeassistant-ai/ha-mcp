@@ -1,5 +1,5 @@
-"""ha_config_list_helpers shows what the component could not give it: options it
-withheld, and a degraded secret scrub.
+"""ha_config_list_helpers shows what it does not pass on: a custom helper
+integration's options (withheld), and a degraded secret scrub.
 
 The listing runs on the server's client against a real ``hass`` with the
 component's commands. An unreadable ``secrets.yaml`` is a real file in the
@@ -63,9 +63,6 @@ def _scrub_warnings(response: dict[str, object]) -> list[str]:
     return [w for w in warnings if "secrets.yaml" in str(w)]
 
 
-_WORLDS = ["unreadable", "readable"]
-
-
 @pytest.mark.parametrize(
     ("helper_type", "world", "warned"),
     [
@@ -91,7 +88,7 @@ async def test_single_type_listing_warns_when_the_flow_helper_read_degraded(
         assert [h["title"] for h in response["helpers"]] == ["Probe"]
 
 
-@pytest.mark.parametrize("world", _WORLDS)
+@pytest.mark.parametrize("world", ["unreadable", "readable"])
 async def test_all_types_listing_warns_when_the_flow_helper_read_degraded(
     hass: HomeAssistant, tools: HelperConfigTools, world: str
 ) -> None:
@@ -113,11 +110,13 @@ async def test_a_custom_helper_is_marked_as_withheld_not_empty(
 
     response = await tools.ha_config_list_helpers(helper_type=helper_type)
 
-    by_type = {h.get("helper_type", helper_type): h for h in response["helpers"]}
-    custom = by_type[_CUSTOM]
+    if helper_type == "all":
+        by_type = {h["helper_type"]: h for h in response["helpers"]}
+        custom = by_type[_CUSTOM]
+        assert "options_withheld" not in by_type["template"]
+        assert by_type["template"]["options"]["state"] == "{{ 1 }}"
+    else:
+        (custom,) = response["helpers"]
     assert custom["entry_id"] == entry.entry_id
     assert custom["options_withheld"] == "custom_integration"
     assert "options" not in custom
-    if helper_type == "all":
-        assert "options_withheld" not in by_type["template"]
-        assert by_type["template"]["options"]["state"] == "{{ 1 }}"

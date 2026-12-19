@@ -399,6 +399,7 @@ async def test_lookup_by_unique_ids_uses_cores_own_key(
         {},
         {"entity_ids": []},
         {"config_entry_ids": []},
+        {"config_entry_ids": [""]},
         {"unique_ids": []},
         # Core's key needs the platform: unique_ids alone match nothing safely.
         {"unique_ids": ["meter"]},

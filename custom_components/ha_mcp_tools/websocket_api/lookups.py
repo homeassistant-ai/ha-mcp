@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -380,7 +381,8 @@ def _do_entity_aliases(hass: HomeAssistant, params: dict[str, Any]) -> dict[str,
 # ha_mcp_tools/registry_lookup
 # =============================================================================
 def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return entity-registry rows for a set of ids or one config entry.
+    """Return entity-registry rows for entity_ids, one or several config
+    entries, or unique_ids under Core's (domain, platform) key.
 
     Rows are core's ``RegistryEntry.as_partial_dict`` VERBATIM (the
     ``config/entity_registry/list`` shape, disabled entities included), so the
@@ -392,16 +394,18 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       NOT reuse :func:`_entities_by_config_entry` (single-valued — first entity
       only), so a multi-entity flow helper (a utility_meter and its tariff
       sub-entities) does not silently lose members.
+    * ``config_entry_ids`` — like ``config_entry_id``, for several entries in
+      one scan (``{entities: [...]}``, no ``missing``).
     * ``entity_ids`` — looks each up (``{entities: [...], missing: [...]}``); an
       id with no registry entry lands in ``missing`` rather than being dropped.
-    * ``config_entry_ids`` — the same for several entries in one scan.
     * ``unique_ids`` with ``domain`` + ``platform`` — Core's own
       ``async_get_entity_id`` lookup for each (``{entities: [...], missing:
       [...]}``, ``missing`` holding the unique_ids Core has no entity for).
 
     Pure O(n)/O(id) in-memory registry reads. Exactly one target is meaningful —
     the schema rejects two being present; none present (or only an
-    empty-string ``config_entry_id`` / empty list — no usable target)
+    empty-string ``config_entry_id`` / empty list / list of empty strings — no
+    usable target)
     raises ``HomeAssistantError`` (see :func:`_registry_lookup_missing_target`)
     rather than silently returning an empty result the caller could mistake for "no
     matches".
@@ -409,7 +413,7 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
     config_entry_id = params.get("config_entry_id")
     entity_ids = params.get("entity_ids") or []
     unique_ids = params.get("unique_ids") or []
-    config_entry_ids = frozenset(params.get("config_entry_ids") or ())
+    config_entry_ids = frozenset(i for i in params.get("config_entry_ids") or () if i)
     if unique_ids and not params.get("platform"):
         raise _registry_lookup_missing_target()
     if not (config_entry_id or entity_ids or unique_ids or config_entry_ids):
@@ -417,22 +421,14 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
 
     if unique_ids:
         registry = er.async_get(hass)
-        matched: list[dict[str, Any]] = []
-        missing_ids: list[str] = []
-        for unique_id in unique_ids:
+
+        def by_unique_id(unique_id: str) -> Any:
             entity_id = registry.async_get_entity_id(
                 params["domain"], params["platform"], unique_id
             )
-            row = (
-                _entity_partial_dict(registry.async_get(entity_id))
-                if entity_id
-                else None
-            )
-            if row is None:
-                missing_ids.append(unique_id)
-            else:
-                matched.append(row)
-        return {"entities": matched, "missing": missing_ids}
+            return registry.async_get(entity_id) if entity_id else None
+
+        return _rows_or_missing(unique_ids, by_unique_id)
 
     view = _resolve_registries(hass)
     if config_entry_id or config_entry_ids:
@@ -444,13 +440,18 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
         ]
         return {"entities": [row for row in rows if row is not None]}
 
+    return _rows_or_missing(entity_ids, lambda entity_id: _reg_entity(view, entity_id))
+
+
+def _rows_or_missing(keys: list[str], entry_of: Callable[[str], Any]) -> dict[str, Any]:
+    """``{entities, missing}``: each key's registry row, or the key in ``missing``."""
     found: list[dict[str, Any]] = []
     missing: list[str] = []
-    for entity_id in entity_ids:
-        entry = _reg_entity(view, entity_id)
+    for key in keys:
+        entry = entry_of(key)
         row = _entity_partial_dict(entry) if entry is not None else None
         if row is None:
-            missing.append(entity_id)
+            missing.append(key)
         else:
             found.append(row)
     return {"entities": found, "missing": missing}

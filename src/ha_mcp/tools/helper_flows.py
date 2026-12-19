@@ -1,4 +1,5 @@
-"""The helper types Home Assistant creates through a config flow, read from Core.
+"""Home Assistant's helper types, read from Core: its config-flow helpers
+(cached) and its storage helpers.
 
 ``flow_handlers?type=helper`` lists Core's own helper flows plus custom
 integrations of ``integration_type: "helper"`` — the list the HA UI offers under
@@ -77,8 +78,8 @@ async def integration_descriptions(client: Any) -> dict[str, Any]:
 
 
 async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:
-    """Core's own helper flows: the ``core.helper`` domains of
-    ``integration/descriptions``."""
+    """Core's own helper integrations: the ``core.helper`` domains of
+    ``integration/descriptions``, with or without a config flow."""
     helpers = (await integration_descriptions(client))["core"]["helper"]
     return frozenset(str(domain) for domain in helpers)
 
@@ -124,7 +125,8 @@ async def helper_flow_types(client: Any, *, refresh: bool = False) -> frozenset[
 
 
 async def core_helper_domains(client: Any) -> frozenset[str]:
-    """The helper flows that are Home Assistant's own, not a custom integration's."""
+    """The helper integrations that are Home Assistant's own, not a custom
+    integration's."""
     return await _read(_CORE_CACHE, _fetch_core_helper_domains, client, refresh=False)
 
 

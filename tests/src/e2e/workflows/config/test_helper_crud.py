@@ -17,6 +17,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import (
     wait_for_condition,
     wait_for_entity_registration,
@@ -65,8 +66,8 @@ class TestInputBooleanCRUD:
     async def test_list_input_booleans_pagination(self, mcp_client, cleanup_tracker):
         """Test that limit/offset paginate the helper listing (issue #1869).
 
-        ha_config_list_helpers builds its envelope in one of four places and
-        slices at a single shared normalization point. Driven end-to-end because
+        ha_config_list_helpers builds its envelope and slices it in one place
+        (helpers_response). Driven end-to-end because
         the unit suite calls the tool function directly and so never exercises
         the MCP parameter schema.
 
@@ -169,10 +170,6 @@ class TestInputBooleanCRUD:
                 found_helper = helper
                 break
         assert found_helper, f"Created helper not found in list: {helper_name}"
-        # #1794: each record carries its entity-registry row beside Core's item.
-        assert (found_helper.get("entity") or {}).get("entity_id") == entity_id, (
-            f"list_helpers should surface the current entity_id, got: {found_helper}"
-        )
         logger.info("Input boolean verified in list")
 
         # UPDATE
@@ -213,6 +210,7 @@ class TestInputBooleanCRUD:
             )
         logger.info("Input boolean deletion verified")
 
+    @pytest.mark.component_topology
     async def test_renamed_helper_surfaces_current_registry_values(
         self, mcp_client, cleanup_tracker
     ):
@@ -220,6 +218,7 @@ class TestInputBooleanCRUD:
         creation-time id/name, while ha_config_list_helpers must surface the
         registry's current entity_id/name beside them as ``entity`` — and that
         surfaced entity_id must be a working key for ha_config_set_helper.
+        Without the component, Core's item goes out alone, with a warning.
 
         A dedicated test rather than an extension of the lifecycle case above:
         the rename swaps the entity_id, so folding it into that flow would leave
@@ -276,16 +275,24 @@ class TestInputBooleanCRUD:
             None,
         )
         assert record, f"renamed helper not found by its stored name: {list_data}"
-        entity = record.get("entity") or {}
-        assert entity.get("entity_id") == new_entity_id, (
-            f"list must surface the renamed entity_id, got: {record}"
-        )
-        assert entity.get("name") == new_name, (
-            f"list must surface the current display name, got: {record}"
-        )
-        assert entity.get("entity_id") != f"input_boolean.{record.get('id')}", (
-            f"entity_id should diverge from the storage-id slug after rename: {record}"
-        )
+        if component_surface_available():
+            entity = record.get("entity") or {}
+            assert entity.get("entity_id") == new_entity_id, (
+                f"list must surface the renamed entity_id, got: {record}"
+            )
+            assert entity.get("name") == new_name, (
+                f"list must surface the current display name, got: {record}"
+            )
+            assert entity.get("entity_id") != f"input_boolean.{record.get('id')}", (
+                f"entity_id should diverge from the storage-id slug: {record}"
+            )
+            surfaced = entity["entity_id"]
+        else:
+            assert "entity" not in record, f"no component, no registry row: {record}"
+            assert any("'entity'" in w for w in list_data.get("warnings", [])), (
+                f"a listing without registry rows must say so: {list_data}"
+            )
+            surfaced = new_entity_id
 
         # ROUND-TRIP — the surfaced entity_id is the working key for set_helper.
         assert_mcp_success(
@@ -293,7 +300,7 @@ class TestInputBooleanCRUD:
                 "ha_config_set_helper",
                 {
                     "helper_type": "input_boolean",
-                    "helper_id": entity["entity_id"],
+                    "helper_id": surfaced,
                     "icon": "mdi:check",
                 },
             ),
