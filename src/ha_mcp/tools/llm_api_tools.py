@@ -18,6 +18,7 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..read_only import PIPELINE_ALLOWED, is_read_only, read_only_error_response
+from .backup_access import guard_snapshot_route
 from .component_advice import raise_component_unusable
 from .component_api import (
     UNKNOWN_COMMAND_CODE,
@@ -31,6 +32,7 @@ from .config_entry_flow import is_component_domain
 from .core_contract import available, llm_tools
 from .helpers import raise_tool_error
 from .integration_ws_commands import raise_unanswered
+from .script_sequence_run import _PAYLOAD_KEYS
 from .util_helpers import redacted_values_refusal
 
 _CALL = "ha_mcp_tools/llm_tool_call"
@@ -54,6 +56,22 @@ def _own_actions(value: Any) -> Iterator[str]:
     elif isinstance(value, list):
         for item in value:
             yield from _own_actions(item)
+
+
+def _run_actions(node: Any) -> Iterator[str]:
+    """The actions a tool's arguments ask it to run, as run_sequence reads
+    them: one an action only passes on as data is not run."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _run_actions(item)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key in _PAYLOAD_KEYS:
+                continue
+            if key in ("action", "service") and isinstance(value, str):
+                yield value
+            else:
+                yield from _run_actions(value)
 
 
 def _tools_of(api: str) -> str:
@@ -131,6 +149,10 @@ async def call_llm_tool(
                 context=context,
             )
         )
+    # Nor around the backup controls both hold a backup or restore action to.
+    for action in _run_actions(data):
+        domain, _, service = action.partition(".")
+        guard_snapshot_route(domain=domain, service=service)
     if refusal := redacted_values_refusal(data):
         raise_tool_error(
             create_error_response(

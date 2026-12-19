@@ -18,6 +18,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.ha_mcp_tools import llm_api
 from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings
 from ha_mcp.read_only import read_only_request
 from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
 from ha_mcp.utils.usage_logger import get_recent_logs
@@ -237,6 +238,57 @@ async def test_a_tool_that_calls_actions_cannot_run_ha_mcps_own(
 
     assert "ha_mcp_tools.get_caller_token" in body["error"]["message"]
     spy.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("control", "value"),
+    [("enable_snapshot_actions", False), ("backup_read_only", True)],
+)
+@pytest.mark.parametrize(
+    "action", ["backup.create", "hassio.restore_full", "HASSIO.Restore_Full"]
+)
+@pytest.mark.usefixtures("pantry")
+async def test_a_tool_that_calls_actions_is_held_to_the_backup_controls(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    control: str,
+    value: bool,
+    action: str,
+) -> None:
+    """Core's action tool ran a backup or a restore that the person's backup
+    settings make ha_call_service and run_sequence refuse."""
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "enable_snapshot_actions", True)
+    monkeypatch.setattr(settings, "backup_read_only", False)
+    monkeypatch.setattr(settings, control, value)
+
+    with sent_messages(component_core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                llm_api="homeassistant",
+                command="homeassistant__call_action",
+                data={"action": action},
+            )
+        )
+
+    assert control in body["error"]["message"]
+    spy.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("pantry")
+async def test_a_backup_action_named_only_as_data_reaches_the_tool(
+    tool: AssistPipelineTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A search for the action, or a payload carrying its name, runs nothing."""
+    monkeypatch.setattr(get_global_settings(), "backup_read_only", True)
+    arguments = {"query": "backup.create", "data": {"action": "hassio.restore_full"}}
+
+    called = await tool.ha_manage_pipeline(
+        llm_api="made_up", command="sort", data=arguments
+    )
+
+    assert called["result"]["sorted"] == arguments
 
 
 @pytest.mark.usefixtures("pantry")
