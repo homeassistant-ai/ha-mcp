@@ -48,6 +48,7 @@ from .addon_configuration import (
 )
 from .addon_connection_hints import (
     addon_connection_failure_suggestions,
+    refusal_names_a_repository,
     supervisor_error_parts,
 )
 from .addon_ingress_bridge import (
@@ -1834,6 +1835,8 @@ class AddOnTools:
             isinstance(row, dict) and isinstance(row.get(field), str) for row in repos
         ):
             present = any(repository in (row.get(n) for n in names) for row in repos)
+            if key == "add_repository" and not present:
+                present = refusal_names_a_repository(detail, repos, names)
             if present == (key == "add_repository"):
                 verb = "already registered" if present else "not registered"
                 return self._repo_noop_result(key, repository, verb)
