@@ -937,9 +937,8 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
 
     Idempotent: HAOS ships the Home Assistant Community Add-ons repo
     pre-installed, and the Supervisor returns ``"Can't add ..., already in
-    the store"`` for any duplicate add. Treat that as success. Supervisor
-    reads an added repository's apps itself, so no store reload follows: a
-    reload pulls every repository again, with no timeout on the fetch.
+    the store"`` for any duplicate add. Treat that as success. Supervisor reads
+    an added repository's apps itself: no reload (a git pull of every repo).
     """
     LOG.info("Adding addon repository %s", repo_url)
     try:
