@@ -340,8 +340,9 @@ _COLLECTION_ENV = (
 def _collect_e2e_tests(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
 ) -> list[tuple[str, str]]:
-    """Run the E2E suite's collection hook over a TLS, a beta and two ordinary
-    tests, defined in that order; return (test, outcome) in the order run."""
+    """Run the E2E suite's collection hook over a TLS test, one that leaves an
+    integration loaded, a beta and two ordinary tests, defined in that order;
+    return (test, outcome) in the order run."""
     for name in _COLLECTION_ENV:
         monkeypatch.delenv(name, raising=False)
     for name, value in env.items():
@@ -352,6 +353,7 @@ def _collect_e2e_tests(
     pytester.makeini(
         "[pytest]\nmarkers =\n    haos_tls: the TLS scenario\n"
         "    beta_haos_only: beta lanes only\n"
+        "    leaves_integration_loaded: needs a Core restart to undo\n"
     )
     pytester.makepyfile(
         """
@@ -359,6 +361,10 @@ def _collect_e2e_tests(
 
         @pytest.mark.haos_tls
         def test_tls():
+            pass
+
+        @pytest.mark.leaves_integration_loaded
+        def test_loaded():
             pass
 
         @pytest.mark.beta_haos_only
@@ -388,15 +394,18 @@ def _collect_e2e_tests(
 def test_the_tls_scenario_is_the_last_test_of_the_e2e_queue(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hook reorders collection so the haos_tls test is last.
+    """The hook reorders collection so the haos_tls test is last, after the
+    test that leaves an integration loaded.
 
-    Core restarts only after a worker's ordinary work has run."""
+    Core restarts only after a worker's ordinary work has run, and no ordinary
+    test meets an integration another test left loaded."""
     outcomes = _collect_e2e_tests(pytester, monkeypatch, {})
 
     assert [name for name, _ in outcomes] == [
         "test_beta",
         "test_first",
         "test_last",
+        "test_loaded",
         "test_tls",
     ]
 
@@ -430,6 +439,7 @@ def test_gated_e2e_tests_skip_exactly_where_their_lane_is_off(
     assert outcomes == {
         "test_tls": "PASSED" if haos_embedded else "SKIPPED",
         "test_beta": "PASSED" if beta else "SKIPPED",
+        "test_loaded": "PASSED",
         "test_first": "PASSED",
         "test_last": "PASSED",
     }
