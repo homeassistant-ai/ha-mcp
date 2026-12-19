@@ -322,9 +322,10 @@ async def advance_flow(
     route = await _route(client, target)
     if flow_id and menu_choice is not None and answers:
         if isinstance(route, RestFlowRoute):
-            # Without the component an open flow takes one step per call.
+            # Without the component an open flow takes one step per call; an
+            # outdated one (legacy_component_fallback) is told to update.
             raise_component_unusable(
-                None,
+                await get_component_caps(client, strict=True),
                 "an open flow's menu choice and its form are answered in two "
                 "calls, one step each",
             )
