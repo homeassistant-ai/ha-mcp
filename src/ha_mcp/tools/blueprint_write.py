@@ -14,6 +14,7 @@ import logging
 from typing import Any, NoReturn
 
 from ..backup_manager import _CAPTURE_TRANSIENT_ERRORS, get_backup_manager
+from ..client_error_responses import core_error_code
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
@@ -265,15 +266,6 @@ def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoR
 
 async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, Any]:
     """Validate a blueprint URL through core, then persist it to disk."""
-    if not url.startswith(("http://", "https://")):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Invalid URL format. URL must start with http:// or https://",
-                context={"url": url},
-            )
-        )
-
     response = await client.send_websocket_message(
         {"type": "blueprint/import", "url": url}
     )
@@ -348,7 +340,7 @@ async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, 
 
 
 def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
-    """Raise SERVICE_CALL_FAILED for a rejected blueprint/import.
+    """Raise a rejected blueprint/import, coded by Core's own error code.
 
     The last two suggestions are the network-side remedies the old
     ``ha_import_blueprint`` carried on its exception handler: importing is
@@ -357,6 +349,7 @@ def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
     where they would be offered for a failed list or delete too.
     """
     error_msg = error_text(response, "Failed to import blueprint")
+    code = error_code(response) or None
     suggestions = [
         "Verify the URL is accessible",
         "Ensure the URL points to a valid blueprint YAML file",
@@ -366,9 +359,9 @@ def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
     ]
     raise_tool_error(
         create_error_response(
-            ErrorCode.SERVICE_CALL_FAILED,
+            core_error_code(code),
             error_msg,
-            context={"url": url},
+            context={"url": url, "ha_error_code": code},
             suggestions=suggestions,
         )
     )

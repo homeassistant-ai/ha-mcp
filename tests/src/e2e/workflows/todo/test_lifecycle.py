@@ -340,19 +340,12 @@ class TestTodoErrorHandling:
         """
         Test: Error handling for invalid entity_id
 
-        Validates proper error messages for invalid entity IDs.
+        Validates proper error messages for invalid entity IDs. Whether an
+        entity is a todo list is Home Assistant's to say, not a prefix rule.
         """
         logger.info("Testing invalid entity_id error handling...")
 
         async with MCPAssertions(mcp_client) as mcp:
-            # Test with invalid prefix
-            await mcp.call_tool_failure(
-                "ha_get_todo",
-                {"entity_id": "light.invalid"},
-                expected_error="todo.",
-            )
-            logger.info("Invalid prefix error handled correctly")
-
             # Test with non-existent entity
             await mcp.call_tool_failure(
                 "ha_get_todo",

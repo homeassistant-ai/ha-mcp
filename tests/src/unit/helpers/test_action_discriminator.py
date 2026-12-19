@@ -159,12 +159,16 @@ async def test_a_misspelled_helper_id_without_a_name_does_not_suggest_creating(
 
 
 @pytest.mark.parametrize("action", [None, "create"], ids=["implicit", "explicit"])
-async def test_a_blank_name_is_refused_on_create(
+async def test_a_blank_name_on_create_is_refused_by_core(
     core_client: HomeAssistantClient, action: str | None
 ) -> None:
-    """The blank-name refusal, not a discriminator error, whichever way create is chosen."""
+    """Core's input_boolean schema refuses an empty name, and its refusal is
+    what the caller gets, not a discriminator error, whichever way create is
+    chosen."""
     error = await _refusal(core_client, name="", action=action)
 
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "name cannot be blank" in error["message"]
+    # Core's answer to the create, naming the field its schema refused.
+    assert error["message"].startswith("Failed to create helper:")
+    assert "name" in error["message"]
     assert await _stored(core_client) == []

@@ -235,17 +235,6 @@ async def _execute_update_simple_helper(
                 context=_simple_helper_error_context(helper_type),
             )
         )
-    # As create does: Core's zone schema stores a blank name, which the zone
-    # and person dialogs refuse.
-    if name is not None and not name.strip():
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "name cannot be blank. Omit it to keep the current name.",
-                context=_simple_helper_error_context(helper_type),
-            )
-        )
-
     warnings: list[str] = []
     item_icon, registry_icon = await icon_targets(client, helper_type, "update", icon)
     native = await _update_via_component(
@@ -388,14 +377,10 @@ def _note_kept_icon(
     updated_data: dict[str, Any],
     warnings: list[str],
 ) -> None:
-    """Say so when Core kept a stored icon the caller cleared.
-
-    A zone's update merges into the stored item, so leaving the icon out keeps
-    it, as it does when the zone dialog's icon is emptied and saved.
-    """
+    """Say so when the item Core's update returned still has an icon the
+    caller cleared."""
     if item_icon == "" and updated_data.get("icon"):
         warnings.append(
-            f"Home Assistant kept the {helper_type}'s icon "
-            f"{updated_data['icon']}: its update keeps a stored icon, as the "
-            f"{helper_type} dialog does, so it can be changed but not removed."
+            f"The icon was cleared, but Home Assistant's update reply still has "
+            f"{updated_data['icon']} for the {helper_type}."
         )

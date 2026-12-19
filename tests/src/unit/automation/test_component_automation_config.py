@@ -645,15 +645,41 @@ async def test_request_without_its_input_is_refused_not_answered(
         await automation_config.async_automation_config(hass, msg)
 
 
-async def test_core_missing_a_lookup_part_is_unavailable(
+async def test_references_are_the_readers_core_lists(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The kinds are Core's ``<kind>_in_automation`` readers in the module's
+    ``__all__``, so a Core build from before floors were referenced answers
+    the kinds it has."""
+    await _load(hass, _MORNING)
+    monkeypatch.delattr(automation_core, "floors_in_automation")
+    monkeypatch.setattr(
+        automation_core,
+        "__all__",
+        [name for name in automation_core.__all__ if name != "floors_in_automation"],
+    )
+    got = await _command(component_ws, action="lookup", entity_id=MORNING)
+    assert got["references"] == {
+        "entities": ["light.hall", "light.porch"],
+        "devices": ["d1"],
+        "areas": [],
+        "labels": ["l1", "l2"],
+        "blueprint": _BLUEPRINT_PATH,
+    }
+    assert not _bridge_failed(caplog)
+
+
+async def test_core_without_a_reader_list_is_unavailable(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     await _load(hass, _MORNING)
-    # A Core build from before floors were referenced.
-    monkeypatch.delattr(automation_core, "floors_in_automation")
+    monkeypatch.delattr(automation_core, "__all__")
     got = await _command(component_ws, action="lookup", entity_id=MORNING)
     assert got["status"] == "unavailable"
     assert not _bridge_failed(caplog)

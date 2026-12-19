@@ -12,9 +12,9 @@ and icon; otherwise, or under another id (the zone was renamed since it was
 created, or its slug was taken), it gets a new entry. Either way the recorded
 registry icon is written on top.
 
-The home zone is not stored: its snapshot is the location and radius of Home
-Assistant's general settings, under ``home_zone``, restored with
-``config/core/update`` as ``ha_set_zone`` writes them.
+The home zone is not stored: its snapshot is the general settings that
+``zone.home``'s state shows (its location and radius), under ``home_zone``,
+restored with ``config/core/update`` as ``ha_set_zone`` writes them.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import Any
 from .backup_entity_ids import _manager, restore_registry_icon, with_registry_icon
 from .backup_helper_target import stored_target
 from .client.rest_client import HomeAssistantCommandError
-from .tools.zone_home import HOME_ZONE_FIELDS, is_home_zone_id
+from .tools.zone_home import HOME_ZONE, is_home_zone_id
 
 
 async def fetch_zone(client: Any, zone_id: str) -> Any:
@@ -43,7 +43,9 @@ async def fetch_zone(client: Any, zone_id: str) -> Any:
     zone = stored.get(storage_id) if storage_id else None
     if zone is None and is_home_zone_id(zone_id):
         config = await client.get_config()
-        return {"home_zone": {key: config.get(key) for key in HOME_ZONE_FIELDS}}
+        state = await client.get_entity_state(HOME_ZONE)
+        shown = state.get("attributes") or {}
+        return {"home_zone": {key: config[key] for key in shown if key in config}}
     return await with_registry_icon(client, "zone", zone) if zone is not None else None
 
 

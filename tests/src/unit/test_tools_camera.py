@@ -96,15 +96,16 @@ async def bad_token_client(
         await client.close()
 
 
-@pytest.mark.parametrize("entity_id", ["", "front_door"])
-async def test_malformed_entity_id_is_refused_before_any_request(
-    core_client: HomeAssistantClient, entity_id: str
+async def test_an_id_without_an_object_id_is_judged_by_core(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
+    """Core's camera proxy, not a format rule of the tool's, answers an id it
+    holds no camera under."""
+    await serve(hass, JPEG_MAGIC)
+
     with pytest.raises(ToolError) as exc_info:
-        await CameraTools(core_client).ha_get_camera_image(entity_id=entity_id)
-    error = error_of(exc_info)
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "Invalid entity_id format" in error["message"]
+        await CameraTools(core_client).ha_get_camera_image(entity_id="camera")
+    assert error_of(exc_info)["code"] == "ENTITY_NOT_FOUND"
 
 
 async def test_non_camera_entity_is_refused_naming_its_domain(
