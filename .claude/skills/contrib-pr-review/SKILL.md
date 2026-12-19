@@ -44,13 +44,17 @@ Then pin the review to the head and base that the metadata printed. Every later 
 HEAD_SHA=<headRefOid from the metadata>
 BASE_SHA=<baseRefOid from the metadata>
 git fetch https://github.com/homeassistant-ai/ha-mcp.git \
-  "+pull/$ARGUMENTS/head:refs/pr-review/$ARGUMENTS" "+$BASE_SHA:refs/pr-review/$ARGUMENTS-base"
-[ "$(git rev-parse refs/pr-review/$ARGUMENTS)" = "$HEAD_SHA" ] || {
-  echo "head moved since the metadata: delete both refs (Step 7) and start Step 0 again"
+  "+pull/$ARGUMENTS/head:refs/pr-review/$ARGUMENTS" "+$BASE_SHA:refs/pr-review/$ARGUMENTS-base" || {
+  echo "fetch failed: stop"; exit 1
+}
+[ "$(git rev-parse refs/pr-review/$ARGUMENTS)" = "$HEAD_SHA" ] \
+  && [ "$(git rev-parse refs/pr-review/$ARGUMENTS-base)" = "$BASE_SHA" ] || {
+  echo "head or base moved since the metadata: delete both refs (Step 7) and start Step 0 again"
   exit 1
 }
-# A PR can add an .lfsconfig that points LFS downloads at its own server.
-GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach <scratchpad>/pr-$ARGUMENTS "refs/pr-review/$ARGUMENTS"
+# No hooks: a post-checkout hook would run before any review. No LFS: a PR can add an
+# .lfsconfig that points LFS downloads at its own server.
+GIT_LFS_SKIP_SMUDGE=1 git -c core.hooksPath=/dev/null worktree add --detach <scratchpad>/pr-$ARGUMENTS "refs/pr-review/$ARGUMENTS"
 # Files changed between the pinned commits
 git diff --stat "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS"
 ```
@@ -70,10 +74,12 @@ gh api --paginate /repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/comments --jq 
 gh api --paginate /repos/homeassistant-ai/ha-mcp/issues/$ARGUMENTS/comments --jq ".[] | {author: .user.login, body}"
 ```
 
-Read the diff of the pinned commits yourself, whatever the bots said:
+Read the diff of the pinned commits yourself, whatever the bots said. Git shows a file with a NUL byte as `Binary files differ`, yet a shell still runs such a script, so list those files and read each one in the worktree:
 
 ```bash
 git diff "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS"
+# Binary-classified changes: numstat prints "-" for their line counts
+git diff --numstat "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS" | rg '^-\t-\t'
 ```
 
 A change to any of these paths that the PR's purpose does not explain is a concern:
@@ -86,7 +92,7 @@ A change to any of these paths that the PR's purpose does not explain is a conce
 
 Raise a security concern with the user as soon as you find it. Do not recommend approval until it is resolved. Mention security in the PR comment only when there is a problem.
 
-A first-time contributor's workflows wait for maintainer approval, and `fork-ci-gate.yml` labels the PR `needs fork CI` (see `labels` in the metadata). If the required checks have not run, say so; the user approves the held runs in the GitHub UI after the security check passes and the head commit's `Fork CI` status is green. The approval covers the current head, so first confirm that `headRefOid` still equals `HEAD_SHA`, the commit the security check covered. If the contributor pushed since, repeat this step on the new head before suggesting the approval.
+A first-time contributor's workflows wait for maintainer approval, and `fork-ci-gate.yml` labels the PR `needs fork CI` (see `labels` in the metadata). If the required checks have not run, say so; the user approves the held runs in the GitHub UI after the security check passes and the head commit's `Fork CI` status is green. The approval covers the current head, so first confirm that `headRefOid` still equals `HEAD_SHA`, the commit the security check covered. If the contributor pushed since, remove the worktree and both refs (Step 7) and start again from Step 0 before suggesting the approval.
 
 ## Step 2: Size and Contributor
 

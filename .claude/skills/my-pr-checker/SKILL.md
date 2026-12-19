@@ -152,11 +152,17 @@ case "$STATE" in
     # Wait until no required check is pending, for at most 60 minutes.
     for i in $(seq 1 120); do
       PENDING=$(gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --json bucket \
-        --jq '[.[] | select(.bucket == "pending")] | length')
+        --jq '[.[] | select(.bucket == "pending")] | length') || { echo "check query failed"; break; }
       [ "$PENDING" = 0 ] && break
       [ "$i" -lt 120 ] && sleep 30
     done
-    gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required ;;
+    # The checks must belong to the commit CodeRabbit reviewed.
+    NOW=$(gh pr view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json headRefOid --jq .headRefOid)
+    if [ "$NOW" = "$HEAD" ]; then
+      gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required
+    else
+      echo "head moved from $HEAD to $NOW during the wait: start the round again"
+    fi ;;
   completed*) echo "CodeRabbit did not review $HEAD: $STATE" ;;
   *) echo "CodeRabbit has not reviewed $HEAD after 20 minutes" ;;
 esac
