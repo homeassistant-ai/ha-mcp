@@ -519,7 +519,7 @@ def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> No
     # shortcut: the field names are read from an existing entry, so with an
     # empty entity registry every name is refused; no entity could carry one.
     entries = _all_entity_entries(view)
-    fields = set(entries[0].as_partial_dict) if entries else set()
+    fields = set(entries[0].extended_dict) if entries else set()
     fields.discard("options")
     vol.Schema(
         {vol.Optional("registry_fields"): [vol.In(sorted(fields))]},
@@ -536,7 +536,7 @@ def _registry_values(
     entry = _reg_entity(view, entity_id)
     if entry is None:
         return {}
-    record = entry.as_partial_dict
+    record = entry.extended_dict
     return {name: record[name] for name in names}
 
 
@@ -769,7 +769,8 @@ def _entity_record(
     members = _normalize_member_entity_ids(attrs) if include_membership else None
 
     join = _registry_enrichment(view, entity_id)
-    composed = _composed_entity_name(view, _reg_entity(view, entity_id))
+    entry = _reg_entity(view, entity_id)
+    composed = _composed_entity_name(view, entry)
     # A registry entry has no friendly_name attribute; it is shown by its
     # composed name. An entity outside the registry has only the legacy name.
     friendly = (
@@ -807,11 +808,8 @@ def _entity_record(
         "friendly_name": friendly,
         "domain": domain,
         "state": getattr(state, "state", None),
-        **(
-            {"disabled_by": state.disabled_by}
-            if getattr(state, "disabled_by", None)
-            else {}
-        ),
+        # From the registry: a state Core has not removed yet has no reason.
+        **({"disabled_by": entry.disabled_by} if entry and entry.disabled_by else {}),
         "area": area_name,
         "floor": floor_name,
         "labels": label_names,

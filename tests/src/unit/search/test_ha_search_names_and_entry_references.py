@@ -352,9 +352,10 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry = _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
-    record = dict(entry.as_partial_dict)
-    # options holds a lock's code; name and labels are ha_search's own keys.
-    for withheld in ("options", "name", "labels"):
+    # The record Core's config/entity_registry/get returns.
+    record = dict(entry.extended_dict)
+    # options holds a lock's code; name, labels and aliases are ha_search's own keys.
+    for withheld in ("options", "name", "labels", "aliases"):
         del record[withheld]
 
     result = await _search(
@@ -414,6 +415,28 @@ async def test_disabled_by_keeps_only_that_reason_before_the_count(
 
     assert [hit["entity_id"] for hit in result["entities"]] == ["sensor.spare_user"]
     assert result["entity_total_matches"] == 1
+
+
+async def test_disabled_by_reads_the_registry_while_the_state_is_still_there(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A disabled entity whose state Core has not removed yet keeps its reason."""
+    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
+    hass.states.async_set("sensor.spare", "1")
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        disabled_by="user",
+    )
+
+    assert [hit["entity_id"] for hit in result["entities"]] == ["sensor.spare"]
 
 
 @pytest.mark.parametrize(
