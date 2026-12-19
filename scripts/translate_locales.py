@@ -813,7 +813,7 @@ def _accept_or_retry(
         if not _out_of_time():  # past the deadline the wait paces no request
             time.sleep(_SECONDS_BETWEEN_REQUESTS)
     if reason is None:
-        results[(item.section, item.key)] = str(translated)
+        results[item.section, item.key] = locale_rules.isolated(locale, str(translated))
     else:
         failures.append(f"{locale}/{item.section}/{item.key}: {reason}")
         failed.add((item.section, item.key))

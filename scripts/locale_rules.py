@@ -19,8 +19,9 @@ from __future__ import annotations
 import importlib.util
 import re
 import sys
+import unicodedata
 from collections import Counter
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -732,3 +733,127 @@ def _localised_hardcoded_name(english: str, translated: str) -> list[str]:
     """
     dropped = _pipeline()._untranslatable_name_dropped(english, translated)
     return [dropped] if dropped is not None else []
+
+
+# What a right-to-left catalog leaves alone: an isolate already placed, inline
+# code (the settings UI isolates it itself), any other tag, the ``**``
+# emphasis markers, a whole Markdown link, label references and placeholders.
+_BIDI_KEEP_RE = re.compile(
+    r"(\u2066.*?\u2069|<code>.*?</code>|<[^>]*>|\*\*|\[%key:[^%]*%\]"
+    r"|\[[^\]]*\]\([^)]*\)|\{[^}]*\})",
+    re.S,
+)
+# shortcut: Hebrew and Arabic script blocks stand in for bidi classes R and AL,
+# which covers every right-to-left language Home Assistant offers.
+_RTL = "\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff"
+_WORD_CHAR = rf"[^\s{_RTL}\u200f]"
+_WORD = rf"{_WORD_CHAR}+"
+_LETTERED = rf"(?={_WORD_CHAR}*[^\W_{_RTL}]){_WORD}"
+# A run spans left-to-right words joined by spaces, from the first to the last
+# word with a letter or digit, and is judged and isolated as one unit:
+# isolating one word of a phrase that renders as written moves it to the
+# other end of the phrase.
+_NON_RTL_RUN_RE = re.compile(
+    rf"{_LETTERED}(?:(?:[^\S\n]+{_WORD})*[^\S\n]+{_LETTERED})?|{_WORD}"
+)
+
+
+def _reorders(token: str, before: str, after: str) -> bool:
+    """Whether ``token`` shows out of order in a right-to-left paragraph.
+
+    A reduced Unicode bidi algorithm (UAX #9) for one token with no
+    right-to-left letter, whose neighbours have the direction ``before`` and
+    ``after``: a single ``.``, ``,``, ``:`` or ``/`` between digits joins them
+    (W4), digits after a letter of the token run left to right (W7), and
+    punctuation or a space keeps its place only between two left-to-right
+    sides (N1, N2).
+    ``-`` and ``%`` never join digits here: after an Arabic letter they do not
+    (W2), so such a token counts as reordering in every right-to-left script.
+    A token with no letter and no ``:`` or ``/`` is a number, which the
+    paragraph shows in its own reading order: left alone.
+    """
+    kinds = [unicodedata.bidirectional(char) for char in token]
+    if "L" not in kinds and not {":", "/"} & set(token):
+        return False
+    for index in range(1, len(kinds) - 1):
+        if kinds[index - 1 : index + 2] == ["EN", "CS", "EN"]:
+            kinds[index] = "EN"
+    shape, strong = before, before
+    for kind in kinds:
+        if kind == "L":
+            strong = "L"
+            shape += "L"
+        elif kind == "EN":
+            shape += "L" if strong == "L" else "E"
+        else:
+            shape += "n"
+    shape += after
+    return bool(re.search("[LE]", shape[1:-1])) and any(
+        shape[run.start() - 1] + shape[run.end()] != "LL"
+        for run in re.finditer("n+", shape)
+    )
+
+
+def _isolate_run(
+    run: re.Match[str], placeholder_before: bool, placeholder_after: bool
+) -> str:
+    """One run of ``isolate_ltr_runs``, isolated if it would reorder.
+
+    ``placeholder_before``/``placeholder_after``: a placeholder sits on that
+    side of the text the run was found in.
+    """
+    found, start = run.group(), run.start()
+    # with unequal « and » counts the marks at the run's edges stay outside:
+    # unlike a bracket, bidi does not pair a quote mark with its partner
+    quotes = "«»" if found.count("«") != found.count("»") else ""
+    head = found.lstrip("(\"'" + quotes)
+    if start and not run.string[start - 1].isspace():
+        # a hyphen glued to a prefix letter (ב-http://) belongs to the prefix
+        head = head.removeprefix("-")
+    token = head.rstrip(".,;:!?)\"'" + quotes)
+    stripped = head[len(token) :]
+    if stripped[:2] in ("..", "::"):
+        # an ellipsis or a trailing :: is part of the token (fe80::)
+        token += stripped[: len(stripped) - len(stripped.lstrip(stripped[0]))]
+    lead, tail = found[: len(found) - len(head)], head[len(token) :]
+    at_start = start == 0 and not lead
+    at_end = run.end() == len(run.string) and not tail
+    before = "L" if placeholder_before and at_start else "R"
+    after = "L" if placeholder_after and at_end else "R"
+    if not _reorders(token, before, after):
+        return found
+    # a bracket pair does not pair across the isolate: keep both inside
+    if tail[:1] == ")" and token.count("(") > token.count(")"):
+        token, tail = token + ")", tail[1:]
+    if lead[-1:] == "(" and token.count(")") > token.count("("):
+        lead, token = lead[:-1], "(" + token
+    return f"{lead}\u2066{token}\u2069{tail}"
+
+
+def isolate_ltr_runs(text: str) -> str:
+    """``text`` with every left-to-right token that would reorder isolated.
+
+    Such a token (``https://``, ``[::1]``, ``2001:db8::/32``) goes between
+    U+2066 and U+2069; punctuation around it stays outside, where the
+    paragraph's direction places it. A placeholder beside a token counts as
+    left-to-right on that side, as its value usually is; any other kept span
+    counts as right-to-left.
+    """
+    pieces = _BIDI_KEEP_RE.split(text)
+    for index in range(0, len(pieces), 2):
+        isolate = partial(
+            _isolate_run,
+            placeholder_before=index > 0 and pieces[index - 1].startswith("{"),
+            placeholder_after=index + 1 < len(pieces)
+            and pieces[index + 1].startswith("{"),
+        )
+        pieces[index] = _NON_RTL_RUN_RE.sub(isolate, pieces[index])
+    return "".join(pieces)
+
+
+def isolated(locale: str, text: str) -> str:
+    """``text`` run through ``isolate_ltr_runs`` if ``locale``'s settings
+    catalog sets ``meta.dir`` to ``rtl``, else unchanged."""
+    pipeline = _pipeline()
+    meta = pipeline._load_json(pipeline.LOCALES_DIR / f"{locale}.json").get("meta", {})
+    return isolate_ltr_runs(text) if meta.get("dir") == "rtl" else text
