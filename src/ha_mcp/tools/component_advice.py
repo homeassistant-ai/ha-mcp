@@ -85,9 +85,13 @@ def raise_component_unusable(caps: ComponentCaps | None, without: str) -> NoRetu
     do, the suggestions do not repeat it in other words."""
     from .helpers import raise_tool_error
 
+    # The code follows the advice: an update where the component lacks the command.
+    outdated = caps is not None and bool(caps.missing) and not is_embedded_mode()
     raise_tool_error(
         create_error_response(
-            ErrorCode.COMPONENT_NOT_INSTALLED,
+            ErrorCode.COMPONENT_OUTDATED
+            if outdated
+            else ErrorCode.COMPONENT_NOT_INSTALLED,
             component_unusable_warning(caps, without),
             suggestions=["Retry the call once the component answers"],
         )
