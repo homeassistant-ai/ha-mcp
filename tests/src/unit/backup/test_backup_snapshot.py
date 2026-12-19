@@ -25,7 +25,6 @@ from homeassistant.core import HomeAssistant
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
-from ha_mcp.errors import ErrorCode
 from ha_mcp.tools.backup_snapshot import create_backup, list_backups
 from ha_mcp.tools.backup_snapshot_restore import restore_backup
 
@@ -98,7 +97,9 @@ class TestFullBackup:
         result = await create_backup(core_client, name="mine")
 
         assert result["name"] != "mine"
-        assert "the name 'mine' was not used" in result["warnings"][-1]
+        # The name Core stored the backup under, not a claim about Core's naming.
+        assert "'mine' was not sent" in result["warnings"][-1]
+        assert repr(result["name"]) in result["warnings"][-1]
 
     @pytest.mark.parametrize(
         ("mounts", "default_mount", "expected"),
@@ -212,13 +213,14 @@ class TestFullBackup:
         backup_install: BackupInstall,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A Supervisor install read as Core would pick an agent it does not have."""
+        """A Supervisor install read as Core would pick an agent it does not have:
+        only Core's unknown_command for supervisor/api says there is none."""
         await backup_install.core()
         await backup_install.configure(password=PASSWORD)
         monkeypatch.setattr(
             core_client,
-            "get_config",
-            AsyncMock(side_effect=HomeAssistantConnectionError("config unreachable")),
+            "send_websocket_message",
+            AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
         )
 
         with pytest.raises(ToolError):
@@ -291,56 +293,71 @@ class TestCustomBackup:
         assert _parts(result) == (True, True, [])
         assert "share" in result["folders"]
 
+    async def test_an_app_supervisor_does_not_have_is_left_out_as_it_does(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        """Supervisor makes the backup without an app it does not have; the
+        result is the backup Home Assistant lists, which names its apps, and
+        says which asked-for app it does not hold."""
+        await backup_install.supervisor()
+        await backup_install.configure(password=PASSWORD)
+
+        result = await create_backup(
+            core_client, include_addons=["core_mosquitto", "core_nope"]
+        )
+
+        assert _parts(result) == (False, False, ["core_mosquitto"])
+        assert (
+            "The backup Home Assistant lists does not hold core_nope."
+            in result["warnings"]
+        )
+
+    async def test_a_backup_of_nothing_is_home_assistants_refusal(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        """A custom backup that selects nothing goes to Home Assistant, whose
+        Supervisor client refuses it before any request reaches Supervisor."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(password=PASSWORD)
+
+        with pytest.raises(ToolError):
+            await create_backup(core_client, include_homeassistant=False)
+
+        assert supervisor.backup_requests == []
+        assert await backup_install.listed() == {}
+
     @pytest.mark.parametrize(
-        ("supervised", "given", "reasons"),
+        ("supervised", "given", "core_says"),
         [
             pytest.param(
                 True,
-                {"include_homeassistant": False},
-                ["nothing is selected"],
-                id="empty",
-            ),
-            pytest.param(
-                True,
                 {"include_database": True},
-                ["set include_homeassistant=true with it"],
+                "Cannot create a backup with database but without Home Assistant",
                 id="database-alone",
             ),
             pytest.param(
                 True,
-                {"include_all_addons": True, "include_addons": ["core_ssh"]},
-                ["exclude each other"],
+                {"include_all_addons": True, "include_addons": ["core_mosquitto"]},
+                "Cannot include all addons and specify specific addons",
                 id="all-and-some-apps",
             ),
             pytest.param(
                 False,
                 {"include_homeassistant": True, "include_folders": ["share"]},
-                ["need a Supervisor install"],
+                "Addons and folders are not supported by core backup",
                 id="core-folders",
-            ),
-            pytest.param(
-                False,
-                {"include_addons": ["core_ssh"]},
-                ["need a Supervisor install"],
-                id="core-apps",
-            ),
-            pytest.param(
-                True,
-                {"include_addons": ["core_mosquitto", "core_nope"]},
-                ["apps not installed: core_nope"],
-                id="app-not-installed",
             ),
         ],
     )
-    async def test_selection_that_fails_holds_nothing_or_drops_an_app_is_refused(
+    async def test_a_selection_home_assistant_refuses_gets_its_refusal(
         self,
         core_client: HomeAssistantClient,
         backup_install: BackupInstall,
         supervised: bool,
         given: dict[str, Any],
-        reasons: list[str],
+        core_says: str,
     ) -> None:
-        """Supervisor leaves an app that is not installed out without an error."""
+        """Core's backup manager judges the parts, not a copy of its rules."""
         if supervised:
             await backup_install.supervisor()
         else:
@@ -350,31 +367,15 @@ class TestCustomBackup:
         with pytest.raises(ToolError) as exc_info:
             await create_backup(core_client, **given)
 
-        assert ErrorCode.VALIDATION_INVALID_PARAMETER.value in str(exc_info.value)
-        for reason in reasons:
-            assert reason in str(exc_info.value)
+        assert core_says in str(exc_info.value)
         assert await backup_install.listed() == {}
-
-    async def test_unreadable_app_list_starts_no_backup(
-        self, core_client: HomeAssistantClient, backup_install: BackupInstall
-    ) -> None:
-        supervisor = await backup_install.supervisor()
-        await backup_install.configure(password=PASSWORD)
-        supervisor.apps_unreadable = True
-
-        with pytest.raises(ToolError):
-            await create_backup(core_client, include_addons=["core_ssh"])
-
-        assert supervisor.backup_requests == []
 
     async def test_note_of_a_custom_backup_names_only_the_password(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:
-        """No app list is read without include_addons, and the full-backup
-        sentences do not describe a custom backup."""
-        supervisor = await backup_install.supervisor()
+        """The full-backup sentences do not describe a custom backup."""
+        await backup_install.supervisor()
         await backup_install.configure(password=PASSWORD)
-        supervisor.apps_unreadable = True
 
         result = await create_backup(core_client, include_homeassistant=True)
 

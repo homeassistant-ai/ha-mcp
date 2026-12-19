@@ -483,7 +483,10 @@ class AssistPipelineTools:
             )
             if deleted is not None:
                 out["deleted_pipeline"] = deleted
-            if warnings := _failed_target_warnings(out["result"]):
+            answer = out["result"]
+            if "/" not in command and isinstance(answer, dict):
+                answer = answer.get("response")  # a service's, under its key
+            if warnings := _failed_target_warnings(answer):
                 out.setdefault("warnings", []).extend(warnings)
             return out
         except ToolError:

@@ -186,6 +186,34 @@ async def test_every_zone_row_has_the_same_shape(
     assert set(stored) == set(home)
 
 
+async def test_a_zone_row_carries_the_zone_state_core_serves(
+    request: pytest.FixtureRequest,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+) -> None:
+    """Who is in a zone and how many are there is the zone entity's state:
+    with the component every attribute Core puts on it reaches the caller;
+    the route without it keeps the persons it always gave."""
+    tools = ZoneTools(core_client)
+    created = await _create(tools)
+    hass.states.async_set(
+        "person.pat", "Office", {ATTR_IN_ZONES: [created["entity_id"]]}
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(created["entity_id"])
+    assert state is not None
+
+    rows = {z["entity_id"]: z for z in (await tools.ha_get_zone())["zones"]}
+
+    row = rows[created["entity_id"]]
+    if request.node.callspec.params["core_client"] == "component":
+        assert row["state"] == state.state
+        assert set(state.attributes) <= set(row)
+    else:
+        assert row["persons"] == state.attributes["persons"]
+        assert "state" not in row
+
+
 async def test_core_names_a_missing_coordinate(
     core_client: HomeAssistantClient,
 ) -> None:

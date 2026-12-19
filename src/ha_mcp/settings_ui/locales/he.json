@@ -94,7 +94,7 @@
     "transfer.permissions_changed": "ההרשאות של File & YAML Tools השתנו במהלך הייבוא. הייבוא נעצר וההרשאות נשמרו. יש לייבא שוב את הקובץ.",
     "transfer.component_outdated": "יש לעדכן את HA-MCP ב־Marketplace, להפעיל מחדש את Home Assistant ולייבא שוב. הגרסה המותקנת של File & YAML Tools אינה יכולה לבטל ייבוא הרשאות שנכשל.",
     "server.sidecar.disable": "השבתה לצמיתות של שרת ההגדרות",
-    "server.sidecar.disable_title": "משבית לצמיתות את ממשק ההגדרות: עוצר את השרת הזה וכותב את הקובץ ⁦~/.ha-mcp/settings_ui_disabled⁩ כדי שהשרת לא יופעל שוב בהפעלות עתידיות של ha-mcp. כדי להפעיל אותו מחדש יש למחוק את הקובץ.",
+    "server.sidecar.disable_title": "משבית לצמיתות את ממשק ההגדרות: עוצר את השרת הזה וכותב את הקובץ ~/.ha-mcp/settings_ui_disabled כדי שהשרת לא יופעל שוב בהפעלות עתידיות של ha-mcp. כדי להפעיל אותו מחדש יש למחוק את הקובץ.",
     "backups.loading": "מצב הגיבויים בטעינה…",
     "backups.filter.domain": "תחום (למשל automation)",
     "backups.filter.domain_aria": "סינון גיבויים לפי תחום",
@@ -205,7 +205,7 @@
     "features.enable_filesystem_tools.label": "הפעלת כלי מערכת קבצים (בטא)",
     "features.enable_filesystem_tools.help": "מגדיר HAMCP_ENABLE_FILESYSTEM_TOOLS=true. מאפשר קריאה וכתיבה ישירה במערכת הקבצים של Home Assistant. אזהרה: כך ניתנת לשרת MCP גישה ישירה לקבצים רגישים במערכת שלך. יש להפעיל רק אם אפשר לסמוך על עוזר הבינה המלאכותית בביצוע פעולות בקבצים. כלים לגישה ישירה לקבצים עשויים לעקוף את ההגדרה ״[%key:features.redact_secrets.label%]״ ואת נראות הישויות. נדרשת הפעלה מחדש. האפשרות דורשת שהמתג הראשי ״[%key:features.enable_beta_features.label%]״ שלמעלה (ובממשק ההגדרות) יהיה מופעל. כשהוא כבוי, אין ערך להגדרה זו בזמן ריצה.",
     "features.enable_code_mode.label": "הפעלת סביבה מבודדת לכלים מותאמים אישית (בטא)",
-    "features.enable_code_mode.help": "תכונת בטא: דורשת שהמתג הראשי \"[%key:features.enable_beta_features.label%]\" יהיה מופעל, ונדרשת הפעלה מחדש כדי להיכנס לתוקף. מפעילה את הכלי ha_manage_custom_tool, המאפשר לעוזרֵי AI ליצור, להריץ, לשמור ולמחק כלי Python מותאמים אישית כאשר אין כלי מובנה שיכול לטפל בבקשה. הקוד פועל בארגז חול מוגבל ומאובטח ללא גישה עצמאית למערכת הקבצים או לרשת. הכלים עצמם נהנים מאותה גישה שיש ל־HA-MCP עצמו ל־HA REST API (api_get/api_post), לפקודות WebSocket‏ (ws_send) ולכלי MCP קיימים (call_tool), ויכולים להסיר כלי שמור (delete_saved_tool). כלים שמורים נשמרים כברירת מחדל (ב־⁦/data/saved_tools.json⁩ באפליקציה, וב־⁦.ha_mcp/saved_tools.json⁩ בספריית התצורה של Home Assistant עבור השרת פנימי־תהליך) והם גלויים לכל לקוח שיכול להתחבר. אזהרה: כלי זה רחב במתכוון, ונועד לשמש כפתח מילט. הוא יכול לבצע כמעט כל פעולה שמנהל מערכת יכול לבצע בממשק של Home Assistant, כולל שינוי הגדרות HA-MCP. הוא אינו מיועד לשימוש ללא השגחה. ראו את docs/beta.md לגבי מגבלות ידועות.",
+    "features.enable_code_mode.help": "תכונת בטא: דורשת שהמתג הראשי \"[%key:features.enable_beta_features.label%]\" יהיה מופעל, ונדרשת הפעלה מחדש כדי להיכנס לתוקף. מפעילה את הכלי ha_manage_custom_tool, המאפשר לעוזרֵי AI ליצור, להריץ, לשמור ולמחק כלי Python מותאמים אישית כאשר אין כלי מובנה שיכול לטפל בבקשה. הקוד פועל בארגז חול מוגבל ומאובטח ללא גישה עצמאית למערכת הקבצים או לרשת. הכלים עצמם נהנים מאותה גישה שיש ל־HA-MCP עצמו ל־HA REST API (api_get/api_post), לפקודות WebSocket (ws_send) ולכלי MCP קיימים (call_tool), ויכולים להסיר כלי שמור (delete_saved_tool). כלים שמורים נשמרים כברירת מחדל (ב־/data/saved_tools.json באפליקציה, וב־.ha_mcp/saved_tools.json בספריית התצורה של Home Assistant עבור השרת פנימי־תהליך) והם גלויים לכל לקוח שיכול להתחבר. אזהרה: כלי זה רחב במתכוון, ונועד לשמש כפתח מילט. הוא יכול לבצע כמעט כל פעולה שמנהל מערכת יכול לבצע בממשק של Home Assistant, כולל שינוי הגדרות HA-MCP. הוא אינו מיועד לשימוש ללא השגחה. ראו את docs/beta.md לגבי מגבלות ידועות.",
     "features.enable_lite_docstrings.label": "הפעלת תיעוד מקוצר לכלים (בטא)",
     "features.enable_lite_docstrings.help": "תכונת בטא שמחליפה את התיעוד של 15 כלים עתירי טקסט של ha-mcp (ha_config_get_automation, ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) בגרסאות קצרות. פרטי הסכמה והדוגמאות זמינים דרך ha_get_skill_guide או משאב skill:// שלו. חריג אחד: ha_report_issue מפנה לשדה instructions בתגובה שלו. אזהרה: האפשרות מצמצמת שימוש בטוקנים בתחילת השיחה, אבל עלולה לפגוע בביצועי מודל השפה. התיאורים הקצרים מסתמכים על כך שהמודל יפעיל את כלי המדריך או יקרא את המשאב לקבלת פרטים. חלק מהמודלים ידלגו על הקריאה הנוספת ויקבלו פחות הנחיות. מומלץ לשלב עם לקוח שתומך במשאבי MCP או להפעיל enable_tool_search. נדרשת הפעלה מחדש. האפשרות דורשת שהמתג הראשי ״[%key:features.enable_beta_features.label%]״ שלמעלה (ובממשק ההגדרות) יהיה מופעל. כשהוא כבוי, אין ערך להגדרה זו בזמן ריצה.",
     "features.enable_dashboard_screenshot.label": "הפעלת צילומי מסך של לוחות בקרה (בטא)",
@@ -239,12 +239,12 @@
     "status.restarting": "בהפעלה מחדש…",
     "status.waiting_addon": "בהמתנה לחזרת היישום (תוסף) לפעולה…",
     "status.waiting_server": "בהמתנה לחזרת שרת HA-MCP לפעולה…",
-    "errors.javascript": "שגיאת JS במיקום {where}: ‏{message}",
+    "errors.javascript": "שגיאת JS במיקום {where}: {message}",
     "errors.async": "שגיאה בפעולה אסינכרונית: {message}",
     "errors.network": "שגיאת רשת: {message}",
-    "errors.network_endpoint": "שגיאת רשת בגישה אל {endpoint}: ‏{message}",
-    "errors.http_endpoint": "נקודת הקצה {endpoint} החזירה HTTP {status} ‏{detail}",
-    "errors.json_endpoint": "לא ניתן היה לפענח את התגובה מ־{endpoint} כ־JSON: ‏{message}",
+    "errors.network_endpoint": "שגיאת רשת בגישה אל {endpoint}: {message}",
+    "errors.http_endpoint": "נקודת הקצה {endpoint} החזירה HTTP {status} {detail}",
+    "errors.json_endpoint": "לא ניתן היה לפענח את התגובה מ־{endpoint} כ־JSON: {message}",
     "errors.render": "הצגת הממשק נכשלה: {message} (פרטי המחסנית זמינים בכלי הפיתוח של הדפדפן)",
     "errors.save_failed": "השמירה נכשלה",
     "errors.save_failed_detail": "השמירה נכשלה: {message}",
@@ -274,8 +274,8 @@
     "notice.stdio.migrate": "מדריך מעבר",
     "notice.restart.sidecar": "⚠ השינויים נשמרו. כדי להחיל אותם יש לסגור את לקוח MCP לחלוטין ולפתוח אותו מחדש. כלים מושבתים יוסרו מרשימת כלי MCP באתחול הבא. לאחר מכן יש להתחיל שיחה חדשה.",
     "notice.restart.standalone": "⚠ השינויים נשמרו. כדי להחיל אותם יש להפעיל מחדש את התהליך ha-mcp, לרענן את רשימת כלי MCP בלקוח הבינה המלאכותית (במחבר מותאם אישית של Claude Desktop יש לנתק ולחבר אותו מחדש. אם השרת מוגדר ב־claude_desktop_config.json, יש לסגור ולפתוח מחדש את Claude Desktop) ולהתחיל שיחה חדשה.",
-    "server.sidecar.confirm_disable": "⚠ להשבית לצמיתות את שרת ההגדרות?\n\nהשרת ייעצר ויישמר סמן שמונע ממנו להתחיל לפעול מחדש. כדי לשחזר גישה יש למחוק את ⁦~/.ha-mcp/settings_ui_disabled⁩ ולהסיר את משתנה הסביבה HA_MCP_DISABLE_SETTINGS_UI. להמשיך?",
-    "tools.empty": "לא נמצאו כלים. התהליך הנלווה קורא את ⁦~/.ha-mcp/tool_metadata.json⁩. אם הקובץ חסר או ריק, יש להפעיל מחדש את לקוח MCP. פרטים נוספים מופיעים ב־⁦~/.ha-mcp/sidecar.log⁩.",
+    "server.sidecar.confirm_disable": "⚠ להשבית לצמיתות את שרת ההגדרות?\n\nהשרת ייעצר ויישמר סמן שמונע ממנו להתחיל לפעול מחדש. כדי לשחזר גישה יש למחוק את ~/.ha-mcp/settings_ui_disabled ולהסיר את משתנה הסביבה HA_MCP_DISABLE_SETTINGS_UI. להמשיך?",
+    "tools.empty": "לא נמצאו כלים. התהליך הנלווה קורא את ~/.ha-mcp/tool_metadata.json. אם הקובץ חסר או ריק, יש להפעיל מחדש את לקוח MCP. פרטים נוספים מופיעים ב־~/.ha-mcp/sidecar.log.",
     "tools.group_count": "{enabled}/{total} מופעלים",
     "tools.group_toggle_title": "הפעלה או השבתה של כל הכלים בקבוצה זו",
     "tools.badges.mandatory": "חובה",
@@ -317,7 +317,7 @@
     "backup.fields.auto_backup_retain_per_entity.label": "מספר גיבויים אוטומטיים לשמירה (לכל ישות)",
     "backup.fields.auto_backup_retain_per_entity.help": "מספר תמונות המצב המרבי שנשמר לכל ישות. בכל גיבוי חדש, תמונות המצב הישנות ביותר מעבר למכסה יימחקו.",
     "backup.fields.auto_backup_dir.label": "תיקיית גיבויים חלופית",
-    "backup.fields.auto_backup_dir.help": "יש להשאיר ריק לשימוש בברירת המחדל: ⁦/data/ha_mcp_backups⁩ ביישום (תוסף), או תיקיית המשנה ⁦backups/⁩ בתיקיית הנתונים של ha-mcp בשיטות התקנה אחרות. אם כבר נשמרו תמונות מצב בנתיב ברירת המחדל הישן, ימשיך להיעשות בו שימוש. הנתיב הנוכחי מופיע במצב הגיבוי. אפשר גם להזין נתיב מוחלט.",
+    "backup.fields.auto_backup_dir.help": "יש להשאיר ריק לשימוש בברירת המחדל: /data/ha_mcp_backups ביישום (תוסף), או תיקיית המשנה backups/ בתיקיית הנתונים של ha-mcp בשיטות התקנה אחרות. אם כבר נשמרו תמונות מצב בנתיב ברירת המחדל הישן, ימשיך להיעשות בו שימוש. הנתיב הנוכחי מופיע במצב הגיבוי. אפשר גם להזין נתיב מוחלט.",
     "backup.fields.auto_backup_calendar_lookahead_days.label": "טווח אירועי יומן עתידיים (ימים)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "כמה ימים קדימה לחפש אירועי יומן לצורך תמונת מצב לפני עריכה.",
     "backup.fields.enable_snapshot_delete.label": "לאפשר מחיקת תמונות מצב",
@@ -382,13 +382,13 @@
     "filesystem.custom.save": "שמירת נתיבים",
     "filesystem.custom.saved_rejected": "נשמר. נתיבים שנדחו (חסומים או לא תקינים): {paths}",
     "oauth_callbacks.title": "כתובות חזרה מורשות ל־OAuth",
-    "oauth_callbacks.help": "כשמצב האימות הוא כתובת webhook סודית, לקוח שנכנס באמצעות OAuth מוחזר רק לכתובת חזרה שמופיעה ברשימה. אם הכתובת אינה רשומה, יוצג דף שמסביר כיצד להוסיף אותה. יש להזין כתובת אחת בכל שורה, בדיוק כפי שהיא נשלחת מהלקוח. כתובת חזרה מקומית מסוג loopback עם <code>http://</code> ‏(127.0.0.1, [::1] או localhost) תואמת בכל פורט. לקוחות שמתחברים בלי כניסה באמצעות OAuth אינם צריכים רשומה. השינויים יחולו בכניסה הבאה ללא הפעלה מחדש.",
+    "oauth_callbacks.help": "כשמצב האימות הוא כתובת webhook סודית, לקוח שנכנס באמצעות OAuth מוחזר רק לכתובת חזרה שמופיעה ברשימה. אם הכתובת אינה רשומה, יוצג דף שמסביר כיצד להוסיף אותה. יש להזין כתובת אחת בכל שורה, בדיוק כפי שהיא נשלחת מהלקוח. כתובת חזרה מקומית מסוג loopback עם <code>http://</code> (<code>127.0.0.1</code>, <code>[::1]</code> או <code>localhost</code>) תואמת בכל פורט. לקוחות שמתחברים בלי כניסה באמצעות OAuth אינם צריכים רשומה. השינויים יחולו בכניסה הבאה ללא הפעלה מחדש.",
     "oauth_callbacks.default": "רשימת ברירת המחדל: {urls}",
     "oauth_callbacks.inactive": "הרשימה אינה בשימוש כרגע. היא חלה רק כשגישה מרחוק פעילה ומצב האימות הוא כתובת webhook סודית.",
-    "oauth_callbacks.allow_any": "הרשימה מושבתת: ההגדרה שמאפשרת כל כתובת חזרה ל־OAuth מופעלת במסך ההגדרה, ולכן כל כתובת חזרה עם https:// או כתובת מקומית מסוג loopback מתקבלת.",
+    "oauth_callbacks.allow_any": "הרשימה מושבתת: ההגדרה שמאפשרת כל כתובת חזרה ל־OAuth מופעלת במסך ההגדרה, ולכן כל כתובת חזרה עם <code>https://</code> או כתובת מקומית מסוג loopback מתקבלת.",
     "oauth_callbacks.save": "שמירת כתובות חזרה",
     "oauth_callbacks.reset": "שחזור ברירת המחדל",
-    "oauth_callbacks.invalid": "לא נשמר. אי אפשר להשתמש בכתובות החזרה הבאות: {urls}. יש להשתמש ב־https://, או ב־http:// בכתובות 127.0.0.1, [::1] או localhost, בלי שם משתמש, סיסמה או ‎#fragment.",
+    "oauth_callbacks.invalid": "לא נשמר. אי אפשר להשתמש בכתובות החזרה הבאות: {urls}. יש להשתמש ב־https://, או ב־http:// בכתובות 127.0.0.1, [::1] או localhost, בלי שם משתמש, סיסמה או #fragment.",
     "oauth_callbacks.saved": "נשמר. יחול בכניסה הבאה.",
     "oauth_callbacks.load_failed": "לא ניתן היה לטעון את רשימת כתובות החזרה (HTTP {status}). יש לטעון מחדש את הדף ולנסות שוב.",
     "oauth_callbacks.load_error": "לא ניתן היה לטעון את רשימת כתובות החזרה כי הבקשה נכשלה. יש לטעון מחדש את הדף ולנסות שוב.",
@@ -398,10 +398,10 @@
     "origins.beta_legacy_bridge": "הופעל אוטומטית במצב התאימות ליישום מדור קודם (תוסף). כדי לשלוט בהגדרה יש לקבוע במפורש את <code>enable_beta_features</code> במסך התצורה. (משתנה סביבה: {variable})",
     "origins.addon_runtime": "נקבע על ידי סביבת הריצה של היישום (תוסף) בניהול Supervisor. אי אפשר לשנות כאן. (משתנה סביבה: {variable})",
     "origins.display_only": "תצוגה בלבד. השינוי מתבצע במשתנה סביבה או בהגדרות היישום (תוסף).",
-    "features.errors.network": "מתגי התכונות אינם זמינים (שגיאת רשת בגישה אל ⁦/api/settings/features⁩).",
+    "features.errors.network": "מתגי התכונות אינם זמינים (שגיאת רשת בגישה אל <code>/api/settings/features</code>).",
     "features.errors.http": "מתגי התכונות אינם זמינים (HTTP {status}).",
     "features.errors.json": "התגובה עם מתגי התכונות אינה JSON תקין.",
-    "advanced.errors.network": "ההגדרות המתקדמות אינן זמינות (שגיאת רשת בגישה אל ⁦/api/settings/advanced⁩).",
+    "advanced.errors.network": "ההגדרות המתקדמות אינן זמינות (שגיאת רשת בגישה אל <code>/api/settings/advanced</code>).",
     "advanced.errors.http": "ההגדרות המתקדמות אינן זמינות (HTTP {status}).",
     "advanced.errors.json": "התגובה עם ההגדרות המתקדמות אינה JSON תקין.",
     "advanced.sidecar.stdio_only": "זמין במצב stdio בלבד. לשרת HTTP זה אין תהליך נלווה של ממשק ההגדרות שאפשר להצמיד.",
@@ -807,8 +807,8 @@
       "description": "מפיק תמונות של תצוגת לוח בקרה מסוג Lovelace ב־Home Assistant."
     },
     "ha_get_device": {
-      "title": "קריאת מכשיר (כולל Zigbee/ZHA/Z2M, ‏Z-Wave ו־Matter)",
-      "description": "מציג פרטי מכשירים בחלוקה לעמודים, כולל מכשירי Zigbee ‏(ZHA/Z2M) ו־Z-Wave JS."
+      "title": "קריאת מכשיר (כולל Zigbee/ZHA/Z2M, Z-Wave ו־Matter)",
+      "description": "מציג פרטי מכשירים בחלוקה לעמודים, כולל מכשירי Zigbee (ZHA/Z2M) ו־Z-Wave JS."
     },
     "ha_get_entity": {
       "title": "קריאת ישות",
@@ -844,7 +844,7 @@
     },
     "ha_get_system_health": {
       "title": "בדיקת תקינות המערכת (כולל רשתות ZHA/Z-Wave/Thread/Matter)",
-      "description": "בודק את תקינות Home Assistant, כולל רשתות Zigbee ‏(ZHA), ‏Z-Wave JS, ‏Thread ו־Matter."
+      "description": "בודק את תקינות Home Assistant, כולל רשתות Zigbee (ZHA), Z-Wave JS, Thread ו־Matter."
     },
     "ha_get_todo": {
       "title": "קריאת רשימות משימות",
@@ -900,7 +900,7 @@
     },
     "ha_manage_radio": {
       "title": "ניהול תקשורת אלחוטית (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "ניהול Z-Wave, ‏Zigbee ‏(ZHA), ‏Matter ו־Thread באמצעות פקודות WebSocket והשירותים של האינטגרציות המתאימות."
+      "description": "ניהול Z-Wave, Zigbee (ZHA), Matter ו־Thread באמצעות פקודות WebSocket והשירותים של האינטגרציות המתאימות."
     },
     "ha_manage_security_policy": {
       "title": "ניהול מדיניות אבטחה",

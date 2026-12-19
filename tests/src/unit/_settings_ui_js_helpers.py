@@ -20,6 +20,9 @@ def policy_panel_dom() -> str:
     """
     extras = """
       <div id="policy-pending-list" class="backup-empty"></div><div id="policy-pending-announcement"></div>
+      <div id="policy-pending-bulk" hidden>
+        <button id="policy-approve-all-btn"></button><button id="policy-deny-all-btn"></button>
+      </div>
       <div id="policy-load-error" style="display:none"></div>
       <h3 id="policy-rules-title"></h3>
       <div id="policy-rules-empty" style="display:none"></div>

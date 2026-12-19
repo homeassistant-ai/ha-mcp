@@ -149,7 +149,7 @@ def _read_blueprint_file(hass: HomeAssistant, domain: str, path: str) -> _Bluepr
         return _UNREADABLE_BLUEPRINT
     try:
         # Instance form (not yaml.load) mirrors the component's existing
-        # _PackagesDirLoader usage; _BlueprintLoader is a SafeLoader subclass,
+        # _BindingsLoader usage; _BlueprintLoader is a SafeLoader subclass,
         # so no !!python/object can construct arbitrary types.
         loader = _BlueprintLoader(text)
         try:

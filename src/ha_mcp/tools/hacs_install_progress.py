@@ -102,8 +102,11 @@ async def install_progress(
     finally:
         try:
             # Core sends an install's last progress before its answer, so
-            # what is queued now is all of it; releasing drops the queue.
-            queue.put_nowait(_END)
+            # what is queued now is all of it; releasing drops the queue. A
+            # closed socket has shut it down already, and the install's own
+            # error is what the caller is told.
+            with contextlib.suppress(asyncio.QueueShutDown):
+                queue.put_nowait(_END)
             await asyncio.wait({forwarder}, timeout=_DRAIN_TIMEOUT)
             forwarder.cancel()
             [ended] = await asyncio.gather(forwarder, return_exceptions=True)

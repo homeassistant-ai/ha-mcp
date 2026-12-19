@@ -11,6 +11,7 @@ sync's own no-op check, run by the locale-sync workflow on the real tree.
 
 from __future__ import annotations
 
+import importlib
 import os
 import subprocess
 import sys
@@ -20,6 +21,9 @@ import httpx
 import pytest
 
 from ._locale_sync_repo import REPO_ROOT, LocaleRepo, Request, answer
+
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+parity_fault = importlib.import_module("locale_rules").parity_fault
 
 
 @pytest.fixture
@@ -207,6 +211,8 @@ class TestValidate:
                 "call ha_get_skill_guide, then ha_get_skill_guide again",
                 "rufe ha_get_skill_guide, dann wrong_tool erneut",
             ),
+            ("under /share", "\u05ea\u05d7\u05ea \u2066/share\u2069"),
+            ("under /share", "\u05ea\u05d7\u05ea \u200f/share"),
         ],
     )
     def test_rejects_output_the_merge_gate_would_refuse(
@@ -219,13 +225,29 @@ class TestValidate:
         red every day, the push is held back whole, and the run re-spends its
         quota planning work it cannot land. One rejection and one retry costs
         a single string instead. The first three cases are the faults #2180
-        repaired by hand; the rest are a wrong unit, a dropped unit, and a
-        repeated identifier the translation corrupts once.
+        repaired by hand; the rest are a wrong unit, a dropped unit, a
+        repeated identifier the translation corrupts once, and a path inside
+        bidi isolates or behind a mark.
         """
         assert _translate(repo, english, bad) is None, (
             f"the engine's {bad!r} for {english!r} was written, which the "
-            "merge-time literal-parity check refuses"
+            "merge-time parity check refuses"
         )
+
+    @pytest.mark.parametrize(
+        "char",
+        [
+            "\u061c",
+            "\u200e",
+            "\u200f",
+            *map(chr, range(0x202A, 0x202F)),
+            *map(chr, range(0x2066, 0x206A)),
+        ],
+    )
+    def test_the_merge_gate_names_every_bidi_character(self, char: str) -> None:
+        """The comparison the merge gate runs names each mark and control."""
+        fault = parity_fault("under /share", f"\u05ea\u05d7\u05ea {char}/share")
+        assert fault == f"bidi controls ['U+{ord(char):04X}']"
 
     @pytest.mark.parametrize(
         ("translated", "accepted"),
@@ -245,6 +267,19 @@ class TestValidate:
         """
         english = "Five wrong PINs within five minutes close the channel."
         _expect(repo, english, translated, accepted=accepted)
+
+    @pytest.mark.parametrize(
+        ("english", "translated"),
+        [
+            ("from <code>127.0.0.1</code>", "von <code>127.0.0.1</code>"),
+            ("<code>x</code>5 times", "5 Mal <code>x</code>"),
+        ],
+    )
+    def test_a_tag_before_a_number_is_no_comparison(
+        self, repo: LocaleRepo, english: str, translated: str
+    ) -> None:
+        """``<code>127`` and ``</code>5`` are markup, not "code > 127" or "code > 5"."""
+        _expect(repo, english, translated, accepted=True)
 
     def test_markup_rules_apply_only_to_messages(self, repo: LocaleRepo) -> None:
         """Tool and component strings render through escapeHtml / HA core, so

@@ -241,14 +241,18 @@ _SCENARIOS = [
     _Scenario(
         id="unknown_category_warns",
         ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
-        # exclude_hidden keeps the config active (a config with only an unknown
-        # category reads as inactive, so the search would carry no visibility);
-        # it hides nothing here. Every category Core has is known.
+        # exclude_hidden hides nothing here. Every category Core has is known.
         config=VisibilityConfig(
             enabled=True,
             exclude_categories=[*(c.value for c in EntityCategory), "bogus"],
             exclude_hidden=True,
         ),
+    ),
+    _Scenario(
+        id="only_an_unknown_category_warns",
+        ents=(_Ent("light.vismark_a"), _Ent("light.vismark_b")),
+        # The component judges the names, so the search carries the config.
+        config=VisibilityConfig(enabled=True, exclude_categories=["bogus"]),
     ),
     _Scenario(
         id="empty_registry_allowlist_warns",

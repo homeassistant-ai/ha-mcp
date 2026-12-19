@@ -214,8 +214,8 @@ async def test_a_file_whose_yaml_is_not_a_mapping_is_no_refusal(
 @pytest.mark.parametrize(
     ("file", "named"),
     [
-        pytest.param("packages/.lights.yaml", "starts with a dot", id="dot file"),
-        pytest.param("packages/.old/lights.yaml", "starts with a dot", id="dot folder"),
+        pytest.param("packages/.lights.yaml", "skips '.lights.yaml'", id="dot file"),
+        pytest.param("packages/.old/lights.yaml", "skips '.old'", id="dot folder"),
         pytest.param("packages/_lights.yaml", "invalid slug", id="leading underscore"),
         pytest.param("packages/Lights.yaml", "invalid slug", id="capital letter"),
     ],

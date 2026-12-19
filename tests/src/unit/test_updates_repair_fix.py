@@ -8,14 +8,18 @@ fix-flow REST endpoints do.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
 from homeassistant.components.repairs import repairs_flow_manager
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 
 from ha_mcp.tools.tools_updates import UpdateTools
 
+from ._command_faults import registry_lookup_failing
+from ._held_command import held_command
 from ._repair_flows_core import (
     ABORT,
     CODE,
@@ -29,9 +33,11 @@ from ._repair_flows_core import (
     UNFIXABLE,
     issue_exists,
     open_fix_flows,
+    raise_issue,
 )
 from ._repair_flows_core import fix_tools as fix_tools
 from ._tool_errors import rejected_call_body
+from ._tools_addons_core import outwait, timers
 
 WITH_COMPONENT = pytest.mark.parametrize(
     "flow_client", ["with_component"], indirect=True
@@ -63,6 +69,61 @@ async def test_the_first_call_returns_cores_step_and_its_answer_fixes_the_issue(
     assert fixed["step"]["type"] == "create_entry"
     assert not issue_exists(hass, CONFIRM)
     assert open_fix_flows(hass) == {}
+
+
+async def test_a_fix_whose_issue_core_still_holds_is_not_reported_fixed(
+    hass: HomeAssistant, fix_tools: UpdateTools
+) -> None:
+    """The integration files the issue again as soon as Core deletes it; what
+    Core holds after the flow decides ``fixed``, not the step's type."""
+
+    @callback
+    def file_again(event: Event[ir.EventIssueRegistryUpdatedData]) -> None:
+        if event.data["action"] == "remove" and event.data["issue_id"] == CONFIRM:
+            raise_issue(hass, CONFIRM)
+
+    hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, file_again)
+    opened = await _fix(fix_tools, CONFIRM)
+
+    result = await _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], config={})
+
+    assert result["step"]["type"] == "create_entry"
+    assert issue_exists(hass, CONFIRM)
+    assert result["fixed"] is False
+
+
+async def test_a_fix_whose_issue_cannot_be_read_back_says_so(
+    hass: HomeAssistant, fix_tools: UpdateTools
+) -> None:
+    """The flow ran; Core refusing the readback leaves ``fixed`` unknown, with
+    Core's reason, instead of a guess."""
+    opened = await _fix(fix_tools, CONFIRM)
+
+    with registry_lookup_failing(hass, "repairs/get_issue_data"):
+        result = await _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], config={})
+
+    assert result["fixed"] is None
+    assert any("registry unavailable" in w for w in result["warnings"])
+
+
+async def test_a_fix_whose_issue_read_back_gets_no_answer_says_so(
+    hass: HomeAssistant, fix_tools: UpdateTools
+) -> None:
+    """The flow ran; a read-back Core never answers leaves ``fixed`` unknown
+    with a warning, instead of failing a fix that is done."""
+    opened = await _fix(fix_tools, CONFIRM)
+    before = timers(hass)
+
+    async with held_command(hass, "repairs/get_issue_data") as reading:
+        call = asyncio.create_task(
+            _fix(fix_tools, CONFIRM, flow_id=opened["flow_id"], config={})
+        )
+        await reading.reached_by(call)
+        await outwait(hass, 29, 30, before)
+        result = await call
+
+    assert result["fixed"] is None
+    assert any("could not be read" in w for w in result["warnings"])
 
 
 @WITH_COMPONENT

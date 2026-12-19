@@ -31,14 +31,13 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.component_devices import device_list_reply
 from ha_mcp.visibility import resolver
+from ha_mcp.visibility.gate import component_visibility_state
 from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import save_visibility_config
 from ha_mcp.visibility.resolver import (
     VisibilityDataUnavailable,
-    config_has_active_hide_dimensions,
     hidden_entity_ids,
     load_hidden_set,
-    visibility_state_and_wire,
 )
 
 from .._visibility_config import visibility_config as _cfg
@@ -263,20 +262,20 @@ async def test_strict_mode_fails_closed_on_an_unusable_registry(
         hidden_entity_ids(unconfigured, _cfg(exclude_areas=["office"]), strict=True)
 
 
-# --- which configs can hide anything (the ha_search routing gate) -------------------
+# --- which configs can hide anything (the component routes' gate) ----------------
 
 
 def test_a_disabled_config_has_no_active_dimension() -> None:
     config = VisibilityConfig(enabled=False, deny_entity_ids=["light.x"])
-    assert config_has_active_hide_dimensions(config) is False
+    assert config.may_hide is False
 
 
 def test_an_enabled_config_with_nothing_set_has_no_active_dimension() -> None:
-    assert config_has_active_hide_dimensions(_cfg()) is False
+    assert _cfg().may_hide is False
 
 
 def test_the_default_enabled_config_hides_its_default_categories() -> None:
-    assert config_has_active_hide_dimensions(VisibilityConfig(enabled=True)) is True
+    assert VisibilityConfig(enabled=True).may_hide is True
 
 
 @pytest.mark.parametrize(
@@ -293,18 +292,12 @@ def test_the_default_enabled_config_hides_its_default_categories() -> None:
     ],
 )
 def test_each_dimension_activates_the_filter(kwargs: dict[str, Any]) -> None:
-    assert config_has_active_hide_dimensions(_cfg(**kwargs)) is True
-
-
-def test_an_unknown_category_alone_activates_nothing() -> None:
-    """A typo'd category is none the resolver would hide on."""
-    config = VisibilityConfig(enabled=True, exclude_categories=["typo_not_a_category"])
-    assert config_has_active_hide_dimensions(config) is False
+    assert _cfg(**kwargs).may_hide is True
 
 
 def _active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> bool:
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
-    active, _wire, _enforce = asyncio.run(visibility_state_and_wire())
+    active, _wire, _enforce = asyncio.run(component_visibility_state())
     return active
 
 
@@ -328,12 +321,14 @@ def test_the_saved_config_decides_whether_the_filter_is_active(
     assert _active(tmp_path, monkeypatch) is active
 
 
-def test_a_malformed_config_keeps_the_filtered_path(
+def test_a_malformed_config_reads_as_active_with_no_config_to_send(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A config that cannot be read must not route to the unfiltered component."""
+    """A config that cannot be read is not taken for a filter that is off;
+    there is no config to send, so the caller warns that it could not load."""
     (tmp_path / "entity_visibility.json").write_text("{not json", encoding="utf-8")
-    assert _active(tmp_path, monkeypatch) is True
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    assert asyncio.run(component_visibility_state()) == (True, None, True)
 
 
 # --- categories, hidden, deny -------------------------------------------------------

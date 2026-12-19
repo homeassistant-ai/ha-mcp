@@ -143,8 +143,10 @@ def _canonical_unit(unit: str) -> str | None:
     return _LOCALISED_UNITS_FOLDED.get(unit.casefold())
 
 
-# "N > 0" and "N < 0" are opposite conditions with identical numbers.
-_COMPARISON_RE = re.compile(r"([A-Za-z_]\w*)\s*([<>]=?)\s*(\d+)")
+# "N > 0" and "N < 0" are opposite conditions with identical numbers. A name
+# right after "<" or "/" is a tag or a path segment, and "\w" keeps a match
+# from starting inside the tag name, so "<code>127.0.0.1" is not "code > 127".
+_COMPARISON_RE = re.compile(r"(?<![</\w])([A-Za-z_]\w*)\s*([<>]=?)\s*(\d+)")
 # A range is an ordered claim, and reversing it leaves the digits untouched:
 # "Range 1-600" and "Range 600-1" hold the same multiset while the second
 # names a lower bound above its upper one. The endpoints are spelled by
@@ -179,6 +181,9 @@ _GROUP_SEPARATOR_RE = re.compile(r"[.,   ]")
 # "конфигурация.yaml", is no longer seen as invented either.
 _FILE_PATTERN = r"[A-Za-z0-9_.~*/-]+\.(?:yaml|yml|json|py|md|txt)"
 _FILE_RE = re.compile(_FILE_PATTERN)
+
+# The invisible bidi marks (ALM, LRM, RLM), embeddings, overrides and isolates.
+_BIDI_CONTROL_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 _LITERAL_RE = re.compile(
     rf"""(?:
@@ -535,6 +540,8 @@ def parity_fault(
     identical to an arm that found nothing.
     ``test_the_comparison_runs_every_arm`` holds each one to a case it must
     report, which only works if there is a single place they are summed.
+    The bidi arm's case is in ``test_translate_locales.py`` instead, because
+    that test's module is at its module-size baseline.
 
     The engine and the merge gate ask exactly this, with no setting between
     them. A string the engine accepts and the merge gate refuses lands as a
@@ -559,14 +566,33 @@ def parity_fault(
         + _localised_hardcoded_name(english, translated)
         + _invented_files(english, translated)
     )
+    bidi = _bidi_controls(translated)
     return ", ".join(
         part
         for part in (
             f"numbers lost {_show_numbers(lost_numbers)}" if lost_numbers else "",
             f"numbers added {_show_numbers(gained_numbers)}" if gained_numbers else "",
             f"identifiers dropped {lost}" if lost else "",
+            f"bidi controls {bidi}" if bidi else "",
         )
         if part
+    )
+
+
+def _bidi_controls(translated: str) -> list[str]:
+    """The invisible bidi marks and controls a string carries.
+
+    A copied token keeps them: pasted into the component's allowed
+    directories, a path behind U+200F no longer starts with "/" and names a
+    folder under the config directory. Unicode's bidirectional algorithm
+    (UAX #9, sections 2 and 2.7) asks web pages to use markup instead of the
+    explicit embeddings, overrides and isolates, and Home Assistant Core's
+    integration catalogs carry none of these characters. A settings message
+    rendered through ``tHtml`` marks such a token with ``<code>``, which the
+    page isolates.
+    """
+    return sorted(
+        {f"U+{ord(char):04X}" for char in _BIDI_CONTROL_RE.findall(translated)}
     )
 
 

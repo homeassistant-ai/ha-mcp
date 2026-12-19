@@ -4,7 +4,7 @@ from typing import Any
 
 from ...client.exceptions import HomeAssistantConnectionError
 from ...errors import ErrorCode, create_error_response, create_validation_error
-from ...visibility.resolver import visibility_state_and_wire
+from ...visibility.gate import component_visibility_state
 from ..component_advice import component_unusable_warning
 from ..component_api import ask_component, get_component_caps
 from ..helpers import exception_to_structured_error, raise_tool_error
@@ -14,7 +14,7 @@ async def search_registry_names(
     client: Any, query: str, registry_type: str, offset: int, include_disabled: bool
 ) -> dict[str, Any]:
     """Return Core's ranked name matches per type, or explain why it could not."""
-    visibility_active, _, _ = await visibility_state_and_wire()
+    visibility_active, _, _ = await component_visibility_state()
     if visibility_active and registry_type not in {"area", "floor", "label"}:
         raise_tool_error(
             create_error_response(

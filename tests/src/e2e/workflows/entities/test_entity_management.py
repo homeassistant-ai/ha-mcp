@@ -3,6 +3,7 @@ E2E tests for entity management tools.
 """
 
 import logging
+import uuid
 
 import pytest
 
@@ -332,6 +333,46 @@ class TestEntityManagement:
 
         # Cleanup
         await cleaner.cleanup_all()
+
+    async def test_set_entity_script_registry_disable(self, mcp_client) -> None:
+        """Registry-disables and re-enables a script entity: the registry is a
+        script's only disable, Home Assistant has no script enable service."""
+        cleaner = EntityCleaner(mcp_client)
+        # Core restores a deleted entry's disabled state on a recreated id, so
+        # each run uses its own.
+        script_id = f"e2e_registry_disable_{uuid.uuid4().hex[:8]}"
+        entity_id = f"script.{script_id}"
+        try:
+            create_result = await mcp_client.call_tool(
+                "ha_config_set_script",
+                {
+                    "script_id": script_id,
+                    "config": {
+                        "alias": "E2E Registry Disable Script",
+                        "sequence": [{"delay": {"seconds": 1}}],
+                    },
+                },
+            )
+            assert_mcp_success(create_result, "Create test script")
+            cleaner.track_entity("script", entity_id)
+
+            disable_result = await mcp_client.call_tool(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": False}
+            )
+            disable_data = assert_mcp_success(disable_result, "Disable script")
+            assert disable_data.get("entity_entry", {}).get("disabled_by") == "user", (
+                f"Script not disabled: {disable_data}"
+            )
+
+            enable_result = await mcp_client.call_tool(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": True}
+            )
+            enable_data = assert_mcp_success(enable_result, "Enable script")
+            assert enable_data.get("entity_entry", {}).get("disabled_by") is None, (
+                f"Script not enabled: {enable_data}"
+            )
+        finally:
+            await cleaner.cleanup_all()
 
     async def test_set_entity_hidden(self, mcp_client, cleanup_tracker):
         """Test hiding and unhiding entity via hidden parameter."""
@@ -680,8 +721,8 @@ class TestSetEntityNegativeInputs:
     async def test_set_entity_automation_disable_rejected(self, mcp_client) -> None:
         """Rejects registry-disabling an automation entity.
 
-        Introduced in #796: automation and script entities cannot be registry-disabled
-        via ha_set_entity(enabled=False) because it removes them from the state machine.
+        Introduced in #796: automation entities cannot be registry-disabled via
+        ha_set_entity(enabled=False) because it removes them from the state machine.
         Use ha_config_set_automation(entity_id=..., enabled=False) instead.
         """
         data = await safe_call_tool(
@@ -698,22 +739,6 @@ class TestSetEntityNegativeInputs:
             mcp_client,
             "ha_set_entity",
             {"entity_id": "light.test", "expose_to": {"unknown_assistant": True}},
-        )
-        assert not data.get("success", False)
-        assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-
-    async def test_set_entity_script_disable_rejected(self, mcp_client) -> None:
-        """Rejects registry-disabling a script entity.
-
-        Introduced in #796: script entities cannot be registry-disabled via
-        ha_set_entity(enabled=False). ha_config_set_script(run="stop") only stops a
-        currently running execution; Home Assistant has no script runtime
-        enable/disable service.
-        """
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_set_entity",
-            {"entity_id": "script.test_script", "enabled": False},
         )
         assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"

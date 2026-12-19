@@ -181,13 +181,10 @@ async def _fetch_flow_helper(client: Any, entity_id: str, helper_type: str) -> A
         return {
             "entry_id": entry_id,
             "options": _flow_options(record.get("options"), helper_type),
+            # Core's rows as it lists them; a restore reads their entity_id,
+            # unique_id and name.
             "entities": [
-                {
-                    key: row.get(key)
-                    for key in ("entity_id", "unique_id", "name", "original_name")
-                }
-                for row in registry
-                if row.get("config_entry_id") == entry_id
+                row for row in registry if row.get("config_entry_id") == entry_id
             ],
         }
     return None
@@ -319,10 +316,7 @@ def _flow_saved_entities(snapshot: dict[str, Any]) -> list[dict[str, Any]] | Non
             or entity_id in seen
             or not isinstance(row.get("unique_id"), str)
             or snapshot["entry_id"] not in row["unique_id"]
-            or any(
-                row.get(key) is not None and not isinstance(row[key], str)
-                for key in ("name", "original_name")
-            )
+            or not isinstance(row.get("name"), str | None)
         ):
             raise _manager().BackupRestoreError(
                 "Helper snapshot has an unsupported entity mapping",

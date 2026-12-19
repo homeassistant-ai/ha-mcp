@@ -36,7 +36,7 @@ from ha_mcp.tools import hacs_install_progress
 from ha_mcp.tools.tools_hacs import HacsTools
 
 from ._backup_snapshot_core import Heartbeats
-from ._command_faults import arrival
+from ._command_faults import arrival, dropped_on
 from ._hacs_actions_core import serve_card, serve_files
 from ._hacs_marketplace import (
     CARD_ID,
@@ -305,3 +305,22 @@ async def test_a_failed_install_releases_its_progress_subscription(
     [opened] = subscribed.await_args_list
     assert opened.args[0] == "marketplace/subscribe"
     assert released.await_count == 1
+
+
+async def test_a_socket_lost_during_the_install_reports_the_lost_connection(
+    hass: HomeAssistant,
+    installable: MockConfigEntry,
+    tools: HacsTools,
+    socket: HomeAssistantWebSocketClient,
+) -> None:
+    """A Home Assistant restart during an install closes the socket while the
+    install waits for its answer: the caller is told the connection was lost,
+    not that the server failed, while the progress is being followed."""
+    with dropped_on(hass, INSTALL, socket):
+        body = await rejected_call_body(
+            tools.ha_manage_hacs(
+                action="download", repository_id=CARD_ID, ctx=Heartbeats().context
+            )
+        )
+
+    assert body["error"]["code"] == "CONNECTION_FAILED"

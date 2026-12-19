@@ -45,8 +45,6 @@ _ALIASED_DOMAINS = frozenset(domain for _arg, domain in BARE_IDENTIFIER_ARGS.val
 # The automation tools read a bare ``entity_id`` only as a config ``id``, so an
 # automation's object ID would only ever match a visible automation.
 _OBJECT_ID_DOMAINS = frozenset({"script", "scene"})
-# Trace records and raw trace commands name their target by ``domain`` + ``item_id``.
-_TRACE_DOMAINS = frozenset({"script", "automation"})
 
 
 @dataclass(frozen=True)
@@ -58,9 +56,9 @@ class IdentifierAliases:
     registry ``unique_id``) match exactly, like the tools' registry lookup, so a
     visible ``door`` is not concealed by a hidden ``Door``. ``script_services``
     are the casefolded service names (storage keys) of hidden scripts.
-    ``entity_unique_ids`` maps every trace-target entity_id the registry read saw
-    to its ``unique_id``, hidden or not, so the trace tool's entity_id can be
-    resolved the way that tool resolves it.
+    ``entity_unique_ids`` maps every script, scene and automation entity_id the
+    registry read saw to its ``unique_id``, hidden or not, so the trace tool's
+    entity_id can be resolved the way that tool resolves it.
     """
 
     object_ids: Mapping[str, frozenset[str]] = field(default_factory=dict)
@@ -103,7 +101,7 @@ def _registry_key(entry: Any) -> tuple[str, str] | None:
 def _collect_registry_aliases(
     hidden: Collection[str], registry_result: Any, hidden_scripts: dict[str, str]
 ) -> tuple[dict[str, set[str]], dict[str, str]]:
-    """Read hidden keys and all trace-target entity keys from the registry rows."""
+    """Read hidden keys and every aliased entity's key from the registry rows."""
     storage_keys: dict[str, set[str]] = {}
     entity_unique_ids: dict[str, str] = {}
     entries = (
@@ -115,9 +113,10 @@ def _collect_registry_aliases(
             continue
         entity_id, unique_id = parsed
         domain = entity_id.partition(".")[0]
-        if domain in _TRACE_DOMAINS:
-            entity_unique_ids[entity_id] = unique_id
-        if entity_id not in hidden or domain not in _ALIASED_DOMAINS:
+        if domain not in _ALIASED_DOMAINS:
+            continue
+        entity_unique_ids[entity_id] = unique_id
+        if entity_id not in hidden:
             continue
         storage_keys.setdefault(domain, set()).add(unique_id)
         if domain == "script":
@@ -230,17 +229,18 @@ def _json_mapping(value: Any) -> Mapping[str, Any] | None:
 def _hidden_trace_item(
     record: Mapping[str, Any] | None, aliases: IdentifierAliases
 ) -> str | None:
-    """Return the ``item_id`` of a ``domain`` + ``item_id`` record naming a hidden one."""
+    """Return the ``item_id`` of a ``domain`` + ``item_id`` record naming a hidden one.
+
+    Which domains Core keeps traces for is Core's to say: a record of any
+    domain is checked against that domain's hidden keys.
+    """
     if record is None:
         return None
     domain = record.get("domain")
     item_id = record.get("item_id")
     if not (isinstance(domain, str) and isinstance(item_id, str | int)):
         return None
-    domain = domain.strip().casefold()
-    if domain in _TRACE_DOMAINS and aliases.addresses_hidden_trace_item(
-        domain, str(item_id)
-    ):
+    if aliases.addresses_hidden_trace_item(domain.strip().casefold(), str(item_id)):
         return str(item_id)
     return None
 

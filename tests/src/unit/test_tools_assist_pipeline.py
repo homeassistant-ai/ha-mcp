@@ -346,19 +346,49 @@ async def test_process_returns_cores_answer(
     assert "warnings" not in result
 
 
+@pytest.mark.parametrize("command", ["conversation.process", "conversation.PROCESS"])
+async def test_a_service_returns_its_response_in_any_case(
+    tool: AssistPipelineTools, agent: RecordingAgent, command: str
+) -> None:
+    """Core lists and calls a service lowercase, so its response is asked for
+    whatever case the call spells it in."""
+    result = await tool.ha_manage_pipeline(
+        command=command,
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
+    )
+
+    assert result["result"]["response"]["response"]["data"]["success"][0]["id"] == (
+        "light.kitchen"
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "answer_keys"),
+    [
+        ("conversation/process", ("response",)),
+        # A service's result holds its response under one more key.
+        ("conversation.process", ("response", "response")),
+        ("conversation.PROCESS", ("response", "response")),
+    ],
+)
 async def test_process_warns_of_targets_that_failed(
-    tool: AssistPipelineTools, agent: RecordingAgent
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    command: str,
+    answer_keys: tuple[str, ...],
 ) -> None:
     """Core keeps response_type action_done when only some targets failed."""
     agent.reply = partly_failed
 
     result = await tool.ha_manage_pipeline(
-        command="conversation/process",
+        command=command,
         data={"text": "turn on the lights", "agent_id": agent.agent_id},
     )
 
-    failed = result["result"]["response"]["data"]["failed"]
-    assert [target["id"] for target in failed] == ["light.hallway"]
+    answer = result["result"]
+    for key in answer_keys:
+        answer = answer[key]
+    assert [target["id"] for target in answer["data"]["failed"]] == ["light.hallway"]
     assert len(result["warnings"]) == 1
 
 

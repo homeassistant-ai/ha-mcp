@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
 
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -485,7 +486,7 @@ async def test_a_hidden_automation_without_an_id_is_not_found(
                 ("probe.id", "Rule 'error' broke", False),
                 ("probe.other", "Rule 'front_door' broke", True),
             ],
-            id="config id that is also a log level",
+            id="config id that is also the entries' log level",
         ),
         pytest.param(
             "light.secret_lamp",
@@ -540,3 +541,59 @@ async def test_the_reload_report_leaves_out_only_what_names_the_hidden_item(
     assert {e["name"] for e in result["reload_log"]} == {
         logger for logger, _, kept in log if kept
     }
+
+
+@pytest.mark.parametrize(
+    ("alarm_id", "placeholder", "kept"),
+    [
+        pytest.param("YEAR", "front_door", True, id="config id is the year"),
+        pytest.param("error", "error", False, id="placeholder is the config id"),
+        pytest.param("error", "front_door", True, id="config id is a severity"),
+    ],
+)
+async def test_a_repair_is_left_out_only_where_it_names_the_hidden_item(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    manager: bm.BackupManager,
+    backup_settings: Settings,
+    set_config: Callable[..., VisibilityConfig],
+    monkeypatch: pytest.MonkeyPatch,
+    alarm_id: str,
+    placeholder: str,
+    kept: bool,
+) -> None:
+    """A repair's own date and severity name nothing; its placeholders do."""
+    alarm_id = alarm_id.replace("YEAR", str(dt_util.utcnow().year))
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": PACKAGES,
+            "packages/alarm.yaml": "automation:\n"
+            + ALARM.replace("alarm_rule", alarm_id),
+        },
+    )
+    er.async_get(hass).async_get_or_create(
+        "automation", "automation", alarm_id, suggested_object_id="secret_alarm"
+    )
+    for domain in ("system_log", "sensor", "repairs"):
+        assert await async_setup_component(hass, domain, {})
+    ir.async_create_issue(
+        hass,
+        "time_date",
+        "probe",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="probe",
+        translation_placeholders={"name": placeholder},
+    )
+    hass.services.async_register("time_date", "reload", lambda call: None)
+    monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
+    enforce_hiding(set_config, HIDDEN_AUTOMATION)
+
+    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+        yaml_path="sensor", action="add", content="- platform: time_date\n"
+    )
+
+    assert [i["issue_id"] for i in result["repair_issues"]] == (
+        ["probe"] if kept else []
+    )

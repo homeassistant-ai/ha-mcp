@@ -293,14 +293,6 @@ class EventCallMixin:
         old_state/new_state payloads into State objects; there event_type must
         be a plain name with no / \\ ? # or % characters.
         """
-        if not event_type or not event_type.strip():
-            raise_tool_error(
-                create_validation_error(
-                    "event_type cannot be empty or whitespace",
-                    parameter="event_type",
-                )
-            )
-
         parsed_data = _parse_event_data(data)
 
         # state_changed is the one route that must keep REST: APIEventView

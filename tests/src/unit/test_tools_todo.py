@@ -20,6 +20,10 @@ from homeassistant.components.todo import (
     TodoItemStatus,
     TodoListEntityFeature,
 )
+from homeassistant.components.websocket_api.const import (
+    ERR_HOME_ASSISTANT_ERROR,
+    ERR_NOT_FOUND,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -187,6 +191,42 @@ class TestGetTodo:
         assert error["code"] == "ENTITY_UNAVAILABLE"
         assert "placeholder" in error["message"]
         assert sent.await_count == 0
+
+
+@pytest.mark.usefixtures("todo_core")
+@pytest.mark.parametrize(
+    ("call", "core_code"),
+    [
+        pytest.param(
+            lambda tools: tools.ha_get_todo("light.kitchen"),
+            ERR_HOME_ASSISTANT_ERROR,
+            id="get",
+        ),
+        pytest.param(
+            lambda tools: tools.ha_set_todo_item("light.kitchen", summary="Milk"),
+            ERR_NOT_FOUND,
+            id="set",
+        ),
+        pytest.param(
+            lambda tools: tools.ha_remove_todo_item(
+                "light.kitchen", remove_completed=True
+            ),
+            ERR_NOT_FOUND,
+            id="remove",
+        ),
+    ],
+)
+async def test_an_entity_that_is_no_todo_list_gets_cores_refusal(
+    hass: HomeAssistant, tools: TodoTools, call: Any, core_code: str
+) -> None:
+    """Core's todo integration, not an entity_id prefix rule of the tool's,
+    says that the entity is no list it holds."""
+    hass.states.async_set("light.kitchen", "on")
+
+    with pytest.raises(ToolError) as excinfo:
+        await call(tools)
+
+    assert error_body(excinfo)["ha_error_code"] == core_code
 
 
 class TestSetTodoItem:

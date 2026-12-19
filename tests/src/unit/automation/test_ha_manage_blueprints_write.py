@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_INVALID_FORMAT
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
@@ -407,13 +408,21 @@ async def test_import_failure_keeps_the_network_suggestions(
     assert "different source" in joined
 
 
-async def test_import_rejects_non_http_url(
-    core_client: HomeAssistantClient, sent: AsyncMock
+async def test_a_url_core_does_not_take_is_refused_in_cores_words(
+    hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
 ) -> None:
+    """Core's ``blueprint/import`` judges the URL; its refusal and code reach
+    the caller instead of a server-side scheme check."""
+    await set_up_core(hass)
+
     body = await rejected_call_body(_import(core_client, "ftp://example.com/bp.yaml"))
 
+    assert frames(sent, "blueprint/import") == [
+        {"type": "blueprint/import", "url": "ftp://example.com/bp.yaml"}
+    ]
     assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    sent.assert_not_called()
+    assert body["ha_error_code"] == ERR_INVALID_FORMAT
+    assert "invalid url" in body["error"]["message"]
 
 
 async def test_overwriting_import_snapshots_the_installed_blueprint(

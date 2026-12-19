@@ -27,9 +27,13 @@ request stay refused.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn
+
+from packaging.version import InvalidVersion, Version
 
 from ..errors import ErrorCode, create_error_response
 from ..visibility.hidden_matcher import iter_strings
@@ -145,11 +149,22 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
 _RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
 
 
-# Fields of a repairs or system_log row that cannot name an item: a short
-# config id or a key such as ``error`` would match their dates and levels.
-_CORE_FORMATTED = frozenset(
-    {"created", "breaks_in_ha_version", "dismissed_version", "severity", "level"}
-)
+def _core_formatted(value: Any) -> bool:
+    """Whether a report entry's own field holds a value Core formats: a log
+    level or repair severity (Python's level names), a date or a version.
+    Messages and placeholders are lists and mappings, always scanned."""
+    if not isinstance(value, str):
+        return False
+    if value.upper() in logging.getLevelNamesMapping():
+        return True
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        try:
+            Version(value)
+        except InvalidVersion:
+            return False
+    return True
 
 
 def _reload_report_filter(
@@ -184,11 +199,9 @@ def _reload_report_filter(
             return True
         if hidden_key is None:
             return False
-        # Every field Core sends but those whose values come from Core's clock,
-        # version scheme or severity scale: a traceback or a new field can name
-        # it too.
+        # Every field Core sends: a traceback or a new field can name it too.
         text = " ".join(
-            iter_strings([v for k, v in entry.items() if k not in _CORE_FORMATTED])
+            iter_strings([v for v in entry.values() if not _core_formatted(v)])
         )
         return hidden_key.search(text) is not None
 
