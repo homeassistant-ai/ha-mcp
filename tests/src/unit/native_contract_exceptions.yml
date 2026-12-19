@@ -6279,6 +6279,16 @@ exceptions:
   symbol: VisibilityConfig
   expr: '[''diagnostic'', ''config'']'
   reason: Default of HA-MCP's own visibility setting.
+- path: src/ha_mcp/visibility/resolver.py
+  rule: core-value
+  symbol: <module>
+  expr: 'frozenset({''config'', ''diagnostic''})'
+  reason: 'Read only by hidden_entity_ids, which only _hidden_set_without_component (no_component_only) calls: with the component, categories are judged against Core''s EntityCategory.'
+- path: src/ha_mcp/visibility/resolver.py
+  rule: core-value
+  symbol: <module>
+  expr: 'frozenset({''climate'', ''cover'', ''fan'', ''humidifier'', ''light'', ''media_player'', ''scene'', ''switch'', ''todo'', ''vacuum'', ''water_heater''})'
+  reason: 'Read only by _is_assist_exposed (frozen route), the no-component resolver''s Assist exposure: with the component, assist.py reads Core''s own DEFAULT_EXPOSED_DOMAINS.'
 frozen_routes:
 - path: src/ha_mcp/tools/flow_steps_rest.py
   symbol: _outcome

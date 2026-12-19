@@ -17,7 +17,7 @@ from ..tools.component_api import ask_component
 from ..tools.component_devices import device_areas, device_list_reply, entity_area
 from ..tools.no_component import no_component_only
 from ..utils.data_paths import get_data_dir
-from .model import VisibilityConfig, VisibilityWire
+from .model import VisibilityConfig
 from .persistence import load_visibility_config
 
 logger = logging.getLogger(__name__)
@@ -676,47 +676,6 @@ def config_needs_device_registry(config: VisibilityConfig) -> bool:
         or config.allow_areas
         or config.allow_labels
     )
-
-
-def config_has_active_hide_dimensions(config: VisibilityConfig) -> bool:
-    """Whether an enabled visibility config has any dimension that can hide.
-
-    An ``enabled=True`` config with every dimension cleared (including
-    ``exclude_categories=[]``) hides nothing, so a search needs no ``visibility``.
-    Active is a known ``exclude_category``, ``exclude_hidden``, a deny/allow list,
-    an area/label exclude/allow, or ``respect_assist_exposure``: the dimensions the
-    ``hidden_entity_ids`` resolver actually consults, so a config that hides
-    something here is exactly one that would hide something there.
-    """
-    if not config.enabled:
-        return False
-    return bool(
-        (set(config.exclude_categories) & KNOWN_ENTITY_CATEGORIES)
-        or config.exclude_hidden
-        or config.deny_entity_ids
-        or config.exclude_areas
-        or config.exclude_labels
-        or config.allow_entity_ids
-        or config.allow_areas
-        or config.allow_labels
-        or config.respect_assist_exposure
-    )
-
-
-async def visibility_state_and_wire() -> tuple[bool, VisibilityWire | None, bool]:
-    """Load the visibility config once and report ``(active, wire, enforce)``.
-
-    The component ``search_visibility`` gate needs all three from one config
-    snapshot; ``enforce`` says whether the active filter is in enforce mode.
-    Fails **closed** to ``(True, None, True)`` on a load error: keep the
-    legacy, filter-applying path, and there is no config to serialize.
-    """
-    try:
-        config = await asyncio.to_thread(load_visibility_config, get_data_dir())
-    except Exception:  # noqa: BLE001
-        return True, None, True
-    active = config_has_active_hide_dimensions(config)
-    return active, config.to_wire(), active and config.enforce
 
 
 async def load_hidden_set(

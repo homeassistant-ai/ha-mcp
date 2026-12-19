@@ -16,10 +16,8 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
+from ...visibility.gate import component_visibility_state
 from ...visibility.model import VisibilityWire
-from ...visibility.resolver import (
-    visibility_state_and_wire,
-)
 from ..component_api import (
     component_failed,
     invalidate_caps,
@@ -640,11 +638,10 @@ class ComponentSearchMixin(LegacySearchMixin):
           the route without the component; enforce mode's middleware still
           applies its last good config.
 
-        ``visibility_state_and_wire`` loads the config once for both the active
-        gate and its wire form, instead of the active check and the wire fetch
-        each hitting the (memoized) config read separately.
+        ``component_visibility_state`` loads the config once for both the
+        active gate and its wire form; the component judges category names.
         """
-        active, visibility, enforce = await visibility_state_and_wire()
+        active, visibility, enforce = await component_visibility_state()
         if not active:
             return None, []
         if visibility is None:
