@@ -19,6 +19,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.config_entry_flow_form import form_submission
 from ha_mcp.tools.dashboard_list_checks import (
+    patch_may_write_card_lists,
+    reject_malformed_card_lists,
     reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
     reject_malformed_dashboard_patch,
@@ -287,6 +289,52 @@ def test_dashboard_patch_valid_ops_pass(op: dict) -> None:
     reject_malformed_dashboard_patch([op], "test-dash")
 
 
+_STACK = {"type": "vertical-stack", "cards": {"item": [{"type": "tile"}]}}
+
+
+def test_a_nested_stack_cards_list_is_named_without_the_component() -> None:
+    config = {"views": [{"cards": [{"type": "grid", "cards": [_STACK]}]}]}
+    with pytest.raises(ToolError) as exc_info:
+        reject_malformed_card_lists(config, "test-dash")
+    assert "'views[0].cards[0].cards[0].cards'" in error_of(exc_info)["message"]
+
+
+@pytest.mark.parametrize("wrapper", ["conditional", "entity-filter"])
+def test_a_stack_inside_a_wrapper_card_is_named_without_the_component(
+    wrapper: str,
+) -> None:
+    config = {"views": [{"sections": [{"cards": [{"type": wrapper, "card": _STACK}]}]}]}
+    with pytest.raises(ToolError) as exc_info:
+        reject_malformed_card_lists(config, "test-dash")
+    assert "'views[0].sections[0].cards[0].card.cards'" in error_of(exc_info)["message"]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"views": [{"cards": [{"type": "custom:x", "cards": {"item": "a"}}]}]},
+        {"views": [{"cards": [{"type": "custom:x", "card": _STACK}]}]},
+    ],
+)
+def test_a_custom_cards_options_pass_without_the_component(config: dict) -> None:
+    reject_malformed_card_lists(config, "test-dash")
+
+
+@pytest.mark.parametrize(
+    "op,expected",
+    [
+        ({"op": "replace", "path": "/views/0/cards/0/icon", "value": "mdi:x"}, False),
+        ({"op": "replace", "path": "/views/0/cards/0/cards", "value": ""}, True),
+        ({"op": "add", "path": "/views/0/cards/0/cards/-", "value": _STACK}, True),
+        ({"op": "remove", "path": "/views/0/cards/0/cards/0"}, False),
+    ],
+)
+def test_only_a_structural_patch_has_its_card_lists_checked(
+    op: dict, expected: bool
+) -> None:
+    assert patch_may_write_card_lists([op]) is expected
+
+
 async def _stored_dashboard(
     hass: HomeAssistant, core_client: HomeAssistantClient, config: dict[str, Any]
 ) -> tuple[DashboardConfigTools, str]:
@@ -337,6 +385,59 @@ async def test_a_stack_cards_list_written_as_an_object_is_saved_with_the_fronten
     assert any(
         w.startswith("views[0].cards[0] (grid): ") for w in result.get("warnings", [])
     ), result
+
+
+async def test_a_stack_cards_list_written_as_an_object_is_refused_without_the_component(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Without the component no frontend judges the cards, so the patch is
+    refused before the save and the stored dashboard is left as it was."""
+    stored_config = {"views": [{"cards": [{"type": "grid", "cards": []}]}]}
+    tools, config_hash = await _stored_dashboard(hass, core_client, stored_config)
+
+    exc_info = await _dashboard_rejected(
+        tools, patch=[_DEEP_OP], config_hash=config_hash
+    )
+
+    assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
+    stored = await core_client.send_websocket_message(
+        {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
+    )
+    assert stored["result"] == stored_config
+
+
+async def test_a_replacement_with_a_malformed_stack_is_refused_without_the_component(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    tools, config_hash = await _stored_dashboard(
+        hass, core_client, {"views": [{"cards": []}]}
+    )
+
+    exc_info = await _dashboard_rejected(
+        tools, config={"views": [{"cards": [_STACK]}]}, config_hash=config_hash
+    )
+
+    assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
+
+
+async def test_a_custom_cards_option_is_written_without_the_component(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    tools, config_hash = await _stored_dashboard(
+        hass, core_client, {"views": [{"cards": [{"type": "custom:x", "cards": []}]}]}
+    )
+
+    await tools.ha_config_set_dashboard(
+        url_path=SEARCH_URL_PATH,
+        patch=[_DEEP_OP],
+        config_hash=config_hash,
+        MandatoryBPS=False,
+    )
+
+    stored = await core_client.send_websocket_message(
+        {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
+    )
+    assert stored["result"]["views"][0]["cards"][0]["cards"] == {"item": [{}]}
 
 
 async def test_dashboard_python_transform_result_is_named(

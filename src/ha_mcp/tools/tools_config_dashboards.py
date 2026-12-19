@@ -46,7 +46,6 @@ from ..error_wording import hyphenated_url_path
 from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
 from ..strict_bps import BestPracticeKeyParam
 from ..utils.config_hash import compute_config_hash
-from ..utils.dashboard_patch import apply_dashboard_patch
 from ..utils.python_sandbox import (
     PythonSandboxError,
     PythonSandboxExecutionError,
@@ -80,7 +79,7 @@ from .dashboard_edit_errors import (
     raise_dashboard_edit_fetch_error,
     raise_unverified_replacement,
 )
-from .dashboard_legacy_save import cards_unchecked, save_dashboard_config
+from .dashboard_legacy_save import apply_patch, cards_unchecked, save_dashboard_config
 from .dashboard_list_checks import (
     reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
@@ -2965,7 +2964,7 @@ class DashboardConfigTools:
             )
 
             try:
-                updated = apply_dashboard_patch(current, parsed_patch)
+                updated = apply_patch(current, parsed_patch, url_path)
             except ValueError as exc:
                 raise_dashboard_edit_error(
                     url_path, "validation_failed", str(exc), False, "patch"
