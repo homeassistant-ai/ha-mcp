@@ -149,10 +149,11 @@ done
 case "$STATE" in
   *[Rr]ate\ limit*) echo "CodeRabbit is rate limited and did not review $HEAD: $STATE" ;;
   "completed success"*)
-    # gh pr checks exits 8 while a check is pending; stop waiting after 60 minutes.
+    # Wait until no required check is pending, for at most 60 minutes.
     for i in $(seq 1 120); do
-      gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required > /dev/null; RC=$?
-      [ "$RC" -ne 8 ] && break
+      PENDING=$(gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --json bucket \
+        --jq '[.[] | select(.bucket == "pending")] | length')
+      [ "$PENDING" = 0 ] && break
       [ "$i" -lt 120 ] && sleep 30
     done
     gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required ;;
