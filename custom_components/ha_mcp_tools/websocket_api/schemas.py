@@ -152,8 +152,6 @@ def _hidden_entities_schema() -> dict[Any, Any]:
 def _overview_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_OVERVIEW,
-        vol.Optional("include_notifications", default=True): bool,
-        vol.Optional("include_repairs", default=True): bool,
     }
 
 

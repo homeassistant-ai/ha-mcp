@@ -588,6 +588,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "logbook_scoped_pages",
         "oauth_callbacks",
         "overview",
+        "overview_effective_area",
         "read_file_line_endings",
         "recorder_status",
         "reference_data",

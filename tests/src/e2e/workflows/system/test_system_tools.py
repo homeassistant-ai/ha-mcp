@@ -383,14 +383,14 @@ class TestSystemTools:
         logger.info("Get system overview test completed successfully")
 
     @pytest.mark.asyncio
-    async def test_overview_minimal_excludes_full_only_fields(self, mcp_client):
+    async def test_overview_minimal_counts_components_without_listing_them(
+        self, mcp_client
+    ):
         """
-        Test: full-only system_info fields must not leak at lower detail levels.
-
-        Guards against accidental hoisting of fields out of the
-        `if detail_level == "full":` branch in search/overview.py.
+        Test: below ``full`` the system info is Home Assistant's config with the
+        loaded components counted, not listed.
         """
-        logger.info("Testing minimal overview excludes full-only system_info fields")
+        logger.info("Testing minimal overview counts components without listing")
 
         result = await mcp_client.call_tool(
             "ha_get_overview", {"detail_level": "minimal"}
@@ -400,25 +400,12 @@ class TestSystemTools:
             f"Minimal overview failed: {data.get('error')}"
         )
 
-        full_only_fields = {
-            "country",
-            "currency",
-            "unit_system",
-            "latitude",
-            "longitude",
-            "elevation",
-            "components_loaded",
-            "safe_mode",
-            "internal_url",
-            "external_url",
-            "allowlist_external_dirs",
-        }
-        leaked = full_only_fields & data.get("system_info", {}).keys()
-        assert not leaked, (
-            f"full-only fields leaked at detail_level='minimal': {leaked}"
-        )
+        system_info = data.get("system_info", {})
+        assert "components" not in system_info
+        assert system_info.get("components_loaded", 0) > 0
+        assert "version" in system_info
 
-        logger.info("Minimal overview leak guard completed successfully")
+        logger.info("Minimal overview component count completed successfully")
 
     @pytest.mark.asyncio
     async def test_get_system_health(self, mcp_client):

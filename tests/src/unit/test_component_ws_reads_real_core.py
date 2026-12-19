@@ -15,7 +15,6 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.components import persistent_notification
-from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant, State
 from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.helpers import area_registry as ar
@@ -382,61 +381,52 @@ async def home(
 async def test_overview_returns_each_raw_slice_the_server_reads(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:
+    """Core's own rows: states, the registry lists' rows (each entity with the
+    name and area Core resolves) and the service names."""
+    assert await async_setup_component(hass, "config", {})
     result = await ws_result(component_ws, WS_OVERVIEW)
 
+    lamp = hass.states.get("light.lamp")
+    assert lamp is not None
     state = next(s for s in result["states"] if s["entity_id"] == "light.lamp")
-    assert (state["state"], state["attributes"]["friendly_name"]) == ("on", "Lamp")
+    assert state == json.loads(
+        json_dumps({**lamp.as_dict(), "last_reported": lamp.last_reported})
+    )
     names = hass.services.async_services()["input_boolean"]
     assert {
         "domain": "input_boolean",
         "services": {name: {} for name in names},
     } in result["services"]
+    (core_entity,) = await ws_result(component_ws, "config/entity_registry/list")
     (entity,) = result["entity_registry"]
-    assert (entity["entity_id"], entity["area_id"]) == ("light.lamp", home["office"])
-    assert entity["device_id"] == home["device"]
-    assert len(entity["labels"]) == 1
-    # Core's enums are sent as their wire strings.
-    assert (entity["entity_category"], entity["hidden_by"]) == ("config", "user")
-    assert result["device_registry"] == [
-        {
-            "id": home["device"],
-            "effective_area_id": home["office"],
-            "labels": [],
-            "name": "Lamp Device",
-            "name_by_user": None,
-            "manufacturer": None,
-            "model": None,
-        }
-    ]
-    assert result["area_registry"] == [
-        {"area_id": home["office"], "name": "Office", "floor_id": home["floor"]}
-    ]
-    # Home Assistant's own config fields; the server supplies base_url.
-    assert result["config"]["version"] == __version__
-    assert result["config"]["location_name"] == hass.config.location_name
-    assert "base_url" not in result["config"]
-    allowlist = result["config"]["allowlist_external_dirs"]
-    assert sorted(allowlist) == sorted(hass.config.allowlist_external_dirs)
-    core_notes = await ws_result(component_ws, "persistent_notification/get")
-    assert result["notifications"] == [
-        {
-            key: note[key]
-            for key in ("notification_id", "title", "message", "created_at")
-        }
-        for note in core_notes
-    ]
-    repair = next(r for r in result["repairs"] if r["issue_id"] == "active_issue")
-    assert (repair["severity"], repair["ignored"]) == ("warning", False)
+    lamp_entry = er.async_get(hass).async_get("light.lamp")
+    assert lamp_entry is not None
+    assert entity == {
+        **core_entity,
+        "full_name": er.async_get_full_entity_name(hass, lamp_entry),
+        "effective_area_id": home["office"],
+    }
+    assert result["area_registry"] == await ws_result(
+        component_ws, "config/area_registry/list"
+    )
+    assert result.keys() == {
+        "states",
+        "services",
+        "entity_registry",
+        "area_registry",
+        "slice_errors",
+    }
     assert result["slice_errors"] == []
 
 
-async def test_the_overview_places_a_child_device_in_its_parents_area(
+async def test_the_overview_places_a_child_devices_entity_in_its_parents_area(
     hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
     device_registry: dr.DeviceRegistry,
     component_ws: MockHAClientWebSocket,
     home: dict[str, Any],
 ) -> None:
-    """The overview would otherwise count its entities in no area."""
+    """The overview would otherwise count the entity in no area."""
     parent = device_registry.async_get(home["device"])
     assert parent is not None
     child = device_registry.async_get_or_create_child(
@@ -445,25 +435,14 @@ async def test_the_overview_places_a_child_device_in_its_parents_area(
         name="Outlet",
         parent_device_id=parent.id,
     )
-
-    rows = (await ws_result(component_ws, WS_OVERVIEW))["device_registry"]
-
-    areas = {row["id"]: row["effective_area_id"] for row in rows}
-    assert areas[child.id] == home["office"]
-
-
-async def test_overview_leaves_out_the_sections_turned_off(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    result = await ws_result(
-        component_ws,
-        WS_OVERVIEW,
-        include_notifications=False,
-        include_repairs=False,
+    outlet = entity_registry.async_get_or_create(
+        "switch", "test", "outlet", device_id=child.id
     )
 
-    assert (result["notifications"], result["repairs"]) == ([], [])
-    assert result["states"] and result["entity_registry"]
+    rows = (await ws_result(component_ws, WS_OVERVIEW))["entity_registry"]
+
+    areas = {row["entity_id"]: row["effective_area_id"] for row in rows}
+    assert areas[outlet.entity_id] == home["office"]
 
 
 async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
@@ -479,7 +458,6 @@ async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
         result = await ws_result(component_ws, WS_OVERVIEW)
 
     assert result["entity_registry"] == []
-    assert result["device_registry"] == []
     assert result["area_registry"] == []
     assert result["slice_errors"] == []
 

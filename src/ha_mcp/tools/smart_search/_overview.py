@@ -58,16 +58,13 @@ class SystemOverviewMixin(_SearchBase):
                 Defaults to None (no limit) for minimal, 200 for standard/full.
                 Domain counts and states_summary are always complete regardless.
             offset: Number of entities to skip for pagination (default: 0)
-            prefetched_slices: The five overview reads (``states``, ``services``,
-                ``area_registry``, ``entity_registry``, ``device_registry``)
-                already fetched by a caller — the ``ha_mcp_tools/overview``
-                component collapses them into one round-trip. When given, the
-                parallel gather is skipped and these are used verbatim (bare
-                ``states``/``services`` lists; the three registries in the
-                ``{success, result}`` envelope ``_extract_registry_list`` /
-                ``load_hidden_set`` unwrap). ``None`` (default) fetches them
-                itself, mirroring the ``prefetched_states``/``prefetched_registry``
-                threading used by the search paths.
+            prefetched_slices: The ``ha_mcp_tools/overview`` component's reads
+                (``states``, ``services``, ``area_registry``, ``entity_registry``)
+                in one round-trip: bare ``states``/``services`` lists, the two
+                registries in the ``{success, result}`` envelope. Its entity rows
+                carry the area Core resolves (``effective_area_id``), so no
+                device registry is read. ``None`` (default) fetches Core's own
+                reads, the device registry included.
 
         Returns:
             System overview optimized for AI understanding at requested detail level
@@ -83,7 +80,7 @@ class SystemOverviewMixin(_SearchBase):
                     prefetched_slices["services"],
                     prefetched_slices["area_registry"],
                     prefetched_slices["entity_registry"],
-                    prefetched_slices["device_registry"],
+                    None,
                 ]
             else:
                 # Fetch mandatory states first, then read optional slices in
@@ -130,12 +127,19 @@ class SystemOverviewMixin(_SearchBase):
             entity_registry = self._extract_registry_list(
                 results[3], "entity registry", partial_warnings
             )
-            device_registry = self._extract_registry_list(
-                results[4], "device registry", partial_warnings
-            )
-            entity_area_map = self._build_entity_area_map(
-                entity_registry, device_registry
-            )
+            if results[4] is None:
+                entity_area_map = {
+                    e["entity_id"]: e.get("effective_area_id")
+                    for e in entity_registry
+                    if e.get("entity_id")
+                }
+            else:
+                entity_area_map = self._build_entity_area_map(
+                    entity_registry,
+                    self._extract_registry_list(
+                        results[4], "device registry", partial_warnings
+                    ),
+                )
             entity_names = self._build_entity_name_map(entity_registry)
 
             (
@@ -215,7 +219,6 @@ class SystemOverviewMixin(_SearchBase):
                 context={
                     "total_entities": 0,
                     "entity_summary": {},
-                    "controllable_devices": {},
                 },
             )
             # ``exception_to_structured_error`` always raises (NoReturn); the
@@ -381,19 +384,9 @@ class SystemOverviewMixin(_SearchBase):
         domain_stats: dict[str, dict[str, Any]],
         sorted_domains: list[tuple[str, dict[str, Any]]],
     ) -> dict[str, Any]:
-        """Derive coarse AI-facing hints (common/controllable/monitoring domains)."""
+        """Derive coarse AI-facing hints from the domain counts."""
         return {
             "most_common_domains": [domain for domain, _ in sorted_domains[:5]],
-            "controllable_devices": [
-                domain
-                for domain in domain_stats
-                if domain in ["light", "switch", "climate", "media_player", "cover"]
-            ],
-            "monitoring_sensors": [
-                domain
-                for domain in domain_stats
-                if domain in ["sensor", "binary_sensor", "camera"]
-            ],
             "automation_ready": "automation" in domain_stats
             and domain_stats["automation"]["count"] > 0,
         }

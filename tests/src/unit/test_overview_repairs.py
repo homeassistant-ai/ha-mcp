@@ -9,6 +9,7 @@ over the server's own client.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -127,6 +128,37 @@ async def test_each_repair_shows_its_dismissal_state(
     assert by_id["dismissed_one"]["ignored"] is True
     # Core records the running version as the one the repair was dismissed in.
     assert by_id["dismissed_one"]["dismissed_version"] == __version__
+
+
+async def test_each_repair_is_cores_row_with_the_repairs_page_text(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    repairs: None,
+    tmp_path: Path,
+) -> None:
+    """Core's ``repairs/list_issues`` row passes through whole, with the title
+    and description the Repairs page shows. The development-repo path keeps
+    the frontend, which serves the strings, off its package files."""
+    config = {"frontend": {"development_repo": str(tmp_path)}}
+    assert await async_setup_component(hass, "frontend", config)
+    ir.async_create_issue(
+        hass,
+        "homeassistant",
+        "deprecated_yaml_probe",
+        is_fixable=False,
+        learn_more_url="https://example.com",
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="deprecated_yaml",
+        translation_placeholders={"domain": "probe", "integration_title": "Probe"},
+    )
+    listed = await core_client.send_websocket_message({"type": "repairs/list_issues"})
+    (core_row,) = listed["result"]["issues"]
+
+    (repair,) = (await _overview(core_client))["repairs"]
+
+    assert repair.items() >= core_row.items()
+    assert "Probe" in repair["title"]
+    assert "Probe" in repair["description"]
 
 
 async def test_repairs_left_inactive_by_a_restart_are_not_counted(

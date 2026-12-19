@@ -228,7 +228,6 @@ async def test_an_admin_gets_a_result_from_every_command(
                 "offset": 0,
             },
         ),
-        (c.WS_OVERVIEW, {}, {"include_notifications": True, "include_repairs": True}),
         (c.WS_HELPERS_LIST, {}, {"include_flow_helpers": True}),
         # Device-only reads stay minimal.
         (c.WS_DEVICE_GET, {"device_id": "d1"}, {"include_entities": False}),

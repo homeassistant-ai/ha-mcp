@@ -1,10 +1,9 @@
 """Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component gate.
 
 When the component advertises the ``overview`` capability, ``ha_get_overview``
-fetches the eight raw reads (states + services + the three registries + config +
-notifications + repairs) in one ``ha_mcp_tools/overview`` WebSocket call and
-feeds those slices into its unchanged assembly, skipping the legacy ~8-fetch
-pipeline. These tests pin that fast path, the error-taxonomy fallbacks (silent
+reads states, service names and the entity and area registries in one
+``ha_mcp_tools/overview`` WebSocket call, and config, notifications and repairs
+from Core's own commands on either path. These tests pin that fast path, the error-taxonomy fallbacks (silent
 on ``unknown_command``; legacy + ``warnings[]`` on a command timeout, a dropped
 connection or a degraded slice), the active-visibility routing (the filter is
 applied server-side, so the component still serves), and parity between the
@@ -136,11 +135,19 @@ def _total(spies: list[AsyncMock]) -> int:
     return sum(spy.await_count for spy in spies)
 
 
-def _only_asked_for_the_hidden_set(spies: list[AsyncMock]) -> bool:
-    """The component's hidden set is the one read beside its ``overview``."""
-    *reads, bridge = spies
-    (message,) = (call.args[0] for call in bridge.await_args_list)
-    return _total(reads) == 0 and message["type"] == "ha_mcp_tools/hidden_entities"
+def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> bool:
+    """Beside the component's ``overview``, only Core's config, notifications and
+    repairs are read, and the component's hidden set when a filter is active."""
+    states, services, config, bridge = spies
+    sent = sorted(call.args[0]["type"] for call in bridge.await_args_list)
+    expected = ["persistent_notification/get", "repairs/list_issues"]
+    if hidden:
+        expected.append("ha_mcp_tools/hidden_entities")
+    return (
+        states.await_count == services.await_count == 0
+        and config.await_count == 1
+        and sent == sorted(expected)
+    )
 
 
 def _overview_frames(spy: AsyncMock) -> int:
@@ -171,13 +178,13 @@ class TestRouting:
         component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """When the component serves overview, none of the legacy fetches run."""
+        """When the component serves overview, the entity data comes from it alone."""
         with sent_commands(socket) as sent:
             resp, spies = await _overview(client)
 
         assert resp["system_summary"]["total_entities"] == len(hass.states.async_all())
         assert resp["system_info"]["version"] == hass.config.as_dict()["version"]
-        assert _total(spies) == 0
+        assert _only_core_owned_reads(spies)
         assert _overview_frames(sent) == 1
 
     async def test_caps_probed_once_across_overviews(
@@ -302,7 +309,7 @@ class TestVisibility:
             resp, spies = await _overview(client)
 
         assert _overview_frames(sent) == 1
-        assert _only_asked_for_the_hidden_set(spies)
+        assert _only_core_owned_reads(spies, hidden=True)
         assert resp["system_summary"]["total_entities"] == 1
         assert "light" not in resp["domain_stats"]
 
@@ -324,7 +331,7 @@ class TestVisibility:
             _, spies = await _overview(client)
 
         assert _overview_frames(sent) == 1
-        assert _only_asked_for_the_hidden_set(spies)
+        assert _only_core_owned_reads(spies, hidden=True)
 
 
 @pytest.mark.parametrize(
@@ -348,10 +355,7 @@ async def test_component_and_legacy_responses_match(
 
     component, spies = await _overview(second_client)
 
-    if visibility == "hidden":
-        assert _only_asked_for_the_hidden_set(spies)
-    else:
-        assert _total(spies) == 0
+    assert _only_core_owned_reads(spies, hidden=visibility == "hidden")
     assert component == legacy
 
 

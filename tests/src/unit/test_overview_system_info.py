@@ -99,16 +99,23 @@ async def test_full_detail_reports_the_configured_allowlist(
     assert set(allowlist) == hass.config.allowlist_external_dirs
 
 
-async def test_minimal_detail_leaves_out_the_allowlist(
-    hass: HomeAssistant, tools: SearchTools, tmp_path: Path
+async def test_system_info_is_cores_config_with_the_components_counted(
+    core_client: HomeAssistantClient, tools: SearchTools
 ) -> None:
-    await async_process_ha_core_config(
-        hass, {"allowlist_external_dirs": [str(tmp_path)]}
-    )
+    """Core's ``get_config`` passes through at every level; only ``full``
+    lists the loaded components, every level counts them."""
+    config = await core_client.get_config()
+    components = config.pop("components")
 
-    result = await tools.ha_get_overview(fields=["system_info"])
+    brief = (await tools.ha_get_overview(fields=["system_info"]))["system_info"]
+    full = (await tools.ha_get_overview(detail_level="full", fields=["system_info"]))[
+        "system_info"
+    ]
 
-    assert "allowlist_external_dirs" not in result["system_info"]
+    assert brief.items() >= config.items()
+    assert "components" not in brief
+    assert brief["components_loaded"] == full["components_loaded"] == len(components)
+    assert sorted(full["components"]) == sorted(components)
 
 
 # fields= projection

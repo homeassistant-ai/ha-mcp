@@ -23,11 +23,9 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
   Core's assistants and stored exposure settings, and the checks of Core's own
   settings tool on a sensor's options. See ``entity_settings.py``.
-* ``ha_mcp_tools/overview`` — the raw in-process reads the server's
-  ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
-  services, entity/device/area registries, ``hass.config``, persistent
-  notifications, repairs issues) in one call, so the server builds its existing
-  overview envelope with no extra HA round-trips.
+* ``ha_mcp_tools/overview`` — the in-process reads ``ha_get_overview``
+  assembles in one call: Core's states, the service names, and the entity and
+  area registry rows, each entity with the name and area Core resolves.
 * ``ha_mcp_tools/helpers_list`` — collection helpers (the stored items
   ``<type>/list`` returns) AND flow helpers (``ConfigEntry.options``/``title``/``entry_id`` —
   never ``entry.data``), each with the CURRENT entity_id + display name from the
@@ -291,7 +289,7 @@ the info handshake carries no capability entry:
   ``HomeAssistantError`` rather than silently returning an empty result.
 * ``ha_mcp_tools/system_snapshot`` — one consistent synchronous pass over the
   live objects the health path reads: ``config_entries`` (identity fields only —
-  no options/subentries), ``issues`` (the ``_overview_repairs`` slice),
+  no options/subentries), ``issues`` (the ``repairs/list_issues`` rows),
   ``entities`` (the ``registry_lookup`` row shape), ``states``
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.

@@ -152,6 +152,10 @@ CAPABILITIES: list[str] = [
     # registry row) and search matches on it.
     "entity_composed_name",
     "overview",
+    # A flag on overview: its entity rows are Core's ``as_partial_dict`` with
+    # the area Core resolves (``effective_area_id``), and it no longer serves
+    # the device registry, config, notifications or repairs.
+    "overview_effective_area",
     "helpers_list",
     "states",
     "blueprint_get",
