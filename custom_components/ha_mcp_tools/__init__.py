@@ -1479,11 +1479,11 @@ async def _apply_replace_file(
             _replace_file_sync, target_file, content
         )
         # An empty mapping is what removing a file's last theme leaves, and a
-        # restore that leaves the file as it was changes nothing.
+        # restore that leaves the file holding what it held changes nothing.
         if (
             is_theme
             and (whole or not read_before)
-            and before != content.encode("utf-8")
+            and not _holds(before, whole)
             and (unread := await theme_unread(hass, normalized, rel_path, None))
         ):
             await _undo_write(hass, target_file, before)
@@ -2018,6 +2018,14 @@ async def _write_edit(
         await _undo_write(hass, target_file, before)
         return unread
     return None
+
+
+def _holds(stored: bytes | None, whole: Any) -> bool:
+    """Whether ``stored`` loads as the mapping ``whole`` (blank as empty)."""
+    try:
+        return stored is not None and (yaml.safe_load(stored) or {}) == whole
+    except yaml.YAMLError:
+        return False
 
 
 def _bytes_or_none(path: Path) -> bytes | None:

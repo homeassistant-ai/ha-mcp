@@ -569,13 +569,15 @@ class TestThemeEditHandler:
         assert result["success"] is True, result
         assert (tmp_path / "themes" / "night.yaml").read_text() == "{}\n"
 
+    @pytest.mark.parametrize("stored", ["{}\n", "{}", ""])
     async def test_an_emptied_theme_file_restores_again(
-        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path, stored: str
     ) -> None:
-        """The same ``{}`` backup restored a second time changes nothing."""
+        """A ``{}`` backup restored over a file that holds no theme changes
+        nothing Core reads, however the file spells it."""
         await write_config_files(
             hass,
-            {"configuration.yaml": _THEMES_FOLDER, "themes/night.yaml": "{}\n"},
+            {"configuration.yaml": _THEMES_FOLDER, "themes/night.yaml": stored},
         )
 
         result = await edit_yaml(

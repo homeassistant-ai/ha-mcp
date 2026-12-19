@@ -30,7 +30,10 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn
+
+from packaging.version import InvalidVersion, Version
 
 from ..errors import ErrorCode, create_error_response
 from ..visibility.hidden_matcher import iter_strings
@@ -146,6 +149,24 @@ def _hides(aliases: IdentifierAliases, domain: str, key: str) -> bool:
 _RELOAD_REPORT_FIELDS = ("repair_issues", "reload_log")
 
 
+def _core_formatted(value: Any) -> bool:
+    """Whether a report entry's own field holds a value Core formats: a log
+    level or repair severity (Python's level names), a date or a version.
+    Messages and placeholders are lists and mappings, always scanned."""
+    if not isinstance(value, str):
+        return False
+    if value.upper() in logging.getLevelNamesMapping():
+        return True
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        try:
+            Version(value)
+        except InvalidVersion:
+            return False
+    return True
+
+
 def _reload_report_filter(
     aliases: IdentifierAliases,
 ) -> Callable[[dict[str, Any]], bool]:
@@ -179,11 +200,8 @@ def _reload_report_filter(
         if hidden_key is None:
             return False
         # Every field Core sends: a traceback or a new field can name it too.
-        # A log level or repair severity (Python's level names) names nothing.
         text = " ".join(
-            s
-            for s in iter_strings(list(entry.values()))
-            if s.upper() not in logging.getLevelNamesMapping()
+            iter_strings([v for v in entry.values() if not _core_formatted(v)])
         )
         return hidden_key.search(text) is not None
 
