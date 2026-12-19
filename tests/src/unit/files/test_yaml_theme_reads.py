@@ -350,6 +350,38 @@ class TestThemesCoreReads:
         assert result["success"] is True, result
         assert "dark:" in (tmp_path / "themes" / "dark.yaml").read_text()
 
+    async def test_a_package_merge_core_cannot_make_leaves_the_theme_written(
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """Core's package merge fails on a scalar theme a package gives a
+        mapping for: as for a configuration that does not load, nothing tells
+        whether the theme is read."""
+        await write_config_files(
+            hass,
+            {
+                "configuration.yaml": (
+                    "homeassistant:\n  packages: !include_dir_named pkgs\n"
+                    "frontend:\n  themes:\n    dark: red\n"
+                ),
+                "pkgs/look.yaml": (
+                    "frontend:\n  themes: !include_dir_merge_named ../themes\n"
+                ),
+            },
+        )
+
+        result = await edit_yaml(
+            {
+                "file": "themes/dark.yaml",
+                "action": "add",
+                "yaml_path": "dark",
+                "content": "primary-color: red",
+                "backup": False,
+            }
+        )
+
+        assert result["success"] is True, result
+        assert "dark:" in (tmp_path / "themes" / "dark.yaml").read_text()
+
     async def test_a_theme_file_frontend_themes_includes_is_written(
         self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
     ) -> None:
