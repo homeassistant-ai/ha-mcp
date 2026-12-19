@@ -263,7 +263,7 @@ class TestSystemTools:
     @pytest.mark.asyncio
     async def test_reload_invalid_target(self, mcp_client):
         """
-        Test: Reload with invalid target returns helpful error.
+        Test: Home Assistant refuses a reload target it has no action for.
         """
         logger.info("Testing reload with invalid target...")
 
@@ -273,26 +273,12 @@ class TestSystemTools:
 
         logger.info(f"Reload invalid target result: {data}")
 
-        # Should fail with helpful error
         assert data.get("success") is False, "Reload should fail for invalid target"
         error = data.get("error", {})
-        error_msg = (
-            error.get("message", str(error)) if isinstance(error, dict) else str(error)
-        )
-        assert "invalid" in error_msg.lower(), (
-            f"Expected 'invalid' in error, got: {error_msg}"
-        )
+        assert error.get("code") == "SERVICE_NOT_FOUND", error
+        assert "invalid_target_xyz.reload" in error.get("message", ""), error
 
-        # Should provide valid targets (returned at top level in error response)
-        assert "valid_targets" in data, "Should provide list of valid targets"
-        valid_targets = data["valid_targets"]
-        assert "all" in valid_targets, "Valid targets should include 'all'"
-        assert "automation" in valid_targets, (
-            "Valid targets should include 'automation'"
-        )
-        assert "script" in valid_targets, "Valid targets should include 'script'"
-
-        logger.info("Invalid target test passed with helpful error message")
+        logger.info("Invalid target test passed with Core's refusal")
 
     @pytest.mark.asyncio
     @pytest.mark.slow

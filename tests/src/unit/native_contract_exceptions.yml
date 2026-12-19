@@ -3441,14 +3441,14 @@ exceptions:
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/system_health_sections.py
   rule: result-prose
-  symbol: add_repair_texts
-  expr: 'warnings.append(''Home Assistant has no repair strings for these repairs, so they carry no title: '' + '', ''.join(untitled))'
-  reason: Discloses the repairs Home Assistant's translations give no title.
-- path: src/ha_mcp/tools/system_health_sections.py
-  rule: result-prose
   symbol: read_integration_startup
   expr: '{''error'': f''Integration startup times not available: {exc}''}'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/system_health_sections.py
+  rule: result-prose
+  symbol: read_supervisor
+  expr: '{''error'': ''Supervisor is not available on this installation''}'
+  reason: Discloses that the components Home Assistant reports loaded (get_config) do not include hassio, so it serves no Supervisor read.
 - path: src/ha_mcp/tools/system_health_sections.py
   rule: result-prose
   symbol: read_supervisor

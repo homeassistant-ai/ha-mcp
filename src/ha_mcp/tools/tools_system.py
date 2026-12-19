@@ -8,6 +8,7 @@ This module provides tools for Home Assistant system administration including:
 """
 
 import asyncio
+import json
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
@@ -24,10 +25,13 @@ from ..client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_unusable_warning
 from .component_api import (
+    ask_component,
     component_failed,
     component_supports,
     get_component_caps,
@@ -50,7 +54,6 @@ from .system_health_sections import (
     add_database_usage,
     add_health_labels,
     add_repair_data,
-    add_repair_texts,
     add_version_notices,
     parse_includes,
     read_integration_startup,
@@ -218,9 +221,9 @@ class SystemTools:
                     "packages), 'themes', 'custom_templates', or the domain of "
                     "an integration that has a reload service, such as "
                     "'automation', 'script', 'scene', 'template', 'group', "
-                    "'input_boolean' or 'mqtt'. Any other target, an "
-                    "integration that is not loaded yet included, is refused "
-                    "with the domains this Home Assistant can reload."
+                    "'input_boolean' or 'mqtt'. Home Assistant refuses any "
+                    "other target, an integration that is not loaded yet "
+                    "included, as an action it does not have."
                 )
             ),
         ] = "all",
@@ -286,11 +289,8 @@ class SystemTools:
                 )
             return await self._reload_config_entry(entry_id)
 
+        domain, service = NAMED_RELOADS.get(target, (target, "reload"))
         try:
-            domain, service = NAMED_RELOADS.get(target) or (
-                await self._reloadable_domain(target),
-                "reload",
-            )
             await self._call_reload(target, domain, service)
         except ToolError:
             raise
@@ -306,37 +306,6 @@ class SystemTools:
             "target": target,
             "service": f"{domain}.{service}",
         }
-
-    async def _reloadable_domain(self, target: str) -> str:
-        """``target`` when Core has a ``<target>.reload`` service; refused otherwise.
-
-        Core registers it while the integration is loaded, so what can be
-        reloaded is read from Core, not listed here.
-        """
-        reloadable = sorted(
-            entry["domain"]
-            for entry in await self._client.get_services()
-            if "reload" in entry["services"]
-        )
-        if target in reloadable:
-            return target
-        valid_targets = [*NAMED_RELOADS, *reloadable]
-        domain = target.removesuffix("s")
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"Invalid reload target: Home Assistant has no '{target}.reload' "
-                "service"
-                + (f". Did you mean '{domain}'?" if domain in reloadable else ""),
-                context={"target": target, "valid_targets": valid_targets},
-                suggestions=[
-                    f"Use one of: {', '.join(valid_targets)}",
-                    "An integration that is not loaded has no reload service: "
-                    "restart Home Assistant (ha_restart) to load its first "
-                    "YAML block",
-                ],
-            )
-        )
 
     async def _call_reload(self, target: str, domain: str, service: str) -> None:
         """Call the reload over WebSocket, where Core's refusal keeps its error
@@ -369,7 +338,10 @@ class SystemTools:
         if reply.get("success"):
             return
         suggestions = [
-            "Fix what Home Assistant reported, then reload again",
+            "ha_list_services(query='reload') lists the reload actions "
+            "Home Assistant has"
+            if reply.get("error_code") == "not_found"
+            else "Fix what Home Assistant reported, then reload again",
             "Check Home Assistant logs for details",
         ]
         if target == "all":
@@ -383,8 +355,10 @@ class SystemTools:
 
         POSTs to ``/config/config_entries/entry/{entry_id}/reload``, with the id
         kept to one path segment so it reaches no other endpoint. A 404 is a
-        not-found error naming ``entry_id``, a 403 means the integration cannot
-        reload, and other failures go to the shared exception classifier.
+        not-found error naming ``entry_id``, a 403 is Core's refusal for an entry
+        in a state it cannot unload from (FAILED_UNLOAD after a reload its
+        integration could not do, for one), and other failures go to the
+        shared exception classifier.
         Returns the standard envelope plus ``reloaded``/``entry_id``.
         """
         try:
@@ -407,14 +381,12 @@ class SystemTools:
                     )
                 )
             if isinstance(e, HomeAssistantAPIError) and e.status_code == 403:
-                # Core returns 403 "Entry cannot be reloaded" for
-                # OperationNotAllowed — an entry whose integration does not
-                # support reload — not an auth problem.
+                # Core answers 403 "Entry cannot be reloaded" for an entry in
+                # a state it cannot unload from, not for the token.
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.SERVICE_CALL_FAILED,
-                        f"Config entry {entry_id} cannot be reloaded "
-                        "(the integration does not support reload)",
+                        str(e),
                         context={"entry_id": entry_id},
                         suggestions=[
                             "Restart Home Assistant (ha_restart) to apply "
@@ -438,11 +410,6 @@ class SystemTools:
         if require_restart:
             return {
                 "success": True,
-                "message": (
-                    f"Config entry {entry_id} cannot be hot-reloaded; "
-                    "a Home Assistant restart is required for changes to "
-                    "take effect"
-                ),
                 "reloaded": False,
                 "require_restart": True,
                 "entry_id": entry_id,
@@ -471,8 +438,9 @@ class SystemTools:
             Field(
                 description=(
                     "Comma-separated extra sections: 'repairs' (Repair items with "
-                    "the title, description and data the Repairs page shows, "
-                    "active only unless include_dismissed_repairs=True); "
+                    "the data the Repairs page shows, and with the HA-MCP "
+                    "component Core's title and description; active only unless "
+                    "include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
                     "complete device records); "
@@ -503,7 +471,9 @@ class SystemTools:
                     "entries HA restored on startup that the loaded integration no "
                     "longer provides, each with entity_id + platform for cleanup "
                     "via ha_remove_entity; unknown-state entities and "
-                    "merely-offline devices are excluded); 'config_flows' (the "
+                    "merely-offline devices are excluded, and right after a "
+                    "restart an entry can show under stale_restored for a "
+                    "moment, so re-run then); 'config_flows' (the "
                     "config flows no user started: discovered devices and "
                     "re-authentication requests); 'config_entry_health' (with "
                     "the HA-MCP component: each entry "
@@ -592,13 +562,9 @@ class SystemTools:
                 result = {
                     "success": True,
                     "baseline_available": False,
+                    "baseline_error": json.loads(str(health_err)).get("error"),
                     "health_info": {},
                     "component_count": 0,
-                    "message": "System health baseline unavailable.",
-                    "warnings": [
-                        "system_health baseline unavailable; "
-                        "returning only the sections that do not need it."
-                    ],
                 }
 
             await add_health_labels(self._client, result)
@@ -880,8 +846,9 @@ class SystemTools:
         The entities, states and config entries come from one consistent
         in-process read instead of separate ``config_entries/get`` and registry
         round-trips at different instants. Repairs are not read from it: Core's
-        ``repairs/list_issues`` also drops the issues of a disabled config entry,
-        and an older component's slice does not.
+        own repairs reads (``repairs__get_issues`` through ``repairs_list``, and
+        ``repairs/list_issues``) also drop the issues of a disabled config
+        entry, and an older component's slice does not.
 
         A capability miss, command error/timeout, or malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
@@ -923,31 +890,53 @@ class SystemTools:
     async def _fetch_repairs(
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
-        """Fetch repair issues from Home Assistant's ``repairs/list_issues``.
+        """Fetch Home Assistant's repair issues, each with the ``data`` the
+        Repairs page reads.
 
-        Core's own serialization and filter: active issues, without those of a
-        disabled config entry. User-dismissed ("ignored") repairs are left out by
-        default, as on the HA Repairs page, and ``dismissed_count`` counts them
-        when there are any; ``include_dismissed=True`` also returns them. Each
-        issue gets the title and description the Repairs page shows.
+        With the component they are Core's own ``repairs__get_issues`` answer:
+        Core leaves the dismissed ("ignored") ones out unless
+        ``include_dismissed`` asks for them, and translates each title and
+        description. Without it, a frozen route, they are Core's
+        ``repairs/list_issues`` rows without the texts, and when there are any a
+        warning says so;
+        the dismissed ones are left out unless asked for, as on the Repairs
+        page, and ``dismissed_count`` counts them. A refusal from Core's tool
+        is the section's ``error``; a failed component call is the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:
-            repairs_result = await ws_client.send_command("repairs/list_issues")
-            all_issues = (repairs_result.get("result") or {}).get("issues", [])
-            visible_issues = filter_active_repairs(
-                all_issues, include_dismissed=include_dismissed
+            reply = await ask_component(
+                self._client,
+                "repairs_list",
+                args={"include_ignored": include_dismissed},
             )
-            repairs = {
-                "issues": visible_issues,
-                "count": len(visible_issues),
-            }
-            if dismissed_count := len(all_issues) - len(visible_issues):
-                repairs["dismissed_count"] = dismissed_count
-            if issue_warnings := [
-                *await add_repair_texts(self._client, visible_issues),
-                *await add_repair_data(ws_client, visible_issues),
-            ]:
+            issue_warnings = []
+            if reply is not None:
+                if not reply["ok"]:
+                    error = reply["error"]
+                    raise HomeAssistantError(
+                        error.get("error_text") or error.get("error")
+                    )
+                issues = reply["answer"].get("issues", [])
+                repairs = {"issues": issues, "count": len(issues)}
+            else:
+                repairs_result = await ws_client.send_command("repairs/list_issues")
+                all_issues = (repairs_result.get("result") or {}).get("issues", [])
+                issues = filter_active_repairs(
+                    all_issues, include_dismissed=include_dismissed
+                )
+                repairs = {"issues": issues, "count": len(issues)}
+                if dismissed_count := len(all_issues) - len(issues):
+                    repairs["dismissed_count"] = dismissed_count
+                if issues:
+                    issue_warnings.append(
+                        component_unusable_warning(
+                            await get_component_caps(self._client),
+                            "repairs carry no title or description",
+                        )
+                    )
+            issue_warnings += await add_repair_data(ws_client, issues)
+            if issue_warnings:
                 repairs["_warnings"] = issue_warnings
         except Exception as e:  # noqa: BLE001
             reraise_if_fatal(e)
@@ -1195,10 +1184,8 @@ class SystemTools:
                 )
                 continue
 
-            # Tier 2 — stale restored. Skip intentionally-disabled entries
-            # (they normally have no state object anyway).
-            if disabled_by is not None:
-                continue
+            # Tier 2 — stale restored. Core removes the restored state of an
+            # entry it disables, so a disabled entry never matches here.
             state_obj = state_by_id.get(eid)
             if state_obj is None:
                 continue
@@ -1249,9 +1236,6 @@ class SystemTools:
         the discriminator between "dead" and "temporarily offline". (This tracks
         HA Core's state-restoration behaviour; re-verify if classification drifts
         after an HA upgrade.)
-
-        Entities can appear under ``stale_restored`` transiently right after a
-        restart, before integrations finish loading; ``note`` flags this.
 
         Instance method (not @staticmethod): uses the REST client
         (``self._client``) for states plus its per-client WebSocket bridge for
@@ -1319,16 +1303,6 @@ class SystemTools:
                 "candidate_total": candidate_total,
                 "registry_total": len(registry),
             }
-            # Only attach the guidance note when there is something to act on —
-            # no point spending tokens on cleanup advice for an empty result.
-            if candidate_total:
-                dead["note"] = (
-                    "Excludes 'unknown'-state entities and merely-offline "
-                    "devices (bare 'unavailable' without 'restored'). Entries "
-                    "can appear under stale_restored transiently right after a "
-                    "restart; re-run if HA restarted recently. Remove a "
-                    "confirmed-dead entity with ha_remove_entity(entity_id)."
-                )
         except ToolError:
             # A ToolError (incl. one re-raised by reraise_if_fatal) carries the
             # MCP isError contract — let it reach ha_get_system_health's own

@@ -169,38 +169,20 @@ async def test_one_target_calls_only_its_service(
 
 
 @pytest.mark.usefixtures("core_reloads")
-async def test_a_domain_core_cannot_reload_is_refused_with_the_ones_it_can(
+async def test_a_domain_core_cannot_reload_is_refused_by_core(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """An integration that is not loaded has no reload service; Core's list of
-    services says which domains do."""
-    async_mock_service(hass, "automation", "reload")
+    """An integration that is not loaded has no reload service, and Core says so."""
     calls = _service_calls(hass)
 
     with pytest.raises(ToolError) as excinfo:
         await SystemTools(core_client).ha_reload_core(target="group")
 
-    response = json.loads(str(excinfo.value))
-    assert response["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert {"all", "core", "themes", "custom_templates", "automation"} <= set(
-        response["valid_targets"]
-    )
-    assert "group" not in response["valid_targets"]
-    assert any("ha_restart" in hint for hint in response["error"]["suggestions"])
+    error = _error(excinfo)
+    assert error["code"] == "SERVICE_NOT_FOUND"
+    assert "group.reload not found" in error["message"]
+    assert any("ha_list_services" in s for s in error["suggestions"])
     assert calls == []
-
-
-@pytest.mark.usefixtures("core_reloads")
-async def test_the_plural_of_a_reloadable_domain_is_answered_with_the_domain(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """``automations`` was this tool's name for it until Core's domains took over."""
-    async_mock_service(hass, "automation", "reload")
-
-    with pytest.raises(ToolError) as excinfo:
-        await SystemTools(core_client).ha_reload_core(target="automations")
-
-    assert "'automation'" in _error(excinfo)["message"]
 
 
 @pytest.mark.usefixtures("core_reloads")
@@ -333,7 +315,6 @@ async def test_an_entry_that_failed_to_unload_says_a_restart_is_needed(
 
     assert result["reloaded"] is False
     assert result["require_restart"] is True
-    assert "restart" in result["message"].lower()
 
 
 @pytest.mark.usefixtures("probe_flow")
@@ -353,8 +334,7 @@ async def test_an_entry_core_will_not_reload_is_not_reported_as_an_auth_failure(
 
     error = _error(excinfo)
     assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "cannot be reloaded" in error["message"]
-    assert entry_id in error["message"]
+    assert "Entry cannot be reloaded" in error["message"]
 
 
 async def test_an_unknown_entry_id_is_reported_as_not_found(

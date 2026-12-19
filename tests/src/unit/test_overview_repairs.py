@@ -10,15 +10,13 @@ client.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any, cast
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -31,6 +29,8 @@ from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 
 from ._component_frames import older_component
+from ._repairs_tool_core import cores_issues
+from ._repairs_tool_core import either_route as either_route
 from ._tool_errors import error_of
 
 
@@ -44,38 +44,6 @@ async def repairs(hass: HomeAssistant, core_client: HomeAssistantClient) -> None
     Core's own ``repairs__get_issues`` to the component."""
     for domain in ("config", "repairs", "persistent_notification", "llm"):
         assert await async_setup_component(hass, domain, {})
-
-
-@pytest.fixture(params=["core_client", "component_core_client"])
-def either_route(request: pytest.FixtureRequest) -> HomeAssistantClient:
-    """The client without the component, then with it."""
-    return cast(HomeAssistantClient, request.getfixturevalue(request.param))
-
-
-async def _cores_issues(
-    hass: HomeAssistant, user: User, *, include_ignored: bool
-) -> list[dict[str, Any]]:
-    """Core's own ``repairs__get_issues`` answer, as Core's LLM API gives it to
-    ``user``."""
-    api = await llm.async_get_api(
-        hass,
-        llm.LLM_API_HOME_ASSISTANT,
-        llm.LLMContext(
-            platform="test",
-            context=Context(user_id=user.id),
-            language=hass.config.language,
-            assistant="conversation",
-            device_id=None,
-        ),
-    )
-    answer = await api.async_call_tool(
-        llm.ToolInput(
-            tool_name="repairs__get_issues",
-            tool_args={"include_ignored": include_ignored},
-        )
-    )
-    assert not answer.error, answer.data
-    return cast(list[dict[str, Any]], answer.data["issues"])
 
 
 def _raise(
@@ -137,13 +105,9 @@ async def test_include_dismissed_lists_every_repair_without_separate_count(
 
 
 async def _raise_with_cores_strings(
-    hass: HomeAssistant, client: HomeAssistantClient, tmp_path: Path
+    hass: HomeAssistant, client: HomeAssistantClient
 ) -> dict[str, Any]:
-    """A repair Core has a title and description for, as Core lists it. The
-    development-repo path keeps the frontend, which serves the strings, off its
-    package files."""
-    config = {"frontend": {"development_repo": str(tmp_path)}}
-    assert await async_setup_component(hass, "frontend", config)
+    """A repair Core has a title and description for, as Core lists it."""
     ir.async_create_issue(
         hass,
         "homeassistant",
@@ -167,19 +131,18 @@ async def test_with_the_component_repairs_are_cores_own_answer(
     hass_admin_user: User,
     component_core_client: HomeAssistantClient,
     repairs: None,
-    tmp_path: Path,
     fields: list[str] | None,
 ) -> None:
     """With the component the repairs are Core's ``repairs__get_issues``
     answer, whole: the title and description Core translates, its placeholders
     filled by Core, and a repair Core has no strings for without them. Nothing
     is added, so no warning."""
-    await _raise_with_cores_strings(hass, component_core_client, tmp_path)
+    await _raise_with_cores_strings(hass, component_core_client)
     _raise(hass, "active_one")
 
     result = await _overview(component_core_client, fields=fields)
 
-    assert result["repairs"] == await _cores_issues(
+    assert result["repairs"] == await cores_issues(
         hass, hass_admin_user, include_ignored=False
     )
     titled = next(r for r in result["repairs"] if r["domain"] == "homeassistant")
@@ -206,7 +169,7 @@ async def test_with_the_component_core_decides_on_the_dismissed_repairs(
         component_core_client, include_dismissed_repairs=include_dismissed
     )
 
-    assert result["repairs"] == await _cores_issues(
+    assert result["repairs"] == await cores_issues(
         hass, hass_admin_user, include_ignored=include_dismissed
     )
     assert result["repair_count"] == (2 if include_dismissed else 1)
@@ -260,13 +223,12 @@ async def test_without_the_component_repairs_are_cores_rows_without_text(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     repairs: None,
-    tmp_path: Path,
     fields: list[str] | None,
 ) -> None:
     """The route without the component is frozen: it passes Core's row on
     without the Repairs page text, even where Core has it, and says that the
     text needs the component."""
-    core_row = await _raise_with_cores_strings(hass, core_client, tmp_path)
+    core_row = await _raise_with_cores_strings(hass, core_client)
 
     result = await _overview(core_client, fields=fields)
 

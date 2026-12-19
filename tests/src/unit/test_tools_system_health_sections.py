@@ -377,6 +377,7 @@ async def test_without_the_health_baseline_config_check_still_returns(
 
     assert result["success"] is True
     assert result["baseline_available"] is False
+    assert "system_health/info" in result["baseline_error"]["message"]
     assert "result" in result["config_check"]
 
 

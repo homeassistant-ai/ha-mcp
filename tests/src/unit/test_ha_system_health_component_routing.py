@@ -5,8 +5,7 @@ and the config entries from Core, each at a different instant. When the
 component advertises ``system_snapshot``, one ``ha_mcp_tools/system_snapshot``
 read serves all three. Any miss or failure of that read sends the section back
 to its own reads. ``zwave_network`` takes its entry from the component's
-``config_entries`` read instead. Repairs always come from Core's
-``repairs/list_issues``.
+``config_entries`` read instead. Repairs never come from the snapshot.
 
 Core here holds a Z-Wave config entry, a live entity, a stale restored one
 and an orphan whose config entry is gone. The orphan is what Core loads from
