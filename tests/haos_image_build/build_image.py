@@ -937,7 +937,9 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
 
     Idempotent: HAOS ships the Home Assistant Community Add-ons repo
     pre-installed, and the Supervisor returns ``"Can't add ..., already in
-    the store"`` for any duplicate add. Treat that as success.
+    the store"`` for any duplicate add. Treat that as success. Supervisor
+    reads an added repository's apps itself, so no store reload follows: a
+    reload pulls every repository again, with no timeout on the fetch.
     """
     LOG.info("Adding addon repository %s", repo_url)
     try:
@@ -955,7 +957,8 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
 
 
 def _reload_store(ws: HAWebSocket) -> None:
-    """Force the Supervisor store to refresh after adding a repository."""
+    """Make Supervisor pull every store repository again and rescan the local
+    apps staged on disk."""
     ws.supervisor_api("/store/reload", method="post", timeout=120.0)
 
 
@@ -1148,7 +1151,6 @@ def _install_one(ws: HAWebSocket, addon: Addon) -> str:
     """
     if addon.repo:
         _add_repository(ws, addon.repo)
-        _reload_store(ws)
     slug = _discover_slug(ws, addon)
     LOG.info("Installing %s (slug=%s)", addon.name, slug)
     _install_addon_with_retry(ws, slug, timeout=900.0)
@@ -2443,7 +2445,6 @@ def install_addons(ws: HAWebSocket) -> dict[str, str]:
     wait_supervisor_ready(ws)
     _wait_supervisor_running(ws)
     _add_repository(ws, HA_MCP_ADDON_REPO)
-    _reload_store(ws)
     installed: dict[str, str] = {}
     for addon in ADDONS:
         installed[addon.name] = _install_one(ws, addon)
