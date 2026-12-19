@@ -39,10 +39,12 @@ if TYPE_CHECKING:
 if TYPE_CHECKING or __package__:  # imported by the unit tests (and mypy)
     from .dev_addon_tree import stage_dev_addon_tree
     from .python_base import copy_addon_tree
+    from .store_calls import ensure_listed, reload_store
     from .supervisor_logs import log_supervisor_tail
 else:  # python3 tests/haos_image_build/build_image.py
     from dev_addon_tree import stage_dev_addon_tree
     from python_base import copy_addon_tree
+    from store_calls import ensure_listed, reload_store
     from supervisor_logs import log_supervisor_tail
 
 LOG = logging.getLogger("haos_image_build")
@@ -955,12 +957,6 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
         raise
 
 
-def _reload_store(ws: HAWebSocket) -> None:
-    """Make Supervisor pull every store repository again and rescan the local
-    apps staged on disk."""
-    ws.supervisor_api("/store/reload", method="post", timeout=120.0)
-
-
 # Wall-clock pause before retrying a transient add-on build failure, giving a
 # flaky apt mirror / npm registry / base-image pull a moment to recover.
 _ADDON_INSTALL_RETRY_DELAY = 20.0
@@ -1028,7 +1024,7 @@ def _install_addon_with_retry(
             # failure, and exhausting ``attempts`` re-raises.
             try:
                 ws.reconnect()
-                _reload_store(ws)
+                reload_store(ws)
             except transient + (RuntimeError, AssertionError) as prep_err:
                 LOG.warning(
                     "reconnect/store-reload before retry failed (%r); retrying anyway",
@@ -1473,17 +1469,16 @@ def install_ha_mcp_dev_addon(ws: HAWebSocket) -> str:
     """Install the local ha-mcp dev addon during the bake's running phase.
 
     Assumes ``stage_dev_addon_source`` ran before start_qemu so the source
-    is already at /supervisor/addons/local/ha_mcp_dev/. Supervisor's local store
-    scanner picks up the addon automatically on boot; we reload to be
-    explicit, install (which builds the Docker image — slow, ~5 min, but
-    only paid once per cache lifetime), set options including a
+    is already at /supervisor/addons/local/ha_mcp_dev/, which Supervisor lists
+    on boot. Install (builds the Docker image — slow, ~5 min, but only paid
+    once per cache lifetime), set options including a
     deterministic secret_path so test harness can construct the MCP URL,
     and start the addon container.
 
     Returns the installed slug (``local_ha_mcp_dev``).
     """
-    _reload_store(ws)
     slug = HA_MCP_DEV_ADDON_SLUG
+    ensure_listed(ws, slug)
     LOG.info("Installing ha-mcp dev addon (slug=%s) — building Docker image...", slug)
     # 900s install timeout matches the existing install_addons flow and
     # covers the worst-case from-scratch uv sync + image build.
@@ -1577,8 +1572,8 @@ def install_webhook_proxy_addon(ws: HAWebSocket) -> str:
 
     Returns the installed slug (``local_ha_mcp_webhook_proxy``).
     """
-    _reload_store(ws)
     slug = HA_MCP_WEBHOOK_PROXY_ADDON_SLUG
+    ensure_listed(ws, slug)
     LOG.info(
         "Installing webhook-proxy addon (slug=%s) — building Docker image...", slug
     )
@@ -1623,9 +1618,8 @@ def install_screenshot_engine(ws: HAWebSocket) -> str:
 
     The add-on source is staged into /supervisor/addons/local/puppet/ before
     first boot (``stage_screenshot_engine_source``), so Supervisor's local-store
-    scanner picks it up as ``local_puppet``. We reload the store to be explicit,
-    then install — which builds the mock's small python:3.14-slim image into the
-    cached qcow2. No balloob repo or submodule is involved; the in-repo
+    scanner picks it up as ``local_puppet``. Install builds the mock's small
+    python:3.14-slim image into the cached qcow2. No balloob repo or submodule is involved; the in-repo
     ``screenshot_engine_mock/`` dir is the only source.
 
     Install-only — ``boot`` is set to ``manual`` so the cached qcow2 doesn't
@@ -1638,8 +1632,8 @@ def install_screenshot_engine(ws: HAWebSocket) -> str:
 
     Returns the installed slug (``local_puppet``).
     """
-    _reload_store(ws)
     slug = SCREENSHOT_ENGINE_SLUG
+    ensure_listed(ws, slug)
     LOG.info(
         "Installing mock screenshot engine (slug=%s) — building its small "
         "python:3.14-slim image into the qcow2...",
