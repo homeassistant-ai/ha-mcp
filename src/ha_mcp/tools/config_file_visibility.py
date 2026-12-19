@@ -27,6 +27,7 @@ request stay refused.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -178,7 +179,12 @@ def _reload_report_filter(
         if hidden_key is None:
             return False
         # Every field Core sends: a traceback or a new field can name it too.
-        text = " ".join(iter_strings(list(entry.values())))
+        # A log level or repair severity (Python's level names) names nothing.
+        text = " ".join(
+            s
+            for s in iter_strings(list(entry.values()))
+            if s.upper() not in logging.getLevelNamesMapping()
+        )
         return hidden_key.search(text) is not None
 
     return names_hidden

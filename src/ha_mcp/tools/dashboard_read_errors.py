@@ -22,9 +22,9 @@ from ..error_wording import dashboard_has_no_config, dashboard_unknown
 from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
 from .helpers import (
     extract_tool_error_message,
+    raise_core_refusal,
     raise_tool_error,
     tool_error_ha_code,
-    ws_failure_code,
 )
 from .no_component import no_component_only
 
@@ -134,18 +134,13 @@ async def raise_delete_refusal(
         context["mode"] = listed.get("mode")
         yaml_path = f"lovelace.dashboards.{url_path}"
         found = await _find_yaml_key_files(client, "*", yaml_path)
-        declared = found[0] if found else "configuration.yaml"
+        listing = f"Home Assistant lists '{url_path}' with mode '{listed.get('mode')}'"
         suggestions.insert(
             0,
-            f"Home Assistant lists '{url_path}' with mode '{listed.get('mode')}': "
-            f"remove its entry with ha_config_set_yaml(file='{declared}', "
-            f"yaml_path='{yaml_path}', action='remove')",
+            f"{listing}: remove its entry with ha_config_set_yaml(file="
+            f"'{found[0]}', yaml_path='{yaml_path}', action='remove')"
+            if found
+            else f"{listing}, from a YAML file ha-mcp could not find: remove "
+            f"its {yaml_path} entry from the file that declares it",
         )
-    raise_tool_error(
-        create_error_response(
-            ws_failure_code(response),
-            f"Failed to delete dashboard: {response.get('error')}",
-            suggestions=suggestions,
-            context=context,
-        )
-    )
+    raise_core_refusal("Failed to delete dashboard", response, context, suggestions)
