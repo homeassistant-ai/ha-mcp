@@ -597,6 +597,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "registry_fields",
         "registry_lookup",
         "registry_name_search",
+        "repairs_list",
         "scene_ignored_domains",
         "script_lookup",
         "search",

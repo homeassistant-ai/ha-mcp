@@ -62,9 +62,10 @@ def _quiet_tail(monkeypatch: pytest.MonkeyPatch) -> None:
 async def client(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> HomeAssistantClient:
-    """``core_client`` on a ``hass`` that answers every legacy overview read,
-    with a light and a temperature sensor in a Kitchen area."""
-    for domain in ("config", "persistent_notification", "repairs"):
+    """``core_client`` on a ``hass`` that answers every legacy overview read
+    and, through ``llm``, Core's own repairs tool the component calls, with a
+    light and a temperature sensor in a Kitchen area."""
+    for domain in ("config", "persistent_notification", "repairs", "llm"):
         assert await async_setup_component(hass, domain, {})
     kitchen = ar.async_get(hass).async_create("Kitchen")
     registry = er.async_get(hass)
@@ -137,11 +138,12 @@ def _total(spies: list[AsyncMock]) -> int:
 
 
 def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> bool:
-    """Beside the component's ``overview``, only Core's config, notifications and
-    repairs are read, and the component's hidden set when a filter is active."""
+    """Beside the component's ``overview``, only Core's config and notifications
+    are read, the repairs through the component's ``repairs_list``, and the
+    component's hidden set when a filter is active."""
     states, services, config, bridge = spies
     sent = sorted(call.args[0]["type"] for call in bridge.await_args_list)
-    expected = ["persistent_notification/get", "repairs/list_issues"]
+    expected = ["persistent_notification/get", "ha_mcp_tools/repairs_list"]
     if hidden:
         expected.append("ha_mcp_tools/hidden_entities")
     return (
@@ -234,7 +236,7 @@ class TestFallbacks:
         config.assert_awaited_once()
         sent = [c.args[0]["type"] for c in bridge.await_args_list]
         assert sent.count("config/entity_registry/list") == 1
-        assert sent.count("repairs/list_issues") == 1
+        assert sent.count("ha_mcp_tools/repairs_list") == 1
         assert not any(_FELL_BACK in w for w in resp.get("warnings", []))
 
     @pytest.mark.legacy_component_fallback

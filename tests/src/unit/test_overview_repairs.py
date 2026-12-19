@@ -1,21 +1,24 @@
-"""``ha_get_overview`` repairs: dismissed ones filtered, Core's rows passed on.
+"""``ha_get_overview`` repairs: dismissed ones filtered, Core's own answer passed on.
 
 Regression coverage for issue #1307: dismissed repairs are filtered by default
-(matching the Home Assistant Repairs UI), and each repair is Core's own row,
-with the Repairs page text when the component is installed. The issues
-are raised and ignored through Core's issue registry and read back by the tool
-over the server's own client.
+(matching the Home Assistant Repairs UI). With the component each repair is
+Core's ``repairs__get_issues`` answer, title and description included; without
+it, Core's ``repairs/list_issues`` row. The issues are raised and ignored
+through Core's issue registry and read back by the tool over the server's own
+client.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.auth.models import User
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -37,10 +40,42 @@ def _tools(client: HomeAssistantClient) -> SearchTools:
 
 @pytest.fixture
 async def repairs(hass: HomeAssistant, core_client: HomeAssistantClient) -> None:
-    """Load the integrations that answer the overview's reads."""
-    assert await async_setup_component(hass, "config", {})
-    assert await async_setup_component(hass, "repairs", {})
-    assert await async_setup_component(hass, "persistent_notification", {})
+    """Load the integrations that answer the overview's reads; ``llm`` serves
+    Core's own ``repairs__get_issues`` to the component."""
+    for domain in ("config", "repairs", "persistent_notification", "llm"):
+        assert await async_setup_component(hass, domain, {})
+
+
+@pytest.fixture(params=["core_client", "component_core_client"])
+def either_route(request: pytest.FixtureRequest) -> HomeAssistantClient:
+    """The client without the component, then with it."""
+    return cast(HomeAssistantClient, request.getfixturevalue(request.param))
+
+
+async def _cores_issues(
+    hass: HomeAssistant, user: User, *, include_ignored: bool
+) -> list[dict[str, Any]]:
+    """Core's own ``repairs__get_issues`` answer, as Core's LLM API gives it to
+    ``user``."""
+    api = await llm.async_get_api(
+        hass,
+        llm.LLM_API_HOME_ASSISTANT,
+        llm.LLMContext(
+            platform="test",
+            context=Context(user_id=user.id),
+            language=hass.config.language,
+            assistant="conversation",
+            device_id=None,
+        ),
+    )
+    answer = await api.async_call_tool(
+        llm.ToolInput(
+            tool_name="repairs__get_issues",
+            tool_args={"include_ignored": include_ignored},
+        )
+    )
+    assert not answer.error, answer.data
+    return cast(list[dict[str, Any]], answer.data["issues"])
 
 
 def _raise(
@@ -73,8 +108,9 @@ def _ids(result: dict[str, Any]) -> set[str]:
 async def test_dismissed_repairs_are_left_out_and_counted_apart(
     hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
 ) -> None:
-    """By default only active repairs are listed and counted; the dismissed
-    ones are reported as a separate count so an agent can opt in."""
+    """Without the component only active repairs are listed and counted by
+    default; the dismissed ones are reported as a separate count so an agent
+    can opt in."""
     _raise(hass, "active_one")
     _raise(hass, "active_unfixable", fixable=False)
     _raise(hass, "dismissed_one", ignored=True)
@@ -88,12 +124,12 @@ async def test_dismissed_repairs_are_left_out_and_counted_apart(
 
 
 async def test_include_dismissed_lists_every_repair_without_separate_count(
-    hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
+    hass: HomeAssistant, either_route: HomeAssistantClient, repairs: None
 ) -> None:
     _raise(hass, "active_one")
     _raise(hass, "dismissed_one", ignored=True)
 
-    result = await _overview(core_client, include_dismissed_repairs=True)
+    result = await _overview(either_route, include_dismissed_repairs=True)
 
     assert result["repair_count"] == 2
     assert "dismissed_repair_count" not in result
@@ -123,21 +159,98 @@ async def _raise_with_cores_strings(
     return core_row
 
 
-async def test_each_repair_is_cores_row_with_the_repairs_page_text(
+@pytest.mark.parametrize(
+    "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
+)
+async def test_with_the_component_repairs_are_cores_own_answer(
     hass: HomeAssistant,
+    hass_admin_user: User,
     component_core_client: HomeAssistantClient,
     repairs: None,
     tmp_path: Path,
+    fields: list[str] | None,
 ) -> None:
-    """With the component, Core's ``repairs/list_issues`` row passes through
-    whole, with the title and description the Repairs page shows."""
-    core_row = await _raise_with_cores_strings(hass, component_core_client, tmp_path)
+    """With the component the repairs are Core's ``repairs__get_issues``
+    answer, whole: the title and description Core translates, its placeholders
+    filled by Core, and a repair Core has no strings for without them. Nothing
+    is added, so no warning."""
+    await _raise_with_cores_strings(hass, component_core_client, tmp_path)
+    _raise(hass, "active_one")
 
-    (repair,) = (await _overview(component_core_client))["repairs"]
+    result = await _overview(component_core_client, fields=fields)
 
-    assert repair.items() >= core_row.items()
-    assert "Probe" in repair["title"]
-    assert "Probe" in repair["description"]
+    assert result["repairs"] == await _cores_issues(
+        hass, hass_admin_user, include_ignored=False
+    )
+    titled = next(r for r in result["repairs"] if r["domain"] == "homeassistant")
+    assert "Probe" in titled["title"]
+    assert "Probe" in titled["description"]
+    assert "warnings" not in result
+
+
+@pytest.mark.parametrize("include_dismissed", [False, True])
+async def test_with_the_component_core_decides_on_the_dismissed_repairs(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    include_dismissed: bool,
+) -> None:
+    """``include_dismissed_repairs`` is Core's ``include_ignored``: the
+    dismissed repairs are left out or marked ``ignored`` by Core, and nothing
+    is counted apart."""
+    _raise(hass, "active_one")
+    _raise(hass, "dismissed_one", ignored=True)
+
+    result = await _overview(
+        component_core_client, include_dismissed_repairs=include_dismissed
+    )
+
+    assert result["repairs"] == await _cores_issues(
+        hass, hass_admin_user, include_ignored=include_dismissed
+    )
+    assert result["repair_count"] == (2 if include_dismissed else 1)
+    assert "dismissed_repair_count" not in result
+
+
+@pytest.mark.parametrize(
+    "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
+)
+async def test_a_component_that_dropped_repairs_list_is_the_tools_error(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: list[str] | None,
+) -> None:
+    """A component that advertises ``repairs_list`` but refuses it fails the
+    overview, as any failed component command does: not a repairs error."""
+    _raise(hass, "active_one")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/repairs_list")
+
+    with pytest.raises(ToolError):
+        await _overview(component_core_client, fields=fields)
+
+
+@pytest.mark.legacy_component_fallback
+async def test_with_the_fallback_a_refused_repairs_list_takes_the_frozen_route(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    repairs: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under the legacy fallback a refused ``repairs_list`` gives the repairs
+    from ``repairs/list_issues``, with the warning that they carry no text."""
+    _raise(hass, "active_one")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/repairs_list")
+
+    result = await _overview(component_core_client, fields=["repairs"])
+
+    assert _ids(result) == {"active_one"}
+    assert any(
+        "repairs carry no title or description" in warning
+        for warning in result["warnings"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -176,7 +289,7 @@ async def test_repairs_through_an_outdated_component_say_to_update_it(
 ) -> None:
     """An outdated component is the tool's error, also when only the repairs
     are asked for."""
-    older_component(monkeypatch, "overview_effective_area")
+    older_component(monkeypatch, "repairs_list")
 
     with pytest.raises(ToolError) as exc_info:
         await _overview(component_core_client, fields=fields)
@@ -193,7 +306,7 @@ async def test_repairs_through_an_outdated_component_with_the_fallback_say_to_up
 ) -> None:
     """With the legacy fallback the overview answers, and the repairs' missing
     text points to the update, not to an install."""
-    older_component(monkeypatch, "overview_effective_area")
+    older_component(monkeypatch, "repairs_list")
     _raise(hass, "active_one")
 
     result = await _overview(component_core_client, fields=["repairs"])
@@ -204,18 +317,6 @@ async def test_repairs_through_an_outdated_component_with_the_fallback_say_to_up
         "repairs carry no title or description" in warning and "Update it" in warning
         for warning in result["warnings"]
     )
-
-
-async def test_repairs_without_cores_strings_say_why_they_carry_no_title(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, repairs: None
-) -> None:
-    _raise(hass, "active_one")
-
-    result = await _overview(component_core_client)
-
-    (repair,) = result["repairs"]
-    assert "title" not in repair
-    assert any("repair strings" in w for w in result["warnings"])
 
 
 async def test_no_repairs_yields_zero_count_and_empty_list(
@@ -261,6 +362,21 @@ async def test_unanswered_repairs_read_keeps_overview_with_error(
     assert result["repair_count"] == 0
     assert result["repairs"] == []
     assert "ws disconnect" in result["repairs_error"]
+
+
+async def test_a_refusal_of_cores_repairs_tool_is_the_repairs_error(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Without the repairs integration Core has no ``repairs__get_issues``; its
+    refusal is the repairs error, not zero repairs."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
+
+    result = await _overview(component_core_client)
+
+    assert result["repair_count"] == 0
+    assert result["repairs"] == []
+    assert "repairs__get_issues" in result["repairs_error"]
 
 
 async def test_rejected_repairs_read_surfaces_core_error(

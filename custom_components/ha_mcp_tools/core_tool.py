@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 WS_INTEGRATION_SEARCH = "ha_mcp_tools/integration_search"
 CAPABILITY = "integration_search"
+WS_REPAIRS_LIST = "ha_mcp_tools/repairs_list"
+REPAIRS_LIST_CAPABILITY = "repairs_list"
 
 
 async def call_core_tool(
@@ -49,27 +51,25 @@ async def call_core_tool(
 
 
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers:
-    ``config__search_integrations`` with ``search`` as its arguments."""
+    """The (schema, handler, async prep) rows websocket_api registers, one per
+    Core tool: ``config__search_integrations`` with ``search`` as its
+    arguments, ``repairs__get_issues`` with ``args``."""
 
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        ok, answer = await call_core_tool(
-            hass, msg["ha_mcp_context"], "config__search_integrations", msg["search"]
-        )
-        return {"result": {"ok": ok, "answer" if ok else "error": answer}}
+    def spec(command: str, tool: str, key: str) -> tuple[dict[Any, Any], Any, Any]:
+        async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+            ok, answer = await call_core_tool(
+                hass, msg["ha_mcp_context"], tool, msg[key]
+            )
+            return {"result": {"ok": ok, "answer" if ok else "error": answer}}
 
-    def do_integration_search(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
+        def handler(
+            hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
+        ) -> dict[str, Any]:
+            return result
+
+        return ({vol.Required("type"): command, vol.Required(key): dict}, handler, prep)
 
     return [
-        (
-            {
-                vol.Required("type"): WS_INTEGRATION_SEARCH,
-                vol.Required("search"): dict,
-            },
-            do_integration_search,
-            prep,
-        )
+        spec(WS_INTEGRATION_SEARCH, "config__search_integrations", "search"),
+        spec(WS_REPAIRS_LIST, "repairs__get_issues", "args"),
     ]

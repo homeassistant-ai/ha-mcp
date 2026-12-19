@@ -15,6 +15,7 @@ from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
 from ..component_advice import component_unusable_warning
 from ..component_api import (
+    ask_component,
     component_failed,
     component_supports,
     get_component_caps,
@@ -22,7 +23,6 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..no_component import no_component_only
-from ..system_health_sections import add_repair_texts
 from ..util_helpers import filter_active_repairs
 from .base import SearchToolsBase
 
@@ -243,19 +243,36 @@ class OverviewMixin(SearchToolsBase):
     async def _fetch_repairs(
         self, result: dict[str, Any], include_dismissed_repairs_bool: bool
     ) -> None:
-        """Attach Core's ``repairs/list_issues`` rows, recording failures in repairs_error.
+        """Attach Core's repairs, recording a failed read in repairs_error.
 
-        A failed component probe is the tool's error instead, as for the whole
-        overview, so the probe stays outside the error handling. Dismissed
-        ("ignored") repairs are left out unless asked for, as on the Repairs
-        page, and ``dismissed_repair_count`` counts them. With the component a
-        repair gets the title and description Core has for it; without it, a
-        frozen route, the rows pass on without them and a warning says so.
+        With the component they are Core's own ``repairs__get_issues`` answer,
+        whole: Core leaves the dismissed ("ignored") ones out unless asked for
+        and translates each title and description. Without it, a frozen route,
+        they are Core's ``repairs/list_issues`` rows without the texts and a
+        warning says so; the dismissed ones are left out unless asked for, as
+        on the Repairs page, and ``dismissed_repair_count`` counts them. A
+        failed component probe or call is the tool's error instead, as for the
+        whole overview, so both stay outside the error handling.
         """
         caps = await get_component_caps(self._client)
-        with_texts = component_supports(caps, "overview")
         result["repair_count"] = 0
         result["repairs"] = []
+        reply = await ask_component(
+            self._client,
+            "repairs_list",
+            args={"include_ignored": include_dismissed_repairs_bool},
+        )
+        if reply is not None:
+            if reply["ok"]:
+                result["repairs"] = reply["answer"].get("issues", [])
+                result["repair_count"] = len(result["repairs"])
+            else:
+                error = reply["error"]
+                result["repairs_error"] = (
+                    "Could not fetch repairs: "
+                    f"{error.get('error_text') or error.get('error')}"
+                )
+            return
         try:
             repairs_result = await self._client.send_websocket_message(
                 {"type": "repairs/list_issues"}
@@ -270,12 +287,7 @@ class OverviewMixin(SearchToolsBase):
                 if dismissed_count := len(all_issues) - len(visible_issues):
                     result["dismissed_repair_count"] = dismissed_count
                 result["repairs"] = visible_issues
-                if with_texts:
-                    if text_warnings := await add_repair_texts(
-                        self._client, visible_issues
-                    ):
-                        result.setdefault("warnings", []).extend(text_warnings)
-                elif visible_issues:
+                if visible_issues:
                     result.setdefault("warnings", []).append(
                         component_unusable_warning(
                             caps, "repairs carry no title or description"
