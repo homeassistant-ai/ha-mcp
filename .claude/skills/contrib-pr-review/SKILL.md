@@ -64,7 +64,7 @@ Look at these paths yourself, whatever the bots said. A change to any of them th
 
 Raise a security concern with the user as soon as you find it. Do not recommend approval until it is resolved. Mention security in the PR comment only when there is a problem.
 
-A first-time contributor's workflows wait for maintainer approval, and `fork-ci-gate.yml` labels the PR `needs fork CI` (see `labels` in the metadata). If the required checks have not run, say so; the user approves the held runs in the GitHub UI after the security check passes and the head commit's `Fork CI` status is green.
+A first-time contributor's workflows wait for maintainer approval, and `fork-ci-gate.yml` labels the PR `needs fork CI` (see `labels` in the metadata). If the required checks have not run, say so; the user approves the held runs in the GitHub UI after the security check passes and the head commit's `Fork CI` status is green. The approval covers the current head, so first confirm that `headRefOid` still equals the commit the security check covered. If the contributor pushed since, repeat this step on the new head before suggesting the approval.
 
 ## Step 2: Size and Contributor
 

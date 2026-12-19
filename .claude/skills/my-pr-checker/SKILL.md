@@ -80,8 +80,8 @@ git fetch origin master
 git worktree add --detach worktree/<name> origin/master   # only when no worktree has the branch
 cd worktree/<name>
 gh pr checkout "$ARGUMENTS" --repo homeassistant-ai/ha-mcp
-git submodule update --init --recursive
 git rev-parse HEAD   # must equal headRefOid from Step 1
+git submodule update --init --recursive   # only after HEAD matches
 ```
 
 If `HEAD` differs from `headRefOid`, or the checkout refuses because the local branch diverged, stop and report it to the user. Before committing, check that the working directory is that worktree and the branch is the PR's head branch, not `master`.
@@ -148,13 +148,15 @@ done
 # A rate-limited push also gets a passing CodeRabbit check, titled "Review rate limited".
 case "$STATE" in
   *[Rr]ate\ limit*) echo "CodeRabbit is rate limited and did not review $HEAD: $STATE" ;;
-  "completed success"*) gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --watch ;;
+  "completed success"*)
+    timeout 60m gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --watch \
+      || gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required ;;
   completed*) echo "CodeRabbit did not review $HEAD: $STATE" ;;
   *) echo "CodeRabbit has not reviewed $HEAD after 20 minutes" ;;
 esac
 ```
 
-Each review records the commit it covers (`commit_id` in `gh api repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/reviews`). If the loop prints that CodeRabbit did not review the head, or that it is rate limited, report that and stop; its PR-level comment says why. When it is rate limited, its comment says when the limit resets, and `@coderabbitai rate limit` reports availability. If the head still has no review after that, a PR comment `@coderabbitai review` requests one; ask the user before posting it.
+Each review records the commit it covers (`commit_id` in `gh api repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/reviews`). If the required checks are still pending after 60 minutes, the last command lists them: report them and stop. If the loop prints that CodeRabbit did not review the head, or that it is rate limited, report that and stop; its PR-level comment says why. When it is rate limited, its comment says when the limit resets, and `@coderabbitai rate limit` reports availability. If the head still has no review after that, a PR comment `@coderabbitai review` requests one; ask the user before posting it.
 
 Codex reviews a PR when it opens or leaves draft, not after a push. A new review needs a comment that is exactly `/review` or `@ghhamcp review` from an owner, member or collaborator. The request is skipped when Codex already reviewed the head commit, and all PRs share a limit of 20 requests per hour, so ask the user before posting one.
 
