@@ -82,8 +82,9 @@ async def integration_descriptions(client: Any) -> dict[str, Any]:
 
 
 async def storage_helper_types(client: Any) -> tuple[list[str], bool]:
-    """The storage helper types Core has loaded, from ``manifest/list``: its
-    built-in helper integrations without a config flow. A custom one is left
+    """The helper types Core may keep a storage list for, from ``manifest/list``:
+    its loaded built-in helper integrations. Core answers ``<type>/list`` for the
+    storage helpers and ``unknown_command`` for the others. A custom one is left
     out, as the component leaves it out.
 
     Returns ``(types, failed)``: ``failed`` when Core did not answer, so no
@@ -102,7 +103,6 @@ async def storage_helper_types(client: Any) -> tuple[list[str], bool]:
         if isinstance(manifest, dict)
         and manifest.get("integration_type") == "helper"
         and manifest.get("is_built_in")
-        and not manifest.get("config_flow")
     ), False
 
 

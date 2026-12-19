@@ -267,13 +267,13 @@ async def test_a_loaded_alarm_platform_without_a_list_is_not_a_gap(
     _assert_complete(response)
 
 
-async def test_flow_and_custom_helpers_get_no_list_read(
+async def test_core_decides_which_helper_has_a_list_and_a_custom_one_is_skipped(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
 ) -> None:
-    """A flow helper is searched through its config entry, and a custom helper
-    is left out as the component leaves it out: only the built-in storage
-    helper's list is read."""
+    """Every loaded built-in helper is asked for its list, and a flow helper's
+    unknown command leaves nothing unsearched; a custom helper is left out as
+    the component leaves it out."""
     await create_template_sensor(hass, "on")
     mock_integration(
         hass,
@@ -287,14 +287,15 @@ async def test_flow_and_custom_helpers_get_no_list_read(
         "send_websocket_message",
         wraps=core_client.send_websocket_message,
     ) as sent:
-        await _search(core_client, ["helper"])
+        response = await _search(core_client, ["helper"])
 
     lists = {
         message["type"]
         for (message, *_), _ in sent.await_args_list
         if message["type"].endswith("/list") and message["type"] != "manifest/list"
     }
-    assert lists == {"input_boolean/list"}
+    assert lists == {"input_boolean/list", "template/list"}
+    _assert_complete(response)
 
 
 async def test_a_refused_manifest_list_is_a_helper_scan_gap(

@@ -797,8 +797,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 # as a backend failure instead of a clean zero-match.
                 if isinstance(resp, dict) and resp.get("success") is False:
                     if resp.get("error_code") == UNKNOWN_COMMAND_CODE:
-                        # Core keeps no list for this helper (an alarm platform
-                        # such as ``manual``): nothing was left unsearched.
+                        # Core keeps no list for this helper (a flow helper, or an
+                        # alarm platform such as ``manual``): nothing unsearched.
                         return [], False
                     logger.debug(f"{helper_type}/list returned non-success: {resp!r}")
                     return [], True
