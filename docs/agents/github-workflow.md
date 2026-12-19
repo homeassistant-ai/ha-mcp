@@ -197,12 +197,10 @@ gh api repos/{owner}/{repo}/issues/{n}/comments --paginate \
   --jq '.[] | select(.user.login=="coderabbitai[bot]") | .updated_at'
 ```
 
-For an accepted inline finding, implement the fix and resolve the thread; post
-no reply and no pull-request-level summary. Reply only to decline a finding,
-with the reason, or to ask for clarification; leave a thread open only while
-that question is unanswered. The [slash lifecycle](slash-agent.md) is the
-exception: its controller posts the worker's response on every thread it
-resolves and adds a summary. The `/my-pr-checker` workflow owns the exact reply endpoint
+For an accepted inline finding, implement the fix, reply on that thread with
+the evidence, and resolve it. When a review contains inline comments, also post
+one pull-request-level summary. Leave a thread open only when the reply asks
+for clarification. The `/my-pr-checker` workflow owns the exact reply endpoint
 and GraphQL `resolveReviewThread` mutation; its input field is `threadId`,
 not `pullRequestReviewThreadId`.
 

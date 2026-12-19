@@ -107,10 +107,10 @@ gh pr edit "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --body-file <file>
 
 ## Step 4: Resolve Each Thread
 
-For each accepted finding: push the fix and resolve the thread, with no reply and no PR-level summary. Reply only to decline a finding, with the reason and its source, then resolve; or to ask the reviewer for clarification, and leave that thread open until they answer. Replies are plain text: no emojis, no status labels.
+For each accepted finding: push the fix and resolve the thread. To decline a finding, reply with the reason and its source, then resolve. To ask the reviewer for clarification, reply and leave the thread open until they answer. Replies are plain text: no emojis, no status labels.
 
 ```bash
-# Only when declining: reply on the inline thread
+# Declining: reply on the inline thread
 gh api repos/homeassistant-ai/ha-mcp/pulls/"$ARGUMENTS"/comments/<COMMENT_ID>/replies \
   -f body="Not changing this: <reason, with source>."
 
