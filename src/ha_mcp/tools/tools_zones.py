@@ -200,6 +200,22 @@ def _with_state(
     return shown
 
 
+@no_component_only
+def _with_occupancy(
+    rows: list[dict[str, Any]], states: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The rows with who is in each zone, from the zone entity's state, as the
+    route without the component has always given them."""
+    occupancy = {
+        s.get("entity_id"): {
+            key: attrs[key] for key in ("persons", "device_trackers") if key in attrs
+        }
+        for s in states
+        if isinstance(s, dict) and isinstance(attrs := s.get("attributes"), dict)
+    }
+    return [{**row, **occupancy.get(row.get("entity_id"), {})} for row in rows]
+
+
 def _shape_component_zone_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
     """Reshape the component's zone ``helpers_list`` result into legacy rows."""
     raw = result.get("helpers")
@@ -251,7 +267,8 @@ class ZoneTools:
 
         Each zone also carries its zone entity's ``state`` (how many persons
         are in it) and the attributes of that state (``persons`` and
-        ``device_trackers`` among them) as Home Assistant serves them.
+        ``device_trackers`` among them) as Home Assistant serves them; without
+        the ha_mcp_tools component, only ``persons`` and ``device_trackers``.
 
         A stored zone's ``icon`` is the one stored in the zone, which the
         Zones editor shows. ``entity_icon`` is an icon override in the zone
@@ -431,9 +448,10 @@ class ZoneTools:
 
         A storage row is the stored body with its registry icon; the home
         zone's and YAML zones' rows are their state attributes, with
-        ``friendly_name`` as ``name``. Every row carries its zone entity's
-        ``state`` and state attributes, ``entity_id``, ``editable`` and
-        ``source``, like the component's. The registry links a
+        ``friendly_name`` as ``name``. Every row carries who is in the zone
+        (``persons``, ``device_trackers``) from its state, ``entity_id``,
+        ``editable`` and ``source``; the zone entity's ``state`` and its other
+        attributes come with the component. The registry links a
         storage zone to its entity (its ``unique_id`` is the zone_id); a zone
         state without such an entry is not stored. Returns the rows and the
         parts that could not be read.
@@ -477,6 +495,7 @@ class ZoneTools:
                     f"each zone, are missing: {exc}"
                 )
             ]
+        rows = _with_occupancy(rows, states)
         stored = set(entity_ids.values())
         for state in states:
             entity_id = state.get("entity_id", "") if isinstance(state, dict) else ""
@@ -495,7 +514,7 @@ class ZoneTools:
                     "source": "home" if _is_settings_home(state) else "yaml",
                 }
             )
-        return _with_state(rows, states), []
+        return rows, []
 
     async def _zone_registry(self) -> tuple[list[dict[str, Any]], str | None]:
         """The zone integration's registry entries, or the reason they are missing."""

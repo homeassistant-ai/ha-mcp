@@ -113,7 +113,10 @@ async def test_a_stored_zone_reads_the_same_with_and_without_the_component(
         component = _by_id(await ZoneTools(legacy_client).ha_get_zone())["work"]
 
     assert len(seen[HELPERS_LIST]) == 1
-    assert component == legacy
+    # The route without the component keeps what it gave; the zone entity's
+    # state comes with the component only.
+    assert {key: component[key] for key in legacy} == legacy
+    assert "state" in component and "state" not in legacy
     assert (component["entity_id"], component["editable"], component["source"]) == (
         "zone.work",
         True,
