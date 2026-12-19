@@ -22,13 +22,14 @@ async def fetch_group(client: Any, entity_id: str) -> Any:
 
 
 async def restore_group(client: Any, entity_id: str, config: Any) -> Any:
+    """Replay the snapshot's fields, held under group.set's own names, to
+    group.set; Core's schema judges them. A field the group did not have
+    (None) is left out."""
     object_id = config.get("object_id") or entity_id.split(".", 1)[-1]
-    service_data: dict[str, Any] = {"object_id": object_id}
-    for key in ("name", "icon"):
-        if config.get(key):
-            service_data[key] = config[key]
-    if config.get("entities") is not None:
-        service_data["entities"] = config["entities"]
+    service_data: dict[str, Any] = {
+        **{key: value for key, value in config.items() if value is not None},
+        "object_id": object_id,
+    }
     group_set = {"type": "call_service", "domain": "group", "service": "set"}
     return await _manager()._ws_send(
         client, {**group_set, "service_data": service_data}

@@ -6,7 +6,6 @@ energy/validate only examines persisted preferences.
 """
 
 import logging
-from collections import Counter
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -38,48 +37,6 @@ from .helpers import (
 from .tool_hints import write_hints
 
 logger = logging.getLogger(__name__)
-
-
-def _device_uses(entries: list[Any], field: str) -> Counter[Any]:
-    return Counter(
-        entry[field]
-        for entry in entries
-        if isinstance(entry, dict)
-        and "stat_consumption" in entry
-        and isinstance(entry.get(field), str)  # Core refuses anything else
-    )
-
-
-def _new_device_repeats(config: dict[str, Any], current: dict[str, Any]) -> list[str]:
-    """Meters or power sensors a submitted device list uses twice where the
-    saved list did not. An HA-MCP policy: Core saves such a list, but the
-    Energy panel's device editors leave out what another device of the list
-    already uses, so the panel never builds one."""
-    return [
-        f"{key}: {value}"
-        for key, entries in config.items()
-        if isinstance(entries, list)
-        for field in ("stat_consumption", "stat_rate")
-        for value, n in _device_uses(entries, field).items()
-        if n > 1 and n > _device_uses(current.get(key) or [], field)[value]
-    ]
-
-
-def _refuse_new_repeats(
-    config: dict[str, Any], current: dict[str, Any], *, dry_run: bool
-) -> None:
-    if repeats := _new_device_repeats(config, current):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "A device list would use the same meter or power sensor "
-                f"twice: {', '.join(repeats)}",
-                context={"mode": "set", "dry_run": dry_run, "repeats": repeats},
-                suggestions=[
-                    "Each device of a list has its own meter and power sensor, as in Settings > Energy",
-                ],
-            )
-        )
 
 
 def _flatten_validation_errors(raw: Any) -> list[dict[str, Any]]:
@@ -286,11 +243,6 @@ class EnergyTools:
 
     async def _dry_run(self, config: dict[str, Any]) -> dict[str, Any]:
         """Preview the actual native schema and label persisted-state checks separately."""
-        try:
-            current_prefs = (await get_energy_prefs(self._client))["config"]
-        except ToolError:
-            current_prefs = {}  # nothing Core can read back is saved to repeat
-        _refuse_new_repeats(config, current_prefs, dry_run=True)
         validation = await validate_energy_proposal(self._client, config)
         current_errors, failure, native_validation = await self._post_save_validate()
         result: dict[str, Any] = {
@@ -329,7 +281,6 @@ class EnergyTools:
                 "config"
             ]
             self._check_config_hash(config, config_hash, current_prefs)
-            _refuse_new_repeats(config, current_prefs, dry_run=False)
 
             save_result = await self._client.send_websocket_message(save_payload)
             if not save_result.get("success"):

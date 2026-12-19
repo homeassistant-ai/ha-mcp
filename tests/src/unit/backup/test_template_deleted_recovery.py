@@ -215,13 +215,15 @@ async def test_snapshot_without_entity_mapping_recreates_with_a_warning(
     assert _entity(entity_registry, entry).entity_id != RENAMED
 
 
-async def test_capture_keeps_only_the_entity_fields_a_recreation_needs(
+async def test_capture_keeps_the_entity_registry_rows_core_serves(
     entity_registry: er.EntityRegistry,
     label_registry: lr.LabelRegistry,
+    component_core_client: HomeAssistantClient,
     manager: bm.BackupManager,
     template_entry: ConfigEntry,
 ) -> None:
-    """A label on the entity is not something recreation sets; it stays out."""
+    """The snapshot holds the entry's registry rows as Core lists them, a
+    label among them; a restore reads only what it puts back."""
     row = _entity(entity_registry, template_entry)
     entity_registry.async_update_entity(
         row.entity_id,
@@ -229,17 +231,17 @@ async def test_capture_keeps_only_the_entity_fields_a_recreation_needs(
         name=CUSTOM_NAME,
         labels={add_label(label_registry, "Private")},
     )
-    row = _entity(entity_registry, template_entry)
 
     path = await real_snapshot(manager, template_entry)
 
+    listed = await component_core_client.send_websocket_message(
+        {"type": "config/entity_registry/list"}
+    )
+    assert listed["success"], listed
     assert manager.read_snapshot(path.name)["config"]["entities"] == [
-        {
-            "entity_id": RENAMED,
-            "unique_id": row.unique_id,
-            "name": CUSTOM_NAME,
-            "original_name": row.original_name,
-        }
+        served
+        for served in listed["result"]
+        if served["config_entry_id"] == template_entry.entry_id
     ]
 
 
