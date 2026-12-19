@@ -103,7 +103,8 @@ def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       ``title`` / ``state`` / ``source`` / ``disabled_by``); the health view does
       not need ``options`` / ``subentries`` (and skipping them avoids the secret
       scrub here).
-    * ``issues`` — the issues ``repairs/list_issues`` lists (``_snapshot_issues``).
+    * ``issues`` — the issues ``repairs/list_issues`` lists (``_snapshot_issues``);
+      no server caller asks for them today.
     * ``entities`` — the ``registry_lookup`` row shape (``as_partial_dict``).
     * ``states`` — ``State.as_dict()`` per state, with the live ``last_reported``.
     """

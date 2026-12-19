@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -263,12 +263,13 @@ def _flow_helpers_list(
 def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """Return the in-process reads the server's overview assembles.
 
-    ``states`` are Core's ``State.as_dict()``, ``entity_registry`` rows are
+    ``states`` are Core's ``State.as_dict()`` with the live ``last_reported``,
+    ``entity_registry`` rows are
     Core's ``as_partial_dict`` plus the name Core composes (``full_name``) and
     the area Core resolves (``effective_area_id``), ``area_registry`` rows are
     Core's ``AreaEntry.json_fragment``. ``services`` names each domain's
-    services only. Config, notifications and repairs come from Core's own
-    WebSocket commands, which the server calls directly.
+    services only. The server reads config (REST ``/api/config``),
+    notifications and repairs from Core itself.
 
     ``slice_errors`` names any slice whose accessor raised, so the server can
     tell "empty" from "failed".
@@ -276,7 +277,9 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     view = _resolve_registries(hass)
     slice_errors: list[str] = []
 
-    def _slice(name: str, fn: Any) -> Any:
+    def _slice(
+        name: str, fn: Callable[[], list[dict[str, Any]]]
+    ) -> list[dict[str, Any]]:
         try:
             return fn()
         except Exception:

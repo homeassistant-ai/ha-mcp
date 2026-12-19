@@ -215,8 +215,8 @@ def _iso(value: Any) -> Any:
     """Serialize a datetime-ish value to an ISO string; pass through otherwise.
 
     HA registry/state timestamps are ``datetime`` objects. The WS layer can
-    encode them, but the REST shapes the overview consumer mirrors carry ISO
-    strings, so normalize here for a stable wire contract.
+    encode them, but the ``repairs/list_issues`` rows the system snapshot
+    mirrors carry ISO strings, so normalize here for a stable wire contract.
     """
     if value is None:
         return None

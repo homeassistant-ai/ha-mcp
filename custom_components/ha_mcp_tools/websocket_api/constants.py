@@ -153,8 +153,8 @@ CAPABILITIES: list[str] = [
     "entity_composed_name",
     "overview",
     # A flag on overview: its entity rows are Core's ``as_partial_dict`` with
-    # the area Core resolves (``effective_area_id``), and it no longer serves
-    # the device registry, config, notifications or repairs.
+    # the area Core resolves (``effective_area_id``), and it serves no device
+    # registry, config, notifications or repairs.
     "overview_effective_area",
     "helpers_list",
     "states",
@@ -184,8 +184,8 @@ CAPABILITIES: list[str] = [
     # A flag on entity_enrich: each entity carries ``has_entity_name`` and its
     # state's ``friendly_name``, and ``labels`` names its own labels only.
     "entity_enrich_has_entity_name",
-    # A flag on entity_enrich, device_get, device_list and overview: each entity
-    # and device comes with ``effective_area_id``, the area Core places it in.
+    # A flag on entity_enrich, device_get and device_list: each entity and
+    # device comes with ``effective_area_id``, the area Core places it in.
     "effective_area_ids",
     "config_entries",
     # A flag on config_entries: gates ``first_enabled``, the first entry Core

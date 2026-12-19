@@ -1,6 +1,6 @@
 """System overview collection for ``ha_get_overview``.
 
-Input and slice containers, the field partitions and the collection methods.
+The input container, the field partitions and the collection methods.
 """
 
 import logging
@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 class _OverviewInputs:
     """Resolved ``ha_get_overview`` inputs threaded to the routing/assembly.
 
-    All display params (``detail_level`` … ``offset``) stay server-side — the
-    component returns raw slices independent of them.
+    All display params (``detail_level`` … ``offset``) stay server-side; none
+    of them reach the component.
     """
 
     detail_level: str
@@ -119,11 +119,9 @@ def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     }
 
 
-# The always-present overview slices the component returns independent of any
-# request flag. Each must be a list; ``config`` (a dict) is checked separately.
-# A missing/malformed member means the component couldn't assemble a trustworthy
-# snapshot, so the caller falls back to the legacy fetch path rather than serve a
-# silently-degraded overview.
+# The overview slices the component returns; each must be a list. A missing or
+# malformed one means the snapshot can't be trusted, and _overview_via_component
+# treats it as a failed component read.
 _REQUIRED_OVERVIEW_LIST_SLICES = (
     "states",
     "services",
@@ -266,10 +264,6 @@ class OverviewMixin(SearchToolsBase):
                 if dismissed_count := len(all_issues) - len(visible_issues):
                     result["dismissed_repair_count"] = dismissed_count
                 result["repairs"] = visible_issues
-                if text_warnings := await add_repair_texts(
-                    self._client, visible_issues
-                ):
-                    result.setdefault("warnings", []).extend(text_warnings)
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (
@@ -282,6 +276,11 @@ class OverviewMixin(SearchToolsBase):
         except Exception as e:
             logger.warning("Failed to fetch repairs for overview: %s", e, exc_info=True)
             result["repairs_error"] = f"Could not fetch repairs: {e}"
+        # Outside the fetch's try: a failure here is not a failed fetch.
+        if result["repairs"] and (
+            text_warnings := await add_repair_texts(self._client, result["repairs"])
+        ):
+            result.setdefault("warnings", []).extend(text_warnings)
 
     async def _collect_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
         """Assemble the HA-sourced overview, preferring the in-process component.
@@ -389,8 +388,9 @@ class OverviewMixin(SearchToolsBase):
         """Assemble the overview from the component's slices or Core's own reads.
 
         ``prefetched`` is the component's slices (``_build_overview_slices``);
-        ``None`` fetches the entity data from Core. System info, notifications
-        and repairs come from Core's own commands either way.
+        ``None`` fetches the entity data from Core. System info (REST
+        ``/api/config``), notifications (when asked for) and repairs are read
+        from Core either way.
         """
         result = await self._smart_tools.get_system_overview(
             inputs.detail_level,

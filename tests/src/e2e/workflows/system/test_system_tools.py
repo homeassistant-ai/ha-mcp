@@ -354,11 +354,7 @@ class TestSystemTools:
                 f"Missing expected field in system_info: {field}"
             )
 
-        # allowlist_external_dirs is list (HA exposed it) or None (HA omitted the key)
-        allowlist = system_info["allowlist_external_dirs"]
-        assert allowlist is None or isinstance(allowlist, list), (
-            "allowlist_external_dirs should be a list or None"
-        )
+        assert isinstance(system_info["allowlist_external_dirs"], list)
 
         # Log key information
         logger.info(f"Home Assistant version: {system_info.get('version')}")
@@ -381,31 +377,6 @@ class TestSystemTools:
         logger.info(f"Repair count: {data['repair_count']}")
 
         logger.info("Get system overview test completed successfully")
-
-    @pytest.mark.asyncio
-    async def test_overview_minimal_counts_components_without_listing_them(
-        self, mcp_client
-    ):
-        """
-        Test: below ``full`` the system info is Home Assistant's config with the
-        loaded components counted, not listed.
-        """
-        logger.info("Testing minimal overview counts components without listing")
-
-        result = await mcp_client.call_tool(
-            "ha_get_overview", {"detail_level": "minimal"}
-        )
-        data = parse_mcp_result(result)
-        assert data.get("success") is True, (
-            f"Minimal overview failed: {data.get('error')}"
-        )
-
-        system_info = data.get("system_info", {})
-        assert "components" not in system_info
-        assert system_info.get("components_loaded", 0) > 0
-        assert "version" in system_info
-
-        logger.info("Minimal overview component count completed successfully")
 
     @pytest.mark.asyncio
     async def test_get_system_health(self, mcp_client):

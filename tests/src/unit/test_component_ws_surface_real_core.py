@@ -310,7 +310,6 @@ async def test_well_formed_parameters_are_accepted(
         (c.WS_SEARCH, {"search_types": ["bogus"]}),
         (c.WS_SEARCH, {"exact": "yes"}),
         (c.WS_SEARCH, {"result_fields": ["hue_type"]}),
-        (c.WS_OVERVIEW, {"include_notifications": "yes"}),
         (c.WS_HELPERS_LIST, {"helper_types": "template"}),
         (c.WS_HELPERS_LIST, {"include_flow_helpers": "yes"}),
         (c.WS_STATES, {}),

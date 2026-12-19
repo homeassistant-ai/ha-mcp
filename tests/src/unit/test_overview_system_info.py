@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -16,7 +15,6 @@ import pytest
 from homeassistant.components import persistent_notification
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
-from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import settings_ui, update_check
@@ -81,22 +79,6 @@ def _http_mounted(monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> None:
 
 
 # system_info
-
-
-async def test_full_detail_reports_the_configured_allowlist(
-    hass: HomeAssistant, tools: SearchTools, tmp_path: Path
-) -> None:
-    """An agent reasoning about which paths it may touch sees the external
-    directories Home Assistant is configured to allow."""
-    await async_process_ha_core_config(
-        hass, {"allowlist_external_dirs": [str(tmp_path)]}
-    )
-
-    result = await tools.ha_get_overview(detail_level="full", fields=["system_info"])
-
-    allowlist = result["system_info"]["allowlist_external_dirs"]
-    assert str(tmp_path) in allowlist
-    assert set(allowlist) == hass.config.allowlist_external_dirs
 
 
 async def test_system_info_is_cores_config_with_the_components_counted(

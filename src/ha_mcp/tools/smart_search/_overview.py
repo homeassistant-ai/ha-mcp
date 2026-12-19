@@ -72,15 +72,14 @@ class SystemOverviewMixin(_SearchBase):
         try:
             if prefetched_slices is not None:
                 # Component raw-slice path: the reads were already returned in
-                # one WS round-trip, so use them instead of fetching. Downstream
-                # unwrapping is unchanged — states/services are bare lists and the
-                # registries carry the {success, result} envelope.
+                # one WS round-trip, so use them instead of fetching. States and
+                # services are bare lists; the registries carry the
+                # {success, result} envelope.
                 results: list[Any] = [
                     prefetched_slices["states"],
                     prefetched_slices["services"],
                     prefetched_slices["area_registry"],
                     prefetched_slices["entity_registry"],
-                    None,
                 ]
             else:
                 # Fetch mandatory states first, then read optional slices in
@@ -127,7 +126,7 @@ class SystemOverviewMixin(_SearchBase):
             entity_registry = self._extract_registry_list(
                 results[3], "entity registry", partial_warnings
             )
-            if results[4] is None:
+            if prefetched_slices is not None:
                 entity_area_map = {
                     e["entity_id"]: e.get("effective_area_id")
                     for e in entity_registry

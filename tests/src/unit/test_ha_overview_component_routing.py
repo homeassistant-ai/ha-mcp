@@ -3,14 +3,15 @@
 When the component advertises the ``overview`` capability, ``ha_get_overview``
 reads states, service names and the entity and area registries in one
 ``ha_mcp_tools/overview`` WebSocket call, and config, notifications and repairs
-from Core's own commands on either path. These tests pin that fast path, the error-taxonomy fallbacks (silent
-on ``unknown_command``; legacy + ``warnings[]`` on a command timeout, a dropped
-connection or a degraded slice), the active-visibility routing (the filter is
-applied server-side, so the component still serves), and parity between the
-two serving paths over the same Core.
+from Core itself on either path. These tests pin that fast path, the
+error-taxonomy fallbacks (silent on ``unknown_command``; legacy + ``warnings[]``
+on a command timeout, a dropped connection or a degraded slice), the
+active-visibility routing (the filter is applied server-side, so the component
+still serves), and parity between the two serving paths over the same Core.
 
-The tool runs on the server's own client against a real ``hass``; spies on
-the client's legacy reads let a test assert none ran on the component path.
+The tool runs on the server's own client against a real ``hass``; spies on the
+client's reads let a test assert that on the component path only Core's config,
+notifications and repairs are read, never states or services.
 """
 
 from __future__ import annotations
@@ -119,7 +120,7 @@ def _tools(client: HomeAssistantClient) -> SearchTools:
 
 @contextmanager
 def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[AsyncMock]]:
-    """Spies on every legacy overview read; Core still answers each."""
+    """Spies on the overview's client reads; Core still answers each."""
     with (
         patch.object(client, "get_states", wraps=client.get_states) as states,
         patch.object(client, "get_services", wraps=client.get_services) as services,
@@ -345,8 +346,9 @@ async def test_component_and_legacy_responses_match(
     visibility: str,
 ) -> None:
     """The component path and the legacy path give the same overview of the
-    same Core: same assembly, only the data source differs, with or without an
-    active visibility filter."""
+    same Core: the component's entity rows carry the effective area the legacy
+    path derives from the device registry, with or without an active
+    visibility filter."""
     request.getfixturevalue(visibility)
     # Probed before the component is registered: this client stays legacy.
     legacy, legacy_reads = await _overview(client)

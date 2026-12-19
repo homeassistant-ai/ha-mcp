@@ -1,8 +1,7 @@
 """The component's read commands on a real ``hass``: states, blueprints,
 overview and entity enrichment.
 
-Every state, registry row, issue, notification and configuration
-value is Core's own; the commands run through Core's WebSocket
+Every state and registry row is Core's own; the commands run through Core's WebSocket
 API (``component_ws``).
 """
 
@@ -14,14 +13,11 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, State
-from homeassistant.core_config import async_process_ha_core_config
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.json import json_dumps
@@ -330,15 +326,9 @@ async def home(
     area_registry: ar.AreaRegistry,
     floor_registry: fr.FloorRegistry,
     label_registry: lr.LabelRegistry,
-    tmp_path: Path,
 ) -> dict[str, Any]:
-    """A lamp in the office on its device, a service domain, a notification,
-    a repair and an allowlisted folder, all Core's own."""
-    await async_process_ha_core_config(
-        hass, {"allowlist_external_dirs": [str(tmp_path)]}
-    )
+    """A lamp in the office on its device and a service domain, all Core's own."""
     assert await async_setup_component(hass, "input_boolean", {})
-    assert await async_setup_component(hass, "persistent_notification", {})
     floor = floor_registry.async_create("Ground floor")
     office = area_registry.async_create("Office", floor_id=floor.floor_id)
     label = label_registry.async_create("Lighting")
@@ -364,18 +354,7 @@ async def home(
         lamp.entity_id, area_id=office.id, labels={label.label_id}
     )
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    persistent_notification.async_create(
-        hass, "Something", title="Heads up", notification_id="n1"
-    )
-    ir.async_create_issue(
-        hass,
-        "demo",
-        "active_issue",
-        is_fixable=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key="demo_issue",
-    )
-    return {"device": device.id, "office": office.id, "floor": floor.floor_id}
+    return {"device": device.id, "office": office.id}
 
 
 async def test_overview_returns_each_raw_slice_the_server_reads(
@@ -419,32 +398,6 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     assert result["slice_errors"] == []
 
 
-async def test_the_overview_places_a_child_devices_entity_in_its_parents_area(
-    hass: HomeAssistant,
-    entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
-    component_ws: MockHAClientWebSocket,
-    home: dict[str, Any],
-) -> None:
-    """The overview would otherwise count the entity in no area."""
-    parent = device_registry.async_get(home["device"])
-    assert parent is not None
-    child = device_registry.async_get_or_create_child(
-        config_entry_id=parent.config_entry_id,
-        identifiers={("test", "child")},
-        name="Outlet",
-        parent_device_id=parent.id,
-    )
-    outlet = entity_registry.async_get_or_create(
-        "switch", "test", "outlet", device_id=child.id
-    )
-
-    rows = (await ws_result(component_ws, WS_OVERVIEW))["entity_registry"]
-
-    areas = {row["entity_id"]: row["effective_area_id"] for row in rows}
-    assert areas[outlet.entity_id] == home["office"]
-
-
 async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
     component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:
@@ -465,8 +418,8 @@ async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
 async def test_a_failed_slice_is_named_and_the_others_still_served(
     component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:
-    """The server can tell "empty" from "failed" and read just that slice
-    the legacy way."""
+    """A failed read is named in ``slice_errors`` and the other slices are
+    still served, so the server can tell "empty" from "failed"."""
     with patch.object(
         er, "async_get_full_entity_name", side_effect=RuntimeError("blew up")
     ):

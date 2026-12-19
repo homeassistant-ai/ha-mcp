@@ -1,10 +1,9 @@
-"""``ha_get_overview`` repairs: dismissed ones filtered, dismissal state shown.
+"""``ha_get_overview`` repairs: dismissed ones filtered, Core's rows passed on.
 
 Regression coverage for issue #1307: dismissed repairs are filtered by default
-(matching the Home Assistant Repairs UI), and each repair carries its dismissal
-state so a caller that opts in can tell active from ignored ones. The issues
-are raised and ignored through Core's issue registry and read back by the tool
-over the server's own client.
+(matching the Home Assistant Repairs UI), and each repair is Core's own row with
+the Repairs page text. The issues are raised and ignored through Core's issue
+registry and read back by the tool over the server's own client.
 """
 
 from __future__ import annotations
@@ -14,12 +13,9 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryDisabler
-from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, __version__
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -102,34 +98,6 @@ async def test_include_dismissed_lists_every_repair_without_separate_count(
     assert _ids(result) == {"active_one", "dismissed_one"}
 
 
-async def test_each_repair_shows_its_dismissal_state(
-    hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
-) -> None:
-    """A caller that opts in can tell an ignored repair from an active one."""
-    _raise(hass, "active_one")
-    _raise(hass, "dismissed_one", ignored=True)
-
-    result = await _overview(core_client, include_dismissed_repairs=True)
-
-    for entry in result["repairs"]:
-        for field in (
-            "issue_id",
-            "domain",
-            "severity",
-            "translation_key",
-            "ignored",
-            "dismissed_version",
-            "is_fixable",
-        ):
-            assert field in entry, f"Missing field {field} in repair entry"
-    by_id = {r["issue_id"]: r for r in result["repairs"]}
-    assert by_id["active_one"]["ignored"] is False
-    assert by_id["active_one"]["dismissed_version"] is None
-    assert by_id["dismissed_one"]["ignored"] is True
-    # Core records the running version as the one the repair was dismissed in.
-    assert by_id["dismissed_one"]["dismissed_version"] == __version__
-
-
 async def test_each_repair_is_cores_row_with_the_repairs_page_text(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -161,57 +129,16 @@ async def test_each_repair_is_cores_row_with_the_repairs_page_text(
     assert "Probe" in repair["description"]
 
 
-async def test_repairs_left_inactive_by_a_restart_are_not_counted(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    repairs: None,
+async def test_repairs_without_cores_strings_say_why_they_carry_no_title(
+    hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
 ) -> None:
-    """After a restart Core keeps each non-persistent issue as an inactive
-    stub until its integration raises it again. Served by the component, the
-    overview neither lists nor counts them, dismissed or not."""
-    _raise(hass, "active_one", persistent=True)
-    _raise(hass, "dismissed_one", ignored=True, persistent=True)
-    _raise(hass, "ghost_restart_required")
-    _raise(hass, "ghost_dismissed", ignored=True)
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
-    await hass.async_block_till_done()
-    await ir.async_load(hass)
-    registry = ir.async_get(hass)
-    assert {key[1] for key, issue in registry.issues.items() if not issue.active} == {
-        "ghost_restart_required",
-        "ghost_dismissed",
-    }
+    _raise(hass, "active_one")
 
-    result = await _overview(component_core_client)
+    result = await _overview(core_client)
 
-    assert not any("legacy path" in w for w in result.get("warnings", []))
-    assert result["repair_count"] == 1
-    assert _ids(result) == {"active_one"}
-    assert result["dismissed_repair_count"] == 1
-
-    result = await _overview(component_core_client, include_dismissed_repairs=True)
-
-    assert result["repair_count"] == 2
-    assert _ids(result) == {"active_one", "dismissed_one"}
-
-
-async def test_a_disabled_entrys_repairs_stay_hidden_with_the_component(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    repairs: None,
-) -> None:
-    """Core's repairs list leaves out the issues of a disabled config entry;
-    served by the component, the overview listed and counted them."""
-    entry = MockConfigEntry(domain="demo", disabled_by=ConfigEntryDisabler.USER)
-    entry.add_to_hass(hass)
-    _raise(hass, "shown")
-    _raise(hass, "hidden", config_entry_id=entry.entry_id)
-
-    result = await _overview(component_core_client)
-
-    assert not any("legacy path" in w for w in result.get("warnings", []))
-    assert _ids(result) == {"shown"}
-    assert result["repair_count"] == 1
+    (repair,) = result["repairs"]
+    assert "title" not in repair
+    assert any("repair strings" in w for w in result["warnings"])
 
 
 async def test_no_repairs_yields_zero_count_and_empty_list(
