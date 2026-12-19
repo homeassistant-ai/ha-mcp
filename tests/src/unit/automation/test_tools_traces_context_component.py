@@ -11,6 +11,7 @@ runs stored through Core's own ``async_store_trace``.
 from __future__ import annotations
 
 import json
+import re
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -121,7 +122,7 @@ class TestComponentContextLookup:
         hints = " ".join(error["error"]["suggestions"])
         # The component already checked the run's own context, so it must not
         # offer to install itself or to retry with a context id.
-        assert "Install the ha_mcp_tools component" not in hints
+        assert not re.search(r"\binstall\b", hints, re.IGNORECASE)
         assert "Pass the trace's own `context.id`" not in hints
         assert "component checked" in hints
 

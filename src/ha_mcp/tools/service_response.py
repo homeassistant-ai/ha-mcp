@@ -6,7 +6,7 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from .component_advice import COMPONENT_INSTALL_HINT
+from .component_advice import component_remedy
 from .component_api import component_supports, get_component_caps
 
 #: Emitted when a ``return_response=true`` reply is not HA's
@@ -47,7 +47,7 @@ async def response_call_failed_hint(client: Any, return_response: bool) -> str |
     """``RESPONSE_CALL_FAILED_HINT`` for a call that asked for a response.
 
     Only the component's answer says whether the service ran before a refusal,
-    so an installation without it is also told to install it.
+    so an installation without it is also told how to get it.
     """
     if not return_response:
         return None
@@ -61,7 +61,7 @@ async def response_call_failed_hint(client: Any, return_response: bool) -> str |
         return RESPONSE_CALL_FAILED_HINT
     return (
         f"{RESPONSE_CALL_FAILED_HINT} The ha_mcp_tools component reports a "
-        f"refused response as such. {COMPONENT_INSTALL_HINT}"
+        f"refused response as such. {component_remedy()}"
     )
 
 

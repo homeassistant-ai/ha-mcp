@@ -248,8 +248,14 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
         "Report this issue if it persists",
     ],
     ErrorCode.COMPONENT_NOT_INSTALLED: [
-        "Install the required custom component via the Marketplace",
-        "Restart Home Assistant after installation",
+        (
+            'If the ha_mcp_tools component is installed, enable its "HA-MCP File '
+            '& YAML Tools" entry, or add that entry if it is missing'
+        ),
+        (
+            "If not, install it via the Marketplace and restart Home Assistant. "
+            "Then add that entry"
+        ),
     ],
     ErrorCode.COMPONENT_OUTDATED: [
         "Update the ha_mcp_tools component via the Marketplace",

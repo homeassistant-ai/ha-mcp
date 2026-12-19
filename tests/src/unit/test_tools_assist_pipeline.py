@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 import pytest
@@ -229,7 +230,7 @@ async def test_without_an_administrator_the_pointer_does_not_blame_the_install(
 
     assert "tts.nope" in body["error"]["message"]
     assert "administrators only" in body["error"]["suggestion"]
-    assert "Install" not in body["error"]["suggestion"]
+    assert not re.search(r"\binstall\b", body["error"]["suggestion"], re.IGNORECASE)
 
 
 @pytest.mark.parametrize(

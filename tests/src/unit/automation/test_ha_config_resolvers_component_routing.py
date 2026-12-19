@@ -152,7 +152,7 @@ async def test_one_component_frame_resolves_the_scene_without_a_registry_dump(
     """A hit is not rechecked, so no settle delay is paid for it."""
     removed = await _remove(hass, client)
 
-    assert removed.lookups == [{"unique_id": SCENE_ID, "domain": "scene"}]
+    assert removed.lookups == [{"unique_id": SCENE_ID, "config_scene": True}]
     assert removed.dumps == 0
     assert ENTITY_ID in removed.polled
     assert hass.states.get(ENTITY_ID) is None
@@ -227,7 +227,7 @@ async def test_reading_a_scene_asks_the_component_only_which_scene_has_the_key(
         resp = await ConfigSceneTools(client).ha_config_get_scene(scene_id=SCENE_ID)
 
     assert resp["config"]["id"] == SCENE_ID
-    assert sent_frames(sent, LOOKUP) == [{"unique_id": SCENE_ID, "domain": "scene"}]
+    assert sent_frames(sent, LOOKUP) == [{"unique_id": SCENE_ID, "config_scene": True}]
     assert ENTITY_DUMP not in sent_types(sent)
 
 

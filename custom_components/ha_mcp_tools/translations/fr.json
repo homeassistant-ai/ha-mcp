@@ -253,6 +253,11 @@
     "component_version_line": "Composant {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Version"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Accès"

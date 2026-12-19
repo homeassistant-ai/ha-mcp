@@ -251,9 +251,12 @@ copy in them fails.
 
 `tests/src/unit/native_contract_exceptions.yml` keeps the matches that are
 HA-MCP's own vocabulary or policy, or that pass on or disclose what Core sent,
-one expression per entry with a one-line reason. Editing a kept expression
-needs a fresh entry, an entry that matches nothing fails, and the check names
-every exception a pull request adds so the review can see it. Where Core has
+one expression per entry with a one-line reason. An entry is for what is
+verified on a live Home Assistant and has to be written by hand; a maintainer
+approves each one before it is added. A match that guards a case no real
+client or installation reaches is deleted with its test, never listed. Editing
+a kept expression needs a fresh entry, an entry that matches nothing fails, and
+the check names every exception a pull request adds so the review can see it. Where Core has
 the list a tool scopes itself by (`trace.websocket_api.TRACE_DOMAINS`, the
 config sections), the scope is read from Core, not kept. A new tool that needs
 a scope HA-MCP already keeps imports that constant instead of retyping it, so

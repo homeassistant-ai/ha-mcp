@@ -20,7 +20,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.tools_entities import EntityTools
 
@@ -137,8 +137,7 @@ async def test_without_a_component_the_rows_say_to_install_it(
         assert "full_name" not in entry
         assert warnings == [
             f"No ha_mcp_tools component answered, so {_WITHOUT_ENRICHMENT}. "
-            "If it is installed, enable its entry; if not, install it "
-            + COMPONENT_VIA_MARKETPLACE
+            + COMPONENT_INSTALL_HINT
         ]
 
 
@@ -268,8 +267,7 @@ async def test_without_a_component_the_listing_says_to_install_it(
     assert "assistants" not in result
     assert result["warnings"] == [
         f"No ha_mcp_tools component answered, so {_WITHOUT_COMPONENT}. "
-        "If it is installed, enable its entry; if not, install it "
-        + COMPONENT_VIA_MARKETPLACE
+        + COMPONENT_INSTALL_HINT
     ]
 
 

@@ -253,6 +253,11 @@
     "component_version_line": "Component {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Versie"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Toegang"

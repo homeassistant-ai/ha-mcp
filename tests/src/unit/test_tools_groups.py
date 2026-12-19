@@ -7,6 +7,7 @@ state, rejection and reply comes from Core.
 """
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,6 +27,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import get_global_settings
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_groups import GroupTools
 
 from ._backup_core import backup_settings as backup_settings
@@ -166,7 +168,7 @@ class TestListGroups:
         result, _ = await _list_after_a_repeated_report(hass, core_client)
 
         assert any("last_reported" in w for w in result["warnings"])
-        assert "Install" in str(result["warnings"])
+        assert COMPONENT_INSTALL_HINT in str(result["warnings"])
 
     async def test_list_through_an_outdated_component_says_to_update_it(
         self,
@@ -191,7 +193,7 @@ class TestListGroups:
 
         assert [g["entity_id"] for g in result["groups"]] == ["group.g"]
         assert any("last_reported" in w for w in result["warnings"])
-        assert "Install" not in str(result["warnings"])
+        assert not re.search(r"\binstall\b", str(result["warnings"]), re.IGNORECASE)
 
     async def test_list_without_an_answer_is_a_tool_error(
         self,

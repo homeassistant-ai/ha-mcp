@@ -253,6 +253,11 @@
     "component_version_line": "Komponens: {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Verzió"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Hozzáférés"

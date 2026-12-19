@@ -20,6 +20,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.ha_mcp_tools import scene_editor
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import scene_capture
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._component_frames import older_component
@@ -592,6 +593,7 @@ class TestDeviceCapture:
         )
 
         assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert COMPONENT_INSTALL_HINT in body["error"]["suggestions"]
         assert await stored_scenes(hass) == before
 
     async def test_a_component_without_the_editors_domains_is_refused_unwritten(

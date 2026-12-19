@@ -27,6 +27,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandError,
 )
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.utils.registry_update_lock import registry_update_lock
 
 from .._command_faults import before_handling, received, taking
@@ -408,7 +409,7 @@ async def test_a_second_restore_without_the_component_says_it_matched_in_another
     (warning,) = [w for w in outcome["result"]["warnings"] if "order" in w]
     assert "aliases" in warning
     assert "only the ha_mcp_tools component can tell" in warning
-    assert "Install the ha_mcp_tools component via the Marketplace" in warning
+    assert COMPONENT_INSTALL_HINT in warning
     assert "update" not in warning
 
 

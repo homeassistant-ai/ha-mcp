@@ -1,0 +1,732 @@
+# A test that types one of Core's error codes and hands it to the code that
+# maps or expects it asserts against a guess of what Core answers
+# (tests/AGENTS.md: data handed straight to a pure helper is got from Core).
+# Make Core refuse in the test (a missing action, a schema it rejects, an
+# admin-only command on `read_only_client`) and hand on what it answered.
+# The rule knows the helpers by name and judges how the argument is written.
+# Only a read of Core's answer passes: an attribute (`refused.value.code`),
+# a lookup under one of the keys Core's answer has (`reply["error_code"]`,
+# `reply.get("error_code")`, with a fallback that is such a read itself),
+# `None` and an empty string. Anything else is refused, wherever its value
+# came from: a string, a bare name, a call, a `+` or `if` expression, a
+# `*`/`**` splat. It cannot tell a row read as `row["code"]` or `case.code`
+# from a read of Core's answer, a reply dict the test built under a name
+# from Core's reply, nor a name inside `expected_error_codes=frozenset({...})`
+# from Core's constant: those are left to review. An expected value compared
+# with what the code returned is no argument and stays as it is.
+id: no-typed-core-codes
+language: python
+utils:
+  # A comment between arguments is no argument and takes no position.
+  argument:
+    not:
+      kind: comment
+  # The helpers, matched by their nodes: the name itself, or the last name
+  # of a dotted one, also in parentheses.
+  named-core-error-code:
+    any:
+      - kind: identifier
+        regex: '^(core_error_code)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(core_error_code)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-core-error-code
+  named-error-code-field:
+    any:
+      - kind: identifier
+        regex: '^(ha_error_code_field)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ha_error_code_field)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-error-code-field
+  named-command-error:
+    any:
+      - kind: identifier
+        regex: '^(HomeAssistantCommandError)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(HomeAssistantCommandError)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-command-error
+  named-ws-failure-code:
+    any:
+      - kind: identifier
+        regex: '^(ws_failure_code)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ws_failure_code)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-ws-failure-code
+  named-raise-core-refusal:
+    any:
+      - kind: identifier
+        regex: '^(raise_core_refusal)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(raise_core_refusal)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-raise-core-refusal
+  named-reply-helper:
+    any:
+      - kind: identifier
+        regex: '^(ws_failure_code|raise_core_refusal)$'
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^(ws_failure_code|raise_core_refusal)$'
+      - kind: parenthesized_expression
+        has:
+          matches: named-reply-helper
+  bare-getattr:
+    any:
+      - kind: identifier
+        regex: '^(getattr)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-getattr
+  bare-collection:
+    any:
+      - kind: identifier
+        regex: '^(frozenset|set|tuple|list)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-collection
+  bare-dict:
+    any:
+      - kind: identifier
+        regex: '^(dict)$'
+      - kind: parenthesized_expression
+        has:
+          matches: bare-dict
+  # A literal spelling one of the keys Core's answer carries its code or
+  # translation under: "error_code", triple-quoted, or split as "error_" "code".
+  core-key:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(error_code|error|code|translation_key|translation_domain)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r|c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y|t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
+  # A string literal, whole: the pieces of a split one do not count alone.
+  literal:
+    any:
+      - kind: concatenated_string
+      - kind: string
+        not:
+          inside:
+            kind: concatenated_string
+  # A lookup key with a typed string in it that is none of Core's keys: it
+  # reads another map, CODES["not_found"] or CODES["not_" + "found"]. A name
+  # or a number is a key the rule cannot judge and lets through.
+  foreign-key:
+    any:
+      - matches: literal
+      - has:
+          stopBy: end
+          matches: literal
+    not:
+      any:
+        - matches: core-key
+        - kind: parenthesized_expression
+          has:
+            stopBy:
+              not:
+                kind: parenthesized_expression
+            matches: core-key
+  # Data the test wrote out, not Core's answer: a literal or a collection.
+  written:
+    any:
+      # a collection with something in it: (reply or {}) supplies no code
+      - any:
+          - kind: dictionary
+          - kind: list
+          - kind: tuple
+          - kind: set
+        has:
+          not:
+            any:
+              - kind: comment
+              - regex: '^[(){}\[\],]$'
+      - kind: string
+      - kind: concatenated_string
+      - kind: integer
+      - kind: float
+      - kind: list_comprehension
+      - kind: dictionary_comprehension
+      - kind: set_comprehension
+      - kind: generator_expression
+  # The same, also in parentheses, and whatever is read out of it:
+  # [{"error_code": "not_found"}][0], {"error_code": "not_found"}.copy()
+  written-data:
+    any:
+      - matches: written
+      - kind: parenthesized_expression
+        has:
+          matches: written-data
+      - kind: subscript
+        has:
+          field: value
+          matches: written-data
+      - kind: attribute
+        has:
+          field: object
+          matches: written-data
+      - kind: call
+        has:
+          field: function
+          matches: written-data
+      # dict(error_code="not_found"), dict({...}): a dict the test fills in.
+      # dict(reply) only copies and is not.
+      - kind: call
+        all:
+          - has:
+              field: function
+              matches: bare-dict
+          - has:
+              field: arguments
+              has:
+                any:
+                  - kind: keyword_argument
+                  - matches: written-data
+                  - kind: dictionary_splat
+                    has:
+                      matches: written-data
+      # written data on either side of an if, an or, an and
+      - kind: conditional_expression
+        any:
+          - has:
+              nthChild: {position: 1, ofRule: {matches: argument}}
+              matches: written-data
+          - has:
+              nthChild: {position: 3, ofRule: {matches: argument}}
+              matches: written-data
+      - kind: boolean_operator
+        any:
+          - has:
+              field: left
+              matches: written-data
+          - has:
+              field: right
+              matches: written-data
+  # The attribute named get, also in parentheses: reply.get, (reply.get)
+  get-callee:
+    any:
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^get$'
+      - kind: parenthesized_expression
+        has:
+          matches: get-callee
+  # An empty string, also split: no code at all.
+  empty:
+    any:
+      - kind: string
+        regex: '^\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)+$'
+  # A read of Core's answer, and nothing typed.
+  cores-answer:
+    any:
+      - kind: none
+      - matches: empty
+      # refused.value.code
+      - kind: attribute
+        not:
+          matches: written-data
+      # reply["error_code"], rows[0]: of something that is not written-out
+      # data, under a key that is not another map's
+      - kind: subscript
+        not:
+          any:
+            - has:
+                field: subscript
+                matches: foreign-key
+            - has:
+                field: value
+                matches: written-data
+      # reply.get("error_code"), with a fallback that is a read itself
+      - kind: call
+        all:
+          - has:
+              field: function
+              matches: get-callee
+          - not:
+              has:
+                field: function
+                matches: written-data
+          - not:
+              has:
+                field: arguments
+                any:
+                  - has:
+                      nthChild: {position: 1, ofRule: {matches: argument}}
+                      matches: foreign-key
+                  - has:
+                      nthChild: {position: 2, ofRule: {matches: argument}}
+                      not:
+                        matches: cores-answer
+                  - has:
+                      any:
+                        - kind: keyword_argument
+                        - kind: list_splat
+                        - kind: dictionary_splat
+      # getattr(refused.value, "code", None)
+      - kind: call
+        all:
+          - has:
+              field: function
+              matches: bare-getattr
+          - not:
+              has:
+                field: arguments
+                any:
+                  - has:
+                      nthChild: {position: 1, ofRule: {matches: argument}}
+                      matches: written-data
+                  - has:
+                      nthChild: {position: 2, ofRule: {matches: argument}}
+                      matches: foreign-key
+                  - has:
+                      nthChild: {position: 3, ofRule: {matches: argument}}
+                      not:
+                        matches: cores-answer
+                  - has:
+                      any:
+                        - kind: keyword_argument
+                        - kind: list_splat
+                        - kind: dictionary_splat
+      - kind: parenthesized_expression
+        has:
+          matches: cores-answer
+      # reply.get("error_code") or None
+      - kind: boolean_operator
+        all:
+          - has:
+              field: left
+              matches: cores-answer
+          - has:
+              field: right
+              matches: cores-answer
+      # one read or another: the condition is not looked at
+      - kind: conditional_expression
+        all:
+          - has:
+              nthChild: {position: 1, ofRule: {matches: argument}}
+              matches: cores-answer
+          - has:
+              nthChild: {position: 3, ofRule: {matches: argument}}
+              matches: cores-answer
+  # Not a read of Core's answer. A keyword argument or a splat in the place
+  # of a positional one has its own branch below.
+  typed-in:
+    not:
+      any:
+        - matches: cores-answer
+        - kind: keyword_argument
+        - kind: list_splat
+        - kind: dictionary_splat
+        - kind: comment
+  # {ERR_NOT_FOUND}, (reply["error_code"],): Core's constants and reads.
+  code-collection:
+    any:
+      - kind: set
+      - kind: list
+      - kind: tuple
+    not:
+      has:
+        not:
+          any:
+            - kind: identifier
+            - kind: parenthesized_expression
+              has:
+                stopBy:
+                  not:
+                    kind: parenthesized_expression
+                kind: identifier
+            - matches: cores-answer
+            - kind: comment
+            # the brackets and commas of the collection itself
+            - regex: '^[(){}\[\],]$'
+  # What expected_error_codes= may be given: None, or a collection of
+  # Core's constants and reads, bare or in frozenset(...).
+  expected-codes:
+    any:
+      - kind: none
+      - matches: code-collection
+      - kind: parenthesized_expression
+        has:
+          matches: expected-codes
+      - kind: call
+        all:
+          - has:
+              field: function
+              matches: bare-collection
+          - not:
+              has:
+                field: arguments
+                has:
+                  not:
+                    any:
+                      - matches: expected-codes
+                      - kind: comment
+                      - regex: '^[(),]$'
+  core-error-code:
+    kind: call
+    has:
+      field: function
+      matches: named-core-error-code
+  error-code-field:
+    kind: call
+    has:
+      field: function
+      matches: named-error-code-field
+  command-error:
+    kind: call
+    has:
+      field: function
+      matches: named-command-error
+  # The argument that is the reply: ws_failure_code's first,
+  # raise_core_refusal's second, or result= of either.
+  reply:
+    any:
+      - nthChild: {position: 1, ofRule: {matches: argument}}
+        inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              matches: named-ws-failure-code
+      - nthChild: {position: 2, ofRule: {matches: argument}}
+        inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              matches: named-raise-core-refusal
+      - inside:
+          kind: keyword_argument
+          has:
+            field: name
+            regex: '^result$'
+          inside:
+            matches: reply-arguments
+  # The arguments of the two helpers that code a reply dict.
+  reply-arguments:
+    kind: argument_list
+    inside:
+      kind: call
+      has:
+        field: function
+        matches: named-reply-helper
+  # The reply, or a part its fields come from: in parentheses, one side of
+  # reply | {...}, or unpacked into it as {**{...}}.
+  reply-part:
+    any:
+      - matches: reply
+      - kind: dictionary_splat
+        inside:
+          kind: dictionary
+          matches: reply-part
+      - inside:
+          any:
+            - kind: parenthesized_expression
+            - kind: binary_operator
+            - kind: dictionary_splat
+            # reply if reply else {...}, reply or {...}
+            - kind: conditional_expression
+            - kind: boolean_operator
+          matches: reply-part
+      # dict({...}), dict(**{...}), dict(error_code=...)
+      - inside:
+          kind: argument_list
+          inside:
+            kind: call
+            has:
+              field: function
+              matches: bare-dict
+            matches: reply-part
+  # A key the rule can read and that is plainly a field's name, also split
+  # and in parentheses: "success", "err" "or".
+  plain-key:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}(?:\s|#[^\n]*)*)+$'
+      - kind: parenthesized_expression
+        has:
+          matches: plain-key
+  # Each code field of a reply, however its key is spelled.
+  field-error-code:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(error_code)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-error-code
+  field-translation-key:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(translation_key)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-translation-key
+  field-translation-domain:
+    any:
+      - kind: string
+        regex: '^\w*["'']{1,3}(translation_domain)["'']{1,3}$'
+      - kind: concatenated_string
+        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
+      - kind: parenthesized_expression
+        has:
+          matches: field-translation-domain
+  code-field:
+    any:
+      - matches: field-error-code
+      - matches: field-translation-key
+      - matches: field-translation-domain
+  # A spy's own check, spy.assert_called_once_with(...), or mock's call(...)
+  expectation-callee:
+    any:
+      - kind: attribute
+        has:
+          field: attribute
+          regex: '^assert_\w+$'
+      - kind: parenthesized_expression
+        has:
+          matches: expectation-callee
+      # call(...), mock.call(...), unittest.mock.call(...)
+      - kind: identifier
+        regex: '^call$'
+      - kind: attribute
+        all:
+          - has:
+              field: attribute
+              regex: '^call$'
+          - has:
+              field: object
+              matches: mock-module
+  # mock, unittest.mock, also in parentheses
+  mock-module:
+    any:
+      - kind: identifier
+        regex: '^mock$'
+      - kind: attribute
+        all:
+          - has:
+              field: attribute
+              regex: '^mock$'
+          - has:
+              field: object
+              matches: unittest-name
+      - kind: parenthesized_expression
+        has:
+          matches: mock-module
+  unittest-name:
+    any:
+      - kind: identifier
+        regex: '^unittest$'
+      - kind: parenthesized_expression
+        has:
+          matches: unittest-name
+rule:
+  any:
+    # core_error_code("not_found"), core_error_code(code),
+    # ha_error_code_field("not_found"), ha_error_code_field(code)
+    - any:
+        - matches: core-error-code
+        - matches: error-code-field
+      has:
+        field: arguments
+        has:
+          nthChild: {position: 1, ofRule: {matches: argument}}
+          matches: typed-in
+    # core_error_code(code="not_found"), and translation_key= and
+    # translation_domain= beside Core's code; ha_error_code_field(code=...)
+    - kind: keyword_argument
+      has:
+        field: value
+        matches: typed-in
+      any:
+        - all:
+            - has:
+                field: name
+                regex: '^(code|translation_key|translation_domain)$'
+            - inside:
+                kind: argument_list
+                inside:
+                  matches: core-error-code
+        - all:
+            - has:
+                field: name
+                regex: '^code$'
+            - inside:
+                kind: argument_list
+                inside:
+                  matches: error-code-field
+    # core_error_code(*row), core_error_code(refused.value.code, **kwargs),
+    # and the same splats into the other helpers
+    - any:
+        - kind: list_splat
+        - kind: dictionary_splat
+      inside:
+        any:
+          - kind: argument_list
+            inside:
+              any:
+                - matches: core-error-code
+                - matches: error-code-field
+                - matches: command-error
+          - matches: reply-arguments
+    # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
+    # expected_error_codes=CODES: anything but None or a collection of Core's
+    # constants and reads.
+    # send.assert_awaited_once_with(..., expected_error_codes=...) compares
+    # what was sent with an expected value and stays.
+    - kind: keyword_argument
+      has:
+        field: name
+        regex: '^expected_error_codes$'
+      all:
+        - has:
+            field: value
+            not:
+              matches: expected-codes
+        # Only the call the keyword is given to (the spy's assert_*, or
+        # mock's call(...) it is compared with): a real command nested in
+        # one is still checked, and so is a client's own .call(...).
+        - not:
+            inside:
+              kind: argument_list
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: expectation-callee
+    # HomeAssistantCommandError("Command failed", "not_found"): Core's refusal
+    # written by the test, for the code that maps it. Its translation key
+    # and domain count like its code.
+    - matches: command-error
+      any:
+        - has:
+            field: arguments
+            has:
+              nthChild: {position: 2, ofRule: {matches: argument}}
+              matches: typed-in
+        - has:
+            field: arguments
+            has:
+              kind: keyword_argument
+              all:
+                - has:
+                    field: name
+                    regex: '^(code|translation_key|translation_domain)$'
+                - has:
+                    field: value
+                    matches: typed-in
+    # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
+    # raise_core_refusal("x", {...}), by position or as result=, with its
+    # translation key and domain, and a dict its fields come from
+    # (reply | {...}, {**{...}}, dict({...})). The code is reported where it
+    # is written, also when a later key of the same reply replaces it: a
+    # typed code that never reaches the helper is deleted, not kept.
+    # raise_core_refusal's context dict is no reply.
+    - kind: pair
+      all:
+        - has:
+            field: key
+            matches: code-field
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            matches: reply-part
+    # A typed value under a key the rule cannot read as plainly some other
+    # field: a name, an escape in the literal.
+    - kind: pair
+      all:
+        - has:
+            field: key
+            not:
+              matches: plain-key
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: dictionary
+            matches: reply-part
+    # The same fields given to dict(...) as pairs:
+    # ws_failure_code(dict([("error_code", "not_found")]))
+    - kind: tuple
+      all:
+        - has:
+            nthChild: {position: 1, ofRule: {matches: argument}}
+            matches: code-field
+        - has:
+            nthChild: {position: 2, ofRule: {matches: argument}}
+            matches: typed-in
+        - inside:
+            any:
+              - kind: list
+              - kind: tuple
+              - kind: set
+            inside:
+              kind: argument_list
+              inside:
+                kind: call
+                has:
+                  field: function
+                  matches: bare-dict
+                matches: reply-part
+    # The same fields given to dict(...): ws_failure_code(dict(error_code=...))
+    - kind: keyword_argument
+      all:
+        - has:
+            field: name
+            regex: '^(error_code|translation_key|translation_domain)$'
+        - has:
+            field: value
+            matches: typed-in
+        - inside:
+            kind: argument_list
+            inside:
+              kind: call
+              has:
+                field: function
+                matches: bare-dict
+              matches: reply-part
+files:
+  - "tests/src/unit/**"
+  - "tests/addon/**"
+message: |
+  Do not type a Core error code or translation key into `core_error_code`,
+  `ha_error_code_field`, `expected_error_codes=`, `HomeAssistantCommandError`,
+  `ws_failure_code` or `raise_core_refusal`: get it from Core. Make Core
+  refuse in the test and pass what it answered where the helper is called
+  (`refused.value.code`, `refused.value.translation_key`,
+  `reply["error_code"]`). Only such a read, `None` or an empty string
+  passes; a bare name, a call or a splat is refused too. For
+  `expected_error_codes=`, write Core's own constants in the call
+  (`frozenset({ERR_NOT_FOUND})` from
+  `homeassistant.components.websocket_api.const`).
+  See tests/AGENTS.md, "Unit Tests Run on Real Home Assistant Core".
+severity: error

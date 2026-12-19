@@ -131,6 +131,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         c.WS_TEMPLATE_DIAGNOSE,
         c.WS_LOGBOOK_EVENTS,
         c.WS_TRACE_CONTEXT,
+        c.WS_ENTITY_USERS,
         c.WS_OAUTH_CALLBACKS,
         c.WS_OAUTH_CALLBACKS_UPDATE,
         helper_collections.WS_HELPER_SCHEMAS,

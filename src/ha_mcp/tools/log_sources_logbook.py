@@ -24,8 +24,6 @@ hours.
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NoReturn
 
-from ulid_transform import ulid_to_bytes_or_none
-
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.exceptions import HomeAssistantResponseTooLarge
@@ -36,7 +34,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import component_remedy, component_unusable_warning
 from .component_api import (
     component_failed,
     component_supports,
@@ -81,19 +79,6 @@ class LogbookLogSourceMixin:
     """``ha_get_logs(source='logbook')`` — component, REST and WS transports."""
 
     _client: Any
-
-    @staticmethod
-    def _validate_logbook_filters(
-        context_id: str | None,
-    ) -> None:
-        # Core uses a binary ULID to constrain a context-only recorder query.
-        if context_id and ulid_to_bytes_or_none(context_id) is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "The Logbook context filter must be a valid Home Assistant context ID.",
-                )
-            )
 
     @staticmethod
     def _build_pagination_hint(
@@ -543,7 +528,9 @@ class LogbookLogSourceMixin:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "HA-MCP limits native Logbook reads to 24 hours. Install the ha_mcp_tools component for longer windows.",
+                    "HA-MCP limits native Logbook reads to 24 hours; the "
+                    "ha_mcp_tools component serves longer windows. "
+                    + component_remedy(),
                     suggestions=[
                         "Read a longer span in 24-hour steps by moving end_time back"
                     ],
@@ -798,7 +785,6 @@ class LogbookLogSourceMixin:
         start_dt, fixed_start = await self._logbook_start(
             cursor, start_time, hours_back, end_dt
         )
-        self._validate_logbook_filters(context_id)
         numeric_offset = offset if isinstance(offset, int) else 0
         try:
             return await self._format_logbook_page(

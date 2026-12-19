@@ -1,5 +1,6 @@
 """File-backed Core log reads stay on the component and resume after appends."""
 
+import re
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -12,6 +13,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 
 from ..e2e.utilities.component_path import component_fallback_warnings
 from ._error_log_core import call_logs, numbered_log, serve_log
@@ -59,7 +61,11 @@ async def test_reads_that_need_the_component_say_so_without_it(
     await serve_log(log_file, numbered_log(20))
     with pytest.raises(ToolError) as refused:
         await call_logs(core_client, **arguments)
-    assert error_body(refused)["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    error = error_body(refused)["error"]
+    assert error["code"] == "COMPONENT_NOT_INSTALLED"
+    # The advice is given once: in the message, not again as a suggestion.
+    assert COMPONENT_INSTALL_HINT in error["message"]
+    assert not re.search(r"\binstall\b", error["suggestion"], re.IGNORECASE)
 
 
 async def test_journal_timeline_labels_both_apps_at_the_same_instant(

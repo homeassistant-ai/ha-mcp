@@ -253,6 +253,11 @@
     "component_version_line": "구성 요소 {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "버전"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "접근"

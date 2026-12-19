@@ -253,6 +253,11 @@
     "component_version_line": "Bileşen {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Sürüm"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Erişim"

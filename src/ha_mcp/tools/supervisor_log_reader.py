@@ -18,7 +18,7 @@ from ..client.exceptions import (
 from ..client.journal_window import fetch_range
 from ..client.rest_client import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import component_unusable_warning, raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .helpers import exception_to_structured_error, raise_tool_error
 from .log_common import (
@@ -67,12 +67,7 @@ def _byte_limited(exc: HomeAssistantAPIError) -> bool:
 
 
 def _raise_component_required(caps: Any) -> NoReturn:
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.COMPONENT_NOT_INSTALLED,
-            component_unusable_warning(caps, "exact log windows are unavailable"),
-        )
-    )
+    raise_component_unusable(caps, "exact log windows are unavailable")
 
 
 def _window_sources(

@@ -3389,7 +3389,7 @@
   {
     "name": "ha_config_remove_scene",
     "title": "Remove Scene",
-    "description": "Delete a Home Assistant scene.\n\nEXAMPLE: ha_config_remove_scene(\"old_scene\")\n\nDeletes a scene from Home Assistant's editable scene storage\n(``scenes.yaml`` entries with an ``id``, as the UI and\nha_config_set_scene write them) or one made by ``scene.create``\n(through Core's ``scene.delete``); a scene defined elsewhere in YAML or\nby an integration is CONFIG_NOT_FOUND.\n\nThe scene is deleted even when automations or scripts reference it;\nthe ones Home Assistant's related search finds are listed in\n``referenced_by``, with a warning.",
+    "description": "Delete a Home Assistant scene.\n\nEXAMPLE: ha_config_remove_scene(\"old_scene\")\n\nDeletes a scene from Home Assistant's editable scene storage\n(``scenes.yaml`` entries with an ``id``, as the UI and\nha_config_set_scene write them) or one made by ``scene.create``\n(through Core's ``scene.delete``); a scene defined elsewhere in YAML or\nby an integration is CONFIG_NOT_FOUND.\n\nThe scene is deleted even when automations or scripts reference it;\nthey are listed in ``referenced_by``, with a warning. Without the\nha_mcp_tools component the result carries Home Assistant's whole\n``related`` set instead.",
     "inputSchema": {
       "properties": {
         "scene_id": {

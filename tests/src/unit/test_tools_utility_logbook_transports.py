@@ -398,22 +398,6 @@ async def test_device_filter_when_core_has_no_logbook_is_not_an_empty_success(
 
 
 @pytest.mark.usefixtures("logbook")
-@pytest.mark.parametrize("hours_back", [None, 125])
-async def test_invalid_context_cannot_turn_into_an_unfiltered_read(
-    component_core_client: HomeAssistantClient, sent: AsyncMock, hours_back: int | None
-) -> None:
-    with rest_reads(component_core_client) as rest:
-        error = await logbook_error(
-            LogTools(component_core_client),
-            hours_back=hours_back,
-            context_id="invalid-context",
-        )
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert COMPONENT_COMMAND not in sent_types(sent)
-    rest.assert_not_awaited()
-
-
-@pytest.mark.usefixtures("logbook")
 @pytest.mark.parametrize("order", ["oldest", "newest"])
 @pytest.mark.parametrize("component_enabled", [False, True])
 async def test_a_search_over_several_hours_counts_every_match(

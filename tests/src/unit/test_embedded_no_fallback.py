@@ -25,6 +25,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.errors import ErrorCode, create_error_response
 from ha_mcp.tools.component_advice import (
+    COMPONENT_INSTALL_HINT,
     COMPONENT_VIA_MARKETPLACE,
     component_unusable_warning,
 )
@@ -209,7 +210,7 @@ async def test_without_a_component_the_listing_reads_core(
 
     assert result["exposed_entities"] == _EXPOSED
     (warning,) = result["warnings"]
-    assert f"install it {COMPONENT_VIA_MARKETPLACE}" in warning
+    assert COMPONENT_INSTALL_HINT in warning
 
 
 @pytest.mark.usefixtures("embedded")

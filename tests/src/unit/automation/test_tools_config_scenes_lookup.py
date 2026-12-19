@@ -23,6 +23,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
@@ -208,10 +209,9 @@ class TestRemove:
         """Core's related search, as ``default_config`` loads it."""
         assert await async_setup_component(hass, "search", {})
 
-    async def test_remove_names_the_automations_and_scripts_using_the_scene(
-        self, hass: HomeAssistant, tools: ConfigSceneTools
-    ) -> None:
-        """They fail once the scene is gone; the removal still goes ahead."""
+    @staticmethod
+    async def _users(hass: HomeAssistant) -> None:
+        """An automation and a script that turn the scene on."""
         assert await async_setup_component(
             hass,
             "automation",
@@ -228,6 +228,21 @@ class TestRemove:
             hass, "script", {"script": {"movie": {"sequence": [_TURN_ON_TEST_SCENE]}}}
         )
 
+    async def test_remove_names_the_automations_and_scripts_using_the_scene(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """They fail once the scene is gone; the removal still goes ahead."""
+        tools = await scene_tools(
+            hass,
+            component_core_client,
+            monkeypatch,
+            [scene("test_scene", "Test Scene")],
+        )
+        await self._users(hass)
+
         result = await tools.ha_config_remove_scene(scene_id="test_scene")
 
         assert result["referenced_by"] == {
@@ -238,6 +253,20 @@ class TestRemove:
             "automation.movie_time" in w and "script.movie" in w
             for w in result["warnings"]
         )
+        assert await stored_scenes(hass) == []
+
+    async def test_without_the_component_remove_returns_cores_related_items(
+        self, hass: HomeAssistant, tools: ConfigSceneTools
+    ) -> None:
+        """Core's search relates the users to the scene, among its other items."""
+        await self._users(hass)
+
+        result = await tools.ha_config_remove_scene(scene_id="test_scene")
+
+        assert "referenced_by" not in result
+        assert result["related"]["automation"] == ["automation.movie_time"]
+        assert result["related"]["script"] == ["script.movie"]
+        assert any(COMPONENT_INSTALL_HINT in w for w in result["warnings"])
         assert await stored_scenes(hass) == []
 
     async def test_remove_by_slug_deletes_the_storage_key(
@@ -253,11 +282,20 @@ class TestRemove:
             [scene("night_light_led_desk_strip", "LED Desk Strip")],
         )
 
+        related = await core_client.send_websocket_message(
+            {
+                "type": "search/related",
+                "item_type": "scene",
+                "item_id": "scene.led_desk_strip",
+            }
+        )
+
         result = await tools.ha_config_remove_scene(scene_id="scene.led_desk_strip")
 
         assert result["scene_id"] == "night_light_led_desk_strip"
         assert result["operation"] == "deleted"
-        assert "warnings" not in result
+        # Core's related search answered, and its answer is passed on whole.
+        assert result["related"] == related["result"]
         assert await stored_scenes(hass) == []
         assert hass.states.get("scene.led_desk_strip") is None
 
