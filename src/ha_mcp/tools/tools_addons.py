@@ -1836,7 +1836,7 @@ class AddOnTools:
         ):
             present = any(repository in (row.get(n) for n in names) for row in repos)
             if key == "add_repository" and not present:
-                present = refusal_names_a_repository(detail, repos, names)
+                present = refusal_names_a_repository(detail, repos)
             if present == (key == "add_repository"):
                 verb = "already registered" if present else "not registered"
                 return self._repo_noop_result(key, repository, verb)
