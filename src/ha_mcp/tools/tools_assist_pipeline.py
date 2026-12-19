@@ -92,6 +92,13 @@ def _failed_target_warnings(answer: Any) -> list[str]:
     return [f"{len(failed)} target(s) failed: see data.failed"] if failed else []
 
 
+def _command_warnings(command: str, answer: Any) -> list[str]:
+    """The same for a command's answer; a service's is under its own key."""
+    if "/" not in command and isinstance(answer, dict):
+        answer = answer.get("response")
+    return _failed_target_warnings(answer)
+
+
 def _run_warnings(events: list[dict[str, Any]]) -> list[str]:
     """What a run's events say went wrong, which the run itself outlives."""
     warnings: list[str] = []
@@ -483,10 +490,7 @@ class AssistPipelineTools:
             )
             if deleted is not None:
                 out["deleted_pipeline"] = deleted
-            answer = out["result"]
-            if "/" not in command and isinstance(answer, dict):
-                answer = answer.get("response")  # a service's, under its key
-            if warnings := _failed_target_warnings(answer):
+            if warnings := _command_warnings(command, out["result"]):
                 out.setdefault("warnings", []).extend(warnings)
             return out
         except ToolError:
