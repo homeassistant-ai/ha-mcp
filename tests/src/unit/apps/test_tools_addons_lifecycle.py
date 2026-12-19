@@ -69,6 +69,21 @@ def _store(*apps: StoreAddon) -> dict[str, Any]:
     return StoreInfo(repositories=[], addons=list(apps)).to_dict()
 
 
+# The store a Supervisor install serves with only the official repository.
+_OFFICIAL_STORE = StoreInfo(
+    repositories=[
+        Repository(
+            slug="core",
+            name="Official apps",
+            source="core",
+            url=CORE_REPOSITORY_URL,
+            maintainer="Home Assistant",
+        )
+    ],
+    addons=[],
+).to_dict()
+
+
 class TestOwnAndProxyAppSettings:
     @pytest.mark.parametrize("slug", [SLUG, "self"])
     async def test_running_server_settings_stay_under_operator_control(
@@ -640,16 +655,7 @@ class TestRepositories:
         core_route.supervisor.refuse(
             "POST", REPOSITORIES, "Repository registration declined"
         )
-        official = Repository(
-            slug="core",
-            name="Official apps",
-            source="core",
-            url=CORE_REPOSITORY_URL,
-            maintainer="Home Assistant",
-        )
-        core_route.supervisor.answer(
-            "GET", "/store", StoreInfo(repositories=[official], addons=[]).to_dict()
-        )
+        core_route.supervisor.answer("GET", "/store", _OFFICIAL_STORE)
 
         body = await rejected_call_body(
             manage(core_route.client, action="add_repository", repository=requested)
@@ -657,6 +663,26 @@ class TestRepositories:
 
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert "Repository registration declined" in body["error"]["details"]
+
+    @pytest.mark.parametrize(
+        "requested", [CORE_APPS_URL, "https://github.com/home-assistant/addons"]
+    )
+    async def test_an_add_supervisor_refuses_by_a_held_repositorys_name_is_a_no_op(
+        self, core_route: Route, requested: str
+    ) -> None:
+        """Supervisor resolves an official alias to the repository it holds
+        and refuses the add by that name, which the store lists."""
+        core_route.supervisor.refuse(
+            "POST", REPOSITORIES, "Can't add core, already in the store"
+        )
+        core_route.supervisor.answer("GET", "/store", _OFFICIAL_STORE)
+
+        result = await manage(
+            core_route.client, action="add_repository", repository=requested
+        )
+
+        assert result["success"] is True
+        assert "already registered" in result["message"]
 
     async def test_direct_repository_conflict_uses_supervisors_error_key(
         self, app_route: Route
