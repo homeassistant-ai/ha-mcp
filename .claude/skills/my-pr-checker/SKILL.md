@@ -68,8 +68,8 @@ Bot nits are fixed or dismissed in this review, never turned into a follow-up is
 | Cause | Action |
 |---|---|
 | In the diff | Fix it with the review fixes. |
-| Outside the diff, small fix (a few lines in one file, and the fix is clear) | Fix it in a separate commit on this branch that names the check it fixes. Mention it in the report. |
-| Outside the diff, anything larger: several files, `.github/workflows/`, `scripts/`, repo or org settings, or a fix you are unsure of | Report the cause and the options to the user and ask before changing anything. |
+| Outside the diff, small fix (a few lines in one file, the fix is clear, and no path from the next row) | Fix it in a separate commit on this branch that names the check it fixes. Mention it in the report. |
+| Outside the diff, anything larger: several files, any change to `.github/workflows/`, `scripts/`, `.claude/` or an `AGENTS.md` whatever its size, repo or org settings, or a fix you are unsure of | Report the cause and the options to the user and ask before changing anything. |
 
 ## Step 3: Fix
 
