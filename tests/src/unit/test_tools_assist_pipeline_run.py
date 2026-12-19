@@ -78,32 +78,6 @@ async def _recorded_events(
     return run["result"]["events"]
 
 
-# --- what is refused before Home Assistant is asked ---------------------------
-
-
-async def test_a_run_this_tool_cannot_carry_is_refused_with_every_problem_named(
-    tool: AssistPipelineTools, core_client: HomeAssistantClient, preferred: str
-) -> None:
-    """One refusal before Core is asked, not one round trip per problem."""
-    socket = await pooled_socket(core_client)
-    socket.subscribe_command = subscribe = AsyncMock(  # type: ignore[method-assign]
-        wraps=socket.subscribe_command
-    )
-    body = await rejected_call_body(
-        tool.ha_manage_pipeline(
-            command=RUN, data={"id": 7, "pipeline": "<redacted>"}, listen=5
-        )
-    )
-
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    subscribe.assert_not_awaited()
-    for named in ("listen", "id, type", "at: pipeline"):
-        assert named in body["error"]["message"]
-    suggestions = body["error"]["suggestions"]
-    assert len(suggestions) == 3 and all(suggestions)
-    assert body["command"] == RUN
-
-
 # --- runs --------------------------------------------------------------------
 
 

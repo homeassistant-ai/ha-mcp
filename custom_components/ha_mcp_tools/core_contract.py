@@ -161,30 +161,43 @@ def integration_commands(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     }
 
 
+async def _tools(instance: Any, only: str | None) -> list[Any]:
+    """The instance's tools, or the one named ``only``."""
+    from homeassistant.helpers import llm
+
+    named = [tool for tool in instance.tools if only in (None, tool.name)]
+    if not named and only is not None:
+        # Core's own refusal of a name the API does not have; it runs no tool.
+        await instance.async_call_tool(llm.ToolInput(tool_name=only, tool_args={}))
+    return named
+
+
 async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Build an instance of each LLM API but ha-mcp's own; no tool is called.
 
-    Each instance is built for a ``conversation`` assistant with no device or
-    agent, for the admin who sent the command.
+    ``api`` leaves only that API and adds the instructions it gives a model
+    (``api_prompt``), and ``tool`` only that tool of it: an API or a tool Core
+    does not know is Core's error. Without ``build`` the APIs are only named.
     """
     from homeassistant.helpers import llm
 
-    from .const import DOMAIN
+    from .core_tool import is_own_api, llm_context
 
-    llm_context = llm.LLMContext(
-        platform=DOMAIN,
-        context=msg["ha_mcp_context"],
-        language=hass.config.language,
-        assistant="conversation",
-        device_id=None,
-    )
+    context = llm_context(hass, msg["ha_mcp_context"])
+    only = msg.get("api")
+    names = {
+        api.id: api.name for api in llm.async_get_apis(hass) if not is_own_api(api.id)
+    }
     apis = []
-    for api in llm.async_get_apis(hass):
-        if api.id.startswith(f"{DOMAIN}-"):
+    for api_id in names if only is None else [only] * (not is_own_api(only)):
+        row: dict[str, Any] = {"id": api_id}
+        if api_id in names:
+            row["name"] = names[api_id]
+        apis.append(row)
+        if not msg["build"]:
             continue
-        row: dict[str, Any] = {"id": api.id, "name": api.name}
         try:
-            instance = await llm.async_get_authorized_api_instance(api, llm_context)
+            instance = await llm.async_get_api(hass, api_id, context)
             row["tools"] = [
                 {
                     "name": tool.name,
@@ -199,13 +212,14 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
                         openapi_version="3.1.0",
                     ),
                 }
-                for tool in instance.tools
+                for tool in await _tools(instance, msg.get("tool"))
             ]
+            if only is not None:
+                row["api_prompt"] = instance.api_prompt
         except Exception as err:
             # Another integration's code: its failure is this API's row, not the listing's.
-            _LOGGER.warning("LLM API %s cannot be listed", api.id, exc_info=True)
+            _LOGGER.warning("LLM API %s cannot be listed", api_id, exc_info=True)
             row["error"] = f"{type(err).__name__}: {err}"
-        apis.append(row)
     return {"result": {"status": "available", "apis": apis}}
 
 
@@ -256,7 +270,16 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
             integration_commands,
             None,
         ),
-        ({vol.Required("type"): LLM_TOOLS_COMMAND}, prepared_result, _llm_apis),
+        (
+            {
+                vol.Required("type"): LLM_TOOLS_COMMAND,
+                vol.Optional("api"): str,
+                vol.Optional("tool"): str,
+                vol.Optional("build", default=True): bool,
+            },
+            prepared_result,
+            _llm_apis,
+        ),
         (
             {
                 vol.Required("type"): "ha_mcp_tools/statistics_units",

@@ -199,6 +199,8 @@ class TestExemptionRules:
             ({"command": "assist_pipeline/device/capture"}, False),
             ({"command": "conversation/process", "data": {"text": "x"}}, False),
             ({"command": "timer_list.create_timer"}, False),
+            # An LLM API tool is judged in the call, by Core's annotation of it.
+            ({"llm_api": "knx", "command": "send_group_value_write"}, True),
         ],
     )
     def test_manage_pipeline(self, args, allowed):
@@ -715,7 +717,7 @@ _EXEMPT_INSPECTED_ARGS = {
         "method",
     },
     "ha_manage_energy_prefs": {"mode", "dry_run"},
-    "ha_manage_pipeline": {"command"},
+    "ha_manage_pipeline": {"command", "llm_api"},
     "ha_manage_custom_tool": {"list_saved", "code", "run_saved"},
     "ha_manage_radio": {"command"},
     "ha_manage_updates": {"action"},
@@ -792,10 +794,8 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         "include_suggestions",
     },
     "ha_manage_pipeline": {
-        # Sent only with the inspected ``command``, whose writes are blocked
-        # before they run. ``listen`` and ``timeout`` only decide how long a
-        # sent command's events and answer are waited for. ``integration``
-        # only narrows the listing.
+        # ``data`` goes with the inspected ``command``; ``listen`` and
+        # ``timeout`` only decide a wait, ``integration`` narrows the listing.
         *("data", "listen", "timeout", "integration"),
     },
     "ha_manage_custom_tool": {

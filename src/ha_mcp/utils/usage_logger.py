@@ -413,6 +413,7 @@ _NAMES_ONLY_TOOLS: dict[str, dict[str, type | tuple[type, ...]]] = {
     "ha_manage_pipeline": {
         "command": str,
         "integration": str,
+        "llm_api": str,
         "listen": (int, float),
         "timeout": (int, float),
     }

@@ -1,6 +1,7 @@
 """E2E smoke tests for Assist pipeline tools."""
 
 import asyncio
+import json
 import time
 import uuid
 
@@ -10,6 +11,8 @@ from ...utilities.assertions import (
     MCPAssertions,
     safe_call_tool,
 )
+from ...utilities.cleanup import CleanupSteps
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_entity_state
 
 # Budget for a freshly exposed entity to become matchable by the conversation
@@ -109,6 +112,110 @@ class TestAssistPipeline:
                     "confirm": True,
                 },
             )
+
+
+@pytest.mark.core
+@pytest.mark.component_topology
+async def test_a_tool_of_cores_llm_api_is_called_through_the_component(mcp_client):
+    """Core serves no command that calls a tool of an LLM API, so the tool
+    reaches one through the component: listed, described and called with no
+    conversation agent and no MCP server entry set up. Without the component
+    the call says that it needs it."""
+    call = {
+        "llm_api": "homeassistant",
+        "command": "homeassistant__render_template",
+        "data": {"template": "{{ 6 * 7 }}"},
+    }
+    async with MCPAssertions(mcp_client) as mcp:
+        if not component_surface_available():
+            failure = await mcp.call_tool_failure("ha_manage_pipeline", call)
+            assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+            return
+        listing = await mcp.call_tool_success("ha_manage_pipeline", {})
+        assert {"assist", "homeassistant"} <= listing["llm_apis"].keys()
+        described = await mcp.call_tool_success(
+            "ha_manage_pipeline",
+            {"llm_api": "homeassistant", "command": call["command"]},
+        )
+        (row,) = described["llm_api"]["tools"]
+        assert "template" in row["schema"]["properties"]
+        called = await mcp.call_tool_success("ha_manage_pipeline", call)
+    assert "42" in json.dumps(called["result"])
+
+
+@pytest.mark.core
+@pytest.mark.requires_component_surface
+async def test_another_integrations_llm_api_is_listed_described_and_called(
+    mcp_client,
+):
+    """An integration's own LLM API was reachable only through a conversation
+    agent or Home Assistant's MCP server (#3405). Core's KNX integration
+    registers one; in routing mode it sets up without a gateway, and its data
+    point tools need no bus. The entry is removed again, so every other test
+    runs without KNX."""
+    describe_dpt = {"llm_api": "knx", "command": "describe_dpt"}
+    flow = {"domain": "knx"}
+    entry_id: str | None = None
+    try:
+        async with MCPAssertions(mcp_client) as mcp:
+            opened = await mcp.call_tool_success("ha_set_integration", flow)
+            flow["flow_id"] = opened["flow_id"]
+            await mcp.call_tool_success(
+                "ha_set_integration",
+                {**flow, "config": {"connection_type": "routing"}},
+            )
+            created = await mcp.call_tool_success(
+                "ha_set_integration",
+                {
+                    **flow,
+                    "config": {
+                        "individual_address": "0.0.240",
+                        "routing_secure": False,
+                        "multicast_group": "224.0.23.12",
+                        "multicast_port": 3671,
+                    },
+                },
+            )
+            entry_id = created["entry_id"]
+
+            listing = await mcp.call_tool_success("ha_manage_pipeline", {})
+            assert "knx" in listing["llm_apis"]
+
+            api = (
+                await mcp.call_tool_success("ha_manage_pipeline", {"llm_api": "knx"})
+            )["llm_api"]
+            assert api["api_prompt"]
+            assert "describe_dpt" in api["tools"]
+
+            described = await mcp.call_tool_success("ha_manage_pipeline", describe_dpt)
+            (row,) = described["llm_api"]["tools"]
+            assert "dpt" in row["schema"]["properties"]
+
+            called = await mcp.call_tool_success(
+                "ha_manage_pipeline", {**describe_dpt, "data": {"dpt": "9.001"}}
+            )
+            assert called["result"]["dpt"]["value_type"] == "temperature"
+
+            refused = await mcp.call_tool_failure(
+                "ha_manage_pipeline", {**describe_dpt, "data": {"dtp": "9.001"}}
+            )
+            # The tool's own refusal of the misspelled field, not a failure of
+            # the component.
+            assert "dtp" in refused["error"]["message"]
+    finally:
+        with CleanupSteps() as cleanup:
+            if entry_id is not None:
+                with cleanup.step():
+                    async with MCPAssertions(mcp_client) as mcp:
+                        await mcp.call_tool_success(
+                            "ha_remove_helpers_integrations",
+                            {"target": entry_id, "confirm": True},
+                        )
+            elif "flow_id" in flow:
+                with cleanup.step():
+                    await safe_call_tool(
+                        mcp_client, "ha_set_integration", {**flow, "abort": True}
+                    )
 
 
 def _intent_response(data: dict) -> dict:

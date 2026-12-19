@@ -55,24 +55,59 @@ class SortTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
-        return llm.ToolResult(data={})
+        user = llm_context.context.user_id if llm_context.context else None
+        return llm.ToolResult(data={"sorted": tool_input.tool_args, "user_id": user})
 
 
 class LooseTool(SortTool):
-    """A tool that names no integration, which Core allows."""
+    """A tool that only reads and names no integration, which Core allows."""
 
     name = "count"
     title = "Tally"
     description = "Adds up the jars."
     integration = None
+    annotations = llm.ToolAnnotations(
+        read_only=True, destructive=False, idempotent=True, open_world=False
+    )
+
+
+class SpoiledTool(SortTool):
+    """A tool whose result is an error."""
+
+    name = "taste"
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        return llm.ToolResult(data={"error": "the jam went off"}, error=True)
+
+
+class TippedTool(SortTool):
+    """A tool that raises what no Core tool raises."""
+
+    name = "stack"
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        raise ValueError("the shelf tipped over")
 
 
 @dataclass(slots=True, kw_only=True)
 class MadeUpAPI(llm.API):
-    """An LLM API that can fail to build, or bring its own serializer."""
+    """An LLM API that can fail to build, or bring its own serializer, prompt
+    or tools."""
 
     error: Exception | None = None
     serializer: Callable[[Any], Any] | None = None
+    prompt: str = ""
+    tools: tuple[llm.Tool, ...] = (SortTool(), LooseTool())
 
     async def async_get_api_instance(
         self, llm_context: llm.LLMContext
@@ -81,9 +116,9 @@ class MadeUpAPI(llm.API):
             raise self.error
         return llm.APIInstance(
             api=self,
-            api_prompt="",
+            api_prompt=self.prompt,
             llm_context=llm_context,
-            tools=[SortTool(), LooseTool()],
+            tools=list(self.tools),
             custom_serializer=self.serializer,
         )
 

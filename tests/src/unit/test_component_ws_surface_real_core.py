@@ -69,6 +69,7 @@ _GATED_COMMANDS: dict[str, dict[str, Any]] = {
     c.WS_REGISTRY_FIELDS: {"registry": "area", "item_id": "x"},
     c.WS_CALL_EVENT: {"event_type": "probe_event"},
     core_tool.WS_INTEGRATION_SEARCH: {"search": {"query": "hue"}},
+    core_tool.WS_LLM_TOOL_CALL: {"api": "assist", "tool": "x", "args": {}},
     c.WS_HIDDEN_ENTITIES: {"visibility": {}},
     entity_settings.WS_EXPOSURE_SETTINGS: {},
     entity_settings.WS_SENSOR_OPTION_CHECK: {"entity_id": "sensor.x", "options": {}},
