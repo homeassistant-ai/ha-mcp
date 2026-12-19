@@ -199,8 +199,10 @@ gh api repos/{owner}/{repo}/issues/{n}/comments --paginate \
 
 For an accepted inline finding, implement the fix and resolve the thread; post
 no reply and no pull-request-level summary. Reply only to decline a finding,
-with the reason. Leave a thread open only when the reply asks for
-clarification. The `/my-pr-checker` workflow owns the exact reply endpoint
+with the reason, or to ask for clarification; leave a thread open only while
+that question is unanswered. The [slash lifecycle](slash-agent.md) is the
+exception: its controller posts the worker's response on every thread it
+resolves and adds a summary. The `/my-pr-checker` workflow owns the exact reply endpoint
 and GraphQL `resolveReviewThread` mutation; its input field is `threadId`,
 not `pullRequestReviewThreadId`.
 

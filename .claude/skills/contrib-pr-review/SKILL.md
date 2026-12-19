@@ -74,14 +74,14 @@ gh api --paginate /repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/comments --jq 
 gh api --paginate /repos/homeassistant-ai/ha-mcp/issues/$ARGUMENTS/comments --jq ".[] | {author: .user.login, body}"
 ```
 
-Read the diff of the pinned commits yourself, whatever the bots said. Git shows a file with a NUL byte as `Binary files differ`, yet a shell still runs such a script. If the binary list below is not empty, read the diff again with `--text`: it shows the old and the new content of those files, deleted files included, so a removed check is visible too.
+Read the diff of the pinned commits yourself, whatever the bots said. Git shows a file with a NUL byte as `Binary files differ`, yet a shell still runs such a script. If the binary list below is not empty, read the diff again with `--text --no-renames`: it shows the old and the new content of those files, deleted files included, so a removed check is visible too. `--no-renames` shows a renamed file as deleted and added, with its full content, instead of a content-free rename.
 
 ```bash
 git diff "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS"
 # Binary-classified changes: numstat prints "-" for their line counts
 git diff --numstat "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS" | rg '^-\t-\t'
 # Only when that list is not empty
-git diff --text "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS"
+git diff --text --no-renames "refs/pr-review/$ARGUMENTS-base...refs/pr-review/$ARGUMENTS"
 ```
 
 A change to any of these paths that the PR's purpose does not explain is a concern:
