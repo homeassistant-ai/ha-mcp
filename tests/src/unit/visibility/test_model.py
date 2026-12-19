@@ -1,5 +1,4 @@
 from ha_mcp.visibility.model import VisibilityConfig
-from ha_mcp.visibility.resolver import config_has_active_hide_dimensions
 
 
 def test_defaults_are_disabled_and_noop():
@@ -39,7 +38,7 @@ def test_enforce_is_not_an_active_hide_dimension():
     """enforce alone (no hide dimension) hides nothing — it must not make an empty
     config count as active, or every search would drop off the component fast path."""
     cfg = VisibilityConfig(enabled=True, enforce=True, exclude_categories=[])
-    assert config_has_active_hide_dimensions(cfg) is False
+    assert cfg.may_hide is False
 
 
 def test_allowlist_is_active_when_any_allow_dimension_is_set():
@@ -52,3 +51,10 @@ def test_allowlist_is_active_when_any_allow_dimension_is_set():
     ):
         assert config.allowlist_active is True
     assert VisibilityConfig().allowlist_active is False
+
+
+def test_a_category_name_alone_may_hide_whatever_its_name():
+    """The component judges category names against Core's, so one it does not
+    know still sends the config, and the component warns about it."""
+    assert VisibilityConfig(enabled=True, exclude_categories=["bogus"]).may_hide
+    assert not VisibilityConfig(enabled=False, exclude_categories=["bogus"]).may_hide

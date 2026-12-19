@@ -576,6 +576,10 @@ async def test_python_transform_screenshot_shows_the_saved_config(
         "config": stored["result"],
     }
     assert seen["config"]["views"][0]["title"] == "New"
+    # Without the component no frontend judged the cards the save stored.
+    assert any(
+        "did not check the saved dashboard's cards" in w for w in result["warnings"]
+    )
 
 
 async def test_python_transform_without_post_save_answer_reports_committed_write(

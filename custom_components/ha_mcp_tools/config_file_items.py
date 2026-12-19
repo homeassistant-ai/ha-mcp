@@ -23,17 +23,22 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import probatio
 import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML, Secrets, YAMLException
+from homeassistant.components.frontend import CONF_THEMES
+from homeassistant.components.frontend import DOMAIN as FRONTEND_DOMAIN
 from homeassistant.config import (
     YAML_CONFIG_FILE,
     extract_domain_configs,
     load_yaml_config_file,
+    merge_packages_config,
 )
 from homeassistant.const import CONF_ID, CONF_PACKAGES
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util.yaml import load_yaml
 
 from .const import TAILED_LOG_FILES
 
@@ -133,6 +138,69 @@ def _package_reads(config_dir: str, path: str) -> bool:
         if isinstance(package, dict)
         for key in package
     )
+
+
+async def themes_read_from(hass: HomeAssistant, path: str) -> set[str] | None:
+    """The themes Core reads from ``path``: the names under ``frontend:
+    themes:``, once Core merged the packages into the configuration, whose
+    leaves in that file Core kept. None when the configuration does not load."""
+    config_dir = hass.config.config_dir
+    try:
+        conf = await hass.async_add_executor_job(
+            load_yaml_config_file,
+            os.path.join(config_dir, YAML_CONFIG_FILE),
+            Secrets(Path(config_dir)),
+        )
+        core = conf.get(HOMEASSISTANT_DOMAIN)
+        packages = core.get(CONF_PACKAGES) if isinstance(core, dict) else None
+        # Core's own merge; the package errors it logs were logged at startup.
+        # It fails outright where a package gives a mapping for a scalar.
+        await merge_packages_config(hass, conf, packages or {}, lambda *_: None)
+    except (*_LOAD_ERRORS, probatio.Invalid, AttributeError, TypeError) as err:
+        _LOGGER.debug("Cannot tell which themes %s holds: %s", path, err)
+        return None
+    return await hass.async_add_executor_job(_themes_read_from, conf, config_dir, path)
+
+
+def _themes_read_from(conf: dict[str, Any], config_dir: str, path: str) -> set[str]:
+    target = os.path.realpath(os.path.join(config_dir, path))
+    try:
+        own = load_yaml(target, Secrets(Path(config_dir)))
+    except _LOAD_ERRORS:
+        own = None
+    frontend = conf.get(FRONTEND_DOMAIN)
+    themes = frontend.get(CONF_THEMES) if isinstance(frontend, dict) else None
+    if not isinstance(own, dict) or not isinstance(themes, dict):
+        return set()
+    return {
+        str(name)
+        for name, value in themes.items()
+        if name in own and _kept(own[name], value) and _from(target, name, value)
+    }
+
+
+def _kept(own: Any, merged: Any) -> bool:
+    """Whether Core kept every leaf of ``own`` in ``merged``: a merged folder's
+    later file replaces a theme whole, a package sets only leaves not yet set."""
+    if isinstance(own, dict):
+        return isinstance(merged, dict) and all(
+            key in merged and _kept(value, merged[key]) for key, value in own.items()
+        )
+    return bool(own == merged)
+
+
+def _from(target: str, *nodes: Any) -> bool:
+    """Whether Core loaded any of ``nodes``, or a key or value in them, from
+    ``target``."""
+    return any(
+        _file_of(node) == target
+        or (isinstance(node, dict) and _from(target, *node.keys(), *node.values()))
+        for node in nodes
+    )
+
+
+def _file_of(node: Any) -> str:
+    return os.path.realpath(getattr(node, "__config_file__", ""))
 
 
 def _empty(path: str) -> bool:
