@@ -18,7 +18,7 @@ If no PR number was given, ask the user for it before running anything. Below, `
 ```bash
 # PR overview
 gh pr view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp \
-  --json title,body,state,isDraft,headRefOid,headRefName,isCrossRepository,headRepositoryOwner,headRepository,reviews,statusCheckRollup,additions,deletions,files
+  --json title,body,state,isDraft,baseRefName,headRefOid,headRefName,isCrossRepository,headRepositoryOwner,headRepository,reviews,statusCheckRollup,additions,deletions,files
 
 # CI checks, and the links of failed ones
 gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp
@@ -145,14 +145,16 @@ for i in $(seq 1 40); do
   case "$STATE" in completed*) break ;; esac
   [ "$i" -lt 40 ] && sleep 30
 done
+# A rate-limited push also gets a passing CodeRabbit check, titled "Review rate limited".
 case "$STATE" in
+  *[Rr]ate\ limit*) echo "CodeRabbit is rate limited and did not review $HEAD: $STATE" ;;
   "completed success"*) gh pr checks "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --required --watch ;;
   completed*) echo "CodeRabbit did not review $HEAD: $STATE" ;;
   *) echo "CodeRabbit has not reviewed $HEAD after 20 minutes" ;;
 esac
 ```
 
-Each review records the commit it covers (`commit_id` in `gh api repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/reviews`). If the loop prints that CodeRabbit did not review the head, report that and stop; its PR-level comment says why. When it is rate limited, its comment says when the limit resets, and `@coderabbitai rate limit` reports availability. If the head still has no review after that, a PR comment `@coderabbitai review` requests one; ask the user before posting it.
+Each review records the commit it covers (`commit_id` in `gh api repos/homeassistant-ai/ha-mcp/pulls/$ARGUMENTS/reviews`). If the loop prints that CodeRabbit did not review the head, or that it is rate limited, report that and stop; its PR-level comment says why. When it is rate limited, its comment says when the limit resets, and `@coderabbitai rate limit` reports availability. If the head still has no review after that, a PR comment `@coderabbitai review` requests one; ask the user before posting it.
 
 Codex reviews a PR when it opens or leaves draft, not after a push. A new review needs a comment that is exactly `/review` or `@ghhamcp review` from an owner, member or collaborator. The request is skipped when Codex already reviewed the head commit, and all PRs share a limit of 20 requests per hour, so ask the user before posting one.
 
@@ -175,7 +177,7 @@ Improvements found during review are fixed in place per `AGENTS.md` § Boy Scout
 
 Each of these needs the user's approval for that exact action first:
 - **Mark ready**: refresh the description and confirm the current head's required checks and reviews first, then `gh pr ready "$ARGUMENTS" --repo homeassistant-ai/ha-mcp`
-- **Rebase**: in the worktree, `git fetch origin master && git rebase origin/master`, then push as in Step 3 with `--force-with-lease=<headRefName>:<headRefOid>` (a push to a URL has no tracking ref, so the lease needs the expected SHA)
+- **Rebase**: in the worktree, `git fetch origin <baseRefName> && git rebase origin/<baseRefName>` (the PR's base from Step 1, which is not `master` for a stacked PR), then push as in Step 3 with `--force-with-lease=<headRefName>:<headRefOid>` (a push to a URL has no tracking ref, so the lease needs the expected SHA)
 - **Re-create PR**: `gh pr close "$ARGUMENTS" --repo homeassistant-ai/ha-mcp`, then `gh pr create --draft` on the same branch
 - **Delete a comment**: a PR-level comment with `gh api -X DELETE repos/homeassistant-ai/ha-mcp/issues/comments/<id>`, an inline review comment with `gh api -X DELETE repos/homeassistant-ai/ha-mcp/pulls/comments/<id>`
 - **Update title**: `gh pr edit "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --title "<new title>"`

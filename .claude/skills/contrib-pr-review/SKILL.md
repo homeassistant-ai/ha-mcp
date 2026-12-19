@@ -31,7 +31,7 @@ If no PR number was given, ask the user for it before running anything. Below, `
 
 ```bash
 # PR metadata
-gh pr view $ARGUMENTS --repo homeassistant-ai/ha-mcp --json author,isCrossRepository,headRepositoryOwner,headRepository,headRefName,headRefOid,isDraft,labels,additions,deletions,changedFiles,closingIssuesReferences,url,title --jq '{author: .author.login, isCrossRepository, head: "\(.headRepositoryOwner.login)/\(.headRepository.name):\(.headRefName)", headRefOid, isDraft, labels: [.labels[].name], additions, deletions, changedFiles, closes: [.closingIssuesReferences[].number], url, title}' 2>/dev/null
+gh pr view $ARGUMENTS --repo homeassistant-ai/ha-mcp --json author,isCrossRepository,headRepositoryOwner,headRepository,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,labels,additions,deletions,changedFiles,closingIssuesReferences,url,title --jq '{author: .author.login, isCrossRepository, head: "\(.headRepositoryOwner.login)/\(.headRepository.name):\(.headRefName)", headRefOid, base: .baseRefName, baseRefOid, isDraft, labels: [.labels[].name], additions, deletions, changedFiles, closes: [.closingIssuesReferences[].number], url, title}' 2>/dev/null
 
 # Contributor history in this repo
 AUTHOR=$(gh pr view $ARGUMENTS --repo homeassistant-ai/ha-mcp --json author --jq .author.login 2>/dev/null)
@@ -85,11 +85,12 @@ With no linked issue: a typo or docs fix is fine. A bug fix should reference an 
 
 ## Reading the PR's Code
 
-This repo's pull ref serves a fork PR's head commit too, so fetch it from there into a detached worktree in the scratchpad, outside this checkout:
+This repo's pull ref serves a fork PR's head commit too, so fetch it from there into a detached worktree in the scratchpad, outside this checkout. Fetch the PR's own base (`baseRefOid` from Step 0), not `master`: a stacked PR targets the branch below it, and a diff against `master` would include that branch's changes.
 
 ```bash
+BASE_SHA=$(gh pr view $ARGUMENTS --repo homeassistant-ai/ha-mcp --json baseRefOid --jq .baseRefOid)
 git fetch https://github.com/homeassistant-ai/ha-mcp.git \
-  "+pull/$ARGUMENTS/head:refs/pr-review/$ARGUMENTS" "+master:refs/pr-review/$ARGUMENTS-base"
+  "+pull/$ARGUMENTS/head:refs/pr-review/$ARGUMENTS" "+$BASE_SHA:refs/pr-review/$ARGUMENTS-base"
 # A PR can add an .lfsconfig that points LFS downloads at its own server.
 GIT_LFS_SKIP_SMUDGE=1 git worktree add --detach <scratchpad>/pr-$ARGUMENTS "refs/pr-review/$ARGUMENTS"
 # The diff of the same commit the worktree holds
@@ -100,7 +101,7 @@ Branch names and file paths come from the contributor and can hold shell syntax 
 
 ## Step 4: Test Coverage
 
-The Step 0 file list shows the test files the PR adds or changes. For each changed file under `src/` or `custom_components/`, check whether tests cover the changed code: search `tests/` in the PR worktree for its functions and classes, using the search tool, not a shell command. The worktree holds the PR's own tests as well as the ones already on `master`. Then check the PR against `AGENTS.md` § Testing and verification:
+The Step 0 file list shows the test files the PR adds or changes. For each changed file under `src/` or `custom_components/`, check whether tests cover the changed code: search `tests/` in the PR worktree for its functions and classes, using the search tool, not a shell command. The worktree holds the PR's own tests as well as the ones already on the base branch. Then check the PR against `AGENTS.md` § Testing and verification:
 
 - A bug fix has a regression test that fails without the fix, unless the test would only restate a configuration value ([rule 4](../../../tests/AGENTS.md)).
 - A new MCP tool, or an existing tool without tests, has [E2E coverage](../../../tests/AGENTS.md#what-an-e2e-test-is).
