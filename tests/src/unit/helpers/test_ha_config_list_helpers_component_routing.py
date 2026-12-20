@@ -357,8 +357,9 @@ async def test_a_flow_helper_is_named_by_its_entity_id_as_the_list_shows_it(
 async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """A helper configured in YAML, listed with editable: false, is refused by
-    set and remove with that same answer, for a storage and a flow type."""
+    """A helper configured in YAML, listed with editable: false: set and
+    remove give Home Assistant's own answer, with the list's hint beside it,
+    for a storage and a flow type."""
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(
         hass, "input_boolean", {"input_boolean": {"yaml_flag": {"name": "YAML Flag"}}}
@@ -393,8 +394,9 @@ async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
         with pytest.raises(ToolError) as exc:
             await call
         body = error_body(exc)
-        assert "configured in YAML" in body["error"]["message"], body
-        assert "editable: false" in body["error"]["message"], body
+        assert any(
+            "editable: false" in hint for hint in body["error"]["suggestions"]
+        ), body
 
 
 async def test_without_the_component_cores_list_is_served_as_sent(

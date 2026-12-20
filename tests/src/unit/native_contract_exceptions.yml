@@ -1527,7 +1527,7 @@ exceptions:
 - path: src/ha_mcp/tools/component_helper_collections.py
   rule: result-prose
   symbol: read_stored_helper_item
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"No stored {helper_type} has the entity_id ''{entity_id}''", context={''helper_type'': helper_type, ''target'': helper_id}, suggestions=[f"Find it with ha_config_list_helpers(helper_type=''{helper_type}'')"])'
+  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"No stored {helper_type} has the entity_id ''{entity_id}''", context={''helper_type'': helper_type, ''target'': helper_id}, suggestions=hint or [f"Find it with ha_config_list_helpers(helper_type=''{helper_type}'')"])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/component_helper_collections.py
   rule: result-prose
@@ -2487,12 +2487,12 @@ exceptions:
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_flow_helper_lookup_error
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Helper {target} is not a storage-based helper (no config entry). {YAML_HELPER_REMOVAL}'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[YAML_HELPER_SUGGESTION])'
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Helper {target} is not a storage-based helper (no config entry). {YAML_HELPER_REMOVAL}'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*hint, YAML_HELPER_SUGGESTION])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_unregistered_entity_error
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[''Remove it where it is defined, e.g. delete it from its YAML file and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be removed.''])'
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be changed or removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*(hint or []), ''Change or remove it where it is defined, e.g. in its YAML file, and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be changed here.''])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_steps_rest.py
   rule: string-list

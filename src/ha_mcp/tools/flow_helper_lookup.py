@@ -112,7 +112,7 @@ async def _absence_reason(client: Any, entity_id: str) -> FlowLookupReason:
 
 
 def raise_unregistered_entity_error(
-    target: str, helper_type: str | None, entity_id: str
+    target: str, helper_type: str | None, entity_id: str, hint: list[str] | None = None
 ) -> NoReturn:
     """Refuse an entity that has a state but no entity-registry entry."""
     raise_tool_error(
@@ -120,8 +120,8 @@ def raise_unregistered_entity_error(
             ErrorCode.RESOURCE_NOT_FOUND,
             (
                 f"{entity_id} has a state but no entity registry entry, so it "
-                "is not managed through the registry and cannot be removed "
-                "here. Nothing was changed."
+                "is not managed through the registry and cannot be changed or "
+                "removed here. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -129,13 +129,14 @@ def raise_unregistered_entity_error(
                 "entity_id": entity_id,
             },
             suggestions=[
+                *(hint or []),
                 (
-                    "Remove it where it is defined, e.g. delete it from its "
-                    "YAML file and reload that integration."
+                    "Change or remove it where it is defined, e.g. in its YAML "
+                    "file, and reload that integration."
                 ),
                 (
                     "Entities Home Assistant builds from its core "
-                    "configuration, such as zone.home, cannot be removed."
+                    "configuration, such as zone.home, cannot be changed here."
                 ),
             ],
         )
@@ -234,19 +235,18 @@ def _raise_platform_mismatch(
 async def flow_helper_entry_id(client: Any, helper_type: str, helper_id: str) -> str:
     """The config entry a flow helper's ``helper_id`` names: its entry_id as
     given, or the entity_id of one of its entities, resolved as
-    ha_remove_helpers_integrations resolves it. A helper configured in YAML
-    gets the answer ha_config_list_helpers gives it."""
+    ha_remove_helpers_integrations resolves it. For a helper configured in
+    YAML the lookup's answer carries ha_config_list_helpers' hint."""
     if "." not in helper_id:
         return helper_id
-    from .config_helpers.listing import raise_yaml_helper, yaml_helper  # import cycle
-
-    if (record := await yaml_helper(client, helper_id)) is not None:
-        raise_yaml_helper(record)
     entry_id, reason = await get_entry_id_for_flow_helper(
         client, helper_type, helper_id
     )
     if entry_id is None:
-        raise_flow_helper_lookup_error(reason, helper_type, helper_id)
+        from .config_helpers.listing import yaml_helper_hint  # import cycle
+
+        hint = await yaml_helper_hint(client, helper_id)
+        raise_flow_helper_lookup_error(reason, helper_type, helper_id, hint)
     return entry_id
 
 
@@ -254,6 +254,7 @@ def raise_flow_helper_lookup_error(
     reason: FlowLookupReason,
     helper_type: str | None,
     target: str,
+    hint: list[str] | None = None,
 ) -> NoReturn:
     """Raise the structured error for a failed flow-helper entry_id lookup.
 
@@ -262,8 +263,9 @@ def raise_flow_helper_lookup_error(
     told us everything we need.
     """
     entity_id = target if "." in target else f"{helper_type}.{target}"
+    hint = hint or []
     if reason == "not_registry_managed":
-        raise_unregistered_entity_error(target, helper_type, entity_id)
+        raise_unregistered_entity_error(target, helper_type, entity_id, hint)
     if reason == "no_config_entry":
         raise_tool_error(
             create_error_response(
@@ -277,7 +279,7 @@ def raise_flow_helper_lookup_error(
                     "helper_type": helper_type,
                     "entity_id": entity_id,
                 },
-                suggestions=[YAML_HELPER_SUGGESTION],
+                suggestions=[*hint, YAML_HELPER_SUGGESTION],
             )
         )
     # wrong_helper_type cannot occur here because the dispatcher

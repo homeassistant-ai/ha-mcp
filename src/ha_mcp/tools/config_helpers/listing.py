@@ -190,23 +190,18 @@ async def yaml_helper(client: Any, entity_id: str) -> dict[str, Any] | None:
     )
 
 
-def raise_yaml_helper(record: dict[str, Any]) -> NoReturn:
-    """The set and remove tools' answer for a helper configured in YAML."""
-    from ..flow_helper_lookup import YAML_HELPER_SUGGESTION  # import cycle
-
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.RESOURCE_NOT_FOUND,
-            f"{record['entity_id']} is a {record['helper_type']} helper configured "
-            "in YAML (ha_config_list_helpers lists it with editable: false); "
-            "Home Assistant changes and removes it only in its YAML file.",
-            context={
-                "entity_id": record["entity_id"],
-                "helper_type": record["helper_type"],
-            },
-            suggestions=[YAML_HELPER_SUGGESTION],
+async def yaml_helper_hint(client: Any, entity_id: str) -> list[str]:
+    """The hint added to Home Assistant's answer when ``entity_id`` is a
+    helper configured in YAML, as ha_config_list_helpers lists it."""
+    record = await yaml_helper(client, entity_id)
+    if record is None:
+        return []
+    return [
+        (
+            f"ha_config_list_helpers lists {entity_id} with editable: false: it "
+            "is configured in YAML, which Home Assistant changes only in that file."
         )
-    )
+    ]
 
 
 def _without_type(record: dict[str, Any]) -> dict[str, Any]:

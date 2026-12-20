@@ -32,7 +32,7 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .config_helpers.listing import listed_items, raise_yaml_helper, yaml_helper
+from .config_helpers.listing import listed_items, yaml_helper_hint
 from .helpers import exception_to_structured_error, raise_tool_error
 from .no_component import no_component_only
 
@@ -179,14 +179,14 @@ async def read_stored_helper_item(
         raise_not_stored(helper_type, helper_id, name)
     by_entity = await read_helper_item(client, helper_type, entity_id=entity_id)
     if by_entity is not None and _not_found(by_entity):
-        if (record := await yaml_helper(client, entity_id)) is not None:
-            raise_yaml_helper(record)
+        hint = await yaml_helper_hint(client, entity_id)
         raise_tool_error(
             create_error_response(
                 ErrorCode.ENTITY_NOT_FOUND,
                 f"No stored {helper_type} has the entity_id '{entity_id}'",
                 context={"helper_type": helper_type, "target": helper_id},
-                suggestions=[
+                suggestions=hint
+                or [
                     f"Find it with ha_config_list_helpers(helper_type='{helper_type}')"
                 ],
             )

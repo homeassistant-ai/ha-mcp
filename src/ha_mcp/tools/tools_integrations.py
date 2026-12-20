@@ -50,7 +50,7 @@ from .config_flows_in_progress import (
     flows_of_domain,
     read_flows_in_progress,
 )
-from .config_helpers.listing import raise_yaml_helper, yaml_helper
+from .config_helpers.listing import yaml_helper_hint
 from .config_helpers.registry import _get_entities_for_config_entry
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
 from .flow_catalog import refuse_without_catalog, search_integrations
@@ -2117,8 +2117,7 @@ class IntegrationTools:
         # Core's storage collection holds only UI-created items; a YAML helper
         # has a registry entry with a unique_id but no stored item to delete.
         if ws_failure_code(result) is ErrorCode.RESOURCE_NOT_FOUND:
-            if entity_id and (record := await yaml_helper(client, entity_id)):
-                raise_yaml_helper(record)
+            hint = await yaml_helper_hint(client, entity_id) if entity_id else []
             code, message, suggestion = not_stored_reply(helper_type, unique_id, target)
             raise_tool_error(
                 create_error_response(
@@ -2129,7 +2128,7 @@ class IntegrationTools:
                         "entity_id": entity_id,
                         "unique_id": unique_id,
                     },
-                    suggestions=[suggestion],
+                    suggestions=[*hint, suggestion],
                 )
             )
 
