@@ -13,7 +13,7 @@ from typing import Any, NoReturn
 from ...client.exceptions import HomeAssistantCommandError
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import install_hint_if_absent
-from ..component_api import UNKNOWN_COMMAND_CODE, ask_component
+from ..component_api import UNKNOWN_COMMAND_CODE, ask_component, is_unknown_command
 from ..component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
 from ..helper_flows import core_helper_domains, storage_helper_types
 from ..helpers import exception_to_structured_error, raise_tool_error
@@ -66,7 +66,7 @@ async def _core_list(
             else frozenset(),
         )
     except HomeAssistantCommandError as err:
-        if unknown_is_empty and err.code == UNKNOWN_COMMAND_CODE:
+        if unknown_is_empty and is_unknown_command(err):
             return None
         exception_to_structured_error(err, context={"helper_type": helper_type})
     if isinstance(answer, dict):
