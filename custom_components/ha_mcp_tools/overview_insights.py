@@ -190,12 +190,13 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         hidden: set[str] = set()
         warnings: list[str] = []
-        if msg.get("visibility"):
-            hidden, _known, warnings, _degraded = _search_hidden(
-                hass, _resolve_registries(hass), msg["visibility"]
-            )
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
             build = await cd.async_frontend_build(hass)
+            # No await between the hidden set and the states _inputs reads.
+            if msg.get("visibility"):
+                hidden, _known, warnings, _degraded = _search_hidden(
+                    hass, _resolve_registries(hass), msg["visibility"]
+                )
             result: dict[str, Any] = await hass.async_add_executor_job(
                 _insights, build, _inputs(hass, hidden)
             )

@@ -197,6 +197,38 @@ async def test_an_entity_the_visibility_filter_hides_is_left_out(
     assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
 
 
+async def test_an_entity_added_while_the_frontend_loads_is_filtered_too(
+    hass: HomeAssistant,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The filter applies to the entities as they are when the rules run."""
+    await _home(hass, area_registry, device_registry, entity_registry)
+    save_visibility_config(
+        tmp_path, VisibilityConfig(enabled=True, allow_entity_ids=["person.ann"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    load = card_definitions.async_frontend_build
+
+    async def load_while_bob_arrives(
+        hass: HomeAssistant,
+    ) -> card_definitions.CardDefinitions:
+        hass.states.async_set("person.bob", "home")
+        return await load(hass)
+
+    monkeypatch.setattr(
+        card_definitions, "async_frontend_build", load_while_bob_arrives
+    )
+
+    result = await _overview(component_core_client, ["home_summaries"])
+
+    assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
+
+
 @_ROUTES
 async def test_an_unloadable_visibility_config_is_said_once(
     hass: HomeAssistant,

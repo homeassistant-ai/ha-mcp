@@ -9,8 +9,6 @@ text and fixes come from the installed frontend through the component.
 from __future__ import annotations
 
 import json
-import re
-from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -77,26 +75,6 @@ def _translations(language: str) -> dict[str, str]:
 def _frontend(language: str, key: str) -> str:
     """The installed frontend's ``ui.panel.config.tools.tabs.statistics.<key>``."""
     return _translations(language)[_STATISTICS + key]
-
-
-def _frontend_without(copy: Path, gone: str) -> Path:
-    """The installed frontend, its English config strings without those
-    starting with ``gone``; every other file is the installed one."""
-    installed = hass_frontend.where()
-    config = Path("static", "translations", "config")
-    for depth in range(len(config.parts) + 1):
-        here = Path(*config.parts[:depth])
-        (copy / here).mkdir(exist_ok=True)
-        for entry in (installed / here).iterdir():
-            if depth < len(config.parts) and entry.name == config.parts[depth]:
-                continue
-            if depth == len(config.parts) and re.fullmatch(r"en-\w+\.json", entry.name):
-                strings = json.loads(entry.read_text("utf-8"))
-                kept = {k: v for k, v in strings.items() if not k.startswith(gone)}
-                (copy / here / entry.name).write_text(json.dumps(kept), "utf-8")
-            else:
-                (copy / here / entry.name).symlink_to(entry)
-    return copy
 
 
 def _rows(issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -281,13 +259,20 @@ async def test_a_dialog_without_its_title_or_text_leaves_the_repairs(
     repairs: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     dropped: str,
 ) -> None:
     """A frontend that renamed the dialog's strings is a warning, not half a row."""
     gone = f"{_STATISTICS}fix_issue.units_changed.{dropped}"
-    frontend = _frontend_without(tmp_path, gone)
-    monkeypatch.setattr(hass_frontend, "where", lambda: frontend)
+    installed = statistics_issues.statistics_strings
+    monkeypatch.setattr(
+        statistics_issues,
+        "statistics_strings",
+        lambda root, language: {
+            key: value
+            for key, value in installed(root, language).items()
+            if not key.startswith(gone)
+        },
+    )
     issue_id = _raise(hass, "units_changed", _UNITS)
 
     result = await _health_repairs(component_core_client)

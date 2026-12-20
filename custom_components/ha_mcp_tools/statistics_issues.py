@@ -104,7 +104,7 @@ def _fill(text: str, values: dict[str, Any]) -> str:
     return filled.replace("''", "'")
 
 
-def _strings(root: Path, language: str) -> dict[str, str]:
+def statistics_strings(root: Path, language: str) -> dict[str, str]:
     """The statistics strings of the config translations, English under the
     language's own."""
     strings: dict[str, str] = {}
@@ -163,7 +163,7 @@ def _statistics_issues(
     types = _types(build)
     if types is None:
         return {"status": "unavailable", "reason": NOT_FOUND}
-    strings = _strings(root, language)
+    strings = statistics_strings(root, language)
     if not strings:
         return {"status": "unavailable", "reason": NOT_FOUND}
     found = {}
@@ -177,8 +177,9 @@ def _statistics_issues(
             return {"status": "unavailable", "reason": NOT_FOUND}
         dialog_key = f"{_PREFIX}fix_issue.{issue['type']}."
         title = strings.get(f"{dialog_key}title")
-        # shortcut: a placeholder the dialog fills from elsewhere than the
-        # issue's data (the entity's name, a renamed unit) stays as written.
+        # shortcut: what the dialog's render() fills itself stays as in the
+        # data or as written ({name}, the units of units_changed, the mean
+        # types' names); upgrade once the engine can run that render().
         text = [
             _fill(paragraph, data)
             for key, paragraph in strings.items()
