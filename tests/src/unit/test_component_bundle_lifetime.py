@@ -195,6 +195,31 @@ print(root)
     assert roots[0] != roots[1]
 
 
+def test_exit_cleanup_is_not_reported_as_a_blocking_call(tmp_path):
+    probe = """
+from homeassistant import block_async_io
+from custom_components.ha_mcp_tools import _bundled
+from custom_components.ha_mcp_tools.bundled_server import prepare_component
+
+prepare_component()
+# Only now: unpacking on this thread opens files, which Core reports as well.
+block_async_io.enable()
+print(_bundled.__path__[-1])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=Path(__file__).resolve().parents[3],
+        env={**os.environ, "TMPDIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=90,
+    )
+    root = Path(result.stdout.strip())
+    assert root.parent == tmp_path and not root.exists()
+    assert "Detected blocking call" not in result.stderr
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Official Core images run Linux")
 def test_native_wheels_survive_peer_start_and_are_reaped_after_a_crash(tmp_path):
     repo = Path(__file__).resolve().parents[3]

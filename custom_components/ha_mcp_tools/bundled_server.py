@@ -13,7 +13,7 @@ import tempfile
 import threading
 import zlib
 from atexit import register as register_exit_callback
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from functools import cache
 from importlib import import_module
@@ -141,6 +141,13 @@ def embedded_sdk_log_level(level: str | None) -> Iterator[None]:
                 logger.setLevel(prior)
 
 
+def _run_in_thread(callback: Callable[[], None]) -> None:
+    """Run the callback in its own thread and wait for it."""
+    thread = threading.Thread(target=callback)
+    thread.start()
+    thread.join()
+
+
 @cache
 def _publish(
     group: str, wheels: tuple[Path, ...], native: tuple[Path, ...] = ()
@@ -188,7 +195,8 @@ def _publish(
             _extract(list(native), Path(stage))
             paths.append(stage)
         _bundled.__path__.extend(paths)
-        register_exit_callback(lifetime.pop_all().close)
+        # Core reports blocking calls by thread id alone, even after its loop ended.
+        register_exit_callback(_run_in_thread, lifetime.pop_all().close)
 
 
 def prepare_component() -> None:
