@@ -174,7 +174,8 @@ async def test_an_enforced_search_names_no_hidden_scene_core_refuses(
 ) -> None:
     """With ``enforce``, a hidden scene whose configuration Core refuses is left
     out of the partial reason; a visible one next to it is still named. Without
-    ``enforce`` the hidden scene stays in the scene hits, so it is named too."""
+    ``enforce`` the filter leaves the refusals alone, so the hidden scene is named
+    too."""
     await _set_up(
         hass,
         "scene",
