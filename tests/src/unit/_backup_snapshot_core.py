@@ -223,7 +223,6 @@ class Supervisor:
         self.failed_apps: list[str] = []
         self.failed_folders: list[str] = []
         self.refusal: str | None = None
-        self.apps_unreadable = False
         self.backup_requests: list[dict[str, Any]] = []
         self.restores: list[dict[str, Any]] = []
         self.operations: list[str] = []
@@ -304,8 +303,6 @@ class Supervisor:
             case "get", ["mounts"]:
                 return self._ok(verb, url, self._mount_info())
             case "get", ["addons"]:
-                if self.apps_unreadable:
-                    return self._error(verb, url, 500, "Supervisor is busy")
                 return self._ok(verb, url, installed_apps(*APPS))
             case "get", ["backups"]:
                 summaries = [self._summary(b) for b in self.backups.values()]
@@ -355,7 +352,9 @@ class Supervisor:
             data["name"],
             homeassistant=bool(data.get("homeassistant")),
             database=data.get("homeassistant_exclude_database") is False,
-            apps=list(APPS) if apps == "ALL" else list(apps),
+            # Supervisor leaves out, with a warning in its log, an app it does
+            # not have (backups/manager.py, do_backup_partial).
+            apps=list(APPS) if apps == "ALL" else [a for a in apps if a in APPS],
             folders=list(data.get("folders") or []),
             locations=[location or ".local" for location in locations],
             protected=data.get("password") is not None,

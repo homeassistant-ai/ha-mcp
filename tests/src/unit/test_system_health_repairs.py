@@ -183,21 +183,21 @@ async def test_a_refusal_of_cores_repairs_tool_is_the_section_error(
     assert result["repairs"]["issues"] == []
 
 
-async def test_a_component_that_dropped_repairs_list_is_the_tools_error(
+async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A component that advertises ``repairs_list`` but refuses it fails the
+    """A component that advertises ``llm_tool_call`` but refuses it fails the
     tool, as any failed component command does: not a repairs error."""
     await _set_up_repairs(hass)
     _create_issue(hass, "deprecated_yaml_probe")
-    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/repairs_list")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")
 
     with pytest.raises(ToolError) as exc_info:
         await _repairs(component_core_client)
 
-    assert "repairs_list" in error_body(exc_info)["component_path"]
+    assert "llm_tool_call" in error_body(exc_info)["component_path"]
 
 
 async def test_without_the_component_no_repairs_need_no_warning(
@@ -217,11 +217,11 @@ async def test_with_the_fallback_an_outdated_component_says_to_update_it(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Without ``repairs_list`` the repairs' missing text points to the
+    """Without ``llm_tool_call`` the repairs' missing text points to the
     component's update, not to an install."""
     await _set_up_repairs(hass)
     _create_issue(hass, "deprecated_yaml_probe")
-    older_component(monkeypatch, "repairs_list")
+    older_component(monkeypatch, "llm_tool_call")
 
     result = await _repairs(component_core_client)
 

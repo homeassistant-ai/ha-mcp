@@ -259,6 +259,22 @@ async def test_without_the_component_a_helper_search_points_at_it(
     )
 
 
+async def test_without_the_component_a_definition_search_says_it_may_miss_bodies(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the component reads the editor's saved automation and script bodies."""
+    result = await _search(
+        core_client, tmp_path, monkeypatch, query="kitchen", include_config=True
+    )
+
+    assert any(
+        "definition searches may be incomplete" in warning
+        for warning in result["warnings"]
+    )
+
+
 async def test_without_the_component_disabled_entities_are_reported_unsearched(
     core_client: HomeAssistantClient,
     tmp_path: Path,

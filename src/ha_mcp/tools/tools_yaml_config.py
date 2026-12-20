@@ -325,8 +325,10 @@ class YamlConfigTools:
                 default="configuration.yaml",
                 description=(
                     "Relative path to the YAML config file. Also supports "
-                    "'themes/*.yaml' and the package files Home Assistant loads: "
-                    "those in a folder configuration.yaml binds with "
+                    "the 'themes/*.yaml' and package files Home Assistant loads: "
+                    "a theme file configuration.yaml's `frontend: themes:` reads "
+                    "(in a folder it binds with `!include_dir_merge_named`, or "
+                    "`!include`d there), a package file in a folder it binds with "
                     "`packages: !include_dir_*named`, and a file under packages/ "
                     "that is itself a package (`<name>: !include packages/<file>`)."
                 ),

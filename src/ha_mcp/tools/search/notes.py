@@ -4,18 +4,17 @@ from typing import Any
 
 from ..component_advice import component_unusable_warning
 from ..component_api import ComponentCaps
+from ..no_component import no_component_only
 from ..smart_search.graph import is_entity_id_shaped
 from .component import _component_body_search_types
 from .response import _merge_partial_reason, _ResolvedSearch
 
 
-def _check_editor_body_support(
-    req: _ResolvedSearch, caps: ComponentCaps | None
-) -> list[str]:
+@no_component_only
+def _check_editor_body_support(req: _ResolvedSearch) -> list[str]:
     """Say a body search without the component may be incomplete."""
     if (
-        caps is not None
-        or not req.include_config
+        not req.include_config
         or not req.body_eligible
         or not {"automation", "script"}.intersection(_component_body_search_types(req))
     ):

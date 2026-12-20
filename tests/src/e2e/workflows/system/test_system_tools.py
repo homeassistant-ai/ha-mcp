@@ -263,7 +263,7 @@ class TestSystemTools:
     @pytest.mark.asyncio
     async def test_reload_invalid_target(self, mcp_client):
         """
-        Test: Home Assistant refuses a reload target it has no action for.
+        Test: Reload with invalid target returns helpful error.
         """
         logger.info("Testing reload with invalid target...")
 
@@ -273,12 +273,20 @@ class TestSystemTools:
 
         logger.info(f"Reload invalid target result: {data}")
 
+        # Core refuses the service it does not have, with its own code
         assert data.get("success") is False, "Reload should fail for invalid target"
-        error = data.get("error", {})
-        assert error.get("code") == "SERVICE_NOT_FOUND", error
-        assert "invalid_target_xyz.reload" in error.get("message", ""), error
+        assert data.get("ha_error_code") == "not_found", data
 
-        logger.info("Invalid target test passed with Core's refusal")
+        # Should provide valid targets (returned at top level in error response)
+        assert "valid_targets" in data, "Should provide list of valid targets"
+        valid_targets = data["valid_targets"]
+        assert "all" in valid_targets, "Valid targets should include 'all'"
+        assert "automation" in valid_targets, (
+            "Valid targets should include 'automation'"
+        )
+        assert "script" in valid_targets, "Valid targets should include 'script'"
+
+        logger.info("Invalid target test passed with helpful error message")
 
     @pytest.mark.asyncio
     @pytest.mark.slow
@@ -605,9 +613,8 @@ class TestSystemTools:
 
         supervisor = data["supervisor"]
         if "error" in supervisor:
-            assert supervisor["error"] == (
-                "Supervisor is not available on this installation"
-            )
+            # Core registers its Supervisor relay only with hassio loaded.
+            assert supervisor["error_code"] == "unknown_command"
         else:
             assert isinstance(supervisor["resolution"]["unhealthy"], list)
             assert "cpu_percent" in supervisor["core_stats"]

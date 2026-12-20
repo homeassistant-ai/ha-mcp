@@ -179,33 +179,33 @@ async def test_with_the_component_core_decides_on_the_dismissed_repairs(
 @pytest.mark.parametrize(
     "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
 )
-async def test_a_component_that_dropped_repairs_list_is_the_tools_error(
+async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     repairs: None,
     monkeypatch: pytest.MonkeyPatch,
     fields: list[str] | None,
 ) -> None:
-    """A component that advertises ``repairs_list`` but refuses it fails the
+    """A component that advertises ``llm_tool_call`` but refuses it fails the
     overview, as any failed component command does: not a repairs error."""
     _raise(hass, "active_one")
-    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/repairs_list")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")
 
     with pytest.raises(ToolError):
         await _overview(component_core_client, fields=fields)
 
 
 @pytest.mark.legacy_component_fallback
-async def test_with_the_fallback_a_refused_repairs_list_takes_the_frozen_route(
+async def test_with_the_fallback_a_refused_llm_tool_call_takes_the_frozen_route(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     repairs: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Under the legacy fallback a refused ``repairs_list`` gives the repairs
+    """Under the legacy fallback a refused ``llm_tool_call`` gives the repairs
     from ``repairs/list_issues``, with the warning that they carry no text."""
     _raise(hass, "active_one")
-    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/repairs_list")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")
 
     result = await _overview(component_core_client, fields=["repairs"])
 
@@ -251,7 +251,7 @@ async def test_repairs_through_an_outdated_component_say_to_update_it(
 ) -> None:
     """An outdated component is the tool's error, also when only the repairs
     are asked for."""
-    older_component(monkeypatch, "repairs_list")
+    older_component(monkeypatch, "llm_tool_call")
 
     with pytest.raises(ToolError) as exc_info:
         await _overview(component_core_client, fields=fields)
@@ -268,7 +268,7 @@ async def test_repairs_through_an_outdated_component_with_the_fallback_say_to_up
 ) -> None:
     """With the legacy fallback the overview answers, and the repairs' missing
     text points to the update, not to an install."""
-    older_component(monkeypatch, "repairs_list")
+    older_component(monkeypatch, "llm_tool_call")
     _raise(hass, "active_one")
 
     result = await _overview(component_core_client, fields=["repairs"])

@@ -628,6 +628,10 @@ class TestCatalogTransform:
         assert hc_schemas.SIMPLE_CONFIG_KEYS_DESCRIPTION not in description
         assert "input_number:" in description
         assert "min (float, required)" in description
+        # config takes Core's name and icon too, so they are listed with the rest.
+        input_number = description.split("input_number: ")[1].split(" input_select:")[0]
+        assert "name (" in input_number
+        assert "icon" in input_number
 
     async def test_static_contract_without_component(
         self, core_client: HomeAssistantClient

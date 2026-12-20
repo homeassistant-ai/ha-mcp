@@ -462,7 +462,7 @@ Mixed read/write tools whose read functionality exists nowhere else stay availab
 - `ha_manage_backup` — only listing and viewing per-edit backups
 - `ha_manage_app` — only HTTP GET proxy reads of app (add-on) APIs
 - `ha_manage_energy_prefs` — only `mode='get'` and dry-run previews (`mode='set'`, `dry_run=true`)
-- `ha_manage_pipeline` — only the listing and Assist's read commands
+- `ha_manage_pipeline` — only the listing, Assist's read commands and the LLM API tools Home Assistant annotates as read-only
 - `ha_manage_custom_tool` — only `list_saved=true`
 
 **When to enable:**
@@ -775,7 +775,7 @@ The add-on provides 86+ MCP tools for controlling Home Assistant:
 - `ha_set_area_or_floor` — Create, update or reorder Home Assistant areas or floors.
 
 ### Assist
-- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.
+- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.
 
 ### Automations
 - `ha_config_get_automation` — Get a Home Assistant automation's configuration.

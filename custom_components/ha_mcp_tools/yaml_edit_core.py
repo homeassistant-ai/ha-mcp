@@ -8,7 +8,7 @@ from typing import Any
 
 import probatio
 from annotatedyaml import Secrets
-from annotatedyaml.loader import parse_yaml
+from annotatedyaml.loader import _is_file_valid, parse_yaml
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config import (
     ConfigErrorTranslationKey,
@@ -63,7 +63,7 @@ def unread_package_file(
     """Why Home Assistant would not load the file ``normalized`` in a bound
     package folder, or None.
 
-    Core's loader skips every file and folder whose name starts with a dot. A
+    Core's loader skips the files and folders its ``_is_file_valid`` refuses. A
     folder bound with ``!include_dir_named`` names each package after its
     file, and Core drops a package whose name ``cv.slug`` refuses.
     """
@@ -73,10 +73,11 @@ def unread_package_file(
     )
     if folder is None:
         return None
-    if any(part.startswith(".") for part in path.relative_to(folder).parts):
+    skipped = [p for p in path.relative_to(folder).parts if not _is_file_valid(p)]
+    if skipped:
         return (
-            f"File '{normalized}' would not be loaded: Home Assistant skips "
-            "files and folders whose name starts with a dot."
+            f"File '{normalized}' would not be loaded: Home Assistant's YAML "
+            f"loader skips '{skipped[0]}'."
         )
     if folder in named_dirs:
         try:

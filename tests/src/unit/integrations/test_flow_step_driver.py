@@ -117,14 +117,38 @@ async def test_a_new_flow_without_answers_is_open_at_its_first_step(
     assert "source" in _by_name(_fields(outcome.step))
 
 
+@pytest.mark.parametrize("opened", [False, True], ids=["new_flow", "open_flow"])
 async def test_a_menu_choice_and_its_form_are_answered_in_one_call(
-    hass: HomeAssistant, flow_client: HomeAssistantClient
+    request: pytest.FixtureRequest,
+    hass: HomeAssistant,
+    flow_client: HomeAssistantClient,
+    opened: bool,
 ) -> None:
-    """Group's flow opens on a menu; the choice opens that group type's form."""
+    """Group's flow opens on a menu; the choice opens that group type's form,
+    for a new flow as for one already open at the menu. Without the
+    component an open flow is answered one step per call, as it always was,
+    and the call says the component answers both at once."""
     hass.states.async_set("sensor.a", "1")
+    target = FlowTarget("config", "group")
+    flow_id = (await advance_flow(flow_client, target)).flow_id if opened else None
+    if opened and request.node.callspec.params["flow_client"] == "without_component":
+        with pytest.raises(ToolError) as refused:
+            await advance_flow(
+                flow_client,
+                target,
+                flow_id=flow_id,
+                menu_choice="sensor",
+                config={"name": "Both", "entities": ["sensor.a"], "type": "max"},
+            )
+        assert error_body(refused)["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert flow_id in {
+            flow["flow_id"] for flow in hass.config_entries.flow.async_progress()
+        }
+        return
     outcome = await advance_flow(
         flow_client,
-        FlowTarget("config", "group"),
+        target,
+        flow_id=flow_id,
         menu_choice="sensor",
         config={"name": "Both", "entities": ["sensor.a"], "type": "max"},
     )

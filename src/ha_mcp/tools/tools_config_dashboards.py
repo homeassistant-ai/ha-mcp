@@ -19,6 +19,7 @@ from ha_mcp._vendor.fastmcp.tools import ToolResult, tool
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..dashboard_screenshot.capture import (
@@ -45,7 +46,6 @@ from ..error_wording import hyphenated_url_path
 from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
 from ..strict_bps import BestPracticeKeyParam
 from ..utils.config_hash import compute_config_hash
-from ..utils.dashboard_patch import apply_dashboard_patch
 from ..utils.python_sandbox import (
     PythonSandboxError,
     PythonSandboxExecutionError,
@@ -53,6 +53,7 @@ from ..utils.python_sandbox import (
     get_security_documentation,
     safe_execute,
 )
+from . import dashboard_legacy_save as legacy_save
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .component_api import (
@@ -79,10 +80,8 @@ from .dashboard_edit_errors import (
     raise_dashboard_edit_fetch_error,
     raise_unverified_replacement,
 )
-from .dashboard_legacy_save import save_dashboard_config
+from .dashboard_legacy_save import apply_patch, cards_unchecked, save_dashboard_config
 from .dashboard_list_checks import (
-    patch_writes_inside_card,
-    reject_malformed_dashboard_config,
     reject_malformed_dashboard_lists,
     reject_malformed_dashboard_patch,
 )
@@ -95,6 +94,7 @@ from .dashboard_read_errors import (
     is_no_stored_config_error,
     is_unknown_dashboard,
     no_stored_config,
+    raise_delete_refusal,
     raise_registry_read_error,
     raise_unresolved_delete,
     read_failure_code,
@@ -1193,6 +1193,8 @@ async def attach_dashboard_render_paths_after_write(
     screenshot-targeting fallback only when that readback fails.
     """
     result.update(config_hash=None, write_committed=True, post_write_verified=False)
+    if fallback_config is not None:
+        result["warnings"] = await cards_unchecked(client, *result.get("warnings", []))
     try:
         authoritative_config, config_hash = await _get_dashboard_config_internal(
             client, url_path, expected_error_codes=_NO_CONFIG_CODES
@@ -2912,19 +2914,8 @@ class DashboardConfigTools:
             "config_hash": config_hash,
             "write_committed": True,
             "post_write_verified": warning is None,
-            "warnings": [warning] if warning else [],
+            "warnings": await cards_unchecked(self._client, warning),
         }
-
-    async def _reject_malformed_patched_dashboard(
-        self, url_path: str, patch: list[dict[str, Any]]
-    ) -> None:
-        """Check the patched config when an edit lands inside a card."""
-        current, _ = await _get_dashboard_config_internal(self._client, url_path)
-        try:
-            candidate = apply_dashboard_patch(current, patch)
-        except ValueError:
-            return  # An unapplicable patch is rejected by the edit itself.
-        reject_malformed_dashboard_lists(candidate, url_path, source="patch")
 
     async def _run_dashboard_patch(
         self,
@@ -2960,8 +2951,6 @@ class DashboardConfigTools:
                 )
             )
         reject_malformed_dashboard_patch(parsed_patch, url_path)
-        if patch_writes_inside_card(parsed_patch):
-            await self._reject_malformed_patched_dashboard(url_path, parsed_patch)
         result = await edit_dashboard_via_component(
             self._client,
             url_path,
@@ -2975,7 +2964,7 @@ class DashboardConfigTools:
             )
 
             try:
-                updated = apply_dashboard_patch(current, parsed_patch)
+                updated = apply_patch(current, parsed_patch, url_path)
             except ValueError as exc:
                 raise_dashboard_edit_error(
                     url_path, "validation_failed", str(exc), False, "patch"
@@ -3481,7 +3470,7 @@ class DashboardConfigTools:
         MandatoryBPS: bool,
     ) -> dict[str, Any] | ToolResult:
         """Execute config-replacement mode (create-or-update) and return the tool response."""
-        reject_malformed_dashboard_config(config, url_path)
+        await legacy_save.reject_malformed_replacement(self._client, config, url_path)
         if config is not None and config_hash is None and not force_replace:
             pre_fetched_dashboards = await self._require_hash_to_replace(
                 url_path, pre_fetched_dashboards
@@ -3584,6 +3573,24 @@ class DashboardConfigTools:
             options=screenshot_options,
         )
 
+    async def _attach_panel_after_delete(
+        self, result: dict[str, Any], url_path: str
+    ) -> None:
+        """Set ``result["panel"]`` to what Core serves at ``url_path`` after the
+        delete (None for nothing), or add a warning when that read fails."""
+        panels: Any = None
+        try:
+            reply = await self._client.send_websocket_message({"type": "get_panels"})
+            panels, failure = reply.get("result"), reply.get("error")
+        except (HomeAssistantConnectionError, HomeAssistantCommandTimeout) as err:
+            failure = str(err)
+        if isinstance(panels, dict):
+            result["panel"] = panels.get(url_path)
+        else:  # The delete is done: a failed read is only a warning.
+            result["warnings"] = [
+                f"The dashboard was deleted; get_panels failed: {failure}"
+            ]
+
     @tool(
         name="ha_config_delete_dashboard",
         tags={"Dashboards"},
@@ -3607,8 +3614,8 @@ class DashboardConfigTools:
         Delete a storage-mode dashboard completely.
 
         WARNING: This deletes the dashboard and all its configuration; with auto-backup
-        on, ha_manage_backup(scope='edits', action='restore') re-creates it. YAML-mode
-        dashboards are defined in configuration.yaml and cannot be deleted via the API.
+        on, ha_manage_backup(scope='edits', action='restore') re-creates it. Home
+        Assistant answers a YAML-mode dashboard's delete; `panel` is what it serves after.
 
         HA internal IDs may differ from url_path (e.g. hyphens → underscores); the tool resolves
         either form to the actual registry ID before deletion. 'default' is an
@@ -3618,11 +3625,7 @@ class DashboardConfigTools:
         - Delete dashboard: ha_config_delete_dashboard("mobile-dashboard")
         """
         try:
-            # ``url_path`` is required. Reject empty/whitespace up-front so
-            # the caller gets a structured parameter error instead of a
-            # misleading "no dashboard found" from the resolver below.
-            # Extension of the #1312 validate_identifier_not_empty pattern
-            # to the dashboards family per #1313.
+            # A blank url_path gets a parameter error, not "not found" (#1313).
             validate_identifier_not_empty(
                 url_path,
                 "url_path",
@@ -3637,9 +3640,14 @@ class DashboardConfigTools:
             resolved, dashboards = await _resolve_dashboard(self._client, url_path)
             if dashboards is None:
                 raise_registry_read_error(action="delete", url_path=url_path)
-            if resolved is None:
+            # A row without a collection id (YAML): Core answers its delete itself.
+            listed = next(
+                (d for d in dashboards if d.get("url_path") == url_path), None
+            )
+            listed_only = resolved is None and listed is not None
+            if resolved is None and not listed_only:
                 raise_unresolved_delete(url_path, dashboards)
-            resolved_id = resolved["id"]
+            resolved_id = resolved["id"] if resolved else url_path
 
             response = await self._client.send_websocket_message(
                 {"type": "lovelace/dashboards/delete", "dashboard_id": resolved_id}
@@ -3647,20 +3655,15 @@ class DashboardConfigTools:
 
             if isinstance(response, dict) and not response.get("success", True):
                 # Core's collection answers not_found when the item is already gone.
-                if response.get("error_code") == "not_found":
+                if response.get("error_code") == "not_found" and not listed_only:
                     return {
                         "success": True,
                         "action": "delete",
                         "url_path": url_path,
                         "message": "Dashboard already deleted or does not exist",
                     }
-                raise_tool_error(
-                    create_error_response(
-                        ws_failure_code(response),
-                        f"Failed to delete dashboard: {response.get('error')}",
-                        suggestions=[DASHBOARD_LIST_SUGGESTION],
-                        context={"action": "delete", "url_path": url_path},
-                    )
+                await raise_delete_refusal(
+                    self._client, url_path, response, listed if listed_only else None
                 )
 
             result: dict[str, Any] = {
@@ -3671,11 +3674,7 @@ class DashboardConfigTools:
             }
             if resolved_id != url_path:
                 result["resolved_id"] = resolved_id
-            if url_path == "lovelace":
-                result["note"] = (
-                    "Home Assistant re-registers its auto-generated default "
-                    "dashboard at /lovelace."
-                )
+            await self._attach_panel_after_delete(result, url_path)
             return result
         except ToolError:
             raise

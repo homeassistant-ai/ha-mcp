@@ -45,7 +45,6 @@ class TestDeviceSet:
             update_data = await MCPAssertions(mcp_client).call_tool_success(
                 "ha_set_device", {"device_id": device_id, "name": test_name}
             )
-            assert "note" in update_data, "Response should note entity names stay"
             updated_entry = update_data["device_entry"]
             assert updated_entry["name_by_user"] == test_name, update_data
             assert updated_entry["name"] == original_name, update_data

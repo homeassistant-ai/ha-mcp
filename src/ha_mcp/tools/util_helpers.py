@@ -379,6 +379,32 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
     )
 
 
+async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] | None:
+    """Core's own ``repairs__get_issues`` answer, called in process through the
+    component's ``llm_tool_call``: ``{"issues": [...]}`` with the title and
+    description Core translates, or ``{"error": text}`` for what Core's tool
+    raised. ``None`` when no component answers, as for ``ask_component``.
+    """
+    from .component_api import ask_component, component_failed
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool="repairs__get_issues",
+        args={"include_ignored": include_ignored},
+    )
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": {"issues": list() as issues}, "error": False}}:
+            return {"issues": issues}
+        case {"raised": {"error": kind, **rest}}:
+            return {"error": str(rest.get("error_text", kind))}
+    component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's repairs")
+    return None
+
+
 def filter_active_repairs(
     issues: list[dict[str, Any]], *, include_dismissed: bool = False
 ) -> list[dict[str, Any]]:

@@ -139,11 +139,11 @@ def _total(spies: list[AsyncMock]) -> int:
 
 def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> bool:
     """Beside the component's ``overview``, only Core's config and notifications
-    are read, the repairs through the component's ``repairs_list``, and the
+    are read, the repairs through the component's ``llm_tool_call``, and the
     component's hidden set when a filter is active."""
     states, services, config, bridge = spies
     sent = sorted(call.args[0]["type"] for call in bridge.await_args_list)
-    expected = ["persistent_notification/get", "ha_mcp_tools/repairs_list"]
+    expected = ["persistent_notification/get", "ha_mcp_tools/llm_tool_call"]
     if hidden:
         expected.append("ha_mcp_tools/hidden_entities")
     return (
@@ -236,7 +236,7 @@ class TestFallbacks:
         config.assert_awaited_once()
         sent = [c.args[0]["type"] for c in bridge.await_args_list]
         assert sent.count("config/entity_registry/list") == 1
-        assert sent.count("ha_mcp_tools/repairs_list") == 1
+        assert sent.count("ha_mcp_tools/llm_tool_call") == 1
         assert not any(_FELL_BACK in w for w in resp.get("warnings", []))
 
     @pytest.mark.legacy_component_fallback

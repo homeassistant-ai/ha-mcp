@@ -152,7 +152,8 @@ ALLOWED_VOLUME_ROOTS = ("/share", "/media", "/ssl")
 
 # Files allowed for managed YAML editing
 ALLOWED_YAML_CONFIG_FILES = [YAML_CONFIG_FILE]
-# Also allows themes/*.yaml and the package files Home Assistant loads: those
+# Also allows the themes/*.yaml files ``frontend: themes:`` reads (see
+# theme_unread) and the package files Home Assistant loads: those
 # in a folder the user binds under ``homeassistant: packages:`` (detected at
 # runtime, see _detect_package_dirs), and a file under packages/ that is itself
 # a package (see config_file_items.package_file_loaded).

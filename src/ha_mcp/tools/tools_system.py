@@ -8,7 +8,6 @@ This module provides tools for Home Assistant system administration including:
 """
 
 import asyncio
-import json
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
@@ -31,7 +30,6 @@ from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
 from .component_api import (
-    ask_component,
     component_failed,
     component_supports,
     get_component_caps,
@@ -40,6 +38,7 @@ from .component_api import (
 )
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     get_connected_ws_client,
     log_tool_usage,
     raise_core_refusal,
@@ -68,7 +67,11 @@ from .system_health_sections import (
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import filter_active_repairs, router_without_credentials
+from .util_helpers import (
+    core_repairs,
+    filter_active_repairs,
+    router_without_credentials,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -181,7 +184,7 @@ class SystemTools:
         """Execute a Home Assistant restart.
 
         WARNING: restarts the entire Home Assistant instance; all automations
-        are unavailable during the restart, which typically takes 1-5 minutes.
+        are unavailable until Home Assistant is back.
         Config is validated automatically before the restart proceeds (to
         pre-check, call ha_get_system_health(include="config_check")). For
         configuration changes, consider ha_reload_core() instead, which reloads
@@ -222,7 +225,9 @@ class SystemTools:
                     "'automation', 'script', 'scene', 'template', 'group', "
                     "'input_boolean' or 'mqtt'. Home Assistant refuses any "
                     "other target, an integration that is not loaded yet "
-                    "included, as an action it does not have."
+                    "included; the error's suggestion lists the domains that "
+                    "have a reload service when Home Assistant's services can "
+                    "be read."
                 )
             ),
         ] = "all",
@@ -288,8 +293,8 @@ class SystemTools:
                 )
             return await self._reload_config_entry(entry_id)
 
-        domain, service = NAMED_RELOADS.get(target, (target, "reload"))
         try:
+            domain, service = NAMED_RELOADS.get(target) or (target, "reload")
             await self._call_reload(target, domain, service)
         except ToolError:
             raise
@@ -305,6 +310,29 @@ class SystemTools:
             "target": target,
             "service": f"{domain}.{service}",
         }
+
+    async def _not_found_hints(
+        self, target: str, context: dict[str, Any], suggestions: list[str]
+    ) -> None:
+        """Add the domains Core has a ``reload`` service for to a refusal of
+        ``<target>.reload``: Core registers it while the integration is loaded.
+        Core's refusal stands alone when its services cannot be read."""
+        try:
+            services = await self._client.get_services()
+        except HomeAssistantError:
+            logger.debug("Services unreadable for the reload hints", exc_info=True)
+            return
+        reloadable = sorted(
+            entry["domain"] for entry in services if "reload" in entry["services"]
+        )
+        context["valid_targets"] = [*NAMED_RELOADS, *reloadable]
+        suggestions[:] = [f"Use one of: {', '.join(context['valid_targets'])}"]
+        if (domain := target.removesuffix("s")) in reloadable:
+            suggestions.append(f"Did you mean '{domain}'?")
+        suggestions.append(
+            "An integration that is not loaded has no reload service: restart "
+            "Home Assistant (ha_restart) to load its first YAML block"
+        )
 
     async def _call_reload(self, target: str, domain: str, service: str) -> None:
         """Call the reload over WebSocket, where Core's refusal keeps its error
@@ -336,29 +364,25 @@ class SystemTools:
             )
         if reply.get("success"):
             return
+        context: dict[str, Any] = {"target": target}
         suggestions = [
-            "ha_list_services(query='reload') lists the reload actions "
-            "Home Assistant has"
-            if reply.get("error_code") == "not_found"
-            else "Fix what Home Assistant reported, then reload again",
+            "Fix what Home Assistant reported, then reload again",
             "Check Home Assistant logs for details",
         ]
         if target == "all":
             suggestions.append(RELOAD_ALL_FAILED_HINT)
-        raise_core_refusal(
-            f"{domain}.{service} failed", reply, {"target": target}, suggestions
-        )
+        elif reply.get("error_code") == "not_found" and target not in NAMED_RELOADS:
+            await self._not_found_hints(target, context, suggestions)
+        raise_core_refusal(f"{domain}.{service} failed", reply, context, suggestions)
 
     async def _reload_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Reload a single config entry via the REST config-entries endpoint.
 
         POSTs to ``/config/config_entries/entry/{entry_id}/reload``, with the id
         kept to one path segment so it reaches no other endpoint. A 404 is a
-        not-found error naming ``entry_id``, a 403 is Core's refusal for an entry
-        in a state it cannot unload from (FAILED_UNLOAD after a reload its
-        integration could not do, for one), and other failures go to the
-        shared exception classifier.
-        Returns the standard envelope plus ``reloaded``/``entry_id``.
+        not-found error naming ``entry_id``, a 403 carries Core's reason, and
+        other failures go to the shared exception classifier. Returns Core's
+        ``require_restart`` with ``reloaded`` and ``entry_id``.
         """
         try:
             resp = await self._client._request(
@@ -380,8 +404,8 @@ class SystemTools:
                     )
                 )
             if isinstance(e, HomeAssistantAPIError) and e.status_code == 403:
-                # Core answers 403 "Entry cannot be reloaded" for an entry in
-                # a state it cannot unload from, not for the token.
+                # Core's OperationNotAllowed (the entry's state), not an auth
+                # problem.
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.SERVICE_CALL_FAILED,
@@ -402,22 +426,11 @@ class SystemTools:
                 ],
             )
 
-        # Core reports require_restart=True when the entry could not be
-        # hot-reloaded (its state is not recoverable) — a success response
-        # that still needs a restart to take effect.
         require_restart = isinstance(resp, dict) and bool(resp.get("require_restart"))
-        if require_restart:
-            return {
-                "success": True,
-                "reloaded": False,
-                "require_restart": True,
-                "entry_id": entry_id,
-            }
         return {
             "success": True,
-            "message": f"Reloaded config entry {entry_id}",
-            "reloaded": True,
-            "require_restart": False,
+            "reloaded": not require_restart,
+            "require_restart": require_restart,
             "entry_id": entry_id,
         }
 
@@ -470,9 +483,7 @@ class SystemTools:
                     "entries HA restored on startup that the loaded integration no "
                     "longer provides, each with entity_id + platform for cleanup "
                     "via ha_remove_entity; unknown-state entities and "
-                    "merely-offline devices are excluded, and right after a "
-                    "restart an entry can show under stale_restored for a "
-                    "moment, so re-run then); 'config_flows' (the "
+                    "merely-offline devices are excluded); 'config_flows' (the "
                     "config flows no user started: discovered devices and "
                     "re-authentication requests); 'config_entry_health' (with "
                     "the HA-MCP component: each entry "
@@ -561,9 +572,9 @@ class SystemTools:
                 result = {
                     "success": True,
                     "baseline_available": False,
-                    "baseline_error": json.loads(str(health_err)).get("error"),
                     "health_info": {},
                     "component_count": 0,
+                    "warnings": [extract_tool_error_message(health_err)],
                 }
 
             await add_health_labels(self._client, result)
@@ -895,26 +906,18 @@ class SystemTools:
         ``include_dismissed`` asks for them, and translates each title and
         description. Without it, a frozen route, they are Core's
         ``repairs/list_issues`` rows without the texts, and when there are any a
-        warning says so;
-        the dismissed ones are left out unless asked for, as on the Repairs
-        page, and ``dismissed_count`` counts them. A refusal from Core's tool
-        is the section's ``error``; a failed component call is the tool's.
+        warning says so; the dismissed ones are left out unless asked for, as on
+        the Repairs page, and ``dismissed_count`` counts them. What Core's tool
+        raised is the section's ``error``; a failed component call is the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:
-            reply = await ask_component(
-                self._client,
-                "repairs_list",
-                args={"include_ignored": include_dismissed},
-            )
+            reply = await core_repairs(self._client, include_ignored=include_dismissed)
             issue_warnings = []
             if reply is not None:
-                if not reply["ok"]:
-                    error = reply["error"]
-                    raise HomeAssistantError(
-                        error.get("error_text") or error.get("error")
-                    )
-                issues = reply["answer"].get("issues", [])
+                if "error" in reply:
+                    raise HomeAssistantError(reply["error"])
+                issues = reply["issues"]
                 repairs = {"issues": issues, "count": len(issues)}
             else:
                 repairs_result = await ws_client.send_command("repairs/list_issues")
@@ -1182,7 +1185,7 @@ class SystemTools:
                 continue
 
             # Tier 2 — stale restored. Core removes the restored state of an
-            # entry it disables, so a disabled entry never matches here.
+            # entry it disables and writes none for a disabled one.
             state_obj = state_by_id.get(eid)
             if state_obj is None:
                 continue

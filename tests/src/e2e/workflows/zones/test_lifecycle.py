@@ -473,7 +473,9 @@ class TestZoneLifecycle:
                 refused = await mcp.call_tool_failure(
                     "ha_set_zone", {"zone_id": "zone.home", "name": "Castle"}
                 )
-                assert refused["refused_fields"] == ["name"], refused
+                # Core's config/core/update schema has no name key.
+                assert refused["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+                assert "name" in refused["error"]["message"], refused
             finally:
                 with CleanupSteps() as cleanup, cleanup.step():
                     await mcp.call_tool_success(

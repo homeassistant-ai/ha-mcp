@@ -202,15 +202,6 @@ class CameraTools:
         ha_get_camera_image(entity_id="camera.backyard", width=640, height=480)
         ha_get_camera_image(entity_id="image.album_art")
         """
-        if not entity_id or "." not in entity_id:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Invalid entity_id format: {entity_id}. "
-                    "Expected camera.entity_name or image.entity_name.",
-                )
-            )
-
         domain = entity_id.split(".", maxsplit=1)[0]
         if domain not in ("camera", "image"):
             raise_tool_error(

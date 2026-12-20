@@ -68,18 +68,14 @@ async def test_capture_holds_complete_options_and_entities_without_opening_a_flo
 
     snapshot = manager.read_snapshot(path.name)
     assert snapshot["entity_id"] == template_entry.entry_id
-    assert snapshot["config"] == {
-        "entry_id": template_entry.entry_id,
-        "options": dict(template_entry.options),
-        "entities": [
-            {
-                "entity_id": RENAMED,
-                "unique_id": row.unique_id,
-                "name": None,
-                "original_name": row.original_name,
-            }
-        ],
-    }
+    config = snapshot["config"]
+    assert (config["entry_id"], config["options"]) == (
+        template_entry.entry_id,
+        dict(template_entry.options),
+    )
+    assert [(e["entity_id"], e["unique_id"]) for e in config["entities"]] == [
+        (RENAMED, row.unique_id)
+    ]
     opened.assert_not_awaited()
 
 

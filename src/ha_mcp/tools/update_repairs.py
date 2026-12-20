@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import (
@@ -130,11 +131,43 @@ _CONTINUE_NEXT_FLOW = (
 )
 
 
-def _finished(target: FlowTarget, outcome: FlowOutcome) -> dict[str, Any]:
-    """A fix flow that ended in ``create_entry`` (Core deleted the issue) or
-    handed over to another flow."""
+async def _issue_gone(
+    client: Any, target: FlowTarget, warnings: list[str]
+) -> bool | None:
+    """Whether Core no longer holds the issue once its fix flow ended; None,
+    with a warning, when Core's answer could not be read (the flow ran)."""
+    try:
+        reply = await client.send_websocket_message(
+            {
+                "type": "repairs/get_issue_data",
+                "domain": target.domain,
+                "issue_id": target.issue_id,
+            },
+            expected_error_codes=frozenset({_UNKNOWN_ISSUE}),
+        )
+    except NO_ANSWER_ERRORS as err:
+        reason = str(err) or type(err).__name__
+    else:
+        if reply.get("success"):
+            return False
+        if reply.get("error_code") == _UNKNOWN_ISSUE:
+            return True
+        reason = core_error_message(reply.get("error", ""))
+    warnings.append(
+        f"The fix flow ended, but whether Home Assistant still holds the issue "
+        f"could not be read ({reason})"
+    )
+    return None
+
+
+async def _finished(
+    client: Any, target: FlowTarget, outcome: FlowOutcome
+) -> dict[str, Any]:
+    """A fix flow that ended or handed over to another flow; ``fixed`` is
+    whether Core removed the issue (Core deletes it unless the flow aborted)."""
     step = outcome.step
-    fixed = step.get("type") == "create_entry"
+    warnings = list(outcome.warnings)
+    fixed = await _issue_gone(client, target, warnings)
     response: dict[str, Any] = {
         "success": True,
         "domain": target.domain,
@@ -143,7 +176,9 @@ def _finished(target: FlowTarget, outcome: FlowOutcome) -> dict[str, Any]:
         "step": step,
         "message": "Home Assistant fixed the issue and removed it from Repairs."
         if fixed
-        else "The fix flow ended without fixing the issue.",
+        else "The fix flow ended without fixing the issue."
+        if fixed is False
+        else "The fix flow ended.",
     }
     if next_flow := step.get("next_flow"):
         response["next_flow"] = next_flow
@@ -151,7 +186,6 @@ def _finished(target: FlowTarget, outcome: FlowOutcome) -> dict[str, Any]:
         response["new_flows"] = outcome.new_flows
     if next_flow or outcome.new_flows:
         response["message"] += " " + _CONTINUE_NEXT_FLOW
-    warnings = list(outcome.warnings)
     if outcome.unsent:
         warnings.append(unsent_answers_warning(outcome.unsent))
     if warnings:
@@ -189,4 +223,4 @@ async def fix_repair(
             "issue_id": issue_id,
             **await step_response(client, target, outcome),
         }
-    return _finished(target, outcome)
+    return await _finished(client, target, outcome)

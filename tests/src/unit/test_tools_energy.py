@@ -406,54 +406,35 @@ async def test_save_without_a_hash_is_refused_and_saves_nothing(
 
 
 @pytest.mark.parametrize(
-    ("saved", "submitted", "refused"),
+    "submitted",
     [
-        ([_FRIDGE], [_FRIDGE, _FRIDGE], True),
-        (
-            [_FRIDGE],
-            [
-                {"stat_consumption": "sensor.a", "stat_rate": "sensor.p"},
-                {"stat_consumption": "sensor.b", "stat_rate": "sensor.p"},
-            ],
-            True,
-        ),
-        ([_FRIDGE, _FRIDGE], [_FRIDGE, _FRIDGE], False),
-        ([_FRIDGE], [_FRIDGE, {"stat_consumption": "sensor.new"}], False),
+        [_FRIDGE, _FRIDGE],
+        [
+            {"stat_consumption": "sensor.a", "stat_rate": "sensor.p"},
+            {"stat_consumption": "sensor.b", "stat_rate": "sensor.p"},
+        ],
     ],
-    ids=["meter_twice", "power_twice", "already_saved_twice", "distinct"],
+    ids=["meter_twice", "power_twice"],
 )
 @pytest.mark.parametrize("dry_run", [False, True], ids=["save", "preview"])
-async def test_a_device_list_cannot_gain_a_meter_used_twice(
-    recorder_mock: Recorder,
-    hass: HomeAssistant,
-    hass_storage: dict[str, Any],
+@pytest.mark.usefixtures("energy")
+async def test_a_device_list_using_a_meter_twice_goes_to_core(
     core_client: HomeAssistantClient,
-    saved: list[dict[str, Any]],
     submitted: list[dict[str, Any]],
-    refused: bool,
     dry_run: bool,
 ) -> None:
-    """Core saves a device list that uses one meter or power sensor twice;
-    Settings > Energy never builds one, so the tool refuses a new repeat and
-    leaves an existing one alone, in a preview as in a save."""
-    await _set_up_energy(hass, hass_storage, {**_PREFS, "device_consumption": saved})
+    """Core's device schema has no uniqueness check, so such a list is
+    previewed and saved as Core takes it."""
     tool = EnergyTools(core_client)
 
-    async def submit() -> Any:
-        if dry_run:
-            return await tool.ha_manage_energy_prefs(
-                mode="set", dry_run=True, config={"device_consumption": submitted}
-            )
-        return await _save_key(tool, "device_consumption", submitted)
-
-    with sent_messages(core_client) as spy:
-        if refused:
-            with pytest.raises(ToolError, match="VALIDATION_INVALID_PARAMETER"):
-                await submit()
-        else:
-            await submit()
-
-    assert bool(_sent(spy, "energy/save_prefs")) is (not refused and not dry_run)
+    if dry_run:
+        result = await tool.ha_manage_energy_prefs(
+            mode="set", dry_run=True, config={"device_consumption": submitted}
+        )
+        assert result["success"] is True
+    else:
+        await _save_key(tool, "device_consumption", submitted)
+        assert (await _core_prefs(core_client))["device_consumption"] == submitted
 
 
 @pytest.mark.usefixtures("energy")

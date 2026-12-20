@@ -15,7 +15,6 @@ from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
 from ..component_advice import component_unusable_warning
 from ..component_api import (
-    ask_component,
     component_failed,
     component_supports,
     get_component_caps,
@@ -23,7 +22,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..no_component import no_component_only
-from ..util_helpers import filter_active_repairs
+from ..util_helpers import core_repairs, filter_active_repairs
 from .base import SearchToolsBase
 
 __all__ = [
@@ -257,21 +256,15 @@ class OverviewMixin(SearchToolsBase):
         caps = await get_component_caps(self._client)
         result["repair_count"] = 0
         result["repairs"] = []
-        reply = await ask_component(
-            self._client,
-            "repairs_list",
-            args={"include_ignored": include_dismissed_repairs_bool},
+        reply = await core_repairs(
+            self._client, include_ignored=include_dismissed_repairs_bool
         )
         if reply is not None:
-            if reply["ok"]:
-                result["repairs"] = reply["answer"].get("issues", [])
-                result["repair_count"] = len(result["repairs"])
+            if "error" in reply:
+                result["repairs_error"] = f"Could not fetch repairs: {reply['error']}"
             else:
-                error = reply["error"]
-                result["repairs_error"] = (
-                    "Could not fetch repairs: "
-                    f"{error.get('error_text') or error.get('error')}"
-                )
+                result["repairs"] = reply["issues"]
+                result["repair_count"] = len(result["repairs"])
             return
         try:
             repairs_result = await self._client.send_websocket_message(

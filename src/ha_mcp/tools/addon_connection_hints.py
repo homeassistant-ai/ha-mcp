@@ -1,6 +1,7 @@
 """Failure guidance for Supervisor calls and the app HTTP and WebSocket proxies."""
 
 import json
+import re
 from typing import Any
 
 from .._vendor.fastmcp.exceptions import ToolError
@@ -86,3 +87,19 @@ def addon_connection_failure_suggestions(
         f"Verify Home Assistant is reachable at {client.base_url}",
         "Check network connectivity from the MCP host to HA Core",
     ]
+
+
+def refusal_names_a_repository(detail: str, repos: list[dict[str, Any]]) -> bool:
+    """Whether Supervisor's refusal names one of the store's built-in
+    repositories, which it holds under a name, not a URL: it resolves an alias
+    of one (the official apps repository's URLs to ``core``) and refuses the
+    add by that name. A held URL can appear in any refusal (git's own error
+    quotes the command), so URLs do not count."""
+    names = [row.get("source") for row in repos]
+    return any(
+        isinstance(name, str)
+        and name
+        and "/" not in name
+        and re.search(rf"(?<![\w./:#-]){re.escape(name)}(?![\w./:#-])", detail)
+        for name in names
+    )
