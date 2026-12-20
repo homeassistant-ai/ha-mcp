@@ -852,7 +852,7 @@ exceptions:
 - path: src/ha_mcp/backup_entities.py
   rule: core-value
   symbol: _restore_in_process
-  expr: current.get('disabled_by') is not None
+  expr: written.get('disabled_by') is not None
   reason: Restore re-enables an entity the snapshot saved as enabled (HA-MCP backup).
 - path: src/ha_mcp/backup_integrations.py
   rule: core-value
