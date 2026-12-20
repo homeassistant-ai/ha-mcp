@@ -47,7 +47,14 @@ def _close_exit_stack(stack: ExitStack) -> None:
 
     # Core reports blocking I/O on the main thread id during interpreter exit.
     thread = threading.Thread(target=_close, name="ha-mcp-bundle-cleanup")
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:
+        _LOGGER.exception(
+            "Could not start bundle cleanup thread; closing on exit thread"
+        )
+        _close()
+        return
     thread.join()
 
 
