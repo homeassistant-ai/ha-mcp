@@ -77,10 +77,10 @@ use its existing REST-only operations. A rejected token stops the request.
   integration; say so and point to a normal restart instead of a retry.
 - **Outdated.** The server requires every capability its release advertises
   (`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit
-  test). Only a missing required capability warrants update advice. The
-  embedded server ships with its component, so report a mismatch there.
+  test). Any time a server or component version is mismatched warrants update advice. The
+  embedded server ships with its component, so a mismatch there is not possible.
   Do not rebuild the missing behaviour on the server or keep a second
-  capability for an older component.
+  capability for an older component or an older server, the version of the server is always meant to match the version of the component.
 - **Current.** Preserve Home Assistant's error code and message. Report a
   malformed reply as an internal error with `ha_report_issue`. If Core
   no longer knows an advertised command, discard the cached capabilities
@@ -115,13 +115,12 @@ rule, because such a write cannot simply be repeated; the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)
 describe `ha_call_event` and the todo bridge.
 
-An external server older than the component it calls is not supported. Server
+An external server (app/addon or standalone) that is a different version from the component is not supported. Server
 and component release in lockstep: the embedded server is the component's own
-build, and an app, Docker or standalone server is updated along with the
+build, and an app, Docker or standalone server is intended to be updated along with the
 component. Keep nothing for that case: no server-side fallback, second code
 path or frozen schema, no request key or argument that only an older server
-sends, and no test of one. When a command's arguments or answer change, change
-the component and the server together and remove what the older server used.
+sends, and no test of one. Every update and every change means a component and server change in every case.
 
 For component behavior changes, follow the
 [repository live-testing requirement](../../AGENTS.md#testing-and-verification)
