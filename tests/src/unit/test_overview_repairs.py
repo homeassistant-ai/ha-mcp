@@ -316,7 +316,7 @@ async def test_unanswered_repairs_read_keeps_overview_with_error(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         side_effect=HomeAssistantConnectionError("ws disconnect"),
     ):
         result = await _overview(core_client)

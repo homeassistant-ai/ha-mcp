@@ -20,6 +20,7 @@ from ..component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from ..helpers import core_error_message, read_or_warn
 from ..no_component import no_component_only
 from ..util_helpers import core_repairs, frozen_repairs
 from .base import SearchToolsBase
@@ -211,25 +212,18 @@ class OverviewMixin(SearchToolsBase):
         """Attach Core's ``persistent_notification/get`` rows, warning on failure."""
         result["notification_count"] = 0
         result["notifications"] = []
+        refused: list[str] = []
         try:
-            ws_result = await self._client.send_websocket_message(
-                {"type": "persistent_notification/get"}
+            # A refusal warns with Core's code: the pre-seeded zero alone would
+            # report "none pending" for a section that never ran.
+            notifications = await read_or_warn(
+                self._client.run_ws_command({"type": "persistent_notification/get"}),
+                [],
+                refused,
+                "notifications",
             )
-            if ws_result.get("success"):
-                notifications = ws_result.get("result", [])
-                result["notification_count"] = len(notifications)
-                result["notifications"] = notifications
-            else:
-                # HA answered and rejected. The pre-seeded zero would otherwise
-                # report "none pending" for a section that never ran, the same
-                # false negative the transport path already reports.
-                err = ws_result.get("error")
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else err
-                ) or "unknown error"
-                result.setdefault("warnings", []).append(
-                    f"notifications unavailable: {err_msg}"
-                )
+            result["notification_count"] = len(notifications)
+            result["notifications"] = notifications
         except Exception as e:
             logger.warning(
                 "Failed to fetch notifications for overview: %s", e, exc_info=True
@@ -237,6 +231,8 @@ class OverviewMixin(SearchToolsBase):
             # Leaving the keys off entirely reads as "no notifications", which
             # is a different answer from "could not ask" (#1947).
             result.setdefault("warnings", []).append(f"notifications unavailable: {e}")
+        if refused:
+            result.setdefault("warnings", []).extend(refused)
 
     async def _fetch_repairs(
         self, result: dict[str, Any], include_dismissed_repairs_bool: bool
@@ -265,30 +261,24 @@ class OverviewMixin(SearchToolsBase):
                 result["repair_count"] = len(result["repairs"])
             return
         try:
-            repairs_result = await self._client.send_websocket_message(
-                {"type": "repairs/list_issues"}
+            listed = await self._client.run_ws_command({"type": "repairs/list_issues"})
+            issues, dismissed_count, warnings = await frozen_repairs(
+                self._client,
+                listed.get("issues", []),
+                include_dismissed=include_dismissed_repairs_bool,
             )
-            if repairs_result.get("success"):
-                issues, dismissed_count, warnings = await frozen_repairs(
-                    self._client,
-                    repairs_result.get("result", {}).get("issues", []),
-                    include_dismissed=include_dismissed_repairs_bool,
-                )
-                result["repair_count"] = len(issues)
-                if dismissed_count:
-                    result["dismissed_repair_count"] = dismissed_count
-                result["repairs"] = issues
-                if warnings:
-                    result.setdefault("warnings", []).extend(warnings)
-            else:
-                err = repairs_result.get("error") or {}
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else str(err)
-                ) or "unknown error"
-                logger.warning(
-                    "repairs/list_issues returned success=false: %s", err_msg
-                )
-                result["repairs_error"] = f"Could not fetch repairs: {err_msg}"
+            result["repair_count"] = len(issues)
+            if dismissed_count:
+                result["dismissed_repair_count"] = dismissed_count
+            result["repairs"] = issues
+            if warnings:
+                result.setdefault("warnings", []).extend(warnings)
+        except HomeAssistantCommandError as e:
+            logger.warning("Core refused repairs/list_issues: %s", e)
+            result["repairs_error"] = (
+                f"Could not fetch repairs: {core_error_message(e)} "
+                f"(Core code: {e.code or 'none'})"
+            )
         except Exception as e:
             logger.warning("Failed to fetch repairs for overview: %s", e, exc_info=True)
             result["repairs_error"] = f"Could not fetch repairs: {e}"

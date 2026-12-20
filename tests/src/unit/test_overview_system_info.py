@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from contextlib import ExitStack
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -52,6 +53,23 @@ def full_collection(smart: SmartSearchTools) -> Iterator[AsyncMock]:
     with patch.object(
         smart, "get_system_overview", wraps=smart.get_system_overview
     ) as spy:
+        yield spy
+
+
+@pytest.fixture
+def sent(core_client: HomeAssistantClient) -> Iterator[AsyncMock]:
+    """A spy on every WebSocket command ``core_client`` sends, through
+    ``run_ws_command`` or the older bridge; Core still answers each."""
+    spy = AsyncMock()
+    with ExitStack() as stack:
+        for name in ("run_ws_command", "send_websocket_message"):
+            original = getattr(core_client, name)
+
+            async def call(message: Any, *args: Any, _send: Any = original, **kw: Any):
+                await spy(message)
+                return await _send(message, *args, **kw)
+
+            stack.enter_context(patch.object(core_client, name, side_effect=call))
         yield spy
 
 
@@ -298,8 +316,9 @@ async def test_rejected_notifications_read_warns_instead_of_reporting_none(
     assert result["success"] is True
     assert result["notifications"] == []
     [warning] = result["warnings"]
-    assert warning.startswith("notifications unavailable: ")
+    assert warning.startswith("Could not read notifications: ")
     assert "Unknown command" in warning
+    assert warning.endswith("(Core code: unknown_command)")
     full_collection.assert_not_awaited()
 
 
@@ -313,6 +332,7 @@ async def test_rejected_repairs_read_is_returned_by_repairs_error_projection(
     assert result["success"] is True
     assert result["repairs_error"].startswith("Could not fetch repairs: ")
     assert "Unknown command" in result["repairs_error"]
+    assert result["repairs_error"].endswith("(Core code: unknown_command)")
     assert "warnings" not in result
     full_collection.assert_not_awaited()
 
