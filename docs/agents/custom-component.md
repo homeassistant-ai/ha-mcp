@@ -36,8 +36,7 @@ updated with it. A different version on either side is not supported, and no
 code or test keeps one working: no automatic fallback, second code path, frozen
 schema, or request key or argument only the other version sends. The server
 compares the component's version with its own, and any difference is the
-**Outdated** error below. The opt-in `legacy_component_fallback` (below) is the
-user's choice, not such code.
+**Outdated** error below.
 
 Use the same discovery and error handling for the app, Docker, standalone
 and embedded servers. Ask Home Assistant for `ha_mcp_tools/info` on the
@@ -46,8 +45,7 @@ connection. Ask again after a reconnect, and check an absent
 installation again after 30 seconds: enabling a disabled entry sets the
 component up without a restart. The component shares Home Assistant's URL,
 token and connection. A lost connection tells us nothing about installation.
-An external client that cannot open a WebSocket in the first place can still
-use its existing REST-only operations. A rejected token stops the request.
+A rejected token stops the request.
 
 - **Absent.** Only `unknown_command` for `info` with no enabled config entry
   establishes absence. An external server then takes the tool's existing
@@ -92,13 +90,12 @@ may fail with its own error.
 
 A case that needs the component to fail, the connection to drop mid-call, or
 Core's own API to fail is not a defect when the answer reports that failure.
-Nor is anything an outdated component does under the opt-in
-`legacy_component_fallback`. A write Core applied but reported as failed is.
+A write Core applied but reported as failed is.
 
-The `legacy_component_fallback` setting is off by default. It lets external
-server users keep the old behaviour by choice or while they cannot update
-the component. An outdated component or a failed command can then take an
-existing no-component route with its notice. The embedded server does not
+The `legacy_component_fallback` setting is off by default. It is an opt-in
+that turns on unsupported routes for external server users: an outdated
+component or a failed command then takes an existing no-component route with
+its notice. The embedded server does not
 offer the setting and ignores it. Those routes are frozen (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 

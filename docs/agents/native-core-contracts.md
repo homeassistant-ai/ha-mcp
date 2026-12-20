@@ -60,8 +60,8 @@ working when the tool around it changes, or to delete it; it gets no fix, test
 or review finding of its own.
 
 A no-component route is code that serves only an installation without the
-component (defined below) and, with the opt-in `legacy_component_fallback` on,
-an outdated or failing one. Otherwise an installed component that is
+component (defined below); the opt-in `legacy_component_fallback` also turns
+it on, unsupported, for an outdated or failing one. Otherwise an installed component that is
 outdated, or that itself fails or does not answer a command, is an error, never
 a fallback; the [component guide](custom-component.md#compatibility) says which
 advice each case gets, and a refusal Core gives through the component passes on
@@ -117,13 +117,12 @@ WebSocket API instead. A function that exists only for installations without
 the component carries `no_component_only` (`tools/no_component.py`), which
 raises in embedded mode, and the unit suite fails a test in which such a
 function runs while the component is served. A standalone, Docker or app
-server takes that route only on an installation without the component, or
-for its REST-only operations when it cannot open a WebSocket to Home Assistant
-at all (see the component guide), and where the route returns less it carries the install warning (install the
+server takes that route only on an installation without the component, and
+where the route returns less it carries the install warning (install the
 component, or add or enable its File & YAML Tools entry). An installed
-component that is outdated or fails a command is an error there too, unless
-the user turned on `legacy_component_fallback` (see the
-[component guide](custom-component.md#compatibility)).
+component that is outdated or fails a command is an error there too; the
+opt-in `legacy_component_fallback` only turns on the unsupported, frozen routes
+(see the [component guide](custom-component.md#compatibility)).
 
 Both routes are native: the component bridge whenever the component is
 installed, Core's REST/WebSocket API on an installation without it, and either
