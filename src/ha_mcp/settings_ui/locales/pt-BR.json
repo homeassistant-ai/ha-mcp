@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Este token de aprovação não é mais válido (já consumido ou expirado).",
     "policies.pending.action_failed": "Ação de aprovação falhou: {detail}",
     "policies.pending.announcement": "Aprovações pendentes: {count}",
+    "policies.pending.approve_all": "Aprovar tudo ({count})",
+    "policies.pending.deny_all": "Negar tudo ({count})",
+    "policies.pending.confirm_approve_all": "Aprovar todas as {count} solicitações pendentes?\n\n{tools}\n\nCada uma será executada com os argumentos exibidos em seu cartão.",
+    "policies.pending.bulk_approved": "{applied} de {count} solicitações aprovadas.",
+    "policies.pending.bulk_denied": "{applied} de {count} solicitações negadas.",
+    "policies.pending.bulk_expired": "Expirado antes da sua decisão: {tools}.",
+    "policies.pending.bulk_already_decided": "Já decidido: {tools}.",
+    "policies.pending.bulk_unknown_token": "Não está mais pendente: {tools}.",
     "visibility.errors.reach_server": "Não foi possível alcançar o servidor: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json parece corrompido; edite ou exclua o arquivo na pasta de dados do servidor)",
     "visibility.errors.load_detail": "Falha ao carregar a configuração de visibilidade: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Gerenciar o Assist",
-      "description": "Gerencia o Assist através dos comandos WebSocket e serviços próprios de suas integrações: pipelines, agentes de conversação, mecanismos de fala"
+      "description": "Gerencie o Assist por meio dos comandos WebSocket e serviços das integrações dele, e chame as ferramentas do registro de APIs de LLM"
     },
     "ha_manage_radio": {
       "title": "Gerenciar Rádios (Z-Wave / Zigbee / Matter / Thread)",

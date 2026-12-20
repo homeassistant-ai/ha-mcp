@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Dieses Genehmigungs-Token ist nicht mehr gültig (bereits verbraucht oder abgelaufen).",
     "policies.pending.action_failed": "Genehmigungs-Aktion fehlgeschlagen: {detail}",
     "policies.pending.announcement": "Ausstehende Genehmigungen: {count}",
+    "policies.pending.approve_all": "Alle genehmigen ({count})",
+    "policies.pending.deny_all": "Alle ablehnen ({count})",
+    "policies.pending.confirm_approve_all": "Alle {count} ausstehenden Anfragen genehmigen?\n\n{tools}\n\nJede wird mit den auf ihrer Karte angezeigten Argumenten ausgeführt.",
+    "policies.pending.bulk_approved": "{applied} von {count} Anfragen genehmigt.",
+    "policies.pending.bulk_denied": "{applied} von {count} Anfragen abgelehnt.",
+    "policies.pending.bulk_expired": "Vor deiner Entscheidung abgelaufen: {tools}.",
+    "policies.pending.bulk_already_decided": "Bereits entschieden: {tools}.",
+    "policies.pending.bulk_unknown_token": "Nicht mehr ausstehend: {tools}.",
     "visibility.errors.reach_server": "Server konnte nicht erreicht werden: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json scheint beschädigt zu sein; bearbeite oder lösche sie im Datenverzeichnis des Servers)",
     "visibility.errors.load_detail": "Sichtbarkeitskonfiguration konnte nicht geladen werden: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist verwalten",
-      "description": "Assist über die eigenen WebSocket-Befehle und Dienste seiner Integrationen verwalten: Pipelines, Unterhaltungskonversationen, Sprach-Engines"
+      "description": "Verwalte Assist über die WebSocket-Befehle und -Dienste der Integrationen und rufe die Tools des LLM-API-Registers auf"
     },
     "ha_manage_radio": {
       "title": "Funknetzwerke verwalten",

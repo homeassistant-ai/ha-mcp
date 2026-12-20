@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Denna godkännandetoken är inte längre giltig (redan förbrukad eller utgången).",
     "policies.pending.action_failed": "Godkännandeåtgärden misslyckades: {detail}",
     "policies.pending.announcement": "Väntande godkännanden: {count}",
+    "policies.pending.approve_all": "Godkänn alla ({count})",
+    "policies.pending.deny_all": "Neka alla ({count})",
+    "policies.pending.confirm_approve_all": "Godkänn alla {count} väntande begäranden?\n\n{tools}\n\nVar och en körs med de argument som visas på dess kort.",
+    "policies.pending.bulk_approved": "Godkände {applied} av {count} begäranden.",
+    "policies.pending.bulk_denied": "Nekade {applied} av {count} begäranden.",
+    "policies.pending.bulk_expired": "Utgick innan ditt beslut: {tools}.",
+    "policies.pending.bulk_already_decided": "Redan avgjorda: {tools}.",
+    "policies.pending.bulk_unknown_token": "Inte längre väntande: {tools}.",
     "visibility.errors.reach_server": "Kunde inte nå servern: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json verkar vara skadad; redigera eller ta bort den i serverns datakatalog)",
     "visibility.errors.load_detail": "Misslyckades med att ladda synlighetskonfiguration: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Hantera Assist",
-      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster: pipeliner, konversationsagenter, talmotorer"
+      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster, och anropa verktygen i LLM API-registret"
     },
     "ha_manage_radio": {
       "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread)",

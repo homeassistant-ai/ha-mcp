@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "رمز هذه الموافقة لم يعد صالحًا (تم استخدامه أو انتهت صلاحيته).",
     "policies.pending.action_failed": "فشل إجراء الموافقة: {detail}",
     "policies.pending.announcement": "الموافقات المعلّقة: {count}",
+    "policies.pending.approve_all": "موافقة على الكل ({count})",
+    "policies.pending.deny_all": "رفض الكل ({count})",
+    "policies.pending.confirm_approve_all": "هل تريد الموافقة على جميع الطلبات المعلقة وعددهم {count}؟\n\n{tools}\n\nسيتم تشغيل كل منها باستخدام الوسائط المعروضة على بطاقته.",
+    "policies.pending.bulk_approved": "تمت الموافقة على {applied} من أصل {count} طلبات.",
+    "policies.pending.bulk_denied": "تم رفض {applied} من أصل {count} طلبات.",
+    "policies.pending.bulk_expired": "انتهت صلاحيتها قبل اتخاذ قرارك: {tools}.",
+    "policies.pending.bulk_already_decided": "تم البت فيها مسبقاً: {tools}.",
+    "policies.pending.bulk_unknown_token": "لم تعد معلقة: {tools}.",
     "visibility.errors.reach_server": "تعذّر الوصول إلى الخادم: {message}",
     "visibility.errors.corrupt_suffix": " (يبدو أن entity_visibility.json تالف؛ عدّله أو احذفه في مجلد بيانات الخادم)",
     "visibility.errors.load_detail": "تعذّر تحميل إعداد الظهور: {detail}",
@@ -782,6 +790,10 @@
       "title": "حذف ملف",
       "description": "يحذف ملفًا من المجلدات المسموح بها."
     },
+    "ha_dev_manage_mcp_server": {
+      "title": "إدارة خادم MCP (للمطورين)",
+      "description": "إدارة خادم ha-mcp قيد التشغيل وإعداداته (وضع المطور)."
+    },
     "ha_eval_template": {
       "title": "تقييم القالب",
       "description": "ينفّذ عرض قالب Jinja2، أو فحص شرط أتمتة، أو انتظار المشغّل في Home Assistant."
@@ -858,6 +870,10 @@
       "title": "سرد الطوابق والمناطق",
       "description": "يسرد الطوابق بالترتيب الذي تحتفظ به Home Assistant، ومع كل طابق المناطق المعيّنة له متداخلةً، إضافةً إلى المناطق غير المرتبطة بطابق."
     },
+    "ha_list_services": {
+      "title": "سرد الخدمات والأوامر وأدوات LLM",
+      "description": "سرد خدمات Home Assistant المتاحة، أو أوامر WebSocket، أو أدوات واجهة برمجة تطبيقات LLM."
+    },
     "ha_manage_app": {
       "title": "إدارة تطبيق (إضافة)",
       "description": "يدير تطبيقات (إضافات) Home Assistant، أو يوجّه الطلبات إلى واجهة API الخاصة بتطبيق."
@@ -885,6 +901,10 @@
     "ha_manage_logs": {
       "title": "إدارة recorder والإحصاءات والسجلات",
       "description": "يدير recorder في Home Assistant وإحصاءاته طويلة الأمد وسجلاته."
+    },
+    "ha_manage_pipeline": {
+      "title": "إدارة Assist",
+      "description": "إدارة Assist من خلال أوامر WebSocket والخدمات الخاصة بتكاملاتها، واستدعاء أدوات سجلات واجهات برمجة تطبيقات LLM"
     },
     "ha_manage_radio": {
       "title": "إدارة أجهزة الراديو (Z-Wave / Zigbee / Matter / Thread)",

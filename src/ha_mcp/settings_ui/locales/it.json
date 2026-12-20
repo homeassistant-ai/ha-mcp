@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Questo token di approvazione non è più valido (già usato o scaduto).",
     "policies.pending.action_failed": "Azione di approvazione non riuscita: {detail}",
     "policies.pending.announcement": "Approvazioni in sospeso: {count}",
+    "policies.pending.approve_all": "Approva tutto ({count})",
+    "policies.pending.deny_all": "Nega tutto ({count})",
+    "policies.pending.confirm_approve_all": "Approvare tutte le {count} richieste in sospeso?\n\n{tools}\n\nOgnuna verrà eseguita con gli argomenti mostrati sulla propria scheda.",
+    "policies.pending.bulk_approved": "Approvate {applied} di {count} richieste.",
+    "policies.pending.bulk_denied": "Negate {applied} di {count} richieste.",
+    "policies.pending.bulk_expired": "Scadute prima della tua decisione: {tools}.",
+    "policies.pending.bulk_already_decided": "Già decise: {tools}.",
+    "policies.pending.bulk_unknown_token": "Non più in sospeso: {tools}.",
     "visibility.errors.reach_server": "Impossibile raggiungere il server: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json sembra danneggiato; modificalo o eliminalo nella directory dei dati del server)",
     "visibility.errors.load_detail": "Caricamento della configurazione di visibilità non riuscito: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Gestisci Assist",
-      "description": "Gestisci Assist tramite i comandi WebSocket e i servizi delle sue stesse integrazioni: pipeline, agenti di conversazione, motori vocali"
+      "description": "Gestisci Assist tramite i comandi WebSocket e i servizi delle sue stesse integrazioni e richiama gli strumenti del registro delle API LLM"
     },
     "ha_manage_radio": {
       "title": "Gestisci le radio (Z-Wave / Zigbee / Matter / Thread)",

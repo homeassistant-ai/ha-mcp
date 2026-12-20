@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Tento schvalovací token již není platný (již spotřebován nebo vypršel).",
     "policies.pending.action_failed": "Akce schválení selhala: {detail}",
     "policies.pending.announcement": "Čekající schválení: {count}",
+    "policies.pending.approve_all": "Schválit vše ({count})",
+    "policies.pending.deny_all": "Zamítnout vše ({count})",
+    "policies.pending.confirm_approve_all": "Schválit všech {count} čekajících požadavků?\n\n{tools}\n\nKaždý se spustí s argumenty zobrazenými na jeho kartě.",
+    "policies.pending.bulk_approved": "Schváleno {applied} z {count} požadavků.",
+    "policies.pending.bulk_denied": "Zamítnuto {applied} z {count} požadavků.",
+    "policies.pending.bulk_expired": "Vypršela platnost před vaším rozhodnutím: {tools}.",
+    "policies.pending.bulk_already_decided": "Již rozhodnuto: {tools}.",
+    "policies.pending.bulk_unknown_token": "Již nečeká na vyřízení: {tools}.",
     "visibility.errors.reach_server": "Nepodařilo se dosáhnout serveru: {message}",
     "visibility.errors.corrupt_suffix": " (soubor entity_visibility.json se zdá být poškozený; upravte jej nebo smažte v datovém adresáři serveru)",
     "visibility.errors.load_detail": "Nepodařilo se načíst konfiguraci viditelnosti: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Správa Assist",
-      "description": "Spravujte Assist prostřednictvím vlastních příkazů WebSocket a služeb jeho integrací: kanálů, konverzačních agentů, hlasových enginů"
+      "description": "Správa služby Assist prostřednictvím příkazů WebSocket a služeb jejích integrací a volání nástrojů registru rozhraní LLM API"
     },
     "ha_manage_radio": {
       "title": "Spravovat rádia (Z-Wave / Zigbee / Matter / Thread)",

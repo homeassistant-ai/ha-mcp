@@ -308,9 +308,8 @@ class ZoneTools:
     ) -> dict[str, Any] | None:
         """Serve ha_get_zone from the component's helpers_list; ``None`` ⇒ legacy.
 
-        Error taxonomy mirrors ``_list_helpers_via_component`` in
-        tools_config_helpers (§ 4). ``zone`` is always in the collection
-        universe, so there is a legacy fallback for every failure:
+        ``zone`` is always in the collection universe, so there is a legacy
+        fallback for every failure:
 
         - ``unknown_command`` (cached caps went stale after a component
           downgrade): invalidate the caps and return ``None`` so the caller

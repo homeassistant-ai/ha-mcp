@@ -1,86 +1,4 @@
 {
-  "custom_components/ha_mcp_tools/__init__.py": [
-    {
-      "expr": "{'error': f\"Theme path '{rel_path}' has a dot-prefixed file or directory segment. Home Assistant's !include_dir_merge_named skips any path segment whose name starts with '.', so it would never load. Use a path with no dot-prefixed segment.\"}",
-      "line": 1546,
-      "rule": "result-prose",
-      "symbol": "_check_edit_yaml_containment"
-    }
-  ],
-  "custom_components/ha_mcp_tools/app_ingress.py": [
-    {
-      "expr": "_FRAMING_HEADERS = frozenset({'content-encoding', 'content-length', 'transfer-encoding'})",
-      "line": 32,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "custom_components/ha_mcp_tools/automation_config.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 41,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "_DOMAINS = ('automation', 'script')",
-      "line": 41,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "_REFERENCES = ('entities', 'devices', 'areas', 'floors', 'labels')",
-      "line": 49,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "custom_components/ha_mcp_tools/config_file_items.py": [
-    {
-      "expr": "('automation', 'scene', 'script')",
-      "line": 47,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "_DOMAINS = ('automation', 'scene', 'script')",
-      "line": 47,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "custom_components/ha_mcp_tools/config_keys.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 20,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "DOMAINS = ('automation', 'script')",
-      "line": 20,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "custom_components/ha_mcp_tools/config_references.py": [
-    {
-      "expr": "('automation', 'script', 'scene')",
-      "line": 41,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "_KINDS = ('automation', 'script', 'scene')",
-      "line": 41,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
   "custom_components/ha_mcp_tools/entity_restore.py": [
     {
       "expr": "('name', 'icon', 'area_id', 'device_class')",
@@ -101,54 +19,6 @@
       "line": 146,
       "rule": "result-prose",
       "symbol": "write_entry"
-    }
-  ],
-  "custom_components/ha_mcp_tools/file_post_action.py": [
-    {
-      "expr": "{'warnings': [f'Home Assistant loads only *.jinja files from custom_templates/, so templates cannot import {rel_path}.']}",
-      "line": 138,
-      "rule": "result-prose",
-      "symbol": "_custom_template_action"
-    },
-    {
-      "expr": "{'warnings': [f'{rel_path} is {size:,} bytes; Home Assistant skips custom templates over {limit:,} bytes, so templates cannot import it.']}",
-      "line": 148,
-      "rule": "result-prose",
-      "symbol": "_custom_template_action"
-    },
-    {
-      "expr": "{'warnings': [f\"No YAML dashboard names {rel_path} as its file (files a dashboard !includes were not checked). A dashboard is added under lovelace: dashboards: (ha_config_set_yaml, yaml_path 'lovelace.dashboards.<url_path>') and needs a restart.\"]}",
-      "line": 191,
-      "rule": "result-prose",
-      "symbol": "_dashboard_action"
-    },
-    {
-      "expr": "{'warnings': [f'Home Assistant serves www/ at /local/ only if the folder existed when it started, so /local/{normalized[4:]} is not served until Home Assistant restarts.']}",
-      "line": 296,
-      "rule": "result-prose",
-      "symbol": "after_file_write"
-    }
-  ],
-  "custom_components/ha_mcp_tools/flow_step.py": [
-    {
-      "expr": "('form', 'menu')",
-      "line": 39,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a FlowResultType value"
-    },
-    {
-      "expr": "_OPEN_STEP_TYPES = ('form', 'menu')",
-      "line": 39,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "answer.get('type') == 'create_entry'",
-      "line": 469,
-      "rule": "core-value",
-      "symbol": "_send",
-      "why": "FlowResultType value compared with 'type'"
     }
   ],
   "custom_components/ha_mcp_tools/helper_collections.py": [
@@ -173,31 +43,6 @@
       "why": "every value is a RegistryEntry value"
     }
   ],
-  "custom_components/ha_mcp_tools/log_time_window.py": [
-    {
-      "expr": "{'error': f\"Core's log file could not be read ({type(exc).__name__}).\"}",
-      "line": 56,
-      "rule": "result-prose",
-      "symbol": "_file_source"
-    }
-  ],
-  "custom_components/ha_mcp_tools/websocket_api/dashboards.py": [
-    {
-      "expr": "_NAMED_CARD_MAP_KEYS = frozenset({'custom_fields', 'states'})",
-      "line": 36,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "custom_components/ha_mcp_tools/websocket_api/search_config.py": [
-    {
-      "expr": "('id', 'name', 'icon')",
-      "line": 180,
-      "rule": "core-value",
-      "symbol": "_scene_match_corpus",
-      "why": "every value is a RegistryEntry value"
-    }
-  ],
   "custom_components/ha_mcp_tools/websocket_api/services.py": [
     {
       "expr": "('name', 'description')",
@@ -212,21 +57,6 @@
       "rule": "core-value",
       "symbol": "_target_ids",
       "why": "every value is a Selector value"
-    }
-  ],
-  "custom_components/ha_mcp_tools/websocket_api/visibility.py": [
-    {
-      "expr": "frozenset({'config', 'diagnostic'})",
-      "line": 22,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a EntityCategory value"
-    },
-    {
-      "expr": "_KNOWN_ENTITY_CATEGORIES = frozenset({'config', 'diagnostic'})",
-      "line": 22,
-      "rule": "string-list",
-      "symbol": "<module>"
     }
   ],
   "src/ha_mcp/backup_entities.py": [
@@ -253,31 +83,6 @@
       "why": "every value is a RegistryEntry value"
     }
   ],
-  "src/ha_mcp/backup_flow_helpers.py": [
-    {
-      "expr": "('entity_id', 'unique_id', 'name', 'original_name')",
-      "line": 187,
-      "rule": "core-value",
-      "symbol": "_fetch_flow_helper",
-      "why": "every value is a RegistryEntry value"
-    },
-    {
-      "expr": "('name', 'original_name')",
-      "line": 324,
-      "rule": "core-value",
-      "symbol": "_flow_saved_entities",
-      "why": "every value is a RegistryEntry value"
-    }
-  ],
-  "src/ha_mcp/backup_groups.py": [
-    {
-      "expr": "('name', 'icon')",
-      "line": 27,
-      "rule": "core-value",
-      "symbol": "restore_group",
-      "why": "every value is a RegistryEntry value"
-    }
-  ],
   "src/ha_mcp/backup_manager.py": [
     {
       "expr": "frozenset({'created_at', 'modified_at'})",
@@ -285,14 +90,6 @@
       "rule": "core-value",
       "symbol": "<module>",
       "why": "every value is a RegistryEntry value"
-    }
-  ],
-  "src/ha_mcp/client/admin_routes.py": [
-    {
-      "expr": "_ANY_METHOD = frozenset({'GET', 'POST', 'PUT', 'PATCH', 'DELETE'})",
-      "line": 16,
-      "rule": "string-list",
-      "symbol": "<module>"
     }
   ],
   "src/ha_mcp/client/rest_client.py": [
@@ -313,77 +110,12 @@
       "why": "every value is a integration domain value"
     }
   ],
-  "src/ha_mcp/tools/addon_configuration.py": [
-    {
-      "expr": "create_validation_error(f\"Unknown app options: {ignored}. See ha_get_app for this app's schema.\", parameter='configuration')",
-      "line": 91,
-      "rule": "refusal",
-      "symbol": "prepare_app_options"
-    }
-  ],
   "src/ha_mcp/tools/app_supervisor_calls.py": [
     {
       "expr": "create_validation_error(f'{parameter!r} must be a valid Supervisor slug.', parameter=parameter, details=\"Use only ASCII letters, numbers, hyphens, underscores, and periods; the complete value cannot be '.' or '..'.\")",
       "line": 83,
       "rule": "refusal",
       "symbol": "_validate_supervisor_slug"
-    }
-  ],
-  "src/ha_mcp/tools/backup_snapshot.py": [
-    {
-      "expr": "'hassio' in config['components']",
-      "line": 101,
-      "rule": "core-value",
-      "symbol": "_automatic_backup_settings",
-      "why": "integration domain value compared with 'components'"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Backup not started: ' + '; '.join(reasons), context={'parts': parts})",
-      "line": 444,
-      "rule": "refusal",
-      "symbol": "_check_custom_parts"
-    },
-    {
-      "expr": "warnings.append(f'Home Assistant names an automatic backup itself; the name {given_name!r} was not used')",
-      "line": 524,
-      "rule": "result-prose",
-      "symbol": "create_backup"
-    }
-  ],
-  "src/ha_mcp/tools/backup_update_settings.py": [
-    {
-      "expr": "create_error_response(ErrorCode.RESOURCE_NOT_FOUND, \"Home Assistant's backup-before-update settings need a Supervisor installation (Home Assistant OS or Supervised); this Home Assistant has none.\", context={'ha_error_code': code})",
-      "line": 71,
-      "rule": "result-prose",
-      "symbol": "_raise_refusal"
-    }
-  ],
-  "src/ha_mcp/tools/best_practice_checker.py": [
-    {
-      "expr": "_TARGET_FIELDS = ('entity_id', 'device_id', 'area_id', 'floor_id', 'label_id')",
-      "line": 142,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "_SERVICE_KEYS = ('service', 'action')",
-      "line": 146,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "('variables', 'trigger_variables')",
-      "line": 211,
-      "rule": "core-value",
-      "symbol": "check_automation_config",
-      "why": "every value is a automation config value"
-    },
-    {
-      "expr": "platform == 'template'",
-      "line": 690,
-      "rule": "core-value",
-      "symbol": "_check_triggers",
-      "why": "integration domain value compared with 'platform'"
     }
   ],
   "src/ha_mcp/tools/blueprint_substitute.py": [
@@ -393,14 +125,6 @@
       "rule": "core-value",
       "symbol": "take_control_config",
       "why": "every value is a automation config value"
-    }
-  ],
-  "src/ha_mcp/tools/blueprint_write.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Invalid URL format. URL must start with http:// or https://', context={'url': url})",
-      "line": 270,
-      "rule": "refusal",
-      "symbol": "import_blueprint"
     }
   ],
   "src/ha_mcp/tools/bulk_selector.py": [
@@ -416,24 +140,6 @@
       "rule": "core-value",
       "symbol": "_load_hidden_entities",
       "why": "'hidden_by' tested against None"
-    }
-  ],
-  "src/ha_mcp/tools/component_config_reads.py": [
-    {
-      "expr": "m.get('platform') == 'homeassistant'",
-      "line": 158,
-      "rule": "core-value",
-      "symbol": "scenes_with_id",
-      "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/tools/component_flow.py": [
-    {
-      "expr": "step.get('type') != 'form'",
-      "line": 67,
-      "rule": "core-value",
-      "symbol": "_shown",
-      "why": "FlowResultType value compared with 'type'"
     }
   ],
   "src/ha_mcp/tools/config_entry_flow.py": [
@@ -459,52 +165,6 @@
       "why": "Selector value compared with 'type'"
     }
   ],
-  "src/ha_mcp/tools/config_file_visibility.py": [
-    {
-      "expr": "_CORE_FORMATTED = frozenset({'created', 'breaks_in_ha_version', 'dismissed_version', 'severity', 'level'})",
-      "line": 150,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "src/ha_mcp/tools/config_flows_in_progress.py": [
-    {
-      "expr": "{'message': f'Ignored; Home Assistant keeps it as the ignored entry {title!r}'}",
-      "line": 155,
-      "rule": "result-prose",
-      "symbol": "ignore_flow"
-    }
-  ],
-  "src/ha_mcp/tools/config_helpers/core_payload.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, message, context=_simple_helper_error_context(helper_type, **context))",
-      "line": 113,
-      "rule": "refusal",
-      "symbol": "_reject"
-    }
-  ],
-  "src/ha_mcp/tools/config_helpers/create.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'name cannot be blank.', context=_simple_helper_error_context(helper_type))",
-      "line": 117,
-      "rule": "refusal",
-      "symbol": "_execute_create_simple_helper"
-    }
-  ],
-  "src/ha_mcp/tools/config_helpers/update.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'name cannot be blank. Omit it to keep the current name.', context=_simple_helper_error_context(helper_type))",
-      "line": 242,
-      "rule": "refusal",
-      "symbol": "_execute_update_simple_helper"
-    },
-    {
-      "expr": "warnings.append(f\"Home Assistant kept the {helper_type}'s icon {updated_data['icon']}: its update keeps a stored icon, as the {helper_type} dialog does, so it can be changed but not removed.\")",
-      "line": 397,
-      "rule": "result-prose",
-      "symbol": "_note_kept_icon"
-    }
-  ],
   "src/ha_mcp/tools/config_write_errors.py": [
     {
       "expr": "create_error_response(code=ErrorCode.CONFIG_MISSING_REQUIRED_FIELDS, message=message, details=\"Config contains 'sequence', which belongs to scripts. Automations use 'triggers' and 'actions'; scripts use 'sequence'.\", suggestions=suggestions, context=context)",
@@ -513,32 +173,13 @@
       "symbol": "reject_sequence_misroute"
     }
   ],
-  "src/ha_mcp/tools/dashboard_list_checks.py": [
-    {
-      "expr": "_STACK_CARD_TYPES = frozenset({'vertical-stack', 'horizontal-stack', 'grid'})",
-      "line": 15,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "_CARD_WRAPPER_TYPES = frozenset({'conditional', 'entity-filter'})",
-      "line": 17,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
   "src/ha_mcp/tools/dashboard_read_errors.py": [
     {
       "expr": "create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Failed to read the Home Assistant dashboard registry', suggestions=['Retry the operation', 'Check the Home Assistant connection and logs', 'Use ha_config_get_dashboard(list_only=True) to verify registry access'], context={'action': action, 'url_path': url_path})",
-      "line": 71,
+      "frozen": true,
+      "line": 81,
       "rule": "result-prose",
       "symbol": "raise_registry_read_error"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"Dashboard '{url_path}' is a YAML-mode dashboard\", details='It is defined in configuration.yaml; the Home Assistant API cannot delete it.', context={'action': 'delete', 'url_path': url_path})",
-      "line": 98,
-      "rule": "refusal",
-      "symbol": "raise_unresolved_delete"
     }
   ],
   "src/ha_mcp/tools/device_control.py": [
@@ -593,29 +234,12 @@
       "why": "every value is a integration domain value"
     }
   ],
-  "src/ha_mcp/tools/entity_removal.py": [
-    {
-      "expr": "platform == 'zone'",
-      "line": 65,
-      "rule": "core-value",
-      "symbol": "_stored_helper_note",
-      "why": "integration domain value compared with 'platform'"
-    }
-  ],
   "src/ha_mcp/tools/entity_update_fields.py": [
     {
       "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"{unit!r} is not among the units Home Assistant lists for {entity_id}'s {option}\", context=context, suggestions=[f\"Use one of: {', '.join(named)}\" if named else 'Home Assistant lists no units this entity converts to'])",
       "line": 206,
       "rule": "refusal",
       "symbol": "_refuse_unit"
-    }
-  ],
-  "src/ha_mcp/tools/event_call.py": [
-    {
-      "expr": "create_validation_error('event_type cannot be empty or whitespace', parameter='event_type')",
-      "line": 298,
-      "rule": "refusal",
-      "symbol": "EventCallMixin.ha_call_event"
     }
   ],
   "src/ha_mcp/tools/flow_catalog.py": [
@@ -673,50 +297,6 @@
       "why": "ConfigEntrySource value compared with 'source'"
     }
   ],
-  "src/ha_mcp/tools/hacs_github.py": [
-    {
-      "expr": "state != 'loaded'",
-      "line": 41,
-      "rule": "core-value",
-      "symbol": "_unanswered_why",
-      "why": "ConfigEntryState value compared with 'state'"
-    },
-    {
-      "expr": "outcome.step.get('type') == 'form'",
-      "line": 120,
-      "rule": "core-value",
-      "symbol": "connect_github",
-      "why": "FlowResultType value compared with 'type'"
-    }
-  ],
-  "src/ha_mcp/tools/hacs_writes.py": [
-    {
-      "expr": "{'note': 'Restart Home Assistant to load an integration. The Marketplace registers a dashboard card as a resource itself (storage mode); clear the browser cache to load it.'}",
-      "line": 160,
-      "rule": "result-prose",
-      "symbol": "download"
-    },
-    {
-      "expr": "{'note': 'Files are deleted, but an already-loaded integration module persists until the next Home Assistant restart.'}",
-      "line": 179,
-      "rule": "result-prose",
-      "symbol": "remove"
-    },
-    {
-      "expr": "{'note': \"The Marketplace re-read this repository's releases from GitHub; a newer release now shows there and, once installed, on its update entity.\"}",
-      "line": 205,
-      "rule": "result-prose",
-      "symbol": "update_information"
-    }
-  ],
-  "src/ha_mcp/tools/history_pages.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'The target matches no entities', context=missing, suggestions=['Core resolves a target to its primary entities only; name a diagnostic or configuration entity in entity_ids'])",
-      "line": 45,
-      "rule": "refusal",
-      "symbol": "resolve_entities"
-    }
-  ],
   "src/ha_mcp/tools/ignored_entries.py": [
     {
       "expr": "entry.get('source') == 'ignore'",
@@ -737,65 +317,6 @@
       "line": 30,
       "rule": "refusal",
       "symbol": "refuse_ignored_entry"
-    }
-  ],
-  "src/ha_mcp/tools/integration_flow_steps.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, message, context={'flow_id': flow_id})",
-      "line": 259,
-      "rule": "refusal",
-      "symbol": "_refuse"
-    }
-  ],
-  "src/ha_mcp/tools/integration_set_flow.py": [
-    {
-      "expr": "(flow.get('context') or {}).get('source') == 'reauth'",
-      "line": 51,
-      "rule": "core-value",
-      "symbol": "_entry_target",
-      "why": "ConfigEntrySource value compared with 'source'"
-    }
-  ],
-  "src/ha_mcp/tools/integration_ws_commands.py": [
-    {
-      "expr": "create_validation_error(f\"'{command}' is not a WebSocket command or a service: \" + ', '.join((f'{key} {reason}' for key, reason in errors.items())), parameter='command')",
-      "line": 384,
-      "rule": "refusal",
-      "symbol": "_message"
-    }
-  ],
-  "src/ha_mcp/tools/loaded_config.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 40,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    }
-  ],
-  "src/ha_mcp/tools/log_common.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"Invalid app slug '{slug}': use only ASCII letters, numbers, hyphens, underscores and periods, and not '.' or '..' alone\", suggestions=[\"Provide the app (add-on) slug, e.g. slug='core_mosquitto'\", 'Use ha_get_app() to list installed app slugs'])",
-      "line": 172,
-      "rule": "refusal",
-      "symbol": "_validate_log_slug"
-    }
-  ],
-  "src/ha_mcp/tools/log_sources_logbook.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'The Logbook context filter must be a valid Home Assistant context ID.')",
-      "line": 92,
-      "rule": "refusal",
-      "symbol": "LogbookLogSourceMixin._validate_logbook_filters"
-    }
-  ],
-  "src/ha_mcp/tools/reference_validator.py": [
-    {
-      "expr": "('automation', 'script', 'scene')",
-      "line": 22,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
     }
   ],
   "src/ha_mcp/tools/scene_checks.py": [
@@ -847,18 +368,11 @@
       "why": "integration domain value compared with 'platform'"
     }
   ],
-  "src/ha_mcp/tools/script_sequence_run.py": [
-    {
-      "expr": "_PAYLOAD_KEYS = frozenset({'data', 'data_template', 'event_data', 'event_data_template', 'variables', 'for_each'})",
-      "line": 29,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
   "src/ha_mcp/tools/search/notes.py": [
     {
       "expr": "{'automation', 'script'}",
-      "line": 20,
+      "frozen": true,
+      "line": 19,
       "rule": "core-value",
       "symbol": "_check_editor_body_support",
       "why": "every value is a integration domain value"
@@ -867,6 +381,7 @@
   "src/ha_mcp/tools/search/response.py": [
     {
       "expr": "entry.get('hidden_by') is not None",
+      "frozen": true,
       "line": 473,
       "rule": "core-value",
       "symbol": "_build_hidden_ids",
@@ -876,6 +391,7 @@
   "src/ha_mcp/tools/smart_search/_deep.py": [
     {
       "expr": "['input_boolean', 'input_number', 'input_select', 'input_text', 'input_datetime', 'input_button']",
+      "frozen": true,
       "line": 890,
       "rule": "core-value",
       "symbol": "DeepSearchMixin._deep_search_helpers",
@@ -885,6 +401,7 @@
   "src/ha_mcp/tools/smart_search/_entities.py": [
     {
       "expr": "hidden_by is not None",
+      "frozen": true,
       "line": 188,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._filter_hidden_entities",
@@ -892,6 +409,7 @@
     },
     {
       "expr": "entry.get('hidden_by') is not None",
+      "frozen": true,
       "line": 350,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._fetch_search_entities",
@@ -899,6 +417,7 @@
     },
     {
       "expr": "entry.get('hidden_by') is not None",
+      "frozen": true,
       "line": 524,
       "rule": "core-value",
       "symbol": "EntitySearchMixin.get_entities_by_area",
@@ -906,6 +425,7 @@
     },
     {
       "expr": "reg_info.get('hidden_by') is not None",
+      "frozen": true,
       "line": 825,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._resolve_entity_areas",
@@ -931,6 +451,7 @@
   "src/ha_mcp/tools/smart_search/_scenes.py": [
     {
       "expr": "entry.get('platform') == 'homeassistant'",
+      "frozen": true,
       "line": 130,
       "rule": "core-value",
       "symbol": "SceneSearchMixin._index_scene_registry_entry",
@@ -960,22 +481,16 @@
   ],
   "src/ha_mcp/tools/system_health_sections.py": [
     {
-      "expr": "{'error': 'Supervisor is not available on this installation'}",
-      "line": 348,
-      "rule": "result-prose",
-      "symbol": "read_supervisor"
-    },
-    {
       "expr": "{'error': f'Matter integration not available or error: {exc}'}",
       "frozen": true,
-      "line": 435,
+      "line": 460,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "e.get('disabled_by') is None",
       "frozen": true,
-      "line": 441,
+      "line": 466,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "'disabled_by' tested against None"
@@ -983,7 +498,7 @@
     {
       "expr": "e.get('source') != 'ignore'",
       "frozen": true,
-      "line": 442,
+      "line": 467,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "ConfigEntrySource value compared with 'source'"
@@ -991,14 +506,14 @@
     {
       "expr": "{'error': 'No enabled Matter config entry found'}",
       "frozen": true,
-      "line": 447,
+      "line": 472,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "entry.get('state') != 'loaded'",
       "frozen": true,
-      "line": 449,
+      "line": 474,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "ConfigEntryState value compared with 'state'"
@@ -1006,14 +521,14 @@
     {
       "expr": "{'error': f'Matter network topology not available: {exc}'}",
       "frozen": true,
-      "line": 454,
+      "line": 479,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "entry.get('disabled_by') is None",
       "frozen": true,
-      "line": 519,
+      "line": 544,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "'disabled_by' tested against None"
@@ -1021,7 +536,7 @@
     {
       "expr": "entry.get('source') != 'ignore'",
       "frozen": true,
-      "line": 520,
+      "line": 545,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "ConfigEntrySource value compared with 'source'"
@@ -1029,82 +544,30 @@
     {
       "expr": "zwave_network['error'] = 'No enabled Z-Wave JS config entry found'",
       "frozen": true,
-      "line": 526,
+      "line": 551,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zwave_network['error'] = f'Z-Wave JS integration not available or error: {e}'",
       "frozen": true,
-      "line": 538,
+      "line": 563,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zha_network['hint'] = f\"Showing {device_limit} of {total} devices. Use ha_get_device(integration='zha') for full device list.\"",
       "frozen": true,
-      "line": 629,
+      "line": 654,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
     },
     {
       "expr": "zha_network['error'] = f'ZHA integration not available or error: {e}'",
       "frozen": true,
-      "line": 636,
+      "line": 661,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
-    }
-  ],
-  "src/ha_mcp/tools/system_restart.py": [
-    {
-      "expr": "warnings.append('Safe mode loads no custom integrations, and this server is one: it stays down until Home Assistant is next restarted normally.')",
-      "line": 94,
-      "rule": "result-prose",
-      "symbol": "_embedded_precheck"
-    },
-    {
-      "expr": "{'message': 'Home Assistant restart initiated. The system will be unavailable for 1-5 minutes.'}",
-      "line": 219,
-      "rule": "result-prose",
-      "symbol": "restart_home_assistant"
-    },
-    {
-      "expr": "{'warnings': ['Wait 1-5 minutes for Home Assistant to restart.']}",
-      "line": 241,
-      "rule": "result-prose",
-      "symbol": "restart_home_assistant"
-    }
-  ],
-  "src/ha_mcp/tools/tools_addons.py": [
-    {
-      "expr": "_CORE_REPOSITORY_SOURCES = frozenset({'core', 'https://github.com/home-assistant/apps', 'https://github.com/home-assistant/addons'})",
-      "line": 93,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_FAILED, f\"App (add-on) '{addon_name}' does not support Ingress\", suggestions=ingress_suggestions, context={'slug': slug})",
-      "line": 220,
-      "rule": "refusal",
-      "symbol": "_validate_addon_access"
-    },
-    {
-      "expr": "create_validation_error(\"'registry' is the registry's bare hostname, without a path.\", parameter='registry')",
-      "line": 1545,
-      "rule": "refusal",
-      "symbol": "AddOnTools._execute_registry_action"
-    },
-    {
-      "expr": "{'message': f\"Configuration submitted for app (add-on) '{slug}'. Start or restart the app for configuration changes to take effect.\"}",
-      "line": 1984,
-      "rule": "result-prose",
-      "symbol": "AddOnTools._execute_config_mode"
-    },
-    {
-      "expr": "create_validation_error(f\"Invalid HTTP method: {method}. Must be one of: {', '.join(sorted(valid_methods))}\", parameter='method')",
-      "line": 2401,
-      "rule": "refusal",
-      "symbol": "AddOnTools._execute_http_proxy"
     }
   ],
   "src/ha_mcp/tools/tools_areas.py": [
@@ -1114,29 +577,6 @@
       "line": 323,
       "rule": "result-prose",
       "symbol": "AreaTools._core_area_floor_registries"
-    }
-  ],
-  "src/ha_mcp/tools/tools_assist_pipeline.py": [
-    {
-      "expr": "('assist_pipeline', 'assist_satellite', 'conversation', 'stt', 'tts', 'wake_word', 'timer_list', 'wyoming', 'cloud')",
-      "line": 51,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, '; '.join(problems), context={'command': command}, suggestions=list(problems.values()))",
-      "line": 110,
-      "rule": "refusal",
-      "symbol": "_refuse_unusable_input"
-    }
-  ],
-  "src/ha_mcp/tools/tools_camera.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f'Invalid entity_id format: {entity_id}. Expected camera.entity_name or image.entity_name.')",
-      "line": 207,
-      "rule": "refusal",
-      "symbol": "CameraTools.ha_get_camera_image"
     }
   ],
   "src/ha_mcp/tools/tools_config_automations.py": [
@@ -1151,82 +591,6 @@
       "line": 1387,
       "rule": "refusal",
       "symbol": "AutomationConfigTools._check_scene_create_misroute"
-    }
-  ],
-  "src/ha_mcp/tools/tools_config_dashboards.py": [
-    {
-      "expr": "_NON_CARD_CHILD_KEYS = ('elements',)",
-      "line": 286,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "result['note'] = 'Home Assistant re-registers its auto-generated default dashboard at /lovelace.'",
-      "line": 3675,
-      "rule": "result-prose",
-      "symbol": "DashboardConfigTools.ha_config_delete_dashboard"
-    }
-  ],
-  "src/ha_mcp/tools/tools_config_scenes.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 1169,
-      "rule": "core-value",
-      "symbol": "ConfigSceneTools.ha_config_remove_scene",
-      "why": "every value is a integration domain value"
-    }
-  ],
-  "src/ha_mcp/tools/tools_energy.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"A device list would use the same meter or power sensor twice: {', '.join(repeats)}\", context={'mode': 'set', 'dry_run': dry_run, 'repeats': repeats}, suggestions=['Each device of a list has its own meter and power sensor, as in Settings > Energy'])",
-      "line": 73,
-      "rule": "refusal",
-      "symbol": "_refuse_new_repeats"
-    }
-  ],
-  "src/ha_mcp/tools/tools_entities.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 231,
-      "rule": "core-value",
-      "symbol": "_validate_enabled_constraint",
-      "why": "every value is a integration domain value"
-    }
-  ],
-  "src/ha_mcp/tools/tools_groups.py": [
-    {
-      "expr": "result['warnings'] = [f'{entity_id} is defined in YAML: group.reload and a restart rebuild it from YAML and drop this change.']",
-      "line": 367,
-      "rule": "result-prose",
-      "symbol": "GroupTools.ha_config_set_group"
-    },
-    {
-      "expr": "result['warnings'] = [f'{entity_id} is defined in YAML: group.reload and a restart bring it back.']",
-      "line": 483,
-      "rule": "result-prose",
-      "symbol": "GroupTools.ha_config_remove_group"
-    }
-  ],
-  "src/ha_mcp/tools/tools_logs_manage.py": [
-    {
-      "expr": "_STATISTIC_KEYS = ('statistic_id', 'statistic_ids')",
-      "line": 101,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "src/ha_mcp/tools/tools_registry.py": [
-    {
-      "expr": "_SUMMARY_FIELDS = frozenset({'id', 'name', 'name_by_user', 'manufacturer', 'model', 'area_id', 'effective_area_id', 'disabled_by', 'parent_device_id', 'via_device_id'})",
-      "line": 119,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "{'note': 'Remember: Device rename does NOT cascade to entities. Use ha_set_entity(new_entity_id=...) to rename entities.'}",
-      "line": 632,
-      "rule": "result-prose",
-      "symbol": "RegistryTools._update_device_internal"
     }
   ],
   "src/ha_mcp/tools/tools_service.py": [
@@ -1254,59 +618,6 @@
       "line": 729,
       "rule": "refusal",
       "symbol": "ServiceTools._validate_service_call_params"
-    }
-  ],
-  "src/ha_mcp/tools/tools_system.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"Invalid reload target: Home Assistant has no '{target}.reload' service\" + (f\". Did you mean '{domain}'?\" if domain in reloadable else ''), context={'target': target, 'valid_targets': valid_targets}, suggestions=[f\"Use one of: {', '.join(valid_targets)}\", 'An integration that is not loaded has no reload service: restart Home Assistant (ha_restart) to load its first YAML block'])",
-      "line": 326,
-      "rule": "refusal",
-      "symbol": "SystemTools._reloadable_domain"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.SERVICE_CALL_FAILED, f'Config entry {entry_id} cannot be reloaded (the integration does not support reload)', context={'entry_id': entry_id}, suggestions=['Restart Home Assistant (ha_restart) to apply changes to this integration'])",
-      "line": 414,
-      "rule": "result-prose",
-      "symbol": "SystemTools._reload_config_entry"
-    },
-    {
-      "expr": "{'message': f'Config entry {entry_id} cannot be hot-reloaded; a Home Assistant restart is required for changes to take effect'}",
-      "line": 441,
-      "rule": "result-prose",
-      "symbol": "SystemTools._reload_config_entry"
-    },
-    {
-      "expr": "{'message': 'System health baseline unavailable.'}",
-      "line": 597,
-      "rule": "result-prose",
-      "symbol": "SystemTools.ha_get_system_health"
-    },
-    {
-      "expr": "{'warnings': ['system_health baseline unavailable; returning only the sections that do not need it.']}",
-      "line": 598,
-      "rule": "result-prose",
-      "symbol": "SystemTools.ha_get_system_health"
-    },
-    {
-      "expr": "disabled_by is not None",
-      "line": 1200,
-      "rule": "core-value",
-      "symbol": "SystemTools._classify_registry_entries",
-      "why": "'disabled_by' tested against None"
-    },
-    {
-      "expr": "dead['note'] = \"Excludes 'unknown'-state entities and merely-offline devices (bare 'unavailable' without 'restored'). Entries can appear under stale_restored transiently right after a restart; re-run if HA restarted recently. Remove a confirmed-dead entity with ha_remove_entity(entity_id).\"",
-      "line": 1325,
-      "rule": "result-prose",
-      "symbol": "SystemTools._fetch_dead_entities"
-    }
-  ],
-  "src/ha_mcp/tools/tools_todo.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"Invalid entity_id: {entity_id}. Must start with 'todo.'\", context={'entity_id': entity_id}, suggestions=['Use ha_get_todo() to find valid todo list entity IDs'])",
-      "line": 112,
-      "rule": "refusal",
-      "symbol": "_require_todo_entity"
     }
   ],
   "src/ha_mcp/tools/tools_traces.py": [
@@ -1339,96 +650,14 @@
       "why": "every value is a integration domain value"
     }
   ],
-  "src/ha_mcp/tools/tools_updates.py": [
-    {
-      "expr": "row['platform'] == 'hassio'",
-      "line": 272,
-      "rule": "core-value",
-      "symbol": "UpdateTools._list_updates",
-      "why": "integration domain value compared with 'platform'"
-    },
-    {
-      "expr": "row['platform'] == 'hassio'",
-      "line": 640,
-      "rule": "core-value",
-      "symbol": "UpdateTools._refresh_updates",
-      "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/tools/tools_zones.py": [
-    {
-      "expr": "_OCCUPANCY_ATTRS = ('persons', 'device_trackers')",
-      "line": 53,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "e.get('platform') == 'zone'",
-      "line": 505,
-      "rule": "core-value",
-      "symbol": "ZoneTools._zone_registry",
-      "why": "integration domain value compared with 'platform'"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f'Zone {entity_id} is the home zone of the general settings, not a stored zone, so it cannot be removed; ha_set_zone changes only its latitude, longitude and radius.', context={'zone_id': zone_id, 'entity_id': entity_id})",
-      "line": 574,
-      "rule": "result-prose",
-      "symbol": "ZoneTools._resolve_zone"
-    },
-    {
-      "expr": "create_validation_error('name cannot be blank.', context={'zone_id': zone_id})",
-      "line": 719,
-      "rule": "refusal",
-      "symbol": "ZoneTools.ha_set_zone"
-    }
-  ],
-  "src/ha_mcp/tools/trace_lookup.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 196,
-      "rule": "core-value",
-      "symbol": "resolve_global_context",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('automation', 'script')",
-      "line": 221,
-      "rule": "core-value",
-      "symbol": "_core_global_context",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('automation', 'script')",
-      "line": 277,
-      "rule": "core-value",
-      "symbol": "_raise_global_context_not_found",
-      "why": "every value is a integration domain value"
-    }
-  ],
   "src/ha_mcp/tools/update_categories.py": [
     {
       "expr": "platform == 'hassio'",
-      "line": 22,
+      "frozen": true,
+      "line": 39,
       "rule": "core-value",
       "symbol": "categorize_update",
       "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/tools/update_channel.py": [
-    {
-      "expr": "create_error_response(ErrorCode.RESOURCE_NOT_FOUND, \"Supervisor's release channel needs a Supervisor installation (Home Assistant OS or Supervised); this Home Assistant has none.\", context={'ha_error_code': UNKNOWN_COMMAND_CODE})",
-      "line": 26,
-      "rule": "result-prose",
-      "symbol": "_supervisor"
-    }
-  ],
-  "src/ha_mcp/tools/update_repairs.py": [
-    {
-      "expr": "step.get('type') == 'create_entry'",
-      "line": 137,
-      "rule": "core-value",
-      "symbol": "_finished",
-      "why": "FlowResultType value compared with 'type'"
     }
   ],
   "src/ha_mcp/tools/util_helpers.py": [
@@ -1437,36 +666,6 @@
       "line": 385,
       "rule": "string-list",
       "symbol": "<module>"
-    }
-  ],
-  "src/ha_mcp/tools/zone_home.py": [
-    {
-      "expr": "('latitude', 'longitude', 'radius')",
-      "line": 18,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a zone storage collection value"
-    },
-    {
-      "expr": "HOME_ZONE_FIELDS = ('latitude', 'longitude', 'radius')",
-      "line": 18,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_validation_error(f\"The home zone takes only {', '.join(HOME_ZONE_FIELDS)}; {', '.join(others)} cannot be set on it\", context={'zone_id': zone_id, 'refused_fields': others}, suggestions=['Pass only latitude, longitude and radius for zone.home', \"The home zone's name is the location name under Settings > System > General\"])",
-      "line": 35,
-      "rule": "refusal",
-      "symbol": "set_home_zone"
-    }
-  ],
-  "src/ha_mcp/transforms/component_helpers.py": [
-    {
-      "expr": "('name', 'icon')",
-      "line": 66,
-      "rule": "core-value",
-      "symbol": "render_core_keys",
-      "why": "every value is a RegistryEntry value"
     }
   ],
   "src/ha_mcp/utils/domain_handlers.py": [
@@ -1488,43 +687,14 @@
   "src/ha_mcp/utils/fuzzy_search.py": [
     {
       "expr": "hidden_by is not None",
+      "frozen": true,
       "line": 43,
       "rule": "core-value",
       "symbol": "apply_hidden_penalty",
       "why": "'hidden_by' tested against None"
     }
   ],
-  "src/ha_mcp/visibility/identifier_aliases.py": [
-    {
-      "expr": "frozenset({'script', 'scene'})",
-      "line": 47,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "frozenset({'script', 'automation'})",
-      "line": 49,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    }
-  ],
   "src/ha_mcp/visibility/resolver.py": [
-    {
-      "expr": "frozenset({'config', 'diagnostic'})",
-      "line": 29,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a EntityCategory value"
-    },
-    {
-      "expr": "frozenset({'climate', 'cover', 'fan', 'humidifier', 'light', 'media_player', 'scene', 'switch', 'todo', 'vacuum', 'water_heater'})",
-      "line": 37,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
     {
       "expr": "entry.get('entity_category') is not None",
       "frozen": true,
