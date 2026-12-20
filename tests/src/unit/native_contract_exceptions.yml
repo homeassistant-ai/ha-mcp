@@ -787,7 +787,7 @@ exceptions:
 - path: custom_components/ha_mcp_tools/websocket_api/lookups.py
   rule: string-list
   symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''blueprint_text'', ''device_registry_child_semantics'', ''effective_area_ids'', ''entity_enrich_full_name'', ''entity_enrich_has_entity_name'', ''entity_lookup_loaded'', ''entity_lookup_config_scene'')'
+  expr: 'FLAGS: tuple[str, ...] = (''blueprint_text'', ''device_registry_child_semantics'', ''effective_area_ids'', ''entity_enrich_full_name'', ''entity_enrich_has_entity_name'', ''entity_lookup_loaded'', ''entity_lookup_config_scene'', ''registry_lookup_keys'')'
   reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/websocket_api/search.py
   rule: core-value
@@ -852,7 +852,7 @@ exceptions:
 - path: src/ha_mcp/backup_entities.py
   rule: core-value
   symbol: _restore_in_process
-  expr: current.get('disabled_by') is not None
+  expr: written.get('disabled_by') is not None
   reason: Restore re-enables an entity the snapshot saved as enabled (HA-MCP backup).
 - path: src/ha_mcp/backup_integrations.py
   rule: core-value

@@ -355,7 +355,9 @@ async def test_lookup_by_config_entries_returns_the_entities_of_each(
     component_ws: MockHAClientWebSocket, meters: None
 ) -> None:
     result = await ws_result(
-        component_ws, "ha_mcp_tools/registry_lookup", config_entry_ids=["cfg2", "cfg-gone"]
+        component_ws,
+        "ha_mcp_tools/registry_lookup",
+        config_entry_ids=["cfg2", "cfg-gone"],
     )
 
     assert [row["entity_id"] for row in result["entities"]] == ["light.other"]
