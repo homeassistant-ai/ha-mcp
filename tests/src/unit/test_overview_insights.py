@@ -199,15 +199,12 @@ async def test_an_entity_the_visibility_filter_hides_is_left_out(
 
 async def test_an_entity_added_while_the_frontend_loads_is_filtered_too(
     hass: HomeAssistant,
-    area_registry: ar.AreaRegistry,
-    device_registry: dr.DeviceRegistry,
-    entity_registry: er.EntityRegistry,
     component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The filter applies to the entities as they are when the rules run."""
-    await _home(hass, area_registry, device_registry, entity_registry)
+    hass.states.async_set("person.ann", "home")
     save_visibility_config(
         tmp_path, VisibilityConfig(enabled=True, allow_entity_ids=["person.ann"])
     )
