@@ -24,9 +24,7 @@ async def component_visibility_state() -> tuple[bool, VisibilityWire | None, boo
             resolver.load_visibility_config, resolver.get_data_dir()
         )
     except Exception:
-        logger.warning(
-            "entity visibility config load failed; filter disabled", exc_info=True
-        )
+        logger.warning("entity visibility config load failed", exc_info=True)
         return True, None, True
     active = config.may_hide
     return active, config.to_wire(), active and config.enforce

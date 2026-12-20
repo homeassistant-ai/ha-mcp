@@ -242,8 +242,8 @@ class OverviewMixin(SearchToolsBase):
         leaves; when they cannot be read, a warning says why and the rest of the
         overview stands, as ``include_energy_suggestions`` keeps the energy
         preferences. Each summary's ``entity_ids`` stop at the overview's
-        per-domain entity cap; ``count`` counts them all. A visibility warning
-        the entity listing already gave is not repeated."""
+        per-domain entity cap; ``count`` counts them all. A warning the
+        overview already gave is not repeated."""
         warnings: list[str] = []
         active, visibility, _ = await component_visibility_state()
         if active and visibility is None:
@@ -271,9 +271,7 @@ class OverviewMixin(SearchToolsBase):
         else:
             warnings.append(listing["reason"])
         given = result.get("warnings", [])
-        merge_visibility_warnings(
-            result, [w for w in dict.fromkeys(warnings) if w not in given]
-        )
+        merge_visibility_warnings(result, [w for w in warnings if w not in given])
 
     async def _fetch_notifications(self, result: dict[str, Any]) -> None:
         """Attach Core's ``persistent_notification/get`` rows, warning on failure."""

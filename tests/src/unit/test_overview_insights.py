@@ -213,7 +213,8 @@ async def test_an_unloadable_visibility_config_is_said_once(
     result = await _overview(component_core_client, fields)
 
     assert "home_summaries" in result
-    assert result["warnings"].count(VISIBILITY_UNLOADED_WARNING) == 1
+    said = [w for w in result["warnings"] if "visibility config" in w]
+    assert said == [VISIBILITY_UNLOADED_WARNING]
 
 
 @_ROUTES
@@ -250,6 +251,27 @@ async def test_a_frontend_without_the_rules_says_so(
     assert result["warnings"] == [overview_insights.NOT_FOUND]
 
 
+async def test_a_filter_warning_stays_when_the_rules_are_missing(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The component's visibility warning is kept beside its unavailable answer."""
+    save_visibility_config(
+        tmp_path, VisibilityConfig(enabled=True, exclude_categories=["bogus"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(FrontendBuild, "module_containing", lambda self, *m: None)
+
+    # home_summaries alone skips the entity listing, which says the same.
+    result = await _overview(component_core_client, ["home_summaries"])
+
+    assert "home_summaries" not in result
+    assert overview_insights.NOT_FOUND in result["warnings"]
+    assert len([w for w in result["warnings"] if "bogus" in w]) == 1
+
+
 async def test_a_frontend_still_indexed_leaves_the_rest_of_the_overview(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -280,5 +302,5 @@ async def test_a_frontend_that_cannot_be_indexed_says_so(
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
 
     assert "ai_insights" not in result
-    assert any("could not be loaded" in w for w in result["warnings"])
+    assert any("frontend's code could not be loaded" in w for w in result["warnings"])
     assert not any("still being indexed" in w for w in result["warnings"])

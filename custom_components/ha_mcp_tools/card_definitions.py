@@ -668,7 +668,7 @@ async def async_get_definitions(
     hass: HomeAssistant, timeout: float | None = None
 ) -> CardDefinitions | None:
     """Share the frontend index; retry failed initialization after a cooldown."""
-    global _build_task, _definitions, _build_failed_at
+    global _build_task, _definitions
     if _definitions is not None:
         return _definitions
     task = _build_task
@@ -689,8 +689,6 @@ async def async_get_definitions(
             _build_failed_at = time.monotonic() if built is None else None
             return built
 
-        # Until this build ends it is being indexed, not failed.
-        _build_failed_at = None
         task = _build_task = hass.async_create_background_task(
             _run(), "ha_mcp_tools card definitions"
         )
@@ -707,12 +705,11 @@ async def async_frontend_build(hass: HomeAssistant) -> CardDefinitions:
     definitions = await async_get_definitions(hass, timeout=15)
     if definitions is not None:
         return definitions
-    if _build_failed_at is None:
-        raise HomeAssistantError(
-            "The installed frontend's code is still being indexed; "
-            "ask again in a minute"
-        )
-    raise HomeAssistantError("The installed frontend's code could not be loaded")
+    if _build_task is not None and _build_task.done():
+        raise HomeAssistantError("The installed frontend's code could not be loaded")
+    raise HomeAssistantError(
+        "The installed frontend's code is still being indexed; ask again in a minute"
+    )
 
 
 def _starting(status: dict[str, Any]) -> bool:

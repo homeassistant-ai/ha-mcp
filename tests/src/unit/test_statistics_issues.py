@@ -9,6 +9,8 @@ text and fixes come from the installed frontend through the component.
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -62,13 +64,39 @@ def _raise(hass: HomeAssistant, issue_type: str, data: dict[str, Any]) -> str:
     return issue_id
 
 
-def _frontend(language: str, key: str) -> str:
-    """The installed frontend's ``ui.panel.config.tools.tabs.statistics.<key>``."""
+_STATISTICS = "ui.panel.config.tools.tabs.statistics."
+
+
+def _translations(language: str) -> dict[str, str]:
+    """The installed frontend's config translations."""
     translations = hass_frontend.where() / "static" / "translations" / "config"
     [path] = translations.glob(f"{language}-[0-9a-f]*.json")
-    return json.loads(path.read_text("utf-8"))[
-        f"ui.panel.config.tools.tabs.statistics.{key}"
-    ]
+    return json.loads(path.read_text("utf-8"))
+
+
+def _frontend(language: str, key: str) -> str:
+    """The installed frontend's ``ui.panel.config.tools.tabs.statistics.<key>``."""
+    return _translations(language)[_STATISTICS + key]
+
+
+def _frontend_without(copy: Path, gone: str) -> Path:
+    """The installed frontend, its English config strings without those
+    starting with ``gone``; every other file is the installed one."""
+    installed = hass_frontend.where()
+    config = Path("static", "translations", "config")
+    for depth in range(len(config.parts) + 1):
+        here = Path(*config.parts[:depth])
+        (copy / here).mkdir(exist_ok=True)
+        for entry in (installed / here).iterdir():
+            if depth < len(config.parts) and entry.name == config.parts[depth]:
+                continue
+            if depth == len(config.parts) and re.fullmatch(r"en-\w+\.json", entry.name):
+                strings = json.loads(entry.read_text("utf-8"))
+                kept = {k: v for k, v in strings.items() if not k.startswith(gone)}
+                (copy / here / entry.name).write_text(json.dumps(kept), "utf-8")
+            else:
+                (copy / here / entry.name).symlink_to(entry)
+    return copy
 
 
 def _rows(issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -99,6 +127,8 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     assert "''" not in fix["description"]
     assert fix["title"] == _frontend("en", "fix_issue.units_changed.title")
     assert "(sensor.power)" in fix["text"][0]
+    info = _STATISTICS + "fix_issue.units_changed.info_text_"
+    assert len(fix["text"]) == len([k for k in _translations("en") if info in k]) > 1
     update, clear = fix["fixes"]
     assert update | {"label": None} == {
         "tool": "ha_manage_logs",
@@ -243,6 +273,27 @@ async def test_a_dialog_that_sends_nothing_leaves_the_repairs(
 
     assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
     assert any("sent no command" in w for w in result["warnings"])
+
+
+@pytest.mark.parametrize("dropped", ["title", "info_text_"], ids=["title", "text"])
+async def test_a_dialog_without_its_title_or_text_leaves_the_repairs(
+    hass: HomeAssistant,
+    repairs: None,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    dropped: str,
+) -> None:
+    """A frontend that renamed the dialog's strings is a warning, not half a row."""
+    gone = f"{_STATISTICS}fix_issue.units_changed.{dropped}"
+    frontend = _frontend_without(tmp_path, gone)
+    monkeypatch.setattr(hass_frontend, "where", lambda: frontend)
+    issue_id = _raise(hass, "units_changed", _UNITS)
+
+    result = await _health_repairs(component_core_client)
+
+    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
+    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
 
 
 @pytest.mark.parametrize(

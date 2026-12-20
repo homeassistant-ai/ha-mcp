@@ -635,8 +635,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         (internal_url_in_use, external_url_in_use), ai_insights names the domains
         the frontend can toggle and its sensor domains, home_summaries gives,
         for each Home dashboard summary that has entity filters, the count and
-        entity_ids of the entities those filters select (not the state count the
-        summary card shows; entity_ids capped like the entities per domain), and a statistics repair carries
+        entity_ids of the entities those filters select (all of them, not only
+        those in the state the summary card counts; entity_ids capped like the
+        entities per domain), and a statistics repair carries
         statistics_issue, the frontend's text and fixes, each fix an
         ha_manage_logs call. ai_insights and home_summaries need the component.
         Use 'minimal' (default) for most queries. Domain counts and states_summary
