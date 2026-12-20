@@ -351,17 +351,14 @@ async def validate_registry_ids(
     floor_id: str | None = None,
     fail_closed: bool = False,
 ) -> None:
-    """Validate that registry references point at entries that actually exist.
+    """Accept only the area, label, category and floor IDs Home Assistant's
+    registries list, before anything is written: its UI pickers offer only
+    those, so an unknown one never reaches Core from the UI.
 
-    Bug 16 (issue #1150) / issue #2159: HA's registry-update APIs accept any
-    string for a cross-registry reference and answer with a success envelope
-    either way, so without this check a typo or a since-deleted ID passes as a
-    completed write. What happens to the bad value differs per reference:
-    area_id / floor_id / category are stored verbatim and become a dangling
-    reference, while an unknown label_id is dropped (the area registry filters
-    the requested set through the label registry), leaving the caller with a
-    success it cannot distinguish from an applied one. Validate before sending
-    so the caller gets a clear error with the available IDs to choose from.
+    Core's writes answer an unknown ID too late or not at all: the entity
+    registry refuses an unknown area only on the registry write (after a
+    helper was created), its update command drops an unknown label, and an
+    unknown category or floor is stored as sent.
 
     ``categories`` maps a category SCOPE ("helpers", "automation", "script",
     "scene") to the category_id being assigned in that scope. With the
@@ -369,17 +366,10 @@ async def validate_registry_ids(
     registry, and each distinct scope, is one of Core's list commands, sent
     concurrently.
 
-    Skips:
-      - None values (caller did not pass — no change to apply). Inside
-        ``categories``, a None value means "clear" for that scope.
-      - Empty string area_id / category / floor_id (these mean "clear").
-      - Empty list labels (clear semantics).
-
-    Returns None. Raises ToolError with VALIDATION_INVALID_PARAMETER on the
-    first unknown ID encountered, with the available IDs included in the
-    suggestions list so the caller can correct. ``fail_closed`` additionally
-    rejects the write with CONNECTION_FAILED when any requested registry cannot
-    be read — a degraded lookup must never let a dangling reference through.
+    Skips None values (no change), an empty area_id, category or floor_id and
+    an empty label list (they clear). Raises VALIDATION_INVALID_PARAMETER for
+    the first unknown ID, with the available IDs; ``fail_closed`` also refuses
+    the write with CONNECTION_FAILED when a registry cannot be read.
     """
     checks = _registry_checks(area_id, labels, categories, floor_id)
     if not checks:
