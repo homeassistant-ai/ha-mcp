@@ -198,19 +198,20 @@ print(root)
 def test_atexit_cleanup_avoids_main_thread_blocking_call_warning(tmp_path):
     probe = """
 import asyncio
+import sys
 from pathlib import Path
-from custom_components.ha_mcp_tools import _bundled
 from custom_components.ha_mcp_tools.bundled_server import prepare_component
 from homeassistant import block_async_io
 
 prepare_component()
-root = Path(_bundled.__path__[-1])
+roots = list(Path(sys.argv[1]).glob("ha_mcp_tools_component-*"))
+assert len(roots) == 1, roots
 block_async_io.enable()
 asyncio.run(asyncio.sleep(0))
-print(root)
+print(roots[0])
 """
     result = subprocess.run(
-        [sys.executable, "-c", probe],
+        [sys.executable, "-c", probe, str(tmp_path)],
         cwd=Path(__file__).resolve().parents[3],
         env={**os.environ, "TMPDIR": str(tmp_path)},
         capture_output=True,
