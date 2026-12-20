@@ -406,9 +406,10 @@ async def test_deeply_nested_json_arguments_keep_structured_validation(
     monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
+        # Nested proxy arguments are parsed by the instance-identifier middleware.
         result = await client.call_tool(
             "ha7_call_read_tool",
-            {"name": "ha7_get_state", "arguments": nested},
+            {"name": "ha7_call_read_tool", "arguments": nested},
             raise_on_error=False,
         )
         parsed = await client.call_tool(
