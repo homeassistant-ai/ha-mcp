@@ -398,9 +398,9 @@ async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A state alone has no registry record, so its fields are left out, not null."""
-    # The component reads the field names from a registry entry; it needs one.
-    _spare(entity_registry, "spare", None)
+    """A state alone has no registry record, so its fields are left out, not
+    null, also while the entity registry is empty."""
+    assert not entity_registry.entities
     hass.states.async_set("sensor.loose", "1", {"friendly_name": "Loose"})
 
     result = await _search(
@@ -412,6 +412,32 @@ async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
     )
 
     assert result["entities"] == [{"entity_id": "sensor.loose"}]
+
+
+async def test_an_empty_registry_still_refuses_an_unknown_registry_field(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The field names come from Core's record, not from an existing entry, so
+    an empty registry refuses an unknown name with the full list."""
+    assert not entity_registry.entities
+    hass.states.async_set("sensor.loose", "1", {"friendly_name": "Loose"})
+
+    with pytest.raises(ToolError) as excinfo:
+        await _search(
+            component_core_client,
+            tmp_path,
+            monkeypatch,
+            query="sensor.loose",
+            result_fields=["entity_id", "no_such_registry_field"],
+        )
+
+    refusal = str(excinfo.value)
+    assert "Got 'no_such_registry_field'" in refusal
+    assert "'platform'" in refusal
 
 
 async def test_disabled_by_keeps_only_that_reason_before_the_count(
@@ -585,7 +611,7 @@ async def test_a_search_without_entities_refuses_no_unknown_reason_or_registry_f
 ) -> None:
     """An automation search the component serves searches no entity either, so
     it refuses neither a disabled_by reason nor a registry field it cannot
-    apply. With no registry entry the component knows no field name."""
+    apply."""
     assert not entity_registry.entities
 
     result = await _search(
@@ -595,7 +621,7 @@ async def test_a_search_without_entities_refuses_no_unknown_reason_or_registry_f
         query="spare",
         search_types=["automation"],
         disabled_by="nobody",
-        result_fields=["entity_id", "platform"],
+        result_fields=["entity_id", "no_such_registry_field"],
     )
 
     assert result["entities"] == []

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from typing import Any
 
+import attr
 import voluptuous as vol
 from homeassistant.components.homeassistant.scene import HomeAssistantScene
 from homeassistant.components.scene import DATA_COMPONENT as SCENE_COMPONENT
@@ -14,6 +15,7 @@ from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.entity import entity_sources
+from homeassistant.util import dt as dt_util
 
 from ..core_tool import call_core_tool_each
 from ..search_locations import (
@@ -119,7 +121,7 @@ def do_search(  # noqa: PLR0915
     visibility = params.get("visibility")
 
     view = _resolve_registries(hass)
-    _check_registry_fields(view, params)
+    _check_registry_fields(params)
     diagnostics: dict[str, int] = {}
     partial_reasons = _scene_refusal_reasons(scene_refusals)
     # Visibility degradation warnings (unknown category /
@@ -508,7 +510,25 @@ async def _scene_configs(
 
 
 # --- Entity join + scoring ---------------------------------------------------
-def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> None:
+def _blank_entity_entry() -> er.RegistryEntry:
+    """An entity registry entry with every value Core requires left empty: its
+    record carries the field names, which do not depend on the values, so an
+    empty registry knows them too."""
+    values: dict[str, Any] = {
+        str(field.alias): None
+        for field in attr.fields(er.RegistryEntry)
+        if field.init and field.default is attr.NOTHING
+    }
+    values.update(
+        entity_id="sensor.blank",
+        unique_id="blank",
+        platform="blank",
+        created_at=dt_util.utcnow(),
+    )
+    return er.RegistryEntry(**values)
+
+
+def _check_registry_fields(params: Mapping[str, Any]) -> None:
     """Validate ``registry_fields`` against the fields of Core's entity registry
     record, so Core refuses one it lacks as it refuses the command's other keys.
 
@@ -516,10 +536,7 @@ def _check_registry_fields(view: _RegistryView, params: Mapping[str, Any]) -> No
     """
     if not params.get("registry_fields"):
         return
-    # shortcut: the field names are read from an existing entry, so with an
-    # empty entity registry every name is refused; no entity could carry one.
-    entries = _all_entity_entries(view)
-    fields = set(entries[0].extended_dict) if entries else set()
+    fields = set(_blank_entity_entry().extended_dict)
     fields.discard("options")
     vol.Schema(
         {vol.Optional("registry_fields"): [vol.In(sorted(fields))]},
