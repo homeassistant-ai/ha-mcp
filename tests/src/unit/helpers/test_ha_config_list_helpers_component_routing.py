@@ -506,11 +506,13 @@ async def test_all_types_lists_every_helper_with_its_type(
 
 
 async def test_all_types_names_the_types_home_assistant_has_not_set_up(
-    hass: HomeAssistant, client: HomeAssistantClient
+    hass: HomeAssistant, client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A type HA-MCP manages answers no ``<type>/list`` until Home Assistant
-    sets it up: the listing says which are missing, never a silent gap."""
+    sets it up: the listing says which are missing, never a silent gap, and
+    logs Core's ``unknown_command`` for it at debug, not as an error."""
     await _renamed_boolean(hass, client)
+    caplog.set_level("DEBUG", logger="ha_mcp.client.ws_command")
 
     resp = await list_helpers(client, helper_type="all")
 
@@ -520,6 +522,12 @@ async def test_all_types_names_the_types_home_assistant_has_not_set_up(
     assert "unknown_command" in warning
     assert "input_boolean" not in warning
     assert "manual" not in warning
+    (record,) = [
+        r
+        for r in caplog.records
+        if r.name == "ha_mcp.client.ws_command" and "counter/list" in r.message
+    ]
+    assert record.levelname == "DEBUG"
 
 
 async def test_all_types_passes_on_a_refusal_other_than_a_missing_type(
