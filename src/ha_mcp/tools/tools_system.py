@@ -89,8 +89,7 @@ WS_SYSTEM_SNAPSHOT = "ha_mcp_tools/system_snapshot"
 @dataclass(frozen=True)
 class _SystemSnapshotSlices:
     """The component's ``system_snapshot`` slices, re-wrapped for the section
-    helpers that already unwrap the legacy ``{success, result}`` WS envelope
-    (mirrors ``ha_get_overview``'s ``_OverviewSlices`` in ``search/overview.py``).
+    helpers that already unwrap the legacy ``{success, result}`` WS envelope.
 
     ``config_entries`` / ``registry`` are wrapped in the ``{success, result}``
     envelope ``_fetch_dead_entities`` (via ``_ws_result_list``) already unwraps;
@@ -845,10 +844,8 @@ class SystemTools:
 
         The entities, states and config entries come from one consistent
         in-process read instead of separate ``config_entries/get`` and registry
-        round-trips at different instants. Repairs are not read from it: Core's
-        own repairs reads (``repairs__get_issues`` through ``repairs_list``, and
-        ``repairs/list_issues``) also drop the issues of a disabled config
-        entry, and an older component's slice does not.
+        round-trips at different instants. It carries no repairs;
+        ``_fetch_repairs`` reads Core's.
 
         A capability miss, command error/timeout, or malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A

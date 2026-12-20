@@ -238,7 +238,6 @@ async def test_an_admin_gets_a_result_from_every_command(
             {
                 "include_states": True,
                 "include_entities": True,
-                "include_issues": True,
                 "include_config_entries": True,
             },
         ),

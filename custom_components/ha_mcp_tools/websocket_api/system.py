@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
 
 from .. import template_diagnose
 from ..const import (
@@ -24,13 +23,9 @@ from .registry import (
     _all_entity_entries,
     _entity_partial_dict,
     _enum_value,
-    _iso,
     _iter_config_entries,
     _iter_states,
-    _mapping_values,
-    _plainify,
     _resolve_registries,
-    _safe,
     _state_as_dict,
 )
 
@@ -91,7 +86,7 @@ def _config_time_zone(hass: HomeAssistant | None) -> str | None:
 def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """One consistent synchronous pass over the live objects the health path reads.
 
-    ``{config_entries: [...], issues: [...], entities: [...], states: [...]}`` —
+    ``{config_entries: [...], entities: [...], states: [...]}`` —
     every section read from the live in-memory objects in a SINGLE synchronous
     handler call, which is the point: it collapses the server's former 3x
     ``config_entries/get`` fetches (a TOCTOU where entries changed mid-read) into
@@ -103,8 +98,6 @@ def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       ``title`` / ``state`` / ``source`` / ``disabled_by``); the health view does
       not need ``options`` / ``subentries`` (and skipping them avoids the secret
       scrub here).
-    * ``issues`` — the issues ``repairs/list_issues`` lists (``_snapshot_issues``);
-      no server caller asks for them today.
     * ``entities`` — the ``registry_lookup`` row shape (``as_partial_dict``).
     * ``states`` — ``State.as_dict()`` per state, with the live ``last_reported``.
     """
@@ -114,9 +107,6 @@ def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
         [_config_entry_identity_row(e) for e in _iter_config_entries(hass)]
         if params.get("include_config_entries", True)
         else []
-    )
-    result["issues"] = (
-        _snapshot_issues(hass) if params.get("include_issues", True) else []
     )
     result["entities"] = (
         [
@@ -143,42 +133,6 @@ def _config_entry_identity_row(entry: Any) -> dict[str, Any]:
         "source": getattr(entry, "source", None),
         "disabled_by": _enum_value(getattr(entry, "disabled_by", None)),
     }
-
-
-def _snapshot_issues(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """The issues HA core's ``repairs/list_issues`` lists, with its fields.
-
-    Like ``ws_list_issues``, it skips inactive entries (the stubs a restart
-    reloads until the integration raises the issue again) and the ones the
-    registry hides (``async_is_hidden``: its config entry is disabled).
-    ``ignored`` is derived from ``dismissed_version``, as core's list does.
-    """
-    registry = _safe(ir.async_get, hass)
-    issues = getattr(registry, "issues", None) if registry is not None else None
-    out: list[dict[str, Any]] = []
-    for issue in _mapping_values(issues):
-        if getattr(issue, "active", True) is False or registry.async_is_hidden(issue):
-            continue
-        dismissed = getattr(issue, "dismissed_version", None)
-        out.append(
-            {
-                "issue_id": getattr(issue, "issue_id", None),
-                "domain": getattr(issue, "domain", None),
-                "severity": _enum_value(getattr(issue, "severity", None)),
-                "translation_key": getattr(issue, "translation_key", None),
-                "translation_placeholders": _plainify(
-                    getattr(issue, "translation_placeholders", None)
-                ),
-                "ignored": dismissed is not None,
-                "dismissed_version": dismissed,
-                "is_fixable": getattr(issue, "is_fixable", None),
-                "breaks_in_ha_version": getattr(issue, "breaks_in_ha_version", None),
-                "created": _iso(getattr(issue, "created", None)),
-                "issue_domain": getattr(issue, "issue_domain", None),
-                "learn_more_url": getattr(issue, "learn_more_url", None),
-            }
-        )
-    return out
 
 
 def _snapshot_states(hass: HomeAssistant) -> list[dict[str, Any]]:

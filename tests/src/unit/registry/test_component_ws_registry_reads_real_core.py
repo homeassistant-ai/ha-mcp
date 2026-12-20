@@ -17,11 +17,9 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import (
-    ConfigEntryDisabler,
     ConfigEntryState,
     OptionsFlow,
 )
-from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
@@ -426,41 +424,8 @@ async def test_the_snapshot_leaves_out_the_slices_turned_off(
     )
 
     assert (result["states"], result["config_entries"]) == ([], [])
-    assert result["entities"] and result["issues"]
-
-
-async def test_the_snapshots_issues_are_the_ones_cores_repairs_list_sends(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    """Left out, as by Core: an issue of a disabled entry and the inactive stub
-    a restart leaves of a non-persistent issue."""
-    assert await async_setup_component(hass, "repairs", {})
-    disabled = MockConfigEntry(domain="demo", disabled_by=ConfigEntryDisabler.USER)
-    disabled.add_to_hass(hass)
-    for issue_id, entry_id, persistent in (
-        ("shown", None, True),
-        ("hidden", disabled.entry_id, True),
-        ("stub", None, False),
-    ):
-        ir.async_create_issue(
-            hass,
-            "demo",
-            issue_id,
-            config_entry_id=entry_id,
-            is_fixable=False,
-            is_persistent=persistent,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key="demo_issue",
-        )
-    hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
-    await hass.async_block_till_done()
-    await ir.async_load(hass)
-
-    result = await ws_result(component_ws, WS_SYSTEM_SNAPSHOT, include_issues=True)
-
-    core = await ws_result(component_ws, "repairs/list_issues")
-    assert [i["issue_id"] for i in core["issues"]] == ["shown"]
-    assert result["issues"] == core["issues"]
+    assert result["entities"]
+    assert "issues" not in result
 
 
 # --- entity_lookup ----------------------------------------------------------
