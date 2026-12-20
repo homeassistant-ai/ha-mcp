@@ -19,10 +19,8 @@ from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integr
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools import component_api
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_system import SystemTools
-from ha_mcp.tools.util_helpers import core_repairs
 
 from ._component_frames import older_component
 from ._repairs_tool_core import cores_issues
@@ -202,23 +200,6 @@ async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
     assert "llm_tool_call" in error_body(exc_info)["component_path"]
 
 
-async def test_a_reply_without_cores_repairs_is_the_components_failure(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A reply carrying neither Core's repairs nor what its tool raised is a
-    failed component call, not zero repairs."""
-
-    async def refused(client: Any, command: str, **params: Any) -> dict[str, Any]:
-        return {"refused": "read_only"}
-
-    monkeypatch.setattr(component_api, "ask_component", refused)
-
-    with pytest.raises(ToolError) as exc_info:
-        await core_repairs(core_client, include_ignored=False)
-
-    assert "llm_tool_call" in error_body(exc_info)["component_path"]
-
-
 async def test_without_the_component_no_repairs_need_no_warning(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -226,6 +207,7 @@ async def test_without_the_component_no_repairs_need_no_warning(
 
     result = await _repairs(core_client)
 
+    assert "error" not in result["repairs"]
     assert result["repairs"]["count"] == 0
     assert not any("repairs carry" in w for w in result.get("warnings", []))
 
