@@ -165,3 +165,44 @@ async def test_a_configuration_core_refuses_marks_the_result_partial(
 
     assert result["partial"] is True
     assert "scene.evening (boom)" in result["partial_reason"]
+
+
+async def test_an_enforced_search_names_no_hidden_scene_core_refuses(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ``enforce``, a hidden scene whose configuration Core refuses is left
+    out of the partial reason; a visible one next to it is still named. Without
+    ``enforce`` the hidden scene stays in the scene hits, so it is named too."""
+    await _set_up(
+        hass,
+        "scene",
+        [
+            {"id": "scn-g", "name": "Evening", "entities": {"light.tv": "on"}},
+            {"id": "scn-m", "name": "Morning", "entities": {"light.tv": "on"}},
+        ],
+    )
+
+    async def refuse(*_: Any) -> Any:
+        raise HomeAssistantError("boom")
+
+    monkeypatch.setattr(GetConfigTool, "async_call", refuse)
+
+    result = await _search(
+        component_ws,
+        query="light.tv",
+        visibility={"deny_entity_ids": ["scene.evening"], "enforce": True},
+    )
+
+    assert result["partial"] is True
+    assert "scene.morning (boom)" in result["partial_reason"]
+    assert "scene.evening" not in json.dumps(result)
+
+    unenforced = await _search(
+        component_ws,
+        query="light.tv",
+        visibility={"deny_entity_ids": ["scene.evening"]},
+    )
+
+    assert "scene.evening (boom)" in unenforced["partial_reason"]

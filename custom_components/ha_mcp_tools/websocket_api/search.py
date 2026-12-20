@@ -77,7 +77,7 @@ def do_search(  # noqa: PLR0915
     secret_scrub_degraded: bool = False,
     saved_bodies: dict[str, dict[str, dict[str, Any]]] | None = None,
     scene_configs: Mapping[str, dict[str, Any]] | None = None,
-    scene_refusals: Collection[str] = (),
+    scene_refusals: Mapping[str, str] | None = None,
     flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
     custom_domains: frozenset[str] = frozenset(),
     helper_flows_degraded: bool = False,
@@ -99,8 +99,9 @@ def do_search(  # noqa: PLR0915
     :data:`SCRUB_DEGRADED_MATCH_WARNING` when it is not; a failed read of Core's
     helper flows adds :data:`HELPER_FLOWS_DEGRADED_WARNING`. ``scene_configs``
     are the scenes' configurations the scene search matches on;
-    ``scene_refusals`` the scenes whose configuration Core refused, each with
-    Core's reason, which mark the result partial.
+    ``scene_refusals`` the scenes whose configuration Core refused, by entity ID
+    with Core's reason, which mark the result partial; with ``enforce`` a hidden
+    scene is left out of them.
     """
     query_lower = (params.get("query") or "").strip().lower()
     match_all = not query_lower
@@ -123,7 +124,6 @@ def do_search(  # noqa: PLR0915
     view = _resolve_registries(hass)
     _check_registry_fields(params)
     diagnostics: dict[str, int] = {}
-    partial_reasons = _scene_refusal_reasons(scene_refusals)
     # Visibility degradation warnings (unknown category /
     # empty-registry allowlist / Assist unavailable), collected in the entity block
     # below when a visibility filter is applied. Surfaced additively so the fast
@@ -144,6 +144,13 @@ def do_search(  # noqa: PLR0915
         _hidden_reference_test(view, _iter_states(hass), hidden, known)
         if enforce and hidden
         else None
+    )
+    partial_reasons = _scene_refusal_reasons(
+        {
+            entity_id: reason
+            for entity_id, reason in (scene_refusals or {}).items()
+            if not (enforce and entity_id in hidden)
+        }
     )
     location = (
         resolve_search_location(view, area_filter)
@@ -469,19 +476,22 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     }
 
 
-def _scene_refusal_reasons(scene_refusals: Collection[str]) -> list[str]:
+def _scene_refusal_reasons(scene_refusals: Mapping[str, str]) -> list[str]:
     """The partial reason naming the scenes whose configuration Core refused."""
     if not scene_refusals:
         return []
     return [
         "Core gave no configuration of these scenes, so they were matched "
-        "without it: " + ", ".join(scene_refusals)
+        "without it: "
+        + ", ".join(
+            f"{entity_id} ({reason})" for entity_id, reason in scene_refusals.items()
+        )
     ]
 
 
 async def _scene_configs(
     hass: HomeAssistant, context: Any
-) -> tuple[dict[str, dict[str, Any]], list[str]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
     """Each scene's configuration, as Core's ``scene__get_config`` tool returns
     it (the state and attributes it sets on each entity), and each scene whose
     configuration Core refused, with Core's reason. Only a scene Home Assistant
@@ -499,13 +509,12 @@ async def _scene_configs(
         [{"entity_id": entity_id} for entity_id in entity_ids],
     )
     configs: dict[str, dict[str, Any]] = {}
-    refusals: list[str] = []
+    refusals: dict[str, str] = {}
     for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True):
         if ok:
             configs[entity_id] = answer["config"]
         else:
-            reason = answer.get("error_text") or answer.get("error")
-            refusals.append(f"{entity_id} ({reason})")
+            refusals[entity_id] = str(answer.get("error_text") or answer.get("error"))
     return configs, refusals
 
 
