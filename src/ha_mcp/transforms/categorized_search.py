@@ -825,10 +825,12 @@ class CategorizedSearchTransform(BM25SearchTransform):
             # reaches RenamedToolAliasMiddleware — resolve the name here too,
             # and the alias covers both call shapes.
             requested = name
-            name = current_tool_name(canonical_tool_name(name))
+            canonical = canonical_tool_name(name)
+            name = current_tool_name(canonical)
             # The middleware only sees the resolved name on the re-dispatch,
             # so the stale-list warning for a retired one is added here.
-            renames = [(requested, name)] if name != requested else []
+            # An instance prefix is not a rename: compare the canonical name.
+            renames = [(requested, name)] if name != canonical else []
 
             # Tolerate `arguments` passed as a JSON string — small models
             # sometimes serialize it before sending. Parse once up front so
@@ -858,11 +860,11 @@ class CategorizedSearchTransform(BM25SearchTransform):
                 # inner name for the same reason the outer one is resolved
                 # above, or the alias covers one envelope shape and not the
                 # other.
-                requested_inner = arguments["name"]
-                inner_name = current_tool_name(canonical_tool_name(requested_inner))
+                requested_inner = canonical_tool_name(arguments["name"])
+                inner_name = current_tool_name(requested_inner)
                 if inner_name in all_known:
                     if inner_name != requested_inner:
-                        renames.append((requested_inner, inner_name))
+                        renames.append((arguments["name"], inner_name))
                     logger.warning(
                         "Detected double-wrapped proxy call for '%s' via %s"
                         " — unwrapping",

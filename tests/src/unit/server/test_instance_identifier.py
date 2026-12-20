@@ -2,20 +2,37 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.setup import async_setup_component
 from pydantic import ValidationError
 
 from ha_mcp._vendor.fastmcp import Client
+from ha_mcp._vendor.mcp_types import ClientCapabilities, ElicitationCapability
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings, get_global_settings, reset_global_settings
 from ha_mcp.instance_identifier import (
     canonical_tool_name,
     expose_tool_name,
     rewrite_tool_names,
+    use_instance_identifier,
 )
+from ha_mcp.llm_exposure import META_EXPOSED_KEY, META_NAMESPACE, META_PINNED_KEY
+from ha_mcp.policy.mrtr import supports_mrtr
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.server_instructions import compose_instructions
+from ha_mcp.settings_ui import save_tool_config
 from ha_mcp.tools.instance_identifier_middleware import InstanceIdentifierMiddleware
 from ha_mcp.tools.renamed_tool_middleware import RenamedToolAliasMiddleware
+
+from .._core_setup import set_up_tools_entry
+from .._real_server import build_server
 
 
 def _server(
@@ -103,22 +120,52 @@ async def test_configured_digit_prefixes_listed_tools_and_descriptions(
     assert "ha4_get_skill_guide" in joined or "ha_get_skill_guide" not in joined
 
 
+def _payload(result: Any) -> dict[str, Any]:
+    structured = getattr(result, "structured_content", None)
+    if isinstance(structured, dict):
+        return structured
+    text = result.content[0].text
+    parsed = json.loads(text)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def _state(result: Any) -> dict[str, Any]:
+    record = _payload(result)["data"]
+    assert isinstance(record, dict)
+    return record
+
+
 async def test_prefixed_and_canonical_calls_reach_the_same_tool(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    server = _server(monkeypatch, "2")
+    hass.states.async_set("sensor.ha_uptime", "42")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "2")
+    server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
-        prefixed = await client.call_tool("ha2_get_overview", {}, raise_on_error=False)
-        canonical = await client.call_tool("ha_get_overview", {}, raise_on_error=False)
-    assert "Unknown tool" not in str(prefixed)
-    assert "Unknown tool" not in str(canonical)
+        prefixed = await client.call_tool(
+            "ha2_get_state", {"entity_id": "sensor.ha_uptime"}
+        )
+        canonical = await client.call_tool(
+            "ha_get_state", {"entity_id": "sensor.ha_uptime"}
+        )
+    assert _state(prefixed)["state"] == "42"
+    assert _state(canonical)["state"] == "42"
+    assert _state(prefixed)["entity_id"] == "sensor.ha_uptime"
+    assert "ha2_uptime" not in json.dumps(_payload(prefixed))
 
 
 async def test_search_proxies_accept_prefixed_inner_names(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    hass.states.async_set("light.ha_kitchen", "on")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
-    server = _server(monkeypatch, "7")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         names = {tool.name for tool in await client.list_tools()}
         assert "ha7_search_tools" in names
@@ -126,35 +173,46 @@ async def test_search_proxies_accept_prefixed_inner_names(
         assert "ha_search_tools" not in names
         found = await client.call_tool(
             "ha7_search_tools",
-            {"tools": ["ha7_get_overview"]},
-            raise_on_error=False,
+            {"tools": ["ha7_get_state"]},
         )
         dispatched = await client.call_tool(
             "ha7_call_read_tool",
-            {"name": "ha7_get_overview", "arguments": {}},
-            raise_on_error=False,
+            {"name": "ha7_get_state", "arguments": {"entity_id": "light.ha_kitchen"}},
         )
     payload = str(found)
-    assert "ha7_get_overview" in payload
-    assert "Unknown tool" not in str(dispatched)
+    assert "ha7_get_state" in payload
+    assert _state(dispatched)["state"] == "on"
+    assert _state(dispatched)["entity_id"] == "light.ha_kitchen"
+    assert "ha7_kitchen" not in json.dumps(_payload(dispatched))
 
 
 async def test_skill_guide_and_overview_hints_use_exposed_names(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    hass.states.async_set("sensor.ha_uptime", "7")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
-    server = _server(monkeypatch, "6")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "6")
+    server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
-        guide = await client.call_tool("ha6_get_skill_guide", {}, raise_on_error=False)
-        overview = await client.call_tool("ha6_get_overview", {}, raise_on_error=False)
+        guide = await client.call_tool("ha6_get_skill_guide", {})
+        overview = await client.call_tool("ha6_get_overview", {})
         retired = await client.call_tool("ha6_get_addon", {}, raise_on_error=False)
-    guide_text = str(guide)
-    assert "ha6_get_skill_guide" in guide_text
-    assert "ha_get_skill_guide" not in guide_text
-    overview_text = str(overview)
-    assert "ha_search_tools" not in overview_text
-    assert "ha_call_read_tool" not in overview_text
-    assert "Unknown tool" not in str(retired)
+        current = await client.call_tool("ha_get_app", {}, raise_on_error=False)
+        state = await client.call_tool(
+            "ha6_get_state", {"entity_id": "sensor.ha_uptime"}
+        )
+    guide_payload = _payload(guide)
+    assert "ha6_get_skill_guide" in guide_payload["how_to_use"]
+    assert "ha_get_skill_guide" not in guide_payload["how_to_use"]
+    overview_payload = _payload(overview)
+    discovery = json.dumps(overview_payload["tool_discovery"])
+    assert "ha6_search_tools" in discovery
+    assert "ha_search_tools" not in discovery
+    assert _state(state)["entity_id"] == "sensor.ha_uptime"
+    assert retired.is_error == current.is_error
+    assert _payload(retired) == _payload(current)
 
 
 async def test_instance_middleware_runs_before_the_rename_alias(
@@ -171,6 +229,170 @@ async def test_instance_middleware_runs_before_the_rename_alias(
     assert instance, "the instance identifier middleware is not registered"
     assert alias, "the rename alias is not registered"
     assert instance[0] < alias[0]
+
+
+async def test_llm_exposure_uses_canonical_names_when_prefixed(
+    core_client: HomeAssistantClient,
+    embedded: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "4")
+    assert save_tool_config({"llm_api": {"ha_get_state": False}})
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+    restart = tools["ha4_restart"].meta[META_NAMESPACE]
+    hidden = tools["ha4_get_state"].meta[META_NAMESPACE]
+    pinned = tools["ha4_get_overview"].meta[META_NAMESPACE]
+    assert restart[META_EXPOSED_KEY] is False
+    assert hidden[META_EXPOSED_KEY] is False
+    assert pinned[META_PINNED_KEY] is True
+
+
+async def test_prefixed_proxy_keeps_an_area_name(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert await async_setup_component(hass, "config", {})
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool(
+            "ha7_call_write_tool",
+            {
+                "name": "ha7_set_area_or_floor",
+                "arguments": {"kind": "area", "name": "ha7_kitchen"},
+            },
+        )
+    assert _payload(result)["success"] is True
+    assert ar.async_get(hass).async_get_area_by_name("ha7_kitchen") is not None
+    assert ar.async_get(hass).async_get_area_by_name("ha_kitchen") is None
+
+
+async def test_started_server_keeps_its_prefix_after_settings_reset(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hass.states.async_set("sensor.ha_uptime", "3")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "3")
+    reset_global_settings()
+    get_global_settings().instance_identifier = "3"
+    async with Client(server.mcp) as client:
+        names = {tool.name for tool in await client.list_tools()}
+        result = await client.call_tool(
+            "ha7_get_state", {"entity_id": "sensor.ha_uptime"}
+        )
+        rejected = await client.call_tool(
+            "ha3_get_state",
+            {"entity_id": "sensor.ha_uptime"},
+            raise_on_error=False,
+        )
+    assert "ha7_get_state" in names
+    assert "ha3_get_state" not in names
+    assert _state(result)["state"] == "3"
+    assert "ha7_report_issue" in (server.mcp.instructions or "")
+    assert "ha3_report_issue" not in (server.mcp.instructions or "")
+    assert rejected.is_error
+
+
+def test_supports_mrtr_accepts_prefixed_wire_names() -> None:
+    caps = ClientCapabilities(elicitation=ElicitationCapability())
+
+    def context(wire_name: str, message_name: str, arguments: Any) -> Any:
+        return SimpleNamespace(
+            message=SimpleNamespace(name=message_name, arguments=arguments),
+            fastmcp_context=SimpleNamespace(
+                request_context=SimpleNamespace(
+                    protocol_version="2026-07-28",
+                    _srctx=SimpleNamespace(
+                        params={"name": wire_name, "arguments": arguments}
+                    ),
+                    session=SimpleNamespace(client_capabilities=caps),
+                )
+            ),
+        )
+
+    with use_instance_identifier("7"):
+        assert supports_mrtr(context("ha7_call_service", "ha_call_service", {}))
+        assert supports_mrtr(
+            context(
+                "ha7_call_read_tool",
+                "ha_get_state",
+                {"name": "ha7_get_state", "arguments": {"entity_id": "light.kitchen"}},
+            )
+        )
+        assert supports_mrtr(
+            context(
+                "ha7_call_read_tool",
+                "ha_get_state",
+                json.dumps(
+                    {
+                        "name": "ha7_get_state",
+                        "arguments": {"entity_id": "light.kitchen"},
+                    }
+                ),
+            )
+        )
+
+
+async def test_double_wrapped_prefixed_json_arguments_are_not_a_rename(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hass.states.async_set("sensor.ha_uptime", "9")
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool(
+            "ha7_call_read_tool",
+            {
+                "name": "ha7_call_read_tool",
+                "arguments": json.dumps(
+                    {
+                        "name": "ha7_get_state",
+                        "arguments": {"entity_id": "sensor.ha_uptime"},
+                    }
+                ),
+            },
+        )
+    assert _state(result)["state"] == "9"
+    assert _state(result)["entity_id"] == "sensor.ha_uptime"
+    assert "stale copy" not in json.dumps(_payload(result))
+
+
+async def test_file_payload_keeps_home_assistant_text(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    yaml_text = (
+        "sensor:\n  - platform: ha_uptime\nlight:\n  - entity_id: light.ha_kitchen\n"
+    )
+    path = Path(hass.config.path("configuration.yaml"))
+    await hass.async_add_executor_job(
+        lambda: path.write_text(yaml_text, encoding="utf-8")
+    )
+    await set_up_tools_entry(hass)
+    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
+    monkeypatch.setenv("HAMCP_ENABLE_FILESYSTEM_TOOLS", "true")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, component_core_client)
+    async with Client(server.mcp) as client:
+        names = {tool.name for tool in await client.list_tools()}
+        assert "ha7_read_file" in names
+        result = await client.call_tool("ha7_read_file", {"path": "configuration.yaml"})
+    payload = json.dumps(_payload(result))
+    assert "sensor.ha_uptime" in payload or "platform: ha_uptime" in payload
+    assert "light.ha_kitchen" in payload
+    assert "ha7_uptime" not in payload
+    assert "ha7_kitchen" not in payload
 
 
 def test_instructions_use_the_exposed_skill_tool_name() -> None:

@@ -165,6 +165,7 @@ def compose_instructions(
         # Length only: the text itself is the owner's and may be personal.
         logger.info("custom_instructions active (%d characters)", len(custom))
         sections.append(f"{OWNER_HEADING}\n{custom}")
-    from .instance_identifier import rewrite_tool_names
+    from .instance_identifier import rewrite_tool_names, use_instance_identifier
 
-    return rewrite_tool_names("\n\n".join(sections))
+    with use_instance_identifier(settings.instance_identifier):
+        return rewrite_tool_names("\n\n".join(sections))

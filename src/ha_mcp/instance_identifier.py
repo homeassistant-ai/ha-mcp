@@ -4,11 +4,17 @@ When ``HAMCP_INSTANCE_IDENTIFIER`` is a single digit ``0``-``9``, every
 exposed tool name ``ha_<name>`` becomes ``ha<digit>_<name>``. Unset or
 empty leaves the historical ``ha_*`` names unchanged. Internal dispatch,
 policies, and stored tool settings keep the canonical ``ha_*`` names.
+
+A running server binds the digit it started with, so a later settings
+save does not rename tools until restart.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 # Tokens that start with ``ha_`` but are not MCP tool names.
@@ -38,6 +44,8 @@ _NON_TOOL_TOKENS = frozenset(
 
 _TOOL_TOKEN = re.compile(r"\bha_[A-Za-z][A-Za-z0-9_]*\b")
 _DIGITS = frozenset("0123456789")
+_BOUND_DIGIT: ContextVar[str | None] = ContextVar("ha_mcp_instance_digit", default=None)
+_KNOWN_TOOL_NAMES: frozenset[str] = frozenset()
 
 INSTANCE_IDENTIFIER_CHOICES: tuple[str, ...] = (
     "",
@@ -51,6 +59,15 @@ INSTANCE_IDENTIFIER_CHOICES: tuple[str, ...] = (
     "7",
     "8",
     "9",
+)
+
+_SYNTHETIC_TOOL_NAMES = frozenset(
+    {
+        "ha_search_tools",
+        "ha_call_read_tool",
+        "ha_call_write_tool",
+        "ha_call_delete_tool",
+    }
 )
 
 
@@ -74,11 +91,39 @@ def normalize_instance_identifier(value: object) -> str:
     raise ValueError("must be a single digit 0-9, or empty")
 
 
-def instance_digit() -> str:
-    """The configured digit, or ``""`` when the identifier is unset."""
+def configured_instance_identifier() -> str:
+    """The identifier in current settings, ignoring any server binding."""
     from .config import get_global_settings
 
     return normalize_instance_identifier(get_global_settings().instance_identifier)
+
+
+def instance_digit() -> str:
+    """The digit this call should use, or ``""`` when none is active."""
+    bound = _BOUND_DIGIT.get()
+    if bound is not None:
+        return bound
+    return configured_instance_identifier()
+
+
+@contextmanager
+def use_instance_identifier(digit: str) -> Iterator[None]:
+    """Bind ``digit`` for the current server request or startup step."""
+    token = _BOUND_DIGIT.set(normalize_instance_identifier(digit))
+    try:
+        yield
+    finally:
+        _BOUND_DIGIT.reset(token)
+
+
+def register_tool_names(names: Iterable[str]) -> None:
+    """Remember canonical tool names so rewrites leave other ``ha_*`` text alone."""
+    global _KNOWN_TOOL_NAMES
+    from .renamed_tools import RENAMED_TOOLS
+
+    _KNOWN_TOOL_NAMES = (
+        frozenset(names) | _SYNTHETIC_TOOL_NAMES | frozenset(RENAMED_TOOLS)
+    )
 
 
 def expose_tool_name(name: str) -> str:
@@ -109,6 +154,8 @@ def rewrite_tool_names(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
         if token in _NON_TOOL_TOKENS or token.startswith("ha_mcp"):
+            return token
+        if _KNOWN_TOOL_NAMES and token not in _KNOWN_TOOL_NAMES:
             return token
         return f"ha{digit}_{token[3:]}"
 
