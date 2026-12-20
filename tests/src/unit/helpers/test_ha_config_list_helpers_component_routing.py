@@ -34,6 +34,8 @@ from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
+from ha_mcp.tools.tools_config_helpers import HelperConfigTools
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._assist_pipeline_core import core_result
 from .._client_spies import sent_commands
@@ -314,6 +316,85 @@ async def test_a_config_entry_entity_is_not_listed_as_yaml_without_its_rows(
     resp = await list_helpers(client, helper_type="template")
 
     assert [h.get("entry_id") for h in resp["helpers"]] == [entry.entry_id]
+
+
+async def _entered_template(hass: HomeAssistant) -> MockConfigEntry:
+    """A template sensor helper Core set up from its config entry, with Core's
+    flow tools (``config`` and ``llm``)."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
+    entry = MockConfigEntry(
+        domain="template",
+        title="Entered",
+        options={"template_type": "sensor", "name": "Entered", "state": "{{ 2 }}"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_a_flow_helper_is_named_by_its_entity_id_as_the_list_shows_it(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """describe and set take a flow helper by the entity_id of one of its
+    entities, as remove does, and reach its config entry."""
+    entry = await _entered_template(hass)
+    tools = HelperConfigTools(component_core_client)
+
+    described = await tools.ha_config_list_helpers(
+        "template", describe=True, helper_id="sensor.entered"
+    )
+    updated = await tools.ha_config_set_helper(
+        helper_type="template", helper_id="sensor.entered", config={"state": "{{ 3 }}"}
+    )
+
+    assert described["source"] == "options_flow"
+    assert updated["entry_id"] == entry.entry_id
+    assert entry.options["state"] == "{{ 3 }}"
+
+
+async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """A helper configured in YAML, listed with editable: false, is refused by
+    set and remove with that same answer, for a storage and a flow type."""
+    assert await async_setup_component(hass, "config", {})
+    assert await async_setup_component(
+        hass, "input_boolean", {"input_boolean": {"yaml_flag": {"name": "YAML Flag"}}}
+    )
+    assert await async_setup_component(
+        hass,
+        "template",
+        {"template": [{"sensor": [{"name": "Yaml Sensor", "state": "{{ 3 }}"}]}]},
+    )
+    await hass.async_block_till_done()
+    client = component_core_client
+    calls = [
+        HelperConfigTools(client).ha_config_set_helper(
+            helper_type="input_boolean",
+            helper_id="input_boolean.yaml_flag",
+            config={"icon": "mdi:flag"},
+        ),
+        HelperConfigTools(client).ha_config_set_helper(
+            helper_type="template",
+            helper_id="sensor.yaml_sensor",
+            config={"state": "{{ 4 }}"},
+        ),
+        IntegrationTools(client).ha_remove_helpers_integrations(
+            target="input_boolean.yaml_flag", helper_type="input_boolean", confirm=True
+        ),
+        IntegrationTools(client).ha_remove_helpers_integrations(
+            target="sensor.yaml_sensor", helper_type="template", confirm=True
+        ),
+    ]
+
+    for call in calls:
+        with pytest.raises(ToolError) as exc:
+            await call
+        body = error_body(exc)
+        assert "configured in YAML" in body["error"]["message"], body
+        assert "editable: false" in body["error"]["message"], body
 
 
 async def test_without_the_component_cores_list_is_served_as_sent(
