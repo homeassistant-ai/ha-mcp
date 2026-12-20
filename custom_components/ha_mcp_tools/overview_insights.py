@@ -11,20 +11,24 @@ rules, run from the installed build on Core's data:
 * ``home_summaries``: for each summary of the Home dashboard with entity
   filters (``HOME_SUMMARIES_FILTERS``), the entities the frontend's
   ``findFilteredEntities`` selects with them.
+
+With the server's ``visibility`` wire, the entities it hides are left out of
+Core's data before the rules run, as ``search`` leaves them out.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import split_entity_id
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers.json import json_bytes
 from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
@@ -42,16 +46,21 @@ _TOGGLE_ACTION_MARKERS = ("close_valve", "open_cover", "unlock")
 _CAN_TOGGLE_MARKER = ",!1);return"
 _SENSOR_ENTITIES_MARKER = '"calendar","camera"'
 _SUMMARY_FILTER_MARKERS = ('domain:"person"', 'media_player",entity_category:"none"')
-_FIND_MARKERS = ("hidden_platform", "hidden_domains")
+_FIND_MARKERS = ("hidden_platform", "hidden_domains", "Object.keys(")
 _FIND_RE = re.compile(r"Object\.keys\([\w$]+\.states\)")
-NOT_FOUND = "The installed frontend's entity rules were not found"
+NOT_FOUND = (
+    "The installed frontend's entity rules were not found, so ai_insights "
+    "and home_summaries are left out"
+)
 
 
-def _one(names: list[str]) -> str:
-    if len(names) != 1:
-        # The frontend changed its layout; a component update reads it.
-        raise HomeAssistantError(NOT_FOUND)
-    return names[0]
+def _export(
+    build: FrontendBuild, module_id: str, test: Callable[[str], bool]
+) -> tuple[str, str] | None:
+    """``module_id`` and the name of its one export whose code passes ``test``;
+    None when the frontend's layout has changed."""
+    names = [n for n, d in build.export_definitions(module_id).items() if test(d)]
+    return (module_id, names[0]) if len(names) == 1 else None
 
 
 def _exports(build: FrontendBuild) -> dict[str, tuple[str, str]] | None:
@@ -65,36 +74,21 @@ def _exports(build: FrontendBuild) -> dict[str, tuple[str, str]] | None:
     find = build.module_containing(*_FIND_MARKERS)
     if not (can_toggle and sensors and summaries and find):
         return None
-    defs = {
-        m: build.export_definitions(m) for m in (can_toggle, sensors, summaries, find)
+    located = {
+        "can_toggle": _export(
+            build, can_toggle, lambda d: _CAN_TOGGLE_MARKER in d and " in " in d
+        ),
+        "sensors": _export(
+            build, sensors, lambda d: d.startswith("[") and _SENSOR_ENTITIES_MARKER in d
+        ),
+        "summaries": _export(
+            build, summaries, lambda d: _SUMMARY_FILTER_MARKERS[0] in d
+        ),
+        "find": _export(build, find, lambda d: _FIND_RE.search(d) is not None),
     }
-    return {
-        "can_toggle": (
-            can_toggle,
-            _one(
-                [
-                    n
-                    for n, d in defs[can_toggle].items()
-                    if _CAN_TOGGLE_MARKER in d and " in " in d
-                ]
-            ),
-        ),
-        "sensors": (
-            sensors,
-            _one(
-                [
-                    n
-                    for n, d in defs[sensors].items()
-                    if d.startswith("[") and _SENSOR_ENTITIES_MARKER in d
-                ]
-            ),
-        ),
-        "summaries": (
-            summaries,
-            _one([n for n, d in defs[summaries].items() if 'domain:"person"' in d]),
-        ),
-        "find": (find, _one([n for n, d in defs[find].items() if _FIND_RE.search(d)])),
-    }
+    if None in located.values():
+        return None
+    return {rule: found for rule, found in located.items() if found}
 
 
 def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
@@ -114,8 +108,8 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
             ],
             "monitoring_sensors": [d for d in domains if d in sensor_domains],
         },
-        # A summary without filters (alerts, energy) is computed from other
-        # data than the entities, so it is not one of these.
+        # Alerts counts the card's configured alert entities and energy reads
+        # the energy collection; neither has entity filters.
         "home_summaries": {
             summary: build.run_export(
                 *located["find"], data["sources"], summary_filters
@@ -127,7 +121,9 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
-    """The fields of ``hass.entities`` the frontend's entity filter reads."""
+    """The fields of ``hass.entities`` the frontend's entity filter reads. The
+    frontend maps Core's display rows to ``hass.entities`` inline in its app
+    entry, with no export to run, so this names the fields it reads."""
     entity = {
         "entity_id": entry.entity_id,
         "device_id": entry.device_id,
@@ -140,11 +136,17 @@ def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
     return {key: value for key, value in entity.items() if value is not None}
 
 
-def _inputs(hass: HomeAssistant) -> dict[str, Any]:
-    """What the frontend hands its rules, read from Core."""
+def _inputs(hass: HomeAssistant, hidden: set[str]) -> dict[str, Any]:
+    """What the frontend hands its rules, read from Core, without the
+    ``hidden`` entities."""
+    from homeassistant.components.config.floor_registry import (
+        _entry_dict as floor_row,
+    )
+
     states = {
         state.entity_id: json_loads(state.as_dict_json)
         for state in hass.states.async_all()
+        if state.entity_id not in hidden
     }
     registry = dr.async_get(hass)
     devices = {
@@ -163,14 +165,16 @@ def _inputs(hass: HomeAssistant) -> dict[str, Any]:
             "entities": {
                 entry.entity_id: _entity(entry)
                 for entry in er.async_get(hass).entities.values()
+                if entry.entity_id not in hidden
             },
             "devices": devices,
+            # The rows Core's area and floor list commands send the frontend.
             "areas": {
-                area.id: {"area_id": area.id, "floor_id": area.floor_id}
+                area.id: json_loads(json_bytes(area.json_fragment))
                 for area in ar.async_get(hass).async_list_areas()
             },
             "floors": {
-                floor.floor_id: {"floor_id": floor.floor_id}
+                floor.floor_id: floor_row(floor)
                 for floor in fr.async_get(hass).async_list_floors()
             },
         },
@@ -180,16 +184,23 @@ def _inputs(hass: HomeAssistant) -> dict[str, Any]:
 def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     """The (schema, handler, async prep) row websocket_api registers."""
 
+    from .websocket_api.schemas import _visibility_param_schema
+    from .websocket_api.search import _resolve_registries, _search_hidden
+
     async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _insights, build, _inputs(hass)
+        hidden: set[str] = set()
+        warnings: list[str] = []
+        if msg.get("visibility"):
+            hidden, _known, warnings, _degraded = _search_hidden(
+                hass, _resolve_registries(hass), msg["visibility"]
             )
+        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+            build = await cd.async_frontend_build(hass)
+            result: dict[str, Any] = await hass.async_add_executor_job(
+                _insights, build, _inputs(hass, hidden)
+            )
+        if warnings:
+            result["warnings"] = warnings
         return {"result": result}
 
     def do_overview_insights(
@@ -199,7 +210,10 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
 
     return [
         (
-            {vol.Required("type"): WS_OVERVIEW_INSIGHTS},
+            {
+                vol.Required("type"): WS_OVERVIEW_INSIGHTS,
+                vol.Optional("visibility"): _visibility_param_schema(),
+            },
             do_overview_insights,
             prep,
         )

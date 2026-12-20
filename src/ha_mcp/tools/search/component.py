@@ -16,7 +16,7 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
-from ...visibility.gate import component_visibility_state
+from ...visibility.gate import VISIBILITY_UNLOADED_WARNING, component_visibility_state
 from ...visibility.model import VisibilityWire
 from ..component_api import (
     component_failed,
@@ -116,9 +116,6 @@ def _normalize_component_config_record(
 
 
 # What ``load_hidden_set`` says on the legacy route for the same failure.
-_VISIBILITY_UNLOADED_WARNING = (
-    "Entity visibility config could not be loaded; the filter is disabled."
-)
 
 
 # The ``search_types`` value the component's ``search`` command cannot serve;
@@ -645,7 +642,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         if not active:
             return None, []
         if visibility is None:
-            return None, [_VISIBILITY_UNLOADED_WARNING]
+            return None, [VISIBILITY_UNLOADED_WARNING]
         if enforce:
             visibility["enforce"] = True
         return visibility, []

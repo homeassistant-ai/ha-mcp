@@ -126,11 +126,7 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         user_id = msg["ha_mcp_context"].user_id
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
+            build = await cd.async_frontend_build(hass)
             data = await _inputs(hass, user_id)
             result: dict[str, Any] = await hass.async_add_executor_job(
                 _suggest, build, data

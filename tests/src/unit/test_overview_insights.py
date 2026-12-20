@@ -7,7 +7,9 @@ Core holds the states, services and registries; the installed frontend's
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.const import EntityCategory
@@ -18,19 +20,27 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools import overview_insights
+from custom_components.ha_mcp_tools import card_definitions, overview_insights
+from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
+from ha_mcp.visibility import resolver
+from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import save_visibility_config
 
 from ._card_definitions_core import fresh_card_state as fresh_card_state
+from ._client_spies import sent_commands
+from ._component_frames import pooled
 
 pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
-async def _overview(client: HomeAssistantClient, fields: list[str]) -> dict[str, Any]:
+async def _overview(
+    client: HomeAssistantClient, fields: list[str] | None, **kwargs: Any
+) -> dict[str, Any]:
     tools = SearchTools(client, SmartSearchTools(client=client))
-    return await tools.ha_get_overview(fields=fields)
+    return await tools.ha_get_overview(fields=fields, **kwargs)
 
 
 async def _home(
@@ -106,11 +116,72 @@ async def test_home_summaries_are_the_entities_the_frontends_filters_select(
         "home_summaries"
     ]
 
-    assert summaries["light"] == ["light.pendant"]
-    assert summaries["climate"] == ["cover.blind"]
-    assert summaries["persons"] == ["person.ann"]
+    assert summaries["light"] == {"count": 1, "entity_ids": ["light.pendant"]}
+    assert summaries["climate"] == {"count": 1, "entity_ids": ["cover.blind"]}
+    assert summaries["persons"] == {"count": 1, "entity_ids": ["person.ann"]}
     assert "alerts" not in summaries
     assert "energy" not in summaries
+
+
+async def test_the_whole_overview_asks_the_component_once(
+    hass: HomeAssistant,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The overview with its entity data carries both keys, from one command."""
+    await _home(hass, area_registry, device_registry, entity_registry)
+
+    with sent_commands(await pooled(component_core_client)) as spy:
+        result = await _overview(component_core_client, None)
+
+    sent = [call.args[0] for call in spy.call_args_list]
+    assert sent.count(overview_insights.WS_OVERVIEW_INSIGHTS) == 1
+    assert result["ai_insights"]["monitoring_sensors"] == ["sensor"]
+    assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
+
+
+async def test_a_summary_lists_as_many_entities_as_a_domain(
+    hass: HomeAssistant,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The overview's entity cap stops each summary's entity_ids; count is all."""
+    await _home(hass, area_registry, device_registry, entity_registry)
+    hass.states.async_set("person.bob", "away")
+
+    result = await _overview(
+        component_core_client, ["home_summaries"], max_entities_per_domain=1
+    )
+
+    persons = result["home_summaries"]["persons"]
+    assert persons["count"] == 2
+    assert len(persons["entity_ids"]) == 1
+
+
+async def test_an_entity_the_visibility_filter_hides_is_left_out(
+    hass: HomeAssistant,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The summaries are the frontend's answer on the entities the server shows."""
+    await _home(hass, area_registry, device_registry, entity_registry)
+    save_visibility_config(
+        tmp_path, VisibilityConfig(enabled=True, deny_entity_ids=["light.pendant"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+
+    result = await _overview(component_core_client, ["home_summaries"])
+
+    assert result["home_summaries"]["light"] == {"count": 0, "entity_ids": []}
+    assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
 
 
 async def test_a_frontend_without_the_rules_says_so(
@@ -118,12 +189,29 @@ async def test_a_frontend_without_the_rules_says_so(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A build that lacks one of the modules answers that it lacks it."""
-    monkeypatch.setattr(
-        overview_insights, "_SENSOR_ENTITIES_MARKER", '"no-such-domain"'
-    )
+    """A build that lacks the modules answers that it lacks them."""
+    monkeypatch.setattr(FrontendBuild, "module_containing", lambda self, *m: None)
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
 
     assert "ai_insights" not in result
     assert result["warnings"] == [overview_insights.NOT_FOUND]
+
+
+async def test_a_frontend_still_indexed_leaves_the_rest_of_the_overview(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The component's error is a warning; the other keys are still served."""
+    monkeypatch.setattr(
+        card_definitions, "async_get_definitions", AsyncMock(return_value=None)
+    )
+
+    result = await _overview(
+        component_core_client, ["ai_insights", "system_info", "warnings"]
+    )
+
+    assert "ai_insights" not in result
+    assert result["system_info"]["base_url"] == component_core_client.base_url
+    assert any("still being indexed" in w for w in result["warnings"])

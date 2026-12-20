@@ -893,12 +893,12 @@ class SystemTools:
     async def _fetch_repairs(
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
-        """Fetch Home Assistant's repair issues, each with the ``data`` the
-        Repairs page reads: with the component Core's own ``repairs__get_issues``
-        answer, texts translated; without it, ``frozen_repairs``, and
-        ``dismissed_count`` counts the dismissed ones left out. Dismissed ones
-        are left out unless ``include_dismissed``. What Core's tool raised is
-        the section's ``error``; a failed component call is the tool's.
+        """Fetch Home Assistant's repair issues with the ``data`` the Repairs
+        page reads: with the component ``core_repairs`` (Core's texts, and a
+        statistics repair's ``statistics_issue``); without it, ``frozen_repairs``
+        and ``dismissed_count`` for the dismissed ones left out, which are left
+        out unless ``include_dismissed``. What Core's tool raised is the
+        section's ``error``; a failed component call is the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:

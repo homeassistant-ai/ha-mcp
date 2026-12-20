@@ -181,8 +181,9 @@ the info handshake carries no capability entry:
   frontend's own rules on Core's states, services and registries. Read only.
   See ``overview_insights.py``.
 * ``ha_mcp_tools/statistics_issues`` — for Core's sensor statistics repairs,
-  the text and fixes of the frontend's statistics dialog the Repairs page
-  opens, from the installed build. Read only. See ``statistics_issues.py``.
+  the Statistics tab's issue text and the title, text and fixes of the
+  statistics dialog the Repairs page opens, from the installed build. Read
+  only. See ``statistics_issues.py``.
 * ``ha_mcp_tools/config_entry_health`` — each config entry's health as the
   integration health dialog rates it, computed by the installed frontend's own
   function on the entry, its registry rows and states and the Repairs, system

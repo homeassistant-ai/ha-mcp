@@ -615,7 +615,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "mode), ``settings_url_hint`` (standalone HTTP/Docker mode), the "
                     "``read_only_mode`` / ``read_only_mode_hint`` pair (only while Read "
                     "Only Mode is on), ``ha_mcp_update`` (when an update check applies),"
-                    " ``repairs_error`` (when the repairs read failed)"
+                    " ``repairs_error`` (when the repairs read failed and a repairs"
+                    " key is asked for)"
                     " and ``mcp_client`` are emitted regardless of ``fields=`` projection."
                     " ``dismissed_repair_count`` is only returned without the HA-MCP "
                     "component; with it, dismissed repairs are not counted and are "
@@ -632,10 +633,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         and active persistent notifications (if any). With the HA-MCP component,
         system_info also names the internal and external URL Home Assistant uses
         (internal_url_in_use, external_url_in_use), ai_insights names the domains
-        the frontend can toggle and its sensor domains, home_summaries lists
-        the entities behind each summary of the Home dashboard, and a statistics
-        repair carries statistics_issue, the frontend's text and fixes, each
-        fix an ha_manage_logs call.
+        the frontend can toggle and its sensor domains, home_summaries gives,
+        for each Home dashboard summary that has entity filters, the count and
+        entity_ids of the entities those filters select (entity_ids capped like
+        the entities per domain), and a statistics repair carries
+        statistics_issue, the frontend's text and fixes, each fix an
+        ha_manage_logs call. ai_insights and home_summaries need the component.
         Use 'minimal' (default) for most queries. Domain counts and states_summary
         are always complete regardless of entity pagination.
 
@@ -707,6 +710,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             result = await self._collect_independent_overview(
                 requested_fields=recognized_fields,
                 detail_level=detail_level,
+                max_entities_per_domain=max_entities_per_domain,
                 include_notifications=include_notifications_bool,
                 include_dismissed_repairs=include_dismissed_repairs_bool,
             )

@@ -7,12 +7,14 @@ import logging
 from dataclasses import dataclass
 from typing import Any, cast
 
+from ..._vendor.fastmcp.exceptions import ToolError
 from ...client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
+from ...visibility.gate import VISIBILITY_UNLOADED_WARNING, component_visibility_state
 from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
@@ -22,9 +24,14 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..core_contract import overview_insights
-from ..helpers import core_error_message, read_or_warn
+from ..helpers import core_error_message, extract_tool_error_message, read_or_warn
 from ..no_component import no_component_only
-from ..util_helpers import core_config, core_repairs, frozen_repairs
+from ..util_helpers import (
+    core_config,
+    core_repairs,
+    frozen_repairs,
+    merge_visibility_warnings,
+)
 from .base import SearchToolsBase
 
 __all__ = [
@@ -89,6 +96,9 @@ OVERVIEW_INDEPENDENT_FIELDS = frozenset(
 _OVERVIEW_NOTIFICATION_FIELDS = frozenset({"notification_count", "notifications"})
 
 
+_OVERVIEW_INSIGHT_FIELDS = frozenset({"ai_insights", "home_summaries"})
+
+
 _OVERVIEW_REPAIR_FIELDS = frozenset(
     {
         "repair_count",
@@ -147,6 +157,7 @@ class OverviewMixin(SearchToolsBase):
         *,
         requested_fields: set[str],
         detail_level: str,
+        max_entities_per_domain: int | None,
         include_notifications: bool,
         include_dismissed_repairs: bool,
     ) -> dict[str, Any]:
@@ -163,8 +174,8 @@ class OverviewMixin(SearchToolsBase):
                 )
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
             await self._fetch_repairs(result, include_dismissed_repairs)
-        if "ai_insights" in requested_fields or "home_summaries" in requested_fields:
-            await self._fetch_insights(result)
+        if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
+            await self._fetch_insights(result, detail_level, max_entities_per_domain)
         return result
 
     async def _fetch_system_info(
@@ -180,18 +191,23 @@ class OverviewMixin(SearchToolsBase):
         they are missing. A failed ``core_config`` call is the
         tool's error, as for the repairs, so it stays outside the error handling.
         """
-        core = await core_config(self._client) if with_core_config else None
-        if with_core_config and core is None:
-            result.setdefault("warnings", []).append(
-                component_unusable_warning(
-                    await get_component_caps(self._client),
-                    "system_info does not name the URLs Home Assistant uses",
+        core: dict[str, Any] = {}
+        if with_core_config:
+            answer = await core_config(self._client)
+            if answer is None:
+                result.setdefault("warnings", []).append(
+                    component_unusable_warning(
+                        await get_component_caps(self._client),
+                        "system_info does not name the URLs Home Assistant uses",
+                    )
                 )
-            )
-        elif core is not None and "error" in core:
-            result.setdefault("warnings", []).append(
-                f"Core's config__get_core_config raised: {core.pop('error')}"
-            )
+            elif "error" in answer:
+                result.setdefault("warnings", []).append(
+                    "system_info does not name the URLs Home Assistant uses: "
+                    f"Core's config__get_core_config raised: {answer['error']}"
+                )
+            else:
+                core = answer
         try:
             config = await self._client.get_config()
             system_info: dict[str, Any] = {"base_url": self._client.base_url, **config}
@@ -199,7 +215,7 @@ class OverviewMixin(SearchToolsBase):
             system_info["components_loaded"] = len(components)
             if detail_level == "full":
                 system_info["components"] = components
-            for key, value in (core or {}).items():
+            for key, value in core.items():
                 system_info.setdefault(key, value)
             result["system_info"] = system_info
             if floor_warning := core_floor_warning(config.get("version")):
@@ -214,15 +230,45 @@ class OverviewMixin(SearchToolsBase):
             if "system_summary" in result:
                 result["system_summary"].setdefault("version", "unknown")
 
-    async def _fetch_insights(self, result: dict[str, Any]) -> None:
+    async def _fetch_insights(
+        self,
+        result: dict[str, Any],
+        detail_level: str,
+        max_entities_per_domain: int | None,
+    ) -> None:
         """Attach ``ai_insights`` and ``home_summaries``, the installed frontend's
-        own rules run by the component; without it, a warning says they need it."""
-        listing = await overview_insights(self._client)
+        own rules run by the component on the entities the visibility filter
+        leaves; when they cannot be read, a warning says why and the rest of the
+        overview stands, as ``include_energy_suggestions`` keeps the energy
+        preferences. Each summary's ``entity_ids`` stop at the overview's
+        per-domain entity cap; ``count`` is them all."""
+        warnings: list[str] = []
+        active, visibility, _ = await component_visibility_state()
+        if active and visibility is None:
+            warnings.append(VISIBILITY_UNLOADED_WARNING)
+        try:
+            listing = await overview_insights(
+                self._client, visibility if active else None
+            )
+        except ToolError as err:
+            logger.warning("Overview insights failed", exc_info=True)
+            listing = {
+                "status": "unavailable",
+                "reason": extract_tool_error_message(err),
+            }
         if listing["status"] == "available":
+            cap = self._smart_tools._resolve_overview_display_opts(
+                detail_level, max_entities_per_domain, None, None
+            )[0]
             result["ai_insights"] = listing["ai_insights"]
-            result["home_summaries"] = listing["home_summaries"]
+            result["home_summaries"] = {
+                summary: {"count": len(ids), "entity_ids": ids[:cap] if cap else ids}
+                for summary, ids in listing["home_summaries"].items()
+            }
+            warnings.extend(listing.get("warnings", []))
         else:
-            result.setdefault("warnings", []).append(listing["reason"])
+            warnings.append(listing["reason"])
+        merge_visibility_warnings(result, warnings)
 
     async def _fetch_notifications(self, result: dict[str, Any]) -> None:
         """Attach Core's ``persistent_notification/get`` rows, warning on failure."""
@@ -415,16 +461,18 @@ class OverviewMixin(SearchToolsBase):
         )
         result = cast(dict[str, Any], result)
         # Core's config is system_info whole and the summary's version.
-        if wanted is None or "system_info" in wanted or "system_summary" in wanted:
+        if asked(frozenset({"system_info", "system_summary"})):
             await self._fetch_system_info(
                 result,
                 inputs.detail_level,
-                with_core_config=wanted is None or "system_info" in wanted,
+                with_core_config=asked(frozenset({"system_info"})),
             )
         if inputs.include_notifications and asked(_OVERVIEW_NOTIFICATION_FIELDS):
             await self._fetch_notifications(result)
         if asked(_OVERVIEW_REPAIR_FIELDS):
             await self._fetch_repairs(result, inputs.include_dismissed_repairs)
-        if wanted is None or "ai_insights" in wanted or "home_summaries" in wanted:
-            await self._fetch_insights(result)
+        if asked(_OVERVIEW_INSIGHT_FIELDS):
+            await self._fetch_insights(
+                result, inputs.detail_level, inputs.max_entities_per_domain
+            )
         return result

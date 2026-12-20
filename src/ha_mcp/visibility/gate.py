@@ -7,6 +7,10 @@ import asyncio
 from . import resolver
 from .model import VisibilityWire
 
+VISIBILITY_UNLOADED_WARNING = (
+    "Entity visibility config could not be loaded; the filter is disabled."
+)
+
 
 async def component_visibility_state() -> tuple[bool, VisibilityWire | None, bool]:
     """Load the visibility config once and report ``(active, wire, enforce)``

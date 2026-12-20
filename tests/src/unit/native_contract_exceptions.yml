@@ -472,7 +472,7 @@ exceptions:
 - path: custom_components/ha_mcp_tools/overview_insights.py
   rule: string-list
   symbol: <module>
-  expr: '_FIND_MARKERS = (''hidden_platform'', ''hidden_domains'')'
+  expr: '_FIND_MARKERS = (''hidden_platform'', ''hidden_domains'', ''Object.keys('')'
   reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/statistics_issues.py
   rule: string-list
@@ -3398,6 +3398,11 @@ exceptions:
   rule: string-list
   symbol: <module>
   expr: _OVERVIEW_NOTIFICATION_FIELDS = frozenset({'notification_count', 'notifications'})
+  reason: HA-MCP's own result keys of ha_get_overview.
+- path: src/ha_mcp/tools/search/overview.py
+  rule: string-list
+  symbol: <module>
+  expr: _OVERVIEW_INSIGHT_FIELDS = frozenset({'ai_insights', 'home_summaries'})
   reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list

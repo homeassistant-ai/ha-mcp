@@ -7,6 +7,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from ..visibility.model import VisibilityWire
 from .component_advice import component_unusable_warning, failed_component_remedies
 from .component_api import (
     component_failed,
@@ -98,12 +99,15 @@ async def energy_suggestions(client: Any) -> dict[str, Any]:
     )
 
 
-async def overview_insights(client: Any) -> dict[str, Any]:
-    """The overview's ai_insights and Home summaries, from the installed frontend."""
+async def overview_insights(
+    client: Any, visibility: VisibilityWire | None
+) -> dict[str, Any]:
+    """The overview's ai_insights and Home summaries, from the installed
+    frontend, without the entities the ``visibility`` wire hides."""
     return await _contract_bridge(
         client,
         "overview_insights",
-        {},
+        {"visibility": visibility} if visibility else {},
         "the frontend's answer for ai_insights and home_summaries",
         absent_note="",
     )

@@ -4,13 +4,15 @@
 Core raises the sensor statistics repairs (``units_changed``,
 ``mean_type_changed``, ``state_class_removed``) without a description and not
 fixable: the frontend's Repairs page opens its own statistics dialog for them.
-This runs that page's parts from the installed build:
+This reads, from the installed build:
 
-* which repairs it treats so: ``sensor`` issues whose translation key is in the
-  frontend's list of statistics issue types;
-* ``description``: ``ui.panel.config.tools.tabs.statistics.issues.<type>``
-  filled from the issue's data, as the frontend fills it; ``title``: the
-  dialog's ``fix_issue.<type>.title``;
+* which repairs the page treats so: ``sensor`` issues whose translation key is
+  in the frontend's list of statistics issue types;
+* ``description``: the Statistics tab's issue text,
+  ``ui.panel.config.tools.tabs.statistics.issues.<type>``, filled from the
+  issue's data as that tab fills it;
+* ``title`` and ``text``: the dialog's ``fix_issue.<type>.title`` and its
+  ``info_text_*`` paragraphs, filled from the issue's data;
 * ``fixes``: the WebSocket commands the dialog's own fix method sends for each
   of its choices, recorded instead of sent, with the choice's text.
 """
@@ -43,10 +45,14 @@ _TYPES_MARKER = '"units_changed"'
 # A type with a dialog of its own names its title key literally; the shared
 # dialog builds the key from the type.
 _SHARED_DIALOG = ("fix_issue.${", "async _clearStatistics(")
-NOT_FOUND = "The installed frontend's statistics repair dialogs were not found"
+NOT_FOUND = (
+    "The installed frontend's statistics repair dialogs or their text were not "
+    "found, so the statistics repairs carry no statistics_issue"
+)
 
 # The dialog's fix method run on a stand-in element: its hass records each
-# command instead of sending it.
+# command instead of sending it. The recorded call never settles, so the method
+# stops at its first command, before its error and close handling.
 _RECORD = (
     "(issue,choice)=>{const sent=[];"
     "const self={hass:{callWS:(m)=>{sent.push(m);return new Promise(()=>{})}},"
@@ -140,6 +146,12 @@ def _fixes(
             if choice is not None:
                 fix["label"] = _fill(strings[key + choice], issue["data"])
             fixes.append(fix)
+    if not fixes:
+        # Every statistics dialog has a fix: none means the stand-in no longer
+        # runs it.
+        raise HomeAssistantError(
+            f"The frontend's {issue['type']} dialog sent no command"
+        )
     return fixes
 
 
@@ -150,6 +162,8 @@ def _statistics_issues(
     if types is None:
         return {"status": "unavailable", "reason": NOT_FOUND}
     strings = _strings(root, language)
+    if not strings:
+        return {"status": "unavailable", "reason": NOT_FOUND}
     found = {}
     for issue_id, (translation_key, data) in issues.items():
         # The Repairs page reads the type from the issue's data.
@@ -159,8 +173,16 @@ def _statistics_issues(
         dialog = _dialog(build, issue["type"])
         if dialog is None:
             return {"status": "unavailable", "reason": NOT_FOUND}
+        dialog_key = f"{_PREFIX}fix_issue.{issue['type']}."
         row = {
-            "title": strings.get(f"{_PREFIX}fix_issue.{issue['type']}.title"),
+            "title": strings.get(f"{dialog_key}title"),
+            # shortcut: a placeholder the dialog fills from elsewhere than the
+            # issue's data (the entity's name, a renamed unit) stays as written.
+            "text": [
+                _fill(text, data)
+                for key, text in strings.items()
+                if re.fullmatch(re.escape(dialog_key) + r"info_text_\d+", key)
+            ],
             "description": _fill(
                 strings.get(f"{_PREFIX}issues.{issue['type']}", ""), data
             ),
@@ -182,11 +204,7 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
         if not issues:
             return {"result": {"status": "available", "issues": {}}}
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
+            build = await cd.async_frontend_build(hass)
             import hass_frontend
 
             result: dict[str, Any] = await hass.async_add_executor_job(

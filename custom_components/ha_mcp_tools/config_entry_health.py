@@ -137,11 +137,7 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
         else:
             entries = hass.config_entries.async_entries()
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
+            build = await cd.async_frontend_build(hass)
             inputs = [await _entry_inputs(hass, entry) for entry in entries]
             replies = {key: msg[key] for key in _FETCHED}
             result: dict[str, Any] = await hass.async_add_executor_job(

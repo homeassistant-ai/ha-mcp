@@ -8,14 +8,18 @@ text and fixes come from the installed frontend through the component.
 
 from __future__ import annotations
 
+import json
 from typing import Any
+from unittest.mock import AsyncMock
 
+import hass_frontend
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools import statistics_issues
+from custom_components.ha_mcp_tools import card_definitions, statistics_issues
+from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
@@ -58,6 +62,15 @@ def _raise(hass: HomeAssistant, issue_type: str, data: dict[str, Any]) -> str:
     return issue_id
 
 
+def _frontend(language: str, key: str) -> str:
+    """The installed frontend's ``ui.panel.config.tools.tabs.statistics.<key>``."""
+    translations = hass_frontend.where() / "static" / "translations" / "config"
+    [path] = translations.glob(f"{language}-[0-9a-f]*.json")
+    return json.loads(path.read_text("utf-8"))[
+        f"ui.panel.config.tools.tabs.statistics.{key}"
+    ]
+
+
 def _rows(issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return {issue["issue_id"]: issue for issue in issues}
 
@@ -83,7 +96,10 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     assert "description" not in row  # Core's answer has none
     fix = row["statistics_issue"]
     assert "'kW'" in fix["description"] and "'W'" in fix["description"]
-    assert fix["title"]
+    assert "''" not in fix["description"]
+    assert fix["title"] == _frontend("en", "fix_issue.units_changed.title")
+    assert len(fix["text"]) == 3
+    assert "(sensor.power)" in fix["text"][0]
     update, clear = fix["fixes"]
     assert update | {"label": None} == {
         "tool": "ha_manage_logs",
@@ -98,8 +114,21 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     assert "'kW'" in update["label"] and "{" not in update["label"]
     assert clear["action"] == "recorder/clear_statistics"
     assert clear["data"] == {"statistic_ids": ["sensor.power"]}
-    assert clear["label"]
+    assert clear["label"] == _frontend("en", "fix_issue.units_changed.clear")
     assert "warnings" not in result
+
+
+async def test_the_text_is_in_the_language_home_assistant_uses(
+    hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
+) -> None:
+    """The frontend's strings of Home Assistant's language, as its dialog shows."""
+    await hass.config.async_update(language="de")
+    issue_id = _raise(hass, "units_changed", _UNITS)
+
+    result, _ = await _health(component_core_client)
+
+    fix = _rows(result["repairs"]["issues"])[issue_id]["statistics_issue"]
+    assert fix["title"] == _frontend("de", "fix_issue.units_changed.title")
 
 
 async def test_the_shared_dialog_offers_its_one_fix(
@@ -132,6 +161,25 @@ async def test_the_shared_dialog_offers_its_one_fix(
     assert "warnings" not in result
 
 
+async def test_a_sensor_repair_of_another_kind_gets_no_statistics_issue(
+    hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
+) -> None:
+    """Only the issue types the frontend's statistics dialogs handle get one."""
+    ir.async_create_issue(
+        hass,
+        "sensor",
+        "other",
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key="other",
+    )
+
+    result, sent = await _health(component_core_client)
+
+    assert statistics_issues.WS_STATISTICS_ISSUES in sent
+    assert "statistics_issue" not in _rows(result["repairs"]["issues"])["other"]
+
+
 async def test_other_repairs_are_left_as_core_gives_them(
     hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
 ) -> None:
@@ -152,16 +200,53 @@ async def test_other_repairs_are_left_as_core_gives_them(
     assert statistics_issues.WS_STATISTICS_ISSUES not in sent
 
 
+async def _overview_repairs(client: HomeAssistantClient) -> dict[str, Any]:
+    tools = SearchTools(client, SmartSearchTools(client=client))
+    result = await tools.ha_get_overview(fields=["repairs", "warnings"])
+    return {"repairs": {"issues": result["repairs"]}, "warnings": result["warnings"]}
+
+
+async def _health_repairs(client: HomeAssistantClient) -> dict[str, Any]:
+    return (await _health(client))[0]
+
+
+@pytest.mark.parametrize(
+    "read", [_health_repairs, _overview_repairs], ids=["system-health", "overview"]
+)
 async def test_a_frontend_without_the_dialogs_says_so(
     hass: HomeAssistant,
     repairs: None,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    read: Any,
 ) -> None:
-    monkeypatch.setattr(statistics_issues, "_TYPES_MARKER", '"no-such-type"')
+    """Core's repairs are still listed; a warning says what is missing."""
+    monkeypatch.setattr(FrontendBuild, "module_containing", lambda self, *m: None)
     issue_id = _raise(hass, "units_changed", _UNITS)
 
-    result, _ = await _health(component_core_client)
+    result = await read(component_core_client)
 
     assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
     assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
+
+
+@pytest.mark.parametrize(
+    "read", [_health_repairs, _overview_repairs], ids=["system-health", "overview"]
+)
+async def test_a_frontend_still_indexed_leaves_the_repairs(
+    hass: HomeAssistant,
+    repairs: None,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    read: Any,
+) -> None:
+    """The component's error is a warning; Core's repairs stand."""
+    monkeypatch.setattr(
+        card_definitions, "async_get_definitions", AsyncMock(return_value=None)
+    )
+    issue_id = _raise(hass, "units_changed", _UNITS)
+
+    result = await read(component_core_client)
+
+    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
+    assert any("still being indexed" in w for w in result["warnings"])

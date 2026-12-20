@@ -59,6 +59,22 @@ async def answering_llm(answering: None, hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "llm", {})
 
 
+@pytest.fixture
+def component_tools(component_core_client: HomeAssistantClient) -> SearchTools:
+    client = component_core_client
+    return SearchTools(client, SmartSearchTools(client=client))
+
+
+@pytest.fixture
+def core_config_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core's own ``config__get_core_config`` raises."""
+    monkeypatch.setattr(
+        GetCoreConfigTool,
+        "async_call",
+        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
+    )
+
+
 @pytest.mark.parametrize(
     "fields", [None, ["system_info"]], ids=["whole-overview", "system-info-only"]
 )
@@ -66,6 +82,7 @@ async def test_with_the_component_system_info_has_the_urls_core_uses(
     hass: HomeAssistant,
     hass_admin_user: User,
     component_core_client: HomeAssistantClient,
+    component_tools: SearchTools,
     answering_llm: None,
     fields: list[str] | None,
 ) -> None:
@@ -74,10 +91,8 @@ async def test_with_the_component_system_info_has_the_urls_core_uses(
     internal and external URL Home Assistant uses. ``base_url`` stays the
     server's own address."""
     await hass.config.async_update(internal_url="http://192.0.2.10:8123")
-    client = component_core_client
-    tools_ = SearchTools(client, SmartSearchTools(client=client))
 
-    info = (await tools_.ha_get_overview(fields=fields))["system_info"]
+    info = (await component_tools.ha_get_overview(fields=fields))["system_info"]
 
     core = (await cores_tool(hass, hass_admin_user, "config__get_core_config", {}))[
         "result"
@@ -85,25 +100,15 @@ async def test_with_the_component_system_info_has_the_urls_core_uses(
     assert info["internal_url_in_use"] == core["internal_url_in_use"]
     assert info["internal_url_in_use"] == "http://192.0.2.10:8123"
     assert info["external_url_in_use"] == core["external_url_in_use"]
-    assert info["base_url"] == client.base_url
+    assert info["base_url"] == component_core_client.base_url
 
 
 async def test_a_raise_of_cores_config_tool_warns_and_keeps_system_info(
-    component_core_client: HomeAssistantClient,
-    answering_llm: None,
-    monkeypatch: pytest.MonkeyPatch,
+    component_tools: SearchTools, answering_llm: None, core_config_raises: None
 ) -> None:
     """What Core's ``config__get_core_config`` raised is a warning; the config
     from ``/api/config`` is still served."""
-    monkeypatch.setattr(
-        GetCoreConfigTool,
-        "async_call",
-        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
-    )
-    client = component_core_client
-    tools_ = SearchTools(client, SmartSearchTools(client=client))
-
-    result = await tools_.ha_get_overview(fields=["system_info"])
+    result = await component_tools.ha_get_overview(fields=["system_info"])
 
     assert result["system_info"]["version"] == __version__
     assert "internal_url_in_use" not in result["system_info"]
@@ -112,24 +117,17 @@ async def test_a_raise_of_cores_config_tool_warns_and_keeps_system_info(
 
 async def test_cores_config_raise_is_warned_when_the_config_read_fails_too(
     component_core_client: HomeAssistantClient,
+    component_tools: SearchTools,
     answering_llm: None,
-    monkeypatch: pytest.MonkeyPatch,
+    core_config_raises: None,
 ) -> None:
     """Core's own raise is still a warning when ``/api/config`` gets no answer."""
-    monkeypatch.setattr(
-        GetCoreConfigTool,
-        "async_call",
-        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
-    )
-    client = component_core_client
-    tools_ = SearchTools(client, SmartSearchTools(client=client))
-
     with patch.object(
-        client,
+        component_core_client,
         "get_config",
         side_effect=HomeAssistantConnectionError("config unavailable"),
     ):
-        result = await tools_.ha_get_overview(fields=["system_info"])
+        result = await component_tools.ha_get_overview(fields=["system_info"])
 
     assert "system_info" not in result
     assert any("config unreadable" in w for w in result["warnings"])

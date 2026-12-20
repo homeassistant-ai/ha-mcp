@@ -10,6 +10,7 @@ import urllib.parse
 from collections.abc import Mapping
 from typing import Any, NamedTuple, cast
 
+from .._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
@@ -18,7 +19,7 @@ from ..client.rest_client import (
 )
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
-from .helpers import core_error_message
+from .helpers import core_error_message, extract_tool_error_message
 from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -385,10 +386,9 @@ async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] 
     component's ``llm_tool_call``: ``{"issues": [...], "warnings": [...]}`` with
     the title and description Core translates and, for a statistics repair,
     ``statistics_issue`` (``add_statistics_issues``), or ``{"error": text}`` for
-    what Core's tool
-    raised. ``None`` when no component answers, as for ``ask_component``; any
-    other reply is ``component_failed``, which raises unless the legacy fallback
-    is on, and then this is ``None`` too.
+    what Core's tool raised. ``None`` when no component answers, as for
+    ``ask_component``; any other reply is ``component_failed``, which raises
+    unless the legacy fallback is on, and then this is ``None`` too.
     """
     from .component_api import ask_component, component_failed
 
@@ -441,17 +441,22 @@ async def core_config(client: Any) -> dict[str, Any] | None:
 
 
 async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
-    """Give each of Core's statistics repairs ``statistics_issue``: the title,
-    description and fixes the frontend's statistics dialog shows for it, read
-    through the component only when a ``sensor`` repair is listed. Each fix is
-    the ``ha_manage_logs`` call that sends the dialog's command. Returns the
-    warning when the installed frontend lacks the dialogs.
+    """Give each of Core's statistics repairs ``statistics_issue``: the
+    frontend's title, text, description and fixes for it, read through the
+    component only when a ``sensor`` repair is listed. Each fix is the
+    ``ha_manage_logs`` call that sends the dialog's command. Returns the warning
+    when they could not be read, which leaves Core's repairs as they are, as
+    ``include_energy_suggestions`` leaves the energy preferences.
     """
     from .core_contract import statistics_issues
 
     if not any(issue.get("domain") == "sensor" for issue in issues):
         return []
-    listing = await statistics_issues(client)
+    try:
+        listing = await statistics_issues(client)
+    except ToolError as err:
+        logger.warning("Statistics repair texts failed", exc_info=True)
+        return [extract_tool_error_message(err)]
     if listing["status"] != "available":
         return [listing["reason"]]
     for issue in issues:

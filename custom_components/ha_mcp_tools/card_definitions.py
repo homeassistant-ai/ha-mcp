@@ -21,6 +21,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .card_page import CardCheck, CardToCheck
 from .card_runtime import async_ensure_runtime
 from .custom_cards import (
@@ -695,6 +697,20 @@ async def async_get_definitions(
     except TimeoutError:
         return None
     return _definitions
+
+
+async def async_frontend_build(hass: HomeAssistant) -> CardDefinitions:
+    """The shared frontend index for a command that runs the frontend's own
+    code, or the command's error saying why there is none."""
+    definitions = await async_get_definitions(hass, timeout=15)
+    if definitions is not None:
+        return definitions
+    if _build_failed_at is None:
+        raise HomeAssistantError(
+            "The installed frontend's code is still being indexed; "
+            "ask again in a minute"
+        )
+    raise HomeAssistantError("The installed frontend's code could not be loaded")
 
 
 def _starting(status: dict[str, Any]) -> bool:
