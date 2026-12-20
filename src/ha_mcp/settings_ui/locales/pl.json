@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Ten token zatwierdzenia jest już nieważny (już zużyty lub wygasły).",
     "policies.pending.action_failed": "Akcja zatwierdzenia nie powiodła się: {detail}",
     "policies.pending.announcement": "Oczekujące zatwierdzenia: {count}",
+    "policies.pending.approve_all": "Zatwierdź wszystkie ({count})",
+    "policies.pending.deny_all": "Odrzuć wszystkie ({count})",
+    "policies.pending.confirm_approve_all": "Zatwierdzić wszystkie {count} oczekujące żądania?\n\n{tools}\n\nKażde z nich zostanie wykonane z argumentami widocznymi na jego karcie.",
+    "policies.pending.bulk_approved": "Zatwierdzono {applied} z {count} żądań.",
+    "policies.pending.bulk_denied": "Odrzucono {applied} z {count} żądań.",
+    "policies.pending.bulk_expired": "Wygasło przed podjęciem decyzji: {tools}.",
+    "policies.pending.bulk_already_decided": "Już rozstrzygnięto: {tools}.",
+    "policies.pending.bulk_unknown_token": "Brak oczekiwania: {tools}.",
     "visibility.errors.reach_server": "Nie można połączyć się z serwerem: {message}",
     "visibility.errors.corrupt_suffix": " (plik entity_visibility.json wydaje się uszkodzony; edytuj go lub usuń w katalogu danych serwera)",
     "visibility.errors.load_detail": "Nie udało się załadować konfiguracji widoczności: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Zarządzaj Asystentem",
-      "description": "Zarządzaj Asystentem za pomocą poleceń WebSocket i usług należących do jego integracji: potoków, agentów konwersacyjnych, silników mowy"
+      "description": "Zarządzaj usługą Assist za pomocą poleceń WebSocket i usług jej integracji oraz wywołuj narzędzia rejestru API LLM"
     },
     "ha_manage_radio": {
       "title": "Zarządzaj radiami (Z-Wave / Zigbee / Matter / Thread)",

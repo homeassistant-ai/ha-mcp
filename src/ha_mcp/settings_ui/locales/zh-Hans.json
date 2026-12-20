@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "此审批令牌已失效（已被消费或过期）。",
     "policies.pending.action_failed": "审批操作失败：{detail}",
     "policies.pending.announcement": "待处理的批准：{count}",
+    "policies.pending.approve_all": "全部批准 ({count})",
+    "policies.pending.deny_all": "全部拒绝 ({count})",
+    "policies.pending.confirm_approve_all": "是否批准全部 {count} 个挂起的请求？\n\n{tools}\n\n每个请求将按照其卡片上显示的参数运行。",
+    "policies.pending.bulk_approved": "已批准 {count} 个请求中的 {applied} 个。",
+    "policies.pending.bulk_denied": "已拒绝 {count} 个请求中的 {applied} 个。",
+    "policies.pending.bulk_expired": "在您做出决定之前已过期：{tools}。",
+    "policies.pending.bulk_already_decided": "已做出决定：{tools}。",
+    "policies.pending.bulk_unknown_token": "不再处于挂起状态：{tools}。",
     "visibility.errors.reach_server": "无法连接到服务器：{message}",
     "visibility.errors.corrupt_suffix": "（entity_visibility.json 似乎已损坏；请在服务器的数据目录中对其进行编辑或删除）",
     "visibility.errors.load_detail": "加载可见性配置失败：{detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "管理语音助手",
-      "description": "通过集成自身的 WebSocket 命令和服务来管理语音助手：管道、对话代理、语音引擎"
+      "description": "通过集成自身的 WebSocket 命令和服务管理 Assist，并调用 LLM API 注册的工具"
     },
     "ha_manage_radio": {
       "title": "管理无线电（Z-Wave / Zigbee / Matter / Thread）",

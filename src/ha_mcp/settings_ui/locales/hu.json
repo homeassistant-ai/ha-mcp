@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Ez a jóváhagyási token már nem érvényes (már felhasználták vagy lejárt).",
     "policies.pending.action_failed": "A jóváhagyási művelet sikertelen: {detail}",
     "policies.pending.announcement": "Függőben lévő jóváhagyások: {count}",
+    "policies.pending.approve_all": "Összes jóváhagyása ({count})",
+    "policies.pending.deny_all": "Összes elutasítása ({count})",
+    "policies.pending.confirm_approve_all": "Jóváhagyja mind a(z) {count} függőben lévő kérést?\n\n{tools}\n\nMindegyik a kártyáján látható argumentumokkal fut.",
+    "policies.pending.bulk_approved": "{count}-ből {applied} kérés jóváhagyva.",
+    "policies.pending.bulk_denied": "{count}-ből {applied} kérés elutasítva.",
+    "policies.pending.bulk_expired": "Lejárt az Ön döntése előtt: {tools}.",
+    "policies.pending.bulk_already_decided": "Már eldöntve: {tools}.",
+    "policies.pending.bulk_unknown_token": "Már nem függőben: {tools}.",
     "visibility.errors.reach_server": "Nem sikerült elérni a szervert: {message}",
     "visibility.errors.corrupt_suffix": " (az entity_visibility.json sérültnek tűnik; szerkessze vagy törölje a szerver adatkönyvtárában)",
     "visibility.errors.load_detail": "A láthatósági konfiguráció betöltése sikertelen: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist kezelése",
-      "description": "Az Assist kezelése az integrációk saját WebSocket-parancsain és szolgáltatásain keresztül: folyamatok, beszélgetési ügynökök, beszédfelismerők"
+      "description": "Az Assist kezelése az integrációk saját WebSocket-parancsaival és szolgáltatásaival, valamint az LLM API-k regiszter eszközeinek hívása"
     },
     "ha_manage_radio": {
       "title": "Rádiók kezelése (Z-Wave / Zigbee / Matter / Thread)",

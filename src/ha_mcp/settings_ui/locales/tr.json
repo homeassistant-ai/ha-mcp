@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Bu onay belirteci artık geçerli değil (kullanılmış veya süresi dolmuş).",
     "policies.pending.action_failed": "Onay işlemi başarısız: {detail}",
     "policies.pending.announcement": "Bekleyen onaylar: {count}",
+    "policies.pending.approve_all": "Tümünü onayla ({count})",
+    "policies.pending.deny_all": "Tümünü reddet ({count})",
+    "policies.pending.confirm_approve_all": "Bekleyen {count} isteğin tümü onaylansın mı?\n\n{tools}\n\nHer biri kartında gösterilen argümanlarla çalışır.",
+    "policies.pending.bulk_approved": "{count} istekten {applied} tanesi onaylandı.",
+    "policies.pending.bulk_denied": "{count} istekten {applied} tanesi reddedildi.",
+    "policies.pending.bulk_expired": "Karar vermeden önce süresi doldu: {tools}.",
+    "policies.pending.bulk_already_decided": "Zaten karar verildi: {tools}.",
+    "policies.pending.bulk_unknown_token": "Artık beklemede değil: {tools}.",
     "visibility.errors.reach_server": "Sunucuya ulaşılamadı: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json bozuk görünüyor; sunucunun veri dizininden düzenleyin veya silin)",
     "visibility.errors.load_detail": "Görünürlük yapılandırması yüklenemedi: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist'i Yönet",
-      "description": "Assist'i entegrasyonların kendi WebSocket komutları ve servisleri aracılığıyla yönetin: işlem hatları, konuşma aracıları, ses motorları"
+      "description": "Assist'i entegrasyonlarının kendi WebSocket komutları ve servisleri aracılığıyla yönetin ve LLM API kayıt defterinin araçlarını çağırın"
     },
     "ha_manage_radio": {
       "title": "Telsizleri Yönet (Z-Wave / Zigbee / Matter / Thread)",

@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "אסימון האישור אינו תקף עוד. הוא כבר נוצל או שפג תוקפו.",
     "policies.pending.action_failed": "הפעולה בבקשת האישור נכשלה: {detail}",
     "policies.pending.announcement": "בקשות שממתינות לאישור: {count}",
+    "policies.pending.approve_all": "אישור הכול ({count})",
+    "policies.pending.deny_all": "דחיית הכול ({count})",
+    "policies.pending.confirm_approve_all": "לאשר את כל {count} הבקשות הממתינות?\n\n{tools}\n\nכל אחת תורץ עם הארגומנטים המוצגים בכרטיסייה שלה.",
+    "policies.pending.bulk_approved": "אושרו {applied} מתוך {count} בקשות.",
+    "policies.pending.bulk_denied": "נדחו {applied} מתוך {count} בקשות.",
+    "policies.pending.bulk_expired": "פג תוקפן לפני קבלת החלטה: {tools}.",
+    "policies.pending.bulk_already_decided": "כבר הוחלט לגביהן: {tools}.",
+    "policies.pending.bulk_unknown_token": "אינן ממתינות עוד: {tools}.",
     "visibility.errors.reach_server": "לא ניתן היה להתחבר לשרת: {message}",
     "visibility.errors.corrupt_suffix": " (כנראה שהקובץ entity_visibility.json פגום. יש לערוך או למחוק אותו בתיקיית הנתונים של השרת)",
     "visibility.errors.load_detail": "טעינת תצורת תצוגת הישויות נכשלה: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "ניהול Assist",
-      "description": "ניהול Assist באמצעות פקודות ה-WebSocket והשירותים של האינטגרציות שלו: צינור עיבוד נתונים, סוכני שיחה, מנועי דיבור"
+      "description": "ניהול Assist באמצעות פקודות WebSocket ושירותים של האינטגרציות שלו, והפעלת הכלים של רישום ה־LLM APIs"
     },
     "ha_manage_radio": {
       "title": "ניהול תקשורת אלחוטית (Z-Wave / Zigbee / Matter / Thread)",

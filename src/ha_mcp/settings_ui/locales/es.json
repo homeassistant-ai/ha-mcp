@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Este token de aprobación ya no es válido (ya se ha consumido o ha caducado).",
     "policies.pending.action_failed": "Ha fallado la acción de aprobación: {detail}",
     "policies.pending.announcement": "Aprobaciones pendientes: {count}",
+    "policies.pending.approve_all": "Aprobar todo ({count})",
+    "policies.pending.deny_all": "Denegar todo ({count})",
+    "policies.pending.confirm_approve_all": "¿Aprobar las {count} solicitudes pendientes?\n\n{tools}\n\nCada una se ejecuta con los argumentos mostrados en su tarjeta.",
+    "policies.pending.bulk_approved": "Se aprobaron {applied} de {count} solicitudes.",
+    "policies.pending.bulk_denied": "Se denegaron {applied} de {count} solicitudes.",
+    "policies.pending.bulk_expired": "Caducaron antes de tu decisión: {tools}.",
+    "policies.pending.bulk_already_decided": "Ya decidido: {tools}.",
+    "policies.pending.bulk_unknown_token": "Ya no están pendientes: {tools}.",
     "visibility.errors.reach_server": "No se ha podido contactar con el servidor: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json parece estar corrupto; edítalo o bórralo en el directorio de datos del servidor)",
     "visibility.errors.load_detail": "Fallo al cargar la configuración de visibilidad: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Gestionar Assist",
-      "description": "Gestiona Assist mediante los comandos de WebSocket y servicios propios de sus integraciones: canalizaciones, agentes de conversación, motores de voz"
+      "description": "Gestiona Assist a través de los comandos de WebSocket y servicios propios de sus integraciones, y llama a las herramientas del registro de APIs de LLM"
     },
     "ha_manage_radio": {
       "title": "Gestionar radios (Z-Wave / Zigbee / Matter / Thread)",

@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Овај токен за одобравање више није важећи (већ је искоришћен или је истекао).",
     "policies.pending.action_failed": "Акција одобравања није успела: {detail}",
     "policies.pending.announcement": "Одобравања на чекању: {count}",
+    "policies.pending.approve_all": "Одобри све ({count})",
+    "policies.pending.deny_all": "Одбиј све ({count})",
+    "policies.pending.confirm_approve_all": "Одобрити свих {count} захтева на чекању?\n\n{tools}\n\nСваки се извршава са аргументима приказаним на његовој картици.",
+    "policies.pending.bulk_approved": "Одобрено {applied} од {count} захтева.",
+    "policies.pending.bulk_denied": "Одбијено {applied} од {count} захтева.",
+    "policies.pending.bulk_expired": "Истекло пре ваше одлуке: {tools}.",
+    "policies.pending.bulk_already_decided": "Већ одлучено: {tools}.",
+    "policies.pending.bulk_unknown_token": "Није више на чекању: {tools}.",
     "visibility.errors.reach_server": "Није могуће повезати се са сервером: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json изгледа оштећено; уредите га или обришите у директоријуму података сервера)",
     "visibility.errors.load_detail": "Неуспешно учитавање конфигурације видљивости: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Управљање Assist-ом",
-      "description": "Управљајте Assist-ом кроз сопствене WebSocket команде и сервисе његових интеграција: цевоводе, агенте за разговор, језичке енги"
+      "description": "Управљајте системом Assist путем WebSocket команда и сервиса његових интеграција, и позивајте алате из регистра LLM API-ја"
     },
     "ha_manage_radio": {
       "title": "Управљај радио модулима (Z-Wave / Zigbee / Matter / Thread)",

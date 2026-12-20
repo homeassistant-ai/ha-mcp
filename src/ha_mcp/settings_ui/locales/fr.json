@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Ce jeton d'approbation n'est plus valide (déjà consommé ou expiré).",
     "policies.pending.action_failed": "L'action d'approbation a échoué : {detail}",
     "policies.pending.announcement": "Approbations en attente : {count}",
+    "policies.pending.approve_all": "Tout approuver ({count})",
+    "policies.pending.deny_all": "Tout refuser ({count})",
+    "policies.pending.confirm_approve_all": "Approuver les {count} demandes en attente ?\n\n{tools}\n\nChacune s'exécute avec les arguments affichés sur sa carte.",
+    "policies.pending.bulk_approved": "{applied} demandes sur {count} approuvées.",
+    "policies.pending.bulk_denied": "{applied} demandes sur {count} refusées.",
+    "policies.pending.bulk_expired": "Expiré avant votre décision : {tools}.",
+    "policies.pending.bulk_already_decided": "Déjà décidé : {tools}.",
+    "policies.pending.bulk_unknown_token": "N'est plus en attente : {tools}.",
     "visibility.errors.reach_server": "Impossible d'atteindre le serveur : {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json semble corrompu ; modifiez-le ou supprimez-le dans le répertoire de données du serveur)",
     "visibility.errors.load_detail": "Échec du chargement de la configuration de visibilité : {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Gérer Assist",
-      "description": "Gérer Assist via les commandes WebSocket et services de ses propres intégrations : pipelines, agents de conversation, moteurs vocaux"
+      "description": "Gérer Assist via les commandes WebSocket et services de ses propres intégrations, et appeler les outils du registre des API LLM"
     },
     "ha_manage_radio": {
       "title": "Gérer les réseaux radio",

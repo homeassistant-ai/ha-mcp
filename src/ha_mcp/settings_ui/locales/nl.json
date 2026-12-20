@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Dit goedkeuringstoken is niet langer geldig (reeds verbruikt of verlopen).",
     "policies.pending.action_failed": "Goedkeuringsactie mislukt: {detail}",
     "policies.pending.announcement": "In afwachting van goedkeuring: {count}",
+    "policies.pending.approve_all": "Alles goedkeuren ({count})",
+    "policies.pending.deny_all": "Alles weigeren ({count})",
+    "policies.pending.confirm_approve_all": "Alle {count} openstaande verzoeken goedkeuren?\n\n{tools}\n\nElke actie wordt uitgevoerd met de argumenten die op de kaart worden getoond.",
+    "policies.pending.bulk_approved": "{applied} van de {count} verzoeken goedgekeurd.",
+    "policies.pending.bulk_denied": "{applied} van de {count} verzoeken geweigerd.",
+    "policies.pending.bulk_expired": "Verlopen vóór jouw beslissing: {tools}.",
+    "policies.pending.bulk_already_decided": "Al beslist: {tools}.",
+    "policies.pending.bulk_unknown_token": "Niet langer in afwachting: {tools}.",
     "visibility.errors.reach_server": "Kon de server niet bereiken: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json lijkt beschadigd; bewerk of verwijder deze in de datamap van de server)",
     "visibility.errors.load_detail": "Laden van zichtbaarheidsconfiguratie mislukt: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist beheren",
-      "description": "Assist beheren via de eigen WebSocket-commando's en services van de integraties: pijplijnen, conversatie-agenten, spraakeng"
+      "description": "Beheer Assist via de eigen WebSocket-commando's en -services van integraties, en roep de tools aan van de LLM APIs register"
     },
     "ha_manage_radio": {
       "title": "Radio's Beheren (Z-Wave / Zigbee / Matter / Thread)",
