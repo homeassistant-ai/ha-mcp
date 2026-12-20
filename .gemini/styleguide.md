@@ -90,23 +90,16 @@ Verify that safety annotations match actual tool behavior:
   `ha_manage_blueprints` and `ha_config_list_dashboard_resources` return
   externally authored content from otherwise local reads.
 
-FastMCP omits a hint that is not set, and the MCP `ToolAnnotations` schema
-then defines the value clients assume: `readOnlyHint=false`,
-`destructiveHint=true`, `idempotentHint=false`, and `openWorldHint=true`.
-
-Set all four hints and a `title` explicitly on every tool. Home Assistant
-2026.10+ copies them into its LLM tool metadata and fills each omitted hint
-with that least-safe default even when another hint makes it irrelevant, so a
-read-only tool without `destructiveHint: False` reaches Home Assistant as
-destructive, and a local tool without `openWorldHint: False` as open-world.
-`tests/src/unit/test_tool_annotations_complete.py` enforces this. Build the
-annotations with `read_only_hints()` or `write_hints()` from
-`src/ha_mcp/tools/tool_hints.py`, which take the title and each hint that
-matters for the tool as required arguments and fill in the rest.
-Annotations describe behavior against current supported upstream versions. A
-side effect present only in an outdated external build does not demote a tool
-from `readOnlyHint`; document the required upstream update instead (the old
-screenshot-engine `settheme` write is the precedent from issue #1991).
+Set all four hints and a `title` explicitly on every tool, built with
+`read_only_hints()` or `write_hints()` from `src/ha_mcp/tools/tool_hints.py`.
+An omitted hint takes the MCP schema's least-safe default (`readOnlyHint=false`,
+`destructiveHint=true`, `idempotentHint=false`, `openWorldHint=true`), and Home
+Assistant copies the hints into its LLM tool metadata, so a read-only tool
+without `destructiveHint: False` reaches it as destructive.
+`tests/src/unit/test_tool_annotations_complete.py` enforces this. Annotations
+describe behavior on current supported upstream versions: a side effect only an
+outdated external build has does not demote a tool from `readOnlyHint` (issue
+#1991).
 
 Flag HIGH severity if annotation contradicts actual behavior in the implementation.
 
@@ -151,17 +144,13 @@ add manual central registration.
 `register_tool_methods()` discovers decorated methods and adds them to the
 server.
 
-Numeric parameter bounds use `ge=`/`le=`, never `gt=`/`lt=`. From Home
-Assistant 2026.9, Core re-emits every LLM-API tool schema through Probatio's
-OpenAPI 3.0 codec, which writes an exclusive bound the Draft-4 way; the
-Anthropic API validates `input_schema` as draft 2020-12 and rejects the whole
-request, so one exclusive bound anywhere in the toolset fails every
-conversation turn rather than only calls to the tool carrying it (#2361). Pick
-an inclusive floor below any usable value.
-`tests/src/unit/test_tool_schema_exclusive_bounds.py` enforces this over the
-tools the registry registers. It does not reach a schema built outside the
-registry — the search transform's synthesized meta-tools, for instance — so
-those carry the rule without a net under them.
+Numeric parameter bounds use `ge=`/`le=`, never `gt=`/`lt=`: Core re-emits
+LLM-API tool schemas with exclusive bounds in Draft-4 form, which the Anthropic
+API rejects for the whole request, so one such bound breaks every conversation
+turn (#2361). Pick an inclusive floor below any usable value.
+`tests/src/unit/test_tool_schema_exclusive_bounds.py` enforces this for the
+registered tools only; a schema built outside the registry (the search
+transform's meta-tools) has no test.
 
 ```python
 from typing import Any
@@ -309,17 +298,13 @@ generated README table, `site/src/data/tools.json`, and the Home Assistant app
 documentation. `sync-tool-docs.yml` regenerates them after merge; use
 `python scripts/extract_tools.py` only when local generated output is needed.
 
-A tool returns a dict of its result fields. FastMCP sends a returned dict as
-the MCP result's `structuredContent` exactly as returned, with its JSON
-serialization as a text block for older clients, and the MCP specification
-places no requirement on that object's keys beyond a declared `outputSchema`.
-Success and failure are signalled at the protocol level instead: a failure
-raises `ToolError`, which sets `isError: true`. The dict itself therefore
-carries the result fields directly (`{"success": True, "entity_id": ...,
-"state": ...}`); nest them under a key such as `data` only where the payload is
-itself one record distinct from the response metadata, as `ha_config_set_helper`
-does. Whatever shape a tool chooses, it returns that one shape on every branch,
-so a caller never has to guess which key holds the result (issue #1293).
+A tool returns a dict of its result fields, which FastMCP sends as the MCP
+result's `structuredContent`; failure is signalled by raising `ToolError`
+(`isError: true`), not by a key. Put the result fields at the top level
+(`{"success": True, "entity_id": ..., "state": ...}`), nesting them under a key
+such as `data` only where the payload is one record distinct from the response
+metadata, as `ha_config_set_helper` does. A tool returns one shape on every
+branch (issue #1293).
 
 `warnings` is always a top-level `list[str]`, omitted when empty. It is
 never nested in a payload key and never represented by a singular `warning`
@@ -355,11 +340,8 @@ This repository exceeds the
 where selection accuracy degrades, so reducing count is a priority. See also
 [Anthropic's tool-design guidance](https://www.anthropic.com/engineering/writing-tools-for-agents).
 
-Consolidation, renaming with a migration path, parameter evolution, and return
-restructuring are not breaking when the same outcome and information remain
-available. Removing functionality with no replacement is breaking.
-
-A rename is not breaking, but a client keeps the tool list it fetched before
+What counts as breaking is under [Breaking Changes](#breaking-changes). A rename
+is not breaking, but a client keeps the tool list it fetched before
 the update until its user refreshes it, and many never do. Keep the old name
 callable for those clients without listing it: add a retired tool name to
 `RENAMED_TOOLS` and a retired parameter name to `RENAMED_PARAMETERS` in
@@ -440,23 +422,14 @@ Both rendered surfaces — the Astro docs site (`site/`) and the app settings UI
 
 ## Addressing CodeRabbit Reviews
 
-Ensure ALL CodeRabbit review comments are addressed, both inline threads and
-top-level review bodies. CodeRabbit nests some findings — *Outside diff range
-comments* and *Nitpick comments* — inside collapsed sections of the review
-body rather than as inline threads, so they create no unresolved-thread
-signal and a green check while unaddressed. Everything must be addressed:
-read each review body in full and assess those findings exactly like inline
-comments. See the [GitHub workflow reference](../docs/agents/github-workflow.md#review-comments) for the full-body sweep.
+Every CodeRabbit finding is addressed, including the *Outside diff range* and
+*Nitpick* findings collapsed inside review bodies, which open no thread. The
+[GitHub workflow reference](../docs/agents/github-workflow.md#review-comments)
+has the full-body sweep.
 
 ## Suggestions and Scope
 
-Scope is defined by the user (the maintainer / author of the PR), not by the reviewer (bot or human). **Never unilaterally file a follow-up issue or PR** — raise scope concerns in the PR review and let the user decide whether to address inline, defer, or dismiss. Do not skip legitimate findings — surface them.
-
-If you believe a finding is likely out of scope, say so explicitly so the user can verify: *"This may be out of scope — user should verify. I think it is out of scope because [specific reason]."* Do not bucket findings as "for a future PR" or "post-merge follow-up."
-
-Do not phrase findings as "post-merge follow-up," "nice to have," or "happy to file an issue" when the change is small and bundleable. Either apply the suggestion inline with a code suggestion block, or raise it plainly and let the user decide.
-
-See AGENTS.md § *Boy Scout Rule — Handling Discovered Improvements* for the author/agent-side rule.
+Scope is the PR author's call, not the reviewer's (bot or human); the author-side rule is AGENTS.md § *Boy Scout Rule — Handling Discovered Improvements*. Raise every legitimate finding in the review, with a code suggestion where it fits, and never file a follow-up issue or PR. Never label one "for a future PR", "post-merge follow-up" or "nice to have"; if it may be out of scope, say why and let the author decide.
 
 ## Native Core contracts
 
@@ -467,10 +440,10 @@ Flag:
 - A hand-copied Core or frontend rule, field list or accepted-value set on the server side, whether or not the change touches the component. The fix reads it from Home Assistant: Core's REST or WebSocket API where that serves it, otherwise the component (Core's objects in process, or the installed frontend build for a rule only the frontend holds).
 - A migration that keeps the tool on the native path it uses today without comparing the others (Core REST vs WebSocket, Supervisor vs Core). The current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable.
 - A bridge that works only while the File & YAML Tools entry is present.
-- A new no-component route, or new behaviour, an option or a refinement (more fields compared, more of what it missed named) on an existing one; such an installation gets a hint that the feature needs the component. A no-component route is code that serves only an installation without the component: no component answers, or `legacy_component_fallback` treats an outdated or failing one as absent. It never runs in the embedded server. A read or write every installation sends straight to Core, the embedded server included, is not one: do not flag a change to it for reaching installations without the component, and do not ask for it to be gated.
+- A new no-component route, or new behaviour, an option or a refinement (more fields compared, more of what it missed named) on an existing one; such an installation gets a hint that the feature needs the component. A no-component route is code that serves only an installation without the component (not installed, or every entry disabled) and, with the opt-in `legacy_component_fallback` on, an outdated or failing one. It never runs in the embedded server. A read or write every installation sends straight to Core, the embedded server included, is not one: do not flag a change to it for reaching installations without the component, and do not ask for it to be gated.
 - A change that breaks a no-component route without deleting it. Do not raise a finding that asks for other work on one (a fix, a test, a refinement).
-- An installed component that is outdated or fails a command answered from a no-component route instead of an error, outside the exceptions in [compatibility](../docs/agents/custom-component.md#compatibility), which also says what advice each case gets and which cases are not findings.
-- A request key, argument, code path or test kept for a server and component of different versions: a version mismatch is not a supported installation.
+- An installed component that is outdated, fails a command or does not answer, answered from a no-component route instead of an error that says to update or fix it, outside the exceptions in [compatibility](../docs/agents/custom-component.md#compatibility), which also says what advice each case gets and which cases are not findings.
+- Code or a test that keeps a mismatched server and component working (a request key or argument only the other version sends, a second code path, an automatic fallback): a version mismatch is not a supported installation. The version check and its update error, and the opt-in `legacy_component_fallback`, are not this.
 - A call that hides Core's error, reports a skipped command as failed, treats startup as absence, or reports a saved write as failed. A malformed reply is an internal error to report.
 - A dependency on Home Assistant's own MCP server being set up. Where Core ships its own tool for the job, the component calls it in process through Core's LLM API and returns its answer whole, with additions beside Core's keys.
 - A Home Assistant flow walked from one packed payload. A flow is answered step by step with its `flow_id`: one step per call, or several from an ordered list of answers, each sent unchanged to the step the flow is then at.
