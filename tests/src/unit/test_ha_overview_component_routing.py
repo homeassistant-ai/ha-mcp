@@ -6,7 +6,7 @@ reads states, service names and the entity and area registries in one
 itself and repairs through ``core_repairs`` on either path. These tests pin
 that fast path, the
 error-taxonomy fallbacks (silent on ``unknown_command``; legacy + ``warnings[]``
-on a command timeout, a dropped connection or a degraded slice), the
+on a command timeout or a dropped connection), the
 active-visibility routing (the filter is applied server-side, so the component
 still serves), and parity between the two serving paths over the same Core.
 
@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -141,13 +141,17 @@ def _total(spies: list[AsyncMock]) -> int:
 
 def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> bool:
     """Beside the component's ``overview``, only Core's config and notifications
-    are read, the repairs through the component's ``llm_tool_call``, and the
-    component's hidden set when a filter is active."""
+    are read, Core's own config and repairs tools through the component's
+    ``llm_tool_call``, and the component's hidden set when a filter is active."""
     states, services, config, bridge, run = spies
     sent = sorted(
         call.args[0]["type"] for spy in (bridge, run) for call in spy.await_args_list
     )
-    expected = ["persistent_notification/get", "ha_mcp_tools/llm_tool_call"]
+    expected = [
+        "persistent_notification/get",
+        "ha_mcp_tools/llm_tool_call",
+        "ha_mcp_tools/llm_tool_call",
+    ]
     if hidden:
         expected.append("ha_mcp_tools/hidden_entities")
     return (
@@ -193,6 +197,37 @@ class TestRouting:
         assert resp["system_info"]["version"] == hass.config.as_dict()["version"]
         assert _only_core_owned_reads(spies)
         assert _overview_frames(sent) == 1
+
+    @pytest.mark.parametrize(
+        ("fields", "config_reads", "commands"),
+        [
+            (["system_summary"], 1, []),
+            (["domain_stats", "notifications"], 0, ["persistent_notification/get"]),
+            (["domain_stats", "repairs"], 0, ["ha_mcp_tools/llm_tool_call"]),
+        ],
+    )
+    async def test_a_projected_overview_reads_only_what_it_returns(
+        self,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        component: HomeAssistantClient,
+        fields: list[str],
+        config_reads: int,
+        commands: list[str],
+    ) -> None:
+        """Core's config is read for ``system_info`` or the summary's version,
+        the notifications and the repairs only for their own keys."""
+        with _legacy_reads(client) as spies:
+            resp = await _tools(client).ha_get_overview(fields=fields)
+        _, _, config, bridge, run = spies
+
+        assert resp["success"] is True
+        assert config.await_count == config_reads
+        assert [
+            call.args[0]["type"]
+            for spy in (bridge, run)
+            for call in spy.await_args_list
+        ] == commands
 
     async def test_caps_probed_once_across_overviews(
         self,
@@ -240,7 +275,8 @@ class TestFallbacks:
         config.assert_awaited_once()
         sent = [c.args[0]["type"] for c in bridge.await_args_list]
         assert sent.count("config/entity_registry/list") == 1
-        assert sent.count("ha_mcp_tools/llm_tool_call") == 1
+        # Core's own config and repairs tools still answer through the component.
+        assert sent.count("ha_mcp_tools/llm_tool_call") == 2
         assert not any(_FELL_BACK in w for w in resp.get("warnings", []))
 
     @pytest.mark.legacy_component_fallback
@@ -276,29 +312,6 @@ class TestFallbacks:
 
         states.assert_awaited_once()
         assert _fell_back(resp, "component overview connection error")
-
-    @pytest.mark.legacy_component_fallback
-    async def test_a_degraded_slice_falls_back_with_warning(
-        self,
-        hass: HomeAssistant,
-        client: HomeAssistantClient,
-        component: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A slice the component names in ``slice_errors`` → legacy + a warning,
-        so a partial snapshot never serves a silently degraded overview. Core
-        failing to compose an entity's name degrades the component's
-        ``entity_registry`` slice; Core's registry list does not compose it."""
-        monkeypatch.setattr(
-            er,
-            "async_get_full_entity_name",
-            MagicMock(side_effect=RuntimeError("name unreadable")),
-        )
-
-        resp, (states, *_) = await _overview(client)
-
-        states.assert_awaited_once()
-        assert _fell_back(resp, "malformed slices")
 
 
 class TestVisibility:
@@ -354,7 +367,7 @@ async def test_component_and_legacy_responses_match(
     """The component path and the legacy path give the same overview of the
     same Core, with or without an active visibility filter: the component's
     entity rows carry the area Core resolves, the legacy path joins the device
-    registry."""
+    registry. Only the component adds the URLs Core's own config tool names."""
     request.getfixturevalue(visibility)
     # Probed before the component is registered: this client stays legacy.
     legacy, legacy_reads = await _overview(client)
@@ -364,6 +377,10 @@ async def test_component_and_legacy_responses_match(
     component, spies = await _overview(second_client)
 
     assert _only_core_owned_reads(spies, hidden=visibility == "hidden")
+    added = set(component["system_info"]) - set(legacy["system_info"])
+    assert added == {"internal_url_in_use", "external_url_in_use"}
+    for key in added:
+        del component["system_info"][key]
     assert component == legacy
 
 

@@ -13,9 +13,12 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
+from homeassistant.components.config.llm import GetCoreConfigTool
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import settings_ui, update_check
@@ -35,6 +38,7 @@ from ._overview_search import _no_sidecar
 from ._overview_search import smart as smart
 from ._overview_search import tools as tools
 from ._real_server import build_server
+from ._repairs_tool_core import cores_tool
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 
@@ -45,6 +49,100 @@ async def answering(hass: HomeAssistant, core_client: HomeAssistantClient) -> No
     repairs reads of the overview."""
     for domain in ("config", "persistent_notification", "repairs"):
         assert await async_setup_component(hass, domain, {})
+
+
+@pytest.fixture
+async def answering_llm(answering: None, hass: HomeAssistant) -> None:
+    """``answering`` plus ``llm``, which serves Core's own tools to the
+    component's ``llm_tool_call``."""
+    assert await async_setup_component(hass, "llm", {})
+
+
+@pytest.mark.parametrize(
+    "fields", [None, ["system_info"]], ids=["whole-overview", "system-info-only"]
+)
+async def test_with_the_component_system_info_has_the_urls_core_uses(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    component_core_client: HomeAssistantClient,
+    answering_llm: None,
+    fields: list[str] | None,
+) -> None:
+    """Beside Core's config, the component adds what Core's own
+    ``config__get_core_config`` answers and ``/api/config`` lacks: the
+    internal and external URL Home Assistant uses. ``base_url`` stays the
+    server's own address."""
+    await hass.config.async_update(internal_url="http://192.0.2.10:8123")
+    client = component_core_client
+    tools_ = SearchTools(client, SmartSearchTools(client=client))
+
+    info = (await tools_.ha_get_overview(fields=fields))["system_info"]
+
+    core = (await cores_tool(hass, hass_admin_user, "config__get_core_config", {}))[
+        "result"
+    ]
+    assert info["internal_url_in_use"] == core["internal_url_in_use"]
+    assert info["internal_url_in_use"] == "http://192.0.2.10:8123"
+    assert info["external_url_in_use"] == core["external_url_in_use"]
+    assert info["base_url"] == client.base_url
+
+
+async def test_a_raise_of_cores_config_tool_warns_and_keeps_system_info(
+    component_core_client: HomeAssistantClient,
+    answering_llm: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What Core's ``config__get_core_config`` raised is a warning; the config
+    from ``/api/config`` is still served."""
+    monkeypatch.setattr(
+        GetCoreConfigTool,
+        "async_call",
+        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
+    )
+    client = component_core_client
+    tools_ = SearchTools(client, SmartSearchTools(client=client))
+
+    result = await tools_.ha_get_overview(fields=["system_info"])
+
+    assert result["system_info"]["version"] == __version__
+    assert "internal_url_in_use" not in result["system_info"]
+    assert any("config unreadable" in w for w in result["warnings"])
+
+
+async def test_cores_config_raise_is_warned_when_the_config_read_fails_too(
+    component_core_client: HomeAssistantClient,
+    answering_llm: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's own raise is still a warning when ``/api/config`` gets no answer."""
+    monkeypatch.setattr(
+        GetCoreConfigTool,
+        "async_call",
+        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
+    )
+    client = component_core_client
+    tools_ = SearchTools(client, SmartSearchTools(client=client))
+
+    with patch.object(
+        client,
+        "get_config",
+        side_effect=HomeAssistantConnectionError("config unavailable"),
+    ):
+        result = await tools_.ha_get_overview(fields=["system_info"])
+
+    assert "system_info" not in result
+    assert any("config unreadable" in w for w in result["warnings"])
+    assert any("config unavailable" in w for w in result["warnings"])
+
+
+async def test_without_the_component_system_info_is_cores_config_alone(
+    tools: SearchTools, answering: None
+) -> None:
+    """Without the component nothing is added to Core's ``/api/config``."""
+    info = (await tools.ha_get_overview(fields=["system_info"]))["system_info"]
+
+    assert "internal_url_in_use" not in info
+    assert "external_url_in_use" not in info
 
 
 @pytest.fixture
@@ -178,6 +276,7 @@ async def test_system_info_projection_reads_only_the_config(
 
 async def test_independent_sections_read_only_their_own_commands(
     hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     tools: SearchTools,
     answering: None,
     config_read: AsyncMock,
@@ -192,7 +291,6 @@ async def test_independent_sections_read_only_their_own_commands(
         fields=["system_info", "notifications", "notification_count", "repair_count"]
     )
 
-    assert [n["notification_id"] for n in result["notifications"]] == ["test"]
     assert result["notification_count"] == 1
     assert result["repair_count"] == 0
     assert "system_info" in result
@@ -202,6 +300,9 @@ async def test_independent_sections_read_only_their_own_commands(
         "repairs/list_issues",
     ]
     full_collection.assert_not_awaited()
+    assert result["notifications"] == await core_client.run_ws_command(
+        {"type": "persistent_notification/get"}
+    )
 
 
 async def test_entity_field_projection_runs_the_full_collection(

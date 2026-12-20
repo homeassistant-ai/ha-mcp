@@ -872,7 +872,6 @@ class SystemTools:
             )
             raw = await ws.send_command(
                 WS_SYSTEM_SNAPSHOT,
-                include_issues=False,
                 include_config_entries=True,
                 include_entities=True,
                 include_states=True,

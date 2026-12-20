@@ -152,9 +152,6 @@ def _hidden_entities_schema() -> dict[Any, Any]:
 def _overview_schema() -> dict[Any, Any]:
     return {
         vol.Required("type"): WS_OVERVIEW,
-        # Older servers still send these; the overview has no such sections.
-        vol.Optional("include_notifications"): bool,
-        vol.Optional("include_repairs"): bool,
     }
 
 
@@ -237,8 +234,6 @@ def _system_snapshot_schema() -> dict[Any, Any]:
         vol.Required("type"): WS_SYSTEM_SNAPSHOT,
         vol.Optional("include_states", default=True): bool,
         vol.Optional("include_entities", default=True): bool,
-        # Servers since v9.3.0 send include_issues=False; the snapshot has no issues.
-        vol.Optional("include_issues"): bool,
         vol.Optional("include_config_entries", default=True): bool,
     }
 

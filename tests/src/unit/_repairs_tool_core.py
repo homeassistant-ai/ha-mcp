@@ -25,6 +25,17 @@ async def cores_issues(
 ) -> list[dict[str, Any]]:
     """Core's own ``repairs__get_issues`` answer, as Core's LLM API gives it to
     ``user``."""
+    data = await cores_tool(
+        hass, user, "repairs__get_issues", {"include_ignored": include_ignored}
+    )
+    return cast(list[dict[str, Any]], data["issues"])
+
+
+async def cores_tool(
+    hass: HomeAssistant, user: User, tool: str, args: dict[str, Any]
+) -> dict[str, Any]:
+    """The data of Core's own LLM tool ``tool``, as Core's LLM API gives it to
+    ``user``."""
     api = await llm.async_get_api(
         hass,
         llm.LLM_API_HOME_ASSISTANT,
@@ -36,11 +47,6 @@ async def cores_issues(
             device_id=None,
         ),
     )
-    answer = await api.async_call_tool(
-        llm.ToolInput(
-            tool_name="repairs__get_issues",
-            tool_args={"include_ignored": include_ignored},
-        )
-    )
+    answer = await api.async_call_tool(llm.ToolInput(tool_name=tool, tool_args=args))
     assert not answer.error, answer.data
-    return cast(list[dict[str, Any]], answer.data["issues"])
+    return cast(dict[str, Any], answer.data)

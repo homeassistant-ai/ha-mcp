@@ -22,7 +22,7 @@ from ..component_api import (
 )
 from ..helpers import core_error_message, read_or_warn
 from ..no_component import no_component_only
-from ..util_helpers import core_repairs, frozen_repairs
+from ..util_helpers import core_config, core_repairs, frozen_repairs
 from .base import SearchToolsBase
 
 __all__ = [
@@ -54,6 +54,8 @@ class _OverviewInputs:
     offset: int
     include_notifications: bool
     include_dismissed_repairs: bool
+    # The fields= keys; None when the whole overview is asked for.
+    requested_fields: frozenset[str] | None = None
 
 
 # These disjoint sets partition every key documented by ha_get_overview's
@@ -119,30 +121,13 @@ def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     }
 
 
-# The overview slices the component returns; each must be a list. A missing or
-# malformed one means the snapshot can't be trusted, and _overview_via_component
-# treats it as a failed component read.
-_REQUIRED_OVERVIEW_LIST_SLICES = (
-    "states",
-    "services",
-    "area_registry",
-    "entity_registry",
-)
-
-
-def _build_overview_slices(component_result: dict[str, Any]) -> dict[str, Any] | None:
+def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
     """The component's slices in the shapes ``get_system_overview`` reads.
 
     ``states`` and ``services`` stay bare lists; the two registries get the
     ``{success, result}`` envelope ``_extract_registry_list`` and
-    ``load_hidden_set`` unwrap. Returns ``None`` when a slice is missing or
-    malformed or the component named one in ``slice_errors``.
+    ``load_hidden_set`` unwrap.
     """
-    result = component_result if isinstance(component_result, dict) else {}
-    if result.get("slice_errors"):
-        return None
-    if not all(isinstance(result.get(k), list) for k in _REQUIRED_OVERVIEW_LIST_SLICES):
-        return None
     return {
         "states": result["states"],
         "services": result["services"],
@@ -165,7 +150,7 @@ class OverviewMixin(SearchToolsBase):
         """Collect requested independent sections with full-path error semantics."""
         result: dict[str, Any] = {"success": True}
         if "system_info" in requested_fields:
-            await self._fetch_system_info(result, detail_level)
+            await self._fetch_system_info(result, detail_level, with_core_config=True)
         if requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
             if include_notifications:
                 await self._fetch_notifications(result)
@@ -178,13 +163,22 @@ class OverviewMixin(SearchToolsBase):
         return result
 
     async def _fetch_system_info(
-        self, result: dict[str, Any], detail_level: str
+        self, result: dict[str, Any], detail_level: str, *, with_core_config: bool
     ) -> None:
         """Populate result['system_info'] from Core's ``get_config``, warning on failure.
 
         Core's fields pass through; ``components`` is the list only at
         ``detail_level="full"`` and ``components_loaded`` counts it at every level.
+        ``with_core_config`` adds, through the component, what Core's own
+        ``config__get_core_config`` answers beside them: the internal and
+        external URL Home Assistant uses. A failed ``core_config`` call is the
+        tool's error, as for the repairs, so it stays outside the error handling.
         """
+        core = await core_config(self._client) if with_core_config else None
+        if core is not None and "error" in core:
+            result.setdefault("warnings", []).append(
+                f"Core's config__get_core_config raised: {core.pop('error')}"
+            )
         try:
             config = await self._client.get_config()
             system_info: dict[str, Any] = {"base_url": self._client.base_url, **config}
@@ -192,6 +186,8 @@ class OverviewMixin(SearchToolsBase):
             system_info["components_loaded"] = len(components)
             if detail_level == "full":
                 system_info["components"] = components
+            for key, value in (core or {}).items():
+                system_info.setdefault(key, value)
             result["system_info"] = system_info
             if floor_warning := core_floor_warning(config.get("version")):
                 result.setdefault("warnings", []).append(floor_warning)
@@ -316,10 +312,6 @@ class OverviewMixin(SearchToolsBase):
           ``HomeAssistantCommandTimeout`` (the component WS overview timed out):
           serve the correct result from the legacy path, append a ``warnings[]``
           entry, and ``log.warning`` — correct results now, breakage visible.
-        - a malformed slice payload (a required slice missing/malformed, or a
-          non-empty ``slice_errors`` — ``_build_overview_slices`` returns
-          ``None``): treated like the command-error branch (legacy + warning +
-          log), so a partial snapshot never serves a silently-degraded overview.
         - ``HomeAssistantConnectionError`` (pooled-WS drop or a failed (re)connect
           in ``get_websocket_client()``): served the same way — the legacy
           overview reads ``/api/states`` + ``/api/services`` over REST and the
@@ -357,18 +349,9 @@ class OverviewMixin(SearchToolsBase):
                 "ha_mcp_tools/overview connection error; fell back to legacy: %r", exc
             )
             return legacy
-        slices = _build_overview_slices(raw.get("result") or {})
-        if slices is None:
-            component_failed("ha_mcp_tools/overview", "malformed slices")
-            legacy = await self._legacy_overview(inputs)
-            legacy.setdefault("warnings", []).append(
-                "component overview returned malformed slices; served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/overview returned malformed slices; fell back to legacy"
-            )
-            return legacy
-        return await self._assemble_overview(inputs, slices)
+        return await self._assemble_overview(
+            inputs, _build_overview_slices(raw["result"])
+        )
 
     async def _send_component_overview(self) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/overview`` command over the per-client WebSocket."""
@@ -386,9 +369,15 @@ class OverviewMixin(SearchToolsBase):
 
         ``prefetched`` is the component's slices (``_build_overview_slices``);
         ``None`` fetches the entity data from Core. System info (REST
-        ``/api/config``) and notifications (when asked for) are read from Core
-        either way, the repairs through ``core_repairs``.
+        ``/api/config``, also the summary's version) and notifications are read
+        from Core either way, the repairs through ``core_repairs``, each only
+        when ``fields=`` asks for its keys.
         """
+        wanted = inputs.requested_fields
+
+        def asked(keys: frozenset[str]) -> bool:
+            return wanted is None or not wanted.isdisjoint(keys)
+
         result = await self._smart_tools.get_system_overview(
             inputs.detail_level,
             inputs.max_entities_per_domain,
@@ -400,8 +389,15 @@ class OverviewMixin(SearchToolsBase):
             prefetched_slices=prefetched,
         )
         result = cast(dict[str, Any], result)
-        await self._fetch_system_info(result, inputs.detail_level)
-        if inputs.include_notifications:
+        # Core's config is system_info whole and the summary's version.
+        if wanted is None or "system_info" in wanted or "system_summary" in wanted:
+            await self._fetch_system_info(
+                result,
+                inputs.detail_level,
+                with_core_config=wanted is None or "system_info" in wanted,
+            )
+        if inputs.include_notifications and asked(_OVERVIEW_NOTIFICATION_FIELDS):
             await self._fetch_notifications(result)
-        await self._fetch_repairs(result, inputs.include_dismissed_repairs)
+        if asked(_OVERVIEW_REPAIR_FIELDS):
+            await self._fetch_repairs(result, inputs.include_dismissed_repairs)
         return result

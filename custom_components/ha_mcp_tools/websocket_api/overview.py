@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -33,10 +32,6 @@ from .registry import (
 from .search_config import _entity_configs, _stored_helpers
 from .secrets import _load_secret_scrub, _scrub_secret_values
 from .system import _snapshot_states
-
-# All ws_* modules log through the websocket_api logger, so one logger
-# setting covers the whole command surface.
-_LOGGER = logging.getLogger(__package__)
 
 
 # =============================================================================
@@ -271,33 +266,13 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     services only. The server reads config (REST ``/api/config``) and
     notifications from Core itself, and the repairs through Core's
     ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``).
-
-    ``slice_errors`` names any slice whose accessor raised, so the server can
-    tell "empty" from "failed".
     """
     view = _resolve_registries(hass)
-    slice_errors: list[str] = []
-
-    def _slice(
-        name: str, fn: Callable[[], list[dict[str, Any]]]
-    ) -> list[dict[str, Any]]:
-        try:
-            return fn()
-        except Exception:
-            _LOGGER.warning("overview slice %r degraded", name, exc_info=True)
-            slice_errors.append(name)
-            return []
-
     return {
-        "states": _slice("states", lambda: _snapshot_states(hass)),
-        "services": _slice("services", lambda: _overview_services(hass)),
-        "entity_registry": _slice(
-            "entity_registry", lambda: _overview_entity_registry(view)
-        ),
-        "area_registry": _slice(
-            "area_registry", lambda: [_area_row(a) for a in _all_area_entries(view)]
-        ),
-        "slice_errors": slice_errors,
+        "states": _snapshot_states(hass),
+        "services": _overview_services(hass),
+        "entity_registry": _overview_entity_registry(view),
+        "area_registry": [_area_row(a) for a in _all_area_entries(view)],
     }
 
 

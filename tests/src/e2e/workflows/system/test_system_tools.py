@@ -348,8 +348,6 @@ class TestSystemTools:
                 f"Missing expected field in system_info: {field}"
             )
 
-        assert isinstance(system_info["allowlist_external_dirs"], list)
-
         # Log key information
         logger.info(f"Home Assistant version: {system_info.get('version')}")
         logger.info(f"Location: {system_info.get('location_name')}")

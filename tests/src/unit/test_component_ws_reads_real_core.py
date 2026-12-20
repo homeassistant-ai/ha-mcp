@@ -393,55 +393,7 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
         "services",
         "entity_registry",
         "area_registry",
-        "slice_errors",
     }
-    assert result["slice_errors"] == []
-
-
-async def test_overview_accepts_the_flags_older_servers_send(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    """Servers from before the overview lost its notifications and repairs
-    slices still send both flags; the command answers them like any request."""
-    result = await ws_result(
-        component_ws, WS_OVERVIEW, include_notifications=True, include_repairs=True
-    )
-
-    assert "notifications" not in result
-    assert "repairs" not in result
-    assert result["slice_errors"] == []
-
-
-async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    """A registry Core does not hand out is "nothing here"; ``slice_errors``
-    is only for a read that failed."""
-    with (
-        patch.object(er, "async_get", side_effect=RuntimeError("gone")),
-        patch.object(dr, "async_get", side_effect=RuntimeError("gone")),
-        patch.object(ar, "async_get", side_effect=RuntimeError("gone")),
-    ):
-        result = await ws_result(component_ws, WS_OVERVIEW)
-
-    assert result["entity_registry"] == []
-    assert result["area_registry"] == []
-    assert result["slice_errors"] == []
-
-
-async def test_a_failed_slice_is_named_and_the_others_still_served(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    """A failed read is named in ``slice_errors`` and the other slices are
-    still served, so the server can tell "empty" from "failed"."""
-    with patch.object(
-        er, "async_get_full_entity_name", side_effect=RuntimeError("blew up")
-    ):
-        result = await ws_result(component_ws, WS_OVERVIEW)
-
-    assert result["slice_errors"] == ["entity_registry"]
-    assert result["entity_registry"] == []
-    assert result["states"], "an unrelated slice must still be populated"
 
 
 # --- entity_enrich ----------------------------------------------------------

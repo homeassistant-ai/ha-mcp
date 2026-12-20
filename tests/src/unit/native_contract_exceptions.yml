@@ -3379,11 +3379,6 @@ exceptions:
   symbol: <module>
   expr: _OVERVIEW_REPAIR_FIELDS = frozenset({'repair_count', 'dismissed_repair_count', 'repairs', 'repairs_error'})
   reason: HA-MCP's own result keys of ha_get_overview.
-- path: src/ha_mcp/tools/search/overview.py
-  rule: string-list
-  symbol: <module>
-  expr: _REQUIRED_OVERVIEW_LIST_SLICES = ('states', 'services', 'area_registry', 'entity_registry')
-  reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/registry_names.py
   rule: core-value
   symbol: search_registry_names

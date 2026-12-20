@@ -614,8 +614,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "read_only_mode_hint, ha_mcp_update, mcp_client. Note: ``settings_url`` (stdio "
                     "mode), ``settings_url_hint`` (standalone HTTP/Docker mode), the "
                     "``read_only_mode`` / ``read_only_mode_hint`` pair (only while Read "
-                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies)"
+                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies),"
+                    " ``repairs_error`` (when the repairs read failed)"
                     " and ``mcp_client`` are emitted regardless of ``fields=`` projection."
+                    " ``dismissed_repair_count`` is only returned without the HA-MCP "
+                    "component; with it, dismissed repairs are not counted and are "
+                    "listed only with include_dismissed_repairs=True."
                 ),
             ),
         ] = None,
@@ -625,7 +629,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         Returns comprehensive system information at the requested detail level,
         including Home Assistant base_url, version, location, timezone, entity overview,
-        and active persistent notifications (if any).
+        and active persistent notifications (if any). With the HA-MCP component,
+        system_info also names the internal and external URL Home Assistant uses
+        (internal_url_in_use, external_url_in_use).
         Use 'minimal' (default) for most queries. Domain counts and states_summary
         are always complete regardless of entity pagination.
 
@@ -712,6 +718,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     offset=offset,
                     include_notifications=include_notifications_bool,
                     include_dismissed_repairs=include_dismissed_repairs_bool,
+                    requested_fields=(
+                        frozenset(requested_fields)
+                        if parsed_fields is not None
+                        else None
+                    ),
                 )
             )
 
