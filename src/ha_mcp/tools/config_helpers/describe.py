@@ -24,6 +24,7 @@ from ..component_helper_collections import (
     read_helper_item,
     storage_helper_types,
 )
+from ..flow_helper_lookup import flow_helper_entry_id
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..integration_flow_steps import (
     FlowTarget,
@@ -67,6 +68,8 @@ def refuse_menu_choice(menu_choice: str, why: str, **context: Any) -> NoReturn:
 async def _describe_flow(
     client: Any, helper_type: str, menu_choice: str | None, entry_id: str | None
 ) -> dict[str, Any]:
+    if entry_id is not None:
+        entry_id = await flow_helper_entry_id(client, helper_type, entry_id)
     target = (
         await options_target(client, entry_id, helper_type)
         if entry_id is not None

@@ -231,6 +231,25 @@ def _raise_platform_mismatch(
     )
 
 
+async def flow_helper_entry_id(client: Any, helper_type: str, helper_id: str) -> str:
+    """The config entry a flow helper's ``helper_id`` names: its entry_id as
+    given, or the entity_id of one of its entities, resolved as
+    ha_remove_helpers_integrations resolves it. A helper configured in YAML
+    gets the answer ha_config_list_helpers gives it."""
+    if "." not in helper_id:
+        return helper_id
+    from .config_helpers.listing import raise_yaml_helper, yaml_helper  # import cycle
+
+    if (record := await yaml_helper(client, helper_id)) is not None:
+        raise_yaml_helper(record)
+    entry_id, reason = await get_entry_id_for_flow_helper(
+        client, helper_type, helper_id
+    )
+    if entry_id is None:
+        raise_flow_helper_lookup_error(reason, helper_type, helper_id)
+    return entry_id
+
+
 def raise_flow_helper_lookup_error(
     reason: FlowLookupReason,
     helper_type: str | None,

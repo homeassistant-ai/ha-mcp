@@ -121,8 +121,8 @@ class HelperConfigTools:
             str | None,
             Field(
                 description=(
-                    "describe only: an existing helper (config entry id for "
-                    "flow helpers, entity_id or id otherwise). A flow helper "
+                    "describe only: an existing helper, by its storage id, its "
+                    "config entry id or the entity_id of one of its entities. A flow helper "
                     "returns its options flow's step, whose fields carry the "
                     "current values as `suggested_value`; a storage helper "
                     "adds its stored item under `stored`."
@@ -286,8 +286,8 @@ class HelperConfigTools:
                 description=(
                     "The helper's storage id ('my_button'), not the name of its "
                     "entity, or its full entity_id ('input_button.my_button'); "
-                    "for a FLOW helper its config entry id. Omit to create a "
-                    "new helper."
+                    "for a FLOW helper its config entry id or the entity_id of "
+                    "one of its entities. Omit to create a new helper."
                 ),
                 default=None,
             ),
@@ -436,7 +436,7 @@ class HelperConfigTools:
         call time — template, group, utility_meter, derivative, min_max,
         threshold, integration, statistics, trend, ... and custom helper
         integrations. Creating one runs its config flow; `helper_id` (the
-        config entry id) runs its options flow instead.
+        config entry id, or an entity_id of the helper) runs its options flow instead.
         Do not create `otp` here although Home Assistant lists it: the user sets
         it up in the HA UI, since its secret is a credential they enroll in an
         authenticator app.

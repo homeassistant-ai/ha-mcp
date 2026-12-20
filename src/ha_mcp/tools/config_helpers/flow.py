@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 
 from ...errors import ErrorCode, create_error_response
 from ..coercion import parse_json_param, parse_string_list_param
+from ..flow_helper_lookup import flow_helper_entry_id
 from ..helpers import raise_tool_error, validate_identifier_not_empty
 from ..integration_entry_settings import rename_config_subentry
 from ..integration_flow_steps import (
@@ -22,7 +23,6 @@ from ..integration_flow_steps import (
     subentry_target,
     unsent_answers_warning,
 )
-from .listing import raise_yaml_helper, yaml_helper
 from .registry import (
     NameCheck,
     _apply_registry_updates_to_entity,
@@ -286,9 +286,7 @@ async def _handle_flow_helper(
         entry_id = validate_identifier_not_empty(
             helper_id, "helper_id", context={"helper_type": helper_type}
         )
-        # A config entry id has no dot; an entity_id the list returned as YAML does.
-        if "." in entry_id and (record := await yaml_helper(client, entry_id)):
-            raise_yaml_helper(record)
+        entry_id = await flow_helper_entry_id(client, helper_type, entry_id)
         target = await options_target(client, entry_id, helper_type)
     if abort:
         if flow_id is None:

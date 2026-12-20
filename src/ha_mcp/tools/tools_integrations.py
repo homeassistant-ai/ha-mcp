@@ -55,9 +55,8 @@ from .config_helpers.registry import _get_entities_for_config_entry
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
 from .flow_catalog import refuse_without_catalog, search_integrations
 from .flow_helper_lookup import (
-    get_entry_id_for_flow_helper,
+    flow_helper_entry_id,
     not_stored_reply,
-    raise_flow_helper_lookup_error,
     raise_unregistered_entity_error,
     resolve_helper_entity,
 )
@@ -1536,11 +1535,7 @@ class IntegrationTools:
         client = self._client
         try:
             # Step 1: resolve target → entry_id (typed reason on failure)
-            entry_id, reason = await get_entry_id_for_flow_helper(
-                client, helper_type, target
-            )
-            if entry_id is None:
-                raise_flow_helper_lookup_error(reason, helper_type, target)
+            entry_id = await flow_helper_entry_id(client, helper_type, target)
 
             result: dict[str, Any] = await self._delete_resolved_flow_helper(
                 helper_type=helper_type,
