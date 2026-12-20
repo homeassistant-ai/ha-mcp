@@ -13,7 +13,6 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
-from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
     component_supports,
@@ -22,7 +21,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..no_component import no_component_only
-from ..util_helpers import core_repairs, filter_active_repairs
+from ..util_helpers import core_repairs, frozen_repairs
 from .base import SearchToolsBase
 
 __all__ = [
@@ -253,7 +252,6 @@ class OverviewMixin(SearchToolsBase):
         failed component probe or call is the tool's error instead, as for the
         whole overview, so both stay outside the error handling.
         """
-        caps = await get_component_caps(self._client)
         result["repair_count"] = 0
         result["repairs"] = []
         reply = await core_repairs(
@@ -271,21 +269,17 @@ class OverviewMixin(SearchToolsBase):
                 {"type": "repairs/list_issues"}
             )
             if repairs_result.get("success"):
-                all_issues = repairs_result.get("result", {}).get("issues", [])
-                visible_issues = filter_active_repairs(
-                    all_issues,
+                issues, dismissed_count, warnings = await frozen_repairs(
+                    self._client,
+                    repairs_result.get("result", {}).get("issues", []),
                     include_dismissed=include_dismissed_repairs_bool,
                 )
-                result["repair_count"] = len(visible_issues)
-                if dismissed_count := len(all_issues) - len(visible_issues):
+                result["repair_count"] = len(issues)
+                if dismissed_count:
                     result["dismissed_repair_count"] = dismissed_count
-                result["repairs"] = visible_issues
-                if visible_issues:
-                    result.setdefault("warnings", []).append(
-                        component_unusable_warning(
-                            caps, "repairs carry no title or description"
-                        )
-                    )
+                result["repairs"] = issues
+                if warnings:
+                    result.setdefault("warnings", []).extend(warnings)
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (

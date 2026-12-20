@@ -28,7 +28,6 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
 from .component_api import (
     component_failed,
     component_supports,
@@ -67,11 +66,7 @@ from .system_health_sections import (
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import (
-    core_repairs,
-    filter_active_repairs,
-    router_without_credentials,
-)
+from .util_helpers import core_repairs, frozen_repairs, router_without_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -899,42 +894,29 @@ class SystemTools:
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
         """Fetch Home Assistant's repair issues, each with the ``data`` the
-        Repairs page reads.
-
-        With the component they are Core's own ``repairs__get_issues`` answer:
-        Core leaves the dismissed ("ignored") ones out unless
-        ``include_dismissed`` asks for them, and translates each title and
-        description. Without it, a frozen route, they are Core's
-        ``repairs/list_issues`` rows without the texts, and when there are any a
-        warning says so; the dismissed ones are left out unless asked for, as on
-        the Repairs page, and ``dismissed_count`` counts them. What Core's tool
-        raised is the section's ``error``; a failed component call is the tool's.
+        Repairs page reads: with the component Core's own ``repairs__get_issues``
+        answer, titles and descriptions translated; without it, a frozen route,
+        ``frozen_repairs``. Dismissed ones are left out unless
+        ``include_dismissed``. What Core's tool raised is the section's
+        ``error``; a failed component call is the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:
             reply = await core_repairs(self._client, include_ignored=include_dismissed)
-            issue_warnings = []
-            if reply is not None:
-                if "error" in reply:
-                    raise HomeAssistantError(reply["error"])
-                issues = reply["issues"]
-                repairs = {"issues": issues, "count": len(issues)}
-            else:
+            if reply is None:
                 repairs_result = await ws_client.send_command("repairs/list_issues")
-                all_issues = (repairs_result.get("result") or {}).get("issues", [])
-                issues = filter_active_repairs(
-                    all_issues, include_dismissed=include_dismissed
+                issues, dismissed_count, issue_warnings = await frozen_repairs(
+                    self._client,
+                    (repairs_result.get("result") or {}).get("issues", []),
+                    include_dismissed=include_dismissed,
                 )
-                repairs = {"issues": issues, "count": len(issues)}
-                if dismissed_count := len(all_issues) - len(issues):
-                    repairs["dismissed_count"] = dismissed_count
-                if issues:
-                    issue_warnings.append(
-                        component_unusable_warning(
-                            await get_component_caps(self._client),
-                            "repairs carry no title or description",
-                        )
-                    )
+            elif "error" in reply:
+                raise HomeAssistantError(reply["error"])
+            else:
+                issues, dismissed_count, issue_warnings = reply["issues"], 0, []
+            repairs = {"issues": issues, "count": len(issues)}
+            if dismissed_count:
+                repairs["dismissed_count"] = dismissed_count
             issue_warnings += await add_repair_data(ws_client, issues)
             if issue_warnings:
                 repairs["_warnings"] = issue_warnings

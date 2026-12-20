@@ -420,6 +420,26 @@ def filter_active_repairs(
     return [r for r in issues if not r.get("ignored")]
 
 
+async def frozen_repairs(
+    client: Any, all_issues: list[dict[str, Any]], *, include_dismissed: bool
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """The frozen no-component route's repairs: Core's ``repairs/list_issues``
+    rows through ``filter_active_repairs``, how many of them it left out, and,
+    when any are left, the warning that they carry no title or description.
+    """
+    from .component_advice import component_unusable_warning
+    from .component_api import get_component_caps
+
+    issues = filter_active_repairs(all_issues, include_dismissed=include_dismissed)
+    warnings = []
+    if issues:
+        caps = await get_component_caps(client)
+        warnings.append(
+            component_unusable_warning(caps, "repairs carry no title or description")
+        )
+    return issues, len(all_issues) - len(issues), warnings
+
+
 def normalize_log_level(level: Any) -> str | None:
     """The name of a log level given as a number or a string.
 
