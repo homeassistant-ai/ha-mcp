@@ -214,12 +214,29 @@ PIPELINE_READS = frozenset(
 )
 
 
+#: What Read Only Mode leaves of ha_manage_pipeline.
+PIPELINE_ALLOWED = (
+    "listing (no command), Assist's read commands, such as "
+    "'assist_pipeline/pipeline/list', and the LLM API tools Home Assistant "
+    "annotates as read-only"
+)
+
+
 def _command_write(args: dict[str, Any], reads: frozenset[str]) -> str | None:
     """The write a ``command`` tool call makes; the listing (no command) reads."""
     command = args.get("command")
     if command is None or (isinstance(command, str) and command in reads):
         return None
     return f"command={command!r}"
+
+
+def _pipeline_write(args: dict[str, Any]) -> str | None:
+    """An LLM API tool (``llm_api``) is judged in the call: the tool sends it
+    with Read Only Mode named, and the component refuses one Core does not
+    annotate as read-only."""
+    if args.get("llm_api") is not None:
+        return None
+    return _command_write(args, reads=PIPELINE_READS)
 
 
 def _security_policy_write(args: dict[str, Any]) -> str | None:
@@ -396,9 +413,8 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "previews (mode='set', dry_run=true)",
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
-        partial(_command_write, reads=PIPELINE_READS),
-        "listing Assist's commands (no command) and its read commands, such as "
-        "'assist_pipeline/pipeline/list'",
+        _pipeline_write,
+        PIPELINE_ALLOWED,
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,

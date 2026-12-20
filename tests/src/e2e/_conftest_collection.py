@@ -63,7 +63,8 @@ def _run_async_tests_on_session_loop(session: Any, items: list[Any]) -> None:
 
 
 def _move_haos_tls_items_last(items: list[Any]) -> None:
-    """Make the one destructive Core-restart scope the final xdist work unit.
+    """Make the one destructive Core-restart scope the final xdist work unit,
+    and a test that leaves an integration loaded the one before it.
 
     ``loadscope`` groups tests into scopes by module (or module::class). With
     xdist's default ``--loadscope-reorder`` the scopes are sorted by
@@ -75,9 +76,14 @@ def _move_haos_tls_items_last(items: list[Any]) -> None:
     but executes units in dispatch order, so Core is restarted in that
     worker's already-running VM only after its ordinary work has run.
     """
-    ordinary = [item for item in items if "haos_tls" not in item.keywords]
-    tls = [item for item in items if "haos_tls" in item.keywords]
-    items[:] = [*ordinary, *tls]
+    final = ("leaves_integration_loaded", "haos_tls")
+    ordinary = [item for item in items if not item.keywords.keys() & final]
+    items[:] = [
+        *ordinary,
+        # Before the TLS scenario, whose Core restart is the last work of all.
+        *(item for item in items if final[0] in item.keywords),
+        *(item for item in items if final[1] in item.keywords),
+    ]
 
 
 def _apply_haos_tls_skip(item: Any, enabled: bool, skip_marker: Any) -> None:
@@ -182,6 +188,8 @@ def pytest_collection_modifyitems(session, config, items):
       installed ``ha-mcp`` command and uses real stdio JSON-RPC framing).
     - ``haos_tls``: final HAOS-embedded scenario. It restarts Core with HTTPS,
       exercises the same VM, and restores HTTP before session teardown.
+    - ``leaves_integration_loaded``: runs on every lane, as the last work of
+      its worker: it sets up an integration Core keeps loaded until a restart.
     - ``haos_embedded_only``: HAOS embedded mode only — the in-process server
       shares Home Assistant's process and event loop, which is the property
       under test (#2357).

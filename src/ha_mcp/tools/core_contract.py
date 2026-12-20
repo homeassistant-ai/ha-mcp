@@ -69,11 +69,22 @@ async def integration_commands(client: Any, domain: str | None) -> dict[str, Any
     )
 
 
-async def llm_tools(client: Any) -> dict[str, Any]:
-    """The tools of Core's LLM APIs, other than ha-mcp's own, without calling one."""
+async def llm_tools(client: Any, **only: Any) -> dict[str, Any]:
+    """The tools of Core's LLM APIs, other than ha-mcp's own, without calling
+    one. ``api`` leaves one API, with its instructions; ``build=False`` names
+    the APIs without their tools."""
     return await _contract_bridge(
-        client, "llm_tools", {}, "the listing of LLM API tools", absent_note=""
+        client, "llm_tools", only, "the listing of LLM API tools", absent_note=""
     )
+
+
+def available(listing: dict[str, Any]) -> dict[str, Any]:
+    """A bridge listing, or the error saying it needs the component."""
+    if listing["status"] != "available":
+        raise_tool_error(
+            create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, listing["reason"])
+        )
+    return listing
 
 
 async def energy_suggestions(client: Any) -> dict[str, Any]:

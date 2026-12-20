@@ -1,4 +1,5 @@
-"""The component's llm_tools bridge lists the tools of Core's LLM APIs.
+"""The component's llm_tools bridge lists the tools of Core's LLM APIs, and
+its llm_tool_call bridge calls one.
 
 The APIs are the ones Core registers once its ``llm`` and ``homeassistant``
 integrations are set up, and the one a made-up integration registers
@@ -22,6 +23,8 @@ from custom_components.ha_mcp_tools.const import DOMAIN
 
 from ._component_core import ws_result
 from ._llm_api_helpers import (
+    SpoiledTool,
+    TippedTool,
     llm_context,
     registered_apis,
     set_up_core_apis,
@@ -29,8 +32,8 @@ from ._llm_api_helpers import (
 )
 
 
-async def _apis(component_ws: Any) -> dict[str, dict[str, Any]]:
-    result = await ws_result(component_ws, "ha_mcp_tools/llm_tools")
+async def _apis(component_ws: Any, **only: Any) -> dict[str, dict[str, Any]]:
+    result = await ws_result(component_ws, "ha_mcp_tools/llm_tools", **only)
     assert result["status"] == "available"
     return {api["id"]: api for api in result["apis"]}
 
@@ -130,3 +133,138 @@ async def test_an_api_that_fails_is_reported_without_losing_the_others(
     assert apis["made_up"]["error"] == error
     assert "tools" not in apis["made_up"]
     assert apis["homeassistant"]["tools"]
+
+
+@pytest.mark.usefixtures("core_apis")
+async def test_one_api_is_listed_alone_with_the_instructions_it_gives_a_model(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_made_up_api(hass, prompt="Sort before you count.")
+
+    apis = await _apis(component_ws, api="made_up")
+
+    assert apis.keys() == {"made_up"}
+    assert apis["made_up"]["api_prompt"] == "Sort before you count."
+    assert apis["made_up"]["tools"]
+
+
+async def test_an_api_core_does_not_know_is_listed_with_cores_error(
+    component_ws: Any,
+) -> None:
+    apis = await _apis(component_ws, api="larder")
+
+    assert apis == {
+        "larder": {"id": "larder", "error": "HomeAssistantError: API larder not found"}
+    }
+
+
+async def test_one_tool_is_listed_alone_and_one_the_api_lacks_is_cores_error(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_made_up_api(hass)
+
+    listed = (await _apis(component_ws, api="made_up", tool="count"))["made_up"]
+    missing = (await _apis(component_ws, api="made_up", tool="bake"))["made_up"]
+
+    assert [tool["name"] for tool in listed["tools"]] == ["count"]
+    assert missing["error"] == 'HomeAssistantError: Tool "bake" not found'
+    assert "tools" not in missing
+
+
+async def test_the_apis_are_named_without_building_one(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Naming them must not cost an instance of every API, nor fail with one."""
+    await set_up_made_up_api(hass, error=HomeAssistantError("pantry not loaded"))
+
+    apis = await _apis(component_ws, build=False)
+
+    assert apis["made_up"] == {"id": "made_up", "name": "Made up"}
+
+
+async def _call(component_ws: Any, tool: str, **params: Any) -> dict[str, Any]:
+    result: dict[str, Any] = await ws_result(
+        component_ws,
+        "ha_mcp_tools/llm_tool_call",
+        **{"api": "made_up", "tool": tool, "args": {}, **params},
+    )
+    return result
+
+
+async def test_a_tool_is_called_with_its_arguments_as_the_commands_user(
+    hass: HomeAssistant, component_ws: Any, hass_admin_user: Any
+) -> None:
+    await set_up_made_up_api(hass)
+
+    answer = await _call(component_ws, "sort", args={"shelves": ["top"]})
+
+    assert answer == {
+        "result": {
+            "data": {"sorted": {"shelves": ["top"]}, "user_id": hass_admin_user.id},
+            "error": False,
+        }
+    }
+
+
+async def test_a_result_that_is_an_error_comes_back_whole(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_made_up_api(hass, tools=(SpoiledTool(),))
+
+    answer = await _call(component_ws, "taste")
+
+    assert answer == {"result": {"data": {"error": "the jam went off"}, "error": True}}
+
+
+@pytest.mark.parametrize(
+    ("call", "raised"),
+    [
+        (
+            {"tool": "stack"},
+            {"error": "ValueError", "error_text": "the shelf tipped over"},
+        ),
+        (
+            {"tool": "sort", "api": "larder"},
+            {"error": "HomeAssistantError", "error_text": "API larder not found"},
+        ),
+    ],
+    ids=["tool_raises", "core_refuses"],
+)
+async def test_what_a_call_raises_is_its_answer_not_the_commands_failure(
+    hass: HomeAssistant,
+    component_ws: Any,
+    call: dict[str, Any],
+    raised: dict[str, str],
+) -> None:
+    """Another integration's tool can raise anything; a failed command would
+    blame the component for it."""
+    await set_up_made_up_api(hass, tools=(TippedTool(),))
+
+    assert await _call(component_ws, **call) == {"raised": raised}
+
+
+async def test_read_only_calls_only_a_tool_core_annotates_as_read_only(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_made_up_api(hass)
+
+    refused = await _call(component_ws, "sort", read_only=True)
+    read = await _call(component_ws, "count", read_only=True)
+
+    assert refused == {"refused": "read_only"}
+    assert "sorted" in read["result"]["data"]
+
+
+@pytest.mark.usefixtures("core_apis")
+async def test_a_tool_of_ha_mcps_own_api_is_not_called(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """ha-mcp's API serves ha-mcp's tools: calling one through it would loop."""
+    entry = MockConfigEntry(domain=DOMAIN, title="HA-MCP Server")
+    entry.add_to_hass(hass)
+    await llm_api.async_register_llm_api(
+        hass, entry, port=9584, secret_path="/private_x"
+    )
+    own = next(api_id for api_id in registered_apis(hass) if api_id.startswith(DOMAIN))
+
+    assert await _call(component_ws, "ha_search", api=own) == {"refused": "own_api"}

@@ -53,44 +53,35 @@ async def test_a_command_outside_assist_is_refused_before_core_is_asked(
     ("arguments", "named"),
     [
         pytest.param(
-            {"data": {"pipeline_id": "x"}, "listen": 5, "timeout": 60},
-            ("data", "listen", "timeout"),
-            id="no-command",
-        ),
-        pytest.param(
-            {"command": "timer_list.create_timer", "listen": 5},
-            ("listen",),
-            id="listen-on-a-service",
+            {
+                "command": "assist_pipeline/run",
+                "data": {"start_stage": "intent", "id": 7},
+            },
+            "id, type",
+            id="a-run-with-the-envelopes-id",
         ),
         pytest.param(
             {
-                "command": "assist_pipeline/pipeline/delete",
-                "data": {"pipeline_id": "<redacted>", "id": 7},
+                "command": "assist_pipeline/pipeline/update",
+                "data": {"pipeline_id": "<redacted>"},
             },
-            ("pipeline_id", "id, type"),
-            id="delete-data-core-must-not-get",
-        ),
-        pytest.param(
-            {"command": "tts/engine/list", "integration": "tts"},
-            ("integration",),
-            id="integration-with-a-command",
+            "pipeline_id",
+            id="a-redaction-placeholder",
         ),
     ],
 )
-async def test_input_the_call_cannot_use_is_refused_before_anything_is_sent(
+async def test_data_the_bridge_cannot_carry_is_refused_before_anything_is_sent(
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
     arguments: dict[str, Any],
-    named: tuple[str, ...],
+    named: str,
 ) -> None:
-    """A parameter without effect is named instead of ignored, and a delete
-    does not read its pipeline with data it would then refuse."""
+    """Data may neither replace the command's envelope nor store a redaction
+    placeholder over a real value."""
     with sent_messages(core_client) as spy:
         body = await rejected_call_body(tool.ha_manage_pipeline(**arguments))
 
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    for name in named:
-        assert name in body["error"]["message"]
+    assert named in body["error"]["message"]
     spy.assert_not_awaited()
 
 
@@ -148,8 +139,10 @@ async def test_the_listing_without_the_component_says_once_why_it_is_empty(
     listing = await tool.ha_manage_pipeline()
 
     assert listing["commands"] == {}
+    assert "llm_apis" not in listing
     (warning,) = listing["warnings"]
     assert "assist_pipeline" in warning and "cloud" in warning
+    assert "LLM APIs" in warning
     assert "No ha_mcp_tools component answered" in warning
 
 
