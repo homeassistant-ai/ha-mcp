@@ -54,7 +54,8 @@ request, on both component entry topologies.
 
 The routes for installations without the component are frozen. What a tool
 already does without the component keeps working, but such a route gets no new
-behaviour, option or refinement, and no tool gets a new one. A new feature or
+behaviour, option or refinement (more fields compared, more of what it missed
+named), and no tool gets a new one. A new feature or
 option is built on the component only; an installation without the component
 gets a hint or warning that the feature needs the component. Touch a
 no-component route only to keep it working when the tool around it changes, or
@@ -71,14 +72,13 @@ else, and it is not gated on the component. When a tool gains such a route
 that serves the embedded server without the component, delete the tool's
 no-component route in the same change: the new route replaces it.
 
-A path can also be
-component-only by design when the fallback would be a copy of Core's rules:
-the reference check on automation, script and scene writes is one, since
-Core's API validates a config's trigger, condition and action lists and serves
-the target lookups and registries, but does not collect an unsaved config's
-references, and a server-side copy of that part is the hand-kept walker it
-replaced. Without the component the write says the
-references went unchecked.
+A path can also be component-only by design when the fallback would be a copy
+of Core's rules: the reference check on automation, script and scene writes is
+one, since Core's API validates a config's trigger, condition and action lists
+and serves the target lookups and registries, but does not collect an unsaved
+config's references, and a server-side copy of that part is the hand-kept
+walker it replaced. Without the component the write says the references went
+unchecked.
 
 "The component" is the `ha_mcp_tools` integration's shared `ha_mcp_tools/*`
 command surface, which both of its config-entry types serve: the HA-MCP Server
@@ -94,23 +94,21 @@ when Core started and none has been enabled since (Core then sets up no part
 of it).
 
 A change that does not touch the component is held to the same rule. Where a
-Core rule or value is copied by hand on the server side, the fix is a component
-bridge to the actual Core schema, collection or flow, not a tidier copy. Do not
-translate Core's validator into another handwritten validator, and do not keep
-one because the WebSocket API cannot express what Core accepts: that is exactly
-the case the component exists for. "It works without the component" does not
-justify the copy; an installation without the component gets less, and its
-route says so. Do not refine such a route case by case (more fields compared,
-more of what it missed named): bringing it up to the component is the churn
-the component exists to end. The answer for a user who wants more is to
+Core rule or value is copied by hand on the server side, the fix reads it from
+Home Assistant: Core's REST or WebSocket API where that serves it, otherwise a
+component bridge to the actual Core schema, collection or flow, never a tidier
+copy. Do not translate Core's validator into another handwritten validator, and
+do not keep one because the WebSocket API cannot express what Core accepts:
+that is exactly the case the component exists for. "It works without the
+component" does not justify the copy; an installation without the component
+gets less, and its route says so. The answer for a user who wants more is to
 install the component.
 
-Component and server releases are paired: every release stamps both with one
-version and the component contains the server build it runs. A bridge and its
-consumer therefore ship together. For an external server that meets another
-component version, the capability handshake is the gate for every bridge; only
-the filesystem and YAML path adds its `MIN_COMPONENT_VERSION` floor. Version
-skew is the gate's job, never a reason to avoid the component.
+Component and server release in lockstep at one version, and the component
+contains the server build it runs, so a bridge and its consumer ship together.
+A server and component of different versions are not supported; the
+[component guide](custom-component.md#compatibility) says what the server
+detects. A possible mismatch is never a reason to avoid the component.
 
 The embedded server is the component, so it never takes the route built for
 installations without it. When a bridge command is missing or refused there,
@@ -119,14 +117,15 @@ WebSocket API instead. A function that exists only for installations without
 the component carries `no_component_only` (`tools/no_component.py`), which
 raises in embedded mode, and the unit suite fails a test in which such a
 function runs while the component is served. A standalone, Docker or app
-server takes that route only when no component answers at all, with the
-install warning (install the component, or add or enable its File & YAML
-Tools entry); an installed component that is outdated or fails a command
-is an error there too (see the
+server takes that route only when no component answers at all, and where the
+route returns less it carries the install warning (install the component, or
+add or enable its File & YAML Tools entry). An installed component that is
+outdated or fails a command is an error there too, unless the user turned on
+`legacy_component_fallback` (see the
 [component guide](custom-component.md#compatibility)).
 
-Both routes are native, in this order: the component bridge when its
-capability is advertised, Core's REST/WebSocket API otherwise, and either one
+Both routes are native, in this order: the component bridge when the component
+answers, Core's REST/WebSocket API when no component answers, and either one
 over a copy in every case. Preserve native response fields and forward payload
 fields instead of selecting a copied allowlist. Fetch metadata from the API that owns it; a current entity state is
 not a substitute for recorder metadata. Use the result or readback of a
@@ -427,8 +426,8 @@ estimate, and compare it against live Core queries. Do not disguise it as a
 complete list of valid Core periods. Disabling this operator-controlled guard
 still leaves Core responsible for request validity.
 
-Without a component capability, retain native endpoints and disclose what
-cannot be discovered or prevalidated. An energy dry run without the bridge is
+Without the component, retain native endpoints and disclose what cannot be
+discovered or prevalidated. An energy dry run without the bridge is
 an unvalidated preview, never “shape OK.” `energy/validate` examines persisted
 state; it does not establish the semantic validity of a proposed configuration.
 Core has no conditional energy save API, so snapshot hashes provide optimistic
@@ -437,8 +436,9 @@ conflict detection, not transaction isolation from native writers.
 ## Tests that catch drift
 
 Exercise real Core through the MCP tool in E2E, including rejection paths and
-fields that previously disappeared. Include component, server-entry-only and
-absent-component behavior. Compare normalized save results with readback.
+fields that previously disappeared. The E2E lanes run with the component, with
+the server entry only and without the component; a frozen no-component route
+gets no new test of its own. Compare normalized save results with readback.
 
 Unit tests should prove that future fields/types reach Core and native response
 fields survive. Their replies come from Core, through the `core_client`

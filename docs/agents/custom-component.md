@@ -3,7 +3,7 @@
 Read this document before changing `custom_components/ha_mcp_tools/` or a
 server feature that depends on the component. The component (installed through
 the Marketplace) contains the embedded server; external servers install separately; see
-[Compatibility](#compatibility) for which version skew matters.
+[Compatibility](#compatibility) for version mismatches.
 
 ## Version cycle
 
@@ -38,10 +38,15 @@ service registry (`_assert_file_edits_supported`).
 
 ## Compatibility
 
-The embedded server always runs the build shipped inside the component. An
-external server (app, Docker, standalone) updates on its own, and in practice
-before the component, so the skew that matters is a newer server meeting an
-older component. The capability handshake detects it. Outdated components are unsupported.
+Server and component release in lockstep at one version: the embedded server
+is the build shipped inside the component, and an app (add-on), Docker or
+standalone server is updated together with the component. A server and a
+component of different versions are not supported, in either direction. The
+server detects only an older component (below) and answers it with update
+advice; a component newer than its server is not detected, and nothing is
+built to detect it. Keep no code for a mismatch: no server-side fallback,
+second code path or frozen schema, no request key or argument that only an
+older server or component sends, and no test of one.
 
 Use the same discovery and error handling for the app, Docker, standalone
 and embedded servers. Ask Home Assistant for `ha_mcp_tools/info` on the
@@ -54,12 +59,13 @@ An external client that cannot open a WebSocket in the first place can still
 use its existing REST-only operations. A rejected token stops the request.
 
 - **Absent.** Only `unknown_command` for `info` with no enabled config entry
-  establishes absence. An external server can use the existing Core route
-  or tell the user to install the component and add its File & YAML Tools
-  entry, or to enable that entry: Core sets up no integration whose entries
-  are all disabled, so after a restart an installed component whose entries
-  are all disabled looks the same. The embedded server never takes
-  that route (see the [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+  establishes absence. An external server then takes the tool's existing
+  no-component route and, where that route returns less, tells the user to
+  install the component and add its File & YAML Tools entry, or to enable
+  that entry: Core sets up no integration whose entries are all disabled, so
+  after a restart an installed component whose entries are all disabled looks
+  the same. The embedded server never takes that route (see the
+  [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 - **Starting.** Core can answer before it registers the commands of an
   enabled entry. Tell the user to try again within 60 seconds if Home
   Assistant recently restarted. Include that note in a degraded read's
@@ -77,10 +83,12 @@ use its existing REST-only operations. A rejected token stops the request.
   integration; say so and point to a normal restart instead of a retry.
 - **Outdated.** The server requires every capability its release advertises
   (`REQUIRED_CAPABILITIES`, held equal to the component's list by a unit
-  test). Any time a server or component version is mismatched warrants update advice. The
-  embedded server ships with its component, so a mismatch there is not possible.
-  Do not rebuild the missing behaviour on the server or keep a second
-  capability for an older component or an older server, the version of the server is always meant to match the version of the component.
+  test); a missing one gets update advice, and so does a component below
+  `MIN_COMPONENT_VERSION` for the File & YAML Tools services. Do not rebuild
+  the missing behaviour on the server or keep a second capability for the
+  older component. The embedded server ships with its component, so the two
+  cannot mismatch: a failure there is reported, never answered with update
+  advice.
 - **Current.** Preserve Home Assistant's error code and message. Report a
   malformed reply as an internal error with `ha_report_issue`. If Core
   no longer knows an advertised command, discard the cached capabilities
@@ -102,8 +110,8 @@ The `legacy_component_fallback` setting is off by default. It lets external
 server users keep the old behaviour by choice or while they cannot update
 the component. An outdated component or a failed command can then take an
 existing no-component route with its notice. The embedded server does not
-offer the setting and ignores it. The no-component routes are frozen. Do
-not add, extend or repair one.
+offer the setting and ignores it. Those routes are frozen (see the
+[native contracts](native-core-contracts.md#choose-the-authoritative-path)).
 
 `ha_report_issue` works in any state. Its first warning describes the
 problem, and each section includes what Core can supply or says why the
@@ -114,13 +122,6 @@ What a write does when its bridge command may have run is that tool's own
 rule, because such a write cannot simply be repeated; the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)
 describe `ha_call_event` and the todo bridge.
-
-An external server (app/addon or standalone) that is a different version from the component is not supported. Server
-and component release in lockstep: the embedded server is the component's own
-build, and an app, Docker or standalone server is intended to be updated along with the
-component. Keep nothing for that case: no server-side fallback, second code
-path or frozen schema, no request key or argument that only an older server
-sends, and no test of one. Every update and every change means a component and server change in every case.
 
 For component behavior changes, follow the
 [repository live-testing requirement](../../AGENTS.md#testing-and-verification)
@@ -181,14 +182,9 @@ takes that release's integrity from the registry, and with `--check` it fails
 a pin whose integrity is not its version's.
 
 The `hacs.json` minimum is the oldest Core that HA-MCP installs and runs on, not
-a supported or tested version. Support follows the
-[repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification):
-current stable, plus the active beta where a fallback keeps stable working.
-Releases between the minimum and current stable may lack features or behave
-differently; a user who keeps an older Home Assistant can install an older
-HA-MCP release. Do not add
-fallbacks or tests for them; an older release is tested only to verify an
-update path.
+a supported or tested version: support, fallbacks and tests follow the
+[repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification).
+A user who keeps an older Home Assistant can install an older HA-MCP release.
 
 ## Two entries, one command surface
 
@@ -216,10 +212,9 @@ list.
 When changing component-backed behavior:
 
 - Update the component producer, server consumer and capability gate in the
-  same pull request. A new component-backed feature gets no fallback, and an
-  existing no-component route gets no new behaviour: the
+  same pull request. A new component-backed feature gets no fallback; the
   [native contracts](native-core-contracts.md#choose-the-authoritative-path)
-  freeze those routes.
+  freeze the no-component routes.
 - Serve shared commands identically from both entry types.
 - Gate privileged or beta behavior on an explicit tools-entry signal.
 - Exercise both topologies, including the no-tools lanes described in
