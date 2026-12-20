@@ -16,6 +16,7 @@ import pytest
 from homeassistant.auth.models import User
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import websocket_get_translations
+from homeassistant.components.websocket_api import commands as core_ws_commands
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
@@ -176,6 +177,20 @@ async def test_a_known_category_is_not_called_unknown_when_the_type_empties_it(
     assert not any("No entry has category" in w for w in result.get("warnings", []))
 
 
+async def test_a_catalog_core_refuses_comes_back_with_cores_code(
+    helpers: HelperConfigTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*args: Any, **kwargs: Any) -> Any:
+        raise HomeAssistantError("descriptions unavailable")
+
+    monkeypatch.setattr(core_ws_commands, "async_get_integration_descriptions", fail)
+
+    body = await rejected_call_body(helpers.ha_config_list_helpers("all", catalog=True))
+
+    assert body["ha_error_code"] == "home_assistant_error"
+    assert "descriptions unavailable" in body["error"]["message"]
+
+
 # --- integrations ----------------------------------------------------------------
 
 
@@ -286,13 +301,15 @@ async def test_entry_parameters_beside_catalog_are_named_as_ignored(
     helpers: HelperConfigTools, integrations: IntegrationTools
 ) -> None:
     helper = await helpers.ha_config_list_helpers(
-        "derivative", catalog=True, describe=True
+        "derivative", catalog=True, describe=True, limit=10, offset=5
     )
     integration = await integrations.ha_get_integration(
         catalog=True, query="met", domain="met", include_options=True, limit=1
     )
 
-    assert any("describe" in w for w in helper["warnings"])
+    (helper_warning,) = helper["warnings"]
+    for name in ("describe", "limit", "offset"):
+        assert name in helper_warning
     (warning,) = integration["warnings"]
     for name in ("domain", "include_options", "limit"):
         assert name in warning

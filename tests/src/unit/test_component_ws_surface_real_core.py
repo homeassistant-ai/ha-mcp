@@ -289,6 +289,15 @@ async def test_config_entries_lists_everything_without_a_filter(
         (c.WS_CONFIG_ENTRIES, {"type_filter": ["hub"]}),
         (c.WS_REGISTRY_LOOKUP, {"entity_ids": ["light.a"]}),
         (c.WS_REGISTRY_LOOKUP, {"config_entry_id": "cfg1"}),
+        (c.WS_REGISTRY_LOOKUP, {"config_entry_ids": ["cfg1", "cfg2"]}),
+        (
+            c.WS_REGISTRY_LOOKUP,
+            {
+                "unique_ids": ["a"],
+                "domain": "input_boolean",
+                "platform": "input_boolean",
+            },
+        ),
         (c.WS_ENTITY_LOOKUP, {"unique_id": "abc", "platform": "zha"}),
         (
             c.WS_REGISTRIES,
@@ -332,6 +341,19 @@ async def test_well_formed_parameters_are_accepted(
         (c.WS_REGISTRY_LOOKUP, {"entity_ids": ["light.a"], "config_entry_id": "c1"}),
         (c.WS_REGISTRY_LOOKUP, {"entity_ids": "light.a"}),
         (c.WS_REGISTRY_LOOKUP, {"config_entry_id": 5}),
+        (c.WS_REGISTRY_LOOKUP, {"config_entry_ids": ["c1"], "config_entry_id": "c1"}),
+        (
+            c.WS_REGISTRY_LOOKUP,
+            {
+                "unique_ids": ["a"],
+                "entity_ids": ["light.a"],
+                "domain": "light",
+                "platform": "x",
+            },
+        ),
+        # Inclusive: Core's key is domain and platform together.
+        (c.WS_REGISTRY_LOOKUP, {"unique_ids": ["a"], "domain": "light"}),
+        (c.WS_REGISTRY_LOOKUP, {"config_entry_ids": "c1"}),
         (c.WS_SYSTEM_SNAPSHOT, {"include_states": "yes"}),
         (c.WS_ENTITY_LOOKUP, {}),
         (c.WS_ENTITY_LOOKUP, {"unique_id": 5}),
