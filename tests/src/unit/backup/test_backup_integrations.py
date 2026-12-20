@@ -39,7 +39,6 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_CONFIG_ENTRIES
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_integrations import fetch_integration, restore_integration
@@ -133,7 +132,7 @@ def received(
     """What Core received, in order: component reads, enable/disable commands
     and options-flow submits. Core's own handlers answer each command."""
     log = planes.log
-    for command in (WS_CONFIG_ENTRIES, _DISABLE):
+    for command in ("ha_mcp_tools/config_entries", _DISABLE):
         core_handler, schema = hass.data[websocket_api.DOMAIN][command]
 
         def record(
@@ -257,7 +256,9 @@ async def _refused_restore(client: HomeAssistantClient, name: str) -> dict[str, 
 def _removed_on_read(hass: HomeAssistant, entry: MockConfigEntry, nth: int) -> None:
     """Core removes ``entry`` as it receives the ``nth`` component read from now,
     then answers that read."""
-    core_handler, schema = hass.data[websocket_api.DOMAIN][WS_CONFIG_ENTRIES]
+    core_handler, schema = hass.data[websocket_api.DOMAIN][
+        "ha_mcp_tools/config_entries"
+    ]
     reads = 0
 
     async def remove_then_answer(
@@ -273,7 +274,7 @@ def _removed_on_read(hass: HomeAssistant, entry: MockConfigEntry, nth: int) -> N
 
     websocket_api.async_register_command(
         hass,
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         websocket_api.async_response(remove_then_answer),
         schema,
     )
@@ -386,7 +387,7 @@ async def test_capture_whose_component_read_got_no_answer_says_the_read_failed(
     entry = _entry(hass)
     socket = await pooled(component_core_client)
 
-    with dropped(hass, WS_CONFIG_ENTRIES, socket):
+    with dropped(hass, "ha_mcp_tools/config_entries", socket):
         snapshot = await fetch_integration(component_core_client, entry.entry_id)
 
     assert snapshot["entry_id"] == entry.entry_id
@@ -445,9 +446,9 @@ async def test_restore_puts_back_differing_options_then_the_enabled_state(
     assert entry.options == {"int": 11, "region": "eu"}
     assert entry.disabled_by is None
     assert _types(received) == [
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         "options_flow",
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         _DISABLE,
     ]
 
@@ -495,9 +496,9 @@ async def test_restore_disables_only_after_the_options_flow(
     await _restore(component_core_client, entry, "user", options={"int": 11})
 
     assert _types(received) == [
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         "options_flow",
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         _DISABLE,
     ]
     assert entry.disabled_by is ConfigEntryDisabler.USER
@@ -582,7 +583,7 @@ async def test_restoring_a_deleted_entry_read_through_the_component_is_refused(
         )
 
     assert exc_info.value.outcome["reason"] == "entry_deleted"
-    assert _types(received) == [WS_CONFIG_ENTRIES]
+    assert _types(received) == ["ha_mcp_tools/config_entries"]
     assert hass.config_entries.async_entries() == [other]
     assert other.disabled_by is ConfigEntryDisabler.USER
 
@@ -617,7 +618,7 @@ async def test_restore_holds_the_entry_write_guard(
 
     assert _types(received)[-4:] == [
         "options_flow",
-        WS_CONFIG_ENTRIES,
+        "ha_mcp_tools/config_entries",
         _DISABLE,
         "another write",
     ]
@@ -755,7 +756,7 @@ async def test_snapshot_options_that_are_not_an_object_are_refused_before_any_wr
 
     assert exc_info.value.outcome["reason"] == "invalid_snapshot"
     assert exc_info.value.outcome["apply_status"] == "not_applied"
-    assert _types(received) == [WS_CONFIG_ENTRIES]
+    assert _types(received) == ["ha_mcp_tools/config_entries"]
     assert entry.disabled_by is ConfigEntryDisabler.USER
     assert entry.options == {"int": 42}
 

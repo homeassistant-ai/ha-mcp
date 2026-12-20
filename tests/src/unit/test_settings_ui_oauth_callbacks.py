@@ -14,11 +14,11 @@ from pytest_homeassistant.common import MockConfigEntry
 from starlette.requests import Request
 from starlette.types import Message
 
+from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.oauth_redirect_allowlist import (
     DEFAULT_OAUTH_REDIRECT_ALLOWLIST,
     OPT_OAUTH_REDIRECT_ALLOWLIST,
 )
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.settings_ui import build_settings_handlers
@@ -108,7 +108,7 @@ async def test_the_editor_waits_for_registration_without_advising_an_update(
 async def test_the_editor_keeps_the_reporting_advice_for_a_malformed_handshake(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(system, "SCHEMA_VERSION", "one")
+    monkeypatch.setattr(websocket_api, "SCHEMA_VERSION", "one")
 
     _, body = await _call(component_core_client, "get_oauth_callbacks")
     assert body["available"] is False

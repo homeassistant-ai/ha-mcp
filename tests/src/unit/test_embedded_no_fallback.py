@@ -18,8 +18,7 @@ from homeassistant.components.homeassistant.exposed_entities import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.ha_mcp_tools import core_contract as component_contract
-from custom_components.ha_mcp_tools.websocket_api.constants import CAPABILITIES
+from custom_components.ha_mcp_tools.websocket_api import CAPABILITIES
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -278,7 +277,7 @@ async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_i
 ) -> None:
     """The embedded server ships inside the component, so a bridge that fails
     there is never put down to a missing or older component."""
-    with before_handling(hass, component_contract.COMMAND, _refused):
+    with before_handling(hass, "ha_mcp_tools/core_contract", _refused):
         body = await rejected_call_body(
             core_contract(component_core_client, "energy/save_prefs", {})
         )

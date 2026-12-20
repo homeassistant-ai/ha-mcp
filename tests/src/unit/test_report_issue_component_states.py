@@ -21,7 +21,7 @@ from ha_mcp.tools import bug_report_sources
 from ._bug_report_core import JWT
 from ._bug_report_core import write_error_log as write_error_log
 from ._command_faults import before_handling, unanswered
-from ._component_frames import BOTH_SETTINGS, component_system, older_component
+from ._component_frames import BOTH_SETTINGS, component_commands, older_component
 from ._core_client import routed_client as routed_client
 from ._report_issue import report_issue, report_line
 
@@ -200,9 +200,9 @@ async def test_a_newer_component_is_not_outdated(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        component_system,
+        component_commands,
         "CAPABILITIES",
-        [*component_system.CAPABILITIES, "next_release"],
+        [*component_commands.CAPABILITIES, "next_release"],
     )
 
     report = await report_issue(component_core_client)

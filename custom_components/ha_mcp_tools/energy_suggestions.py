@@ -26,6 +26,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
+from .component_command import ComponentCommand
 from .frontend_build import _balanced_end
 
 if TYPE_CHECKING:
@@ -33,8 +34,6 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-WS_ENERGY_SUGGESTIONS = "ha_mcp_tools/energy_suggestions"
-CAPABILITY = "energy_suggestions"
 # The suggestion objects the function builds and the metadata field it filters
 # on; the module that holds both is energy_suggestions.ts.
 _MARKERS = ('tab:"electricity"', ".has_sum")
@@ -120,35 +119,31 @@ async def _inputs(hass: HomeAssistant, user_id: str) -> dict[str, Any]:
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        user_id = msg["ha_mcp_context"].user_id
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
-            data = await _inputs(hass, user_id)
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _suggest, build, data
+async def _energy_suggestions(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    user_id = msg["ha_mcp_context"].user_id
+    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+        build = await cd.async_get_definitions(hass, timeout=15)
+        if build is None:
+            raise HomeAssistantError(
+                "The installed frontend's code could not be loaded"
             )
-        if result["status"] == "available":
-            user = await hass.auth.async_get_user(user_id)
-            result["dismissed_by"] = user.name if user else None
-        return {"result": result}
-
-    def do_energy_suggestions(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {vol.Required("type"): WS_ENERGY_SUGGESTIONS},
-            do_energy_suggestions,
-            prep,
+        data = await _inputs(hass, user_id)
+        result: dict[str, Any] = await hass.async_add_executor_job(
+            _suggest, build, data
         )
-    ]
+    if result["status"] == "available":
+        user = await hass.auth.async_get_user(user_id)
+        result["dismissed_by"] = user.name if user else None
+    return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="energy_suggestions",
+        schema={},
+        handler=_energy_suggestions,
+        capability="energy_suggestions",
+    ),
+)

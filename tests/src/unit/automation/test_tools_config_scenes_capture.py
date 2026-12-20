@@ -605,7 +605,7 @@ class TestDeviceCapture:
     ) -> None:
         """An older component serves the device read but not the domains: it
         is outdated, and nothing is written."""
-        older_component(monkeypatch, scene_editor.CAPABILITY)
+        older_component(monkeypatch, "scene_ignored_domains")
         lamp = _lamp(hass, entity_registry)
         before = await stored_scenes(hass)
 

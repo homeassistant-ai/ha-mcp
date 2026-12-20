@@ -21,7 +21,6 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_INFO
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.tools_entities import EntityTools
@@ -99,7 +98,7 @@ async def test_an_info_timeout_keeps_cores_settings_and_list(
     fallback: bool,
 ) -> None:
     tools = EntityTools(client)
-    async with held(hass, WS_INFO, monkeypatch, client=client):
+    async with held(hass, "ha_mcp_tools/info", monkeypatch, client=client):
         result = await tools.ha_get_entity()
 
     assert result["success"] and result["partial"] and "settings" in result

@@ -210,7 +210,7 @@ async def test_an_outdated_component_is_told_to_update_not_bypassed(
 ) -> None:
     """A component that answers without the flow command does not send the
     call down the route for installs without the component."""
-    from custom_components.ha_mcp_tools.websocket_api.constants import CAPABILITIES
+    from custom_components.ha_mcp_tools.websocket_api import CAPABILITIES
 
     served = list(CAPABILITIES)
     CAPABILITIES[:] = [cap for cap in served if cap != "flow_step"]

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import probatio
+import voluptuous as vol
 import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML, Secrets, YAMLException
 from homeassistant.components.frontend import CONF_THEMES
@@ -40,14 +41,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import load_yaml
 
+from .component_command import ComponentCommand
 from .const import TAILED_LOG_FILES
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_CONFIG_FILE_ITEMS = "ha_mcp_tools/config_file_items"
-# Advertised by websocket_api's info; without it enforce mode cannot tell
-# which file defines a hidden item and refuses config-file reads and edits.
-CAPABILITY = "config_file_items"
 # Scripts are keyed by their key, scenes and automations by their config id.
 _DOMAINS = ("automation", "scene", "script")
 # Core writes its logs and never loads them; a secret's value carries
@@ -59,13 +57,6 @@ _NEVER_DEFINES = TAILED_LOG_FILES | {SECRET_YAML}
 _LOAD_ERRORS = (HomeAssistantError, YAMLException, OSError, RecursionError)
 
 
-def config_file_items(
-    hass: HomeAssistant, msg: dict[str, Any], result: dict[str, Any]
-) -> dict[str, Any]:
-    """The items found by ``_load``, or why the configuration did not load."""
-    return result
-
-
 async def _load(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     paths = [
         p
@@ -73,9 +64,8 @@ async def _load(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if os.path.normpath(p) not in _NEVER_DEFINES  # noqa: ASYNC240
     ]
     if not paths:
-        return {"result": {domain: [] for domain in _DOMAINS}}
-    items = await hass.async_add_executor_job(_items_in, hass.config.config_dir, paths)
-    return {"result": items}
+        return {domain: [] for domain in _DOMAINS}
+    return await hass.async_add_executor_job(_items_in, hass.config.config_dir, paths)
 
 
 def _items_in(config_dir: str, paths: list[str]) -> dict[str, Any]:
@@ -259,15 +249,13 @@ def _files(body: Any) -> Iterator[str]:
             stack.extend(node)
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_FILE_ITEMS,
-                vol.Required("paths"): [str],
-            },
-            config_file_items,
-            _load,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_file_items",
+        schema={
+            vol.Required("paths"): [str],
+        },
+        handler=_load,
+        capability="config_file_items",
+    ),
+)

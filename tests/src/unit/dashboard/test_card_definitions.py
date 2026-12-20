@@ -531,7 +531,7 @@ async def test_describe_drops_stale_capabilities_after_unknown_command(
 ) -> None:
     """A downgraded component must not keep routing describe to a command Core
     no longer registers."""
-    monkeypatch.delitem(hass.data["websocket_api"], cd.WS_DASHBOARD_CARDS)
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/dashboard_cards")
     invalidated = MagicMock(wraps=describe_mod.invalidate_caps)
     monkeypatch.setattr(describe_mod, "invalidate_caps", invalidated)
 

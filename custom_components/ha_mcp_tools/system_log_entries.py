@@ -3,9 +3,12 @@
 from collections.abc import Iterable
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.setup import async_get_loaded_integrations
+
+from .component_command import ComponentCommand
 
 
 def _package_domains(names: Iterable[str]) -> set[str]:
@@ -70,14 +73,13 @@ async def _entries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return {"entries": rows}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/system_log_entries",
-                vol.Optional("integration"): str,
-            },
-            lambda hass, msg, **result: result,
-            _entries,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="system_log_entries",
+        schema={
+            vol.Optional("integration"): str,
+        },
+        handler=_entries,
+        capability="system_log_entries",
+    ),
+)

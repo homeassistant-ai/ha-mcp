@@ -33,7 +33,7 @@ DOMAIN = "ha_mcp_tools"
 # (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it so
 # the server can display/debug the running component build. Capability
 # negotiation — not this version — gates each WS command (see
-# ``websocket_api.constants.CAPABILITIES``).
+# ``websocket_api.CAPABILITIES``).
 COMPONENT_VERSION = "9.5.0"
 # The version of the server wheel shipped beside this file. A dev snapshot's
 # stamp writes its ``.devN`` build here; the loader refuses a wheel that differs.

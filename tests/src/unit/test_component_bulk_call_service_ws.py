@@ -20,7 +20,6 @@ from pytest_homeassistant.common import async_capture_events
 
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     CALL_SERVICE_MAX_TIMEOUT,
-    WS_BULK_CALL_SERVICE,
 )
 
 from ._component_core import ws_call, ws_result
@@ -96,7 +95,9 @@ def _overlap_probe(hass: HomeAssistant) -> list[str]:
 
 
 async def _bulk(client: Any, **params: Any) -> dict[str, Any]:
-    result: dict[str, Any] = await ws_result(client, WS_BULK_CALL_SERVICE, **params)
+    result: dict[str, Any] = await ws_result(
+        client, "ha_mcp_tools/bulk_call_service", **params
+    )
     return result
 
 
@@ -114,7 +115,7 @@ class TestRefusedBeforeDispatch:
 
         reply = await ws_call(
             component_ws,
-            WS_BULK_CALL_SERVICE,
+            "ha_mcp_tools/bulk_call_service",
             operations=[
                 _turn_on("light.a"),
                 {"domain": bad_domain, "service": "get_caller_token"},
@@ -409,7 +410,7 @@ class TestFrame:
         """A malformed frame is answered ``invalid_format`` and fires nothing."""
         devices = await set_up_devices(hass, {"light.a": "off"})
 
-        reply = await ws_call(component_ws, WS_BULK_CALL_SERVICE, **frame)
+        reply = await ws_call(component_ws, "ha_mcp_tools/bulk_call_service", **frame)
 
         assert not reply["success"]
         assert reply["error"]["code"] == "invalid_format"

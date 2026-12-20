@@ -59,6 +59,7 @@ from ._entity_backup_core import entity_handler as entity_handler
 from ._entity_backup_core import entity_manager as entity_manager
 from ._entity_backup_core import entity_path as entity_path
 from ._entity_backup_core import lookup_command as lookup_command
+from ._entity_backup_core import snapshot_command as snapshot_command
 
 Edit = Callable[[er.EntityRegistry, Desk], Any]
 
@@ -156,12 +157,15 @@ async def test_restore_gives_back_the_snapshot(
     assert result["entity_entry"] == json.loads(json_dumps(entry.extended_dict))
 
 
-async def test_snapshot_holds_the_registry_fields_and_options(
-    entity_client: HomeAssistantClient, entity_handler: bm.DomainHandler, desk: Desk
+async def test_both_paths_write_and_restore_the_legacy_snapshot_format(
+    entity_client: HomeAssistantClient,
+    entity_handler: bm.DomainHandler,
+    entity_registry: er.EntityRegistry,
+    desk: Desk,
 ) -> None:
-    snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
-
-    assert snapshot == {
+    """Both paths can consume the same twelve fields saved before the bridge."""
+    legacy = await entity_handler.fetch(entity_client, desk.entity_id)
+    assert legacy == {
         "id": desk.entry_id,
         "entity_id": "light.desk",
         "name": None,
@@ -175,6 +179,22 @@ async def test_snapshot_holds_the_registry_fields_and_options(
         "disabled_by": None,
         "options": DESK_OPTIONS,
     }
+
+    entity_registry.async_update_entity(
+        desk.entity_id,
+        new_entity_id="light.lamp",
+        name="Lamp",
+        area_id=None,
+        labels=set(),
+        categories={},
+        aliases=[],
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    entity_registry.async_update_entity_options("light.lamp", "light", None)
+    await entity_handler.restore(entity_client, desk.entity_id, legacy)
+
+    restored = _entry(entity_registry, desk).extended_dict
+    assert {key: restored[key] for key in legacy} == legacy
 
 
 async def test_an_entity_without_a_registry_entry_has_no_snapshot(
@@ -642,6 +662,7 @@ async def test_a_refused_list_takes_no_backup(
 
 @pytest.mark.parametrize("fault", ["read", "write", "vanished", "directory"])
 async def test_each_backup_a_bulk_call_could_not_take_is_named(
+    snapshot_command: str,
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -674,7 +695,7 @@ async def test_each_backup_a_bulk_call_could_not_take_is_named(
         break_backup_dir(backup_settings, monkeypatch, tmp_path)
 
     unreadable = (
-        crashing_on(hass, "config/entity_registry/get", lambda msg: True)
+        crashing_on(hass, snapshot_command, lambda msg: True)
         if fault == "read"
         else contextlib.nullcontext()
     )

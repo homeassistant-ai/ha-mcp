@@ -17,6 +17,7 @@ from collections.abc import Iterable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from annotatedyaml import SECRET_YAML
 from homeassistant.config import AUTOMATION_CONFIG_PATH, SCRIPT_CONFIG_PATH
 from homeassistant.const import (
@@ -29,6 +30,7 @@ from homeassistant.const import (
 from homeassistant.core import callback
 from homeassistant.helpers.start import async_at_started
 
+from .component_command import ComponentCommand
 from .config_file_items import _files
 from .websocket_api.secrets import (
     REDACTED,
@@ -39,14 +41,10 @@ from .websocket_api.secrets import (
 if TYPE_CHECKING:
     from homeassistant.core import Event, HomeAssistant
 
-WS_LOADED_CONFIG = "ha_mcp_tools/loaded_config"
 # hass.data: every secret value read so far. A number carries no trace of the
 # secrets.yaml it came from, so one Core resolved before that file changed or
 # went away is redacted only if the file was read here while it held the number.
 _SEEN = "ha_mcp_tools_secret_values_seen"
-# Advertised by websocket_api's info; without it the server reads the body
-# from Core's own WebSocket command and cannot name the file.
-CAPABILITY = "loaded_config"
 # The file Core's config API stores each domain in.
 _STORAGE = {"automation": AUTOMATION_CONFIG_PATH, "script": SCRIPT_CONFIG_PATH}
 _NOT_LOADED: dict[str, Any] = {
@@ -85,7 +83,6 @@ def _declared_at(
 
 def loaded_config(
     hass: HomeAssistant,
-    msg: dict[str, Any],
     *,
     secret_values: frozenset[str],
     scrub_degraded: bool,
@@ -161,12 +158,14 @@ async def _secret_values(
     return frozenset(seen), degraded
 
 
-async def _prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _loaded_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     # Read once: a reload during the file read below must not swap in another
     # definition than the one the secrets were read for.
     loaded = _loaded(hass, msg["entity_id"])
     values, degraded = await _secret_values(hass, _files(loaded[2]))
-    return {"secret_values": values, "scrub_degraded": degraded, "loaded": loaded}
+    return loaded_config(
+        hass, secret_values=values, scrub_degraded=degraded, loaded=loaded
+    )
 
 
 async def _read_loaded_secrets(
@@ -207,17 +206,13 @@ def async_follow_loads(hass: HomeAssistant) -> None:
     )
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_LOADED_CONFIG,
-                vol.Required("entity_id"): vol.Match(
-                    rf"^({'|'.join(_STORAGE)})\.[^.]+$"
-                ),
-            },
-            loaded_config,
-            _prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="loaded_config",
+        schema={
+            vol.Required("entity_id"): vol.Match(rf"^({'|'.join(_STORAGE)})\.[^.]+$"),
+        },
+        handler=_loaded_config,
+        capability="loaded_config",
+    ),
+)

@@ -17,7 +17,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import websocket_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.experimental.transforms.code_mode import GetSchemas
 from ha_mcp._vendor.fastmcp.tools import Tool
@@ -56,7 +55,9 @@ def _advertise_without(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
     """The component advertises its capabilities less ``missing``, as an older
     component does."""
     monkeypatch.setattr(
-        system, "CAPABILITIES", [c for c in system.CAPABILITIES if c not in missing]
+        websocket_api,
+        "CAPABILITIES",
+        [c for c in websocket_api.CAPABILITIES if c not in missing],
     )
 
 

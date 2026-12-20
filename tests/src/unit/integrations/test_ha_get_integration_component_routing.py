@@ -50,8 +50,8 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.redaction import REDACTED_SET
@@ -211,7 +211,9 @@ async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
 def _without_capability(monkeypatch: pytest.MonkeyPatch, capability: str) -> None:
     """The component as a build from before ``capability``."""
     monkeypatch.setattr(
-        system, "CAPABILITIES", [c for c in system.CAPABILITIES if c != capability]
+        component_commands,
+        "CAPABILITIES",
+        [c for c in component_commands.CAPABILITIES if c != capability],
     )
 
 

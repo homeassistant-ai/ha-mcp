@@ -277,12 +277,12 @@ class TestTheRoute:
     ) -> None:
         """A component without the capability is outdated: the call asks for
         the component update and nothing is sent through it."""
-        from custom_components.ha_mcp_tools.websocket_api import system
+        from custom_components.ha_mcp_tools import websocket_api as component_commands
 
         monkeypatch.setattr(
-            system,
+            component_commands,
             "CAPABILITIES",
-            [c for c in system.CAPABILITIES if c != "app_ingress_frames"],
+            [c for c in component_commands.CAPABILITIES if c != "app_ingress_frames"],
         )
         bridge_route.supervisor.running()
 

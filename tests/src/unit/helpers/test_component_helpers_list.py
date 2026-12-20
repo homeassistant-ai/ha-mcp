@@ -18,11 +18,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    FLOW_HELPER_DOMAINS,
-    WS_HELPERS_LIST,
-    WS_SEARCH,
-)
+from custom_components.ha_mcp_tools.websocket_api.constants import FLOW_HELPER_DOMAINS
 
 from .._component_core import ws_result
 from .._core_setup import set_up_domain, write_secrets
@@ -40,7 +36,7 @@ async def _create(
 
 
 async def _helpers(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return await ws_result(ws, WS_HELPERS_LIST, **params)
+    return await ws_result(ws, "ha_mcp_tools/helpers_list", **params)
 
 
 def _template_helper(hass: HomeAssistant, options: dict[str, Any]) -> MockConfigEntry:
@@ -263,7 +259,7 @@ async def test_the_home_zone_is_listed_but_not_searched(
 
     result = await _helpers(component_ws, helper_types=["zone"])
     searched = await ws_result(
-        component_ws, WS_SEARCH, query="home", search_types=["helper"]
+        component_ws, "ha_mcp_tools/search", query="home", search_types=["helper"]
     )
 
     (rec,) = result["helpers"]

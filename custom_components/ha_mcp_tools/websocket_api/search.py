@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.entity import entity_sources
 
+from ..component_command import ComponentCommand
 from ..search_locations import (
     add_location_metadata,
     add_registry_failures,
@@ -795,3 +797,100 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
         if valid:
             return sorted(members)
     return None
+
+
+async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_search(hass, msg, **await _search_prep(hass, msg))
+
+
+async def _hidden_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_hidden_entities(hass, msg)
+
+
+# test_component_search_visibility_contract.py pins these keys to the server's visibility wire format.
+_VISIBILITY_LIST_KEYS = (
+    "exclude_categories",
+    "deny_entity_ids",
+    "exclude_areas",
+    "exclude_labels",
+    "allow_entity_ids",
+    "allow_areas",
+    "allow_labels",
+)
+_VISIBILITY_BOOL_KEYS = (
+    "exclude_hidden",
+    "respect_assist_exposure",
+    "allowlist_authorization",
+    "enforce",
+)
+
+
+def _visibility_param_schema() -> Any:
+    """Schema of ``visibility`` in ``search`` and ``hidden_entities``: exactly these keys.
+
+    The nine hide dimensions plus the ``allowlist_authorization`` precedence flag
+    (absent, from an older server, it means legacy precedence) and the ``enforce``
+    flag (with it the config records referencing a hidden entity are omitted).
+    Enumerating the known keys (PREVENT_EXTRA is
+    voluptuous' default for a nested ``Schema``) makes an unknown key a loud
+    ``invalid_format`` command error rather than a silent drop, so a newer server
+    never gets a partly filtered answer.
+    """
+    schema: dict[Any, Any] = {vol.Optional(key): [str] for key in _VISIBILITY_LIST_KEYS}
+    schema.update({vol.Optional(key): bool for key in _VISIBILITY_BOOL_KEYS})
+    return vol.Schema(schema)
+
+
+FLAGS: tuple[str, ...] = (
+    # Apply location and state filters before pagination and accept any result window.
+    "search_unified",
+    # Include saved automation and script bodies from the editor files.
+    "search_editor_bodies",
+    # Find entity IDs in config entry data and options.
+    "search_entry_references",
+    # Include disabled registry entities on request.
+    "search_disabled_entities",
+    # Allow result_fields to request is_group and member_entity_ids.
+    "search_entity_membership",
+    # Search matches and returns Core's composed name, also shown in overview.
+    "entity_composed_name",
+    # Filter hidden entities before counting and paginating results.
+    "search_visibility",
+    # Let allowlist matches override category, hidden and Assist filters.
+    "search_visibility_allowlist_authorization",
+    # Omit config records that reference hidden entities when enforce is set.
+    "search_visibility_enforce",
+)
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="search",
+        schema={
+            vol.Optional("query"): vol.Any(str, None),
+            vol.Optional("search_types"): [vol.In(ALL_SEARCH_TYPES)],
+            vol.Optional("domain_filter"): str,
+            vol.Optional("area_filter"): str,
+            vol.Optional("state_filter"): str,
+            vol.Optional("result_fields"): [vol.In(("is_group", "member_entity_ids"))],
+            vol.Optional("exact", default=True): bool,
+            vol.Optional("include_hidden", default=True): bool,
+            vol.Optional("include_disabled", default=False): bool,
+            vol.Optional("include_config", default=False): bool,
+            vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(
+                int, vol.Range(min=1)
+            ),
+            vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+            vol.Optional("visibility"): _visibility_param_schema(),
+        },
+        handler=_search,
+        capability="search",
+    ),
+    ComponentCommand(
+        name="hidden_entities",
+        schema={
+            vol.Required("visibility"): _visibility_param_schema(),
+        },
+        handler=_hidden_entities,
+        capability="hidden_entities",
+    ),
+)

@@ -30,7 +30,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.websocket_api import system
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
@@ -300,8 +300,10 @@ async def test_a_component_without_the_registry_keys_is_outdated(
     """The server needs every capability of its release: an older component is
     the update error, never Core's list without the registry rows."""
     await _renamed_boolean(hass, client)
-    advertised = [c for c in system.CAPABILITIES if c != "registry_lookup_keys"]
-    monkeypatch.setattr(system, "CAPABILITIES", advertised)
+    advertised = [
+        c for c in component_commands.CAPABILITIES if c != "registry_lookup_keys"
+    ]
+    monkeypatch.setattr(component_commands, "CAPABILITIES", advertised)
 
     body = await _rejected(client, helper_type="input_boolean")
 

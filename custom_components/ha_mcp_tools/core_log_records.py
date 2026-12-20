@@ -4,8 +4,10 @@ import logging
 from datetime import datetime
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
+from .component_command import ComponentCommand
 from .system_log_entries import integration_loggers, logger_domains
 
 
@@ -44,18 +46,17 @@ async def record_headers(hass: HomeAssistant, text: str) -> dict[str, dict[str, 
     return headers
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _core_log_records(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return {"headers": await record_headers(hass, msg["text"])}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/core_log_records",
-                vol.Required("text"): vol.All(str, vol.Length(max=1_000_000)),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="core_log_records",
+        schema={
+            vol.Required("text"): vol.All(str, vol.Length(max=1_000_000)),
+        },
+        handler=_core_log_records,
+        capability="core_log_records",
+    ),
+)

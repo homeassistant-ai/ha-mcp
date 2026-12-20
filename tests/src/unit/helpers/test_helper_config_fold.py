@@ -15,13 +15,13 @@ from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+import ha_mcp.tools.config_helpers.schemas as hc_schemas
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_helper_collections import (
     collection_payload as client_payload,
 )
-from ha_mcp.tools.config_helpers import schemas as hc_schemas
 from ha_mcp.tools.config_helpers import update as hc_update
 from ha_mcp.tools.tools_config_helpers import (
     HelperConfigTools,

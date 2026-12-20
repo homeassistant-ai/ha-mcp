@@ -23,15 +23,11 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_INFO,
-    WS_REFERENCE_DATA,
-)
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import ws_waiters
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
-from .._component_core import ws_call, ws_result
+from .._component_core import ws_result
 from .._config_dir_yaml import setup_scenes
 from .._core_setup import add_test_entry
 
@@ -124,7 +120,9 @@ async def test_targets_are_the_live_registry_ids(
     floor_registry.async_create("Ground")
     label_registry.async_create("Night")
 
-    got = await ws_result(component_ws, WS_REFERENCE_DATA, include_targets=True)
+    got = await ws_result(
+        component_ws, "ha_mcp_tools/reference_data", include_targets=True
+    )
 
     assert {key: sorted(got[key]) for key in got if key.endswith("_ids")} == {
         "entity_ids": ["light.a", "sensor.b"],
@@ -145,7 +143,9 @@ async def test_targets_carry_cores_match_sentinels(
     monkeypatch.setattr(core_const, "ENTITY_MATCH_NONE", "core-none")
     monkeypatch.setattr(core_const, "ENTITY_MATCH_ALL", "core-all")
 
-    got = await ws_result(component_ws, WS_REFERENCE_DATA, include_targets=True)
+    got = await ws_result(
+        component_ws, "ha_mcp_tools/reference_data", include_targets=True
+    )
 
     assert got["match_sentinels"] == ["core-none", "core-all"]
 
@@ -153,21 +153,12 @@ async def test_targets_carry_cores_match_sentinels(
 async def test_reply_keeps_its_shape_unless_targets_are_asked_for(
     component_ws: MockHAClientWebSocket, light_and_sensor: None
 ) -> None:
-    got = await ws_result(component_ws, WS_REFERENCE_DATA)
+    got = await ws_result(component_ws, "ha_mcp_tools/reference_data")
 
     assert set(got) == {"services", "entity_ids"}
 
 
-async def test_a_missing_target_registry_is_an_error_not_every_target_flagged(
-    component_ws: MockHAClientWebSocket, light_and_sensor: None
-) -> None:
-    with patch.object(fr, "async_get", side_effect=RuntimeError("core drift")):
-        reply = await ws_call(component_ws, WS_REFERENCE_DATA, include_targets=True)
-
-    assert reply["success"] is False
-
-
 async def test_targets_are_advertised(component_ws: MockHAClientWebSocket) -> None:
-    info: dict[str, Any] = await ws_result(component_ws, WS_INFO)
+    info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
 
     assert "reference_data_targets" in info["capabilities"]

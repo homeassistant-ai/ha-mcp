@@ -20,7 +20,6 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
 from custom_components.ha_mcp_tools.websocket_api import registries
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_FIELDS
 from ha_mcp.backup_manager import BackupManager, BackupRestoreError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -329,7 +328,7 @@ async def test_a_second_restore_creates_the_area_again_when_core_dropped_the_fir
 
     create = "config/area_registry/create"
     with (
-        before_handling(hass, WS_REGISTRY_FIELDS, drop),
+        before_handling(hass, "ha_mcp_tools/registry_fields", drop),
         received(hass, create) as seen,
     ):
         await backup_manager.restore_snapshot(snapshot)
@@ -362,7 +361,7 @@ async def test_a_second_restore_creates_the_floor_again_when_core_dropped_it_mea
         if registry.async_get_floor(first.floor_id) is not None:
             registry.async_delete(first.floor_id)
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, drop):
+    with before_handling(hass, "ha_mcp_tools/registry_fields", drop):
         await backup_manager.restore_snapshot(snapshot)
 
     assert [(f.name, f.level) for f in registry.async_list_floors()] == [("Base", 0)]
@@ -387,7 +386,7 @@ async def test_a_restore_creates_the_floor_again_when_core_dropped_it_meanwhile(
         if registry.async_get_floor(floor.floor_id) is not None:
             registry.async_delete(floor.floor_id)
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, drop):
+    with before_handling(hass, "ha_mcp_tools/registry_fields", drop):
         await backup_manager.restore_snapshot(snapshot)
 
     assert [(f.name, f.level) for f in registry.async_list_floors()] == [("Ground", 0)]

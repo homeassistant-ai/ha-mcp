@@ -71,6 +71,20 @@ logger = logging.getLogger(__name__)
 
 async def fetch_entity(client: Any, entity_id: str) -> dict[str, Any] | None:
     """The registry fields of ``entity_id``; None when it has no registry entry."""
+    found = await _component_send(
+        client, "entity_entry", {"type": _ENTRY_COMMAND, "entity_id": entity_id}
+    )
+    if found is _NOT_SERVED:
+        return await _core_snapshot(client, entity_id)
+    entry = _manager()._require_dict(found, _ENTRY_COMMAND)["entry"]
+    if entry is None:
+        return None
+    snapshot: dict[str, Any] = _manager()._require_dict(entry, _ENTRY_COMMAND)
+    return snapshot
+
+
+@no_component_only
+async def _core_snapshot(client: Any, entity_id: str) -> dict[str, Any] | None:
     try:
         entry = await _manager()._ws_send(
             client, {"type": "config/entity_registry/get", "entity_id": entity_id}
@@ -355,18 +369,16 @@ async def _restore_in_process(
 ) -> dict[str, Any] | None:
     """The component's write; None when the component does not serve it.
 
-    disabled_by None is not sent: the enable goes through Core's update
-    command afterwards, for the disabler Core derives and its restart answer. An error
+    The component leaves derived disablers to Core's update command so
+    the result includes Core's reload or restart answer. An error
     once the write was sent reaches the restore as it is, which reports the
     outcome as unknown, and is never followed by a write through Core's
     commands.
     """
-    settings: dict[str, Any] = {field: config.get(field) for field in _RESTORED_FIELDS}
-    settings.update(
-        hidden_by=config.get("hidden_by"), categories=config.get("categories") or {}
-    )
-    if config.get("disabled_by") is not None:
-        settings["disabled_by"] = config["disabled_by"]
+    settings = config.copy()
+    del settings["id"]
+    target = settings.pop("entity_id")
+    settings.pop("options", None)
     message: dict[str, Any] = {
         "type": _RESTORE_COMMAND,
         "entry_id": entry_id,
@@ -374,7 +386,6 @@ async def _restore_in_process(
         "settings": settings,
         "options": _changed_options(current, config),
     }
-    target = config["entity_id"]
     if source != target:
         message["new_entity_id"] = target
     reply = await _component_send(client, "entity_restore", message)
@@ -384,10 +395,17 @@ async def _restore_in_process(
     if reply.get("success") is not True:
         raise _refusal(entity_id, reply.get("error") or {})
     result: dict[str, Any] = {"entity_entry": reply.get("entity_entry")}
-    warnings = [_NOT_RESTORED, *(reply.get("warnings") or [])]
-    if config.get("disabled_by") is None and current.get("disabled_by") is not None:
+    warnings = [_NOT_RESTORED, *reply["warnings"]]
+    written = reply.get("entity_entry") or {}
+    if reply["derive_disabled_by"] and written.get("disabled_by") is not None:
         result = await _write_hider(
-            client, target, "disabled_by", config, current, result, warnings
+            client,
+            target,
+            "disabled_by",
+            {"disabled_by": None},
+            written,
+            result,
+            warnings,
         )
     return {**result, "warnings": warnings}
 

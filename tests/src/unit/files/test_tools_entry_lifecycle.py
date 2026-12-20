@@ -37,7 +37,6 @@ from custom_components.ha_mcp_tools.const import (
     ENTRY_TYPE_TOOLS,
     TOOLS_ENTRY_TITLE,
 )
-from custom_components.ha_mcp_tools.websocket_api import constants as c
 
 from .._component_core import ws_call
 from .._server_entry import add_server_entry, replace_server, set_up
@@ -305,13 +304,13 @@ async def test_tools_setup_registers_the_ws_commands_and_unload_keeps_them(
     """The surface is shared with the server entry and Core has no way to
     unregister a command, so unloading the tools entry must leave it answering."""
     client = await hass_ws_client(hass)
-    before = await ws_call(client, c.WS_INFO)
+    before = await ws_call(client, "ha_mcp_tools/info")
     assert before["success"] is False
 
     entry = _add_tools_entry(hass)
     assert await hass.config_entries.async_setup(entry.entry_id) is True
-    assert (await ws_call(client, c.WS_INFO))["success"] is True
+    assert (await ws_call(client, "ha_mcp_tools/info"))["success"] is True
 
     assert await hass.config_entries.async_unload(entry.entry_id) is True
 
-    assert (await ws_call(client, c.WS_INFO))["success"] is True
+    assert (await ws_call(client, "ha_mcp_tools/info"))["success"] is True

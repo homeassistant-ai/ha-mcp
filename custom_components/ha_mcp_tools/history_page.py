@@ -10,15 +10,16 @@ from functools import cache, partial
 from typing import TYPE_CHECKING, Any
 from zipimport import zipimporter
 
+import voluptuous as vol
+
 from .bundled_server import BUNDLE
+from .component_command import ComponentCommand
 from .core_contract import validate_request
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .websocket_api.seam import PreSerializedResult
-
-CAPABILITY = "history_page"
 
 
 class _HistoryBundleError(ImportError):
@@ -94,10 +95,14 @@ def _read(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _history_page(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> PreSerializedResult:
     from homeassistant.core import valid_entity_id
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers.recorder import get_instance
+
+    from .websocket_api.seam import PreSerializedResult
 
     query = msg["query"]
     contract = validate_request(hass, "history/history_during_period", query)
@@ -111,7 +116,7 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     ):
         # No pages: the server asks Core's own command and returns its answer,
         # the refusal with its code, or an empty history for no entities.
-        return {"payload": _encoded(msg, {})}
+        return PreSerializedResult(payload=_encoded(msg, {}))
     try:
         payload = await get_instance(hass).async_add_executor_job(
             _read_encoded, hass, msg
@@ -121,29 +126,20 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
         create_informational_issue(hass, "package", str(err))
         raise HomeAssistantError(str(err)) from err
-    return {"payload": payload}
-
-
-def _result(
-    hass: HomeAssistant, msg: dict[str, Any], *, payload: bytes
-) -> PreSerializedResult:
-    from .websocket_api.seam import PreSerializedResult
-
     return PreSerializedResult(payload=payload)
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/history_page",
-                vol.Required("query"): dict,
-                vol.Required("limit"): vol.All(int, vol.Range(min=1, max=1000)),
-                vol.Required("offset"): vol.All(int, vol.Range(min=0)),
-                vol.Required("order"): vol.In(("asc", "desc")),
-                vol.Optional("summary_until"): float,
-            },
-            _result,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="history_page",
+        schema={
+            vol.Required("query"): dict,
+            vol.Required("limit"): vol.All(int, vol.Range(min=1, max=1000)),
+            vol.Required("offset"): vol.All(int, vol.Range(min=0)),
+            vol.Required("order"): vol.In(("asc", "desc")),
+            vol.Optional("summary_until"): float,
+        },
+        handler=_history_page,
+        capability="history_page",
+    ),
+)

@@ -23,8 +23,10 @@ import asyncio
 import weakref
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
 
+from .component_command import ComponentCommand
 from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
@@ -33,8 +35,6 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
-WS_FLOW_STEP = "ha_mcp_tools/flow_step"
-CAPABILITY = "flow_step"
 _CONFIG_MANAGERS = ("config", "options", "subentries")
 _REPAIRS = "repairs"
 _KINDS = ("config", "options", "reconfigure", "subentry", "repair")
@@ -479,35 +479,22 @@ async def _send(
     return reply
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_flow_step(hass, msg)}
-
-    def do_flow_step(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_FLOW_STEP,
-                vol.Required("action"): vol.In(
-                    ("start", "continue", "abort", "record")
-                ),
-                vol.Required("kind"): vol.In(_KINDS),
-                vol.Optional("domain"): str,
-                vol.Optional("entry_id"): str,
-                vol.Optional("subentry_type"): str,
-                vol.Optional("subentry_id"): str,
-                vol.Optional("issue_id"): str,
-                vol.Optional("flow_id"): str,
-                vol.Optional("user_input"): dict,
-                vol.Optional("next_step_id"): str,
-            },
-            do_flow_step,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="flow_step",
+        schema={
+            vol.Required("action"): vol.In(("start", "continue", "abort", "record")),
+            vol.Required("kind"): vol.In(_KINDS),
+            vol.Optional("domain"): str,
+            vol.Optional("entry_id"): str,
+            vol.Optional("subentry_type"): str,
+            vol.Optional("subentry_id"): str,
+            vol.Optional("issue_id"): str,
+            vol.Optional("flow_id"): str,
+            vol.Optional("user_input"): dict,
+            vol.Optional("next_step_id"): str,
+        },
+        handler=async_flow_step,
+        capability="flow_step",
+    ),
+)
