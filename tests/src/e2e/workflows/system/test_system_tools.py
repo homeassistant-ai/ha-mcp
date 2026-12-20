@@ -449,6 +449,7 @@ class TestSystemTools:
         assert "repairs" in data, "Missing 'repairs' field when include='repairs'"
 
         repairs = data["repairs"]
+        assert "error" not in repairs, f"Repairs read failed: {repairs.get('error')}"
         assert "issues" in repairs, "Repairs should contain 'issues' list"
         assert "count" in repairs, "Repairs should contain 'count'"
         assert isinstance(repairs["issues"], list), "Repairs issues should be a list"

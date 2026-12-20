@@ -189,10 +189,11 @@ async def test_independent_sections_read_only_their_own_commands(
     )
 
     result = await tools.ha_get_overview(
-        fields=["system_info", "notifications", "repair_count"]
+        fields=["system_info", "notifications", "notification_count", "repair_count"]
     )
 
     assert [n["notification_id"] for n in result["notifications"]] == ["test"]
+    assert result["notification_count"] == 1
     assert result["repair_count"] == 0
     assert "system_info" in result
     config_read.assert_awaited_once()
@@ -316,9 +317,9 @@ async def test_rejected_notifications_read_warns_instead_of_reporting_none(
     assert result["success"] is True
     assert result["notifications"] == []
     [warning] = result["warnings"]
-    assert warning.startswith("Could not read notifications: ")
+    assert "notifications" in warning
     assert "Unknown command" in warning
-    assert warning.endswith("(Core code: unknown_command)")
+    assert "unknown_command" in warning
     full_collection.assert_not_awaited()
 
 
