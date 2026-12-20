@@ -33,6 +33,22 @@ RUNTIME_CONFIG_MODULE = f"{_bundled.__name__}.ha_mcp.runtime_config"
 # download before the restart changes the archive on disk, not this.
 RUNNING_SERVER_SOURCE: str | None = None
 _LOCK = threading.Lock()
+_LOGGER = logging.getLogger(__name__)
+
+
+def _close_exit_stack(stack: ExitStack) -> None:
+    """Close an unpacked bundle stack off the main thread at exit."""
+
+    def _close() -> None:
+        try:
+            stack.close()
+        except Exception:
+            _LOGGER.exception("Failed to remove bundled server directory at exit")
+
+    # Core reports blocking I/O on the main thread id during interpreter exit.
+    thread = threading.Thread(target=_close, name="ha-mcp-bundle-cleanup")
+    thread.start()
+    thread.join()
 
 
 class BundleStorageError(ImportError):
@@ -188,7 +204,7 @@ def _publish(
             _extract(list(native), Path(stage))
             paths.append(stage)
         _bundled.__path__.extend(paths)
-        register_exit_callback(lifetime.pop_all().close)
+        register_exit_callback(_close_exit_stack, lifetime.pop_all())
 
 
 def prepare_component() -> None:

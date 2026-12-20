@@ -195,6 +195,35 @@ print(root)
     assert roots[0] != roots[1]
 
 
+def test_atexit_cleanup_avoids_main_thread_blocking_call_warning(tmp_path):
+    probe = """
+import asyncio
+from pathlib import Path
+from custom_components.ha_mcp_tools import _bundled
+from custom_components.ha_mcp_tools.bundled_server import prepare_component
+from homeassistant import block_async_io
+
+prepare_component()
+root = Path(_bundled.__path__[-1])
+block_async_io.enable()
+asyncio.run(asyncio.sleep(0))
+print(root)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=Path(__file__).resolve().parents[3],
+        env={**os.environ, "TMPDIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=90,
+    )
+    path = Path(result.stdout.strip())
+    assert path.parent == tmp_path
+    assert not path.exists()
+    assert "Detected blocking call" not in result.stderr
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="Official Core images run Linux")
 def test_native_wheels_survive_peer_start_and_are_reaped_after_a_crash(tmp_path):
     repo = Path(__file__).resolve().parents[3]
