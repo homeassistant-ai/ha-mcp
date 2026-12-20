@@ -382,14 +382,25 @@ async def test_double_wrapped_prefixed_json_arguments_are_not_a_rename(
     assert "stale copy" not in json.dumps(_payload(result))
 
 
+def _nested_json_past_decoder_limit() -> str:
+    """Return balanced JSON deep enough for ``json.loads`` to overflow."""
+    depth = 1_000
+    while depth <= 4_000_000:
+        text = "[" * depth + "0" + "]" * depth
+        try:
+            json.loads(text)
+        except RecursionError:
+            return text
+        depth *= 2
+    raise AssertionError("json.loads accepted nesting past 4,000,000 levels")
+
+
 async def test_deeply_nested_json_arguments_keep_structured_validation(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    nested = "[" * 100_000 + "0" + "]" * 100_000
-    with pytest.raises(RecursionError):
-        json.loads(nested)
+    nested = _nested_json_past_decoder_limit()
     hass.states.async_set("sensor.ha_uptime", "11")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
     monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
