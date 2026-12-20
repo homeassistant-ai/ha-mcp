@@ -188,9 +188,11 @@ def _build_component_search_request(
         "limit": (req.offset + req.limit) if dashboard_split else req.limit,
         "offset": 0 if dashboard_split else req.offset,
     }
-    request.update(
-        _requested_field_params(_parse_component_result_fields(req.result_fields))
-    )
+    if req.registry_eligible:
+        # Entity projections: a search of configurations alone asks for none.
+        request.update(
+            _requested_field_params(_parse_component_result_fields(req.result_fields))
+        )
     if req.query_text:
         request["query"] = req.query_text
     domain_filter = _normalized_domain_filter(req.domain_filter)

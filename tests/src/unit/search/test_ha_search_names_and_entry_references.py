@@ -577,13 +577,17 @@ async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     ]
 
 
-async def test_an_unknown_disabled_by_is_not_refused_in_a_search_without_entities(
+async def test_a_search_without_entities_refuses_no_unknown_reason_or_registry_field(
     component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An automation search the component serves searches no entity either, so
-    it does not refuse a reason it cannot apply, as on the legacy path."""
+    it refuses neither a disabled_by reason nor a registry field it cannot
+    apply. With no registry entry the component knows no field name."""
+    assert not entity_registry.entities
+
     result = await _search(
         component_core_client,
         tmp_path,
@@ -591,6 +595,7 @@ async def test_an_unknown_disabled_by_is_not_refused_in_a_search_without_entitie
         query="spare",
         search_types=["automation"],
         disabled_by="nobody",
+        result_fields=["entity_id", "platform"],
     )
 
     assert result["entities"] == []
