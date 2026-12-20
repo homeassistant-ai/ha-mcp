@@ -115,10 +115,13 @@ rule, because such a write cannot simply be repeated; the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)
 describe `ha_call_event` and the todo bridge.
 
-A component newer than the external server that calls it is unlikely and does
-not shape a design. Do not keep a server-side fallback, a second code path or a
-frozen schema for it. An old command may stay registered while it costs
-nothing; remove it once it gets in the way.
+An external server older than the component it calls is not supported. Server
+and component release in lockstep: the embedded server is the component's own
+build, and an app, Docker or standalone server is updated along with the
+component. Keep nothing for that case: no server-side fallback, second code
+path or frozen schema, no request key or argument that only an older server
+sends, and no test of one. When a command's arguments or answer change, change
+the component and the server together and remove what the older server used.
 
 For component behavior changes, follow the
 [repository live-testing requirement](../../AGENTS.md#testing-and-verification)

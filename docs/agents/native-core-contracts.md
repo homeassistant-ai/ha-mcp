@@ -58,7 +58,20 @@ behaviour, option or refinement, and no tool gets a new one. A new feature or
 option is built on the component only; an installation without the component
 gets a hint or warning that the feature needs the component. Touch a
 no-component route only to keep it working when the tool around it changes, or
-to remove it. A path can also be
+to remove it. Otherwise it is left alone: it gets no fix, test, refinement or
+review finding of its own.
+
+A no-component route is code that serves only an installation without the
+component: it runs when no component answers, and, with
+`legacy_component_fallback` on, when an outdated or failing component is
+treated as absent. A read or write that every installation sends straight to
+Core's REST or WebSocket API, the embedded server included, is not one. It may
+change, an installation without the component gets the change with everyone
+else, and it is not gated on the component. When a tool gains such a route
+that serves the embedded server without the component, delete the tool's
+no-component route in the same change: the new route replaces it.
+
+A path can also be
 component-only by design when the fallback would be a copy of Core's rules:
 the reference check on automation, script and scene writes is one, since
 Core's API validates a config's trigger, condition and action lists and serves
