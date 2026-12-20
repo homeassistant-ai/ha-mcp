@@ -567,16 +567,18 @@ class FrontendBuild:
         aliases = _aliases(body)
         if depth > 10:
             raise ValueError("export dependency depth exceeded")
-        # Functions retain their import bindings even when invoked later by a
-        # different module. Only imports mentioned in this expression are needed.
-        bindings = {
-            name: module
-            for name, module in aliases.items()
-            if re.search(r"(?<![\w$.])" + re.escape(name) + r"\.", expr)
-        }
         # An exported function reads module locals only when called, after
         # this source is gone, so bind them now.
         prelude = _closure_prelude(body, expr, aliases) if op == "export" else []
+        # Functions retain their import bindings even when invoked later by a
+        # different module. Only imports this expression or the locals it
+        # pulls in mention are needed.
+        code = "".join(prelude) + expr
+        bindings = {
+            name: module
+            for name, module in aliases.items()
+            if re.search(r"(?<![\w$.])" + re.escape(name) + r"\.", code)
+        }
         for _ in range(40):
             src = "".join(prelude) + "return (" + expr + ")"
             out = self._js(op, {"src": src, "bindings": bindings, "key": key})

@@ -37,6 +37,7 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     websocket_manager,
 )
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility import resolver
@@ -166,11 +167,11 @@ def _overview_frames(spy: AsyncMock) -> int:
 
 
 async def _overview(
-    client: HomeAssistantClient,
+    client: HomeAssistantClient, **kwargs: Any
 ) -> tuple[dict[str, Any], list[AsyncMock]]:
     with _legacy_reads(client) as spies:
         resp: dict[str, Any] = await _tools(client).ha_get_overview(
-            detail_level="standard"
+            detail_level="standard", **kwargs
         )
     assert resp["success"] is True
     return resp, spies
@@ -288,9 +289,13 @@ class TestFallbacks:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The component's overview answering too late → legacy + a warning.
-        A command error other than ``unknown_command`` takes the same branch."""
+        A command error other than ``unknown_command`` takes the same branch.
+        The frontend's rules are left out: their first read builds the
+        frontend's index, longer than the held block's wait."""
         async with held(hass, _OVERVIEW, monkeypatch, client=client):
-            resp, (states, *_) = await _overview(client)
+            resp, (states, *_) = await _overview(
+                client, fields=["domain_stats", "warnings"]
+            )
 
         states.assert_awaited_once()
         assert _fell_back(resp, "component overview path failed")
@@ -367,7 +372,8 @@ async def test_component_and_legacy_responses_match(
     """The component path and the legacy path give the same overview of the
     same Core, with or without an active visibility filter: the component's
     entity rows carry the area Core resolves, the legacy path joins the device
-    registry. Only the component adds the URLs Core's own config tool names."""
+    registry. Only the component adds the URLs Core's own config tool names and
+    the frontend's rules; without it, a warning says each needs the component."""
     request.getfixturevalue(visibility)
     # Probed before the component is registered: this client stays legacy.
     legacy, legacy_reads = await _overview(client)
@@ -381,6 +387,11 @@ async def test_component_and_legacy_responses_match(
     assert added == {"internal_url_in_use", "external_url_in_use"}
     for key in added:
         del component["system_info"][key]
+    assert set(component) - set(legacy) == {"ai_insights", "home_summaries"}
+    del component["ai_insights"], component["home_summaries"]
+    hints = legacy.pop("warnings")
+    assert len(hints) == 2
+    assert all(COMPONENT_INSTALL_HINT in hint for hint in hints)
     assert component == legacy
 
 

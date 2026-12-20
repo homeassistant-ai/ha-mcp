@@ -13,6 +13,7 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
+from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
     component_supports,
@@ -20,6 +21,7 @@ from ..component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from ..core_contract import overview_insights
 from ..helpers import core_error_message, read_or_warn
 from ..no_component import no_component_only
 from ..util_helpers import core_config, core_repairs, frozen_repairs
@@ -71,6 +73,8 @@ OVERVIEW_INDEPENDENT_FIELDS = frozenset(
         "dismissed_repair_count",
         "repairs",
         "repairs_error",
+        "ai_insights",
+        "home_summaries",
         "tool_discovery",
         "settings_url",
         "settings_url_hint",
@@ -100,7 +104,6 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
         "system_summary",
         "domain_stats",
         "area_analysis",
-        "ai_insights",
         "pagination",
         "partial",
         "warnings",
@@ -160,6 +163,8 @@ class OverviewMixin(SearchToolsBase):
                 )
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
             await self._fetch_repairs(result, include_dismissed_repairs)
+        if "ai_insights" in requested_fields or "home_summaries" in requested_fields:
+            await self._fetch_insights(result)
         return result
 
     async def _fetch_system_info(
@@ -171,11 +176,19 @@ class OverviewMixin(SearchToolsBase):
         ``detail_level="full"`` and ``components_loaded`` counts it at every level.
         ``with_core_config`` adds, through the component, what Core's own
         ``config__get_core_config`` answers beside them: the internal and
-        external URL Home Assistant uses. A failed ``core_config`` call is the
+        external URL Home Assistant uses; without a component a warning says
+        they are missing. A failed ``core_config`` call is the
         tool's error, as for the repairs, so it stays outside the error handling.
         """
         core = await core_config(self._client) if with_core_config else None
-        if core is not None and "error" in core:
+        if with_core_config and core is None:
+            result.setdefault("warnings", []).append(
+                component_unusable_warning(
+                    await get_component_caps(self._client),
+                    "system_info does not name the URLs Home Assistant uses",
+                )
+            )
+        elif core is not None and "error" in core:
             result.setdefault("warnings", []).append(
                 f"Core's config__get_core_config raised: {core.pop('error')}"
             )
@@ -200,6 +213,16 @@ class OverviewMixin(SearchToolsBase):
             result.setdefault("warnings", []).append(f"system info unavailable: {e}")
             if "system_summary" in result:
                 result["system_summary"].setdefault("version", "unknown")
+
+    async def _fetch_insights(self, result: dict[str, Any]) -> None:
+        """Attach ``ai_insights`` and ``home_summaries``, the installed frontend's
+        own rules run by the component; without it, a warning says they need it."""
+        listing = await overview_insights(self._client)
+        if listing["status"] == "available":
+            result["ai_insights"] = listing["ai_insights"]
+            result["home_summaries"] = listing["home_summaries"]
+        else:
+            result.setdefault("warnings", []).append(listing["reason"])
 
     async def _fetch_notifications(self, result: dict[str, Any]) -> None:
         """Attach Core's ``persistent_notification/get`` rows, warning on failure."""
@@ -400,4 +423,6 @@ class OverviewMixin(SearchToolsBase):
             await self._fetch_notifications(result)
         if asked(_OVERVIEW_REPAIR_FIELDS):
             await self._fetch_repairs(result, inputs.include_dismissed_repairs)
+        if wanted is None or "ai_insights" in wanted or "home_summaries" in wanted:
+            await self._fetch_insights(result)
         return result

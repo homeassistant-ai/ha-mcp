@@ -607,7 +607,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "Return only the specified top-level response keys to reduce response "
                     'size (e.g. ["system_info", "domain_stats"]). None = full response. '
                     "Available keys: success, system_summary, domain_stats, area_analysis, "
-                    "ai_insights, pagination, partial, warnings, device_types, "
+                    "ai_insights, home_summaries, pagination, partial, warnings, device_types, "
                     "service_availability, system_info, notification_count, notifications, "
                     "repair_count, dismissed_repair_count, repairs, repairs_error, "
                     "tool_discovery, settings_url, settings_url_hint, read_only_mode, "
@@ -631,7 +631,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         including Home Assistant base_url, version, location, timezone, entity overview,
         and active persistent notifications (if any). With the HA-MCP component,
         system_info also names the internal and external URL Home Assistant uses
-        (internal_url_in_use, external_url_in_use).
+        (internal_url_in_use, external_url_in_use), ai_insights names the domains
+        the frontend can toggle and its sensor domains, and home_summaries lists
+        the entities behind each summary of the Home dashboard.
         Use 'minimal' (default) for most queries. Domain counts and states_summary
         are always complete regardless of entity pagination.
 
@@ -641,8 +643,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         ha_mcp_tools component).
 
         Requests whose fields= are composed only of system_info, notification,
-        repair, or server metadata fields skip the unrelated state, service, and
-        registry reads.
+        repair, ai_insights, home_summaries or server metadata fields skip the
+        unrelated state, service, and registry reads.
 
         Do not use this tool to inspect a known entity or a narrow set of entities.
         Use ha_get_state for one entity, ha_get_entity for registry metadata, or

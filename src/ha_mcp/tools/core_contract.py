@@ -98,6 +98,17 @@ async def energy_suggestions(client: Any) -> dict[str, Any]:
     )
 
 
+async def overview_insights(client: Any) -> dict[str, Any]:
+    """The overview's ai_insights and Home summaries, from the installed frontend."""
+    return await _contract_bridge(
+        client,
+        "overview_insights",
+        {},
+        "the frontend's answer for ai_insights and home_summaries",
+        absent_note="",
+    )
+
+
 async def _contract_bridge(
     client: Any,
     capability: str,

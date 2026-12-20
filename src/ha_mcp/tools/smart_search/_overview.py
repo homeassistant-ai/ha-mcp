@@ -172,7 +172,6 @@ class SystemOverviewMixin(_SearchBase):
                 domain_stats.items(), key=lambda x: x[1]["count"], reverse=True
             )
             service_stats, total_services = self._build_service_stats(services)
-            ai_insights = self._build_ai_insights(domain_stats, sorted_domains)
             formatted_domain_stats = self._format_domain_stats(
                 sorted_domains, max_entities_per_domain, detail_level, uncap_all
             )
@@ -195,7 +194,6 @@ class SystemOverviewMixin(_SearchBase):
                 system_summary=system_summary,
                 formatted_domain_stats=formatted_domain_stats,
                 area_stats=area_stats,
-                ai_insights=ai_insights,
                 detail_level=detail_level,
                 pagination_metadata=pagination_metadata,
                 partial_warnings=partial_warnings,
@@ -377,18 +375,6 @@ class SystemOverviewMixin(_SearchBase):
         return service_stats, total_services
 
     @staticmethod
-    def _build_ai_insights(
-        domain_stats: dict[str, dict[str, Any]],
-        sorted_domains: list[tuple[str, dict[str, Any]]],
-    ) -> dict[str, Any]:
-        """Derive coarse AI-facing hints from the domain counts."""
-        return {
-            "most_common_domains": [domain for domain, _ in sorted_domains[:5]],
-            "automation_ready": "automation" in domain_stats
-            and domain_stats["automation"]["count"] > 0,
-        }
-
-    @staticmethod
     def _format_domain_stats(
         sorted_domains: list[tuple[str, dict[str, Any]]],
         max_entities_per_domain: int | None,
@@ -501,7 +487,6 @@ class SystemOverviewMixin(_SearchBase):
         system_summary: dict[str, Any],
         formatted_domain_stats: dict[str, dict[str, Any]],
         area_stats: dict[str, dict[str, Any]],
-        ai_insights: dict[str, Any],
         detail_level: str,
         pagination_metadata: dict[str, Any] | None,
         partial_warnings: list[str],
@@ -519,7 +504,6 @@ class SystemOverviewMixin(_SearchBase):
                 if detail_level == "minimal"
                 else area_stats
             ),
-            "ai_insights": ai_insights,
         }
 
         if pagination_metadata:

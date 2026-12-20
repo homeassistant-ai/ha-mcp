@@ -63,11 +63,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
                 "_assemble_overview_response",
                 "base_response",
             ),
-            # Keys assigned in the three fetch helpers that ha_get_overview
+            # Keys assigned in the fetch helpers that ha_get_overview
             # delegates to after the class-based refactor.
             ("tools/search/overview.py", "_fetch_system_info", "result"),
             ("tools/search/overview.py", "_fetch_notifications", "result"),
             ("tools/search/overview.py", "_fetch_repairs", "result"),
+            ("tools/search/overview.py", "_fetch_insights", "result"),
         ],
         "return_harvest": [],
     },

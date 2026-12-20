@@ -31,6 +31,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import reset_global_settings
 from ha_mcp.tool_catalog import CatalogMode, catalog_endpoint
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools, register_search_tools
 
@@ -388,7 +389,9 @@ async def test_unanswered_config_read_degrades_system_info_with_warning(
 
     assert result["success"] is True
     assert "system_info" not in result
-    assert result["warnings"] == ["system info unavailable: config unavailable"]
+    url_hint, config_warning = result["warnings"]
+    assert COMPONENT_INSTALL_HINT in url_hint
+    assert config_warning == "system info unavailable: config unavailable"
     full_collection.assert_not_awaited()
 
 
@@ -403,7 +406,9 @@ async def test_repairs_still_read_after_system_info_failure(
 
     assert result["success"] is True
     assert result["repair_count"] == 0
-    assert result["warnings"] == ["system info unavailable: config unavailable"]
+    url_hint, config_warning = result["warnings"]
+    assert COMPONENT_INSTALL_HINT in url_hint
+    assert config_warning == "system info unavailable: config unavailable"
     sent.assert_awaited_once_with({"type": "repairs/list_issues"})
     full_collection.assert_not_awaited()
 

@@ -286,7 +286,9 @@ async def test_no_repairs_yields_zero_count_and_empty_list(
 ) -> None:
     """``repairs`` is always present, so ``fields=["repairs"]`` never trips
     the projection's unknown-key warning on a clean instance."""
-    result = await _overview(core_client)
+    result = await _overview(
+        core_client, fields=["repairs", "repair_count", "warnings"]
+    )
 
     assert result["repair_count"] == 0
     assert result["repairs"] == []
