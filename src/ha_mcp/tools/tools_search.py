@@ -749,6 +749,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         projected = project_fields(
             result,
             parsed_fields,
+            # A failed repairs read must not pass for "none pending".
+            extra_always_keep=frozenset({"repairs_error"}),
             available_fields=OVERVIEW_AVAILABLE_FIELDS,
         )
         sidecar_url = live_sidecar_url()

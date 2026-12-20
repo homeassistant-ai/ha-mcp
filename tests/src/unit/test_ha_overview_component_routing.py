@@ -2,8 +2,9 @@
 
 When the component advertises the ``overview`` capability, ``ha_get_overview``
 reads states, service names and the entity and area registries in one
-``ha_mcp_tools/overview`` WebSocket call, and config, notifications and repairs
-from Core itself on either path. These tests pin that fast path, the
+``ha_mcp_tools/overview`` WebSocket call, config and notifications from Core
+itself and repairs through ``core_repairs`` on either path. These tests pin
+that fast path, the
 error-taxonomy fallbacks (silent on ``unknown_command``; legacy + ``warnings[]``
 on a command timeout, a dropped connection or a degraded slice), the
 active-visibility routing (the filter is applied server-side, so the component

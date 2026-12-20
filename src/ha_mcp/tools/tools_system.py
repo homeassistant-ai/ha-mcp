@@ -445,8 +445,8 @@ class SystemTools:
             Field(
                 description=(
                     "Comma-separated extra sections: 'repairs' (Repair items with "
-                    "the data the Repairs page shows, and with the HA-MCP "
-                    "component Core's title and description; active only unless "
+                    "the data the Repairs page reads and, with the HA-MCP "
+                    "component, Core's title and description; active only unless "
                     "include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
@@ -895,10 +895,10 @@ class SystemTools:
     ) -> dict[str, Any]:
         """Fetch Home Assistant's repair issues, each with the ``data`` the
         Repairs page reads: with the component Core's own ``repairs__get_issues``
-        answer, titles and descriptions translated; without it, a frozen route,
-        ``frozen_repairs``. Dismissed ones are left out unless
-        ``include_dismissed``. What Core's tool raised is the section's
-        ``error``; a failed component call is the tool's.
+        answer, texts translated; without it, ``frozen_repairs``, and
+        ``dismissed_count`` counts the dismissed ones left out. Dismissed ones
+        are left out unless ``include_dismissed``. What Core's tool raised is
+        the section's ``error``; a failed component call is the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:

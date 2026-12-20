@@ -337,6 +337,19 @@ async def test_rejected_repairs_read_is_returned_by_repairs_error_projection(
     full_collection.assert_not_awaited()
 
 
+async def test_rejected_repairs_read_survives_a_repair_count_projection(
+    hass: HomeAssistant, tools: SearchTools, full_collection: AsyncMock
+) -> None:
+    """``repair_count`` alone would read 0, "none pending"; the error says the
+    read never ran."""
+    assert await async_setup_component(hass, "config", {})
+
+    result = await tools.ha_get_overview(fields=["repair_count"])
+
+    assert result["repair_count"] == 0
+    assert result["repairs_error"].endswith("(Core code: unknown_command)")
+
+
 async def test_non_list_fields_is_rejected_as_validation_failure(
     tools: SearchTools,
 ) -> None:

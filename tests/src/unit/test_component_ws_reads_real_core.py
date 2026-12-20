@@ -398,6 +398,20 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     assert result["slice_errors"] == []
 
 
+async def test_overview_accepts_the_flags_older_servers_send(
+    component_ws: MockHAClientWebSocket, home: dict[str, Any]
+) -> None:
+    """Servers from before the overview lost its notifications and repairs
+    slices still send both flags; the command answers them like any request."""
+    result = await ws_result(
+        component_ws, WS_OVERVIEW, include_notifications=True, include_repairs=True
+    )
+
+    assert "notifications" not in result
+    assert "repairs" not in result
+    assert result["slice_errors"] == []
+
+
 async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
     component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:

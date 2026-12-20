@@ -174,10 +174,7 @@ class OverviewMixin(SearchToolsBase):
                     "notifications omitted: include_notifications=False"
                 )
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
-            await self._fetch_repairs(
-                result,
-                include_dismissed_repairs,
-            )
+            await self._fetch_repairs(result, include_dismissed_repairs)
         return result
 
     async def _fetch_system_info(
@@ -235,7 +232,7 @@ class OverviewMixin(SearchToolsBase):
             result.setdefault("warnings", []).extend(refused)
 
     async def _fetch_repairs(
-        self, result: dict[str, Any], include_dismissed_repairs_bool: bool
+        self, result: dict[str, Any], include_dismissed: bool
     ) -> None:
         """Attach Core's repairs, recording a failed read in repairs_error.
 
@@ -245,16 +242,15 @@ class OverviewMixin(SearchToolsBase):
         they are Core's ``repairs/list_issues`` rows without the texts and a
         warning says so; the dismissed ones are left out unless asked for, as
         on the Repairs page, and ``dismissed_repair_count`` counts them. A
-        failed component probe or call is the tool's error instead, as for the
-        whole overview, so both stay outside the error handling.
+        failed ``core_repairs`` call is the tool's error instead, as for the
+        whole overview, so it stays outside the error handling.
         """
         result["repair_count"] = 0
         result["repairs"] = []
-        reply = await core_repairs(
-            self._client, include_ignored=include_dismissed_repairs_bool
-        )
+        reply = await core_repairs(self._client, include_ignored=include_dismissed)
         if reply is not None:
             if "error" in reply:
+                logger.warning("Core's repairs__get_issues raised: %s", reply["error"])
                 result["repairs_error"] = f"Could not fetch repairs: {reply['error']}"
             else:
                 result["repairs"] = reply["issues"]
@@ -265,7 +261,7 @@ class OverviewMixin(SearchToolsBase):
             issues, dismissed_count, warnings = await frozen_repairs(
                 self._client,
                 listed.get("issues", []),
-                include_dismissed=include_dismissed_repairs_bool,
+                include_dismissed=include_dismissed,
             )
             result["repair_count"] = len(issues)
             if dismissed_count:
@@ -390,8 +386,8 @@ class OverviewMixin(SearchToolsBase):
 
         ``prefetched`` is the component's slices (``_build_overview_slices``);
         ``None`` fetches the entity data from Core. System info (REST
-        ``/api/config``), notifications (when asked for) and repairs are read
-        from Core either way.
+        ``/api/config``) and notifications (when asked for) are read from Core
+        either way, the repairs through ``core_repairs``.
         """
         result = await self._smart_tools.get_system_overview(
             inputs.detail_level,

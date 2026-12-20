@@ -268,8 +268,9 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     Core's ``as_partial_dict`` plus the name Core composes (``full_name``) and
     the area Core resolves (``effective_area_id``), ``area_registry`` rows are
     Core's ``AreaEntry.json_fragment``. ``services`` names each domain's
-    services only. The server reads config (REST ``/api/config``),
-    notifications and repairs from Core itself.
+    services only. The server reads config (REST ``/api/config``) and
+    notifications from Core itself, and the repairs through Core's
+    ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``).
 
     ``slice_errors`` names any slice whose accessor raised, so the server can
     tell "empty" from "failed".

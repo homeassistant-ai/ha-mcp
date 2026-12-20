@@ -19,6 +19,7 @@ from ..client.rest_client import (
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import core_error_message
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -383,7 +384,9 @@ async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] 
     """Core's own ``repairs__get_issues`` answer, called in process through the
     component's ``llm_tool_call``: ``{"issues": [...]}`` with the title and
     description Core translates, or ``{"error": text}`` for what Core's tool
-    raised. ``None`` when no component answers, as for ``ask_component``.
+    raised. ``None`` when no component answers, as for ``ask_component``; any
+    other reply is ``component_failed``, which raises unless the legacy fallback
+    is on, and then this is ``None`` too.
     """
     from .component_api import ask_component, component_failed
 
@@ -420,6 +423,7 @@ def filter_active_repairs(
     return [r for r in issues if not r.get("ignored")]
 
 
+@no_component_only
 async def frozen_repairs(
     client: Any, all_issues: list[dict[str, Any]], *, include_dismissed: bool
 ) -> tuple[list[dict[str, Any]], int, list[str]]:
