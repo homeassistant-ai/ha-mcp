@@ -10,12 +10,13 @@ carry.
 
 from typing import Any, NoReturn
 
+from ...client.exceptions import HomeAssistantCommandError
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import install_hint_if_absent
 from ..component_api import UNKNOWN_COMMAND_CODE, ask_component
 from ..component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
 from ..helper_flows import core_helper_domains, storage_helper_types
-from ..helpers import raise_core_refusal, raise_tool_error
+from ..helpers import exception_to_structured_error, raise_tool_error
 from ..response_helpers import build_pagination_metadata
 from .schemas import SIMPLE_HELPER_TYPES
 
@@ -57,17 +58,17 @@ async def _core_list(
     item then carries its group as ``source``, so the listing pages as one list.
     ``None`` when Core has no such command and ``unknown_is_empty`` is set.
     """
-    reply = await client.send_websocket_message(
-        {"type": f"{helper_type}/list"},
-        expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE})
-        if unknown_is_empty
-        else frozenset(),
-    )
-    if not reply.get("success"):
-        if unknown_is_empty and reply.get("error_code") == UNKNOWN_COMMAND_CODE:
+    try:
+        answer = await client.run_ws_command(
+            {"type": f"{helper_type}/list"},
+            expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE})
+            if unknown_is_empty
+            else frozenset(),
+        )
+    except HomeAssistantCommandError as err:
+        if unknown_is_empty and err.code == UNKNOWN_COMMAND_CODE:
             return None
-        raise_core_refusal(f"{helper_type}/list", reply, {"helper_type": helper_type})
-    answer = reply.get("result")
+        exception_to_structured_error(err, context={"helper_type": helper_type})
     if isinstance(answer, dict):
         return [
             {**item, "source": group}

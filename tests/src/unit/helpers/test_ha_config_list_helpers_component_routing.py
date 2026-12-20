@@ -344,7 +344,7 @@ async def test_a_dead_socket_is_a_structured_connection_error(
 ) -> None:
     with patch.object(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
     ):
         body = await _rejected(client, helper_type="input_boolean")
@@ -521,6 +521,26 @@ async def test_all_types_names_the_types_home_assistant_has_not_set_up(
     assert "manual" not in warning
 
 
+async def test_all_types_passes_on_a_refusal_other_than_a_missing_type(
+    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only ``unknown_command`` reads as a type Home Assistant has not set up;
+    any other refusal of a ``<type>/list`` is the listing's error."""
+    await _renamed_boolean(hass, client)
+    handlers = hass.data["websocket_api"]
+    _, schema = handlers["input_boolean/list"]
+
+    def refuse(*args: Any) -> None:
+        raise HomeAssistantError("store unreadable")
+
+    monkeypatch.setitem(handlers, "input_boolean/list", (refuse, schema))
+
+    body = await _rejected(client, helper_type="all")
+
+    assert body["ha_error_code"] == "home_assistant_error"
+    assert "store unreadable" in body["error"]["message"]
+
+
 async def test_all_types_with_unreadable_helper_descriptions_is_an_error(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -533,6 +553,7 @@ async def test_all_types_with_unreadable_helper_descriptions_is_an_error(
 
     assert body["helper_type"] == "all"
     assert "descriptions unavailable" in body["error"]["message"]
+    assert body["ha_error_code"] == "home_assistant_error"
 
 
 async def test_all_types_without_the_component_is_an_error(
