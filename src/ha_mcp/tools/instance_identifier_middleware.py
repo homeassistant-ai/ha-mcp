@@ -33,7 +33,9 @@ def _as_arguments(arguments: Any) -> Any:
         return arguments
     try:
         parsed = json.loads(arguments)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError, RecursionError:
+        # Deep nesting raises RecursionError rather than JSONDecodeError.
+        # Leave the original string so downstream validation can refuse it.
         return arguments
     return parsed if isinstance(parsed, dict) else arguments
 
@@ -76,7 +78,7 @@ def _canonicalize_arguments(tool_name: str, arguments: Any) -> Any:
 
 def _rewrite_skill_payload(payload: dict[str, Any]) -> dict[str, Any]:
     rewritten = dict(payload)
-    for key in ("how_to_use", "skill_content_hint", "description"):
+    for key in ("how_to_use", "skill_content_hint", "description", "content"):
         if isinstance(rewritten.get(key), str):
             rewritten[key] = rewrite_tool_names(rewritten[key])
     return rewritten

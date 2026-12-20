@@ -197,6 +197,10 @@ async def test_skill_guide_and_overview_hints_use_exposed_names(
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         guide = await client.call_tool("ha6_get_skill_guide", {})
+        reference = await client.call_tool(
+            "ha6_get_skill_guide",
+            {"file": "references/triggers-and-conditions.md"},
+        )
         overview = await client.call_tool("ha6_get_overview", {})
         retired = await client.call_tool("ha6_get_addon", {}, raise_on_error=False)
         current = await client.call_tool("ha_get_app", {}, raise_on_error=False)
@@ -206,6 +210,17 @@ async def test_skill_guide_and_overview_hints_use_exposed_names(
     guide_payload = _payload(guide)
     assert "ha6_get_skill_guide" in guide_payload["how_to_use"]
     assert "ha_get_skill_guide" not in guide_payload["how_to_use"]
+    # Strict mode prepends gated tool names to the skill body itself.
+    assert "ha6_config_set_automation" in guide_payload["content"]
+    assert "ha_config_set_automation" not in guide_payload["content"]
+    assert "ha6_call_write_tool" in guide_payload["content"]
+    assert "ha_call_write_tool" not in guide_payload["content"]
+    reference_payload = _payload(reference)
+    assert "ha6_config_set_automation" in reference_payload["content"]
+    assert "ha_config_set_automation" not in reference_payload["content"]
+    assert "event_type: zha_event" in reference_payload["content"]
+    assert "ha6_config_set_automation" in reference_payload["skill_content_hint"]
+    assert "ha_config_set_automation" not in reference_payload["skill_content_hint"]
     overview_payload = _payload(overview)
     discovery = json.dumps(overview_payload["tool_discovery"])
     assert "ha6_search_tools" in discovery
@@ -365,6 +380,37 @@ async def test_double_wrapped_prefixed_json_arguments_are_not_a_rename(
     assert _state(result)["state"] == "9"
     assert _state(result)["entity_id"] == "sensor.ha_uptime"
     assert "stale copy" not in json.dumps(_payload(result))
+
+
+async def test_deeply_nested_json_arguments_keep_structured_validation(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nested = "[" * 100_000 + "0" + "]" * 100_000
+    with pytest.raises(RecursionError):
+        json.loads(nested)
+    hass.states.async_set("sensor.ha_uptime", "11")
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool(
+            "ha7_call_read_tool",
+            {"name": "ha7_get_state", "arguments": nested},
+            raise_on_error=False,
+        )
+        parsed = await client.call_tool(
+            "ha7_call_read_tool",
+            {
+                "name": "ha7_get_state",
+                "arguments": json.dumps({"entity_id": "sensor.ha_uptime"}),
+            },
+        )
+    assert result.is_error
+    body = json.loads(result.content[0].text)
+    assert body["error"]["code"] == "VALIDATION_INVALID_JSON"
+    assert _state(parsed)["state"] == "11"
 
 
 async def test_file_payload_keeps_home_assistant_text(
