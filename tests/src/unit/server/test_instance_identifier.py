@@ -230,6 +230,27 @@ async def test_skill_guide_and_overview_hints_use_exposed_names(
     assert _payload(retired) == _payload(current)
 
 
+async def test_skill_guide_error_keeps_a_submitted_file_named_like_a_tool(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool(
+            "ha7_get_skill_guide",
+            {"file": "ha_get_state"},
+            raise_on_error=False,
+        )
+    assert result.is_error
+    body = json.loads(result.content[0].text)
+    assert body["file"] == "ha_get_state"
+    guidance = json.dumps(body["error"])
+    assert "ha7_get_skill_guide" in guidance
+    assert "ha_get_skill_guide" not in guidance
+
+
 async def test_instance_middleware_runs_before_the_rename_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

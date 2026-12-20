@@ -107,6 +107,29 @@ def _rewrite_guidance_text(tool_name: str, text: str) -> str:
     return text
 
 
+def _rewrite_error_guidance(error: dict[str, Any]) -> dict[str, Any]:
+    """Rewrite tool names in structured error guidance, leaving input context alone."""
+    rewritten = dict(error)
+    for key in ("message", "details", "suggestion", "suggestions", "hint", "hints"):
+        if key in rewritten:
+            rewritten[key] = rewrite_tool_names_in(rewritten[key])
+    return rewritten
+
+
+def _rewrite_error_text(text: str) -> str:
+    """Rewrite tool-name guidance in a ToolError, preserving submitted input fields."""
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError, RecursionError:
+        return rewrite_tool_names(text)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("error"), dict):
+        return rewrite_tool_names(text)
+    rewritten = _rewrite_error_guidance(parsed["error"])
+    if rewritten == parsed["error"]:
+        return text
+    return json.dumps({**parsed, "error": rewritten})
+
+
 def _rewrite_guidance(tool_name: str, result: Any) -> Any:
     """Rewrite tool-name guidance, leaving Home Assistant payloads untouched."""
     if tool_name not in _GUIDANCE_RESULTS:
@@ -161,9 +184,9 @@ class InstanceIdentifierMiddleware(Middleware):
                 result = await call_next(context)
             except ToolError as exc:
                 raise ToolError(
-                    rewrite_tool_names(str(exc)),
+                    _rewrite_error_text(str(exc)),
                     log_level=exc.log_level,
                 ) from exc
             except NotFoundError as exc:
-                raise NotFoundError(rewrite_tool_names(str(exc))) from exc
+                raise NotFoundError(_rewrite_error_text(str(exc))) from exc
             return _rewrite_guidance(canonical, result)
