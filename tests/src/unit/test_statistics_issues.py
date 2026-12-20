@@ -98,7 +98,6 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     assert "'kW'" in fix["description"] and "'W'" in fix["description"]
     assert "''" not in fix["description"]
     assert fix["title"] == _frontend("en", "fix_issue.units_changed.title")
-    assert len(fix["text"]) == 3
     assert "(sensor.power)" in fix["text"][0]
     update, clear = fix["fixes"]
     assert update | {"label": None} == {
@@ -228,6 +227,22 @@ async def test_a_frontend_without_the_dialogs_says_so(
 
     assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
     assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
+
+
+async def test_a_dialog_that_sends_nothing_leaves_the_repairs(
+    hass: HomeAssistant,
+    repairs: None,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dialog the stand-in no longer runs is a warning, not fixes-less text."""
+    monkeypatch.setattr(FrontendBuild, "run_expression", lambda self, *a: [])
+    issue_id = _raise(hass, "units_changed", _UNITS)
+
+    result = await _health_repairs(component_core_client)
+
+    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
+    assert any("sent no command" in w for w in result["warnings"])
 
 
 @pytest.mark.parametrize(

@@ -11,8 +11,9 @@ This reads, from the installed build:
 * ``description``: the Statistics tab's issue text,
   ``ui.panel.config.tools.tabs.statistics.issues.<type>``, filled from the
   issue's data as that tab fills it;
-* ``title`` and ``text``: the dialog's ``fix_issue.<type>.title`` and its
-  ``info_text_*`` paragraphs, filled from the issue's data;
+* ``title``: the dialog's ``fix_issue.<type>.title``; ``text``: its numbered
+  ``info_text_<n>`` paragraphs, filled where the issue's data has the
+  placeholder;
 * ``fixes``: the WebSocket commands the dialog's own fix method sends for each
   of its choices, recorded instead of sent, with the choice's text.
 """
@@ -125,10 +126,11 @@ def _fixes(
     dialog: tuple[str, str],
     issue: dict[str, Any],
     strings: dict[str, str],
+    key: str,
 ) -> list[dict[str, Any]]:
-    """Each command the dialog sends, with the text of the choice that sends it."""
+    """Each command the dialog sends, with the text of the choice that sends it;
+    ``key`` is the prefix of the dialog's strings."""
     module, method = dialog
-    key = f"{_PREFIX}fix_issue.{issue['type']}."
     choices = [None, *(k[len(key) :] for k in strings if k.startswith(key))]
     sent: list[dict[str, Any]] = []
     fixes = []
@@ -174,19 +176,24 @@ def _statistics_issues(
         if dialog is None:
             return {"status": "unavailable", "reason": NOT_FOUND}
         dialog_key = f"{_PREFIX}fix_issue.{issue['type']}."
+        title = strings.get(f"{dialog_key}title")
+        # shortcut: a placeholder the dialog fills from elsewhere than the
+        # issue's data (the entity's name, a renamed unit) stays as written.
+        text = [
+            _fill(paragraph, data)
+            for key, paragraph in strings.items()
+            if re.fullmatch(re.escape(dialog_key) + r"info_text_\d+", key)
+        ]
+        if not (title and text):
+            # Every dialog has both; a frontend that renamed them is not read.
+            return {"status": "unavailable", "reason": NOT_FOUND}
         row = {
-            "title": strings.get(f"{dialog_key}title"),
-            # shortcut: a placeholder the dialog fills from elsewhere than the
-            # issue's data (the entity's name, a renamed unit) stays as written.
-            "text": [
-                _fill(text, data)
-                for key, text in strings.items()
-                if re.fullmatch(re.escape(dialog_key) + r"info_text_\d+", key)
-            ],
+            "title": title,
+            "text": text,
             "description": _fill(
                 strings.get(f"{_PREFIX}issues.{issue['type']}", ""), data
             ),
-            "fixes": _fixes(build, dialog, issue, strings),
+            "fixes": _fixes(build, dialog, issue, strings, dialog_key),
         }
         found[issue_id] = {key: value for key, value in row.items() if value}
     return {"status": "available", "issues": found}

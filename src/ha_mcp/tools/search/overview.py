@@ -14,7 +14,8 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
-from ...visibility.gate import VISIBILITY_UNLOADED_WARNING, component_visibility_state
+from ...visibility.gate import component_visibility_state
+from ...visibility.resolver import VISIBILITY_UNLOADED_WARNING
 from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
@@ -241,7 +242,8 @@ class OverviewMixin(SearchToolsBase):
         leaves; when they cannot be read, a warning says why and the rest of the
         overview stands, as ``include_energy_suggestions`` keeps the energy
         preferences. Each summary's ``entity_ids`` stop at the overview's
-        per-domain entity cap; ``count`` is them all."""
+        per-domain entity cap; ``count`` counts them all. A visibility warning
+        the entity listing already gave is not repeated."""
         warnings: list[str] = []
         active, visibility, _ = await component_visibility_state()
         if active and visibility is None:
@@ -256,6 +258,7 @@ class OverviewMixin(SearchToolsBase):
                 "status": "unavailable",
                 "reason": extract_tool_error_message(err),
             }
+        warnings.extend(listing.get("warnings", []))
         if listing["status"] == "available":
             cap = self._smart_tools._resolve_overview_display_opts(
                 detail_level, max_entities_per_domain, None, None
@@ -265,10 +268,12 @@ class OverviewMixin(SearchToolsBase):
                 summary: {"count": len(ids), "entity_ids": ids[:cap] if cap else ids}
                 for summary, ids in listing["home_summaries"].items()
             }
-            warnings.extend(listing.get("warnings", []))
         else:
             warnings.append(listing["reason"])
-        merge_visibility_warnings(result, warnings)
+        given = result.get("warnings", [])
+        merge_visibility_warnings(
+            result, [w for w in dict.fromkeys(warnings) if w not in given]
+        )
 
     async def _fetch_notifications(self, result: dict[str, Any]) -> None:
         """Attach Core's ``persistent_notification/get`` rows, warning on failure."""

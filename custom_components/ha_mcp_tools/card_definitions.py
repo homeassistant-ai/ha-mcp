@@ -668,7 +668,7 @@ async def async_get_definitions(
     hass: HomeAssistant, timeout: float | None = None
 ) -> CardDefinitions | None:
     """Share the frontend index; retry failed initialization after a cooldown."""
-    global _build_task, _definitions
+    global _build_task, _definitions, _build_failed_at
     if _definitions is not None:
         return _definitions
     task = _build_task
@@ -689,6 +689,8 @@ async def async_get_definitions(
             _build_failed_at = time.monotonic() if built is None else None
             return built
 
+        # Until this build ends it is being indexed, not failed.
+        _build_failed_at = None
         task = _build_task = hass.async_create_background_task(
             _run(), "ha_mcp_tools card definitions"
         )

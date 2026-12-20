@@ -178,8 +178,9 @@ the info handshake carries no capability entry:
   ``energy_suggestions.py``.
 * ``ha_mcp_tools/overview_insights`` — the overview's controllable and
   sensor domains and the Home dashboard's summaries, from the installed
-  frontend's own rules on Core's states, services and registries. Read only.
-  See ``overview_insights.py``.
+  frontend's own rules on Core's states, services and registries, without the
+  entities an optional ``visibility`` wire hides. Read only. See
+  ``overview_insights.py``.
 * ``ha_mcp_tools/statistics_issues`` — for Core's sensor statistics repairs,
   the Statistics tab's issue text and the title, text and fixes of the
   statistics dialog the Repairs page opens, from the installed build. Read

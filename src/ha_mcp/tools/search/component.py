@@ -16,8 +16,9 @@ from ...client.rest_client import (
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
-from ...visibility.gate import VISIBILITY_UNLOADED_WARNING, component_visibility_state
+from ...visibility.gate import component_visibility_state
 from ...visibility.model import VisibilityWire
+from ...visibility.resolver import VISIBILITY_UNLOADED_WARNING
 from ..component_api import (
     component_failed,
     invalidate_caps,
@@ -113,9 +114,6 @@ def _normalize_component_config_record(
         if "config_hint" in rec:
             out["config_hint"] = rec["config_hint"]
     return out
-
-
-# What ``load_hidden_set`` says on the legacy route for the same failure.
 
 
 # The ``search_types`` value the component's ``search`` command cannot serve;

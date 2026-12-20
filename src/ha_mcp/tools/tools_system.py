@@ -894,11 +894,11 @@ class SystemTools:
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
         """Fetch Home Assistant's repair issues with the ``data`` the Repairs
-        page reads: with the component ``core_repairs`` (Core's texts, and a
-        statistics repair's ``statistics_issue``); without it, ``frozen_repairs``
-        and ``dismissed_count`` for the dismissed ones left out, which are left
-        out unless ``include_dismissed``. What Core's tool raised is the
-        section's ``error``; a failed component call is the tool's.
+        page reads: with the component ``core_repairs`` (Core's texts, a
+        statistics repair's ``statistics_issue``); without it ``frozen_repairs``,
+        ``dismissed_count`` counting the dismissed. Both omit dismissed ones
+        unless ``include_dismissed``. Core's raise is the section's ``error``,
+        a failed ``core_repairs`` call the tool's, a failed statistics read a warning.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:

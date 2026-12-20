@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
 from . import resolver
 from .model import VisibilityWire
 
-VISIBILITY_UNLOADED_WARNING = (
-    "Entity visibility config could not be loaded; the filter is disabled."
-)
+logger = logging.getLogger(__name__)
 
 
 async def component_visibility_state() -> tuple[bool, VisibilityWire | None, bool]:
@@ -24,7 +23,10 @@ async def component_visibility_state() -> tuple[bool, VisibilityWire | None, boo
         config = await asyncio.to_thread(
             resolver.load_visibility_config, resolver.get_data_dir()
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
+        logger.warning(
+            "entity visibility config load failed; filter disabled", exc_info=True
+        )
         return True, None, True
     active = config.may_hide
     return active, config.to_wire(), active and config.enforce

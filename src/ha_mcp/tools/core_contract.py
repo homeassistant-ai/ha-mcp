@@ -114,8 +114,9 @@ async def overview_insights(
 
 
 async def statistics_issues(client: Any) -> dict[str, Any]:
-    """For Core's sensor statistics repairs, the text and fixes of the
-    frontend's statistics dialog, by issue_id."""
+    """For Core's sensor statistics repairs, by issue_id, the Statistics tab's
+    issue text and the title, text and fixes of the frontend's statistics
+    dialog."""
     return await _contract_bridge(
         client,
         "statistics_issues",

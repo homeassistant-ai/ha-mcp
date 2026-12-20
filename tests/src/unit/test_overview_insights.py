@@ -27,8 +27,11 @@ from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
-from ha_mcp.visibility.persistence import save_visibility_config
+from ha_mcp.visibility.persistence import VISIBILITY_FILENAME, save_visibility_config
+from ha_mcp.visibility.resolver import VISIBILITY_UNLOADED_WARNING
 
+from ._card_definitions_core import CardIndex
+from ._card_definitions_core import card_index as card_index
 from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._client_spies import sent_commands
 from ._component_frames import pooled
@@ -142,24 +145,34 @@ async def test_the_whole_overview_asks_the_component_once(
     assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
 
 
+# The fields= key alone takes the independent collectors; None the entity path.
+_ROUTES = pytest.mark.parametrize(
+    "fields", [["home_summaries"], None], ids=["fields", "whole-overview"]
+)
+
+
+@_ROUTES
+@pytest.mark.parametrize(("cap", "listed"), [(1, 1), (0, 2)], ids=["one", "uncapped"])
 async def test_a_summary_lists_as_many_entities_as_a_domain(
     hass: HomeAssistant,
     area_registry: ar.AreaRegistry,
     device_registry: dr.DeviceRegistry,
     entity_registry: er.EntityRegistry,
     component_core_client: HomeAssistantClient,
+    fields: list[str] | None,
+    cap: int,
+    listed: int,
 ) -> None:
-    """The overview's entity cap stops each summary's entity_ids; count is all."""
+    """The overview's entity cap stops each summary's entity_ids, 0 lifts it;
+    count is all."""
     await _home(hass, area_registry, device_registry, entity_registry)
     hass.states.async_set("person.bob", "away")
 
-    result = await _overview(
-        component_core_client, ["home_summaries"], max_entities_per_domain=1
-    )
+    result = await _overview(component_core_client, fields, max_entities_per_domain=cap)
 
     persons = result["home_summaries"]["persons"]
     assert persons["count"] == 2
-    assert len(persons["entity_ids"]) == 1
+    assert len(persons["entity_ids"]) == listed
 
 
 async def test_an_entity_the_visibility_filter_hides_is_left_out(
@@ -182,6 +195,45 @@ async def test_an_entity_the_visibility_filter_hides_is_left_out(
 
     assert result["home_summaries"]["light"] == {"count": 0, "entity_ids": []}
     assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
+
+
+@_ROUTES
+async def test_an_unloadable_visibility_config_is_said_once(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: list[str] | None,
+) -> None:
+    """The summaries are read without the filter, and the warning says so once
+    though the entity listing says it too."""
+    (tmp_path / VISIBILITY_FILENAME).write_text("{ not json", encoding="utf-8")
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+
+    result = await _overview(component_core_client, fields)
+
+    assert "home_summaries" in result
+    assert result["warnings"].count(VISIBILITY_UNLOADED_WARNING) == 1
+
+
+@_ROUTES
+async def test_a_degraded_visibility_filter_is_said_once(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: list[str] | None,
+) -> None:
+    """The component's warning for a filter dimension it could not apply."""
+    save_visibility_config(
+        tmp_path, VisibilityConfig(enabled=True, exclude_categories=["bogus"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+
+    result = await _overview(component_core_client, fields)
+
+    assert "home_summaries" in result
+    assert len([w for w in result["warnings"] if "bogus" in w]) == 1
 
 
 async def test_a_frontend_without_the_rules_says_so(
@@ -215,3 +267,18 @@ async def test_a_frontend_still_indexed_leaves_the_rest_of_the_overview(
     assert "ai_insights" not in result
     assert result["system_info"]["base_url"] == component_core_client.base_url
     assert any("still being indexed" in w for w in result["warnings"])
+
+
+async def test_a_frontend_that_cannot_be_indexed_says_so(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    card_index: CardIndex,
+) -> None:
+    """A failed build is not reported as one still being indexed."""
+    card_index.frontend.unreadable()
+
+    result = await _overview(component_core_client, ["ai_insights", "warnings"])
+
+    assert "ai_insights" not in result
+    assert any("could not be loaded" in w for w in result["warnings"])
+    assert not any("still being indexed" in w for w in result["warnings"])
