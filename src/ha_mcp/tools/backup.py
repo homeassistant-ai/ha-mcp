@@ -548,7 +548,7 @@ async def _edits_create(
                 f"No backup handler registered for domain={dom!r}",
                 context={"domain": dom, "entity_id": eid},
                 suggestions=[
-                    "Supported domains: " + ", ".join(mgr.supported_domains()),
+                    "Supported domains: " + ", ".join(await mgr.supported_domains()),
                 ],
             )
         )

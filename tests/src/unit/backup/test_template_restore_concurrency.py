@@ -165,4 +165,8 @@ async def test_failure_before_options_flow_keeps_not_applied_knowledge(
     options_flow.assert_not_awaited()
     assert caught.value.outcome["safety_backup"] is not None
     assert caught.value.outcome["apply_status"] == "not_applied"
+    assert (
+        "CONNECTION_FAILED" in str(caught.value)
+        or "connect" in str(caught.value).lower()
+    ), str(caught.value)
     assert entry.options["state"] == state_template("current")

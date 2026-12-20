@@ -3,7 +3,7 @@
 from typing import Any, Literal, NoReturn
 
 from ..errors import ErrorCode, create_error_response
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
+from .component_helper_collections import storage_helper_types
 from .helper_flows import helper_flow_types, listed_helper_flows
 from .helpers import get_entity_state_or_none, raise_tool_error, ws_failure_code
 
@@ -187,7 +187,12 @@ async def get_entry_id_for_flow_helper(
     # foreign platform means the config_entry_id belongs to another integration.
     platform = entry.get("platform")
     if platform != helper_type:
-        _raise_platform_mismatch(target, helper_type, platform, flow_types)
+        _raise_platform_mismatch(
+            target,
+            helper_type,
+            platform,
+            flow_types | await storage_helper_types(client),
+        )
 
     config_entry_id = entry.get("config_entry_id")
     if not config_entry_id:
@@ -196,12 +201,12 @@ async def get_entry_id_for_flow_helper(
 
 
 def _raise_platform_mismatch(
-    target: str, helper_type: str, platform: Any, flow_types: frozenset[str]
+    target: str, helper_type: str, platform: Any, helper_types: frozenset[str]
 ) -> NoReturn:
     """Refuse an explicit flow-helper type that the entity's registry
     platform contradicts, naming the platform so the caller can tell whether
     omitting helper_type can work."""
-    if platform in SIMPLE_HELPER_TYPES or platform in flow_types:
+    if platform in helper_types:
         retry = f"Pass helper_type='{platform}', or omit helper_type."
     else:
         retry = (
@@ -333,9 +338,9 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
     if entry is None:
         raise_flow_helper_lookup_error(reason, None, entity_id)
     platform = entry.get("platform")
-    if platform in SIMPLE_HELPER_TYPES or platform in await listed_helper_flows(
-        client, str(platform)
-    ):
+    if platform in await storage_helper_types(
+        client
+    ) or platform in await listed_helper_flows(client, str(platform)):
         return platform, entity_id
     raise_tool_error(
         create_error_response(

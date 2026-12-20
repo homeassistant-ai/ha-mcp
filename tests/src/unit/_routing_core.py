@@ -15,17 +15,19 @@ from types import ModuleType
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from homeassistant.bootstrap import DEFAULT_INTEGRATIONS
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integrations
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.helper_collections import describe_schemas
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     get_websocket_client,
 )
-from ha_mcp.storage_helper_types import SIMPLE_HELPER_TYPES
 from ha_mcp.tools.component_api import invalidate_caps
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
@@ -109,7 +111,13 @@ async def setup_every_simple_type(hass: HomeAssistant) -> None:
     ``helper_type="all"`` reads ``<type>/list`` for each type the component
     does not enumerate, so each must answer.
     """
-    for domain in sorted(SIMPLE_HELPER_TYPES):
+    integrations = await async_get_integrations(hass, DEFAULT_INTEGRATIONS)
+    domains = set(describe_schemas(hass)["unavailable"])
+    for domain, integration in integrations.items():
+        assert not isinstance(integration, Exception)
+        if integration.integration_type == "helper":
+            domains.add(domain)
+    for domain in sorted(domains):
         assert await async_setup_component(hass, domain, {})
 
 

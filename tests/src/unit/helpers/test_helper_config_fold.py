@@ -618,11 +618,11 @@ class TestCatalogTransform:
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         # The component describes a type only once its domain is loaded.
-        for helper_type in hc_schemas.SIMPLE_HELPER_TYPES:
-            assert await async_setup_component(hass, helper_type, {})
+        assert await async_setup_component(hass, "input_number", {})
         # The helper tools' registration installs the transform.
         _, tool = await _registered_tool(component_core_client)
         properties = tool.parameters["properties"]
+        assert properties["helper_type"]["type"] == "string"
         assert "wait" in properties  # flow helpers and fallback writes use it
         description = properties["config"]["description"]
         assert hc_schemas.SIMPLE_CONFIG_KEYS_DESCRIPTION not in description

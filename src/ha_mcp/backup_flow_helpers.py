@@ -6,8 +6,7 @@ options instead of a storage collection. Its snapshot is read through the
 component without starting a flow, and its restore writes the options back
 through the options flow, or creates the entry again when it is gone.
 
-``BackupManager.handler_for`` builds a handler for it on each lookup
-(``_make_flow_helper_handler``). The engine pieces the flow code shares with
+The engine pieces the flow code shares with
 other domains (the entity registry rows, the apply-and-verify step, the entity
 collision check) stay in ``backup_manager`` and are reached through
 ``_manager()``, as the other ``backup_<domain>`` modules do.
@@ -18,14 +17,10 @@ from __future__ import annotations
 import logging
 import re
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from .backup_entity_ids import _manager, _restore_entity_ids
 from .client.rest_client import HomeAssistantError
-from .storage_helper_types import SIMPLE_HELPER_TYPES
-
-if TYPE_CHECKING:
-    from .backup_manager import DomainHandler
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +38,20 @@ class _FlowHelperBackupSkip(_FlowHelperReadError):
     lists. Best-effort capture logs it at INFO."""
 
 
-def _is_flow_helper_domain(domain: str) -> bool:
-    """A ``helper_<type>`` snapshot domain of a config-entry (flow) helper.
+def _is_helper_domain(domain: str) -> bool:
+    """A storage or flow helper, excluding the separate subentry handler."""
+    return domain.startswith("helper_") and domain not in (
+        "helper_",
+        "helper_config_subentry",
+    )
 
-    Any type that is neither a storage helper nor a config subentry counts; the
-    type itself is not checked here. The tools check it against Core's helper
-    flow list (``helper_flows.require_helper_type``; ha_config_set_helper only
-    after its auto-backup capture, which checks an uncovered type itself), as
-    does ``resolve_config_entry_backup_domain`` for an arbitrary config entry.
-    """
-    helper_type = domain[7:] if domain.startswith("helper_") else ""
-    return helper_type not in ("", *SIMPLE_HELPER_TYPES, "config_subentry")
+
+async def _is_flow_helper_domain(client: Any, domain: str) -> bool:
+    from .tools.component_helper_collections import storage_helper_types
+
+    if not _is_helper_domain(domain):
+        return False
+    return _flow_type(domain) not in await storage_helper_types(client)
 
 
 def _flow_failure_reason(step: str, error: BaseException) -> str:
@@ -466,12 +464,3 @@ async def _recreate_flow_helper(
             "This snapshot has no entity mapping; the recreated helper may have a new entity ID."
         ]
     return response
-
-
-def _make_flow_helper_handler(helper_type: str) -> DomainHandler:
-    handler: DomainHandler = _manager().DomainHandler(
-        f"helper_{helper_type}",
-        partial(_fetch_flow_helper, helper_type=helper_type),
-        partial(_restore_flow_helper, helper_type=helper_type),
-    )
-    return handler

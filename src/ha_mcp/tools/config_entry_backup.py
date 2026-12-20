@@ -11,7 +11,6 @@ from typing import Any
 from ..backup_flow_helpers import (
     _FlowHelperBackupSkip,
     _FlowHelperReadError,
-    _is_flow_helper_domain,
 )
 from ..errors import ErrorCode, create_error_response
 from .helper_flows import helper_flow_types, listed_helper_flows
@@ -71,10 +70,6 @@ def removal_backup_id(kwargs: dict[str, Any]) -> str:
 
 def flow_helper_backup_domain(kwargs: dict[str, Any]) -> str:
     return f"helper_{kwargs.get('helper_type')}"
-
-
-def skip_unless_flow_helper(kwargs: dict[str, Any]) -> bool:
-    return not _is_flow_helper_domain(flow_helper_backup_domain(kwargs))
 
 
 async def uncovered_flow_helper_error(

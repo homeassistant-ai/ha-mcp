@@ -492,10 +492,12 @@ async def _template_write_context(
     """
     # Both options-update tools take stable config-entry IDs. Alias-based helper
     # removal and dotted subentry targets have separate resolution paths.
-    is_entry_write = (
-        _is_flow_helper_domain(domain) or domain == "integration"
-    ) and "." not in entity_id
-    if is_entry_write and entity_id and client is not None:
+    if (
+        entity_id
+        and client is not None
+        and "." not in entity_id
+        and (domain == "integration" or await _is_flow_helper_domain(client, domain))
+    ):
         manager = get_backup_manager(client, settings)
         async with manager.config_entry_write_guard(entity_id):
             yield

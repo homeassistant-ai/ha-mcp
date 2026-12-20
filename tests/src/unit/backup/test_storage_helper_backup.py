@@ -110,13 +110,25 @@ def _registry_name(entity_registry: er.EntityRegistry, entity_id: str) -> str | 
     return entry.name
 
 
+async def test_backup_domains_include_only_loaded_storage_collections(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "counter", {})
+    mgr = bm.BackupManager(get_global_settings(), component_core_client)
+    bm.register_default_handlers(mgr, component_core_client)
+
+    domains = await mgr.supported_domains()
+    assert "helper_counter" in domains
+    assert "helper_timer" not in domains
+
+
 @pytest.mark.parametrize("helper_type", ["zone", "person", "tag"])
-def test_ha_config_set_helper_edits_have_a_backup_handler(
+async def test_ha_config_set_helper_edits_have_a_backup_handler(
     core_client: HomeAssistantClient, helper_type: str
 ) -> None:
     mgr = bm.BackupManager(get_global_settings(), core_client)
     bm.register_default_handlers(mgr, core_client)
-    assert f"helper_{helper_type}" in mgr.supported_domains()
+    assert f"helper_{helper_type}" in await mgr.supported_domains()
 
 
 @pytest.mark.parametrize("helper_type", ["zone", "person"])

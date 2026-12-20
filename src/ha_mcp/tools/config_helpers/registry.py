@@ -15,6 +15,7 @@ from ...errors import ErrorCode, create_auth_error, create_error_response
 from ...utils.registry_update_lock import registry_update_lock
 from ..component_advice import COMPONENT_INSTALL_HINT
 from ..component_api import ask_component
+from ..component_helper_collections import storage_helper_types
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category
@@ -23,7 +24,7 @@ from ..helpers import (
     extract_tool_error_message,
     raise_tool_error,
 )
-from .schemas import SIMPLE_HELPER_TYPES
+from ..no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -418,6 +419,7 @@ class _NameCheckSkipped(Exception):
     """A name check's read got no answer from Home Assistant."""
 
 
+@no_component_only
 async def _find_collision_in_flow_helpers(
     client: Any, helper_type: str, name: str
 ) -> str | None:
@@ -465,6 +467,7 @@ def _flatten_helper_list_result(result: dict[str, Any]) -> list[Any]:
     return list(inner)
 
 
+@no_component_only
 async def _find_collision_in_simple_helpers(
     client: Any, helper_type: str, name: str
 ) -> str | None:
@@ -574,7 +577,7 @@ async def _check_name_collision(
     # ha_config_set_helper checked the type: not storage means a helper flow.
     find = (
         _find_collision_in_simple_helpers
-        if helper_type in SIMPLE_HELPER_TYPES
+        if helper_type in await storage_helper_types(client)
         else _find_collision_in_flow_helpers
     )
     try:

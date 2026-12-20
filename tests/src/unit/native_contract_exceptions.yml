@@ -852,7 +852,7 @@ exceptions:
 - path: src/ha_mcp/backup_entities.py
   rule: core-value
   symbol: _restore_in_process
-  expr: written.get('disabled_by') is not None
+  expr: current.get('disabled_by') is not None
   reason: Restore re-enables an entity the snapshot saved as enabled (HA-MCP backup).
 - path: src/ha_mcp/backup_integrations.py
   rule: core-value
@@ -884,6 +884,11 @@ exceptions:
   symbol: <module>
   expr: '{''device'', ''entity''}'
   reason: HA-MCP's own backup kinds, not selector names.
+- path: src/ha_mcp/backup_registry_items.py
+  rule: core-value
+  symbol: _legacy_stamps
+  expr: frozenset({'created_at', 'modified_at'})
+  reason: 'Read only by the frozen no-component registry restore (_legacy_stamps, no_component_only), when the component''s registry_fields gives no answer: Core serves no list of its stamped registry fields without the component; the component path reads registry_fields.'
 - path: src/ha_mcp/client/rest_client.py
   rule: string-list
   symbol: <module>
@@ -904,6 +909,11 @@ exceptions:
   symbol: <module>
   expr: ('automation', 'script')
   reason: 'The domains the tool or command serves: each has its own Core API (automation and script configs, traces, scenes).'
+- path: src/ha_mcp/storage_helper_types.py
+  rule: core-value
+  symbol: <module>
+  expr: ('input_button', 'input_boolean', 'input_select', 'input_number', 'input_text', 'input_datetime', 'counter', 'timer', 'schedule', 'zone', 'person', 'tag')
+  reason: 'Read only by the frozen no-component helper path (_legacy_storage_types, no_component_only): Core serves no list of its storage collections without the component; the component path reads helper_schemas.'
 - path: src/ha_mcp/tools/addon_configuration.py
   rule: refusal
   symbol: build_config_payload
@@ -1132,7 +1142,7 @@ exceptions:
 - path: src/ha_mcp/tools/backup.py
   rule: refusal
   symbol: _edits_create
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''No backup handler registered for domain={dom!r}'', context={''domain'': dom, ''entity_id'': eid}, suggestions=[''Supported domains: '' + '', ''.join(mgr.supported_domains())])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''No backup handler registered for domain={dom!r}'', context={''domain'': dom, ''entity_id'': eid}, suggestions=[''Supported domains: '' + '', ''.join(await mgr.supported_domains())])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/backup.py
   rule: refusal
@@ -1770,20 +1780,10 @@ exceptions:
   expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"Listing ''{helper_type}'' (a flow-based helper) requires the ha_mcp_tools custom component, which serves each entry''s options.", context={''helper_type'': helper_type})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/listing.py
-  rule: core-value
-  symbol: <module>
-  expr: frozenset({'person', 'tag', 'zone'})
-  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
-- path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: helpers_response
   expr: '{''message'': f''Found {len(helpers)} {label}helper(s)''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/config_helpers/listing.py
-  rule: string-list
-  symbol: <module>
-  expr: _MANAGED_STORAGE_TYPES = frozenset({'person', 'tag', 'zone'})
-  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
 - path: src/ha_mcp/tools/config_helpers/registry.py
   rule: refusal
   symbol: _raise_if_unknown_area
@@ -1922,12 +1922,12 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _validate_set_helper_action
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "action=''update'' requires helper_id to identify which helper to modify.", context=_helper_error_context(helper_type, action=action), suggestions=[''Pass "helper_id": "my_helper" to identify the helper'', "Or pass action=''create'' (or omit action) to create a new helper"])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "action=''update'' requires helper_id to identify which helper to modify.", context=_simple_helper_error_context(helper_type, action=action), suggestions=[''Pass "helper_id": "my_helper" to identify the helper'', "Or pass action=''create'' (or omit action) to create a new helper"])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _validate_set_helper_action
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"action=''create'' was passed together with helper_id={helper_id!r}. These are contradictory: create makes a new helper, while helper_id targets an existing one.", context=_helper_error_context(helper_type, action=action, helper_id=helper_id), suggestions=[''Omit helper_id to create a new helper'', "Or pass action=''update'' to modify the existing helper at helper_id"])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"action=''create'' was passed together with helper_id={helper_id!r}. These are contradictory: create makes a new helper, while helper_id targets an existing one.", context=_simple_helper_error_context(helper_type, action=action, helper_id=helper_id), suggestions=[''Omit helper_id to create a new helper'', "Or pass action=''update'' to modify the existing helper at helper_id"])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_replace_guard.py
   rule: refusal
@@ -2647,7 +2647,7 @@ exceptions:
 - path: src/ha_mcp/tools/helper_flows.py
   rule: refusal
   symbol: _raise_unknown_helper_type
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(SIMPLE_HELPER_TYPES)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types))])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types))])'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/helpers.py
   rule: refusal

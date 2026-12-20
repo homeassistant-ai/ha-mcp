@@ -247,21 +247,73 @@ async def test_a_flow_helper_never_shows_in_a_storage_type_listing(
     assert [h["id"] for h in resp["helpers"]] == [renamed.storage_id]
 
 
-async def test_a_yaml_helper_is_not_listed_as_a_stored_helper(
+async def test_yaml_helpers_are_listed_not_editable_as_the_helpers_page_does(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """``input_boolean/list`` lists stored helpers only, and so does the tool."""
+    """A helper configured in YAML has no stored item or config entry; it is
+    listed by its state, ``editable: false``, under its own type and in "all".
+    The stored item and the config entry's entity are not listed twice."""
     client = component_core_client
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(
         hass, "input_boolean", {"input_boolean": {"yaml_flag": {"name": "YAML Flag"}}}
     )
+    assert await async_setup_component(
+        hass,
+        "template",
+        {"template": [{"sensor": [{"name": "Yaml Sensor", "state": "{{ 3 }}"}]}]},
+    )
+    await hass.async_block_till_done()
     renamed = await _renamed_boolean(hass, client)
-    assert hass.states.get("input_boolean.yaml_flag") is not None
+    entry, entry_entity = _template_helper(hass)
+    yaml_flag = {
+        "entity_id": "input_boolean.yaml_flag",
+        "name": "YAML Flag",
+        "editable": False,
+    }
+    yaml_sensor = {
+        "entity_id": "sensor.yaml_sensor",
+        "name": "Yaml Sensor",
+        "editable": False,
+    }
 
-    resp = await list_helpers(client, helper_type="input_boolean")
+    booleans = await list_helpers(client, helper_type="input_boolean")
+    templates = await list_helpers(client, helper_type="template")
+    every = await list_helpers(client, helper_type="all")
 
-    assert [h["entity"]["entity_id"] for h in resp["helpers"]] == [renamed.entity_id]
+    assert booleans["helpers"][0]["entity"]["entity_id"] == renamed.entity_id
+    assert booleans["helpers"][1:] == [yaml_flag]
+    assert templates["helpers"][0]["entry_id"] == entry.entry_id
+    assert templates["helpers"][1:] == [yaml_sensor]
+    yaml_rows = [h for h in every["helpers"] if h.get("editable") is False]
+    assert yaml_rows == [
+        {**yaml_flag, "helper_type": "input_boolean"},
+        {**yaml_sensor, "helper_type": "template"},
+    ]
+    assert entry_entity not in {h["entity_id"] for h in yaml_rows}
+
+
+@pytest.mark.legacy_component_fallback
+async def test_a_config_entry_entity_is_not_listed_as_yaml_without_its_rows(
+    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the fallback on and registry_lookup refused, the flow records have
+    no entity rows: their entities are not taken for YAML helpers."""
+    assert await async_setup_component(hass, "config", {})
+    entry = MockConfigEntry(
+        domain="template",
+        title="Entered",
+        options={"template_type": "sensor", "name": "Entered", "state": "{{ 2 }}"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.entered") is not None
+    monkeypatch.delitem(hass.data["websocket_api"], REGISTRY_LOOKUP)
+
+    resp = await list_helpers(client, helper_type="template")
+
+    assert [h.get("entry_id") for h in resp["helpers"]] == [entry.entry_id]
 
 
 async def test_without_the_component_cores_list_is_served_as_sent(
@@ -330,16 +382,6 @@ async def test_a_timed_out_registry_lookup_is_an_error(
         body = await _rejected(client, helper_type="input_boolean")
 
     assert body["error"]["code"] == "CONNECTION_TIMEOUT"
-
-
-async def test_cores_refusal_of_the_list_is_passed_on(
-    client: HomeAssistantClient,
-) -> None:
-    """A storage type Core has not set up: Core's own unknown_command."""
-    body = await _rejected(client, helper_type="counter")
-
-    assert body["ha_error_code"] == "unknown_command"
-    assert body["helper_type"] == "counter"
 
 
 async def test_a_dead_socket_is_a_structured_connection_error(
@@ -474,8 +516,9 @@ async def test_a_flow_type_whose_entry_read_is_refused_is_an_error(
 async def test_all_types_lists_every_helper_with_its_type(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """Storage types come from Core's helper descriptions plus person, tag and
-    zone; ``manual``, described without a list, is left out."""
+    """Storage types are the collections the component reads from Core, with
+    person, tag and zone; ``manual``, a helper without a collection, is not
+    asked for a list."""
     await setup_every_simple_type(hass)
     assert await async_setup_component(hass, "zone", {})
     renamed = await _renamed_boolean(hass, client)
@@ -503,40 +546,14 @@ async def test_all_types_lists_every_helper_with_its_type(
     assert (resp["helper_type"], resp["count"]) == ("all", 5)
     assert "warnings" not in resp
     types = sent_types(sent)
-    assert "manual/list" in types
+    assert "manual/list" not in types
     assert HELPERS_LIST not in types
-
-
-async def test_all_types_names_the_types_home_assistant_has_not_set_up(
-    hass: HomeAssistant, client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A type HA-MCP manages answers no ``<type>/list`` until Home Assistant
-    sets it up: the listing says which are missing, never a silent gap, and
-    logs Core's ``unknown_command`` for it at debug, not as an error."""
-    await _renamed_boolean(hass, client)
-    caplog.set_level("DEBUG", logger="ha_mcp.client.ws_command")
-
-    resp = await list_helpers(client, helper_type="all")
-
-    assert [h["helper_type"] for h in resp["helpers"]] == ["input_boolean"]
-    (warning,) = resp["warnings"]
-    assert "counter" in warning
-    assert "unknown_command" in warning
-    assert "input_boolean" not in warning
-    assert "manual" not in warning
-    (record,) = [
-        r
-        for r in caplog.records
-        if r.name == "ha_mcp.client.ws_command" and "counter/list" in r.message
-    ]
-    assert record.levelname == "DEBUG"
 
 
 async def test_all_types_passes_on_a_refusal_other_than_a_missing_type(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """Only ``unknown_command`` reads as a type Home Assistant has not set up;
-    any other refusal of a ``<type>/list`` is the listing's error, naming the
+    """A refusal of a ``<type>/list`` is the listing's error, naming the
     refused type."""
 
     def refuse(msg: dict[str, Any]) -> None:

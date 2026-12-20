@@ -400,9 +400,9 @@ async def test_a_template_helper_is_read_through_its_options_handler(
 async def test_a_mistyped_flow_domain_does_not_stay_in_the_supported_domains(
     snapshot_manager: bm.BackupManager,
 ) -> None:
-    before = snapshot_manager.supported_domains()
+    before = await snapshot_manager.supported_domains()
     assert snapshot_manager.handler_for("helper_input_bolean") is not None
-    assert snapshot_manager.supported_domains() == before
+    assert await snapshot_manager.supported_domains() == before
     assert snapshot_manager.handler_for("helper_") is None
 
 

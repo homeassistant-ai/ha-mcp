@@ -1,14 +1,11 @@
-"""Helper type constants and the helper response shape."""
+"""Helper schema context and the helper response shape."""
 
 from contextvars import ContextVar
 from typing import Any, TypedDict
 
-from ...storage_helper_types import SIMPLE_HELPER_TYPES, StorageHelperType
 from ..config_write_helpers import attach_skill_content
 
 __all__ = [
-    "SIMPLE_HELPER_TYPES",
-    "StorageHelperType",
     "_HELPER_SKILL_FILES",
     "SIMPLE_CONFIG_KEYS_DESCRIPTION",
     "HelperResponse",
