@@ -2457,17 +2457,17 @@ exceptions:
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: refusal
   symbol: _raise_platform_mismatch
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{target} is not a {helper_type} helper: it belongs to the ''{platform}'' integration. Nothing was deleted.", context={''target'': target, ''helper_type'': helper_type, ''platform'': platform}, suggestions=[retry])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{target} is not a {helper_type} helper: it belongs to the ''{platform}'' integration. Nothing was changed.", context={''target'': target, ''helper_type'': helper_type, ''platform'': platform}, suggestions=[retry])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: refusal
   symbol: resolve_helper_entity
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was deleted.", context={''target'': entity_id, ''platform'': platform}, suggestions=[''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was changed.", context={''target'': entity_id, ''platform'': platform}, suggestions=[''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: _raise_unexpected_registry_reply
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Reading the entity registry for {entity_id} returned no entry ({type(reply).__name__}). Nothing was deleted.'', context={''entity_id'': entity_id})'
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Reading the entity registry for {entity_id} returned no entry ({type(reply).__name__}). Nothing was changed.'', context={''entity_id'': entity_id})'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
@@ -2477,7 +2477,7 @@ exceptions:
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_flow_helper_lookup_error
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Helper {target} not found in entity registry (looked up as {entity_id}). May indicate it was already removed, never existed, or the identifier is a typo. Verify with ha_search() before retrying.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[''Use ha_search() — flow helper types often expose entities under a different domain than the helper_type itself (e.g. utility_meter → sensor.*, switch_as_x → switch.* / light.*).'' if helper_type else ''Find the entity_id with ha_search().''])'
+  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Helper {target} not found in entity registry (looked up as {entity_id}). It may have been removed or never existed, or the identifier is a typo. Verify with ha_search() before retrying.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[''Use ha_search() — flow helper types often expose entities under a different domain than the helper_type itself (e.g. utility_meter → sensor.*, switch_as_x → switch.* / light.*).'' if helper_type else ''Find the entity_id with ha_search().''])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
@@ -2492,7 +2492,7 @@ exceptions:
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_unregistered_entity_error
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be removed here. Nothing was deleted.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[''Remove it where it is defined, e.g. delete it from its YAML file and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be removed.''])'
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[''Remove it where it is defined, e.g. delete it from its YAML file and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be removed.''])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_steps_rest.py
   rule: string-list

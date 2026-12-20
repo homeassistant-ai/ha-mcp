@@ -93,7 +93,7 @@ def _raise_unexpected_registry_reply(entity_id: str, reply: Any) -> NoReturn:
             ErrorCode.SERVICE_CALL_FAILED,
             (
                 f"Reading the entity registry for {entity_id} returned no "
-                f"entry ({type(reply).__name__}). Nothing was deleted."
+                f"entry ({type(reply).__name__}). Nothing was changed."
             ),
             context={"entity_id": entity_id},
         )
@@ -121,7 +121,7 @@ def raise_unregistered_entity_error(
             (
                 f"{entity_id} has a state but no entity registry entry, so it "
                 "is not managed through the registry and cannot be removed "
-                "here. Nothing was deleted."
+                "here. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -219,7 +219,7 @@ def _raise_platform_mismatch(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{target} is not a {helper_type} helper: it belongs to the "
-                f"'{platform}' integration. Nothing was deleted."
+                f"'{platform}' integration. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -297,8 +297,8 @@ def raise_flow_helper_lookup_error(
                 (
                     f"Helper {target} not found in entity "
                     f"registry (looked up as {entity_id}). "
-                    "May indicate it was already removed, "
-                    "never existed, or the identifier is a "
+                    "It may have been removed or never "
+                    "existed, or the identifier is a "
                     "typo. Verify with ha_search() "
                     "before retrying."
                 ),
@@ -366,7 +366,7 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{entity_id} belongs to the '{platform}' integration, which "
-                "is not a helper. Nothing was deleted."
+                "is not a helper. Nothing was changed."
             ),
             context={"target": entity_id, "platform": platform},
             suggestions=[
