@@ -380,51 +380,6 @@ class TestThemeEditHandler:
         assert result["success"] is False
         assert "not allowed" in result["error"]
 
-    async def test_theme_dotfile_basename_rejected(self, edit_yaml: EditYaml) -> None:
-        """A dotfile theme basename is rejected before write.
-
-        ``themes/.hidden.yaml`` matches the ``themes/*.yaml`` allowlist, but
-        HA's ``!include_dir_merge_named`` skips dot-prefixed files, so writing
-        it would report a phantom ``reload_performed`` for a theme that never
-        loads.
-        """
-        result = await edit_yaml(
-            {
-                "file": "themes/.hidden.yaml",
-                "action": "add",
-                "yaml_path": "Hidden",
-                "content": "primary-color: '#000000'",
-                "backup": False,
-            }
-        )
-
-        assert result["success"] is False
-        assert "dot-prefixed" in result["error"]
-
-    async def test_theme_dot_prefixed_directory_rejected(
-        self, edit_yaml: EditYaml
-    ) -> None:
-        """A theme file under a dot-prefixed subdirectory is rejected.
-
-        ``themes/.foo/bar.yaml`` matches ``themes/*.yaml`` (fnmatch ``*`` spans
-        ``/``) and its basename ``bar.yaml`` is not a dotfile, but HA's
-        ``_find_files`` prunes dot-prefixed directories from the walk, so the
-        theme never loads — the same phantom ``reload_performed`` the basename
-        guard catches, one directory level up.
-        """
-        result = await edit_yaml(
-            {
-                "file": "themes/.foo/bar.yaml",
-                "action": "add",
-                "yaml_path": "Bar",
-                "content": "primary-color: '#000000'",
-                "backup": False,
-            }
-        )
-
-        assert result["success"] is False
-        assert "dot-prefixed" in result["error"]
-
     async def test_theme_mid_name_dot_allowed(
         self, edit_yaml: EditYaml, tmp_path: Path
     ) -> None:

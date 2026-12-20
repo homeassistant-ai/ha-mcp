@@ -761,6 +761,7 @@
   }
   .policy-pending-expires { font-size: 0.75rem; color: var(--text-secondary); }
   .policy-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .policy-pending-actions[hidden] { display: none; }
   .policy-rule-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .policy-rule-header strong { font-size: 0.9375rem; font-weight: 500; }
   .policy-rule-remove {

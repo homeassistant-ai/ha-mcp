@@ -42,8 +42,9 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
 from . import yaml_rt
+from .config_bindings import package_folders
 from .config_check import run_config_check
-from .config_file_items import package_file_loaded
+from .config_file_items import package_file_loaded, themes_read_from
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -83,6 +84,7 @@ from .file_ops import (
     register_edit_file,
     run_file_job,
     run_locked,
+    write_bytes_atomic,
     write_text_atomic,
 )
 from .file_post_action import (
@@ -817,172 +819,6 @@ def _matches_extra_dir(normalized: str, extra_dirs: list[str] | None) -> bool:
     return any(normalized == d or normalized.startswith(d + os.sep) for d in extra_dirs)
 
 
-class _PackagesDir(str):
-    """Marker for the folder argument of a packages ``!include_dir_*named``."""
-
-    named: bool  # !include_dir_named: Core names each package after its file
-
-
-def _capture_packages_dir(loader: yaml.Loader, node: yaml.nodes.Node) -> _PackagesDir:
-    """Construct a packages include-dir tag as its folder-name argument."""
-    folder = _PackagesDir(str(node.value))
-    folder.named = node.tag == "!include_dir_named"
-    return folder
-
-
-def _follow_include(loader: yaml.Loader, node: yaml.nodes.Node) -> Any:
-    """Follow ``!include`` so a split ``homeassistant:`` / ``packages:`` block in
-    another file is still seen during folder discovery (#1854 review).
-
-    Depth-guarded and best-effort: an unreadable/unparseable target (or a
-    string-stream loader with no base path) yields ``None``, like any other tag.
-    Only the referenced file's structure is read; every other HA tag inside it
-    is still dropped by the ignore constructor.
-    """
-    depth = getattr(loader, "_pkg_include_depth", 0)
-    name = getattr(loader, "name", "")
-    if depth >= 8 or not isinstance(name, str) or not name or name.startswith("<"):
-        return None
-    path = os.path.join(os.path.dirname(name), str(node.value))
-    # Recorded BEFORE the open, and even when it fails: the caching layer keys
-    # on these files' mtimes, so an include target that does not exist yet must
-    # still be tracked (with a -1 stamp) or creating it later would not
-    # invalidate.
-    opened = getattr(loader, "_pkg_opened", None)
-    if opened is not None:
-        opened.append(path)
-    try:
-        with open(path, encoding="utf-8") as handle:
-            sub = _PackagesDirLoader(handle)
-            sub._pkg_include_depth = depth + 1
-            # Same list object, so a nested include lands in one signature.
-            sub._pkg_opened = opened
-            try:
-                return sub.get_single_data()
-            finally:
-                sub.dispose()
-    except OSError, yaml.YAMLError:
-        return None
-
-
-def _ignore_unknown_tag(
-    loader: yaml.Loader, tag_suffix: str, node: yaml.nodes.Node
-) -> None:
-    """Drop any other HA custom tag (``!secret`` / ``!env_var`` / ...).
-
-    Folder discovery only needs the ``homeassistant: packages:`` structure, so
-    unresolved tags are irrelevant — turning them into ``None`` lets
-    configuration.yaml parse structurally without resolving secrets, which is
-    what keeps this from being fragile hand-parsing.
-    """
-    return None
-
-
-class _PackagesDirLoader(yaml.SafeLoader):
-    """SafeLoader that captures packages include-dir folder names, follows
-    ``!include``, and ignores every other HA custom tag."""
-
-
-_PackagesDirLoader.add_constructor("!include_dir_named", _capture_packages_dir)
-_PackagesDirLoader.add_constructor("!include_dir_merge_named", _capture_packages_dir)
-_PackagesDirLoader.add_constructor("!include", _follow_include)
-_PackagesDirLoader.add_multi_constructor("!", _ignore_unknown_tag)
-
-
-def _extract_package_dir_markers(data: object) -> set[str]:
-    """Return the raw folder argument(s) of the packages include directive(s) in
-    a parsed configuration mapping. Inline packages declare no folder."""
-    if not isinstance(data, dict):
-        return set()
-    core = data.get("homeassistant")
-    if not isinstance(core, dict):
-        return set()
-    packages = core.get("packages")
-    markers: list[_PackagesDir] = []
-    if isinstance(packages, _PackagesDir):
-        markers.append(packages)
-    elif isinstance(packages, dict):
-        markers.extend(v for v in packages.values() if isinstance(v, _PackagesDir))
-    return set(markers)
-
-
-def _load_package_dir_markers_tracked(config_path: str) -> tuple[set[str], list[str]]:
-    """``_load_package_dir_markers`` that also reports every file it read.
-
-    The file list (configuration.yaml plus any ``!include`` followed from it) is
-    what ``_package_dir_markers_cached`` keys its mtime signature on, so the
-    cache invalidates no matter which of them the packages directive lives in.
-    """
-    opened: list[str] = [config_path]
-    try:
-        with open(config_path, encoding="utf-8") as handle:
-            loader = _PackagesDirLoader(handle)
-            loader._pkg_opened = opened
-            try:
-                data = loader.get_single_data()
-            finally:
-                loader.dispose()
-    except (OSError, yaml.YAMLError) as err:
-        _LOGGER.debug("Cannot read the packages folder from %s: %s", config_path, err)
-        return set(), opened
-    return _extract_package_dir_markers(data), opened
-
-
-def _load_package_dir_markers(config_path: str) -> set[str]:
-    """Parse configuration.yaml (following ``!include``) and return the raw
-    folder argument(s) of every packages ``!include_dir_*named`` directive.
-
-    Blocking (opens files) — call via an executor. Returns raw strings, possibly
-    absolute; the caller relativizes and filters them against the config dir.
-    """
-    markers, _opened = _load_package_dir_markers_tracked(config_path)
-    return markers
-
-
-def _mtime_sig(paths: list[str]) -> tuple[tuple[str, int], ...]:
-    """Stamp each path with its mtime, or -1 when it does not exist.
-
-    The -1 is load-bearing: an ``!include`` target that is missing today and
-    created tomorrow changes the signature, so the cache invalidates instead of
-    serving folder-detection that predates the file.
-    """
-    sig: list[tuple[str, int]] = []
-    for path in paths:
-        try:
-            sig.append((path, os.stat(path).st_mtime_ns))
-        except OSError:
-            sig.append((path, -1))
-    return tuple(sig)
-
-
-# config_path -> (signature of the files last read, markers found in them).
-# Module-level: the folder binding is per config dir, and HA runs one per
-# process. Concurrent first-callers may each miss and parse once before the
-# entry lands — bounded, self-healing, and cheaper than holding a lock across
-# executor threads.
-_PACKAGE_DIR_CACHE: dict[str, tuple[tuple[tuple[str, int], ...], set[str]]] = {}
-
-
-def _package_dir_markers_cached(config_path: str) -> set[str]:
-    """``_load_package_dir_markers``, skipping the parse when nothing changed.
-
-    Blocking (stats files) — call via an executor. Every file operation resolves
-    the packages folder, and a ``ha_config_get_yaml`` glob fires one detection
-    per matched file, so this would otherwise re-parse configuration.yaml (and
-    whatever it includes) N times per search. Stat-per-file is cheap; the YAML
-    parse is not.
-    """
-    cached = _PACKAGE_DIR_CACHE.get(config_path)
-    if cached is not None:
-        signature, markers = cached
-        if _mtime_sig([path for path, _ in signature]) == signature:
-            return set(markers)
-    markers, opened = _load_package_dir_markers_tracked(config_path)
-    # Copy in and out: the cached set must not be mutable through a caller.
-    _PACKAGE_DIR_CACHE[config_path] = (_mtime_sig(opened), set(markers))
-    return markers
-
-
 def _package_folder_relative_to_config(raw: str, config_dir: str) -> str | None:
     """Normalize a captured packages-folder argument to a config-relative folder
     name, or ``None`` if it escapes the config dir.
@@ -1004,7 +840,9 @@ def _package_folder_relative_to_config(raw: str, config_dir: str) -> str | None:
 
 
 async def _detect_package_dirs(
-    hass: HomeAssistant, default: bool = True, named_only: bool = False
+    hass: HomeAssistant,
+    default: bool = True,
+    named_only: bool = False,
 ) -> set[str]:
     """Return the config-relative folder name(s) HA loads packages from.
 
@@ -1024,17 +862,21 @@ async def _detect_package_dirs(
     (``default`` still adds ``"packages"``).
     """
     dirs = {"packages"} if default else set()
-    config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
-    # normpath is a pure string transform (no I/O), so ASYNC240 doesn't apply.
-    config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
-    markers = await hass.async_add_executor_job(
-        _package_dir_markers_cached, config_path
-    )
-    for raw in markers:
+    found, config_dir = await _package_folders(hass)
+    for raw in found:
         folder = _package_folder_relative_to_config(raw, config_dir)
         if folder and (not named_only or getattr(raw, "named", False)):
             dirs.add(folder)
     return dirs
+
+
+async def _package_folders(hass: HomeAssistant) -> tuple[frozenset[str], str]:
+    """The folders configuration.yaml binds packages from, and the config dir
+    they are relative to."""
+    config_path = hass.config.path(ALLOWED_YAML_CONFIG_FILES[0])
+    # normpath is a pure string transform (no I/O), so ASYNC240 doesn't apply.
+    config_dir = os.path.normpath(hass.config.config_dir)  # noqa: ASYNC240
+    return await hass.async_add_executor_job(package_folders, config_path), config_dir
 
 
 def _path_in_package_dir(normalized: str, package_dirs: set[str] | None) -> bool:
@@ -1475,9 +1317,8 @@ async def _classify_edit_yaml_target(
             },
         )
 
-    is_theme = fnmatch.fnmatch(normalized, "themes/*.yaml")
-    if normalized in ALLOWED_YAML_CONFIG_FILES or is_theme:
-        return False, is_theme, None
+    if normalized in ALLOWED_YAML_CONFIG_FILES:
+        return False, False, None
     # Package files are the ones Home Assistant loads: any file under a folder
     # configuration.yaml binds with ``!include_dir_*named`` (issue #1854), and
     # a file under packages/ that is itself a package, or any file there while
@@ -1492,6 +1333,10 @@ async def _classify_edit_yaml_target(
     in_default_folder = _path_in_package_dir(normalized, {"packages"})
     if in_default_folder and await package_file_loaded(hass, normalized):
         return True, False, None
+    # Whether Home Assistant reads the theme is checked with its loader when
+    # the edit is written (theme_unread).
+    if fnmatch.fnmatch(normalized, "themes/*.yaml"):
+        return False, True, None
     bound = ", ".join(f"{folder}/*.yaml" for folder in sorted(package_dirs))
     custom_path = _normalize_extra_dir(rel_path, Path(hass.config.config_dir))
     return (
@@ -1500,9 +1345,10 @@ async def _classify_edit_yaml_target(
         file_read_error(
             "file_unsupported",
             f"File '{rel_path}' is not allowed. Only "
-            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)}, themes/*.yaml and the package "
-            "files Home Assistant loads are supported: those in a folder "
-            "`homeassistant: packages: !include_dir_*named` binds "
+            f"{', '.join(ALLOWED_YAML_CONFIG_FILES)} and the theme and package "
+            "files Home Assistant loads are supported: a themes/*.yaml file "
+            "`frontend: themes:` reads, a package file in a "
+            "folder `homeassistant: packages: !include_dir_*named` binds "
             f"({bound or 'none found in configuration.yaml'}), and a file under "
             "packages/ that is itself a package (`<name>: !include packages/<file>`).",
             custom_path_allowed=custom_path is not None,
@@ -1510,10 +1356,35 @@ async def _classify_edit_yaml_target(
     )
 
 
-def _check_edit_yaml_containment(
-    config_dir: Path, rel_path: str, normalized: str, is_theme: bool
+async def theme_unread(
+    hass: HomeAssistant, normalized: str, rel_path: str, names: list[str]
 ) -> dict[str, Any] | None:
-    """Reject an edit target that escapes the config dir or is a hidden theme path."""
+    """Why Home Assistant does not read each theme of ``names`` (any theme,
+    for none) from the file, by its own loader, or None. A configuration that
+    does not load answers None, as for ``package_file_loaded``."""
+    read = await themes_read_from(hass, normalized)
+    unread = [name for name in names if name not in (read or ())]
+    if read is None or (not unread if names else read):
+        return None
+    theme = (
+        f"theme{'s' if len(unread) > 1 else ''} "
+        + ", ".join(f"'{name}'" for name in unread)
+        if unread
+        else "any theme"
+    )
+    return file_read_error(
+        "file_unsupported",
+        f"Home Assistant does not read {theme} from {rel_path}: "
+        "`frontend: themes:`, in configuration.yaml or a package, reads a "
+        "file of themes it `!include`s or one in a folder it binds with "
+        "`!include_dir_merge_named`.",
+    )
+
+
+def _check_edit_yaml_containment(
+    config_dir: Path, rel_path: str, normalized: str
+) -> dict[str, Any] | None:
+    """Reject an edit target that escapes the config dir."""
     # Symlink-safe containment (parity with the read path, issue #1586): the
     # write target is ``config_dir / normalized``, so a package/theme folder
     # that is (or contains) a symlink escaping the config dir — or a path
@@ -1528,26 +1399,6 @@ def _check_edit_yaml_containment(
             "error": (
                 f"Path '{rel_path}' resolves outside the config directory or "
                 "into a protected location and cannot be edited."
-            ),
-        }
-
-    # ``themes/*.yaml`` matches dot-prefixed paths (fnmatch's ``*`` matches a
-    # leading ``.`` and spans ``/``), but HA's ``!include_dir_merge_named``
-    # loader skips them: ``annotatedyaml``'s ``_find_files`` filters every
-    # walked directory AND file basename through ``_is_file_valid`` (which
-    # is ``return not name.startswith(".")``), so a dot-prefixed file
-    # (``themes/.hidden.yaml``) OR directory (``themes/.foo/bar.yaml``) is
-    # pruned and the theme never loads — a phantom ``reload_performed``.
-    # Reject if any path segment is dot-prefixed, mirroring the loader,
-    # rather than only checking the basename.
-    if is_theme and any(seg.startswith(".") for seg in normalized.split("/")):
-        return {
-            "success": False,
-            "error": (
-                f"Theme path '{rel_path}' has a dot-prefixed file or "
-                "directory segment. Home Assistant's !include_dir_merge_named "
-                "skips any path segment whose name starts with '.', so it "
-                "would never load. Use a path with no dot-prefixed segment."
             ),
         }
     return None
@@ -1597,8 +1448,12 @@ async def _apply_replace_file(
     action: str,
     yaml_path: str,
     content: str | None,
+    *,
+    is_theme: bool = False,
 ) -> dict[str, Any]:
-    """Handle action='replace_file': validate and atomically write the whole file."""
+    """Handle action='replace_file': validate and atomically write the whole
+    file. A theme file must be one Home Assistant reads themes from once it
+    is written; otherwise the write is undone."""
     if not content:
         return {
             "success": False,
@@ -1617,12 +1472,37 @@ async def _apply_replace_file(
         }
     target_file = config_dir / normalized
     try:
+        before = (
+            await hass.async_add_executor_job(_bytes_or_none, target_file)
+            if is_theme
+            else None
+        )
+        read_before = await themes_read_from(hass, normalized) if is_theme else None
+        # A restore that leaves the file's bytes, or an empty mapping where the
+        # file held no key, changes nothing Core reads.
+        unchanged = is_theme and (
+            before == content.encode("utf-8")
+            or (not whole and await hass.async_add_executor_job(_holds_no_key, before))
+        )
         # Write the backup content verbatim (faithful restore). Bundles
         # mkdir + atomic temp-write+rename + stat into one offload, like
         # _write_file_sync.
         write_meta = await hass.async_add_executor_job(
             _replace_file_sync, target_file, content
         )
+        # An empty mapping is what removing a file's last theme leaves.
+        if (
+            is_theme
+            and (whole or not read_before)
+            and not unchanged
+            and (
+                unread := await theme_unread(
+                    hass, normalized, rel_path, [str(name) for name in whole]
+                )
+            )
+        ):
+            await _undo_write(hass, target_file, before)
+            return unread
     except PermissionError:
         _LOGGER.error("Permission denied editing: %s", rel_path)
         return file_read_error(EDIT_WRITE_FAILED, f"Permission denied: {rel_path}")
@@ -2077,13 +1957,14 @@ async def _apply_yaml_key_edit(
         if preview is not None:
             return {**preview, **helper}
 
-        # Create parent directories if needed (for new package files).
-        # mkdir(exist_ok=True) is idempotent so no pre-check is required.
-        await hass.async_add_executor_job(
-            lambda: target_file.parent.mkdir(parents=True, exist_ok=True)
-        )
-
-        await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
+        theme = (normalized, rel_path, path_parts[0], action)
+        if not_written := await _write_edit(
+            hass,
+            target_file,
+            new_content,
+            theme if kind == "theme" else None,
+        ):
+            return not_written
 
         stat = await hass.async_add_executor_job(target_file.stat)
         modified_dt = datetime.fromtimestamp(stat.st_mtime)
@@ -2128,6 +2009,58 @@ async def _apply_yaml_key_edit(
         return file_read_error(EDIT_WRITE_FAILED, str(err))
 
 
+async def _write_edit(
+    hass: HomeAssistant,
+    target_file: Path,
+    new_content: str,
+    theme: tuple[str, str, str, str] | None,
+) -> dict[str, Any] | None:
+    """Write the edit. For a theme ``(normalized, rel_path, name, action)``,
+    Home Assistant's loader must read it from the file: checked before a
+    removal, and after any other write, which is undone when it does not."""
+    if theme is not None and theme[3] == "remove":
+        if unread := await theme_unread(hass, theme[0], theme[1], [theme[2]]):
+            return unread
+        theme = None
+    before = await hass.async_add_executor_job(_bytes_or_none, target_file)
+    # Create parent directories if needed (for new package files).
+    # mkdir(exist_ok=True) is idempotent so no pre-check is required.
+    await hass.async_add_executor_job(
+        lambda: target_file.parent.mkdir(parents=True, exist_ok=True)
+    )
+    await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
+    if theme is not None and (
+        unread := await theme_unread(hass, theme[0], theme[1], [theme[2]])
+    ):
+        await _undo_write(hass, target_file, before)
+        return unread
+    return None
+
+
+def _holds_no_key(stored: bytes | None) -> bool:
+    """Whether ``stored`` loads as nothing or an empty mapping."""
+    try:
+        return stored is not None and yaml.safe_load(stored) in (None, {})
+    except yaml.YAMLError:
+        return False
+
+
+def _bytes_or_none(path: Path) -> bytes | None:
+    """The file's bytes as stored, or None when it does not exist."""
+    return path.read_bytes() if path.exists() else None
+
+
+async def _undo_write(
+    hass: HomeAssistant, target_file: Path, before: bytes | None
+) -> None:
+    """Put back the bytes the file held before the write; a file the write
+    created (None) is removed."""
+    if before is not None:
+        await hass.async_add_executor_job(write_bytes_atomic, target_file, before)
+    else:
+        await hass.async_add_executor_job(target_file.unlink)
+
+
 def _build_edit_yaml_config_handler(
     hass: HomeAssistant,
 ) -> Callable[[ServiceCall], Coroutine[Any, Any, dict[str, Any]]]:
@@ -2153,9 +2086,7 @@ def _build_edit_yaml_config_handler(
         )
         if target_err is not None:
             return target_err
-        containment_err = _check_edit_yaml_containment(
-            config_dir, rel_path, normalized, is_theme
-        )
+        containment_err = _check_edit_yaml_containment(config_dir, rel_path, normalized)
         if containment_err is not None:
             return containment_err
 
@@ -2168,7 +2099,14 @@ def _build_edit_yaml_config_handler(
             return await run_locked(
                 hass,
                 lambda: _apply_replace_file(
-                    hass, config_dir, rel_path, normalized, action, yaml_path, content
+                    hass,
+                    config_dir,
+                    rel_path,
+                    normalized,
+                    action,
+                    yaml_path,
+                    content,
+                    is_theme=is_theme,
                 ),
             )
 
@@ -2899,7 +2837,7 @@ def _build_write_file_handler(
             "modified": modified_dt.isoformat(),
             "created": is_new,
             "message": f"File {'created' if is_new else 'updated'} successfully",
-            **(await after_file_write(hass, rel_path, size)),
+            **(await after_file_write(hass, rel_path)),
         }
 
     return handle_write_file

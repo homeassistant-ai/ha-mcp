@@ -581,6 +581,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "integration_commands",
         "integration_commands_all",
         "integration_search",
+        "llm_tool_call",
         "llm_tools",
         "loaded_config",
         "log_time_window",

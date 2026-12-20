@@ -9,12 +9,13 @@ type, and what Core refuses is refused by Core.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast, get_args
 
 from .config_entry_flow import refuse_component_entry
 from .config_flows_in_progress import read_flows_in_progress
 from .helpers import validate_identifier_not_empty
 from .integration_flow_steps import (
+    FlowKind,
     FlowOutcome,
     FlowTarget,
     abort_flow,
@@ -44,15 +45,20 @@ _CONTINUE_NEW_FLOWS = (
 
 
 async def _entry_target(client: Any, entry_id: str, flow_id: str | None) -> FlowTarget:
-    """The entry's options flow, or its reauth flow when Core lists ``flow_id``
-    as one (Core opens reauth flows itself)."""
+    """The entry's options flow, or the flow ``flow_id`` when Core lists it as
+    opened for this entry (a reauth flow, which Core opens itself), of the
+    kind Core recorded as its source."""
     flows = await read_flows_in_progress(client) if flow_id else None
     flow = next((f for f in flows or [] if f.get("flow_id") == flow_id), {})
-    if (flow.get("context") or {}).get("source") == "reauth":
+    context = flow.get("context") or {}
+    source = context.get("source")
+    if context.get("entry_id") == entry_id and source in get_args(FlowKind):
         handler = flow.get("handler")
         refuse_component_entry(handler, action="re-authenticate", entry_id=entry_id)
         return FlowTarget(
-            "reauth", handler if isinstance(handler, str) else None, entry_id
+            cast(FlowKind, source),
+            handler if isinstance(handler, str) else None,
+            entry_id,
         )
     return await options_target(client, entry_id)
 

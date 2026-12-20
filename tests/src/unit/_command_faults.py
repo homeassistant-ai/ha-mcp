@@ -161,12 +161,23 @@ async def unanswered(
 
 @contextmanager
 def dropped_on(
-    hass: HomeAssistant, command: str, socket: HomeAssistantWebSocketClient
+    hass: HomeAssistant,
+    command: str,
+    socket: HomeAssistantWebSocketClient,
+    *,
+    after: int = 0,
 ) -> Iterator[None]:
-    """``socket`` drops, with no close frame, as soon as Core receives ``command``."""
+    """``socket`` drops, with no close frame, when Core receives ``command``
+    for the time after the first ``after``, which Core answers itself."""
     core_handler, schema = _handler(hass, command)
+    answered = 0
 
     def drop(core: HomeAssistant, connection: Any, msg: dict[str, Any]) -> None:
+        nonlocal answered
+        if answered < after:
+            answered += 1
+            core_handler(core, connection, msg)
+            return
         abort_transport(socket)
 
     websocket_api.async_register_command(hass, command, drop, schema)

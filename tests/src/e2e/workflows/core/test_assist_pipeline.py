@@ -1,6 +1,7 @@
 """E2E smoke tests for Assist pipeline tools."""
 
 import asyncio
+import json
 import time
 import uuid
 
@@ -10,6 +11,7 @@ from ...utilities.assertions import (
     MCPAssertions,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_entity_state
 
 # Budget for a freshly exposed entity to become matchable by the conversation
@@ -109,6 +111,35 @@ class TestAssistPipeline:
                     "confirm": True,
                 },
             )
+
+
+@pytest.mark.core
+@pytest.mark.component_topology
+async def test_a_tool_of_cores_llm_api_is_called_through_the_component(mcp_client):
+    """Core serves no command that calls a tool of an LLM API, so the tool
+    reaches one through the component: listed, described and called with no
+    conversation agent and no MCP server entry set up. Without the component
+    the call says that it needs it."""
+    call = {
+        "llm_api": "homeassistant",
+        "command": "homeassistant__render_template",
+        "data": {"template": "{{ 6 * 7 }}"},
+    }
+    async with MCPAssertions(mcp_client) as mcp:
+        if not component_surface_available():
+            failure = await mcp.call_tool_failure("ha_manage_pipeline", call)
+            assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+            return
+        listing = await mcp.call_tool_success("ha_manage_pipeline", {})
+        assert {"assist", "homeassistant"} <= listing["llm_apis"].keys()
+        described = await mcp.call_tool_success(
+            "ha_manage_pipeline",
+            {"llm_api": "homeassistant", "command": call["command"]},
+        )
+        (row,) = described["llm_api"]["tools"]
+        assert "template" in row["schema"]["properties"]
+        called = await mcp.call_tool_success("ha_manage_pipeline", call)
+    assert "42" in json.dumps(called["result"])
 
 
 def _intent_response(data: dict) -> dict:

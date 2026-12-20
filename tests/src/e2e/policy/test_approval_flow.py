@@ -143,6 +143,8 @@ async def test_blocked_call_then_approve_then_recall(policy_enabled_mcp):
     4. Re-call with SAME args succeeds (queue lookup hits approved entry).
     5. Re-call with DIFFERENT args re-blocks (strict args-hash binding;
        approval does not blanket-permit future calls).
+    6. With a second call held, one ``POST /api/policy/approve`` listing both
+       tokens lets each re-call run.
     """
     client, server, handlers = policy_enabled_mcp
 
@@ -188,6 +190,20 @@ async def test_blocked_call_then_approve_then_recall(policy_enabled_mcp):
         "entity_id": "light.bed_light",
     }
     await _expect_blocked(client, other_args)
+
+    # 6. A second held call, then one request approves both (#3404): each
+    #    re-call runs on its own approval.
+    third_args = {**args, "entity_id": "light.ceiling_lights"}
+    await _expect_blocked(client, third_args)
+    tokens = [entry.token for entry in server.approval_queue.list_pending()]
+    assert len(tokens) == 2, tokens
+    batch_resp = await handlers["policy_post_approve"](
+        _make_request({"tokens": tokens})
+    )
+    assert batch_resp.status_code == 200, batch_resp.body
+    for approved_args in (other_args, third_args):
+        result = await client.call_tool("ha_call_service", approved_args)
+        assert not result.is_error, result
 
 
 async def _install_rule(handlers, rule: dict[str, Any]) -> None:

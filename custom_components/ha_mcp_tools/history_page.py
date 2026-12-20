@@ -101,11 +101,16 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
     query = msg["query"]
     contract = validate_request(hass, "history/history_during_period", query)
-    if not contract.get("valid") or any(
-        not hass.states.get(entity_id) and not valid_entity_id(entity_id)
-        for entity_id in query["entity_ids"]
+    if (
+        not contract.get("valid")
+        or not query["entity_ids"]
+        or any(
+            not hass.states.get(entity_id) and not valid_entity_id(entity_id)
+            for entity_id in query["entity_ids"]
+        )
     ):
-        # No pages: the server then asks Core's own command, whose refusal it returns.
+        # No pages: the server asks Core's own command and returns its answer,
+        # the refusal with its code, or an empty history for no entities.
         return {"payload": _encoded(msg, {})}
     try:
         payload = await get_instance(hass).async_add_executor_job(

@@ -377,3 +377,18 @@ async def test_zha_device_without_an_ieee_address_is_not_read(
 
     assert result["device"]["integration_type"] == "zha"
     assert "warnings" not in result
+
+
+async def test_a_rename_reply_says_nothing_home_assistant_did_not_report(
+    hass: HomeAssistant, tools: RegistryTools
+) -> None:
+    """A device rename used to add a note that it does not cascade to the
+    device's entities, which since 2026.11 is wrong for the names Home
+    Assistant shows (composed from the device name): the reply is Core's
+    device row and the tool's own report of what it sent, nothing more."""
+    device = _device(hass, "test", identifiers={("test", "renamed")})
+
+    result = await tools.ha_set_device(device_id=device.id, name="Hall Lamp")
+
+    assert result["device_entry"]["name_by_user"] == "Hall Lamp"
+    assert "note" not in result

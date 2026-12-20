@@ -46,11 +46,25 @@ _NEEDS: dict[str, tuple[str, ...]] = {
     "lookup": ("entity_id", "unique_id"),
 }
 _KINDS = ("trigger", "condition")
-_REFERENCES = ("entities", "devices", "areas", "floors", "labels")
 
 
 def _unavailable(error: str) -> dict[str, Any]:
     return {"status": "unavailable", "error": error}
+
+
+def _reference_readers(module: Any, domain: str) -> dict[str, Any] | None:
+    """Core's ``<kind>_in_<domain>`` readers listed in the module's
+    ``__all__``, keyed by kind; None without that list. The blueprint reader
+    answers one path, not a list, and is kept apart."""
+    names = getattr(module, "__all__", None)
+    if names is None:
+        return None
+    suffix = f"_in_{domain}"
+    return {
+        name.removesuffix(suffix): getattr(module, name)
+        for name in names
+        if name.endswith(suffix) and name != f"blueprint{suffix}"
+    }
 
 
 def _script_parts() -> SimpleNamespace:
@@ -67,9 +81,7 @@ def _script_parts() -> SimpleNamespace:
         issue_registry=getattr(ir, "async_get", None),
         # Core keeps the script EntityComponent under its bare domain key.
         component_key="script",
-        references={
-            name: getattr(script, f"{name}_in_script", None) for name in _REFERENCES
-        },
+        references=_reference_readers(script, "script"),
         blueprint=getattr(script, "blueprint_in_script", None),
         unavailable_entity=getattr(script, "UnavailableScriptEntity", None),
     )
@@ -107,10 +119,7 @@ def core_parts() -> SimpleNamespace:
         entity_registry=getattr(er, "async_get", None),
         issue_registry=getattr(ir, "async_get", None),
         component_key=getattr(const, "DATA_COMPONENT", None),
-        references={
-            name: getattr(automation, f"{name}_in_automation", None)
-            for name in _REFERENCES
-        },
+        references=_reference_readers(automation, "automation"),
         blueprint=getattr(automation, "blueprint_in_automation", None),
         # The placeholder Core adds for an automation that failed validation;
         # its reference readers answer empty sets.
@@ -243,7 +252,7 @@ async def _lookup(
         core.component_key,
         core.blueprint,
         core.unavailable_entity,
-        *core.references.values(),
+        core.references,
     )
     if None in needed:
         return _unavailable(

@@ -54,6 +54,7 @@ HUE_FORK_ID = "700000001"
 OWN = "ha_mcp_tools"
 LIST = "marketplace/repositories/list"
 INSTALL = "marketplace/repository/install"
+REPO_INFO = "marketplace/repository/info"
 
 type Repositories = dict[str, dict[str, Any]]
 type OpenMarketplace = Callable[[Repositories], Awaitable[MockConfigEntry]]
@@ -140,7 +141,7 @@ async def _installed(
 
 @pytest.mark.parametrize(
     ("requested", "commands"),
-    [(CARD_ID, [INSTALL]), (CARD, [LIST, INSTALL])],
+    [(CARD_ID, [INSTALL, REPO_INFO]), (CARD, [LIST, INSTALL, REPO_INFO])],
 )
 async def test_other_repositories_cost_no_extra_store_call(
     hass: HomeAssistant,
@@ -150,8 +151,8 @@ async def test_other_repositories_cost_no_extra_store_call(
     requested: str,
     commands: list[str],
 ) -> None:
-    """Another repository is installed as asked: an id is one command, a name
-    only adds the lookup of its id."""
+    """Another repository is installed as asked: an id is the install and its
+    read-back, a name only adds the lookup of its id."""
     await marketplace(_own_records(installed=MIRROR))
     sent, installed, _, _ = await _installed(hass, tools, socket, requested)
     assert sent == commands

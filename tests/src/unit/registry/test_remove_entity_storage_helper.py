@@ -21,6 +21,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_entities import EntityTools
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._gateway import Gateway
 from .._gateway import gateway as gateway
@@ -41,21 +42,10 @@ async def _remove(client: HomeAssistantClient, entity_id: str) -> dict[str, Any]
 
 
 @pytest.mark.parametrize(
-    ("platform", "fields", "remove"),
+    ("platform", "fields"),
     [
-        (
-            "input_boolean",
-            {},
-            (
-                "ha_remove_helpers_integrations(helper_type='input_boolean', "
-                "target='{id}', confirm=True)"
-            ),
-        ),
-        (
-            "zone",
-            {"latitude": 52.5, "longitude": 13.4, "radius": 50},
-            "ha_remove_zone(zone_id='{id}')",
-        ),
+        ("input_boolean", {}),
+        ("zone", {"latitude": 52.5, "longitude": 13.4, "radius": 50}),
     ],
 )
 @pytest.mark.usefixtures("config")
@@ -65,10 +55,10 @@ async def test_a_stored_helper_s_entity_names_the_call_that_removes_it(
     core_client: HomeAssistantClient,
     platform: str,
     fields: dict[str, Any],
-    remove: str,
 ) -> None:
     """The stored porch stays, so removing its entity alone removes nothing.
-    The registry is read before the entry is gone."""
+    The registry is read before the entry is gone, and the call the reply
+    names removes the stored item."""
     assert await async_setup_component(hass, platform, {})
     # Core restores a deleted helper's registry entry by name (test design rule 6).
     created = await core_client.send_websocket_message(
@@ -83,8 +73,17 @@ async def test_a_stored_helper_s_entity_names_the_call_that_removes_it(
     result = await _remove(core_client, f"{platform}.renamed")
 
     assert entity_registry.async_get(f"{platform}.renamed") is None
-    assert remove.format(id=storage_id) in result["warnings"][0]
+    assert (
+        f"ha_remove_helpers_integrations(helper_type='{platform}', "
+        f"target='{storage_id}', confirm=True)"
+    ) in result["warnings"][0]
     assert "restarts" in result["warnings"][0]
+
+    await IntegrationTools(core_client).ha_remove_helpers_integrations(
+        helper_type=platform, target=storage_id, confirm=True, wait=False
+    )
+    listed = await core_client.send_websocket_message({"type": f"{platform}/list"})
+    assert storage_id not in {str(item["id"]) for item in listed["result"]}
 
 
 @pytest.mark.usefixtures("config")

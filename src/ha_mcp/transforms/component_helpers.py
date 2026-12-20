@@ -59,12 +59,7 @@ def render_core_keys(schemas: dict[str, Any]) -> str:
     lines = []
     for helper_type in sorted(schemas):
         fields = sorted(
-            (
-                field
-                for field in schemas[helper_type]["create"]
-                # The tool's own parameters.
-                if field.get("name") not in ("name", "icon")
-            ),
+            schemas[helper_type]["create"],
             key=lambda field: (not field.get("required"), str(field.get("name"))),
         )
         if fields:

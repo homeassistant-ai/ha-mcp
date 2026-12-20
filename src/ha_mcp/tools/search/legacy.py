@@ -19,6 +19,7 @@ from ..helpers import (
     exception_to_structured_error,
     raise_tool_error,
 )
+from ..no_component import no_component_only
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
     _normalize_state_filter,
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 class LegacySearchMixin(EntityModesMixin):
     """Server-side ``ha_search`` orchestration without the component command."""
 
+    @no_component_only
     async def _legacy_ha_search(
         self, req: _ResolvedSearch, ctx: Context | None
     ) -> dict[str, Any]:

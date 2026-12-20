@@ -53,44 +53,35 @@ async def test_a_command_outside_assist_is_refused_before_core_is_asked(
     ("arguments", "named"),
     [
         pytest.param(
-            {"data": {"pipeline_id": "x"}, "listen": 5, "timeout": 60},
-            ("data", "listen", "timeout"),
-            id="no-command",
-        ),
-        pytest.param(
-            {"command": "timer_list.create_timer", "listen": 5},
-            ("listen",),
-            id="listen-on-a-service",
+            {
+                "command": "assist_pipeline/run",
+                "data": {"start_stage": "intent", "id": 7},
+            },
+            "id, type",
+            id="a-run-with-the-envelopes-id",
         ),
         pytest.param(
             {
-                "command": "assist_pipeline/pipeline/delete",
-                "data": {"pipeline_id": "<redacted>", "id": 7},
+                "command": "assist_pipeline/pipeline/update",
+                "data": {"pipeline_id": "<redacted>"},
             },
-            ("pipeline_id", "id, type"),
-            id="delete-data-core-must-not-get",
-        ),
-        pytest.param(
-            {"command": "tts/engine/list", "integration": "tts"},
-            ("integration",),
-            id="integration-with-a-command",
+            "pipeline_id",
+            id="a-redaction-placeholder",
         ),
     ],
 )
-async def test_input_the_call_cannot_use_is_refused_before_anything_is_sent(
+async def test_data_the_bridge_cannot_carry_is_refused_before_anything_is_sent(
     tool: AssistPipelineTools,
     core_client: HomeAssistantClient,
     arguments: dict[str, Any],
-    named: tuple[str, ...],
+    named: str,
 ) -> None:
-    """A parameter without effect is named instead of ignored, and a delete
-    does not read its pipeline with data it would then refuse."""
+    """Data may neither replace the command's envelope nor store a redaction
+    placeholder over a real value."""
     with sent_messages(core_client) as spy:
         body = await rejected_call_body(tool.ha_manage_pipeline(**arguments))
 
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    for name in named:
-        assert name in body["error"]["message"]
+    assert named in body["error"]["message"]
     spy.assert_not_awaited()
 
 
@@ -148,8 +139,10 @@ async def test_the_listing_without_the_component_says_once_why_it_is_empty(
     listing = await tool.ha_manage_pipeline()
 
     assert listing["commands"] == {}
+    assert "llm_apis" not in listing
     (warning,) = listing["warnings"]
     assert "assist_pipeline" in warning and "cloud" in warning
+    assert "LLM APIs" in warning
     assert "No ha_mcp_tools component answered" in warning
 
 
@@ -353,19 +346,49 @@ async def test_process_returns_cores_answer(
     assert "warnings" not in result
 
 
+@pytest.mark.parametrize("command", ["conversation.process", "conversation.PROCESS"])
+async def test_a_service_returns_its_response_in_any_case(
+    tool: AssistPipelineTools, agent: RecordingAgent, command: str
+) -> None:
+    """Core lists and calls a service lowercase, so its response is asked for
+    whatever case the call spells it in."""
+    result = await tool.ha_manage_pipeline(
+        command=command,
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
+    )
+
+    assert result["result"]["response"]["response"]["data"]["success"][0]["id"] == (
+        "light.kitchen"
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "answer_keys"),
+    [
+        ("conversation/process", ("response",)),
+        # A service's result holds its response under one more key.
+        ("conversation.process", ("response", "response")),
+        ("conversation.PROCESS", ("response", "response")),
+    ],
+)
 async def test_process_warns_of_targets_that_failed(
-    tool: AssistPipelineTools, agent: RecordingAgent
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    command: str,
+    answer_keys: tuple[str, ...],
 ) -> None:
     """Core keeps response_type action_done when only some targets failed."""
     agent.reply = partly_failed
 
     result = await tool.ha_manage_pipeline(
-        command="conversation/process",
+        command=command,
         data={"text": "turn on the lights", "agent_id": agent.agent_id},
     )
 
-    failed = result["result"]["response"]["data"]["failed"]
-    assert [target["id"] for target in failed] == ["light.hallway"]
+    answer = result["result"]
+    for key in answer_keys:
+        answer = answer[key]
+    assert [target["id"] for target in answer["data"]["failed"]] == ["light.hallway"]
     assert len(result["warnings"]) == 1
 
 

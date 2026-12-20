@@ -16,6 +16,7 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 
+from .._version import is_running_in_addon
 from ..client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandNotSent,
@@ -25,9 +26,12 @@ from ..client.rest_client import (
 from ..client.websocket_client import HomeAssistantWebSocketClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from .component_api import UNKNOWN_COMMAND_CODE
 from .helpers import (
+    core_error_message,
     exception_to_structured_error,
     get_connected_ws_client,
+    raise_core_refusal,
     raise_tool_error,
     safe_progress,
 )
@@ -94,11 +98,29 @@ async def _automatic_backup_settings(
     """
     info = await ws_client.send_command("backup/config/info")
     create = cast(dict[str, Any], info["result"]["config"]["create_backup"])
-    # Not the fail-open probe, and no default for a missing key: a Supervisor
-    # install read as Core would pick backup.local, which Supervisor does not
-    # have, and refuse the apps and folders a backup or restore names.
-    config = await client.get_config()
-    return create, "hassio" in config["components"]
+    return create, await supervisor_refusal(client) is None
+
+
+async def supervisor_refusal(
+    client: HomeAssistantClient, endpoint: str = "/mounts"
+) -> str | None:
+    """Core's ``unknown_command`` answer to ``supervisor/api`` (a read of
+    ``endpoint``) when it serves
+    no Supervisor, an expected answer on such an install; None when a
+    Supervisor answers (an app reaches it directly). Any other failure raises:
+    a Supervisor install read as Core would pick backup.local, which it does
+    not have."""
+    if is_running_in_addon():
+        return None
+    reply = await client.send_websocket_message(
+        {"type": "supervisor/api", "endpoint": endpoint, "method": "get"},
+        expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE}),
+    )
+    if reply.get("success"):
+        return None
+    if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
+        return core_error_message(reply.get("error", ""))
+    raise_core_refusal("supervisor/api", reply)
 
 
 def _require_password(create: dict[str, Any]) -> str:
@@ -184,17 +206,6 @@ async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> st
 
     mounts = (await _supervisor_api_call(client, "/mounts")).get("result") or {}
     return f"hassio.{mounts.get('default_backup_mount') or 'local'}"
-
-
-async def _installed_apps(client: HomeAssistantClient) -> set[str]:
-    """Slugs of the installed apps.
-
-    Supervisor leaves any other slug out of a backup without reporting it.
-    """
-    from .app_supervisor_calls import _supervisor_api_call
-
-    result = (await _supervisor_api_call(client, "/addons")).get("result") or {}
-    return {app.get("slug") for app in result.get("addons") or []}
 
 
 def _require_idle(
@@ -413,42 +424,6 @@ def _backup_warnings(entry: dict[str, Any]) -> list[str]:
     return warnings
 
 
-async def _check_custom_parts(
-    client: HomeAssistantClient, parts: dict[str, Any], is_supervised: bool
-) -> None:
-    """Refuse a custom backup Home Assistant would reject, that holds nothing,
-    or that names an app Supervisor would leave out."""
-    reasons = []
-    if not any(parts.values()):
-        reasons.append("nothing is selected")
-    if parts["include_database"] and not parts["include_homeassistant"]:
-        reasons.append(
-            "the database is part of Home Assistant's own backup; "
-            "set include_homeassistant=true with it"
-        )
-    if parts["include_all_addons"] and parts["include_addons"]:
-        reasons.append("include_all_addons and include_addons exclude each other")
-    has_supervisor_parts = (
-        parts["include_all_addons"]
-        or parts["include_addons"]
-        or parts["include_folders"]
-    )
-    if not is_supervised and has_supervisor_parts:
-        reasons.append("apps (add-ons) and folders need a Supervisor install")
-    elif parts["include_addons"]:
-        installed = await _installed_apps(client)
-        if missing := [a for a in parts["include_addons"] if a not in installed]:
-            reasons.append(f"apps not installed: {', '.join(missing)}")
-    if reasons:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Backup not started: " + "; ".join(reasons),
-                context={"parts": parts},
-            )
-        )
-
-
 async def create_backup(
     client: HomeAssistantClient,
     name: str | None = None,
@@ -467,8 +442,8 @@ async def create_backup(
 
     Args:
         client: Home Assistant REST client
-        name: Optional backup name (auto-generated if not provided); Home
-            Assistant names an automatic backup itself
+        name: Optional backup name (auto-generated if not provided); not
+            sent for an automatic backup, which Home Assistant names
         ctx: Optional FastMCP context for progress heartbeats during the wait
         include_homeassistant, include_database, include_addons,
         include_all_addons, include_folders: the parts of a custom backup
@@ -491,7 +466,6 @@ async def create_backup(
                 f"MCP_Backup_{datetime.now().strftime('%Y-%m-%d_%H:%M:%S')}"
             )
             if custom:
-                await _check_custom_parts(client, parts, is_supervised)
                 entry, seconds, warnings = await _generate_backup(
                     ws_client,
                     ctx,
@@ -513,6 +487,19 @@ async def create_backup(
                 )
         if custom:
             note = "Backup uses your Home Assistant's default backup password"
+            # An app Core names as failed is already in _backup_warnings.
+            held = {
+                app.get("slug")
+                for app in [
+                    *(entry.get("addons") or []),
+                    *(entry.get("failed_addons") or []),
+                ]
+            }
+            if missing := [slug for slug in include_addons or [] if slug not in held]:
+                warnings.append(
+                    "The backup Home Assistant lists does not hold "
+                    f"{', '.join(missing)}."
+                )
         else:
             if entry.get("with_automatic_settings"):
                 note = (
@@ -522,8 +509,9 @@ async def create_backup(
                 )
                 if given_name:
                     warnings.append(
-                        "Home Assistant names an automatic backup itself; "
-                        f"the name {given_name!r} was not used"
+                        f"The name {given_name!r} was not sent: the backup was "
+                        "made with backup/generate_with_automatic_settings, and "
+                        f"Home Assistant stored it as {entry.get('name')!r}"
                     )
             else:
                 note = (

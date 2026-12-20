@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 WS_LOADED_CONFIG = "ha_mcp_tools/loaded_config"
 CAPABILITY = "loaded_config"
-Domain = Literal["automation", "script"]
 STORAGE_SOURCE: dict[str, Any] = {"kind": "storage", "editable": True}
 FILE_NEEDS_COMPONENT = (
     "The YAML file that defines it is only known through the ha_mcp_tools "
@@ -49,7 +48,7 @@ FILE_NEEDS_COMPONENT = (
 class LoadedDefinition:
     """A YAML-defined item as Core loaded it."""
 
-    domain: Domain
+    domain: str
     entity_id: str
     config: dict[str, Any]
     file: str | None
@@ -191,7 +190,7 @@ def _well_formed(reply: Any) -> bool:
 
 
 async def loaded_definition(
-    client: Any, domain: Domain, entity_id: str
+    client: Any, domain: str, entity_id: str
 ) -> LoadedDefinition | None:
     """The definition Core has loaded for ``entity_id``; None when it holds none."""
     reply = await _from_component(client, entity_id)
@@ -213,7 +212,7 @@ async def loaded_definition(
 
 @no_component_only
 async def _core_loaded_definition(
-    client: Any, domain: Domain, entity_id: str
+    client: Any, domain: str, entity_id: str
 ) -> LoadedDefinition | None:
     """Core's ``<domain>/config`` read: no file, and the body unredacted."""
     result = await client.send_websocket_message(
@@ -226,7 +225,7 @@ async def _core_loaded_definition(
 
 
 def _definition(
-    domain: Domain,
+    domain: str,
     entity_id: str,
     config: dict[str, Any],
     file: str | None,
@@ -251,7 +250,7 @@ def _definition(
 
 async def raise_not_in_storage(
     client: Any,
-    domain: Domain,
+    domain: str,
     entity_id: str | None,
     context: dict[str, Any],
     *,

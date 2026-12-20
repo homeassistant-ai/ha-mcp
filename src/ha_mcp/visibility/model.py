@@ -70,15 +70,33 @@ class VisibilityConfig(BaseModel):
     # The report-tool exception is controlled separately below. This is NOT a hide
     # dimension: it changes how strongly the same hidden set is applied, not which
     # entities are hidden, so it is deliberately absent from ``to_wire`` and
-    # ``config_has_active_hide_dimensions``.
+    # ``may_hide``.
     enforce: bool = False
     # ``ha_report_issue`` stays outside the barrier on every call by default,
     # not only when visibility inputs fail, so diagnostics remain reachable.
     # Operators can opt it into the normal inbound/outbound scans. Like ``enforce``,
     # this changes application strength rather than the hidden set, so it is
-    # deliberately absent from ``to_wire`` and
-    # ``config_has_active_hide_dimensions``.
+    # deliberately absent from ``to_wire`` and ``may_hide``.
     restrict_report_issue: bool = False
+
+    @property
+    def may_hide(self) -> bool:
+        """Whether the config is enabled and sets a hide dimension.
+
+        Category names are not judged here: the component reads them against
+        Core's ``EntityCategory`` and warns about one Core does not have.
+        """
+        return self.enabled and bool(
+            self.exclude_categories
+            or self.exclude_hidden
+            or self.deny_entity_ids
+            or self.exclude_areas
+            or self.exclude_labels
+            or self.allow_entity_ids
+            or self.allow_areas
+            or self.allow_labels
+            or self.respect_assist_exposure
+        )
 
     @property
     def allowlist_active(self) -> bool:
@@ -90,8 +108,7 @@ class VisibilityConfig(BaseModel):
 
         Emits the nine hide dimensions the ``visibility`` param of the component's
         ``search`` and ``hidden_entities`` consumes (``_visibility_hidden_set``),
-        one-to-one with what ``config_has_active_hide_dimensions`` and
-        ``hidden_entity_ids`` read, and the ``allowlist_authorization`` precedence
+        one-to-one with what ``may_hide`` and ``hidden_entity_ids`` read, and the ``allowlist_authorization`` precedence
         flag, which is not a dimension. ``version``/``enabled`` are omitted: the
         component applies the dimensions unconditionally, and the server only ever
         sends this dict when the filter is active, so an ``enabled`` gate would be

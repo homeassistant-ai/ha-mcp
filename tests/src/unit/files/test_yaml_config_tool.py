@@ -35,6 +35,7 @@ from .._tool_errors import error_body
 from ._yaml_config_tool import (
     CONFIGURATION,
     PACKAGES,
+    THEMES,
     _exists,
     _loaded,
     _read,
@@ -433,6 +434,7 @@ async def test_no_helper_advice_where_no_helper_replaces_the_edit(
         hass,
         {
             "configuration.yaml": CONFIGURATION
+            + THEMES
             + "utility_meter:\n"
             + _indented(UTILITY_METER, 2)
         },
@@ -591,6 +593,7 @@ async def test_theme_reload_failure_is_reported_beside_the_written_theme(
         raise HomeAssistantError("boom")
 
     hass.services.async_register("frontend", "reload_themes", _fail)
+    await write_config_files(hass, {"configuration.yaml": CONFIGURATION + THEMES})
     result = await tool.ha_config_set_yaml(
         file="themes/dark.yaml", yaml_path="dark", action="add", content=THEME
     )

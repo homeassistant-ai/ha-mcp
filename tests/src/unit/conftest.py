@@ -52,25 +52,22 @@ importlib.import_module("quickjs")
 
 
 _ISOLATION_VARS = ("HA_MCP_CONFIG_DIR", "HA_MCP_DISABLE_SETTINGS_UI")
-_SESSION_DATA_DIR = ""
-_PREVIOUS_ENV: dict[str, str | None] = {}
+# Set on import, not in ``pytest_configure``: pytest imports the conftest of a
+# directory named on the command line before that hook runs, and such a
+# conftest can import ``ha_mcp``, whose modules read settings at import time;
+# this conftest, their parent, is imported first. The variables are restored
+# once collection finishes, so tests from other trees in the same session run
+# with the environment they expect; ``_unit_test_env`` sets them again for
+# each unit test.
+_SESSION_DATA_DIR = tempfile.mkdtemp(prefix="ha-mcp-unit-")
+_PREVIOUS_ENV: dict[str, str | None] = {
+    name: os.environ.get(name) for name in _ISOLATION_VARS
+}
+os.environ["HA_MCP_CONFIG_DIR"] = _SESSION_DATA_DIR
+os.environ["HA_MCP_DISABLE_SETTINGS_UI"] = "1"
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    """Keep collection away from ``~/.ha-mcp`` and the settings sidecar.
-
-    This runs before test modules are imported. Some ``ha_mcp`` modules read
-    settings at import time, so a fixture would be too late: collection would
-    already have read the developer's ``~/.ha-mcp``. The variables are restored
-    once collection finishes, so tests from other trees in the same session run
-    with the environment they expect; ``_unit_test_env`` sets them again
-    for each unit test.
-    """
-    global _SESSION_DATA_DIR
-    _SESSION_DATA_DIR = tempfile.mkdtemp(prefix="ha-mcp-unit-")
-    _PREVIOUS_ENV.update({name: os.environ.get(name) for name in _ISOLATION_VARS})
-    os.environ["HA_MCP_CONFIG_DIR"] = _SESSION_DATA_DIR
-    os.environ["HA_MCP_DISABLE_SETTINGS_UI"] = "1"
     # Core's test plugin turns DEBUG on for a verbose run only, so a quiet and
     # a verbose run would log at different levels. INFO for both: pytest keeps
     # every test's captured log until the run ends, and a test that reads a
@@ -498,7 +495,12 @@ def _tool_errors_watched() -> Iterator[None]:
     way to being built. The module that defines the builder and every loaded
     module that imported it by name get the watch; a module imported later
     takes it from the defining module."""
-    from ha_mcp.tools import helpers
+    # Session fixtures run before _unit_test_env, and ha_mcp reads its settings
+    # when first imported: import it with the isolation set.
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("HA_MCP_CONFIG_DIR", _SESSION_DATA_DIR)
+        env.setenv("HA_MCP_DISABLE_SETTINGS_UI", "1")
+        from ha_mcp.tools import helpers
 
     real = helpers.tool_error_from_response
 

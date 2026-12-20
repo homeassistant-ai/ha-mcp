@@ -1,3 +1,4 @@
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -184,6 +185,89 @@ def test_approve_then_deny_returns_409(tmp_path):
     r = c.post("/api/policy/deny", json={"token": entry.token})
     assert r.status_code == 409
     assert decision_of(queue, entry.token) == "approved"
+
+
+@pytest.mark.parametrize(
+    ("route", "decided"), [("approve", "approved"), ("deny", "denied")]
+)
+def test_one_request_decides_only_the_listed_tokens(tmp_path, route, decided):
+    """Approve all sends the tokens the page showed. A request that is not in
+    that list was never shown to the person deciding, so it stays pending."""
+    queue = ApprovalQueue()
+    shown = [
+        queue.create("ha_x", f"hash-{i}", {"n": i}, ttl_minutes=5) for i in range(2)
+    ]
+    arrived_later = queue.create("ha_x", "hash-later", {}, ttl_minutes=5)
+    c = make_app(tmp_path, queue)
+
+    tokens = [entry.token for entry in shown]
+    r = c.post(f"/api/policy/{route}", json={"tokens": tokens})
+
+    assert r.status_code == 200
+    assert r.json()["results"] == dict.fromkeys(tokens, "applied")
+    assert [decision_of(queue, token) for token in tokens] == [decided, decided]
+    assert decision_of(queue, arrived_later.token) == "pending"
+
+
+def test_a_batch_reports_what_became_of_each_token(tmp_path, freezer):
+    """One stale card must not fail the rest of the batch, and the page has
+    to say which requests the click did not reach."""
+    queue = ApprovalQueue()
+    pending = queue.create("ha_x", "hash-pending", {}, ttl_minutes=5)
+    denied = queue.create("ha_x", "hash-denied", {}, ttl_minutes=5)
+    queue.deny(denied.token)
+    expired = queue.create("ha_x", "hash-expired", {}, ttl_minutes=1)
+    freezer.tick(timedelta(minutes=2))
+    c = make_app(tmp_path, queue)
+
+    r = c.post(
+        "/api/policy/approve",
+        json={"tokens": [pending.token, denied.token, expired.token, "never-issued"]},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["results"] == {
+        pending.token: "applied",
+        denied.token: "already_decided",
+        expired.token: "expired",
+        "never-issued": "unknown_token",
+    }
+    assert decision_of(queue, denied.token) == "denied"
+
+
+def test_a_token_listed_twice_is_decided_once(tmp_path):
+    """Deciding it a second time would report the approval that just landed
+    as one the click did not reach."""
+    queue = ApprovalQueue()
+    entry = queue.create("ha_x", "deadbeef", {}, ttl_minutes=5)
+    c = make_app(tmp_path, queue)
+
+    r = c.post("/api/policy/approve", json={"tokens": [entry.token, entry.token]})
+
+    assert r.json()["results"] == {entry.token: "applied"}
+
+
+@pytest.mark.parametrize(
+    "body_for",
+    [
+        lambda live: {"tokens": live},
+        lambda live: {"tokens": []},
+        lambda live: {"tokens": [live, 7]},
+        lambda live: {"tokens": [live, ""]},
+        lambda live: {"tokens": [live], "token": live},
+    ],
+    ids=["not-a-list", "empty", "non-string", "blank", "both-forms"],
+)
+def test_a_malformed_batch_decides_nothing(tmp_path, body_for):
+    """A refused batch leaves even its valid tokens undecided."""
+    queue = ApprovalQueue()
+    live = queue.create("ha_x", "deadbeef", {}, ttl_minutes=5).token
+    c = make_app(tmp_path, queue)
+
+    r = c.post("/api/policy/approve", json=body_for(live))
+
+    assert r.status_code == 400
+    assert decision_of(queue, live) == "pending"
 
 
 def test_get_config_returns_500_when_policy_corrupt(tmp_path):
@@ -583,7 +667,7 @@ def test_setting_the_pin_does_not_hash_on_the_event_loop(
     assert loop_thread[0] not in hashed_on
 
 
-def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
+def test_approving_an_expired_request_reports_it_as_unknown(tmp_path, freezer):
     """The tab reads the queue first, so an expired entry is simply gone.
 
     ``queue.get`` sweeps on the way in, so by the time the handler would
@@ -592,12 +676,10 @@ def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
     it changes what a decision arriving on the event bus does, not what
     this endpoint answers.
     """
-    from datetime import UTC, datetime, timedelta
-
     queue = ApprovalQueue()
     c = make_app(tmp_path, queue)
     entry = queue.create("ha_call_service", "h", {}, ttl_minutes=5)
-    entry.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    freezer.tick(timedelta(minutes=6))
 
     r = c.post("/api/policy/approve", json={"token": entry.token})
 

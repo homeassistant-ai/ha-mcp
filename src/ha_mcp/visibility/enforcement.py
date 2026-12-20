@@ -87,7 +87,6 @@ from .identifier_aliases import (
 from .model import VisibilityConfig
 from .resolver import (
     VisibilityDataUnavailable,
-    config_has_active_hide_dimensions,
     load_hidden_set,
 )
 from .result_payloads import result_payloads, serialize_error, serialize_result
@@ -454,8 +453,8 @@ def _config_cache_key(config: VisibilityConfig) -> str:
 
 
 def _enforce_active(config: VisibilityConfig) -> bool:
-    """Whether enforce mode is on and the config hides something."""
-    return config.enforce and config_has_active_hide_dimensions(config)
+    """Whether enforce mode is on and the config may hide something."""
+    return config.enforce and config.may_hide
 
 
 _last_good_config: VisibilityConfig | None = None

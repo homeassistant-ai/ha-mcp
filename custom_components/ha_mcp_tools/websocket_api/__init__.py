@@ -148,6 +148,10 @@ the info handshake carries no capability entry:
 * ``ha_mcp_tools/integration_search`` — Core's own search of the integrations
   and helpers that can be set up (``config__search_integrations``), its
   arguments and answer passed through. See ``core_tool.py``.
+* ``ha_mcp_tools/llm_tool_call`` — calls a tool of any LLM API registered in
+  Core but ha-mcp's own, as the connection's user, and returns Core's
+  ``ToolResult`` whole. ``read_only`` refuses a tool Core does not annotate as
+  read-only. See ``core_tool.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,

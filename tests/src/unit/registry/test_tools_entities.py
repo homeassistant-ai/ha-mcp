@@ -415,46 +415,15 @@ class TestDisableGuardrail:
         assert not any("automation.turn_off" in item for item in suggestions)
         sent.assert_not_called()
 
-    async def test_disabling_a_script_says_no_switch_exists(
-        self, tools: EntityTools, sent: AsyncMock
-    ) -> None:
-        with pytest.raises(ToolError) as exc_info:
-            await tools.ha_set_entity(entity_id="script.my_script", enabled=False)
-
-        error_text = str(exc_info.value)
-        assert (
-            "ha_config_set_script(script_id='script.my_script', run='stop')"
-            in error_text
-        )
-        assert "ha_call_service" not in error_text
-        assert "re-enabled" not in error_text
-        assert "reloaded" not in error_text
-        assert "only to stop a currently running execution" in error_text
-        assert "does not disable the script" in error_text
-        assert "no script runtime enable/disable service" in error_text.lower()
-        suggestions = error_of(exc_info).get("suggestions", [])
-        assert not any(
-            "Registry-level hiding is not available" in item for item in suggestions
-        )
-        assert not any("retry" in item.lower() for item in suggestions)
-        sent.assert_not_called()
-
-    @pytest.mark.parametrize(
-        ("entity_id", "pointer"),
-        [
-            ("SCRIPT.my_script", "script_id='script.my_script'"),
-            ("AUTOMATION.test", "entity_id='automation.test'"),
-        ],
-    )
     async def test_disabling_in_another_case_is_refused(
-        self, tools: EntityTools, sent: AsyncMock, entity_id: str, pointer: str
+        self, tools: EntityTools, sent: AsyncMock
     ) -> None:
         """Core lowercases the id it is sent, so the refusal points at the
         lowercase id, the one the suggested tool matches."""
         with pytest.raises(ToolError) as exc_info:
-            await tools.ha_set_entity(entity_id=entity_id, enabled=False)
+            await tools.ha_set_entity(entity_id="AUTOMATION.test", enabled=False)
 
-        assert pointer in str(exc_info.value)
+        assert "entity_id='automation.test'" in str(exc_info.value)
         sent.assert_not_called()
 
     async def test_disabling_an_automation_in_a_one_item_list_is_refused(
@@ -483,18 +452,18 @@ class TestDisableGuardrail:
         assert result["success"] is True
         assert stored_entry(entity_registry, "automation.test").disabled_by is None
 
+    # A script has no other disable: Home Assistant has no enable service for it.
+    @pytest.mark.parametrize("entity_id", ["sensor.temperature", "script.my_script"])
     async def test_disabling_another_domain_is_written(
-        self, tools: EntityTools, entity_registry: er.EntityRegistry
+        self, tools: EntityTools, entity_registry: er.EntityRegistry, entity_id: str
     ) -> None:
-        registry_entity(entity_registry, "sensor.temperature")
+        registry_entity(entity_registry, entity_id)
 
-        result = await tools.ha_set_entity(
-            entity_id="sensor.temperature", enabled=False
-        )
+        result = await tools.ha_set_entity(entity_id=entity_id, enabled=False)
 
         assert result["success"] is True
         assert (
-            stored_entry(entity_registry, "sensor.temperature").disabled_by
+            stored_entry(entity_registry, entity_id).disabled_by
             is er.RegistryEntryDisabler.USER
         )
 

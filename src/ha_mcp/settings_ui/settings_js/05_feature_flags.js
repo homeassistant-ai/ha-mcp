@@ -181,7 +181,7 @@ async function loadFeatureFlags() {
     // do not care about feature flags right now.
     document.getElementById('featuresBody').innerHTML =
       '<div class="feature-row"><div class="feature-help">' +
-      escapeHtml(t('features.errors.network', {}, 'Feature flags unavailable (network error reaching /api/settings/features).')) +
+      tHtml('features.errors.network', {}, 'Feature flags unavailable (network error reaching <code>/api/settings/features</code>).') +
       '</div></div>';
     return;
   }

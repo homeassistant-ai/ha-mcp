@@ -34,6 +34,9 @@ from ha_mcp.tools import tools_config_dashboards
 from ha_mcp.tools.dashboard_read_errors import is_unknown_dashboard
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 
+from .._command_faults import dropped_on, pooled_socket
+from .._config_dir_yaml import write_config_files
+from .._file_services import make_file_service
 from .._tool_errors import error_body
 
 _LOGGER_NAME = "ha_mcp.tools.tools_config_dashboards"
@@ -384,11 +387,12 @@ class TestDeleteDashboard:
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert "Storage file not found" in body["error"]["message"]
 
-    async def test_yaml_mode_dashboard_gets_a_precise_error(
+    async def test_a_yaml_dashboard_delete_returns_cores_refusal(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
-        """A YAML row has no collection id; the error names YAML mode and
-        nothing is deleted."""
+        """A YAML row has no collection id: the delete goes to Core, whose
+        refusal comes back (never an idempotent success), and nothing is
+        deleted."""
         assert await async_setup_component(
             hass,
             "lovelace",
@@ -417,10 +421,77 @@ class TestDeleteDashboard:
             )
 
         body = error_body(exc_info)
-        assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert "YAML-mode" in body["error"]["message"]
-        assert "configuration.yaml" in body["error"]["details"]
-        assert "lovelace/dashboards/delete" not in _sent_types(spy)
+        assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert "yaml-dash" in body["error"]["message"]
+        # The mode comes from Core's own listed row, and points to the YAML tool.
+        assert body["mode"] == "yaml"
+        assert body["ha_error_code"] == "not_found"
+        # Without the File & YAML Tools no file was found, so none is named.
+        suggestion = body["error"]["suggestion"]
+        assert "lovelace.dashboards.yaml-dash" in suggestion
+        assert "configuration.yaml" not in suggestion
+        assert "lovelace/dashboards/delete" in _sent_types(spy)
+        assert "yaml-dash" in await _listed_url_paths(core_client)
+
+    async def test_a_yaml_dashboard_in_a_package_is_pointed_to_its_file(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        """The refusal names the file Core's loader read the dashboard's entry
+        from, not configuration.yaml, so following it removes the entry."""
+        await make_file_service(hass)
+        await write_config_files(
+            hass,
+            {
+                "configuration.yaml": (
+                    "homeassistant:\n  packages: !include_dir_named pkgs\n"
+                ),
+                "pkgs/dash.yaml": (
+                    "lovelace:\n  dashboards:\n    pkg-dash:\n      mode: yaml\n"
+                    "      filename: pkg-dash.yaml\n      title: P\n"
+                ),
+            },
+        )
+        dashboard = {"mode": "yaml", "filename": "pkg-dash.yaml", "title": "P"}
+        assert await async_setup_component(
+            hass, "lovelace", {"lovelace": {"dashboards": {"pkg-dash": dashboard}}}
+        )
+
+        with pytest.raises(ToolError) as exc_info:
+            await DashboardConfigTools(
+                component_core_client
+            ).ha_config_delete_dashboard(url_path="pkg-dash")
+
+        suggestion = error_body(exc_info)["error"]["suggestion"]
+        assert "file='pkgs/dash.yaml'" in suggestion
+        assert "lovelace.dashboards.pkg-dash" in suggestion
+
+    async def test_a_lost_panel_read_after_the_delete_is_a_warning(
+        self,
+        hass: HomeAssistant,
+        hass_storage: dict[str, Any],
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """The delete is done when the panel read-back loses its connection: the
+        reply says the dashboard is gone and that the read failed, not an error
+        that invites a retry."""
+        hass_storage["lovelace"] = {
+            "version": 1,
+            "minor_version": 1,
+            "key": "lovelace",
+            "data": {"config": _STORED_CONFIG},
+        }
+        assert await async_setup_component(hass, "frontend", {})
+        assert await async_setup_component(hass, "lovelace", {})
+        socket = await pooled_socket(core_client)
+
+        with dropped_on(hass, "get_panels", socket):
+            result = await DashboardConfigTools(core_client).ha_config_delete_dashboard(
+                url_path="default"
+            )
+
+        assert result["success"] is True
+        assert "lovelace" not in await _listed_url_paths(core_client)
+        assert any("get_panels failed" in w for w in result["warnings"])
 
     async def test_default_alias_deletes_the_lovelace_item(
         self,
@@ -436,6 +507,7 @@ class TestDeleteDashboard:
             "key": "lovelace",
             "data": {"config": _STORED_CONFIG},
         }
+        assert await async_setup_component(hass, "frontend", {})
         assert await async_setup_component(hass, "lovelace", {})
         assert "lovelace" in await _listed_url_paths(core_client)
 
@@ -445,5 +517,7 @@ class TestDeleteDashboard:
 
         assert result["success"] is True
         assert result["url_path"] == "lovelace"
-        assert "auto-generated default dashboard" in result["note"]
         assert "lovelace" not in await _listed_url_paths(core_client)
+        # The panel Core serves at /lovelace once the item is gone.
+        panels = await core_client.send_websocket_message({"type": "get_panels"})
+        assert result["panel"] == panels["result"]["lovelace"]
