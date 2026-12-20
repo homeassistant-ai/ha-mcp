@@ -34,6 +34,11 @@ from ha_mcp._vendor.fastmcp.tools import Tool
 from ha_mcp._vendor.mcp.types import ToolAnnotations
 
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
+from ..instance_identifier import (
+    canonical_tool_name,
+    expose_tool_name,
+    rewrite_tool_names,
+)
 from ..renamed_tools import (
     add_stale_list_warning,
     current_tool_name,
@@ -545,6 +550,20 @@ class CategorizedSearchTransform(BM25SearchTransform):
         self._cache_lock = asyncio.Lock()
 
     @staticmethod
+    def _canonical_tools(tools: Sequence[Tool]) -> list[Tool]:
+        """Catalog tools under canonical names, whatever the outer transform exposed."""
+        return [
+            tool
+            if canonical_tool_name(tool.name) == tool.name
+            else tool.model_copy(update={"name": canonical_tool_name(tool.name)})
+            for tool in tools
+        ]
+
+    async def _get_visible_tools(self, ctx: Context) -> Sequence[Tool]:
+        tools = self._canonical_tools(await self.get_tool_catalog(ctx))
+        return [tool for tool in tools if tool.name not in self._always_visible]
+
+    @staticmethod
     def _catalog_hash(tools: Sequence[Tool]) -> str:
         """Hash tool names + categories for staleness detection."""
         key = "|".join(sorted(f"{t.name}:{_categorize_tool(t)}" for t in tools))
@@ -565,7 +584,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
         if self._enable_code_mode:
             catalog = await self._get_visible_tools(ctx)
         else:
-            catalog = await self.get_tool_catalog(ctx)
+            catalog = self._canonical_tools(await self.get_tool_catalog(ctx))
         current_hash = self._catalog_hash(catalog)
         if current_hash == self._last_catalog_hash:
             return
@@ -603,7 +622,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
             Returns compact matches ranked by relevance; pass ``tools`` to
             get the full definitions of named tools.
             """
-            catalog = await transform.get_tool_catalog(ctx)
+            catalog = transform._canonical_tools(await transform.get_tool_catalog(ctx))
             if tools:
                 return await transform._render_full(catalog, tools, ctx)
             if not query.strip():
@@ -674,11 +693,12 @@ class CategorizedSearchTransform(BM25SearchTransform):
     def _pinned_stub(tool: Tool) -> dict[str, Any]:
         # The client already holds this tool's full definition — repeating a
         # 5-9KB schema here is what overflows small context windows (#2576).
+        exposed = expose_tool_name(tool.name)
         return {
-            "name": tool.name,
+            "name": exposed,
             "pinned": True,
             "execute_via": (
-                f"{tool.name} is already in your tool list — "
+                f"{exposed} is already in your tool list — "
                 "call it directly with the schema you have; "
                 "no search or proxy needed."
             ),
@@ -690,10 +710,10 @@ class CategorizedSearchTransform(BM25SearchTransform):
             self._pinned_stub(tool)
             if tool.name in self._always_visible
             else {
-                "name": tool.name,
-                "description": summary(tool.description),
+                "name": expose_tool_name(tool.name),
+                "description": rewrite_tool_names(summary(tool.description) or ""),
                 "params": compact_params(tool.parameters),
-                "execute_via": self._execute_via_hint(tool),
+                "execute_via": rewrite_tool_names(self._execute_via_hint(tool)),
             }
             for tool in tools
         ]
@@ -710,6 +730,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
         is an error.
         """
         by_name = {tool.name: tool for tool in catalog}
+        names = [canonical_tool_name(name) for name in names]
         hidden = await self._read_only_hidden(names, by_name, ctx)
         results: list[dict[str, Any]] = []
         found = 0
@@ -735,7 +756,10 @@ class CategorizedSearchTransform(BM25SearchTransform):
                 data = tool.to_mcp_tool().model_dump(
                     mode="json", exclude_none=True, by_alias=True
                 )
-                data["execute_via"] = self._execute_via_hint(tool)
+                data["name"] = expose_tool_name(tool.name)
+                if isinstance(data.get("description"), str):
+                    data["description"] = rewrite_tool_names(data["description"])
+                data["execute_via"] = rewrite_tool_names(self._execute_via_hint(tool))
                 results.append(data)
         if not found:
             if len(results) == 1:
@@ -801,7 +825,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
             # reaches RenamedToolAliasMiddleware — resolve the name here too,
             # and the alias covers both call shapes.
             requested = name
-            name = current_tool_name(name)
+            name = current_tool_name(canonical_tool_name(name))
             # The middleware only sees the resolved name on the re-dispatch,
             # so the stale-list warning for a retired one is added here.
             renames = [(requested, name)] if name != requested else []
@@ -835,7 +859,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
                 # above, or the alias covers one envelope shape and not the
                 # other.
                 requested_inner = arguments["name"]
-                inner_name = current_tool_name(requested_inner)
+                inner_name = current_tool_name(canonical_tool_name(requested_inner))
                 if inner_name in all_known:
                     if inner_name != requested_inner:
                         renames.append((requested_inner, inner_name))

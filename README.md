@@ -336,6 +336,7 @@ A `ha_manage_*` tool combines several operations, so it is reachable from more t
 | `ENABLE_TOOL_SEARCH` | `false` | Replace full tool catalog with search-based discovery (tools deferred behind on-demand search). |
 | `TOOL_SEARCH_MAX_RESULTS` | `5` | Max hidden tools returned per `ha_search_tools` call (range 2–10); a pinned tool that ranks inside that top count is added as a name-only stub on top of it. |
 | `PINNED_TOOLS` | empty | Comma-separated tool names to keep always visible. The web settings UI is the primary way to manage this. |
+| `HAMCP_INSTANCE_IDENTIFIER` | empty | Optional digit `0`-`9`. When set, exposed tool names change from `ha_<name>` to `ha<digit>_<name>` (for example `ha0_get_overview`) so several Home Assistant instances can stay connected. Also editable in the web settings UI. Restart required. |
 
 ### When to enable
 

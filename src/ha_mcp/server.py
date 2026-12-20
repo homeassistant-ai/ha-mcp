@@ -222,15 +222,15 @@ class HomeAssistantSmartMCPServer:
 
         self.mcp.add_transform(ComponentSearchSchemaTransform(self.client))
 
-        # Apply tool search transform (must come after all tools and
-        # the skill guide tool are registered so it can wrap everything)
         self._apply_tool_search()
+        from .transforms.instance_identifier import install_instance_identifier
 
-        # Keep retired tool names callable for clients holding an older catalog;
-        # first in the chain, so everything after it sees the current name.
+        install_instance_identifier(self.mcp)
         from .mcp_client_context import McpClientDebugLogMiddleware
+        from .tools.instance_identifier_middleware import InstanceIdentifierMiddleware
         from .tools.renamed_tool_middleware import RenamedToolAliasMiddleware
 
+        self.mcp.add_middleware(InstanceIdentifierMiddleware())
         self.mcp.add_middleware(RenamedToolAliasMiddleware(lambda: self.client))
         # After the alias, so the DEBUG line logs the current tool name.
         self.mcp.add_middleware(McpClientDebugLogMiddleware())
