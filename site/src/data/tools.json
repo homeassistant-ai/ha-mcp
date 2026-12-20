@@ -365,27 +365,32 @@
   {
     "name": "ha_manage_pipeline",
     "title": "Manage Assist",
-    "description": "Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.\n\nNot for exposing entities to voice assistants (ha_get_entity,\nha_set_entity), and not for acting on an entity directly\n(ha_call_service).\n\nUse it to read and change pipelines, list what their fields accept\n(agents, engines, voices, wake words), read the debug record of past\nruns, configure satellites and the voice assistants of Home Assistant\nCloud, run a sentence through a pipeline ('assist_pipeline/run',\ncollected until the run ends) or straight to an agent\n('conversation/process'), test what the built-in agent matches\n('conversation/agent/homeassistant/debug'), and read and change timers.\nCore validates each call against the command's schema and answers with\nits own result and error text. The listing needs the ha_mcp_tools\ncomponent.\n\nCaveats: assist_pipeline/run and conversation/process execute what the\nsentence matches. The tool sends no audio. The cloud commands also\ncover remote access, webhooks and the cloud account, not only voice. A\npipeline delete returns the pipeline as stored (deleted_pipeline;\npipeline_before_delete on an error).\n\nExamples:\n- ha_manage_pipeline(integration=\"tts\")\n- ha_manage_pipeline(command=\"assist_pipeline/pipeline/list\")\n- ha_manage_pipeline(command=\"assist_pipeline/run\", data={\"start_stage\": \"intent\", \"end_stage\": \"intent\", \"input\": {\"text\": \"turn on the kitchen light\"}, \"pipeline\": \"<id>\"})\n- ha_manage_pipeline(command=\"conversation/process\", data={\"text\": \"what time is it\", \"device_id\": \"<satellite device>\"})\n- ha_manage_pipeline(command=\"timer_list.create_timer\", data={\"entity_id\": \"timer_list.kitchen\", \"duration\": \"00:05:00\"})",
+    "description": "Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.\n\nNot for exposing entities to voice assistants (ha_get_entity,\nha_set_entity), not for acting on an entity directly\n(ha_call_service), and not for ha-mcp's own tools, which are called\ndirectly.\n\nUse it to read and change pipelines, list what their fields accept\n(agents, engines, voices, wake words), read the debug record of past\nruns, configure satellites and the voice assistants of Home Assistant\nCloud, run a sentence through a pipeline ('assist_pipeline/run',\ncollected until the run ends) or straight to an agent\n('conversation/process'), test what the built-in agent matches\n('conversation/agent/homeassistant/debug'), and read and change timers.\nCore validates each call against the command's schema and answers with\nits own result and error text. With llm_api it reaches the tools an\nLLM API hands a conversation agent, with no agent set up: Core's\nAssist and Home Assistant APIs, an integration's own (KNX's, or a\ncustom integration's such as Spook's) and those of MCP servers added\nto Home Assistant. Read the API's api_prompt before its first call; the\ntool runs as this server's Home Assistant user and its result comes\nback whole. ha_list_services(catalog=\"llm_tools\") searches the tools\nof every API. The listing and the LLM APIs need the ha_mcp_tools\ncomponent.\n\nCaveats: assist_pipeline/run and conversation/process execute what the\nsentence matches. The tool sends no audio. The cloud commands also\ncover remote access, webhooks and the cloud account, not only voice. A\npipeline delete returns the pipeline as stored (deleted_pipeline;\npipeline_before_delete on an error). An LLM API tool does what its\nannotations say (command without data); in Read Only Mode only\nthose Home Assistant annotates read_only are called.\n\nExamples:\n- ha_manage_pipeline(integration=\"tts\")\n- ha_manage_pipeline(command=\"assist_pipeline/pipeline/list\")\n- ha_manage_pipeline(command=\"assist_pipeline/run\", data={\"start_stage\": \"intent\", \"end_stage\": \"intent\", \"input\": {\"text\": \"turn on the kitchen light\"}, \"pipeline\": \"<id>\"})\n- ha_manage_pipeline(command=\"conversation/process\", data={\"text\": \"what time is it\", \"device_id\": \"<satellite device>\"})\n- ha_manage_pipeline(command=\"timer_list.create_timer\", data={\"entity_id\": \"timer_list.kitchen\", \"duration\": \"00:05:00\"})\n- ha_manage_pipeline(llm_api=\"homeassistant\")\n- ha_manage_pipeline(llm_api=\"homeassistant\", command=\"homeassistant__render_template\")\n- ha_manage_pipeline(llm_api=\"homeassistant\", command=\"homeassistant__render_template\", data={\"template\": \"{{ now() }}\"})",
     "inputSchema": {
       "properties": {
         "command": {
           "type": "str | None",
-          "description": "An Assist integration's WebSocket command (a slash, e.g. 'tts/engine/voices') or service (a dot, e.g. 'timer_list.create_timer'; ha_list_services lists them). Omit to list the commands.",
+          "description": "An Assist integration's WebSocket command (a slash, e.g. 'tts/engine/voices') or service (a dot, e.g. 'timer_list.create_timer'; ha_list_services lists them). With llm_api: a tool of that API. Omit to list the commands.",
           "default": null
         },
         "integration": {
           "type": "_Integration | None",
-          "description": "Without a command: list this integration's commands with their request schemas. Omit to list only the names, of every integration.",
+          "description": "Without a command: list this integration's commands with their request schemas. Omit to list only the names, of every integration, and the LLM APIs.",
+          "default": null
+        },
+        "llm_api": {
+          "type": "str | None",
+          "description": "An LLM API registered in Home Assistant, by the id the listing gives it (Core's 'assist' and 'homeassistant', or an integration's own); command then names one of its tools. Alone: the instructions the API gives a model (api_prompt) and its tools' names and titles. With command: the tool's description, annotations and parameter schema. With command and data: call the tool.",
           "default": null
         },
         "data": {
           "type": "dict[str, Any] | None",
-          "description": "The command's fields as its schema in the listing names them, or a service's service data. A command's data may not hold 'id', 'type' or keys starting with '_'.",
+          "description": "The command's fields as its schema in the listing names them, a service's service data, or an LLM API tool's arguments ({} for a tool without any). A command's data may not hold 'id', 'type' or keys starting with '_'.",
           "default": null
         },
         "listen": {
           "type": "float",
-          "description": "Seconds to keep collecting a subscription's events after its answer, e.g. for 'timer_list/item/subscribe'. Events sent before the answer are always returned.",
+          "description": "Seconds to keep collecting a subscription's events after its answer, e.g. for 'timer_list/item/subscribe'. Events sent before the answer are always returned. Without effect on a service, a run or an LLM API tool.",
           "default": 0,
           "constraints": {
             "ge": 0,
@@ -4116,7 +4121,7 @@
         "catalog": {
           "type": "Literal['services', 'ws_commands', 'llm_tools']",
           "default": "services",
-          "description": "What to list; the records come back under services in every catalog. 'services': registered services, for ha_call_service(domain, service), keyed 'domain.service'. 'ws_commands': the WebSocket commands registered on the running instance, custom integrations' included, keyed by command; dispatchable tells whether ha_call_service(ws_command=...) sends the command, refusal says why not and names the tool to use where there is one. Its data is judged in the call. 'llm_tools': the tools integrations provide to Core's LLM APIs (ha-mcp's own excluded), keyed 'api.name', with the schema a model gets; ha_call_service cannot call them. The last two need the ha_mcp_tools component."
+          "description": "What to list; the records come back under services in every catalog. 'services': registered services, for ha_call_service(domain, service), keyed 'domain.service'. 'ws_commands': the WebSocket commands registered on the running instance, custom integrations' included, keyed by command; dispatchable tells whether ha_call_service(ws_command=...) sends the command, refusal says why not and names the tool to use where there is one. Its data is judged in the call. 'llm_tools': the tools integrations provide to Core's LLM APIs (ha-mcp's own excluded), keyed 'api.name', with the schema a model gets; ha_manage_pipeline(llm_api=..., command=..., data=...) calls one. The last two need the ha_mcp_tools component."
         }
       }
     },

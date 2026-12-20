@@ -277,6 +277,7 @@ CAPABILITIES: list[str] = [
     flow_outline.CAPABILITY,
     flow_step.CAPABILITY,
     *core_tool.CAPABILITIES,
+    core_tool.LLM_TOOL_CALL_CAPABILITY,
     scene_editor.CAPABILITY,
     config_keys.CAPABILITY,
     energy_suggestions.CAPABILITY,

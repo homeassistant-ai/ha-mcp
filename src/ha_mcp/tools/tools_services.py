@@ -39,7 +39,7 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .core_contract import integration_commands, llm_tools
+from .core_contract import available, integration_commands, llm_tools
 from .flow_translations import configured_language
 from .helpers import (
     exception_to_structured_error,
@@ -178,8 +178,8 @@ class ServiceDiscoveryTools:
                     "'llm_tools': the "
                     "tools integrations provide to Core's LLM APIs (ha-mcp's own "
                     "excluded), keyed 'api.name', with the schema a model gets; "
-                    "ha_call_service cannot call them. The last two need the "
-                    "ha_mcp_tools component."
+                    "ha_manage_pipeline(llm_api=..., command=..., data=...) calls "
+                    "one. The last two need the ha_mcp_tools component."
                 ),
             ),
         ] = "services",
@@ -285,15 +285,6 @@ def register_services_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     register_tool_methods(mcp, ServiceDiscoveryTools(client))
 
 
-def _available(listing: dict[str, Any]) -> dict[str, Any]:
-    """A bridge listing, or the error saying the catalog needs the component."""
-    if listing["status"] != "available":
-        raise_tool_error(
-            create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, listing["reason"])
-        )
-    return listing
-
-
 def _matches(query: str | None, *texts: Any) -> bool:
     return query is None or any(
         query.lower() in text.lower() for text in texts if isinstance(text, str)
@@ -305,7 +296,7 @@ async def _ws_command_rows(
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """Core's registered commands by name, each judged with no data by
     ha_call_service's own refusal."""
-    listing = _available(await integration_commands(client, domain))
+    listing = available(await integration_commands(client, domain))
     if is_read_only():
         warnings.append(
             "Read Only Mode is on: ha_call_service is blocked and sends none of "
@@ -341,7 +332,7 @@ async def _llm_tool_rows(
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """The tools of Core's LLM APIs by API and name; an API that failed to list
     is a warning."""
-    listing = _available(await llm_tools(client))
+    listing = available(await llm_tools(client))
     rows: dict[str, dict[str, Any]] = {}
     for api in listing["apis"]:
         if "error" in api:

@@ -408,6 +408,7 @@ markers = [
     "inaddon_only: HAOS inaddon mode only - exercises is_running_in_addon()=True paths; #1349",
     "haos_stdio_only: HAOS stdio mode only - exercises the installed ha-mcp command over a real stdio subprocess transport; #2233",
     "haos_tls: final HAOS embedded scenario that restarts Core with HTTPS in the existing worker VM, then restores HTTP; #2241",
+    "leaves_integration_loaded: sets up an integration Home Assistant keeps loaded until Core restarts, so it runs as the last work of its worker; #3405",
     "haos_embedded_only: HAOS embedded mode only (HAOS_TEST_MODE=embedded) - the server shares Home Assistant's process and event loop; #2357",
     "not_on_embedded: skip on the embedded backend (E2E_BACKEND=embedded) - provably redundant with the lane's own in-process ha_mcp_server session backend; #1527",
     "not_on_haos_embedded: skip on the haos_embedded backend (HAOS_TEST_MODE=embedded) - provably redundant with the lane's own session backend, which enables the entry once and drives the in-process server for the whole suite; #1527",
@@ -477,9 +478,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.12.2",
+    "homeassistant==2026.12.3",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.12.2",
+    "pytest-homeassistant==2026.12.3",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
@@ -535,7 +536,7 @@ dev = [
     "ha-silabs-firmware-client==0.4.0",
     "hass-nabucasa==2.9.1",
     "hassil==3.13.1",
-    "home-assistant-frontend==20261125.5",
+    "home-assistant-frontend==20261125.7",
     "home-assistant-intents==2026.12.1",
     "ical==14.3.1",
     "infrared-protocols==10.9.0",

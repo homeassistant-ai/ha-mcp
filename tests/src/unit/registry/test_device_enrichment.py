@@ -29,6 +29,7 @@ from zwave_js_server.const import NodeStatus
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import tools_registry
+from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
@@ -76,34 +77,18 @@ async def zwave_js(hass: HomeAssistant, zwave_js_server: MagicMock) -> MockConfi
     return await set_up_zwave_js(hass)
 
 
-@pytest.mark.parametrize(
-    "identifier",
-    [None, f"{HOME_ID}-{NODE_ID}-134:3:100"],
-    ids=["node", "node-with-product"],
-)
 async def test_zwave_node_id_and_status_come_from_the_identifier(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     tools: RegistryTools,
     zwave_js: MockConfigEntry,
-    identifier: str | None,
 ) -> None:
-    """``{home_id}-{node_id}`` and the product-suffixed form both name node 5,
-    whose status is read for this device.
-
-    ``None`` is the device Core registers for node 5; the product-suffixed
-    identifier alone is the device a replaced node leaves behind.
-    """
-    registry = dr.async_get(hass)
-    if identifier is None:
-        dev = registry.async_get_device_by_identifier(
-            ("zwave_js", f"{HOME_ID}-{NODE_ID}"), zwave_js.entry_id
-        )
-        assert dev is not None
-    else:
-        dev = registry.async_get_or_create(
-            config_entry_id=zwave_js.entry_id, identifiers={("zwave_js", identifier)}
-        )
+    """``{home_id}-{node_id}`` names node 5, whose status is read for the
+    device Core registers for it."""
+    dev = dr.async_get(hass).async_get_device_by_identifier(
+        ("zwave_js", f"{HOME_ID}-{NODE_ID}"), zwave_js.entry_id
+    )
+    assert dev is not None
 
     with sent_messages(core_client) as spy:
         result = await tools.ha_get_device(device_id=dev.id)
@@ -120,6 +105,38 @@ async def test_zwave_node_id_and_status_come_from_the_identifier(
         call.args[0] for call in spy.call_args_list
     ]
     assert "warnings" not in result
+
+
+async def test_the_device_a_replaced_node_leaves_behind_gets_cores_answer(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tools: RegistryTools,
+    zwave_js: MockConfigEntry,
+) -> None:
+    """Such a device keeps only the hardware identifier. Core up to 2026.12.2
+    resolves it to the node now at that id; Core 2026.12.3 answers that it has
+    no node. Whichever Core answers is what the device shows."""
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=zwave_js.entry_id,
+        identifiers={("zwave_js", f"{HOME_ID}-{NODE_ID}-134:3:100")},
+    )
+    core = await core_client.send_websocket_message(
+        {"type": "zwave_js/node_status", "device_id": dev.id}
+    )
+
+    result = await tools.ha_get_device(device_id=dev.id)
+
+    device = result["device"]
+    assert device["integration_type"] == "zwave_js"
+    if core["success"]:
+        assert device["node_id"] == NODE_ID
+        assert device["node_status"] == core["result"]
+        assert "warnings" not in result
+    else:
+        assert device.keys().isdisjoint({"node_id", "node_status"})
+        assert result["warnings"] == [
+            f"Z-Wave node status unavailable: {core_error_message(core['error'])}"
+        ]
 
 
 # A SmartStart DSK: eight dash-separated five-digit blocks, as on a QR code.

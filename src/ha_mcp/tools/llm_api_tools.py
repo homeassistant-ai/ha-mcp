@@ -1,0 +1,238 @@
+"""The tools of the LLM APIs registered in Home Assistant, for ``ha_manage_pipeline``.
+
+Core has no WebSocket or REST command that calls a tool of an LLM API. The
+``ha_mcp_tools`` component lists the APIs (``llm_tools``) and calls a tool in
+process as the connection's user (``llm_tool_call``): the arguments reach the
+tool as given and Core's result comes back whole.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any, NoReturn
+
+from ..client.rest_client import (
+    HomeAssistantCommandNotSent,
+    HomeAssistantConnectionError,
+)
+from ..errors import ErrorCode, create_error_response
+from ..read_only import PIPELINE_ALLOWED, is_read_only, read_only_error_response
+from .backup_access import guard_snapshot_route
+from .component_advice import raise_component_unusable
+from .component_api import (
+    UNKNOWN_COMMAND_CODE,
+    component_failed,
+    component_supports,
+    get_component_caps,
+    invalidate_caps,
+    raise_malformed_reply,
+)
+from .config_entry_flow import is_component_domain
+from .core_contract import available, llm_tools
+from .helpers import raise_tool_error
+from .integration_ws_commands import raise_unanswered
+from .script_sequence_run import _PAYLOAD_KEYS
+from .util_helpers import redacted_values_refusal
+
+_CALL = "ha_mcp_tools/llm_tool_call"
+_LISTING = "ha_manage_pipeline() lists the LLM APIs"
+
+
+def _own(api: str) -> str:
+    """An API the bridge leaves out: its tools are this server's own."""
+    return f"LLM API {api!r}, which serves ha-mcp's own tools,"
+
+
+def _own_actions(value: Any) -> Iterator[str]:
+    """The ``ha_mcp_tools`` actions named anywhere in a tool's arguments."""
+    if isinstance(value, str):
+        domain, dot, _ = value.partition(".")
+        if dot and is_component_domain(domain):
+            yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _own_actions(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _own_actions(item)
+
+
+def _run_actions(node: Any) -> Iterator[str]:
+    """The actions a tool's arguments ask it to run, as run_sequence reads
+    them: one an action only passes on as data is not run."""
+    if isinstance(node, list):
+        for item in node:
+            yield from _run_actions(item)
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if key in _PAYLOAD_KEYS:
+                continue
+            if key in ("action", "service") and isinstance(value, str):
+                yield value
+            else:
+                yield from _run_actions(value)
+
+
+def _tools_of(api: str) -> str:
+    return (
+        f"ha_manage_pipeline(llm_api='{api}') lists its tools, and with "
+        "command=<tool> returns one tool's schema"
+    )
+
+
+def _not_listed(what: str, context: dict[str, Any], look: str = _LISTING) -> NoReturn:
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.RESOURCE_NOT_FOUND,
+            f"{what} is not listed",
+            context=context,
+            suggestions=[look],
+        )
+    )
+
+
+async def name_llm_apis(client: Any) -> dict[str, Any]:
+    """The bridge's listing with the registered APIs as ``{id: name}``, built
+    from Core's registry without an instance of any."""
+    listing = await llm_tools(client, build=False)
+    if listing["status"] == "available":
+        listing["apis"] = {api["id"]: api["name"] for api in listing["apis"]}
+    return listing
+
+
+async def describe_llm_api(client: Any, api: str, tool: str | None) -> dict[str, Any]:
+    """An API's instructions and its tools by name and title, or one tool as
+    Core describes it, with the parameter schema a model gets."""
+    context = {"llm_api": api, "command": tool}
+    only = {"api": api} if tool is None else {"api": api, "tool": tool}
+    rows = available(await llm_tools(client, **only))["apis"]
+    if not rows:
+        _not_listed(_own(api), context)
+    row = rows[0]
+    if "error" in row:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.SERVICE_CALL_FAILED,
+                row["error"],
+                context=context,
+                suggestions=[_LISTING] if tool is None else [_tools_of(api), _LISTING],
+            )
+        )
+    if tool is None:
+        # Every tool's description and schema at once is hundreds of kilobytes
+        # for an API of two hundred tools.
+        tools = row.pop("tools")
+        row["tools"] = {entry["name"]: entry["title"] for entry in tools}
+    else:
+        del row["api_prompt"]
+    return {"success": True, "llm_api": row}
+
+
+async def call_llm_tool(
+    client: Any,
+    api: str,
+    tool: str,
+    data: dict[str, Any],
+    timeout: float | None,
+) -> dict[str, Any]:
+    """Call a tool with ``data`` as its arguments and return Core's result."""
+    context = {"llm_api": api, "command": tool}
+    # A tool that calls actions, such as Core's own, is not a way around the
+    # reserved domain that ha_call_service and run_sequence refuse.
+    if named := sorted(set(_own_actions(data))):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"An LLM API tool cannot run 'ha_mcp_tools' actions ({', '.join(named)}); "
+                "use the dedicated ha-mcp tools.",
+                context=context,
+            )
+        )
+    # Nor around the backup controls both hold a backup or restore action to.
+    for action in _run_actions(data):
+        domain, _, service = action.partition(".")
+        guard_snapshot_route(domain=domain, service=service)
+    if refusal := redacted_values_refusal(data):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                refusal.message,
+                context=context,
+                suggestions=refusal.suggestions,
+            )
+        )
+    caps = await get_component_caps(client, strict=True)
+    if not component_supports(caps, "llm_tool_call"):
+        raise_component_unusable(caps, "an LLM API tool cannot be called")
+    message: dict[str, Any] = {
+        "type": _CALL,
+        "api": api,
+        "tool": tool,
+        "args": data,
+        "read_only": is_read_only(),
+    }
+    if timeout is not None:
+        message["_wait_timeout"] = timeout
+    try:
+        reply = await client.send_websocket_message(message)
+    except HomeAssistantCommandNotSent:
+        raise
+    except HomeAssistantConnectionError as lost:
+        raise_unanswered(
+            f"{api}/{tool}",
+            lost,
+            read=False,
+            context=context,
+            hint=(
+                "A tool that answers once its work is done needs a longer "
+                "wait: pass timeout=<seconds>"
+            ),
+        )
+    if not reply.get("success"):
+        if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
+            invalidate_caps(client)
+        component_failed(_CALL, f"refused: {reply.get('error')}", reply)
+        raise_component_unusable(caps, "an LLM API tool cannot be called")
+    return _answer(reply.get("result"), api, tool, context)
+
+
+def _answer(
+    answer: Any, api: str, tool: str, context: dict[str, Any]
+) -> dict[str, Any]:
+    """The tool's result, or the error for what the bridge says happened."""
+    match answer:
+        case {"result": {"data": data, "error": False}}:
+            return {"success": True, "llm_api": api, "command": tool, "result": data}
+        case {"result": {"data": data}}:
+            # The tool's own words, which most give under ``error``.
+            said = data.get("error")
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    said if isinstance(said, str) else json.dumps(data),
+                    context={**context, "result": data},
+                    suggestions=[_tools_of(api)],
+                )
+            )
+        case {"raised": {"error": kind, **rest}}:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    str(rest.get("error_text", kind)),
+                    context={**context, "ha_error": kind},
+                    suggestions=[_tools_of(api), _LISTING],
+                )
+            )
+        case {"refused": "read_only"}:
+            raise_tool_error(
+                read_only_error_response(
+                    "ha_manage_pipeline",
+                    blocked_operation=f"llm_api={api!r}, command={tool!r}, which "
+                    "Home Assistant does not annotate as read-only",
+                    allowed=PIPELINE_ALLOWED,
+                )
+            )
+        case {"refused": "own_api"}:
+            _not_listed(_own(api), context)
+    raise_malformed_reply(_CALL, "answered without a result", context=context)
