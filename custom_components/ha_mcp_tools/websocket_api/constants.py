@@ -27,6 +27,7 @@ from .. import (
     overview_insights,
     recorder_status,
     scene_editor,
+    statistics_issues,
     todo_items,
     update_entities,
 )
@@ -286,6 +287,7 @@ CAPABILITIES: list[str] = [
     config_keys.CAPABILITY,
     energy_suggestions.CAPABILITY,
     overview_insights.CAPABILITY,
+    statistics_issues.CAPABILITY,
     config_entry_health.CAPABILITY,
     automation_config.CAPABILITY,
     automation_config.SCRIPT_LOOKUP_CAPABILITY,

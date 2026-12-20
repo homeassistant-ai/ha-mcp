@@ -382,8 +382,10 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
 
 async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] | None:
     """Core's own ``repairs__get_issues`` answer, called in process through the
-    component's ``llm_tool_call``: ``{"issues": [...]}`` with the title and
-    description Core translates, or ``{"error": text}`` for what Core's tool
+    component's ``llm_tool_call``: ``{"issues": [...], "warnings": [...]}`` with
+    the title and description Core translates and, for a statistics repair,
+    ``statistics_issue`` (``add_statistics_issues``), or ``{"error": text}`` for
+    what Core's tool
     raised. ``None`` when no component answers, as for ``ask_component``; any
     other reply is ``component_failed``, which raises unless the legacy fallback
     is on, and then this is ``None`` too.
@@ -401,7 +403,10 @@ async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] 
         case None:
             return None
         case {"result": {"data": {"issues": list() as issues}, "error": False}}:
-            return {"issues": issues}
+            return {
+                "issues": issues,
+                "warnings": await add_statistics_issues(client, issues),
+            }
         case {"raised": {"error": kind, **rest}}:
             return {"error": str(rest.get("error_text", kind))}
     component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's repairs")
@@ -433,6 +438,31 @@ async def core_config(client: Any) -> dict[str, Any] | None:
             return {"error": str(rest.get("error_text", kind))}
     component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's config")
     return None
+
+
+async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
+    """Give each of Core's statistics repairs ``statistics_issue``: the title,
+    description and fixes the frontend's statistics dialog shows for it, read
+    through the component only when a ``sensor`` repair is listed. Each fix is
+    the ``ha_manage_logs`` call that sends the dialog's command. Returns the
+    warning when the installed frontend lacks the dialogs.
+    """
+    from .core_contract import statistics_issues
+
+    if not any(issue.get("domain") == "sensor" for issue in issues):
+        return []
+    listing = await statistics_issues(client)
+    if listing["status"] != "available":
+        return [listing["reason"]]
+    for issue in issues:
+        found = listing["issues"].get(issue["issue_id"])
+        if issue.get("domain") == "sensor" and found:
+            issue["statistics_issue"] = found | {
+                "fixes": [
+                    {"tool": "ha_manage_logs", **fix} for fix in found.get("fixes", [])
+                ]
+            }
+    return []
 
 
 def filter_active_repairs(

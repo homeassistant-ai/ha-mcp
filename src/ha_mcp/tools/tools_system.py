@@ -445,9 +445,10 @@ class SystemTools:
             Field(
                 description=(
                     "Comma-separated extra sections: 'repairs' (Repair items with "
-                    "the data the Repairs page reads and, with the HA-MCP "
-                    "component, Core's title and description; active only unless "
-                    "include_dismissed_repairs=True); "
+                    "the data the Repairs page reads and, with the HA-MCP component, "
+                    "Core's title and description, and a statistics repair's "
+                    "statistics_issue: its text and ha_manage_logs fixes; active "
+                    "only unless include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
                     "complete device records); "
@@ -912,7 +913,8 @@ class SystemTools:
             elif "error" in reply:
                 raise HomeAssistantError(reply["error"])
             else:
-                issues, dismissed_count, issue_warnings = reply["issues"], 0, []
+                issues, issue_warnings = reply["issues"], reply["warnings"]
+                dismissed_count = 0
             repairs = {"issues": issues, "count": len(issues)}
             if dismissed_count:
                 repairs["dismissed_count"] = dismissed_count

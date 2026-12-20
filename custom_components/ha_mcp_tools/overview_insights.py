@@ -133,7 +133,7 @@ def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
         "device_id": entry.device_id,
         "area_id": entry.area_id,
         "labels": sorted(entry.labels),
-        "hidden": entry.hidden_by is not None,
+        "hidden": entry.hidden,
         "entity_category": entry.entity_category,
         "platform": entry.platform,
     }

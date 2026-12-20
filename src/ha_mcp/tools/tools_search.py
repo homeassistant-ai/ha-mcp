@@ -632,8 +632,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         and active persistent notifications (if any). With the HA-MCP component,
         system_info also names the internal and external URL Home Assistant uses
         (internal_url_in_use, external_url_in_use), ai_insights names the domains
-        the frontend can toggle and its sensor domains, and home_summaries lists
-        the entities behind each summary of the Home dashboard.
+        the frontend can toggle and its sensor domains, home_summaries lists
+        the entities behind each summary of the Home dashboard, and a statistics
+        repair carries statistics_issue, the frontend's text and fixes, each
+        fix an ha_manage_logs call.
         Use 'minimal' (default) for most queries. Domain counts and states_summary
         are always complete regardless of entity pagination.
 

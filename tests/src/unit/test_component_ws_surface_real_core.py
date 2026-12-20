@@ -37,6 +37,7 @@ from custom_components.ha_mcp_tools import (
     overview_insights,
     recorder_status,
     scene_editor,
+    statistics_issues,
     todo_items,
     update_entities,
 )
@@ -165,6 +166,7 @@ async def test_every_command_is_registered_and_config_get_is_not(
         config_keys.WS_CONFIG_KEYS,
         energy_suggestions.WS_ENERGY_SUGGESTIONS,
         overview_insights.WS_OVERVIEW_INSIGHTS,
+        statistics_issues.WS_STATISTICS_ISSUES,
         "ha_mcp_tools/history_page",
         "ha_mcp_tools/fault_log",
         "ha_mcp_tools/system_log_entries",

@@ -274,6 +274,8 @@ class OverviewMixin(SearchToolsBase):
             else:
                 result["repairs"] = reply["issues"]
                 result["repair_count"] = len(result["repairs"])
+                if reply["warnings"]:
+                    result.setdefault("warnings", []).extend(reply["warnings"])
             return
         try:
             listed = await self._client.run_ws_command({"type": "repairs/list_issues"})

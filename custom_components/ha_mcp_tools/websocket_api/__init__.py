@@ -180,6 +180,9 @@ the info handshake carries no capability entry:
   sensor domains and the Home dashboard's summaries, from the installed
   frontend's own rules on Core's states, services and registries. Read only.
   See ``overview_insights.py``.
+* ``ha_mcp_tools/statistics_issues`` — for Core's sensor statistics repairs,
+  the text and fixes of the frontend's statistics dialog the Repairs page
+  opens, from the installed build. Read only. See ``statistics_issues.py``.
 * ``ha_mcp_tools/config_entry_health`` — each config entry's health as the
   integration health dialog rates it, computed by the installed frontend's own
   function on the entry, its registry rows and states and the Repairs, system
@@ -419,6 +422,7 @@ from .. import (
     recorder_status,
     registry_name_search,
     scene_editor,
+    statistics_issues,
     supervisor_log,
     system_log_entries,
     todo_items,
@@ -610,6 +614,7 @@ def _command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
         *config_keys.command_specs(vol),
         *energy_suggestions.command_specs(vol),
         *overview_insights.command_specs(vol),
+        *statistics_issues.command_specs(vol),
         *config_entry_health.command_specs(vol),
         *automation_config.command_specs(vol),
         *config_references.command_specs(vol),

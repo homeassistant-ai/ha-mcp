@@ -614,6 +614,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "server_entry",
         "services_list",
         "states",
+        "statistics_issues",
         "supervisor_log",
         "system_log_entries",
         "system_snapshot",
