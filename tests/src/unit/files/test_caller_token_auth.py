@@ -44,6 +44,7 @@ from ha_mcp.tools.tools_filesystem import call_mcp_tools_service
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.yaml_extra_keys import effective_extra_yaml_write_keys
 
+from .._component_frames import BOTH_SETTINGS, older_component, pooled
 from .._file_services import FileService, make_file_service
 from .._tool_errors import error_body
 
@@ -406,6 +407,27 @@ async def test_a_component_of_another_version_is_told_to_update(
         version,
         SERVER_VERSION,
     )
+
+
+@BOTH_SETTINGS
+async def test_a_component_that_changed_version_behind_the_server_is_told_to_update(
+    core_client: HomeAssistantClient,
+    tools_entry: FileService,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+) -> None:
+    """The component keeps its token across an update and the Core restart that
+    follows it, so the token the server holds still opens its services."""
+    await call_mcp_tools_service(core_client, SERVICE_GET_ALLOWED_PATHS, {})
+    older_component(monkeypatch)
+    await (await pooled(core_client)).disconnect()
+
+    with pytest.raises(ToolError) as exc_info:
+        await call_mcp_tools_service(core_client, SERVICE_GET_ALLOWED_PATHS, {})
+
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["component_version"] == "0.0.0"
 
 
 # --- ha_call_service refuses the ha_mcp_tools domain ------------------------

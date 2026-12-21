@@ -35,6 +35,7 @@ from .helpers import (
     exception_to_structured_error,
     raise_core_refusal,
     raise_tool_error,
+    tool_error_from_response,
     ws_failure_code,
 )
 from .no_component import refuse_in_embedded, taking_no_component_path
@@ -448,14 +449,18 @@ def raise_malformed_reply(
 
 def _raise_not_an_administrator() -> NoReturn:
     """The component serves administrators only. Never try another route."""
-    exception_to_structured_error(
-        HomeAssistantAdminRequiredError(
-            "The ha_mcp_tools component serves administrators only and this "
-            "token's user is not an administrator"
-        ),
-        context={"component_path": INFO_COMMAND},
-        suggestions=["Check the Home Assistant token"],
+    refusal = HomeAssistantAdminRequiredError(
+        "The ha_mcp_tools component serves administrators only and this "
+        "token's user is not an administrator"
     )
+    raise tool_error_from_response(
+        exception_to_structured_error(
+            refusal,
+            context={"component_path": INFO_COMMAND},
+            suggestions=["Check the Home Assistant token"],
+            raise_error=False,
+        )
+    ) from refusal
 
 
 async def get_component_caps(

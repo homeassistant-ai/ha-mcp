@@ -249,11 +249,18 @@ async def call_mcp_tools_service(
 ) -> Any:
     """Call an ha_mcp_tools.* service with the caller token injected.
 
+    The handshake is asked on every call: the component keeps its token across
+    an update, so a cached token says nothing about its version. These services
+    have no no-component route for ``legacy_component_fallback`` to open.
+
     On `unauthorized` response (token rotation or stale cache): refetch the
     token from the bootstrap service and retry once. Subsequent unauthorized
     responses are returned as-is — the wrapper tool surfaces the error.
     """
     token = await _ensure_caller_token(client)
+    caps = await get_component_caps(client)
+    if caps is not None and caps.outdated:
+        raise_component_outdated(caps.component_version)
     payload = dict(service_data)
     payload[CALLER_TOKEN_FIELD] = token
     result = await client.call_service(
