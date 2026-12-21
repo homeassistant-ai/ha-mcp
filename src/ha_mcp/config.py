@@ -122,7 +122,7 @@ def set_embedded_connection(
     token: str,
     verify_ssl: bool | None = None,
     config_dir: str | None = None,
-    llm_api_enabled: bool | None = None,
+    llm_api_enabled: bool = False,
 ) -> None:
     """Register the in-process HA connection for embedded mode.
 
@@ -168,10 +168,7 @@ def set_embedded_connection(
         _EMBEDDED_CONNECTION.pop("config_dir", None)
     else:
         _EMBEDDED_CONNECTION["config_dir"] = config_dir
-    if llm_api_enabled is None:
-        _EMBEDDED_CONNECTION.pop("llm_api_enabled", None)
-    else:
-        _EMBEDDED_CONNECTION["llm_api_enabled"] = llm_api_enabled
+    _EMBEDDED_CONNECTION["llm_api_enabled"] = llm_api_enabled
     if _settings is not None:
         _apply_embedded_connection(_settings)
 
