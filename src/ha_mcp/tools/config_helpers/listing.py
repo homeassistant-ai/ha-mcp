@@ -10,7 +10,8 @@ carry.
 
 from typing import Any, NoReturn
 
-from ...client.exceptions import HomeAssistantCommandError
+from ..._vendor.fastmcp.exceptions import ToolError
+from ...client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import install_hint_if_absent
 from ..component_api import ask_component, get_component_caps
@@ -192,8 +193,12 @@ async def yaml_helper(client: Any, entity_id: str) -> dict[str, Any] | None:
 
 async def yaml_helper_hint(client: Any, entity_id: str) -> list[str]:
     """The hint added to Home Assistant's answer when ``entity_id`` is a
-    helper configured in YAML, as ha_config_list_helpers lists it."""
-    record = await yaml_helper(client, entity_id)
+    helper configured in YAML, as ha_config_list_helpers lists it. A read that
+    fails adds no hint, so it never replaces the answer it would annotate."""
+    try:
+        record = await yaml_helper(client, entity_id)
+    except ToolError, HomeAssistantError:
+        return []
     if record is None:
         return []
     return [

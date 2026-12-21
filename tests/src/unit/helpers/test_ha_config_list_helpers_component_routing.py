@@ -399,6 +399,39 @@ async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
         ), body
 
 
+def _source_fails(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("entity/source failed")
+
+
+async def test_a_failed_hint_read_keeps_the_lookups_own_answer(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The YAML hint is read only to annotate an answer: when that read fails,
+    the set still answers with the lookup's own error, without the hint."""
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
+    assert await async_setup_component(
+        hass,
+        "template",
+        {"template": [{"sensor": [{"name": "Yaml Sensor", "state": "{{ 3 }}"}]}]},
+    )
+    await hass.async_block_till_done()
+
+    with (
+        before_handling(hass, "entity/source", _source_fails),
+        pytest.raises(ToolError) as exc,
+    ):
+        await HelperConfigTools(component_core_client).ha_config_set_helper(
+            helper_type="template",
+            helper_id="sensor.yaml_sensor",
+            config={"state": "{{ 4 }}"},
+        )
+
+    body = error_body(exc)
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND", body
+    assert not any("editable: false" in s for s in body["error"]["suggestions"])
+
+
 async def test_without_the_component_cores_list_is_served_as_sent(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:
