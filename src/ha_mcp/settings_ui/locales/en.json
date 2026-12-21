@@ -317,7 +317,7 @@
     "backup.fields.auto_backup_retain_per_entity.label": "Auto-backup retention (per entity)",
     "backup.fields.auto_backup_retain_per_entity.help": "The most snapshots kept per entity. Each new capture removes the oldest snapshots above this number.",
     "backup.fields.auto_backup_dir.label": "Backup directory override",
-    "backup.fields.auto_backup_dir.help": "Leave empty for the default: /data/ha_mcp_backups in the App (add-on), otherwise the backups/ subdirectory of the ha-mcp data directory. The directory in use is shown in the backup status. Or enter an absolute path, such as ~/.local/share/ha_mcp/backups to restore snapshots an earlier release kept there.",
+    "backup.fields.auto_backup_dir.help": "Leave empty for the default: /data/ha_mcp_backups in the App (add-on), otherwise the backups/ subdirectory of the ha-mcp data directory. The directory in use is shown in the backup status. Or enter an absolute path.",
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Calendar lookahead (days)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "How far ahead to query calendar events for pre-edit snapshots.",
     "backup.fields.enable_snapshot_delete.label": "Allow snapshot deletion",

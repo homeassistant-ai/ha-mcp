@@ -10,8 +10,7 @@ Storage path resolution
 exists), else ``<data dir>/backups`` where the data dir is what
 ``utils.data_paths.get_data_dir`` resolves (``HA_MCP_CONFIG_DIR``,
 ``~/.ha-mcp``, or the tmpdir fallback). Snapshots under the pre-#2372 default
-``~/.local/share/ha_mcp/backups`` are read only when ``auto_backup_dir`` names
-that directory.
+``~/.local/share/ha_mcp/backups`` are read on request, as ``previous:<name>``.
 
 File format
 -----------
@@ -391,6 +390,8 @@ _BLUEPRINT_SNAPSHOT_DOMAIN = re.compile(r"blueprint_(\w+)", re.ASCII)
 # ":" never appears in a real snapshot filename (see ``_FILENAME_RE``), so the
 # prefix is an unambiguous routing discriminator.
 LEGACY_PREFIX = "legacy:"
+# A snapshot in the pre-#2372 default folder, read on request only.
+PREVIOUS_PREFIX = "previous:"
 
 
 # ----------------------------- handler protocol -----------------------------
@@ -442,6 +443,13 @@ def _now_iso() -> str:
 _ADDON_BACKUP_DIR = Path("/data/ha_mcp_backups")
 
 
+def previous_default_dir() -> Path:
+    """The non-add-on default before #2372, outside the data dir."""
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "ha_mcp" / "backups"
+
+
 def resolve_default_dir() -> Path:
     """Pick a sane default backup directory for the current deployment mode.
 
@@ -452,8 +460,8 @@ def resolve_default_dir() -> Path:
     ``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups``, sat outside that
     volume: under a ``read_only`` root it was EROFS, which fails the mandatory
     pre-write snapshots closed, and on a writable root the snapshots were
-    discarded with the container (#2372). Snapshots left there are restored by
-    setting ``auto_backup_dir`` to it.
+    discarded with the container (#2372). Snapshots left there are read with a
+    ``previous:`` name; new ones are never written there.
     """
     if os.environ.get("SUPERVISOR_TOKEN") and _ADDON_BACKUP_DIR.parent.is_dir():
         return _ADDON_BACKUP_DIR
@@ -1258,8 +1266,10 @@ class BackupManager:
         domain: str | None = None,
         entity_id: str | None = None,
         limit: int | None = None,
+        previous: bool = False,
     ) -> list[dict[str, Any]]:
-        if not self._dir.exists():
+        root = previous_default_dir() if previous else self._dir
+        if not root.exists():
             return []
         # ``entity_id`` comparison: filenames hold the sanitized form (see
         # ``_safe_entity_id``: any char outside ``[A-Za-z0-9._-]`` becomes ``_``),
@@ -1278,7 +1288,7 @@ class BackupManager:
         out: list[dict[str, Any]] = []
         # Newest first by capture time — see ``_snapshot_order`` for why the
         # filename itself is not the key.
-        for path in sorted(self._dir.glob("*.yaml"), key=_snapshot_order, reverse=True):
+        for path in sorted(root.glob("*.yaml"), key=_snapshot_order, reverse=True):
             row = self._listing_row(
                 path, domain=domain, safe_filter=safe_filter, entity_id=entity_id
             )
@@ -1362,6 +1372,8 @@ class BackupManager:
         return data
 
     def delete_snapshot(self, name: str) -> Path:
+        if name.startswith(PREVIOUS_PREFIX):
+            raise ValueError("Snapshots in the previous backup folder are read-only")
         path = self._resolve_snapshot_path(name)
         with self._snapshot_pin_lock:
             if name in self._protected_snapshot_names:
@@ -1420,14 +1432,18 @@ class BackupManager:
         """Validate a snapshot name and return its absolute Path.
 
         Rejects any name that contains path separators or escapes the
-        backup directory.
+        backup directory; a ``previous:`` name is looked up in the pre-#2372
+        default folder.
         """
+        root = self._dir
+        if name.startswith(PREVIOUS_PREFIX):
+            name, root = name[len(PREVIOUS_PREFIX) :], previous_default_dir()
         if not name or os.sep in name or "/" in name or ".." in name:
             raise ValueError(f"Invalid snapshot name: {name!r}")
-        path = (self._dir / name).resolve()
-        # Defence-in-depth: post-resolve, verify still under backup_dir.
+        path = (root / name).resolve()
+        # Defence-in-depth: post-resolve, verify still under its folder.
         try:
-            path.relative_to(self._dir.resolve())
+            path.relative_to(root.resolve())
         except ValueError as err:
             raise ValueError(f"Invalid snapshot name: {name!r}") from err
         if not path.is_file():
