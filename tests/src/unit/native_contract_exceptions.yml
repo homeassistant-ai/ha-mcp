@@ -1489,6 +1489,11 @@ exceptions:
   symbol: resolve_bulk_selector
   expr: warnings.append(f"{hidden_count} matching entit{('y was' if hidden_count == 1 else 'ies were')} hidden by the entity visibility filter and excluded from this result.")
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/backup.py
+  rule: refusal
+  symbol: _previous_dir_name
+  expr: "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f'from_previous_dir reads the previous backup folder; edits.{action} works on the current one only.', context={'action': action})"
+  reason: HA-MCP's own read-only rule for the pre-#2372 backup folder; Home Assistant has no part in it.
 - path: src/ha_mcp/tools/component_api.py
   rule: core-value
   symbol: _entry_error
