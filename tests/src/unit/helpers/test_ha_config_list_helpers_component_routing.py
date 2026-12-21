@@ -22,7 +22,6 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.components.websocket_api import commands as core_ws_commands
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -38,6 +37,7 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._assist_pipeline_core import core_result
+from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._client_spies import sent_commands
 from .._command_faults import before_handling
 from .._routing_core import (
@@ -49,6 +49,12 @@ from .._routing_core import (
     setup_storage_booleans,
 )
 from .._tool_errors import error_body
+
+
+@pytest.fixture(autouse=True)
+def _fresh_frontend(fresh_card_state: None) -> None:
+    """The listing runs the installed frontend's Helpers page code."""
+
 
 CONFIG_ENTRIES = "ha_mcp_tools/config_entries"
 HELPERS_LIST = "ha_mcp_tools/helpers_list"
@@ -470,8 +476,8 @@ async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
         ), body
 
 
-def _source_fails(msg: dict[str, Any]) -> None:
-    raise HomeAssistantError("entity/source failed")
+def _rows_fail(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("helper page rows failed")
 
 
 async def test_a_failed_hint_read_keeps_the_lookups_own_answer(
@@ -489,7 +495,7 @@ async def test_a_failed_hint_read_keeps_the_lookups_own_answer(
     await hass.async_block_till_done()
 
     with (
-        before_handling(hass, "entity/source", _source_fails),
+        before_handling(hass, "ha_mcp_tools/helper_page_rows", _rows_fail),
         pytest.raises(ToolError) as exc,
     ):
         await HelperConfigTools(component_core_client).ha_config_set_helper(
@@ -754,19 +760,14 @@ async def test_all_types_passes_on_a_refusal_other_than_a_missing_type(
     assert "store unreadable" in body["error"]["message"]
 
 
-async def test_all_types_with_unreadable_helper_descriptions_is_an_error(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+async def test_all_types_with_unreadable_helper_page_rows_is_an_error(
+    hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    async def fail(*args: Any, **kwargs: Any) -> Any:
-        raise HomeAssistantError("descriptions unavailable")
+    with before_handling(hass, "ha_mcp_tools/helper_page_rows", _rows_fail):
+        body = await _rejected(client, helper_type="all")
 
-    monkeypatch.setattr(core_ws_commands, "async_get_integration_descriptions", fail)
-
-    body = await _rejected(client, helper_type="all")
-
-    assert body["helper_type"] == "all"
-    assert "descriptions unavailable" in body["error"]["message"]
-    assert body["ha_error_code"] == "home_assistant_error"
+    assert body["component_path"] == "ha_mcp_tools/helper_page_rows"
+    assert "helper page rows failed" in body["error"]["message"]
 
 
 async def test_all_types_without_the_component_is_an_error(

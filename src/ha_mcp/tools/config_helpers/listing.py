@@ -14,9 +14,9 @@ from ..._vendor.fastmcp.exceptions import ToolError
 from ...client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import install_hint_if_absent
-from ..component_api import ask_component, get_component_caps
+from ..component_api import ask_component
 from ..component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
-from ..helper_flows import core_helper_domains, helper_integration_domains
+from ..helper_flows import core_helper_domains
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..response_helpers import build_pagination_metadata
 
@@ -130,62 +130,34 @@ async def _flow_helper_records(
 
 
 async def _yaml_helper_records(
-    client: Any, helper_type: str | None, records: list[dict[str, Any]]
+    client: Any, helper_type: str | None
 ) -> list[dict[str, Any]]:
-    """Helpers configured in YAML, as Home Assistant's Helpers page lists them:
-    the state of each entity a helper integration provides (``entity/source``)
-    that Core does not mark ``editable``, leaving out restored states and the
-    entities of ``records`` (the stored items and config entries listed).
-    A domain whose config entries came without their entity rows is skipped."""
-    held = _held(records)
-    domains = await helper_integration_domains(client)
-    # Config entries read without their entity rows: their entities are unknown.
-    unknown = {r["domain"] for r in records if "entry_id" in r and "entities" not in r}
-    sources = await client.run_ws_command({"type": "entity/source"})
-    records = []
-    for state in await client.get_states():
-        entity_id = state.get("entity_id")
-        domain = (sources.get(entity_id) or {}).get("domain")
-        if domain not in domains or helper_type not in (None, domain):
-            continue
-        if domain in unknown:
-            continue
-        attributes = state.get("attributes") or {}
-        if (
-            entity_id in held
-            or attributes.get("editable")
-            or attributes.get("restored")
-        ):
-            continue
-        records.append(
-            {
-                "entity_id": entity_id,
-                "name": attributes.get("friendly_name", entity_id),
-                "editable": False,
-                "helper_type": domain,
-            }
-        )
-    return records
+    """Helpers configured in YAML: the rows Home Assistant's Helpers page lists
+    and does not mark editable, decided by the installed frontend's own code
+    (the component's ``helper_page_rows``)."""
+    answer = await ask_component(client, "helper_page_rows")
+    if answer is None:
+        return []
+    return [
+        {
+            "entity_id": row["entity_id"],
+            "name": row.get("name") or row["entity_id"],
+            "editable": False,
+            "helper_type": row["type"],
+        }
+        for row in answer["rows"]
+        if not row["editable"] and helper_type in (None, row["type"])
+    ]
 
 
 async def yaml_helper(client: Any, entity_id: str) -> dict[str, Any] | None:
     """The record ha_config_list_helpers lists for ``entity_id`` when it is a
     helper configured in YAML; None otherwise, and without the component."""
-    if await get_component_caps(client) is None:
-        return None
-    found = await ask_component(client, "registry_lookup", entity_ids=[entity_id])
-    entered = {
-        row["entity_id"]
-        for row in (found or {}).get("entities", [])
-        if row.get("config_entry_id")
-    }
     return next(
         (
-            record
-            for record in await _yaml_helper_records(
-                client, None, [{"entity": {"entity_id": e}} for e in entered]
-            )
-            if record["entity_id"] == entity_id
+            r
+            for r in await _yaml_helper_records(client, None)
+            if r["entity_id"] == entity_id
         ),
         None,
     )
@@ -213,13 +185,6 @@ def _without_type(record: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key != "helper_type"}
 
 
-def _held(records: list[dict[str, Any]]) -> set[str]:
-    """The entity_ids of stored items and config entries."""
-    held = {(r.get("entity") or {}).get("entity_id") for r in records}
-    held.update(e.get("entity_id") for r in records for e in r.get("entities") or [])
-    return {entity_id for entity_id in held if entity_id}
-
-
 async def _all_helper_records(client: Any) -> tuple[list[dict[str, Any]], list[str]]:
     """Every helper, each record with its ``helper_type`` beside.
 
@@ -239,7 +204,7 @@ async def _all_helper_records(client: Any) -> tuple[list[dict[str, Any]], list[s
         helpers.extend({**r, "helper_type": helper_type} for r in records)
         warnings.extend(w for w in type_warnings if w not in warnings)
     helpers.extend({**r, "helper_type": r["domain"]} for r in flow_helpers)
-    helpers.extend(await _yaml_helper_records(client, None, helpers))
+    helpers.extend(await _yaml_helper_records(client, None))
     return helpers, warnings
 
 
@@ -258,9 +223,7 @@ async def helper_records(
         if flows is None:
             _raise_flow_requires_component(helper_type)
         records, warnings = flows
-    if await get_component_caps(client) is None:
-        return records, warnings
-    yaml = await _yaml_helper_records(client, helper_type, records)
+    yaml = await _yaml_helper_records(client, helper_type)
     return [*records, *(_without_type(r) for r in yaml)], warnings
 
 

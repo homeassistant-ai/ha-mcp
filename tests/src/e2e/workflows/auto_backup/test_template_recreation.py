@@ -37,7 +37,7 @@ async def _options(mcp_client, entry_id):
         description="Template options are available",
     )
     return next(
-        row["options"] for row in data["helpers"] if row["entry_id"] == entry_id
+        row["options"] for row in data["helpers"] if row.get("entry_id") == entry_id
     )
 
 
@@ -89,8 +89,9 @@ async def _assert_collision_refused(
     helpers_after = await mcp.call_tool_success(
         "ha_config_list_helpers", {"helper_type": "template"}
     )
-    assert {row["entry_id"] for row in helpers_after["helpers"]} == {
-        row["entry_id"] for row in helpers_before["helpers"]
+    # YAML template helpers are listed without an entry.
+    assert {row.get("entry_id") for row in helpers_after["helpers"]} == {
+        row.get("entry_id") for row in helpers_before["helpers"]
     }, "A collision must be refused before creating a replacement"
     await ha_client.delete_config_entry(blocker_id)
     entry_ids.remove(blocker_id)

@@ -572,6 +572,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "flow_outline",
         "flow_step",
         "helper_item",
+        "helper_page_rows",
         "helper_schemas",
         "helper_write",
         "helpers_list",
