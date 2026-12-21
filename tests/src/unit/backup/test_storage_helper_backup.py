@@ -308,4 +308,4 @@ async def test_a_storage_type_not_loaded_is_not_restored_as_a_flow_helper(
     with pytest.raises(HomeAssistantCommandError, match="Unknown command") as caught:
         await mgr.restore_snapshot(timer.name)
 
-    assert caught.value.restore_outcome["domain"] == "helper_timer"  # type: ignore[attr-defined]
+    assert vars(caught.value)["restore_outcome"]["domain"] == "helper_timer"
