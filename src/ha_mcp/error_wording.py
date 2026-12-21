@@ -168,6 +168,12 @@ def supervisor_invalid_options(reason: str, slug: str) -> bool:
     return reason.startswith(f"App {slug} has invalid options: ")
 
 
+# Supervisor checks what it is sent, and an app's saved options, with voluptuous.
+# Its ``humanize_error`` ends in the refused value's ``repr``: for options, which
+# fail without a path, all of them.
+REFUSED_MAPPING = re.compile(r"(?<=\. Got )\{.*")
+
+
 def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:
     """The plain 404 of the Supervisor's router for a path it does not serve;
     Core's bridge relays the text as ``unknown_error`` and drops the status."""

@@ -11,6 +11,7 @@ surfaces stop returning operator secrets verbatim:
    entry are never touched, and option names are never guessed at. The only
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
+   The options Supervisor prints when it refuses them are replaced as a whole.
 2. **Integration options**: an integration's forms mark the password fields.
    ``ha_get_integration`` opens no flow (#2987) and reads the forms the
    integration declares; which values it also replaces when a form cannot be
@@ -63,6 +64,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
+from .error_wording import REFUSED_MAPPING
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -232,9 +234,7 @@ def _is_secret_option(
     )
 
 
-def redact_addon_info(
-    addon: dict[str, Any], slug: str
-) -> tuple[dict[str, Any], list[str]]:
+def redact_addon_info(addon: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Redacted copy of a Supervisor ``/addons/<slug>/info`` result, and warnings.
 
     Registers the app's secret values for the known-value scrub. Without a
@@ -245,6 +245,7 @@ def redact_addon_info(
     schema = addon.get("schema")
     if not isinstance(options, dict) or not options:
         return addon, []
+    slug = addon["slug"]
     listed = _operator_listed_option_keys(slug)
     if not isinstance(schema, list) or not schema:
         # Every value is masked here, but only listed ones are known secrets
@@ -282,53 +283,16 @@ def redact_addon_info(
     return {**addon, "options": redacted}, warnings
 
 
-def scrub_addon_option_values(text: str, addon: dict[str, Any], slug: str) -> str:
-    """``text`` with every quoted secret option value of the app replaced.
+def redact_refused_options(text: str) -> str:
+    """``text`` from Supervisor without the options it prints on refusing them.
 
-    Supervisor's options check quotes the saved value that fails the schema,
-    as voluptuous's ``humanize_error`` prints it: the ``repr`` of the option
-    or group at the failing path, cut to a prefix past
-    ``_HUMANIZED_VALUE_LENGTH``. The known-value scrub matches only
-    whole values of six characters or more, so a short password or a cut one
-    would pass it. Each option or group whose redacted copy differs is
-    replaced in both printed forms by its redacted copy's.
+    The secret ones are among them, and the known-value scrub misses one that
+    is short, not seen before or cut off by the message's length limit. The
+    reason in front of them stays; for a device option it can quote the value.
     """
-    options = addon.get("options")
-    if not isinstance(options, dict):
+    if not redaction_enabled():
         return text
-    redacted = redact_addon_info(addon, slug)[0]["options"]
-    swaps: dict[str, str] = {}
-    for shown, safe in _changed_option_nodes(options, redacted):
-        swaps[repr(shown)] = repr(safe)
-        swaps[_humanized(repr(shown))] = _humanized(repr(safe))
-    for printed in sorted(swaps, key=len, reverse=True):
-        text = text.replace(printed, swaps[printed])
-    return text
-
-
-# voluptuous.humanize.MAX_VALIDATION_ERROR_ITEM_LENGTH, the default
-# Supervisor's options check prints with; voluptuous is not a server dependency.
-_HUMANIZED_VALUE_LENGTH = 500
-
-
-def _humanized(printed: str) -> str:
-    """``printed`` as ``humanize_error`` shows it: cut past its length limit."""
-    if len(printed) <= _HUMANIZED_VALUE_LENGTH:
-        return printed
-    return printed[: _HUMANIZED_VALUE_LENGTH - 3] + "..."
-
-
-def _changed_option_nodes(shown: Any, safe: Any) -> Iterator[tuple[Any, Any]]:
-    """Each option value or group, paired with its redacted copy where they differ."""
-    if shown == safe:
-        return
-    yield shown, safe
-    if isinstance(shown, dict) and isinstance(safe, dict):
-        for key in shown.keys() & safe.keys():
-            yield from _changed_option_nodes(shown[key], safe[key])
-    elif isinstance(shown, list) and isinstance(safe, list) and len(shown) == len(safe):
-        for item, copy in zip(shown, safe, strict=True):
-            yield from _changed_option_nodes(item, copy)
+    return REFUSED_MAPPING.sub(REDACTED_SET, text)
 
 
 def _redact_addon_options(

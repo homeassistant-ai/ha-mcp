@@ -990,11 +990,6 @@ exceptions:
   expr: 'warnings.append(f"Supervisor refused the {part}: {answer[''error'']}")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/app_reads.py
-  rule: string-list
-  symbol: <module>
-  expr: _TEXT_PARTS = ('changelog', 'documentation')
-  reason: Part names of ha_get_app's own parameter.
-- path: src/ha_mcp/tools/app_reads.py
   rule: result-prose
   symbol: get_addon_details
   expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy()}")
@@ -3753,11 +3748,6 @@ exceptions:
   rule: refusal
   symbol: AddOnTools.get_addon
   expr: 'create_validation_error(''include needs slug: it reads more about one app.'', parameter=''include'')'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_addons.py
-  rule: refusal
-  symbol: AddOnTools.get_addon
-  expr: 'create_validation_error(f"Invalid source: {source}. Must be ''installed'', ''available'' or ''registries''.", parameter=''source'', details=''Valid sources: installed, available, registries'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_addons.py
   rule: refusal

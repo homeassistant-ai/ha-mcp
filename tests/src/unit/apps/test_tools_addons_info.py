@@ -1,10 +1,9 @@
 """``ha_get_app``'s reads and ``ha_manage_app``'s config mode.
 
 Each test runs the tool against the stand-in Supervisor
-(``_tools_addons_core.py``) outside the app: an app's details and its log
-level, the installed and available listings with their statistics, the
-options write that merges with what the app already has, and the
-``redact_secrets`` toggle on both (issue 2157).
+(``_tools_addons_core.py``) outside the app: the installed and available
+listings with their statistics, the options write that merges with what the
+app already has, and the ``redact_secrets`` toggle on both (issue 2157).
 """
 
 from __future__ import annotations
@@ -13,22 +12,25 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from aiohasupervisor.models import (
     AddonsStats,
     AddonStage,
     AddonState,
     CpuArch,
     InstalledAddon,
+    Repository,
     StoreAddon,
     StoreInfo,
 )
 from aiohasupervisor.models.addons import AddonsConfigValidate, AddonsList
+from voluptuous.humanize import humanize_error
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_EMPTY, REDACTED_SET, known_secret_values
 
 from .._tool_errors import rejected_call_body
-from .._tools_addons_core import SLUG, Route, app_info, manage, read
+from .._tools_addons_core import SLUG, Route, app_info, manage, options_refusal, read
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
 from .._tools_addons_core import fresh_secrets as fresh_secrets
@@ -127,40 +129,6 @@ def _listing(*apps: InstalledAddon) -> dict[str, Any]:
     return AddonsList(addons=list(apps)).to_dict()
 
 
-class TestAnAppsDetails:
-    async def test_the_configured_log_level_is_surfaced(
-        self, core_route: Route
-    ) -> None:
-        core_route.supervisor.running(options={"log_level": "debug"})
-
-        result = await read(core_route.client, slug=SLUG)
-
-        assert result["log_level"] == "debug"
-
-    @pytest.mark.parametrize(("type_", "configured"), [("string", ""), ("integer", 42)])
-    async def test_an_unusable_log_level_falls_back_to_the_schema_default(
-        self, core_route: Route, type_: str, configured: object
-    ) -> None:
-        core_route.supervisor.running(
-            options={"log_level": configured}, schema=[_field("log_level", type_)]
-        )
-
-        result = await read(core_route.client, slug=SLUG)
-
-        assert result["log_level"] == "default"
-
-    async def test_an_app_without_a_log_level_reports_none(
-        self, core_route: Route
-    ) -> None:
-        core_route.supervisor.running(
-            options={"port": 1883}, schema=[_field("port", "integer")]
-        )
-
-        result = await read(core_route.client, slug=SLUG)
-
-        assert "log_level" not in result
-
-
 class TestListings:
     async def test_the_installed_listing_keeps_every_field_supervisor_lists(
         self, core_route: Route
@@ -185,7 +153,15 @@ class TestListings:
         """An installed store entry keeps both its installed and its latest
         version, and each repository its own fields."""
         store = StoreInfo(
-            repositories=[],
+            repositories=[
+                Repository(
+                    slug="core",
+                    name="Official apps",
+                    source="core",
+                    url="https://home-assistant.io/addons",
+                    maintainer="Home Assistant",
+                )
+            ],
             addons=[
                 _store_app("core_mosquitto", "6.5.2", "6.5.1"),
                 _store_app("core_never", "1.4.0", None),
@@ -226,7 +202,7 @@ class TestListings:
 
         assert result["summary"]["states"] == {"error": 1, "stopped": 1}
 
-    async def test_statistics_come_from_the_running_apps_only(
+    async def test_statistics_are_whole_and_name_the_apps_without_any(
         self, core_route: Route
     ) -> None:
         sup = core_route.supervisor
@@ -238,17 +214,16 @@ class TestListings:
                 _installed("parked", AddonState.STOPPED),
             ),
         )
-        sup.answer(
-            "GET", "/addons/matter/stats", _stats(cpu_percent=0.5, memory_usage=9)
-        )
+        measured = _stats(cpu_percent=0.5, network_rx=7, blk_write=9)
+        sup.answer("GET", "/addons/matter/stats", measured)
 
         result = await read(core_route.client, include_stats=True)
 
         stats = {entry["slug"]: entry["stats"] for entry in result["addons"]}
-        assert stats["matter"]["cpu_percent"] == 0.5
-        assert stats["matter"]["memory_usage"] == 9
-        assert stats["parked"] is None
-        assert ("GET", "/addons/parked/stats") not in sup.requests
+        assert stats == {"matter": measured, "parked": None}
+        [warning] = result["warnings"]
+        assert "parked (stopped)" in warning
+        assert "matter" not in warning
 
     async def test_one_apps_failed_statistics_leave_the_others(
         self, core_route: Route
@@ -358,6 +333,69 @@ class TestConfigMode:
         )
         assert "invalid candidate" in result["error"]["message"]
         assert core_route.supervisor.sent("POST", OPTIONS) == []
+
+    @pytest.mark.usefixtures("redact_on", "fresh_secrets")
+    async def test_a_refused_change_does_not_show_a_saved_secret(
+        self, core_route: Route
+    ) -> None:
+        """Supervisor prints the options it refuses, the saved ones among them,
+        and cuts them off inside this one."""
+        secret = "k9" * 300
+        core_route.supervisor.running(
+            options={"num": 1, "pw": secret},
+            schema=[_field("pw", format="password"), _field("num", "integer")],
+        )
+        message = options_refusal({"num": "x", "pw": secret}, "expected int")
+        core_route.supervisor.answer(
+            "POST",
+            OPTIONS + "/validate",
+            AddonsConfigValidate(valid=False, message=message, pwned=False).to_dict(),
+        )
+
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, options={"num": "x"})
+        )
+
+        assert body["error"]["message"] == f"expected int. Got {REDACTED_SET}"
+
+    @pytest.mark.usefixtures("redact_on")
+    async def test_a_change_refused_at_the_save_does_not_show_a_saved_secret(
+        self, core_route: Route
+    ) -> None:
+        """Only the save reloads secrets.yaml, so it can refuse what the check
+        before it accepted."""
+        saved = {"num": 1, "pw": "q7w"}
+        sup = core_route.supervisor
+        sup.running(
+            options=saved,
+            schema=[_field("pw", format="password"), _field("num", "integer")],
+        )
+        verdict = AddonsConfigValidate(valid=True, message="", pwned=False)
+        sup.answer("POST", OPTIONS + "/validate", verdict.to_dict())
+        refusal = f"App {SLUG} has invalid options: Unknown secret '{{port}}'"
+        sup.refuse("POST", OPTIONS, options_refusal(saved, refusal))
+
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, options={"num": 2})
+        )
+
+        assert f"{refusal}. Got {REDACTED_SET}" in body["error"]["message"]
+
+    @pytest.mark.usefixtures("redact_on")
+    async def test_a_refused_setting_keeps_the_value_it_was_given(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running()
+        refusal = humanize_error(
+            {"boot": "sometimes"}, vol.Invalid("expected AppBoot", ["boot"])
+        )
+        core_route.supervisor.refuse("POST", OPTIONS, refusal)
+
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, configuration={"boot": "sometimes"})
+        )
+
+        assert ". Got 'sometimes'" in body["error"]["message"]
 
     async def test_reset_submits_native_null_without_validating_old_options(
         self, core_route: Route
@@ -885,19 +923,6 @@ class TestRedaction:
 
         # The replaced value may still be in logs captured before the write.
         assert {"github_pat_BRANDNEW", LIVE_SECRET} <= set(known_secret_values())
-
-    async def test_a_password_log_level_surfaces_only_its_placeholder(
-        self, core_route: Route, redact_on: None, fresh_secrets: None
-    ) -> None:
-        core_route.supervisor.running(
-            options={"log_level": "secret-log-pw"},
-            schema=[_field("log_level", format="password")],
-        )
-
-        result = await read(core_route.client, slug=SLUG)
-
-        assert result["log_level"] == REDACTED_SET
-        assert result["addon"]["options"]["log_level"] == REDACTED_SET
 
     async def test_an_app_without_a_schema_has_every_option_hidden(
         self, core_route: Route, redact_on: None, fresh_secrets: None

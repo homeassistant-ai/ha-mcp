@@ -37,6 +37,7 @@ from ..errors import (
     create_validation_error,
 )
 from ..redaction import (
+    redact_refused_options,
     redaction_enabled,
     register_known_secret_values,
 )
@@ -72,6 +73,7 @@ from .app_reads import (
     list_addons,
     list_available_addons,
     note_unstored_options,
+    post_checking_options,
 )
 from .app_supervisor_calls import (
     _raise_supervisor_write_outcome_unknown,
@@ -83,6 +85,7 @@ from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    structured_error_body,
     tool_error_from_response,
     validate_identifier_not_empty,
 )
@@ -1214,15 +1217,6 @@ def _app_http_result(
     return result
 
 
-def _tool_error_payload(exc: ToolError) -> dict[str, Any] | None:
-    """The structured error a ToolError carries, when it carries one."""
-    try:
-        payload = json.loads(str(exc))
-    except ValueError:
-        return None
-    return payload if isinstance(payload.get("error"), dict) else None
-
-
 class AddOnTools:
     """Encapsulates app (add-on) management logic for ha_get_app and ha_manage_app.
 
@@ -1256,26 +1250,12 @@ class AddOnTools:
                 )
             )
 
-        effective_source = (source or "installed").lower()
-
-        if effective_source == "registries":
+        if source == "registries":
             reply = await _supervisor_api_call(self._client, "/docker/registries")
             return {"success": True, "registries": reply["result"]["registries"]}
-        if effective_source == "available":
-            result = await list_available_addons(self._client, repository, query)
-        elif effective_source == "installed":
-            result = await list_addons(self._client, include_stats)
-        else:
-            raise_tool_error(
-                create_validation_error(
-                    f"Invalid source: {source}. Must be 'installed', 'available' "
-                    "or 'registries'.",
-                    parameter="source",
-                    details="Valid sources: installed, available, registries",
-                )
-            )
-
-        return result
+        if source == "available":
+            return await list_available_addons(self._client, repository, query)
+        return await list_addons(self._client, include_stats)
 
     @staticmethod
     def _validate_manage_mode(path: str | None, config_data: dict[str, Any]) -> None:
@@ -1423,17 +1403,13 @@ class AddOnTools:
         if key in self._SELF_STOPPING_ACTIONS and is_running_in_addon():
             await self._reject_self_change_in_addon(slug, key)
         try:
-            await _supervisor_api_call(
-                self._client,
-                endpoint,
-                method="POST",
-                timeout=timeout,
-                data=action_options,
+            await post_checking_options(
+                self._client, endpoint, action_options, timeout=timeout
             )
         except ToolError as exc:
             # Supervisor refuses an app updating itself; its update entity
             # installs the update instead.
-            payload = _tool_error_payload(exc)
+            payload = structured_error_body(exc)
             if key == "update" and is_running_in_addon() and payload:
                 payload["error"].setdefault("suggestions", []).insert(
                     0,
@@ -1462,7 +1438,7 @@ class AddOnTools:
         try:
             info = await _supervisor_api_call(self._client, f"/addons/{slug}/info")
         except (ToolError, HomeAssistantConnectionError) as exc:
-            payload = _tool_error_payload(exc) if isinstance(exc, ToolError) else None
+            payload = structured_error_body(exc) if isinstance(exc, ToolError) else None
             cause = payload["error"].get("message") if payload else str(exc)
             result["warnings"] = [
                 f"Supervisor accepted the {key}, but reading the app's state "
@@ -1896,7 +1872,7 @@ class AddOnTools:
                 data={"protected": protected},
             )
         except ToolError as exc:
-            payload = _tool_error_payload(exc)
+            payload = structured_error_body(exc)
             if not saved or payload is None:
                 raise
             payload["saved_fields"] = saved
@@ -1922,8 +1898,8 @@ class AddOnTools:
         mode is saved by its own endpoint, as the Apps page does."""
         protected = config_data.pop("protected", None)
         if config_data:
-            await _supervisor_api_call(
-                self._client, f"/addons/{slug}/options", method="POST", data=config_data
+            await post_checking_options(
+                self._client, f"/addons/{slug}/options", config_data
             )
         if protected is not None:
             await self._save_protection(slug, protected, saved=list(config_data))
@@ -1970,6 +1946,7 @@ class AddOnTools:
                     data=candidate,
                 )
                 verdict = validation["result"]
+                verdict["message"] = redact_refused_options(verdict["message"])
                 if verdict.get("valid") is not True:
                     raise_tool_error(
                         create_validation_error(
@@ -2594,10 +2571,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             Literal["installed", "available", "registries"] | None,
             Field(
                 description="App (add-on) source. 'registries' lists the container "
-                "registries Supervisor holds a login for (hostname and username). "
-                "Rows are Supervisor's own: 'version' is the installed version "
-                "(null for a store app that is not installed) and "
-                "'version_latest' the one an install or update brings.",
+                "registries Supervisor holds a login for (hostname and username).",
                 default=None,
             ),
         ] = None,
@@ -2613,14 +2587,16 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
         include_stats: Annotated[
             bool,
             Field(
-                description="Include CPU/memory usage statistics (only for source='installed')",
+                description="Include each started app's CPU, memory, network and "
+                "disk statistics (only for source='installed')",
                 default=False,
             ),
         ] = False,
         repository: Annotated[
             str | None,
             Field(
-                description="Filter by repository slug, e.g., 'core', 'community' (only for source='available')",
+                description="Filter by repository slug, as the result's "
+                "'repositories' lists them (only for source='available')",
                 default=None,
             ),
         ] = None,
@@ -2637,7 +2613,8 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             JSON_STRING_COERCION,
             Field(
                 description="Only with slug: more of Supervisor's data on the app. "
-                "'changelog' and 'documentation' are the app's own Markdown; "
+                "'changelog' and 'documentation' are the app's own Markdown, or "
+                "Supervisor's text that it found none; "
                 "'availability' says whether it can be installed on this system "
                 "and Supervisor's reason when not; 'options_check' is "
                 "Supervisor's check of the saved options. Needs the ha_mcp_tools "
@@ -2652,6 +2629,10 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
         ``ha_manage_app``. Use ``slug`` for details, ``source="installed"`` for an
         inventory, ``source="available"`` for store discovery, or
         ``source="registries"`` for the container registry logins.
+
+        Rows are Supervisor's own: ``version`` is the installed version (null for
+        a store app that is not installed), ``version_latest`` the one an install
+        or update brings.
 
         Requires Home Assistant OS or Supervised.
         """

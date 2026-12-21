@@ -1,4 +1,4 @@
-"""Supervisor reads behind ``ha_get_app``: one app's details and the lists."""
+"""Supervisor reads behind ``ha_get_app``, and its refusals of an app's options."""
 
 import asyncio
 import logging
@@ -11,8 +11,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantClient
 from ..redaction import (
     redact_addon_info,
+    redact_refused_options,
     redaction_enabled,
-    scrub_addon_option_values,
 )
 from .app_supervisor_calls import (
     _bounded_supervisor_text,
@@ -22,6 +22,7 @@ from .app_supervisor_calls import (
 )
 from .component_advice import component_remedy
 from .component_api import ask_component
+from .helpers import structured_error_body, tool_error_from_response
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +35,9 @@ async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, An
         slug: App slug (e.g., "<prefix>_nodered")
 
     Returns:
-        Dictionary with app details including ingress info, state, options, etc.
-        Top-level ``log_level`` is surfaced when the app exposes one via its
-        Supervisor options or schema (e.g., ``"debug"``, ``"info"``, etc.).
+        Supervisor's info on the app under ``addon``.
     """
-    return _info_result(await _read_info(client, slug), slug)
+    return _info_result(await _read_info(client, slug))
 
 
 async def _read_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
@@ -48,24 +47,36 @@ async def _read_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
     return addon
 
 
-def _info_result(addon: dict[str, Any], slug: str) -> dict[str, Any]:
+def _info_result(addon: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {"success": True, "addon": addon}
 
     if redaction_enabled():
-        result["addon"], warnings = redact_addon_info(addon, slug)
+        result["addon"], warnings = redact_addon_info(addon)
         if warnings:
             result["warnings"] = warnings
-
-    # Extracted AFTER redaction so an app (add-on) that schema-marks log_level as
-    # a password surfaces the sentinel here, never the live value.
-    log_level = _extract_addon_log_level(result["addon"])
-    if log_level is not None:
-        result["log_level"] = log_level
 
     return result
 
 
-_TEXT_PARTS = ("changelog", "documentation")
+async def post_checking_options(
+    client: HomeAssistantClient,
+    endpoint: str,
+    data: dict[str, Any] | None,
+    timeout: int | None = None,
+) -> None:
+    """POST to an endpoint where Supervisor checks the app's options; its
+    refusal is raised without the options it prints when secrets are redacted."""
+    try:
+        await _supervisor_api_call(
+            client, endpoint, method="POST", data=data, timeout=timeout
+        )
+    except ToolError as exc:
+        payload = structured_error_body(exc)
+        if payload is None:
+            raise
+        error = payload["error"]
+        error["message"] = redact_refused_options(error["message"])
+        raise tool_error_from_response(payload) from exc
 
 
 async def get_addon_details(
@@ -74,29 +85,26 @@ async def get_addon_details(
     """``get_addon_info``, plus the ``include`` parts the component reads over
     Core's own Supervisor client (``ha_mcp_tools/app_details``)."""
     raw = await _read_info(client, slug)
-    result = _info_result(raw, slug)
+    result = _info_result(raw)
     if not include:
         return result
     include = list(dict.fromkeys(include))
     warnings: list[str] = result.setdefault("warnings", [])
     addon = result["addon"]
     # Supervisor answers a missing changelog or documentation with a 200 and
-    # its own "not found" text, so ask only for what ``info`` says exists. Its
-    # info on an app that is not installed has no ``changelog`` flag.
-    parts = [
-        part for part in include if part not in _TEXT_PARTS or addon.get(part) is True
-    ]
+    # its own "not found" text, so what ``info`` says is missing is not asked
+    # for. Its info on an app that is not installed has no ``changelog`` flag,
+    # so it is asked, and either text is the result.
+    parts = [part for part in include if addon.get(part) is not False]
     warnings.extend(
         f"Supervisor does not list a {part} for app {slug!r}"
         for part in include
         if part not in parts
     )
     reply = (
-        # ``self`` names the calling app only on Supervisor's ``/addons`` API;
-        # the store routes the component reads know it by its own slug.
-        await ask_component(
-            client, "app_details", slug=raw.get("slug") or slug, parts=parts
-        )
+        # Supervisor resolves ``self`` for the app that asks. The component asks
+        # from Core, so it needs the app's own slug.
+        await ask_component(client, "app_details", slug=raw["slug"], parts=parts)
         if parts
         else {}
     )
@@ -113,10 +121,8 @@ async def get_addon_details(
                 warnings.append(f"Supervisor refused the {part}: {answer['error']}")
             if "text" in answer:
                 result[part] = _bounded_supervisor_text(answer["text"])
-            elif part == "options_check" and redaction_enabled():
-                message = scrub_addon_option_values(
-                    answer.get("message", ""), raw, slug
-                )
+            elif "message" in answer:
+                message = redact_refused_options(answer["message"])
                 result[part] = {**answer, "message": message}
             else:
                 result[part] = answer
@@ -125,34 +131,8 @@ async def get_addon_details(
     return result
 
 
-def _extract_addon_log_level(addon: dict[str, Any]) -> str | None:
-    """Return the app (add-on)'s configured log level, if any.
-
-    Checks the app's current options first (``options.log_level`` — what the
-    user set), then falls back to the schema (Supervisor serializes ``schema``
-    as a list of ``{name, type, ...}`` field descriptors) so apps that ship a
-    log_level option without a value still surface ``"default"``. Returns
-    ``None`` when the app exposes no log_level option at all.
-
-    The lower-case ``"default"`` is the literal Supervisor sentinel.
-    """
-    options = addon.get("options")
-    if isinstance(options, dict):
-        level = options.get("log_level")
-        if isinstance(level, str) and level.strip():
-            return level
-
-    schema = addon.get("schema")
-    if isinstance(schema, list) and any(
-        isinstance(item, dict) and item.get("name") == "log_level" for item in schema
-    ):
-        return "default"
-
-    return None
-
-
 def _running_addon_slugs(addons: list[dict[str, Any]]) -> list[str]:
-    """Return valid slugs for installed apps that Supervisor reports as running."""
+    """Return valid slugs for installed apps that Supervisor reports as started."""
     running_slugs: list[str] = []
     for addon in addons:
         if addon.get("state") != "started":
@@ -168,7 +148,12 @@ async def list_addons(
     client: HomeAssistantClient, include_stats: bool = False
 ) -> dict[str, Any]:
     """Supervisor's installed apps, each row as Supervisor lists it, with
-    ``stats`` from ``/addons/<slug>/stats`` for a running app when asked."""
+    ``stats`` from ``/addons/<slug>/stats`` when asked.
+
+    Only started apps are asked, as on the Apps page: Supervisor refuses
+    statistics for an app that is not running, and Core, where the call goes
+    through it, logs each refusal as an error.
+    """
     response = await _supervisor_api_call(client, "/addons")
     addons: list[dict[str, Any]] = response["result"].get("addons", [])
 
@@ -191,9 +176,16 @@ async def list_addons(
             )
         )
         addons = [
-            {**addon, "stats": stats_by_slug.get(addon.get("slug", ""))}
-            for addon in addons
+            {**addon, "stats": stats_by_slug.get(addon["slug"])} for addon in addons
         ]
+        if skipped := [
+            f"{addon['slug']} ({addon['state']})"
+            for addon in addons
+            if addon["slug"] not in stats_by_slug
+        ]:
+            stats_warnings.append(
+                f"No statistics for apps that are not started: {', '.join(skipped)}"
+            )
 
     states = Counter(str(addon.get("state")) for addon in addons)
     result: dict[str, Any] = {

@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import pytest_socket
+import voluptuous as vol
 from aiohasupervisor.models import (
     AddonBoot,
     AddonStage,
@@ -56,6 +57,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
 from multidict import CIMultiDict
 from pytest_homeassistant.common import async_fire_time_changed
+from voluptuous.humanize import humanize_error
 
 from ha_mcp import redaction
 from ha_mcp._vendor.fastmcp import Client, FastMCP
@@ -408,6 +410,15 @@ class Supervisor:
         _, _, token, rest = path.split("/", 3)
         assert token == INGRESS_TOKEN
         return await self.target.handle(request, "/" + rest)
+
+
+def options_refusal(options: dict[str, Any], problem: str) -> str:
+    """What Supervisor says of ``options`` an app's schema refuses.
+
+    Its ``AppOptions`` raises without a path, so ``humanize_error`` prints all
+    the options after the problem, cut past 500 characters.
+    """
+    return str(humanize_error(options, vol.Invalid(problem)))
 
 
 def app_info(slug: str = SLUG, **changes: Any) -> dict[str, Any]:
