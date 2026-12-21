@@ -9,6 +9,7 @@ Tests the complete lifecycle of input_* helpers including:
 
 import json
 import logging
+import uuid
 
 import pytest
 
@@ -17,6 +18,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import (
     wait_for_condition,
     wait_for_entity_registration,
@@ -24,15 +26,6 @@ from ...utilities.wait_helpers import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _helper_key(helper: dict) -> str | None:
-    """Identify a helper record across pages.
-
-    Component-served records carry entity_id; legacy ones carry the storage id.
-    Neither is guaranteed on every record, so callers must handle None.
-    """
-    return helper.get("entity_id") or helper.get("id")
 
 
 def get_entity_id_from_response(data: dict, helper_type: str) -> str | None:
@@ -74,10 +67,9 @@ class TestInputBooleanCRUD:
     async def test_list_input_booleans_pagination(self, mcp_client, cleanup_tracker):
         """Test that limit/offset paginate the helper listing (issue #1869).
 
-        ha_config_list_helpers builds its envelope in one of four places and
-        slices at a single shared normalization point. Driven end-to-end because
-        the unit suite calls the tool function directly and so never exercises
-        the MCP parameter schema.
+        ha_config_list_helpers builds its envelope and slices it in one place
+        (helpers_response). Driven end-to-end because the unit suite calls the
+        tool function directly and so never exercises the MCP parameter schema.
 
         Every assertion holds against the response it came from rather than a
         baseline captured earlier: many other e2e modules create input_boolean
@@ -119,10 +111,8 @@ class TestInputBooleanCRUD:
         assert second["offset"] == 2
 
         # Offset advanced the window, so no record repeats across the pages.
-        # Records without either key are dropped rather than collected as None,
-        # which would collide across the pages and fail a correct listing.
-        first_ids = {k for h in first["helpers"] if (k := _helper_key(h))}
-        second_ids = {k for h in second["helpers"] if (k := _helper_key(h))}
+        first_ids = {h["id"] for h in first["helpers"]}
+        second_ids = {h["id"] for h in second["helpers"]}
         assert not (first_ids & second_ids), (
             f"pages must not overlap: {first_ids & second_ids}"
         )
@@ -180,11 +170,6 @@ class TestInputBooleanCRUD:
                 found_helper = helper
                 break
         assert found_helper, f"Created helper not found in list: {helper_name}"
-        # #1794: the list joins the entity registry, so each record carries the
-        # current entity_id (not just the storage id / creation name).
-        assert found_helper.get("entity_id") == entity_id, (
-            f"list_helpers should surface the current entity_id, got: {found_helper}"
-        )
         logger.info("Input boolean verified in list")
 
         # UPDATE
@@ -225,22 +210,29 @@ class TestInputBooleanCRUD:
             )
         logger.info("Input boolean deletion verified")
 
+    @pytest.mark.component_topology
     async def test_renamed_helper_surfaces_current_registry_values(
         self, mcp_client, cleanup_tracker
     ):
         """#1794 regression: after a rename the storage collection keeps the
         creation-time id/name, while ha_config_list_helpers must surface the
-        registry's current entity_id/name — and that surfaced entity_id must be a
-        working key for ha_config_set_helper.
+        registry's current entity_id/name beside them as ``entity`` — and that
+        surfaced entity_id must be a working key for ha_config_set_helper.
+        Without the component, Core's item goes out alone, with a warning.
 
         A dedicated test rather than an extension of the lifecycle case above:
         the rename swaps the entity_id, so folding it into that flow would leave
-        its later update/delete steps pointing at the stale id.
+        its later update/delete steps pointing at the stale id. The names are
+        unique per run: Core restores a deleted registry row (renamed
+        entity_id included) for a helper re-created with the same id, and
+        component_topology runs this twice against one instance on the
+        combined lanes.
         """
-        original_name = "E2E Rename Join"
-        original_entity_id = "input_boolean.e2e_rename_join"
-        new_entity_id = "input_boolean.e2e_rename_join_renamed"
-        new_name = "E2E Rename Join Renamed"
+        suffix = uuid.uuid4().hex[:8]
+        original_name = f"E2E Rename Join {suffix}"
+        original_entity_id = f"input_boolean.e2e_rename_join_{suffix}"
+        new_entity_id = f"{original_entity_id}_renamed"
+        new_name = f"E2E Rename Join Renamed {suffix}"
 
         # CREATE
         create_data = assert_mcp_success(
@@ -275,8 +267,8 @@ class TestInputBooleanCRUD:
             f"Renamed entity not registered: {new_entity_id}"
         )
 
-        # LIST — the join must surface the renamed entity_id/name; storage keeps
-        # its creation-time id/original_name (the exact divergence #1794 is about).
+        # LIST — Core's item keeps its creation-time id/name; the registry row
+        # beside it carries the renamed entity_id/name (the divergence of #1794).
         list_data = assert_mcp_success(
             await mcp_client.call_tool(
                 "ha_config_list_helpers", {"helper_type": "input_boolean"}
@@ -284,23 +276,28 @@ class TestInputBooleanCRUD:
             "List after rename",
         )
         record = next(
-            (
-                h
-                for h in list_data.get("helpers", [])
-                if h.get("original_name") == original_name
-            ),
+            (h for h in list_data.get("helpers", []) if h.get("name") == original_name),
             None,
         )
-        assert record, f"renamed helper not found by original_name: {list_data}"
-        assert record.get("entity_id") == new_entity_id, (
-            f"list must surface the renamed entity_id, got: {record}"
-        )
-        assert record.get("name") == new_name, (
-            f"list must surface the current display name, got: {record}"
-        )
-        assert record.get("entity_id") != f"input_boolean.{record.get('id')}", (
-            f"entity_id should diverge from the storage-id slug after rename: {record}"
-        )
+        assert record, f"renamed helper not found by its stored name: {list_data}"
+        if component_surface_available():
+            entity = record.get("entity") or {}
+            assert entity.get("entity_id") == new_entity_id, (
+                f"list must surface the renamed entity_id, got: {record}"
+            )
+            assert entity.get("name") == new_name, (
+                f"list must surface the current display name, got: {record}"
+            )
+            assert entity.get("entity_id") != f"input_boolean.{record.get('id')}", (
+                f"entity_id should diverge from the storage-id slug: {record}"
+            )
+            surfaced = entity["entity_id"]
+        else:
+            assert "entity" not in record, f"no component, no registry row: {record}"
+            assert any("'entity'" in w for w in list_data.get("warnings", [])), (
+                f"a listing without registry rows must say so: {list_data}"
+            )
+            surfaced = new_entity_id
 
         # ROUND-TRIP — the surfaced entity_id is the working key for set_helper.
         assert_mcp_success(
@@ -308,7 +305,7 @@ class TestInputBooleanCRUD:
                 "ha_config_set_helper",
                 {
                     "helper_type": "input_boolean",
-                    "helper_id": record["entity_id"],
+                    "helper_id": surfaced,
                     "icon": "mdi:check",
                 },
             ),

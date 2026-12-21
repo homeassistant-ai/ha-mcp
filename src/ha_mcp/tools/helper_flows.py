@@ -1,4 +1,5 @@
-"""The helper types Home Assistant creates through a config flow, read from Core.
+"""Home Assistant's helper types, read from Core: its config-flow helpers
+(cached) and its storage helpers.
 
 ``flow_handlers?type=helper`` lists Core's own helper flows plus custom
 integrations of ``integration_type: "helper"`` — the list the HA UI offers under
@@ -19,7 +20,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
-    HomeAssistantAPIError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -52,35 +52,40 @@ async def integration_descriptions(client: Any) -> dict[str, Any]:
     The command is admin-only, and only a REST 401 latches the client's
     refused-admin-route flag, so the token is checked first: a non-admin
     token is refused here, which is what tells the search to name the token.
-    A refusal from Core keeps Core's message and code.
+    Core's refusal raises as ``HomeAssistantCommandError`` with Core's code.
     """
     if await client.token_is_admin() is False:
         raise HomeAssistantAdminRequiredError(
             "integration/descriptions is admin-only in Home Assistant and this "
             "token's user is not an administrator"
         )
-    answer = await client.send_websocket_message({"type": "integration/descriptions"})
-    if isinstance(answer, dict) and answer.get("success") is False:
-        raise HomeAssistantAPIError(
-            f"integration/descriptions failed: {answer.get('error')}",
-            response_data=answer,
-        )
-    result = answer.get("result") if isinstance(answer, dict) else None
+    result = await client.run_ws_command({"type": "integration/descriptions"})
     if not isinstance(result, dict) or not isinstance(
         (result.get("core") or {}).get("helper"), dict
     ):
         raise HomeAssistantConnectionError(
             "integration/descriptions returned an unexpected response shape: "
-            f"{answer!r}"[:300]
+            f"{result!r}"[:300]
         )
     return result
 
 
 async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:
-    """Core's own helper flows: the ``core.helper`` domains of
-    ``integration/descriptions``."""
+    """Core's own helper integrations: the ``core.helper`` domains of
+    ``integration/descriptions``, with or without a config flow."""
     helpers = (await integration_descriptions(client))["core"]["helper"]
     return frozenset(str(domain) for domain in helpers)
+
+
+async def storage_helper_types(client: Any) -> frozenset[str]:
+    """Core's own helper integrations without a config flow: the ``core.helper``
+    domains of ``integration/descriptions`` whose ``config_flow`` is false."""
+    helpers = (await integration_descriptions(client))["core"]["helper"]
+    return frozenset(
+        str(domain)
+        for domain, description in helpers.items()
+        if isinstance(description, dict) and description.get("config_flow") is False
+    )
 
 
 def _cached(cache: _Cache, client: Any) -> frozenset[str] | None:
@@ -113,7 +118,8 @@ async def helper_flow_types(client: Any, *, refresh: bool = False) -> frozenset[
 
 
 async def core_helper_domains(client: Any) -> frozenset[str]:
-    """The helper flows that are Home Assistant's own, not a custom integration's."""
+    """The helper integrations that are Home Assistant's own, not a custom
+    integration's."""
     return await _read(_CORE_CACHE, _fetch_core_helper_domains, client, refresh=False)
 
 

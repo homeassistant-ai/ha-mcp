@@ -286,12 +286,13 @@ the info handshake carries no capability entry:
   flow-helper indexing.
 * ``ha_mcp_tools/registry_lookup`` — entity-registry rows
   (``RegistryEntry.as_partial_dict``, the ``config/entity_registry/list`` shape,
-  disabled entities included) for either a set of ``entity_ids`` (missing ids in
-  a sibling ``missing`` list) or ALL entities bound to a ``config_entry_id``. The
-  config-entry scan returns EVERY match — it does not reuse the single-valued
-  ``_entities_by_config_entry`` index, so a multi-entity flow helper
-  (utility_meter + its tariffs) does not silently lose its sub-entities. Exactly
-  one of the two is required; a request with NEITHER raises
+  disabled entities included) for a set of ``entity_ids`` or of ``unique_ids``
+  under Core's ``(domain, platform)`` key (each with the ids that have no entry
+  in a sibling ``missing`` list), or ALL entities bound to a ``config_entry_id``
+  or to any of ``config_entry_ids``. The config-entry scan returns EVERY match —
+  it does not reuse the single-valued ``_entities_by_config_entry`` index, so a
+  multi-entity flow helper (utility_meter + its tariffs) does not silently lose
+  its sub-entities. Exactly one target is required; a request with none raises
   ``HomeAssistantError`` rather than silently returning an empty result.
 * ``ha_mcp_tools/system_snapshot`` — one consistent synchronous pass over the
   live objects the health path reads: ``config_entries`` (identity fields only —

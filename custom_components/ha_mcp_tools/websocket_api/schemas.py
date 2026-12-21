@@ -219,15 +219,21 @@ def _config_entries_schema() -> dict[Any, Any]:
 
 
 def _registry_lookup_schema() -> dict[Any, Any]:
-    # Exactly one of entity_ids / config_entry_id is meaningful; ``vol.Exclusive``
-    # rejects a request carrying BOTH (the two share the ``target`` group).
-    # Voluptuous has no clean way to express "at least one of" in a flat schema,
-    # so a request with NEITHER present is caught in ``_do_registry_lookup``
-    # instead (raises ``HomeAssistantError`` rather than a silent empty result).
+    # Exactly one target (entity_ids, config_entry_id(s), unique_ids) is
+    # meaningful; ``vol.Exclusive`` rejects a request carrying two of them (all
+    # share the ``target`` group). Voluptuous has no clean way to express "at
+    # least one of" in a flat schema, so a request with none present is caught
+    # in ``_do_registry_lookup`` instead (raises ``HomeAssistantError`` rather
+    # than a silent empty result).
     return {
         vol.Required("type"): WS_REGISTRY_LOOKUP,
         vol.Exclusive("entity_ids", "target"): [str],
         vol.Exclusive("config_entry_id", "target"): str,
+        vol.Exclusive("config_entry_ids", "target"): [str],
+        # Core's own lookup key, ``async_get_entity_id(domain, platform, unique_id)``.
+        vol.Exclusive("unique_ids", "target"): [str],
+        vol.Inclusive("domain", "unique_id_key"): str,
+        vol.Inclusive("platform", "unique_id_key"): str,
     }
 
 

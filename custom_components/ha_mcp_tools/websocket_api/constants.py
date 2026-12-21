@@ -194,6 +194,10 @@ CAPABILITIES: list[str] = [
     # the REST list's ``?type=``, so the server lists by type in one read.
     "config_entries_type_filter",
     "registry_lookup",
+    # A flag on registry_lookup: gates its ``unique_ids`` (with ``domain`` +
+    # ``platform``, Core's own ``async_get_entity_id`` key) and
+    # ``config_entry_ids`` targets.
+    "registry_lookup_keys",
     "system_snapshot",
     "entity_lookup",
     # A flag on entity_lookup: each match carries ``loaded``, whether the
@@ -363,16 +367,15 @@ COLLECTION_HELPER_DOMAINS = frozenset(helper_collections.FRONTEND_HELPER_DOMAINS
 FLOW_HELPER_DOMAINS = frozenset(FLOWS["helper"])
 
 # Collection helper domains enumerated by ``ha_mcp_tools/helpers_list``: the
-# collection helpers ``search`` indexes PLUS zone, which ``ha_get_zone`` and the
-# server's ``ha_config_list_helpers`` read through it. Kept SEPARATE from
-# :data:`COLLECTION_HELPER_DOMAINS` so zones are not indexed as "helpers" by
-# ``ha_mcp_tools/search``.
+# collection helpers ``search`` indexes PLUS zone, which ``ha_get_zone`` reads
+# through it. Kept SEPARATE from :data:`COLLECTION_HELPER_DOMAINS` so zones are
+# not indexed as "helpers" by ``ha_mcp_tools/search``.
 #
 # Each is read from its storage collection, which is exactly what its stock
 # ``<type>/list`` handler sends. ``person/list`` also sends the YAML persons
 # and ``tag/list`` adds registry names, so those two are left OUT of
-# ``covered_types`` and the server lists them with ``person/list`` /
-# ``tag/list``. See :func:`do_helpers_list`.
+# ``covered_types``: a caller lists them with ``person/list`` / ``tag/list``.
+# See :func:`do_helpers_list`.
 HELPERS_LIST_COLLECTION_DOMAINS = COLLECTION_HELPER_DOMAINS | frozenset({"zone"})
 
 # Every ``EntityComponent`` self-registers here (core's

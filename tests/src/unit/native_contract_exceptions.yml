@@ -1477,7 +1477,7 @@ exceptions:
 - path: src/ha_mcp/tools/component_api.py
   rule: string-list
   symbol: <module>
-  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tool_call', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
+  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tool_call', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_lookup_keys', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
   reason: HA-MCP's own capability names (component handshake).
 - path: src/ha_mcp/tools/component_automation.py
   rule: core-value
@@ -1747,33 +1747,28 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: _raise_all_requires_component
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, "Listing all helper types in one call (helper_type=''all'') requires the ha_mcp_tools custom component (>= 1.1.0); without it, list a specific helper_type instead.", context={''helper_type'': ''all''})'
+  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, "Listing all helper types in one call (helper_type=''all'') requires the ha_mcp_tools custom component; without it, list a storage helper_type (input_boolean, counter, ...) instead.", context={''helper_type'': ''all''})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
   symbol: _raise_flow_requires_component
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"Listing ''{helper_type}'' (a flow-based helper) requires the ha_mcp_tools custom component (>= 1.1.0); the built-in listing path cannot enumerate flow helpers.", context={''helper_type'': helper_type})'
+  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"Listing ''{helper_type}'' (a flow-based helper) requires the ha_mcp_tools custom component, which serves each entry''s options.", context={''helper_type'': helper_type})'
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/config_helpers/listing.py
+  rule: core-value
+  symbol: <module>
+  expr: frozenset({'person', 'tag', 'zone'})
+  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
+- path: src/ha_mcp/tools/config_helpers/listing.py
   rule: result-prose
-  symbol: _shape_component_helpers_response
-  expr: '{''message'': f''Found {len(helpers)} {helper_type} helper(s)''}'
+  symbol: helpers_response
+  expr: '{''message'': f''Found {len(helpers)} {label}helper(s)''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/config_helpers/listing.py
-  rule: result-prose
-  symbol: raise_if_helper_flows_degraded
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Home Assistant''s loader could not list its helper flows for the ha_mcp_tools component, so it cannot list {'', ''.join(helper_types)}.", context={''helper_types'': helper_types}, suggestions=[''Check the Home Assistant log for the loader error, then retry''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/listing.py
-  rule: result-prose
-  symbol: shape_all_helpers_response
-  expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f"The helpers_list response did not cover flow helper type(s): {'', ''.join(uncovered_flow)} — cannot return a complete all-types listing.", context={''helper_type'': ''all'', ''uncovered'': uncovered_flow}, suggestions=[''Report the incomplete response with ha_report_issue'', "List helper types individually instead of ''all''"])'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/listing.py
-  rule: result-prose
-  symbol: shape_all_helpers_response
-  expr: '{''message'': f''Found {len(helpers)} helper(s)''}'
-  reason: HA-MCP's own report of what the tool did.
+  rule: string-list
+  symbol: <module>
+  expr: _MANAGED_STORAGE_TYPES = frozenset({'person', 'tag', 'zone'})
+  reason: 'HA-MCP tool scope: the storage types its helper tools manage beside Core''s helpers, which Core does not file as helpers.'
 - path: src/ha_mcp/tools/config_helpers/registry.py
   rule: refusal
   symbol: _raise_if_unknown_area
@@ -4609,16 +4604,6 @@ exceptions:
   symbol: HelperConfigTools.ha_config_set_helper
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Invalid list parameter: {e}'')'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_config_helpers.py
-  rule: result-prose
-  symbol: HelperConfigTools._legacy_helper_list
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to list helpers: {result.get(''error'', ''Unknown error'')}", context={''helper_type'': helper_type})'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_config_helpers.py
-  rule: result-prose
-  symbol: HelperConfigTools._legacy_helper_list
-  expr: '{''message'': f''Found {len(items)} {helper_type} helper(s)''}'
-  reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_config_helpers.py
   rule: result-prose
   symbol: HelperConfigTools.ha_config_set_helper
