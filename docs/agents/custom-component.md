@@ -98,6 +98,8 @@ component or a failed command then takes an existing no-component route with
 its notice. The embedded server does not
 offer the setting and ignores it. Those routes are frozen (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+A case that arises only with the setting on, on any route, gets no fix, test
+or review finding.
 
 `ha_report_issue` works in any state. Its first warning describes the
 problem, and each section includes what Core can supply or says why the
