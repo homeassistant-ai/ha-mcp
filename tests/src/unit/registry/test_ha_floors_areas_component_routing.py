@@ -345,7 +345,7 @@ class TestBackupCaptureLegacyFallback:
         domain, target, expected = await make(hass, client)
         handler = _manager(client, tmp_path).handler_for(domain)
         assert handler is not None
-        assert component_supports(await get_component_caps(client), "registries")
+        assert component_supports(await get_component_caps(client))
 
         with _pooled_fails(socket, timeout=timeout) as pooled:
             got = await handler.fetch(client, target)

@@ -1274,7 +1274,7 @@ class ServiceTools(EventCallMixin):
         invocation can reach REST.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "call_service"):
+        if not component_supports(caps):
             return None
         # PRE-SEND: an establishment failure means the frame provably never reached
         # the component. Split into its own try so a POST-SEND failure below is never

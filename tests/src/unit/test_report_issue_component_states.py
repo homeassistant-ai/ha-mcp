@@ -49,7 +49,7 @@ async def test_an_outdated_component_is_named_and_the_log_still_comes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``legacy_component_fallback`` silences no report of it either."""
-    older_component(monkeypatch, "core_log_window")
+    older_component(monkeypatch)
     write_error_log("2026-12-12 ERROR (MainThread) [custom] THE_ERROR\n")
 
     report = await report_issue(component_core_client)
@@ -164,7 +164,7 @@ async def test_only_an_external_server_says_how_to_fix_the_component(
     if server == "embedded":
         request.getfixturevalue("embedded")
     if state == "outdated":
-        older_component(monkeypatch, "core_log_window")
+        older_component(monkeypatch)
         report = await report_issue(component_core_client)
     else:
         with before_handling(hass, f"ha_mcp_tools/{state}", _fail):

@@ -700,9 +700,9 @@ async def test_a_component_older_than_the_server_is_named_as_the_reason(
     core_client: HomeAssistantClient,
 ) -> None:
     await make_file_service(hass, allowed="pyscript")
-    released = tools_filesystem.MIN_COMPONENT_VERSION
+    released = tools_filesystem.SERVER_VERSION
     ahead = f"{int(released.split('.')[0]) + 1}.0.0"
-    monkeypatch.setattr(tools_filesystem, "MIN_COMPONENT_VERSION", ahead)
+    monkeypatch.setattr(tools_filesystem, "SERVER_VERSION", ahead)
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 

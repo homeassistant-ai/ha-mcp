@@ -30,7 +30,7 @@ from ha_mcp.tools import component_api, tools_dev
 from ha_mcp.tools.tools_dev import DevTools
 
 from ._command_faults import registry_lookup_failing
-from ._component_frames import BOTH_SETTINGS, older_component
+from ._component_frames import BOTH_SETTINGS
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._server_entry import add_server_entry, replace_server, set_up
 from ._tools_addons_core import outwait, timers
@@ -183,22 +183,6 @@ class TestInfo:
         )
         assert "component_server_entry" not in result["data"]
         assert any("administrator" in w for w in result["warnings"])
-
-    @pytest.mark.legacy_component_fallback
-    async def test_info_names_an_outdated_component_under_the_fallback_setting(
-        self,
-        hass: HomeAssistant,
-        component_core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The setting does not turn an entry nobody read into no entry."""
-        older_component(monkeypatch, "server_entry")
-        add_server_entry(hass)
-        result = await DevTools(component_core_client).ha_dev_manage_mcp_server(
-            action="info"
-        )
-        assert "component_server_entry" not in result["data"]
-        assert any("outdated" in w for w in result["warnings"])
 
 
 @pytest.fixture

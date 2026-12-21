@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_SEARCH_CAPABILITY = "search"
 _LEGACY_PARAMETERS = frozenset({"search_types", "include_config", "config_time_budget"})
 _DESCRIPTION = (
     "Search Home Assistant entities and configuration contents.\n\n"
@@ -69,7 +68,7 @@ class ComponentSearchSchemaTransform(Transform):
             return False
         # The catalog only describes the call: an outdated component is
         # refused when ha_search runs, not while tools are listed.
-        return caps is not None and _SEARCH_CAPABILITY in caps.capabilities
+        return caps is not None and not caps.outdated
 
     @staticmethod
     def _rewrite(tool: Tool) -> Tool:

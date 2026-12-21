@@ -435,7 +435,7 @@ class OverviewMixin(SearchToolsBase):
         identically on both paths.
         """
         caps = await get_component_caps(self._client)
-        if component_supports(caps, "overview"):
+        if component_supports(caps):
             component_result = await self._overview_via_component(inputs)
             if component_result is not None:
                 return component_result

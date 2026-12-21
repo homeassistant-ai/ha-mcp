@@ -113,7 +113,7 @@ async def fetch_registries_via_component(
     component-side fault must fall back rather than escape.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registries"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"registries": list(registries)}
     if category_scopes:

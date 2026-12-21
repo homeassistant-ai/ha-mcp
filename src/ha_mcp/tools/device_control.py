@@ -130,20 +130,7 @@ class DeviceControlTools:
         try:
             parameters = self._parse_parameters(parameters, entity_id, action)
 
-            # Parse domain from entity ID
-            if "." not in entity_id:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.ENTITY_INVALID_ID,
-                        f"Invalid entity ID format: {entity_id}",
-                        suggestions=[
-                            "Entity ID must be in format 'domain.entity_name'",
-                            "Use ha_search to find the correct entity ID",
-                        ],
-                        context={"entity_id": entity_id, "action": action},
-                    )
-                )
-
+            # Core refuses an entity ID it cannot parse.
             domain = entity_id.split(".", maxsplit=1)[0]
             handler = get_domain_handler(domain)
 
@@ -1204,7 +1191,7 @@ class DeviceControlTools:
           re-dispatch would double-fire every landed op, inverting ``toggle`` ops).
         """
         caps = await get_component_caps(self.client)
-        if not component_supports(caps, "bulk_call_service"):
+        if not component_supports(caps):
             return None
 
         rows = self._resolve_component_rows(valid_operations)

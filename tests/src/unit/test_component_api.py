@@ -1,4 +1,4 @@
-"""The ``ha_mcp_tools`` capability gate (``component_api``) on real Home Assistant Core.
+"""The ``ha_mcp_tools`` version gate (``component_api``) on real Home Assistant Core.
 
 The server's own client probes ``ha_mcp_tools/info`` on a real ``hass``: the
 component's commands answer it (``component_core_client``), or no component is
@@ -37,7 +37,6 @@ from custom_components.ha_mcp_tools.websocket_api.constants import (
     SCHEMA_VERSION,
 )
 from ha_mcp.__main__ import OAuthProxyClient
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.server.auth import AccessToken
 from ha_mcp._vendor.mcp.server.auth.middleware.auth_context import auth_context_var
 from ha_mcp._vendor.mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
@@ -52,6 +51,7 @@ from ha_mcp.client.rest_client import (
 from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.tools import component_api
 from ha_mcp.tools.component_api import (
+    SERVER_VERSION,
     SUPPORTED_SCHEMA_VERSION,
     ComponentCaps,
     ComponentDiscoveryError,
@@ -62,7 +62,6 @@ from ha_mcp.tools.component_api import (
     invalidate_caps,
 )
 from ha_mcp.tools.core_contract import include_core_contract
-from ha_mcp.tools.helpers import tool_error_code
 from ha_mcp.tools.tools_entities import EntityTools
 
 from ._client_spies import sent_commands
@@ -75,8 +74,6 @@ from ._tool_errors import rejected_call_body
 # component found absent.
 FAILURE_WINDOW_S = 30
 ABSENCE_WINDOW_S = 30
-# A capability the running component gains when it is upgraded.
-UPGRADED = "added_by_the_upgrade"
 # Core's freezer also freezes the event loop's clock; a ticking one keeps
 # the client's WebSocket handshake polling.
 TICKING = pytest.mark.freeze_time(tick=True)
@@ -108,20 +105,15 @@ async def _installed(hass: HomeAssistant, **entry: Any) -> None:
 async def test_the_component_info_is_what_routing_may_use(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """Routing goes through exactly the commands the running component lists."""
+    """A component of the server's own version is the one routing uses."""
     caps = await get_component_caps(component_core_client)
 
     assert caps is not None
-    assert caps.capabilities == frozenset(component_commands.CAPABILITIES)
     assert caps.schema_version == SCHEMA_VERSION == SUPPORTED_SCHEMA_VERSION
-    assert caps.component_version == COMPONENT_VERSION
+    assert caps.component_version == COMPONENT_VERSION == SERVER_VERSION
     assert caps.limits == LIMITS
-    assert all(
-        component_supports(caps, name) for name in component_commands.CAPABILITIES
-    )
-    with pytest.raises(ToolError) as refused:
-        component_supports(caps, UPGRADED)
-    assert tool_error_code(refused.value) == "INTERNAL_ERROR"
+    assert not caps.outdated
+    assert component_supports(caps)
 
 
 async def test_a_client_without_tls_verification_probes_on_its_own_connection(
@@ -252,20 +244,18 @@ async def test_a_component_upgraded_across_a_core_restart_is_adopted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The server outlives the restart that loaded the new component, and must
-    not keep routing on the old one's caps (#2967)."""
-    first = await get_component_caps(component_core_client)
-    monkeypatch.setattr(
-        component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, UPGRADED]
-    )
+    not keep refusing the old one's version (#2967)."""
+    older_component(monkeypatch)
+    first = await rejected_call_body(get_component_caps(component_core_client))
+    monkeypatch.setattr(component_commands, "COMPONENT_VERSION", COMPONENT_VERSION)
     await _restart_core(component_core_client)
 
     with received(hass, "ha_mcp_tools/info") as seen:
         second = await get_component_caps(component_core_client)
         third = await get_component_caps(component_core_client)
 
-    assert first is not None
-    assert UPGRADED not in first.capabilities
-    assert component_supports(second, UPGRADED)
+    assert first["error"]["code"] == "COMPONENT_OUTDATED"
+    assert component_supports(second)
     assert third is second
     assert len(seen["ha_mcp_tools/info"]) == 1
 
@@ -314,13 +304,10 @@ async def test_a_failed_reprobe_does_not_reuse_caps_across_a_restart(
     ):
         await get_component_caps(component_core_client, strict=True)
     await websocket_manager.disconnect()
-    monkeypatch.setattr(
-        component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, UPGRADED]
-    )
 
     after = await get_component_caps(component_core_client, strict=True)
 
-    assert component_supports(after, UPGRADED)
+    assert component_supports(after)
 
 
 @pytest.mark.usefixtures("core_registries")
@@ -512,14 +499,14 @@ async def test_a_failed_entry_read_is_not_an_absent_component(
     assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
 
 
-async def test_a_command_the_component_does_not_advertise_is_not_sent(
+async def test_an_older_component_is_sent_no_command(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A component from before ``registry_fields`` is installed: it is refused
-    as outdated and sent nothing."""
-    older_component(monkeypatch, "registry_fields")
+    """A component of an older version is installed: it is refused as
+    outdated and sent nothing."""
+    older_component(monkeypatch)
 
     with received(hass, "ha_mcp_tools/registry_fields") as seen:
         body = await rejected_call_body(
@@ -642,13 +629,8 @@ async def _failing_info(
             AsyncMock(side_effect=ConnectionClosedError(None, None)),
         ):
             yield ConnectionClosedError
-    elif failure == "malformed":
+    else:  # malformed
         with patch.object(component_commands, "SCHEMA_VERSION", "one"):
-            yield None
-    else:
-        with patch.object(
-            component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, 17]
-        ):
             yield None
 
 
@@ -680,7 +662,7 @@ async def test_a_handshake_home_assistant_answered_badly_is_the_components_failu
         assert "ha_report_issue" in str(result["warnings"])
     assert not re.search(r"\b(update|reload|restart)\b", str(body), re.I)
     _at(freezer, probed, FAILURE_WINDOW_S + 1)
-    assert component_supports(await get_component_caps(client), "search")
+    assert component_supports(await get_component_caps(client))
 
 
 @pytest.mark.parametrize("failure", ["command", "malformed", "unregistered"])
@@ -712,15 +694,6 @@ async def test_the_embedded_server_never_says_to_update_the_component_it_ships_i
     assert not re.search(r"\b(update|reload|restart)\b", error["message"], re.I)
 
 
-async def test_a_malformed_capability_list_is_reported_instead_of_routed(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> None:
-    async with _failing_info("malformed_caps", hass, component_core_client):
-        body = await rejected_call_body(get_component_caps(component_core_client))
-
-    assert body["error"]["code"] == "INTERNAL_ERROR"
-
-
 @pytest.mark.parametrize("failure", ["connection", "unexpected"])
 async def test_strict_callers_keep_the_original_transport_error(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, failure: str
@@ -731,20 +704,22 @@ async def test_strict_callers_keep_the_original_transport_error(
             await get_component_caps(component_core_client, strict=True)
         assert error is not None and isinstance(fresh.value.__cause__, error)
     assert component_supports(
-        await get_component_caps(component_core_client, strict=True), "search"
+        await get_component_caps(component_core_client, strict=True)
     )
 
 
-async def test_a_component_without_a_command_is_outdated_not_a_failed_probe(
+async def test_an_older_component_is_outdated_not_a_failed_probe(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Strict discovery refuses a partial handshake before any command."""
-    older_component(monkeypatch, "dashboard_edit")
+    """Strict discovery refuses a component of another version before any
+    command, and names both versions."""
+    older_component(monkeypatch)
     body = await rejected_call_body(
         get_component_caps(component_core_client, strict=True)
     )
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
-    assert body["capability"] == "dashboard_edit"
+    assert body["component_version"] == "0.0.0"
+    assert body["server_version"] == SERVER_VERSION
 
 
 @TICKING

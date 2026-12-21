@@ -29,9 +29,6 @@ from .component_api import component_serves, get_component_caps
 from .helpers import exception_to_structured_error, raise_tool_error
 
 CAPABILITY = "app_ingress"
-# Bytes both ways (WebSocket frames, subprotocols, queued sends, a binary request
-# body): a WebSocket call or a body_base64 needs it.
-FRAMES_CAPABILITY = "app_ingress_frames"
 
 
 async def ask_app_ingress(
@@ -47,9 +44,7 @@ async def ask_app_ingress(
     slug = addon["slug"]
     name = addon.get("name", slug)
     context = {"slug": slug, "path": path}
-    needs_bytes = params.get("websocket") or "body_base64" in params
-    capability = FRAMES_CAPABILITY if needs_bytes else CAPABILITY
-    if not await component_serves(client, capability):
+    if not await component_serves(client):
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,

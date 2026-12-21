@@ -18,7 +18,6 @@ Feature Flag: Set HAMCP_ENABLE_FILESYSTEM_TOOLS=true to enable these tools.
 import asyncio
 import json
 import logging
-import re
 import time
 import weakref
 from typing import Annotated, Any, NoReturn
@@ -32,7 +31,7 @@ from ..errors import ErrorCode, create_error_response
 from .auto_backup import raise_file_read_failure, with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_advice import failed_component_remedies, install_the_integration_step
-from .component_api import ComponentCaps, get_component_caps
+from .component_api import SERVER_VERSION, get_component_caps
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
 from .config_file_visibility import refuse_changing_hidden_definitions
 from .file_edit_refusal import raise_edit_file_refusal
@@ -60,24 +59,6 @@ FEATURE_FLAG = "HAMCP_ENABLE_FILESYSTEM_TOOLS"
 CALLER_TOKEN_FIELD = "_ha_mcp_token"
 CALLER_TOKEN_BOOTSTRAP_SERVICE = "get_caller_token"
 EDIT_FILE_SERVICE = "edit_file"
-
-# The ha_mcp_tools component version every call to the File & YAML Tools
-# entry's services needs (the file and YAML tools, their backups, the
-# settings UI's file handlers): this release's own. The
-# component and the server ship in lockstep, so semantic-release stamps this
-# with each release (``version_variables`` in ``pyproject.toml``), beside the
-# component's own version. An older component (a lower version, or no
-# ``version`` in the get_caller_token response) gets an actionable "update"
-# error.
-MIN_COMPONENT_VERSION = "9.5.0"
-
-
-def _version_tuple(version: str) -> tuple[int, ...]:
-    """Compare the release a build supplies, including its development builds."""
-    match = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.dev[0-9]+)?", version)
-    if match is None:
-        raise ValueError(f"Malformed component version {version!r}")
-    return tuple(map(int, match.groups()))
 
 
 # Weak-keyed by client object to support multi-client setups and self-evict
@@ -191,8 +172,8 @@ def _raise_component_too_old(detail: str) -> NoReturn:
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_NOT_INSTALLED,
-            f"The installed ha_mcp_tools custom component is too old: {detail}. "
-            f"This ha-mcp release requires >= {MIN_COMPONENT_VERSION}. "
+            f"The installed ha_mcp_tools custom component is not this server's "
+            f"version ({SERVER_VERSION}): {detail}. "
             "Update it in the Marketplace and restart Home Assistant.",
             suggestions=[
                 "Settings → System → Updates → HA-MCP → Update",
@@ -222,9 +203,8 @@ async def _fetch_caller_token(client: Any) -> str:
     2. Domain present but no ``get_caller_token`` — pre-0.5.0 components
        don't ship the bootstrap service. Surface an actionable "update"
        error instead of letting HA return an opaque 400 to the caller.
-    3. ``MIN_COMPONENT_VERSION`` — the response carries the component's
-       manifest version, and a component older than this release is
-       rejected with the same actionable update prompt.
+    3. The response carries the component's manifest version, and one that
+       differs from this server's is rejected with the same update prompt.
 
     Components that pre-date the version-reporting field (returned no
     ``version`` in the response) are treated as "too old" for the same
@@ -262,19 +242,8 @@ async def _fetch_caller_token(client: Any) -> str:
         _raise_component_too_old(
             "the get_caller_token response did not include a version field"
         )
-    version: str = raw_version
-    try:
-        parsed = _version_tuple(version)
-    except ValueError:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.INTERNAL_ERROR,
-                f"ha_mcp_tools.get_caller_token reported a malformed version: {version!r}.",
-                suggestions=failed_component_remedies(),
-            )
-        )
-    if parsed < _version_tuple(MIN_COMPONENT_VERSION):
-        _raise_component_too_old(f"reported version is {version}")
+    if raw_version != SERVER_VERSION:
+        _raise_component_too_old(f"reported version is {raw_version}")
     _CALLER_TOKEN_CACHE[client] = token
     return token
 
@@ -375,22 +344,6 @@ async def _is_mcp_tools_available(client: Any) -> bool:
     return domain_registered
 
 
-def _assert_caps_version_ok(caps: ComponentCaps) -> None:
-    """Reject a caps-present component below ``MIN_COMPONENT_VERSION``.
-
-    Mirrors the authoritative gate in ``_fetch_caller_token`` for a caller that
-    already holds the caps. An empty / unparseable ``component_version`` (never
-    emitted by a real caps-present component) is left to that downstream
-    token-fetch gate rather than rejected here.
-    """
-    try:
-        parsed = _version_tuple(caps.component_version)
-    except ValueError:
-        return
-    if parsed < _version_tuple(MIN_COMPONENT_VERSION):
-        _raise_component_too_old(f"reported version is {caps.component_version}")
-
-
 async def _assert_file_edits_supported(client: Any) -> None:
     """Replace an opaque missing-service failure with an update prompt.
 
@@ -398,8 +351,7 @@ async def _assert_file_edits_supported(client: Any) -> None:
     either way: an unreleased build (master, E2E, the dev environment) reports
     the previous release's number while already carrying the service, and a dev
     pre-release carries the next release's number, also when it was cut before
-    the service existed. Scoped to edits, unlike MIN_COMPONENT_VERSION, so
-    whole-file writes need no component update.
+    the service existed.
     """
     if EDIT_FILE_SERVICE in (await _registered_tool_services(client) or {}):
         return
@@ -451,9 +403,9 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     """Raise ToolError if ha_mcp_tools is not available.
 
     Caps-first: a component that answers ``ha_mcp_tools/info``
-    (``get_component_caps`` returns caps) obviously exists — reuse that shared
-    cached probe and enforce ``MIN_COMPONENT_VERSION`` from
-    ``caps.component_version``. Caps alone do not prove the SERVICES exist,
+    (``get_component_caps`` returns caps, after refusing one of another
+    version) obviously exists — reuse that shared cached probe. Caps alone do
+    not prove the SERVICES exist,
     though: the server entry also registers the WS surface (#2289), so ``info``
     answers on a server-entry-only install too, and the caps snapshot is
     cached for the connection while config entries come and go at
@@ -466,9 +418,7 @@ async def _assert_mcp_tools_available(client: Any) -> None:
     distinguishes a File & YAML Tools entry that is missing, disabled or
     failed from a registered service.
     """
-    caps = await get_component_caps(client)
-    if caps is not None:
-        _assert_caps_version_ok(caps)
+    await get_component_caps(client)
     if not await _probe_tools_services(client):
         _raise_tools_entry_not_set_up()
 

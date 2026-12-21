@@ -101,7 +101,7 @@ async def refuse_reading_hidden_definitions(
         caps = await get_component_caps(client, strict=True)
     except ComponentDiscoveryError as exc:
         _refuse_unchecked(tool_name, ErrorCode.CONNECTION_FAILED, str(exc))
-    if not component_supports(caps, _CAPABILITY):
+    if not component_supports(caps):
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,

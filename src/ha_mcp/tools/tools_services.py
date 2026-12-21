@@ -466,7 +466,7 @@ async def _fetch_services_list_via_component(
     (mirrors ``get_component_caps``' own broad-catch precedent).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "services_list"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {}
     if domain is not None:

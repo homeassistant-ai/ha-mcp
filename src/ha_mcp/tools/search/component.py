@@ -628,10 +628,9 @@ class ComponentSearchMixin(LegacySearchMixin):
         ``search``:
 
         - filter inactive → ``(None, [])``: the plain component search.
-        - filter active and config serialized → ``(<wire dict>, [])`` with
-          ``allowlist_authorization: True`` (an allow match authorizes past
-          category, HA-hidden, and Assist filters) and, in enforce mode,
-          ``enforce: True`` (the component omits the config records that
+        - filter active and config serialized → ``(<wire dict>, [])`` (an
+          allow match authorizes past category, HA-hidden, and Assist filters)
+          with, in enforce mode, ``enforce: True`` (the component omits the config records that
           reference a hidden entity).
         - config could not be loaded → ``(None, [warning])``: the component
           searches with no filter and the warning ``load_hidden_set`` gives on

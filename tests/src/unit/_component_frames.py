@@ -44,13 +44,10 @@ BOTH_SETTINGS = pytest.mark.parametrize(
 )
 
 
-def older_component(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
-    """The component's ``ha_mcp_tools/info`` advertises all but ``missing``."""
-    monkeypatch.setattr(
-        component_commands,
-        "CAPABILITIES",
-        [c for c in component_commands.CAPABILITIES if c not in missing],
-    )
+def older_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The component's ``ha_mcp_tools/info`` reports an older version than
+    the server's own."""
+    monkeypatch.setattr(component_commands, "COMPONENT_VERSION", "0.0.0")
 
 
 async def pooled(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:

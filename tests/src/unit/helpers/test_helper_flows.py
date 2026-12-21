@@ -154,16 +154,6 @@ async def test_an_unreadable_helper_list_is_a_connection_error_not_an_empty_one(
         await helper_flows.helper_flow_types(unreachable_client)
 
 
-@pytest.mark.parametrize("helper_type,also", [("input_boolean", ()), ("all", ("all",))])
-async def test_storage_types_need_no_core_read(
-    unreachable_client: HomeAssistantClient, helper_type: str, also: tuple[str, ...]
-) -> None:
-    """A read would fail here, as it does for a flow type."""
-    await helper_flows.require_helper_type(unreachable_client, helper_type, *also)
-    with pytest.raises(ToolError):
-        await helper_flows.require_helper_type(unreachable_client, "template")
-
-
 @pytest.mark.usefixtures("config_up")
 async def test_otp_is_accepted_like_any_helper_flow_core_lists(
     core_client: HomeAssistantClient,

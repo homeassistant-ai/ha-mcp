@@ -118,7 +118,7 @@ def _entry_id(entity_id: str, config: Any) -> str:
 async def _component_send(client: Any, capability: str, message: dict[str, Any]) -> Any:
     """A component command's reply; ``_NOT_SERVED`` when the component does
     not serve it, so the caller uses Core's commands."""
-    if not component_supports(await get_component_caps(client), capability):
+    if not component_supports(await get_component_caps(client)):
         return _NOT_SERVED
     try:
         return await _manager()._ws_send(client, message)

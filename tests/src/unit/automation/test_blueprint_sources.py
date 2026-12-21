@@ -353,7 +353,7 @@ class TestComponentTier:
         socket: HomeAssistantWebSocketClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        older_component(monkeypatch, "blueprint_get")
+        older_component(monkeypatch)
         await _installed(hass, _FILE_YAML)
 
         with _calls(component_core_client, socket) as calls:

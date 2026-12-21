@@ -84,7 +84,7 @@ async def fetch_entities_for_config_entry_via_component(
     as a present empty list, kept distinct from that ``None`` miss.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
@@ -130,7 +130,7 @@ async def resolve_entities_via_component(
     silent fallback as :func:`fetch_entities_for_config_entry_via_component`.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(

@@ -40,7 +40,6 @@ from .helpers import (
 )
 
 WS_TODO_ITEM = "ha_mcp_tools/todo_item"
-CAPABILITY = "todo_item"
 
 # ``unsupported`` is absent: ``todo_item`` turns it into the fallback.
 _REFUSAL_CODES = {
@@ -61,7 +60,7 @@ async def todo_item(
     failed to answer, raises ``HomeAssistantError``: a write's outcome is then
     unknown. A command not sent because the token was rejected raises
     ``HomeAssistantCommandNotSent``."""
-    if not component_supports(await get_component_caps(client), CAPABILITY):
+    if not component_supports(await get_component_caps(client)):
         return None
     try:
         result = await client.send_websocket_message(

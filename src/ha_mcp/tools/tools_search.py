@@ -441,7 +441,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             )
 
         caps = await get_component_caps(self._client)
-        served = component_supports(caps, "search")
+        served = component_supports(caps)
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,

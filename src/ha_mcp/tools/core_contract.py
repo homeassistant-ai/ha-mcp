@@ -114,7 +114,7 @@ async def _contract_bridge(
             component_unusable_warning(caps, f"{feature} is unavailable")
             + f" {absent_note}"
         ).rstrip()
-        if not component_supports(caps, capability):
+        if not component_supports(caps):
             return unavailable
         ws = await get_websocket_client(
             url=client.base_url,

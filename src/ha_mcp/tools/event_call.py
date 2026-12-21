@@ -332,7 +332,7 @@ class EventCallMixin:
         except HomeAssistantCommandNotSent as exc:
             _stop_on_auth(exc, event_type)
             raise
-        if not component_supports(caps, "call_event"):
+        if not component_supports(caps):
             return None
         try:
             raw = await self._client.send_websocket_message(

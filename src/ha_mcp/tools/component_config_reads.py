@@ -81,7 +81,6 @@ logger = logging.getLogger(__name__)
 
 WS_ENTITY_LOOKUP = "ha_mcp_tools/entity_lookup"
 WS_CONFIG_REFERENCES = "ha_mcp_tools/config_references"
-CONFIG_REFERENCES = "config_references"
 
 
 async def fetch_entity_lookup_via_component(
@@ -117,11 +116,11 @@ async def fetch_entity_lookup_via_component(
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "entity_lookup"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"unique_id": unique_id}
     if config_scene:
-        if not component_supports(caps, "entity_lookup_config_scene"):
+        if not component_supports(caps):
             return None
         kwargs["config_scene"] = True
     if domain is not None:
@@ -228,7 +227,7 @@ async def fetch_config_references_via_component(
             "ha_mcp_tools component, which is not installed or did not answer. "
             + COMPONENT_INSTALL_HINT
         )
-    if not component_supports(caps, CONFIG_REFERENCES):
+    if not component_supports(caps):
         return _unavailable(
             "references were not checked: the installed ha_mcp_tools component "
             "is outdated"

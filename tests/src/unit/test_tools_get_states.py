@@ -139,11 +139,10 @@ async def test_a_bulk_read_core_never_answers_is_a_connection_failure(
 ) -> None:
     tools = search_tools_on(unreachable_client, tmp_path, monkeypatch)
 
-    resp = await tools.ha_get_state(entity_id=["light.kitchen"])
+    with pytest.raises(ToolError) as refused:
+        await tools.ha_get_state(entity_id=["light.kitchen"])
 
-    data = resp["data"]
-    assert data["success"] is False
-    assert data["errors"][0]["error"]["code"] == "CONNECTION_FAILED"
+    assert error_of(refused)["code"] == "CONNECTION_FAILED"
 
 
 async def test_a_single_rest_read_returns_that_entitys_state(

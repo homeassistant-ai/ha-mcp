@@ -300,7 +300,7 @@ class UtilityTools:
         Assistant reported it.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "template_diagnose"):
+        if not component_supports(caps):
             return None, None
         params: dict[str, Any] = {
             "template": template,

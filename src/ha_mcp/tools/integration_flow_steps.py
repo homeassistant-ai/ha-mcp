@@ -217,7 +217,7 @@ async def _route(client: Any, target: FlowTarget) -> FlowRoute:
     answers at all (or, under ``legacy_component_fallback``, when it answers
     without the command)."""
     caps = await get_component_caps(client, strict=True)
-    if not component_supports(caps, _COMMAND):
+    if not component_supports(caps):
         return RestFlowRoute(client, target)
     return _ComponentRoute(client, target)
 
@@ -487,7 +487,7 @@ async def _entry(
 ) -> dict[str, Any]:
     entry = await config_entry_of_domain(client, entry_id, expected_domain)
     refuse_component_entry(entry.get("domain"), action=action, entry_id=entry_id)
-    if not component_supports(await get_component_caps(client, strict=True), _COMMAND):
+    if not component_supports(await get_component_caps(client, strict=True)):
         # Core's REST endpoints start the flow; its flow tools refuse it.
         refuse_ignored_entry(entry, action=action, entry_id=entry_id)
     return entry

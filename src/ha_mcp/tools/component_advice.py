@@ -75,7 +75,7 @@ def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
     if caps is None:
         return f"No ha_mcp_tools component answered, so {without}. {COMPONENT_INSTALL_HINT}"
     warning = f"{WITHOUT_COMPONENT_DATA}, {without}."
-    if caps.missing and not is_embedded_mode():
+    if caps.outdated and not is_embedded_mode():
         return f"{warning} Update it {COMPONENT_VIA_MARKETPLACE}"
     return warning
 
@@ -89,7 +89,7 @@ def raise_component_unusable(caps: ComponentCaps | None, without: str) -> NoRetu
     # command (the advice is to update it), or one that served it and failed.
     if caps is None:
         code = ErrorCode.COMPONENT_NOT_INSTALLED
-    elif caps.missing and not is_embedded_mode():
+    elif caps.outdated and not is_embedded_mode():
         code = ErrorCode.COMPONENT_OUTDATED
     else:
         code = ErrorCode.COMPONENT_COMMAND_FAILED

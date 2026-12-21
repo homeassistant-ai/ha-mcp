@@ -28,7 +28,6 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools import websocket_api as component_commands
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, TOOLS_ENTRY_TITLE
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -418,21 +417,6 @@ async def test_a_log_stays_readable_while_the_configuration_does_not_load(
     )
     assert result.structured_content["success"] is True
     assert "Segmentation fault" in result.content[0].text
-
-
-async def test_a_component_without_the_check_refuses_the_read_as_outdated(
-    client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    advertised = [
-        c for c in component_commands.CAPABILITIES if c != "config_file_items"
-    ]
-    monkeypatch.setattr(component_commands, "CAPABILITIES", advertised)
-
-    with pytest.raises(ToolError) as exc:
-        await _call_through_enforcement(
-            client, _read_file_tool, {"path": "www/presence.yaml"}
-        )
-    assert error_code(exc) == "COMPONENT_OUTDATED"
 
 
 @pytest.mark.legacy_component_fallback

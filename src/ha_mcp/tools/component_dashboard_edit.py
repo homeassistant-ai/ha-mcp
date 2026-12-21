@@ -143,7 +143,7 @@ async def edit_dashboard_via_component(
         return None
     try:
         caps = await get_component_caps(client, strict=True)
-        if not component_supports(caps, "dashboard_edit"):
+        if not component_supports(caps):
             return None
         ws = await get_websocket_client(
             url=client.base_url,

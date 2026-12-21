@@ -221,7 +221,7 @@ async def test_connection_error_falls_back_to_legacy(
     REST fallback serves the catalog rather than the tool erroring out, and the
     transient error keeps the positive capability cached.
     """
-    assert component_supports(await get_component_caps(client), "services_list")
+    assert component_supports(await get_component_caps(client))
 
     with (
         patch.object(
@@ -236,4 +236,4 @@ async def test_connection_error_falls_back_to_legacy(
     assert resp["success"] is True
     assert "counter.increment" in resp["services"]
     _served_by_legacy(rest, bridge)
-    assert component_supports(await get_component_caps(client), "services_list")
+    assert component_supports(await get_component_caps(client))

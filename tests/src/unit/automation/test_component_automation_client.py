@@ -146,9 +146,7 @@ class TestCrossSeam:
     async def test_server_asks_for_references_by_what_the_component_serves(
         self, component_ws: MockHAClientWebSocket
     ) -> None:
-        """A renamed flag or command would leave every reference unchecked."""
-        info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert component_config_reads.CONFIG_REFERENCES in info["capabilities"]
+        """A renamed command would leave every reference unchecked."""
         reply = await ws_call(
             component_ws,
             component_config_reads.WS_CONFIG_REFERENCES,

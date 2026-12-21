@@ -77,8 +77,7 @@ async def fetch_config_entries(
     component is the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    capability = "config_entries_first_enabled" if first_enabled else "config_entries"
-    if not component_supports(caps, capability):
+    if not component_supports(caps):
         return None
     query: dict[str, Any] = {}
     if entry_id is not None:

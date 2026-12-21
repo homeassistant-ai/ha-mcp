@@ -231,10 +231,10 @@ async def test_reading_a_scene_asks_the_component_only_which_scene_has_the_key(
     assert ENTITY_DUMP not in sent_types(sent)
 
 
-async def test_a_component_without_the_capability_is_refused(
+async def test_an_older_component_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    older_component(monkeypatch, "entity_lookup")
+    older_component(monkeypatch)
 
     body = await rejected_call_body(
         ConfigSceneTools(client).ha_config_remove_scene(scene_id=SCENE_ID, wait=True)

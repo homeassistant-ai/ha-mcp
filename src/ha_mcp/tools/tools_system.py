@@ -864,7 +864,7 @@ class SystemTools:
         component is the tool's error (``component_failed``).
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "system_snapshot"):
+        if not component_supports(caps):
             return None
         try:
             ws = await get_websocket_client(

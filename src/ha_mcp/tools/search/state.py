@@ -67,7 +67,7 @@ async def fetch_states_via_component(
     REST read raises the same connection error itself.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "states"):
+    if not component_supports(caps):
         return None
     try:
         raw = await _send_component_states(client, entity_ids)

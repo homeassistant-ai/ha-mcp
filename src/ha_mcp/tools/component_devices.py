@@ -89,7 +89,7 @@ async def fetch_device_via_component(
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "device_get"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"device_id": device_id}
     if include_entities:
@@ -137,7 +137,7 @@ async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "device_list"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(

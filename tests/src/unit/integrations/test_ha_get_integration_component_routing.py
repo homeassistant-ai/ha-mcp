@@ -50,7 +50,6 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from custom_components.ha_mcp_tools import websocket_api as component_commands
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
@@ -58,14 +57,13 @@ from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools import component_api, component_config_entries
 from ha_mcp.tools.component_config_entries import (
     WS_CONFIG_ENTRIES,
-    fetch_config_entries,
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._client_spies import sent_commands
 from .._mock_flow_integration import answer_translations
 from .._routing_core import held_command, invalidations, pooled_socket, sent_frames
-from .._tool_errors import error_of, rejected_call_body
+from .._tool_errors import error_of
 
 OPTIONS = "flow_opts"  # an options flow that shows the stored options
 PLAIN = "flow_plain"  # no options flow
@@ -205,15 +203,6 @@ def _spies(client: HomeAssistantClient, hass: HomeAssistant) -> Iterator[Spies]:
 async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
     return cast(
         "dict[str, Any]", await IntegrationTools(client).ha_get_integration(**kwargs)
-    )
-
-
-def _without_capability(monkeypatch: pytest.MonkeyPatch, capability: str) -> None:
-    """The component as a build from before ``capability``."""
-    monkeypatch.setattr(
-        component_commands,
-        "CAPABILITIES",
-        [c for c in component_commands.CAPABILITIES if c != capability],
     )
 
 
@@ -413,22 +402,6 @@ async def test_without_the_component_core_lists_the_entries(
 
     assert [e["entry_id"] for e in resp["entries"]] == [entry.entry_id]
     assert len(spies.rest_lists()) == 1
-    assert not sent_frames(sent, WS_CONFIG_ENTRIES)
-
-
-async def test_a_component_without_the_capability_is_refused_and_never_sent_the_read(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _without_capability(monkeypatch, "config_entries")
-    entry = _entry(hass)
-    socket = await pooled_socket(client)
-
-    with sent_commands(socket) as sent:
-        body = await rejected_call_body(
-            fetch_config_entries(client, entry_id=entry.entry_id)
-        )
-
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 

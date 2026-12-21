@@ -820,7 +820,6 @@ _VISIBILITY_LIST_KEYS = (
 _VISIBILITY_BOOL_KEYS = (
     "exclude_hidden",
     "respect_assist_exposure",
-    "allowlist_authorization",
     "enforce",
 )
 
@@ -828,9 +827,8 @@ _VISIBILITY_BOOL_KEYS = (
 def _visibility_param_schema() -> Any:
     """Schema of ``visibility`` in ``search`` and ``hidden_entities``: exactly these keys.
 
-    The nine hide dimensions plus the ``allowlist_authorization`` precedence flag
-    (absent, from an older server, it means legacy precedence) and the ``enforce``
-    flag (with it the config records referencing a hidden entity are omitted).
+    The nine hide dimensions plus the ``enforce`` flag (with it the config
+    records referencing a hidden entity are omitted).
     Enumerating the known keys (PREVENT_EXTRA is
     voluptuous' default for a nested ``Schema``) makes an unknown key a loud
     ``invalid_format`` command error rather than a silent drop, so a newer server

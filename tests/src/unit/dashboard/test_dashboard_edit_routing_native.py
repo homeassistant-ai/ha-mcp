@@ -290,14 +290,14 @@ async def test_a_component_without_the_command_is_dropped_and_core_saves_once(
     assert sent_types(spy).count(EDIT) == 1
 
 
-async def test_a_component_that_does_not_advertise_the_edit_is_refused(
+async def test_an_older_component_is_refused_unwritten(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An older component has other commands but not ``dashboard_edit``: it is
-    outdated, so nothing is written, neither by it nor by Core's save."""
-    older_component(monkeypatch, "dashboard_edit")
+    """A component of an older version is outdated, so nothing is written,
+    neither by it nor by Core's save."""
+    older_component(monkeypatch)
     await lovelace(hass, component_core_client)
 
     with received(hass, EDIT, SAVE) as seen:
