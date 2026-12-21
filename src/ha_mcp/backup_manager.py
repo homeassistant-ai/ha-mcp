@@ -1167,7 +1167,11 @@ class BackupManager:
                     return cached[1]
             identity = None
             try:
-                data = self._load_snapshot(path, path.name)
+                data = (
+                    self.read_snapshot(path.name)
+                    if cacheable
+                    else self._load_snapshot(path, path.name)
+                )
                 entity_id = data.get("entity_id")
                 if isinstance(entity_id, str):
                     # Local history survives a collection being unloaded.
