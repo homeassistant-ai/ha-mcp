@@ -14,10 +14,8 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._component_core import ws_result
 
-
-@pytest.fixture(autouse=True)
-def _fresh_frontend(fresh_card_state: None) -> None:
-    """Each test builds the installed frontend afresh."""
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
 async def test_the_page_lists_stored_yaml_and_config_entry_helpers(

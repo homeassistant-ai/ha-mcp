@@ -31,10 +31,14 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.tools.tools_search import SearchTools
 
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._client_spies import sent_commands
 from ._core_setup import with_config_component
 from ._routing_core import pooled_socket, sent_types
 from ._search_tool import search_tools_on
+
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
 @pytest.fixture

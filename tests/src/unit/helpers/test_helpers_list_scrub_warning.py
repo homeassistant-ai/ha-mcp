@@ -20,8 +20,12 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
+from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._core_setup import install_custom_helper, write_secrets
 from .._routing_core import setup_every_simple_type
+
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 _CUSTOM = "my_helper"
 

@@ -50,10 +50,8 @@ from .._routing_core import (
 )
 from .._tool_errors import error_body
 
-
-@pytest.fixture(autouse=True)
-def _fresh_frontend(fresh_card_state: None) -> None:
-    """The listing runs the installed frontend's Helpers page code."""
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
 CONFIG_ENTRIES = "ha_mcp_tools/config_entries"
