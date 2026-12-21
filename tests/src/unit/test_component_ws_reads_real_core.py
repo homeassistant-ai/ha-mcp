@@ -417,16 +417,8 @@ async def test_overview_returns_each_raw_slice(
     assert "base_url" not in result["config"]
     allowlist = result["config"]["allowlist_external_dirs"]
     assert sorted(allowlist) == sorted(hass.config.allowlist_external_dirs)
-    core_notes = await ws_result(component_ws, "persistent_notification/get")
-    assert result["notifications"] == [
-        {
-            key: note[key]
-            for key in ("notification_id", "title", "message", "created_at")
-        }
-        for note in core_notes
-    ]
-    repair = next(r for r in result["repairs"] if r["issue_id"] == "active_issue")
-    assert (repair["severity"], repair["ignored"]) == ("warning", False)
+    # Notifications and repairs are Core's own commands' answers, not slices.
+    assert "notifications" not in result and "repairs" not in result
     assert result["slice_errors"] == []
 
 
@@ -450,20 +442,6 @@ async def test_the_overview_places_a_child_device_in_its_parents_area(
 
     areas = {row["id"]: row["effective_area_id"] for row in rows}
     assert areas[child.id] == home["office"]
-
-
-async def test_overview_leaves_out_the_sections_turned_off(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    result = await ws_result(
-        component_ws,
-        "ha_mcp_tools/overview",
-        include_notifications=False,
-        include_repairs=False,
-    )
-
-    assert (result["notifications"], result["repairs"]) == ([], [])
-    assert result["states"] and result["entity_registry"]
 
 
 async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(

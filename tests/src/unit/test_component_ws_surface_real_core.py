@@ -174,11 +174,6 @@ async def test_an_admin_can_read_component_results(
                 "offset": 0,
             },
         ),
-        (
-            "ha_mcp_tools/overview",
-            {},
-            {"include_notifications": True, "include_repairs": True},
-        ),
         ("ha_mcp_tools/helpers_list", {}, {"include_flow_helpers": True}),
         # Device-only reads stay minimal.
         ("ha_mcp_tools/device_get", {"device_id": "d1"}, {"include_entities": False}),
@@ -188,7 +183,6 @@ async def test_an_admin_can_read_component_results(
             {
                 "include_states": True,
                 "include_entities": True,
-                "include_issues": True,
                 "include_config_entries": True,
             },
         ),

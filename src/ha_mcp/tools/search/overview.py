@@ -138,7 +138,7 @@ def _build_component_overview_request(inputs: _OverviewInputs) -> dict[str, Any]
     component is asked for neither.
     """
     del inputs
-    return {"include_notifications": False, "include_repairs": False}
+    return {}
 
 
 def _wrap_registry(slice_value: Any) -> dict[str, Any]:

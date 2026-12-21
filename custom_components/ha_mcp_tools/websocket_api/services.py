@@ -1,4 +1,4 @@
-"""The ``services_list`` and ``reference_data`` read commands."""
+"""The ``services_list`` read command."""
 
 from __future__ import annotations
 
@@ -10,15 +10,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
 from ..component_command import ComponentCommand
-from .overview import _overview_services
 from .registry import (
-    _all_area_entries,
-    _all_device_entries,
-    _all_floor_entries,
-    _all_label_entries,
-    _call_no_arg,
-    _iter_states,
-    _resolve_registries,
     _substrate_unavailable,
 )
 
@@ -180,74 +172,8 @@ async def _fetch_service_translations(
     return {}
 
 
-# =============================================================================
-# ha_mcp_tools/reference_data
-# =============================================================================
-def _do_reference_data(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """The service index + entity-id universe older servers' validators read.
-
-    ``services`` is the REST ``/api/services`` list shape — reusing
-    :func:`_overview_services`, whose per-service bodies are EMPTY dicts (those
-    validators index only the names). ``entity_ids`` is every
-    ``hass.states.async_all()`` id. Both reads are synchronous and in memory.
-
-    A drifted service registry (``hass.services.async_services()`` raised / renamed
-    → non-``Mapping``) or state machine (``hass.states.async_all`` absent / renamed)
-    RAISES ``HomeAssistantError`` rather than returning empty catalogs, which would
-    make EVERY reference emit a false "not found" warning. A genuinely-empty (but
-    present) substrate still returns its empty result.
-
-    ``include_targets`` adds ``device_ids`` / ``area_ids`` / ``floor_ids`` /
-    ``label_ids``, the ids a ``target`` may name, and ``match_sentinels``, the
-    values Core accepts there in place of an id.
-    """
-    include_states = params.get("include_states", True)
-    if not isinstance(
-        _call_no_arg(getattr(hass, "services", None), "async_services"), Mapping
-    ):
-        raise _substrate_unavailable("service registry")
-    entity_ids: list[str] = []
-    if include_states:
-        states_obj = getattr(hass, "states", None)
-        if not callable(getattr(states_obj, "async_all", None)):
-            raise _substrate_unavailable("state machine")
-        for state in _iter_states(hass):
-            entity_id = getattr(state, "entity_id", None)
-            if entity_id:
-                entity_ids.append(entity_id)
-    result: dict[str, Any] = {
-        "services": _overview_services(hass),
-        "entity_ids": entity_ids,
-    }
-    if params.get("include_targets"):
-        result |= _target_ids(hass)
-    return result
-
-
-def _target_ids(hass: HomeAssistant) -> dict[str, list[str]]:
-    from homeassistant.const import ENTITY_MATCH_ALL, ENTITY_MATCH_NONE
-
-    view = _resolve_registries(hass)
-    readers = {
-        "device_ids": (_all_device_entries, "id"),
-        "area_ids": (_all_area_entries, "id"),
-        "floor_ids": (_all_floor_entries, "floor_id"),
-        "label_ids": (_all_label_entries, "label_id"),
-    }
-    ids = {
-        key: [ident for entry in read(view) if (ident := getattr(entry, attr, None))]
-        for key, (read, attr) in readers.items()
-    }
-    ids["match_sentinels"] = [ENTITY_MATCH_NONE, ENTITY_MATCH_ALL]
-    return ids
-
-
 async def _services_list(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return _do_services_list(hass, msg, **await _services_list_prep(hass, msg))
-
-
-async def _reference_data(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    return _do_reference_data(hass, msg)
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
@@ -259,13 +185,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("language"): str,
         },
         handler=_services_list,
-    ),
-    ComponentCommand(
-        name="reference_data",
-        schema={
-            vol.Optional("include_states", default=True): bool,
-            vol.Optional("include_targets", default=False): bool,
-        },
-        handler=_reference_data,
     ),
 )

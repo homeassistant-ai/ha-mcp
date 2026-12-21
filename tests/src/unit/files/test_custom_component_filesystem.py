@@ -546,24 +546,6 @@ class TestEditYamlConfig:
 
         assert result["success"] is True, result
 
-    async def test_a_server_that_still_sends_the_backup_flag_is_not_rejected(
-        self, files: FileService
-    ) -> None:
-        """The component reaches users ahead of the server, and a server older
-        than 7.9.0 sends ``backup`` on every call."""
-        result = await files(
-            SERVICE_EDIT_YAML_CONFIG,
-            {
-                "file": "configuration.yaml",
-                "action": "add",
-                "yaml_path": "recorder",
-                "content": "purge_keep_days: 5\n",
-                "backup": True,
-            },
-        )
-
-        assert result["success"] is True, result
-
     async def test_a_key_outside_the_allowed_list_is_refused_unless_the_call_adds_it(
         self, files: FileService
     ) -> None:

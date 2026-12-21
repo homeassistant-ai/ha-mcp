@@ -574,16 +574,6 @@ exceptions:
   symbol: HaMcpSearchTool.async_call
   expr: '{''error'': ''tools must be a list of tool names.''}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: custom_components/ha_mcp_tools/llm_tool_exposure.py
-  rule: string-list
-  symbol: <module>
-  expr: FALLBACK_DENY_PREFIXES = ('ha_dev_',)
-  reason: 'HA-MCP''s own tool names: the exposure policy.'
-- path: custom_components/ha_mcp_tools/llm_tool_exposure.py
-  rule: string-list
-  symbol: <module>
-  expr: FALLBACK_DENY_TOOLS = frozenset({'ha_restart', 'ha_reload_core', 'ha_manage_backup', 'ha_config_set_yaml', 'ha_manage_custom_tool', 'ha_get_dashboard_screenshot', 'ha_install_mcp_tools', 'ha_list_files', 'ha_read_file', 'ha_write_file', 'ha_delete_file'})
-  reason: 'HA-MCP''s own tool names: the exposure policy.'
 - path: custom_components/ha_mcp_tools/llm_tool_metadata.py
   rule: core-value
   symbol: _text_block_json
@@ -739,11 +729,6 @@ exceptions:
   symbol: <module>
   expr: REGISTRY_KINDS = ('area', 'floor', 'label', 'category')
   reason: Registry kinds of the component's own command.
-- path: custom_components/ha_mcp_tools/websocket_api/dashboards.py
-  rule: string-list
-  symbol: <module>
-  expr: _NAMED_CARD_MAP_KEYS = frozenset({'custom_fields', 'states'})
-  reason: 'HA-MCP''s nested-card discovery heuristic over custom cards'' keys, used only to attribute search matches to a card (native-core-contracts.md: discovery, not a frontend contract).'
 - path: custom_components/ha_mcp_tools/websocket_api/hidden_reference.py
   rule: core-value
   symbol: _place_names

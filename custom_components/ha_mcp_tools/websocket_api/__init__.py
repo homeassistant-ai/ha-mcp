@@ -20,9 +20,8 @@ server uses them only when the component's version equals its own.
   settings tool on a sensor's options. See ``entity_settings.py``.
 * ``ha_mcp_tools/overview`` — the raw in-process reads the server's
   ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
-  services, entity/device/area registries, ``hass.config``, persistent
-  notifications, repairs issues) in one call, so the server builds its existing
-  overview envelope with no extra HA round-trips.
+  services, entity/device/area registries, ``hass.config``) in one call; the
+  server reads notifications and repairs from Core's own commands.
 * ``ha_mcp_tools/helpers_list`` — collection helpers (the stored items
   ``<type>/list`` returns) and flow helpers (``ConfigEntry.options``/``title``/``entry_id``,
   never ``entry.data``), each with its current entity_id and name from the
@@ -106,14 +105,6 @@ server uses them only when the component's version equals its own.
   pagination over the payload. No ``query`` coarse-filter (a per-service superset of
   the server's concatenation-based filter cannot be built cheaply, and no consumer
   forwards ``query``).
-* ``ha_mcp_tools/reference_data`` — the service index + entity-id universe the
-  config-reference validator of servers released before ``config_references``
-  consumes (kept for them): ``{services: [{domain, services:{name:{}}}],
-  entity_ids: [...]}``. The ``services`` shape is the REST ``/api/services`` list
-  (bodies are empty dicts — those validators index only the names);
-  ``entity_ids`` is every ``hass.states.async_all()`` id. With
-  ``include_targets`` it adds the device,
-  area, floor and label registry ids, for their target checks. Pure, no prep.
 * ``ha_mcp_tools/automation_config`` — Core's automation validator run on a
   proposed config (``validate``: Core's ``validation_status`` and humanized
   error), Core's trigger/condition descriptions (``describe``), and an
@@ -281,8 +272,7 @@ server uses them only when the component's version equals its own.
   ``HomeAssistantError`` rather than silently returning an empty result.
 * ``ha_mcp_tools/system_snapshot`` — one consistent synchronous pass over the
   live objects the health path reads: ``config_entries`` (identity fields only —
-  no options/subentries), ``issues`` (the ``_overview_repairs`` slice),
-  ``entities`` (the ``registry_lookup`` row shape), ``states``
+  no options/subentries), ``entities`` (the ``registry_lookup`` row shape), ``states``
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches

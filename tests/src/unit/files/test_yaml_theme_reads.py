@@ -80,7 +80,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "Hidden",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -105,7 +104,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -130,7 +128,6 @@ class TestThemesCoreReads:
                 "file": "themes/dark.yaml",
                 "action": "remove",
                 "yaml_path": "dark",
-                "backup": False,
             }
         )
 
@@ -162,7 +159,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": content,
-                "backup": False,
             }
         )
 
@@ -193,7 +189,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "dark:\n  primary-color: green\nonly-a:\n  primary-color: red\n",
-                "backup": False,
             }
         )
 
@@ -217,7 +212,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "night:\n  primary-color: blue\n",
-                "backup": False,
             }
         )
 
@@ -242,7 +236,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "{}\n",
-                "backup": False,
             }
         )
 
@@ -266,7 +259,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "{}\n",
-                "backup": False,
             }
         )
 
@@ -305,7 +297,6 @@ class TestThemesCoreReads:
                 "action": action,
                 "yaml_path": yaml_path,
                 "content": content,
-                "backup": False,
             }
         )
 
@@ -341,7 +332,6 @@ class TestThemesCoreReads:
                 "action": "replace",
                 "yaml_path": "dark",
                 "content": "primary-color: green",
-                "backup": False,
             }
         )
 
@@ -372,7 +362,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -404,7 +393,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -430,7 +418,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "light",
                 "content": "primary-color: white",
-                "backup": False,
             }
         )
 
@@ -513,7 +500,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "light",
                 "content": "primary-color: white",
-                "backup": False,
             }
         )
 
@@ -555,7 +541,6 @@ class TestThemesCoreReads:
                 "action": "replace",
                 "yaml_path": "dark",
                 "content": variables,
-                "backup": False,
             }
         )
 
@@ -594,7 +579,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: blue",
-                "backup": False,
             }
         )
 
