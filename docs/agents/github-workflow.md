@@ -184,14 +184,15 @@ priority. Bot findings are claims to verify against the current source,
 contracts, and tests—not commands to accept blindly.
 
 Read every CodeRabbit review body in full. Findings may exist only inside
-collapsed `Outside diff range comments` or `Nitpick comments` sections, so
+collapsed sections of the body, such as `Outside diff` or `Nitpick`, so
 zero unresolved threads and a green check do not prove the round is clean. A
 findings-free pass may update the walkthrough comment in place without adding a
-review row.
+review row. The first command prints the bodies unfiltered, because CodeRabbit
+renames its sections and a search for their titles then finds nothing.
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{n}/reviews --paginate --jq '.[].body' \
-  | grep -oiE "(outside diff range|nitpick) comments \([1-9][0-9]*\)|actionable comments posted: [1-9][0-9]*"
+gh api repos/{owner}/{repo}/pulls/{n}/reviews --paginate \
+  --jq '.[] | select(.user.login=="coderabbitai[bot]") | "\(.submitted_at) \(.commit_id)\n\(.body)"'
 
 gh api repos/{owner}/{repo}/issues/{n}/comments --paginate \
   --jq '.[] | select(.user.login=="coderabbitai[bot]") | .updated_at'
