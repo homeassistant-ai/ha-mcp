@@ -178,6 +178,8 @@ async def test_saved_device_disabler_preserves_cores_enable_answer(
         assert result.get("require_restart") or result.get("reload_delay")
     else:
         assert entry.disabled_by is er.RegistryEntryDisabler.DEVICE
+    # The entry matches the backup either way: no mismatch is reported.
+    assert not any("instead of" in w for w in result.get("warnings", [])), result
 
 
 async def test_a_disable_after_the_read_is_still_undone_for_a_saved_device_disabler(
