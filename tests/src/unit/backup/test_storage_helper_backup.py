@@ -254,3 +254,26 @@ async def test_restoring_a_named_tag_sends_its_name(
     assert update["name"] == "Front"
     assert _registry_names_sent(spy) == []
     assert _registry_name(entity_registry, entity_id) == "Front"
+
+
+async def test_capturing_one_helper_type_keeps_the_other_types_parsed_snapshots(
+    manager: bm.BackupManager, core_client: HomeAssistantClient
+) -> None:
+    """Rotation of one helper type's history keeps what it learnt of another
+    type's unchanged snapshots: alternating captures do not re-read them."""
+    zone = await _create(core_client, "zone")
+    person = await _create(core_client, "person")
+    first = await manager.maybe_snapshot("helper_zone", zone, force=True)
+    await manager.maybe_snapshot("helper_zone", zone, force=True)  # parses ``first``
+    await manager.maybe_snapshot("helper_person", person, force=True)
+    assert first is not None
+
+    with patch.object(
+        bm.BackupManager,
+        "read_snapshot",
+        autospec=True,
+        wraps=bm.BackupManager.read_snapshot,
+    ) as read:
+        await manager.maybe_snapshot("helper_zone", zone, force=True)
+
+    assert first.name not in [c.args[1] for c in read.call_args_list]

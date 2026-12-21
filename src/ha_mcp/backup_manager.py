@@ -1246,8 +1246,13 @@ class BackupManager:
             # their filename/header.
             candidates.update(self._dir.glob(f"{domain}.*.yaml"))
             names = {path.name for path in candidates}
+            # Only this domain's history was listed; other domains keep theirs.
             with self._entry_identity_lock:
-                for name in self._entry_identity_cache.keys() - names:
+                for name in [
+                    name
+                    for name in self._entry_identity_cache
+                    if name.startswith(f"{domain}.") and name not in names
+                ]:
                     del self._entry_identity_cache[name]
         else:
             for safe in listing_aliases(entity_id, domain):
