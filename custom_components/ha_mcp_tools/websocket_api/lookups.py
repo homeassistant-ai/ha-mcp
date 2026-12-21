@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -380,7 +381,8 @@ def _do_entity_aliases(hass: HomeAssistant, params: dict[str, Any]) -> dict[str,
 # ha_mcp_tools/registry_lookup
 # =============================================================================
 def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return entity-registry rows for a set of ids or one config entry.
+    """Return entity-registry rows for entity_ids, one or several config
+    entries, or unique_ids under Core's (domain, platform) key.
 
     Rows are core's ``RegistryEntry.as_partial_dict`` VERBATIM (the
     ``config/entity_registry/list`` shape, disabled entities included), so the
@@ -392,37 +394,63 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       NOT reuse :func:`_entities_by_config_entry` (single-valued — first entity
       only), so a multi-entity flow helper (a utility_meter and its tariff
       sub-entities) does not silently lose members.
+    * ``config_entry_ids`` — like ``config_entry_id``, for several entries in
+      one scan (``{entities: [...]}``, no ``missing``).
     * ``entity_ids`` — looks each up (``{entities: [...], missing: [...]}``); an
       id with no registry entry lands in ``missing`` rather than being dropped.
+    * ``unique_ids`` with ``domain`` + ``platform`` — Core's own
+      ``async_get_entity_id`` lookup for each (``{entities: [...], missing:
+      [...]}``, ``missing`` holding the unique_ids Core has no entity for).
 
-    Pure O(n)/O(id) in-memory registry reads. Exactly one of the two params is
-    meaningful — the schema rejects both being present; neither present (or only an
-    empty-string ``config_entry_id`` / empty ``entity_ids`` list — no usable target)
-    raises ``HomeAssistantError`` (see :func:`_registry_lookup_missing_target`)
-    rather than silently returning an empty result the caller could mistake for "no
-    matches".
+    Pure O(n)/O(id) in-memory registry reads. Exactly one target is meaningful —
+    the schema rejects two being present; none present (or only an empty-string
+    ``config_entry_id``, an empty list, or ``config_entry_ids`` holding only
+    empty strings — no usable target) raises ``HomeAssistantError`` (see
+    :func:`_registry_lookup_missing_target`) rather than silently returning an
+    empty result the caller could mistake for "no matches".
     """
     config_entry_id = params.get("config_entry_id")
     entity_ids = params.get("entity_ids") or []
-    if not config_entry_id and not entity_ids:
+    unique_ids = params.get("unique_ids") or []
+    config_entry_ids = frozenset(i for i in params.get("config_entry_ids") or () if i)
+    if unique_ids and not params.get("platform"):
+        raise _registry_lookup_missing_target()
+    if not (config_entry_id or entity_ids or unique_ids or config_entry_ids):
         raise _registry_lookup_missing_target()
 
+    if unique_ids:
+        registry = er.async_get(hass)
+
+        def by_unique_id(unique_id: str) -> Any:
+            entity_id = registry.async_get_entity_id(
+                params["domain"], params["platform"], unique_id
+            )
+            return registry.async_get(entity_id) if entity_id else None
+
+        return _rows_or_missing(unique_ids, by_unique_id)
+
     view = _resolve_registries(hass)
-    if config_entry_id:
+    if config_entry_id or config_entry_ids:
+        wanted = config_entry_ids or {config_entry_id}
         rows = [
             _entity_partial_dict(entry)
             for entry in _all_entity_entries(view)
-            if getattr(entry, "config_entry_id", None) == config_entry_id
+            if getattr(entry, "config_entry_id", None) in wanted
         ]
         return {"entities": [row for row in rows if row is not None]}
 
+    return _rows_or_missing(entity_ids, lambda entity_id: _reg_entity(view, entity_id))
+
+
+def _rows_or_missing(keys: list[str], entry_of: Callable[[str], Any]) -> dict[str, Any]:
+    """``{entities, missing}``: each key's registry row, or the key in ``missing``."""
     found: list[dict[str, Any]] = []
     missing: list[str] = []
-    for entity_id in entity_ids:
-        entry = _reg_entity(view, entity_id)
+    for key in keys:
+        entry = entry_of(key)
         row = _entity_partial_dict(entry) if entry is not None else None
         if row is None:
-            missing.append(entity_id)
+            missing.append(key)
         else:
             found.append(row)
     return {"entities": found, "missing": missing}
@@ -431,16 +459,18 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
 def _registry_lookup_missing_target() -> Exception:
     """Build a ``HomeAssistantError`` for a target-less ``registry_lookup`` request.
 
-    Raised so a request with no usable target — neither ``entity_ids`` nor
-    ``config_entry_id``, OR only an empty-string / empty-list one — fails instead of
+    Raised so a request with no usable target — none of ``entity_ids``,
+    ``config_entry_id``, ``config_entry_ids`` and ``unique_ids`` (with its
+    ``domain`` and ``platform``), or only an empty ``config_entry_id``, an
+    empty list, or ``config_entry_ids`` of empty strings — fails instead of
     returning ``{entities: [], missing: []}``, a shape indistinguishable from a
     genuine "nothing matched" result. (This is a deliberate divergence from
     ``config_entries``, whose empty-string ``entry_id`` is an authoritative empty
     result mirroring ``async_get_entry("")`` — a different, intentional semantic.)
     """
     err: Exception = HomeAssistantError(
-        "ha_mcp_tools/registry_lookup requires a non-empty entity_ids or "
-        "config_entry_id"
+        "ha_mcp_tools/registry_lookup requires a non-empty entity_ids, "
+        "config_entry_id, config_entry_ids, or unique_ids with domain and platform"
     )
     return err
 

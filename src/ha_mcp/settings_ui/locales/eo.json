@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Ĉi tiu aprobo-ĵetono ne plu validas (jam konsumita aŭ eksvalidiĝinta).",
     "policies.pending.action_failed": "Aprobo-ago malsukcesis: {detail}",
     "policies.pending.announcement": "Pendentaj aproboj: {count}",
+    "policies.pending.approve_all": "Aprobi ĉiujn ({count})",
+    "policies.pending.deny_all": "Malaprobi ĉiujn ({count})",
+    "policies.pending.confirm_approve_all": "Ĉu aprobi ĉiujn {count} pritraktatajn petojn?\n\n{tools}\n\nĈiu ruliĝas kun la argumentoj montritaj sur ĝia karto.",
+    "policies.pending.bulk_approved": "Aprobitaj {applied} el {count} petoj.",
+    "policies.pending.bulk_denied": "Malaprobitaj {applied} el {count} petoj.",
+    "policies.pending.bulk_expired": "Eksvalidiĝis antaŭ via decido: {tools}.",
+    "policies.pending.bulk_already_decided": "Jam decidite: {tools}.",
+    "policies.pending.bulk_unknown_token": "Ne plu pritraktataj: {tools}.",
     "visibility.errors.reach_server": "Ne eblis atingi la servilon: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json ŝajnas difektita; redaktu aŭ forigu ĝin en la datendosierujo de la servilo)",
     "visibility.errors.load_detail": "Malsukcesis ŝargi videblecan agordon: {detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Administri Assist",
-      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj: duktoj, konversaciaj agentoj, voĉaj motoroj"
+      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj, kaj voki la ilojn de la LLM API-registro"
     },
     "ha_manage_radio": {
       "title": "Administri Radiojn (Z-Wave / Zigbee / Matter / Thread)",

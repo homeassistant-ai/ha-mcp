@@ -72,6 +72,22 @@ async def test_storage_helper_fields_are_cores_serialized_schema_unchanged(
     assert "monday" in result["untyped_fields"]
 
 
+async def test_paging_beside_describe_is_named_as_ignored(
+    hass: HomeAssistant, flow_tools: HelperConfigTools
+) -> None:
+    """describe returns one form: a page size or offset set away from its
+    default is named, the defaults are not."""
+    await set_up(hass, "schedule")
+
+    paged = await _describe(flow_tools, helper_type="schedule", limit=10, offset=5)
+    default = await _describe(flow_tools, helper_type="schedule", limit=100, offset=0)
+
+    assert paged["warnings"] == [
+        "limit, offset ignored: describe returns one form, not a list"
+    ]
+    assert "warnings" not in default
+
+
 async def test_storage_helper_without_component_gets_no_made_up_field_list(
     hass: HomeAssistant, tools: HelperConfigTools
 ) -> None:

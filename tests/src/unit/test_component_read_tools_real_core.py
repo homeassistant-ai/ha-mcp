@@ -11,8 +11,6 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -33,7 +31,9 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.tools.tools_search import SearchTools
 
+from ._client_spies import sent_commands
 from ._core_setup import with_config_component
+from ._routing_core import pooled_socket, sent_types
 from ._search_tool import search_tools_on
 
 
@@ -50,21 +50,6 @@ def search_tools(
     client: HomeAssistantClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> SearchTools:
     return search_tools_on(client, tmp_path, monkeypatch)
-
-
-@contextmanager
-def _sent(client: HomeAssistantClient) -> Iterator[AsyncMock]:
-    """A spy on the WebSocket messages the server sends to Core meanwhile."""
-    with patch.object(
-        client,
-        "send_websocket_message",
-        AsyncMock(wraps=client.send_websocket_message),
-    ) as spy:
-        yield spy
-
-
-def _types(spy: AsyncMock) -> list[str]:
-    return [str(call.args[0].get("type")) for call in spy.call_args_list]
 
 
 def _office_upstairs(hass: HomeAssistant) -> tuple[str, str]:
@@ -155,10 +140,11 @@ async def test_search_names_a_child_device_entitys_inherited_area_and_floor(
 # --- helpers ---------------------------------------------------------------------
 
 
-async def test_a_renamed_storage_helper_lists_its_storage_id_and_current_name(
+async def test_a_renamed_storage_helper_lists_its_current_name_beside_its_item(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """The storage id is what an update needs; the name is the one shown now."""
+    """Core's item keeps the storage id an update needs; the name shown now is
+    in the registry row beside it."""
     assert await async_setup_component(hass, "input_boolean", {})
     created = await client.send_websocket_message(
         {"type": "input_boolean/create", "name": f"Guest {uuid.uuid4().hex[:8]}"}
@@ -171,18 +157,18 @@ async def test_a_renamed_storage_helper_lists_its_storage_id_and_current_name(
     er.async_get(hass).async_update_entity(entity_id, name="Current Guest")
     await hass.async_block_till_done()
 
-    with _sent(client) as sent:
+    with sent_commands(await pooled_socket(client)) as sent:
         listed = await HelperConfigTools(client).ha_config_list_helpers(
             helper_type="input_boolean"
         )
 
     (record,) = listed["helpers"]
-    assert (record["id"], record["entity_id"], record["name"]) == (
-        storage_id,
+    assert record["id"] == storage_id
+    assert (record["entity"]["entity_id"], record["entity"]["name"]) == (
         entity_id,
         "Current Guest",
     )
-    assert "input_boolean/list" not in _types(sent)
+    assert sent_types(sent).count("input_boolean/list") == 1
 
 
 async def test_a_flow_helper_lists_its_entry_options_but_never_its_data(
@@ -205,9 +191,9 @@ async def test_a_flow_helper_lists_its_entry_options_but_never_its_data(
     )
 
     (record,) = listed["helpers"]
-    assert record["entry_id"] == entry.entry_id
-    assert record["entity_id"] == sensor.entity_id
-    assert record["name"] == "Sun Is Up"
+    assert (record["entry_id"], record["title"]) == (entry.entry_id, "Creation Title")
+    (entity,) = record["entities"]
+    assert (entity["entity_id"], entity["name"]) == (sensor.entity_id, "Sun Is Up")
     assert record["options"] == {"state": "{{ is_state('sun.sun', 'above_horizon') }}"}
     assert "id" not in record
     assert "DATA_SECRET_XYZ" not in json.dumps(listed)
@@ -221,13 +207,13 @@ async def test_tags_come_from_cores_tag_list(
     assert await async_setup_component(hass, "tag", {})
     await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
 
-    with _sent(client) as sent:
+    with sent_commands(await pooled_socket(client)) as sent:
         listed = await HelperConfigTools(client).ha_config_list_helpers(
             helper_type="tag"
         )
 
     assert [h["id"] for h in listed["helpers"]] == ["tag-42"]
-    assert "tag/list" in _types(sent)
+    assert "tag/list" in sent_types(sent)
 
 
 # --- states ----------------------------------------------------------------------

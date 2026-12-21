@@ -355,7 +355,56 @@ async def test_lookup_by_ids_splits_found_from_missing(
     assert result["missing"] == ["sensor.ghost"]
 
 
-@pytest.mark.parametrize("params", [{}, {"entity_ids": []}])
+async def test_lookup_by_config_entries_returns_the_entities_of_each(
+    component_ws: MockHAClientWebSocket, meters: None
+) -> None:
+    result = await ws_result(
+        component_ws, WS_REGISTRY_LOOKUP, config_entry_ids=["cfg2", "cfg-gone"]
+    )
+
+    assert [row["entity_id"] for row in result["entities"]] == ["light.other"]
+    assert "missing" not in result
+
+
+async def test_lookup_by_unique_ids_uses_cores_own_key(
+    entity_registry: er.EntityRegistry,
+    component_ws: MockHAClientWebSocket,
+    meters: None,
+) -> None:
+    """``async_get_entity_id(domain, platform, unique_id)``: an entity of
+    another domain or platform with the same unique_id is not a match."""
+    entity_registry.async_get_or_create(
+        "switch", "utility_meter", "meter_peak", suggested_object_id="peak_switch"
+    )
+
+    result = await ws_result(
+        component_ws,
+        WS_REGISTRY_LOOKUP,
+        unique_ids=["meter", "meter_peak", "other", "ghost"],
+        domain="sensor",
+        platform="utility_meter",
+    )
+
+    rows = {row["unique_id"]: row for row in result["entities"]}
+    assert set(rows) == {"meter", "meter_peak"}
+    entry = entity_registry.async_get("sensor.meter_peak")
+    assert entry is not None
+    assert rows["meter_peak"] == _as_sent(entry.as_partial_dict)
+    assert result["missing"] == ["other", "ghost"]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {},
+        {"entity_ids": []},
+        {"config_entry_ids": []},
+        {"config_entry_ids": [""]},
+        {"unique_ids": []},
+        # Core's key needs the platform: unique_ids alone match nothing safely.
+        {"unique_ids": ["meter"]},
+    ],
+)
 async def test_a_lookup_without_a_target_is_an_error(
     component_ws: MockHAClientWebSocket, meters: None, params: dict[str, Any]
 ) -> None:
@@ -363,6 +412,7 @@ async def test_a_lookup_without_a_target_is_an_error(
     reply = await ws_call(component_ws, WS_REGISTRY_LOOKUP, **params)
 
     assert reply["success"] is False
+    assert "registry_lookup requires" in reply["error"]["message"]
 
 
 # --- system_snapshot --------------------------------------------------------

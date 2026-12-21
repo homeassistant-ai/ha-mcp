@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Токен одобрения больше недействителен: он уже использован или истёк.",
     "policies.pending.action_failed": "Операция с одобрением не выполнена: {detail}",
     "policies.pending.announcement": "Ожидают одобрения: {count}",
+    "policies.pending.approve_all": "Одобрить все ({count})",
+    "policies.pending.deny_all": "Отклонить все ({count})",
+    "policies.pending.confirm_approve_all": "Одобрить все ожидающие запросы ({count})?\n\n{tools}\n\nКаждый из них выполняется с аргументами, указанными на его карточке.",
+    "policies.pending.bulk_approved": "Одобрено запросов: {applied} из {count}.",
+    "policies.pending.bulk_denied": "Отклонено запросов: {applied} из {count}.",
+    "policies.pending.bulk_expired": "Истёк срок действия до вашего решения: {tools}.",
+    "policies.pending.bulk_already_decided": "Решение уже принято: {tools}.",
+    "policies.pending.bulk_unknown_token": "Больше не ожидает решения: {tools}.",
     "visibility.errors.reach_server": "Не удалось связаться с сервером: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json выглядит поврежденным; отредактируйте или удалите его в каталоге данных сервера)",
     "visibility.errors.load_detail": "Не удалось загрузить настройки видимости: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Управление Assist",
-      "description": "Управление Assist с помощью собственных команд WebSocket и сервисов его интеграций: конвейеров, голосовых ассистентов, модулей синтеза речи"
+      "description": "Управление Assist через собственные команды WebSocket и службы интеграций, а также вызов инструментов, зарегистрированных в LLM API"
     },
     "ha_manage_radio": {
       "title": "Управлять радиосетями",

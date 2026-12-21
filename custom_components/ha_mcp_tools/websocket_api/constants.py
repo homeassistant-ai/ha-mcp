@@ -195,6 +195,10 @@ CAPABILITIES: list[str] = [
     # the REST list's ``?type=``, so the server lists by type in one read.
     "config_entries_type_filter",
     "registry_lookup",
+    # A flag on registry_lookup: gates its ``unique_ids`` (with ``domain`` +
+    # ``platform``, Core's own ``async_get_entity_id`` key) and
+    # ``config_entry_ids`` targets.
+    "registry_lookup_keys",
     "system_snapshot",
     "entity_lookup",
     # A flag on entity_lookup: each match carries ``loaded``, whether the
@@ -360,14 +364,13 @@ CONFIG_SEARCH_TYPES = (
 FLOW_HELPER_DOMAINS = frozenset(FLOWS["helper"])
 
 # Collection helper domains enumerated by ``ha_mcp_tools/helpers_list``: the
-# collection helpers PLUS zone, which ``ha_get_zone`` and the server's
-# ``ha_config_list_helpers`` read through it.
+# collection helpers PLUS zone, which ``ha_get_zone`` reads through it.
 #
 # Each is read from its storage collection, which is exactly what its stock
 # ``<type>/list`` handler sends. ``person/list`` also sends the YAML persons
 # and ``tag/list`` adds registry names, so those two are left OUT of
-# ``covered_types`` and the server lists them with ``person/list`` /
-# ``tag/list``. See :func:`do_helpers_list`.
+# ``covered_types``: a caller lists them with ``person/list`` / ``tag/list``.
+# See :func:`do_helpers_list`.
 HELPERS_LIST_COLLECTION_DOMAINS = frozenset(
     (*helper_collections.FRONTEND_HELPER_DOMAINS, "zone")
 )

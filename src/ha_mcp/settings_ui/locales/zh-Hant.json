@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "此批准權杖已失效（已被使用或已過期）。",
     "policies.pending.action_failed": "批准動作失敗：{detail}",
     "policies.pending.announcement": "待處理核准：{count}",
+    "policies.pending.approve_all": "全部核准 ({count})",
+    "policies.pending.deny_all": "全部拒絕 ({count})",
+    "policies.pending.confirm_approve_all": "要核准所有 {count} 個待處理的要求嗎？\n\n{tools}\n\n每個要求都會以其卡片上顯示的引數執行。",
+    "policies.pending.bulk_approved": "已核准 {count} 個要求中的 {applied} 個。",
+    "policies.pending.bulk_denied": "已拒絕 {count} 個要求中的 {applied} 個。",
+    "policies.pending.bulk_expired": "在您做出決定之前已過期：{tools}。",
+    "policies.pending.bulk_already_decided": "已決定：{tools}。",
+    "policies.pending.bulk_unknown_token": "不再處於待處理狀態：{tools}。",
     "visibility.errors.reach_server": "無法連線至伺服器：{message}",
     "visibility.errors.corrupt_suffix": " （entity_visibility.json 似乎已損壞；請在伺服器的資料目錄中進行編輯或刪除）",
     "visibility.errors.load_detail": "載入可見性設定失敗：{detail}",
@@ -865,7 +873,7 @@
     },
     "ha_manage_pipeline": {
       "title": "管理 Assist",
-      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist：管線、對話代理人、語音引擎"
+      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 LLM API 註冊的工具"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",

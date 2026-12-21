@@ -6,10 +6,9 @@ pagination envelope: ``count`` is the page size, ``total_count`` the size of the
 whole collection, and the summaries that describe the whole collection
 (``inline_count``, ``by_type``) do not shrink to the page.
 
-Every helper route builds its own envelope (the ``{type}/list`` body, the
-component's single-type answer for storage and flow types, and its all-types
-listing merged with tags), and the slice is applied once after them, so each
-route is paged here. The collections are Core's own: states, Lovelace
+Every helper route (a storage type with and without the component, a flow type,
+and all types) is paged once after its records are built, so each route is
+paged here. The collections are Core's own: states, Lovelace
 resources, storage helpers created through Core's commands and config entries.
 """
 
@@ -235,10 +234,10 @@ async def test_resource_summaries_describe_the_whole_collection(
     assert result["inline_count"] == 0
 
 
-# --- helpers: the legacy {type}/list body -----------------------------------------
+# --- helpers: Core's {type}/list without the component -----------------------------
 
 
-async def test_the_legacy_helper_list_is_paged(
+async def test_a_storage_list_without_the_component_is_paged(
     helpers_core: None, core_client: HomeAssistantClient
 ) -> None:
     ids = await _booleans(core_client, 120)
@@ -253,7 +252,7 @@ async def test_the_legacy_helper_list_is_paged(
     assert result["next_offset"] == 100
 
 
-async def test_a_short_legacy_helper_list_is_unchanged_plus_metadata(
+async def test_a_short_storage_list_is_unchanged_plus_metadata(
     helpers_core: None, core_client: HomeAssistantClient
 ) -> None:
     ids = await _booleans(core_client, 2)
@@ -309,14 +308,14 @@ async def test_an_empty_person_list_is_not_flagged(
     assert not _ours(caplog), [r.getMessage() for r in _ours(caplog)]
 
 
-# --- helpers: the component's answers ---------------------------------------------
+# --- helpers: with the component ---------------------------------------------------
 
 
-async def test_the_component_helper_list_is_paged(
+async def test_a_storage_list_with_registry_rows_is_paged(
     helpers_core: None, component_core_client: HomeAssistantClient
 ) -> None:
-    """The component's single-type answer has its own envelope builder; the
-    legacy list is never read."""
+    """Core's list is read once, whole; the page is cut after the registry rows
+    are joined."""
     ids = await _booleans(component_core_client, 120)
     socket = await pooled_socket(component_core_client)
 
@@ -325,8 +324,9 @@ async def test_the_component_helper_list_is_paged(
             component_core_client, helper_type="input_boolean", limit=50, offset=50
         )
 
-    assert "input_boolean/list" not in sent_types(sent)
+    assert sent_types(sent).count("input_boolean/list") == 1
     assert [h["id"] for h in result["helpers"]] == ids[50:100]
+    assert all(h["entity"]["unique_id"] == h["id"] for h in result["helpers"])
     assert (result["count"], result["total_count"]) == (50, 120)
     assert result["has_more"] is True
     assert result["next_offset"] == 100
@@ -361,11 +361,10 @@ async def all_types(
     return component_core_client
 
 
-async def test_all_types_pages_the_listing_merged_with_tags(
+async def test_all_types_pages_after_every_type_is_listed(
     all_types: HomeAssistantClient,
 ) -> None:
-    """Tags are merged in after the component's listing, so the slice runs
-    after the merge: 120 helpers + 1 tag, paged."""
+    """The slice runs after every type is listed: 120 helpers + 1 tag, paged."""
     result = await list_helpers(all_types, helper_type="all", limit=100)
 
     assert result["total_count"] == 121

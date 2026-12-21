@@ -53,7 +53,7 @@ async def test_listing_shows_stored_options_after_runtime_set_options(mcp_client
             ),
             "list input_select",
         )
-        (record,) = [h for h in listed["helpers"] if h.get("entity_id") == entity_id]
+        (record,) = [h for h in listed["helpers"] if h.get("name") == name]
         assert record["options"] == ["stored_a", "stored_b"]
         assert record["initial"] == "stored_b"
         assert "editable" not in record

@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "이 승인 토큰은 더 이상 유효하지 않습니다(이미 사용되었거나 만료되었습니다).",
     "policies.pending.action_failed": "승인 처리에 실패했습니다: {detail}",
     "policies.pending.announcement": "대기 중인 승인: {count}개",
+    "policies.pending.approve_all": "모두 승인 ({count})",
+    "policies.pending.deny_all": "모두 거부 ({count})",
+    "policies.pending.confirm_approve_all": "대기 중인 {count}개의 요청을 모두 승인하시겠습니까?\n\n{tools}\n\n각각은 카드에 표시된 인수로 실행됩니다.",
+    "policies.pending.bulk_approved": "{count}개 중 {applied}개의 요청을 승인했습니다.",
+    "policies.pending.bulk_denied": "{count}개 중 {applied}개의 요청을 거부했습니다.",
+    "policies.pending.bulk_expired": "결정하기 전에 만료됨: {tools}.",
+    "policies.pending.bulk_already_decided": "이미 결정됨: {tools}.",
+    "policies.pending.bulk_unknown_token": "더 이상 대기 중이 아님: {tools}.",
     "visibility.errors.reach_server": "서버에 연결하지 못했습니다: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json이 손상된 것으로 보입니다. 서버 데이터 디렉터리에서 수정하거나 삭제하세요)",
     "visibility.errors.load_detail": "표시 범위 설정을 불러오지 못했습니다: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist 관리",
-      "description": "통합의 자체 WebSocket 명령 및 서비스를 통해 Assist를 관리합니다: 파이프라인, 대화 에이전트, 음성 엔진"
+      "description": "통합 생태계 자체의 WebSocket 명령 및 서비스를 통해 Assist를 관리하고 LLM API 레지스트리의 도구를 호출합니다."
     },
     "ha_manage_radio": {
       "title": "무선 통신 관리(Z-Wave / Zigbee / Matter / Thread)",

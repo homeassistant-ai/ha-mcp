@@ -496,6 +496,14 @@
     "policies.pending.invalid_token": "Bu təsdiq tokeni artıq etibarlı deyil (artıq istifadə edilib və ya vaxtı bitib).",
     "policies.pending.action_failed": "Təsdiq əməliyyatı alınmadı: {detail}",
     "policies.pending.announcement": "Gözləyən təsdiqlər: {count}",
+    "policies.pending.approve_all": "Hamısını təsdiq et ({count})",
+    "policies.pending.deny_all": "Hamısını rədd et ({count})",
+    "policies.pending.confirm_approve_all": "Gözləmədə olan bütün {count} sorğu təsdiqlənsinmi?\n\n{tools}\n\nHər biri kartında göstərilən arqumentlərlə icra olunur.",
+    "policies.pending.bulk_approved": "{count} sorğudan {applied} qəbul edildi.",
+    "policies.pending.bulk_denied": "{count} sorğudan {applied} rədd edildi.",
+    "policies.pending.bulk_expired": "Qərarınızdan əvvəl vaxtı bitdi: {tools}.",
+    "policies.pending.bulk_already_decided": "Artıq qərar verilib: {tools}.",
+    "policies.pending.bulk_unknown_token": "Artıq gözləmədə deyil: {tools}.",
     "visibility.errors.reach_server": "Serverlə əlaqə yaratmaq mümkün olmadı: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json faylı zədələnmiş görünür; serverin məlumat qovluğunda onu redaktə edin və ya silin)",
     "visibility.errors.load_detail": "Görünürlük konfiqurasiyasını yükləmək alınmadı: {detail}",
@@ -896,7 +904,7 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist-i İdarə Edin",
-      "description": "Assist-i inteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə idarə edin: boru kəmərləri, söhbət agentləri, nitq mühərrikləri"
+      "description": "İnteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə Assist-i idarə edin və LLM API-ləri reyestrinin alətlərini çağırın"
     },
     "ha_manage_radio": {
       "title": "Radio qurğularını idarə et (Z-Wave / Zigbee / Matter / Thread)",
