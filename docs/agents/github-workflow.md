@@ -183,18 +183,15 @@ After every push, inspect both human and automated feedback. Human comments have
 priority. Bot findings are claims to verify against the current source,
 contracts, and tests—not commands to accept blindly.
 
-Read every CodeRabbit review body in full. A review body groups its findings
-under badges such as `Major`, `Minor`, `Additional comments`, `Outside diff`
-and `Nitpick`. Findings in the last three exist only inside the collapsed body
-and open no thread, so zero unresolved threads and a green check do not prove
-the round is clean. A findings-free pass may update the walkthrough comment in
-place without adding a review row. The first command below prints each badge
-with its count:
+Read every CodeRabbit review body in full. Findings may exist only inside
+collapsed `Outside diff range comments` or `Nitpick comments` sections, so
+zero unresolved threads and a green check do not prove the round is clean. A
+findings-free pass may update the walkthrough comment in place without adding a
+review row.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/{n}/reviews --paginate --jq '.[].body' \
-  | grep -oE 'alt="[^"]+" src="[^"]*/review-finding-badges[^"]*" /></picture></sub> [^ ]+ [1-9][0-9]*' \
-  | sed -E 's/^alt="([^"]+)".* ([0-9]+)$/\1: \2/'
+  | grep -oiE "(outside diff range|nitpick) comments \([1-9][0-9]*\)|actionable comments posted: [1-9][0-9]*"
 
 gh api repos/{owner}/{repo}/issues/{n}/comments --paginate \
   --jq '.[] | select(.user.login=="coderabbitai[bot]") | .updated_at'
