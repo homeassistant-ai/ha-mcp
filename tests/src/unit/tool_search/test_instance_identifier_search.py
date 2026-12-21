@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -13,22 +12,9 @@ from homeassistant.setup import async_setup_component
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
 
+from .._instance_identifier_result import payload as _payload
+from .._instance_identifier_result import state as _state
 from .._real_server import build_server
-
-
-def _payload(result: Any) -> dict[str, Any]:
-    structured = getattr(result, "structured_content", None)
-    if isinstance(structured, dict):
-        return structured
-    parsed = json.loads(result.content[0].text)
-    assert isinstance(parsed, dict)
-    return parsed
-
-
-def _state(result: Any) -> dict[str, Any]:
-    record = _payload(result)["data"]
-    assert isinstance(record, dict)
-    return record
 
 
 async def test_search_proxies_accept_prefixed_inner_names(

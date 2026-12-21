@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -24,6 +23,8 @@ from ha_mcp.tools.instance_identifier_middleware import InstanceIdentifierMiddle
 from ha_mcp.tools.renamed_tool_middleware import RenamedToolAliasMiddleware
 
 from .._core_setup import set_up_tools_entry
+from .._instance_identifier_result import payload as _payload
+from .._instance_identifier_result import state as _state
 from .._real_server import build_server
 
 _OWNER_TEXT = (
@@ -115,22 +116,6 @@ async def test_configured_digit_prefixes_listed_tool_names_only(
     assert resources
     assert all(str(resource.uri).startswith("skill://") for resource in resources)
     assert all("/4/" not in str(resource.uri) for resource in resources)
-
-
-def _payload(result: Any) -> dict[str, Any]:
-    structured = getattr(result, "structured_content", None)
-    if isinstance(structured, dict):
-        return structured
-    text = result.content[0].text
-    parsed = json.loads(text)
-    assert isinstance(parsed, dict)
-    return parsed
-
-
-def _state(result: Any) -> dict[str, Any]:
-    record = _payload(result)["data"]
-    assert isinstance(record, dict)
-    return record
 
 
 async def test_prefixed_and_canonical_calls_reach_the_same_tool(

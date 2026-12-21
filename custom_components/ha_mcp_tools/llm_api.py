@@ -86,18 +86,6 @@ from .llm_tool_metadata import (
     tool_title,
 )
 
-# Server tool-search entry points. Assist synthesizes its own search and
-# call tools, so these are never mirrored — including when an instance
-# identifier exposes them as ha<digit>_*.
-_SERVER_SEARCH_AND_PROXY_SUFFIXES = frozenset(
-    {
-        "search_tools",
-        "call_read_tool",
-        "call_write_tool",
-        "call_delete_tool",
-    }
-)
-
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.util.json import JsonObjectType
@@ -118,16 +106,26 @@ CALL_TOOL_TIMEOUT_SECONDS = 300.0
 
 
 def _is_server_search_or_proxy(name: str) -> bool:
-    """True for the server's search tool and call proxies, prefixed or not."""
+    """True for the server's search tool and call proxies, prefixed or not.
+
+    Assist synthesizes its own search and call tools, so these are never
+    mirrored, including when an instance identifier exposes them as
+    ``ha<digit>_*``.
+    """
     if name.startswith("ha_"):
-        return name[3:] in _SERVER_SEARCH_AND_PROXY_SUFFIXES
-    return (
-        len(name) > 4
-        and name.startswith("ha")
-        and name[2].isdigit()
-        and name[3] == "_"
-        and name[4:] in _SERVER_SEARCH_AND_PROXY_SUFFIXES
-    )
+        suffix = name[3:]
+    elif (
+        len(name) > 4 and name.startswith("ha") and name[2].isdigit() and name[3] == "_"
+    ):
+        suffix = name[4:]
+    else:
+        return False
+    return suffix in {
+        "search_tools",
+        "call_read_tool",
+        "call_write_tool",
+        "call_delete_tool",
+    }
 
 
 @cache
