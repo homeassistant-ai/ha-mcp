@@ -770,6 +770,9 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # ...edits delete filter (blocked), list pagination (read), and the
         # snapshot configure and settings import payloads (both blocked).
         *("older_than_days", "limit", "update_backup_settings", "settings_file"),
+        # ...and the edits folder selector: list, view and diff read; restore,
+        # the one write it reaches, is blocked by action.
+        "from_previous_dir",
     },
     "ha_manage_app": {
         # Read-path selectors/modifiers of the allowed GET proxy.
