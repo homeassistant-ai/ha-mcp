@@ -763,16 +763,13 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # snapshot delete confirmation flag — the dispatch blocks (snapshot,
         # delete) outright, so confirm has no mutation capability of its own.
         "confirm",
-        # ...edits create payload / list filters (list is an allowed read),
-        *("domain", "entity_id"),
+        # ...edits create payload / list filters and folder (list is a read),
+        *("domain", "entity_id", "from_previous_dir"),
         # ...edits view selector (read) / delete target (blocked),
         "backup_name",
         # ...edits delete filter (blocked), list pagination (read), and the
         # snapshot configure and settings import payloads (both blocked).
         *("older_than_days", "limit", "update_backup_settings", "settings_file"),
-        # ...and the edits folder selector: list, view and diff read; restore,
-        # the one write it reaches, is blocked by action.
-        "from_previous_dir",
     },
     "ha_manage_app": {
         # Read-path selectors/modifiers of the allowed GET proxy.
