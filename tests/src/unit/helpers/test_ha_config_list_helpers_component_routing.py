@@ -418,6 +418,7 @@ async def test_a_flow_helper_set_by_a_secondary_entity_is_snapshotted_first(
 
     with (
         patch.object(get_global_settings(), "enable_auto_backup", True),
+        patch.object(get_global_settings(), "auto_backup_dir", str(tmp_path)),
         patch.object(bm.BackupManager, "maybe_snapshot", record),
     ):
         await HelperConfigTools(component_core_client).ha_config_set_helper(
