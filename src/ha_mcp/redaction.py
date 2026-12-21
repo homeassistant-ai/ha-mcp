@@ -71,9 +71,11 @@ from .error_wording import REFUSED_MAPPING
 # known-value scrub hit inside arbitrary tool output.
 REDACTED_SET = "<redacted: set>"
 REDACTED_EMPTY = "<redacted: empty>"
+# In a refusal: names what is hidden, so it is not read as the one refused value.
+REDACTED_OPTIONS = "<redacted: the app's options>"
 REDACTED_KNOWN = "<redacted>"
 
-_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN})
+_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS})
 
 # Values shorter than this are never registered for the known-value text
 # scrub: substring-replacing a tiny fragment (think a 4-char PIN that also
@@ -292,7 +294,7 @@ def redact_refused_options(text: str) -> str:
     """
     if not redaction_enabled():
         return text
-    return REFUSED_MAPPING.sub(REDACTED_SET, text)
+    return REFUSED_MAPPING.sub(REDACTED_OPTIONS, text)
 
 
 def _redact_addon_options(

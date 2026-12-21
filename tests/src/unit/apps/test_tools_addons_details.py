@@ -14,7 +14,7 @@ import pytest
 from aiohasupervisor.models.addons import AddonsConfigValidate, StoreAddonComplete
 
 from ha_mcp.config import get_global_settings
-from ha_mcp.redaction import REDACTED_SET
+from ha_mcp.redaction import REDACTED_OPTIONS, REDACTED_SET
 
 from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import rejected_call_body
@@ -162,7 +162,7 @@ async def test_a_saved_secret_does_not_leak_through_the_options_check(
     result = await read(component_route.client, slug=SLUG, include=["options_check"])
 
     shown = result["options_check"]["message"]
-    assert shown == f"{problem}. Got {REDACTED_SET}"
+    assert shown == f"{problem}. Got {REDACTED_OPTIONS}"
 
 
 @pytest.mark.usefixtures("redact_on")

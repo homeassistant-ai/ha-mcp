@@ -27,7 +27,12 @@ from aiohasupervisor.models.addons import AddonsConfigValidate, AddonsList
 from voluptuous.humanize import humanize_error
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.redaction import REDACTED_EMPTY, REDACTED_SET, known_secret_values
+from ha_mcp.redaction import (
+    REDACTED_EMPTY,
+    REDACTED_OPTIONS,
+    REDACTED_SET,
+    known_secret_values,
+)
 
 from .._tool_errors import rejected_call_body
 from .._tools_addons_core import SLUG, Route, app_info, manage, options_refusal, read
@@ -356,7 +361,7 @@ class TestConfigMode:
             manage(core_route.client, slug=SLUG, options={"num": "x"})
         )
 
-        assert body["error"]["message"] == f"expected int. Got {REDACTED_SET}"
+        assert body["error"]["message"] == f"expected int. Got {REDACTED_OPTIONS}"
 
     @pytest.mark.usefixtures("redact_on")
     async def test_a_change_refused_at_the_save_does_not_show_a_saved_secret(
@@ -379,7 +384,7 @@ class TestConfigMode:
             manage(core_route.client, slug=SLUG, options={"num": 2})
         )
 
-        assert f"{refusal}. Got {REDACTED_SET}" in body["error"]["message"]
+        assert f"{refusal}. Got {REDACTED_OPTIONS}" in body["error"]["message"]
 
     @pytest.mark.usefixtures("redact_on")
     async def test_a_refused_setting_keeps_the_value_it_was_given(

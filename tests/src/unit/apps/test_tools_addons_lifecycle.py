@@ -18,7 +18,7 @@ from aiohasupervisor.models.addons import CpuArch, StoreAddon
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
-from ha_mcp.redaction import REDACTED_SET, known_secret_values
+from ha_mcp.redaction import REDACTED_OPTIONS, known_secret_values
 
 from .._haos_build_core import supervisor_info
 from .._supervisor_logs_core import route as route
@@ -182,7 +182,7 @@ class TestLifecycleActions:
         body = await rejected_call_body(manage(route.client, slug=SLUG, action="start"))
 
         assert "q7w" not in str(body)
-        assert f"expected int. Got {REDACTED_SET}" in body["error"]["message"]
+        assert f"expected int. Got {REDACTED_OPTIONS}" in body["error"]["message"]
 
     async def test_inside_the_app_updating_itself_gets_supervisors_refusal_and_guidance(
         self, app_route: Route
