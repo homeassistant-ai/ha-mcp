@@ -406,7 +406,7 @@ async def _restore_in_process(
             written,
             result,
             warnings,
-            derived=True,
+            snapshot=config,
         )
     return {**result, "warnings": warnings}
 
@@ -455,11 +455,12 @@ async def _write_hider(
     result: dict[str, Any],
     warnings: list[str],
     *,
-    derived: bool = False,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Send one hidden_by or disabled_by value; warn when Core refuses it or
-    keeps another one. ``derived``: the backup saved a disabler Core derives,
-    so Core keeping it is the backup's value, not a mismatch."""
+    keeps another one. With ``snapshot``, only a field the backup saved as
+    None is reported kept: a saved parent disabler Core derives again is the
+    backup's own value."""
     saved, now = config.get(field), current.get(field)
     try:
         updated = await _update(client, target, {field: saved})
@@ -470,7 +471,8 @@ async def _write_hider(
             f"{field} stays {now!r}: Home Assistant refused {saved!r}: {err}"
         )
         return result
-    if (kept := updated["entity_entry"][field]) != saved and not derived:
+    reported = snapshot is None or snapshot.get(field) is None
+    if (kept := updated["entity_entry"][field]) != saved and reported:
         # Asked for None, Core derives disabled_by again from a disabled
         # device or integration entry; it stores hidden_by as sent.
         warnings.append(
