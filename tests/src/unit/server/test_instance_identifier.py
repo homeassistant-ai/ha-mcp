@@ -246,6 +246,8 @@ async def test_skill_guide_error_keeps_a_submitted_file_named_like_a_tool(
     assert result.is_error
     body = json.loads(result.content[0].text)
     assert body["file"] == "ha_get_state"
+    assert "ha_get_state" in body["error"]["message"]
+    assert "ha7_get_state" not in body["error"]["message"]
     guidance = json.dumps(body["error"])
     assert "ha7_get_skill_guide" in guidance
     assert "ha_get_skill_guide" not in guidance

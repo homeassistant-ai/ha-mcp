@@ -107,12 +107,61 @@ def _rewrite_guidance_text(tool_name: str, text: str) -> str:
     return text
 
 
-def _rewrite_error_guidance(error: dict[str, Any]) -> dict[str, Any]:
+def _context_strings(value: Any) -> list[str]:
+    """Collect submitted string values from an error payload's context fields."""
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, list):
+        found: list[str] = []
+        for item in value:
+            found.extend(_context_strings(item))
+        return found
+    if isinstance(value, dict):
+        found = []
+        for item in value.values():
+            found.extend(_context_strings(item))
+        return found
+    return []
+
+
+def _rewrite_guidance_text_preserving(text: str, protected: list[str]) -> str:
+    """Rewrite tool names, leaving quoted submitted context values unchanged."""
+    placeholders: list[str] = []
+    updated = text
+    for value in sorted(set(protected), key=len, reverse=True):
+        for quote in ("'", '"'):
+            quoted = f"{quote}{value}{quote}"
+            if quoted not in updated:
+                continue
+            marker = f"\x00{len(placeholders)}\x00"
+            placeholders.append(quoted)
+            updated = updated.replace(quoted, marker)
+    updated = rewrite_tool_names(updated)
+    for index, quoted in enumerate(placeholders):
+        updated = updated.replace(f"\x00{index}\x00", quoted)
+    return updated
+
+
+def _rewrite_guidance_value(value: Any, protected: list[str]) -> Any:
+    if isinstance(value, str):
+        return _rewrite_guidance_text_preserving(value, protected)
+    if isinstance(value, list):
+        return [_rewrite_guidance_value(item, protected) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _rewrite_guidance_value(item, protected) for key, item in value.items()
+        }
+    return value
+
+
+def _rewrite_error_guidance(
+    error: dict[str, Any], protected: list[str]
+) -> dict[str, Any]:
     """Rewrite tool names in structured error guidance, leaving input context alone."""
     rewritten = dict(error)
     for key in ("message", "details", "suggestion", "suggestions", "hint", "hints"):
         if key in rewritten:
-            rewritten[key] = rewrite_tool_names_in(rewritten[key])
+            rewritten[key] = _rewrite_guidance_value(rewritten[key], protected)
     return rewritten
 
 
@@ -124,7 +173,10 @@ def _rewrite_error_text(text: str) -> str:
         return rewrite_tool_names(text)
     if not isinstance(parsed, dict) or not isinstance(parsed.get("error"), dict):
         return rewrite_tool_names(text)
-    rewritten = _rewrite_error_guidance(parsed["error"])
+    protected = _context_strings(
+        {key: value for key, value in parsed.items() if key not in ("success", "error")}
+    )
+    rewritten = _rewrite_error_guidance(parsed["error"], protected)
     if rewritten == parsed["error"]:
         return text
     return json.dumps({**parsed, "error": rewritten})
