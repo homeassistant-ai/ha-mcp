@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import json
 import logging
 import os
 import re
@@ -650,7 +649,7 @@ class BackupManager:
             handler = DomainHandler(
                 domain,
                 partial(_fetch_any_helper, helper_type=_flow_type(domain)),
-                partial(_restore_any_helper, helper_type=_flow_type(domain)),
+                partial(_restore_helper, helper_type=_flow_type(domain)),
             )
         if handler is None and (
             blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
@@ -2273,33 +2272,12 @@ async def _fetch_any_helper(client: Any, entity_id: str, helper_type: str) -> An
 
 
 def _helper_restore(handler: DomainHandler, is_flow: bool) -> Any:
-    """The restore of a helper handler built on lookup, for the type the
-    restore already read; any other handler restores itself."""
+    """The handler's restore; for a flow type read by the restore, the flow
+    restore in place of the storage one ``handler_for`` builds."""
     restore = handler.restore
-    if isinstance(restore, partial) and restore.func is _restore_any_helper:
-        helper_type = restore.keywords["helper_type"]
-        chosen = _restore_flow_helper if is_flow else _restore_helper
-        return partial(chosen, helper_type=helper_type)
+    if is_flow and isinstance(restore, partial) and restore.func is _restore_helper:
+        return partial(_restore_flow_helper, **restore.keywords)
     return restore
-
-
-async def _restore_any_helper(
-    client: Any, entity_id: str, config: Any, helper_type: str
-) -> Any:
-    try:
-        is_flow = await _is_flow_helper_domain(client, f"helper_{helper_type}")
-    except ToolError as err:  # nothing is sent before the type is known
-        try:
-            cause = (json.loads(str(err)).get("error") or {}).get("message")
-        except ValueError:
-            cause = None
-        raise BackupRestoreError(
-            f"{_flow_label(helper_type)} helper could not be checked; restore was "
-            f"not attempted: {cause or err}"
-        ) from err
-    if is_flow:
-        return await _restore_flow_helper(client, entity_id, config, helper_type)
-    return await _restore_helper(client, entity_id, config, helper_type)
 
 
 async def _restore_helper(

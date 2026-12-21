@@ -260,7 +260,7 @@ async def _restore_flow_helper(
     except _manager()._CAPTURE_TRANSIENT_ERRORS as err:
         _log_flow_helper_failure("options_preflight", err)
         raise _manager().BackupRestoreError(
-            f"{label} helper could not be checked; restore was not attempted"
+            f"{label} helper could not be checked; restore was not attempted: {err}"
         ) from err
     options = _flow_options(snapshot.get("options"), helper_type)
     return await _manager()._apply_and_verify(
