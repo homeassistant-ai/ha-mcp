@@ -464,6 +464,11 @@ exceptions:
   symbol: <module>
   expr: _PANEL_MARKERS = ('this._statisticIds=', 'dismissed_suggestions')
   reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
+- path: custom_components/ha_mcp_tools/helpers_page.py
+  rule: string-list
+  symbol: <module>
+  expr: _MARKERS = ('_helperEntityIds', '_fetchEntitySources', 'attributes.restored')
+  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/file_ops.py
   rule: result-prose
   symbol: build_edit_file_handler.handle_edit_file
