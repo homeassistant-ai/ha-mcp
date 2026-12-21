@@ -118,7 +118,7 @@ def do_search(  # noqa: PLR0915
     # hidden_entity_ids warnings).
     visibility_warnings: list[str] = []
     hidden: set[str] = set()
-    # The wire's ``enforce`` (search_visibility_enforce): also omit the config
+    # The wire's ``enforce``: also omit the config
     # records that reference a hidden entity, before counts/pagination.
     enforce = isinstance(visibility, Mapping) and bool(visibility.get("enforce"))
     if (

@@ -10,9 +10,9 @@ server uses them only when the component's version equals its own.
   own version.
 * ``ha_mcp_tools/search`` — a unified in-process search over live registries and
   states, joined and scored, mirroring today's ``ha_search`` response envelope.
-  The search_entity_membership flag gates opt-in generic group metadata.
-  The search_unified flag covers area/floor resolution, state filtering before
-  pagination, queryless listing, and search windows beyond the advisory limit.
+  ``result_fields`` opts in to generic group metadata. It resolves areas and
+  floors, filters states before pagination, and serves queryless listings and
+  windows beyond the advisory limit.
 * ``ha_mcp_tools/hidden_entities`` — the entity_ids a visibility filter hides,
   resolved as the search does, for the reads the server filters itself.
 * ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
@@ -112,7 +112,7 @@ server uses them only when the component's version equals its own.
   entity_ids: [...]}``. The ``services`` shape is the REST ``/api/services`` list
   (bodies are empty dicts — those validators index only the names);
   ``entity_ids`` is every ``hass.states.async_all()`` id. With
-  ``include_targets`` (flag ``reference_data_targets``) it adds the device,
+  ``include_targets`` it adds the device,
   area, floor and label registry ids, for their target checks. Pure, no prep.
 * ``ha_mcp_tools/automation_config`` — Core's automation validator run on a
   proposed config (``validate``: Core's ``validation_status`` and humanized
@@ -287,11 +287,10 @@ server uses them only when the component's version equals its own.
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches
   (optionally narrowed by ``domain`` / ``platform``, or by ``config_scene``
-  to the ``homeassistant`` platform's scenes, flag
-  ``entity_lookup_config_scene``), returned as
+  to the ``homeassistant`` platform's scenes), returned as
   ``{matches: [{entity_id, unique_id, platform, domain, config_entry_id,
   categories, disabled_by, hidden_by, loaded}]}``, ``loaded`` whether the
-  domain's entity component holds the entity (flag ``entity_lookup_loaded``).
+  domain's entity component holds the entity.
   Multiple matches across platforms are all returned; the server picks. The in-process read is authoritative
   immediately (no registry-write settle retry).
 * ``ha_mcp_tools/entity_users`` — the automations and scripts Core finds

@@ -1,7 +1,7 @@
 """The component's ``dashboards`` ``docs`` mode and its card walk's reach.
 
 ``docs`` hands the server every storage dashboard's config for the card search
-(issue #2694). Servers predating the ``dashboards_docs`` capability still read
+(issue #2694). Servers released before the ``docs`` mode still read
 ``search`` matches, so that walk must reach cards nested under a custom card's
 own keys too.
 

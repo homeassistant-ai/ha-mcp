@@ -101,7 +101,7 @@ def _do_dashboards(
             "available": True,
             "matches": matches,
             "truncated": truncated,
-            # ``dashboards_doc_search`` additions (issue #2008): the whole-
+            # Issue #2008's additions: the whole-
             # document per-dashboard verdicts + honesty counters the server's
             # ha_search dashboard bucket needs. Additive — a pre-#2008 server
             # ignores them.
@@ -271,7 +271,7 @@ async def _dashboard_search_docs(
 
     ``docs`` are ``[{url_path, title, registry_title, config}, ...]`` plain
     dicts. ``title`` stays the config body's, carried by the card-scoped
-    ``matches`` records that servers predating ``dashboards_docs`` read;
+    ``matches`` records that servers released before the ``docs`` mode read;
     ``registry_title`` carries the list-row metadata title ``document_matches``
     emits (what the legacy ha_search bucket records carry).
 
@@ -407,7 +407,7 @@ def _collect_dashboard_matches(
     nested cards recursed), plus the two view-level containers the card walk never
     visits: ``badges`` and a sections-view ``header.card``, so a query answered
     "no match" here is a real absence, not a blind spot for entities referenced
-    only as a badge or in a header card. Servers predating ``dashboards_docs``
+    only as a badge or in a header card. Servers released before the ``docs`` mode
     read these matches; newer ones search the configs ``docs`` returns.
     """
     config = doc.get("config")
@@ -471,7 +471,7 @@ def _dashboard_match(
     """One ``search``-mode match record (shared, fixed shape).
 
     Every match site — cards, badges, header cards — builds its record here so the
-    wire shape servers predating ``dashboards_docs`` read stays identical.
+    wire shape servers released before the ``docs`` mode read stays identical.
     """
     return {
         "url_path": url_path,

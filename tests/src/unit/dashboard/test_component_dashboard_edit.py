@@ -556,7 +556,7 @@ async def test_an_unexpected_failure_is_logged_with_its_traceback_only(
     assert "Persistence failed" not in str(result)
 
 
-async def test_the_command_is_registered_advertised_and_admin_only(
+async def test_the_command_is_registered_and_admin_only(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     component_ws_read_only: MockHAClientWebSocket,

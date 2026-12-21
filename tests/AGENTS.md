@@ -61,7 +61,7 @@ the baseline only from a CI observation, deleting the fragments it absorbs.
   behaviour passes *vacuously*. This holds when `search_types` names
   `"dashboard"`: the component serves the surfaces its search command
   has while the dashboards leg serves that bucket, merged server-side
-  (#2289). Components advertising `search_unified` also serve queryless
+  (#2289). The component also serves queryless
   listings, location filters, and result windows above 500, so an oversized
   limit does not select the legacy route.
   Test legacy internals directly with the live `ha_client` when the contract
