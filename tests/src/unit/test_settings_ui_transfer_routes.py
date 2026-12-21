@@ -29,7 +29,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import reset_global_settings
-from ha_mcp.tools import tools_filesystem
+from ha_mcp.tools import component_api, tools_filesystem
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._file_services import make_file_service
@@ -703,6 +703,7 @@ async def test_a_component_older_than_the_server_is_named_as_the_reason(
     released = tools_filesystem.SERVER_VERSION
     ahead = f"{int(released.split('.')[0]) + 1}.0.0"
     monkeypatch.setattr(tools_filesystem, "SERVER_VERSION", ahead)
+    monkeypatch.setattr(component_api, "SERVER_VERSION", ahead)
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 

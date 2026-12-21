@@ -47,6 +47,7 @@ async def test_a_refused_component_works_again_once_it_is_updated(
 
     with monkeypatch.context() as server_ahead:
         server_ahead.setattr(tools_filesystem, "SERVER_VERSION", ahead)
+        server_ahead.setattr(component_api, "SERVER_VERSION", ahead)
         for _ in range(2):
             with pytest.raises(ToolError) as exc:
                 await tools_filesystem.call_mcp_tools_service(
@@ -54,7 +55,7 @@ async def test_a_refused_component_works_again_once_it_is_updated(
                 )
 
     error = error_of(exc)
-    assert error["code"] == "COMPONENT_NOT_INSTALLED"
+    assert error["code"] == "COMPONENT_OUTDATED"
     assert released in error["message"] and ahead in error["message"]
 
     listing = await tools_filesystem.call_mcp_tools_service(

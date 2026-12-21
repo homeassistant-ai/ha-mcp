@@ -81,10 +81,9 @@ def test_the_staged_dev_app_reports_the_components_version(
     reports the component's version, which the server requires of the component."""
     monkeypatch.syspath_prepend(str(_REPO_ROOT / "tests" / "haos_image_build"))
     module = importlib.import_module("dev_addon_tree")
-    # The python base's registry probe is the one network call; ECR answers.
-    monkeypatch.setattr(
-        importlib.import_module("python_base"), "_manifest_status", lambda *_: 200
-    )
+    # The python base's registry probe is the one network call; keep ECR's.
+    base = importlib.import_module("python_base")
+    monkeypatch.setattr(base, "python_base_registry", lambda _: base.ECR_PYTHON)
 
     module.stage_dev_addon_tree(_REPO_ROOT, tmp_path / "app")
 
