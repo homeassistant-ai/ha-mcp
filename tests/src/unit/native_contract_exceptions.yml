@@ -1602,7 +1602,7 @@ exceptions:
 - path: src/ha_mcp/tools/config_entry_flow_errors.py
   rule: refusal
   symbol: reject_set_integration_mode_conflicts
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Nothing to do — provide 'domain' to add an integration, or 'entry_id' (its options flow, or with 'enabled' to enable/disable it)", suggestions=['Use ha_get_integration() to find valid config entry IDs'])
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Name the target: ''domain'' to add an integration, or ''entry_id'' (its options flow, or with ''enabled'' to enable/disable it). A flow_id goes with the domain or entry_id its flow was opened for", suggestions=[''Use ha_get_integration() to find valid config entry IDs''])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_entry_flow_errors.py
   rule: refusal

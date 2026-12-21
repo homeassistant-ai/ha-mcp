@@ -268,8 +268,8 @@ async def _opened(
 _FAILED_IN_HOME_ASSISTANT = (
     "Home Assistant raised an error while running the flow command; its log "
     "has the error (ha_get_logs(source='system')). A flow named by flow_id may "
-    "still be open: read its step again with flow_id alone, or end it with "
-    "flow_id and abort=True."
+    "still be open: read its step again with the same target and flow_id, or "
+    "add abort=True to end it."
 )
 
 
@@ -414,10 +414,11 @@ _LATER_FORMS_NOTE = (
     "not say which of these it can pick."
 )
 _OPEN_STEP_MESSAGE = (
-    "The flow is open at this step. Answer a form with flow_id and config, "
-    "a menu with flow_id and menu_choice; read the step again with flow_id "
-    "alone (that also moves a progress step on once its work is done); or end "
-    "the flow with flow_id and abort=True."
+    "The flow is open at this step. Go on with flow_id and the same target "
+    "arguments as this call (such as domain or entry_id): add config to answer "
+    "a form or menu_choice to answer a menu; add neither to read the step again "
+    "(that also moves a progress step on once its work is done); or add "
+    "abort=True to end the flow."
 )
 _OUTLINE_LOST_WARNING = (
     "The flow's later forms could not be read: the connection to Home "
