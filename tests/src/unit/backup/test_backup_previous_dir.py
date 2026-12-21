@@ -114,3 +114,46 @@ async def test_the_previous_folder_is_read_only(
         )
 
     assert _names(previous_dir) == [name]
+
+
+async def test_a_filtered_listing_of_the_previous_folder_finds_its_snapshot(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    snapshot_manager: bm.BackupManager,
+    previous_dir: Path,
+) -> None:
+    item_id, name = await _select_kept_in(
+        hass, core_client, snapshot_manager, previous_dir
+    )
+
+    listed = await manage_backup(
+        core_client,
+        scope="edits",
+        action="list",
+        domain="helper_input_select",
+        entity_id=item_id,
+        from_previous_dir=True,
+    )
+
+    assert [b["name"] for b in listed["data"]["backups"]] == [name]
+
+
+async def test_listing_the_previous_folder_reports_the_current_folders_state(
+    core_client: HomeAssistantClient,
+    backup_settings: Any,
+    previous_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``enabled`` is the current folder's, checked as a plain list checks it."""
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(backup_settings, "auto_backup_dir", str(blocked))
+
+    previous = await manage_backup(
+        core_client, scope="edits", action="list", from_previous_dir=True
+    )
+    current = await manage_backup(core_client, scope="edits", action="list")
+
+    assert current["data"]["enabled"] is False
+    assert previous["data"]["enabled"] is False

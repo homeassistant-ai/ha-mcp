@@ -1159,13 +1159,15 @@ class BackupManager:
                 before.st_mtime_ns,
                 before.st_ctime_ns,
             )
+            # The cache holds the current folder's files, keyed by name.
+            cacheable = path.parent == self._dir
             with self._entry_identity_lock:
                 cached = self._entry_identity_cache.get(path.name)
-                if cached is not None and cached[0] == signature:
+                if cacheable and cached is not None and cached[0] == signature:
                     return cached[1]
             identity = None
             try:
-                data = self.read_snapshot(path.name)
+                data = self._load_snapshot(path, path.name)
                 entity_id = data.get("entity_id")
                 if isinstance(entity_id, str):
                     # Local history survives a collection being unloaded.
@@ -1195,7 +1197,8 @@ class BackupManager:
                 after.st_mtime_ns,
                 after.st_ctime_ns,
             ):
-                self._forget_entry_identity(path.name)
+                if cacheable:
+                    self._forget_entry_identity(path.name)
                 return None
         except OSError as err:
             logger.warning(
@@ -1203,10 +1206,12 @@ class BackupManager:
                 path.name,
                 type(err).__name__,
             )
-            self._forget_entry_identity(path.name)
+            if path.parent == self._dir:
+                self._forget_entry_identity(path.name)
             return None
-        with self._entry_identity_lock:
-            self._entry_identity_cache[path.name] = (signature, identity)
+        if cacheable:
+            with self._entry_identity_lock:
+                self._entry_identity_cache[path.name] = (signature, identity)
         return identity
 
     def _forget_entry_identity(self, name: str) -> None:
@@ -1355,7 +1360,10 @@ class BackupManager:
         }
 
     def read_snapshot(self, name: str) -> dict[str, Any]:
-        path = self._resolve_snapshot_path(name)
+        return self._load_snapshot(self._resolve_snapshot_path(name), name)
+
+    @staticmethod
+    def _load_snapshot(path: Path, name: str) -> dict[str, Any]:
         text = path.read_text()
         try:
             data = yaml.safe_load(text)

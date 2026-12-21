@@ -622,6 +622,7 @@ async def _edits_list(
     # legacy service call) so this layer stays source-agnostic.
     warnings: list[str] = []
     if previous:
+        await mgr.ensure_directory_ready()  # ``enabled`` is the current folder's
         entries = await asyncio.to_thread(
             mgr.list_snapshots,
             domain=domain,

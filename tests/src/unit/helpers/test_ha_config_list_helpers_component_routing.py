@@ -22,6 +22,7 @@ from typing import Any, NamedTuple
 from unittest.mock import AsyncMock, patch
 
 import pytest
+import yaml
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -379,6 +380,13 @@ async def test_a_flow_helper_set_by_entity_id_takes_its_entrys_write_guard(
     assert [c.args[1] for c in taken.call_args_list] == [entry.entry_id]
 
 
+def _snapshots_of(folder: Any, entry_id: str) -> list[dict[str, Any]]:
+    return [
+        yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in folder.glob(f"helper_utility_meter.{entry_id}.*.yaml")
+    ]
+
+
 async def test_a_flow_helper_set_by_a_secondary_entity_is_snapshotted_first(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Any
 ) -> None:
@@ -428,6 +436,10 @@ async def test_a_flow_helper_set_by_a_secondary_entity_is_snapshotted_first(
         )
 
     assert ("helper_utility_meter", entry.entry_id) in captured, captured
+    # Saved under the entry, holding the option as it was before the write.
+    (saved,) = _snapshots_of(tmp_path, entry.entry_id)
+    assert saved["config"]["options"]["periodically_resetting"] is True
+    assert entry.options["periodically_resetting"] is False
 
 
 async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
