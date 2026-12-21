@@ -12,6 +12,7 @@ import pytest
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.config import reset_global_settings
 from ha_mcp.policy.approval_queue import ApprovalQueue
+from ha_mcp.policy.model import Rule
 from ha_mcp.policy.persistence import POLICY_FILENAME, load_policy
 from ha_mcp.tools.tools_security_policy import SecurityPolicyTools
 from ha_mcp.utils.data_paths import get_data_dir
@@ -72,6 +73,11 @@ async def test_a_prefixed_saved_rule_gates_prefixed_and_canonical_calls() -> Non
             await mw.on_call_tool(tool_call(name, _CALL), call_next)
         assert error_body(ei.value)["error"]["code"] == "USER_APPROVAL_REQUIRED"
         call_next.assert_not_called()
+
+
+def test_a_non_ascii_digit_rule_name_is_not_canonicalized() -> None:
+    name = "ha\u0667_call_service"
+    assert Rule(tool_name=name).tool_name == name
 
 
 def test_load_policy_canonicalizes_a_prefixed_stored_rule(tmp_path: Path) -> None:

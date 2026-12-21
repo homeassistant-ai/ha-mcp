@@ -104,6 +104,11 @@ def canonical_config_tool_name(name: str) -> str:
     server started with. A later settings save changes the pending digit
     immediately, so those names cannot be matched against that digit.
     """
-    if len(name) > 4 and name.startswith("ha") and name[2].isdigit() and name[3] == "_":
+    if (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2] in _DIGITS
+        and name[3] == "_"
+    ):
         return f"ha_{name[4:]}"
     return name

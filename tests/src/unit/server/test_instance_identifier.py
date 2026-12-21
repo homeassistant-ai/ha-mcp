@@ -14,7 +14,11 @@ from pydantic import ValidationError
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings, get_global_settings, reset_global_settings
-from ha_mcp.instance_identifier import canonical_tool_name, expose_tool_name
+from ha_mcp.instance_identifier import (
+    canonical_config_tool_name,
+    canonical_tool_name,
+    expose_tool_name,
+)
 from ha_mcp.llm_exposure import META_EXPOSED_KEY, META_NAMESPACE, META_PINNED_KEY
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.server_instructions import compose_instructions
@@ -72,6 +76,12 @@ def test_valid_identifier_values_are_accepted(value: str) -> None:
         HAMCP_INSTANCE_IDENTIFIER=value,
     )
     assert settings.instance_identifier == value.strip()
+
+
+def test_a_non_ascii_digit_is_not_an_instance_prefix() -> None:
+    name = "ha\u0667_call_service"
+    assert canonical_config_tool_name(name) == name
+    assert canonical_config_tool_name("ha7_call_service") == "ha_call_service"
 
 
 @pytest.mark.parametrize("value", ["10", "a", "00", "-1", "1.0", "ha0"])
