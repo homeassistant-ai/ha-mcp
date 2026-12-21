@@ -21,7 +21,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..no_component import no_component_only
-from ..util_helpers import filter_active_repairs, project_repair_fields
+from ..util_helpers import filter_active_repairs
 from .base import SearchToolsBase
 
 __all__ = [
@@ -400,7 +400,8 @@ class OverviewMixin(SearchToolsBase):
                     ) - len(visible_issues)
                     if dismissed_count:
                         result["dismissed_repair_count"] = dismissed_count
-                result["repairs"] = [project_repair_fields(r) for r in visible_issues]
+                # Core's own repair rows, as repairs/list_issues sends them.
+                result["repairs"] = visible_issues
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (
