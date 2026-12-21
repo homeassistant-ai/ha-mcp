@@ -329,6 +329,7 @@ def with_auto_backup(
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]]
     | None = None,
     precheck: Callable[[Any, str, dict[str, Any]], Awaitable[None]] | None = None,
+    guard_id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
 ) -> Callable[..., Any]:
     """Decorate a write/destructive tool with pre-write auto-backup capture.
 
@@ -434,11 +435,21 @@ def with_auto_backup(
                 id_param=id_param,
                 id_fn=id_fn,
             )
+            guard_id = entity_id
+            if (
+                guard_id_resolver is not None
+                and backup_client is not None
+                and entity_id
+            ):
+                # An alias takes the write guard of the item it names.
+                guard_id = await guard_id_resolver(
+                    backup_client, snap_domain, entity_id
+                )
             async with _template_write_context(
                 backup_client,
                 settings,
                 snap_domain,
-                entity_id,
+                guard_id,
             ):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)
                 skipped = None

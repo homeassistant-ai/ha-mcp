@@ -29,6 +29,20 @@ def helper_backup_id(kwargs: dict[str, Any]) -> str:
     return str(kwargs.get("helper_id") or kwargs.get("entry_id") or "")
 
 
+async def flow_helper_guard_id(client: Any, domain: str, helper_id: str) -> str:
+    """The config entry a flow helper's entity_id names, so a write by alias
+    takes the same write guard as one by entry id."""
+    from ..backup_flow_helpers import _is_flow_helper_domain  # import cycle
+    from .flow_helper_lookup import get_entry_id_for_flow_helper
+
+    if "." not in helper_id or not await _is_flow_helper_domain(client, domain):
+        return helper_id
+    entry_id, _ = await get_entry_id_for_flow_helper(
+        client, domain.removeprefix("helper_"), helper_id
+    )
+    return entry_id or helper_id
+
+
 def removal_helper_type(kwargs: dict[str, Any]) -> str | None:
     """The helper type of a removal. A ``subentry_id`` names one subentry, also
     when the caller left ``helper_type`` out: never its whole parent entry, and

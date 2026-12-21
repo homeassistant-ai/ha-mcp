@@ -354,6 +354,27 @@ async def test_a_flow_helper_is_named_by_its_entity_id_as_the_list_shows_it(
     assert entry.options["state"] == "{{ 3 }}"
 
 
+async def test_a_flow_helper_set_by_entity_id_takes_its_entrys_write_guard(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """A write by the helper's entity_id takes the same restore write guard as
+    one by its config entry id."""
+    from ha_mcp import backup_manager as bm
+
+    entry = await _entered_template(hass)
+    guard = bm.BackupManager.config_entry_write_guard
+    with patch.object(
+        bm.BackupManager, "config_entry_write_guard", autospec=True, side_effect=guard
+    ) as taken:
+        await HelperConfigTools(component_core_client).ha_config_set_helper(
+            helper_type="template",
+            helper_id="sensor.entered",
+            config={"state": "{{ 5 }}"},
+        )
+
+    assert [c.args[1] for c in taken.call_args_list] == [entry.entry_id]
+
+
 async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

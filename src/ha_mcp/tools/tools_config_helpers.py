@@ -13,7 +13,7 @@ from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_helper_collections import storage_helper_types
-from .config_entry_backup import helper_backup_id
+from .config_entry_backup import flow_helper_guard_id, helper_backup_id
 from .config_helpers.core_payload import storage_fields
 from .config_helpers.create import _execute_create_simple_helper
 from .config_helpers.describe import describe_helper_response
@@ -254,6 +254,7 @@ class HelperConfigTools:
         # Any other flow call can save, since Core runs the step when a flow
         # opens and on a re-read; an abort cannot.
         skip_fn=lambda kw: bool(kw.get("abort")),
+        guard_id_resolver=flow_helper_guard_id,
     )
     @log_tool_usage
     async def ha_config_set_helper(
