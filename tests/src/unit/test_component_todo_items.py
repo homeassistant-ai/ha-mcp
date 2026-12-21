@@ -585,11 +585,9 @@ class TestComponent:
         )
         assert reply["success"], reply
 
-    async def test_command_registered_and_advertised(
+    async def test_command_registered(
         self, component_ws: MockHAClientWebSocket
     ) -> None:
-        info = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert "todo_item" in info["capabilities"]
         assert (await _run(component_ws, "resolve", refs=["Milk"]))["success"]
 
     async def test_command_is_admin_gated(

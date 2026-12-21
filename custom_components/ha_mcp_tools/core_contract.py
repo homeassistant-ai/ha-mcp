@@ -269,11 +269,6 @@ async def statistics_metadata(
     return {"records": records}
 
 
-FLAGS: tuple[str, ...] = (
-    # integration_commands lists every registered command when no domain is given.
-    "integration_commands_all",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="core_contract",
@@ -282,13 +277,11 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("payload"): dict,
         },
         handler=_execute,
-        capability="core_contract",
     ),
     ComponentCommand(
         name="integration_commands",
         schema={vol.Optional("domain"): str},
         handler=_integration_commands,
-        capability="integration_commands",
     ),
     ComponentCommand(
         name="llm_tools",
@@ -298,7 +291,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("build", default=True): bool,
         },
         handler=_llm_apis,
-        capability="llm_tools",
     ),
     ComponentCommand(
         name="statistics_units",
@@ -307,6 +299,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("units"): dict,
         },
         handler=statistics_metadata,
-        capability="core_contract",
     ),
 )

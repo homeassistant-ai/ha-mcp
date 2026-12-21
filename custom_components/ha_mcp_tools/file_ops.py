@@ -36,11 +36,6 @@ from .volume_mounts import on_mounted_volume, os_error_text
 
 _LOGGER = logging.getLogger(__name__)
 
-FLAGS: tuple[str, ...] = (
-    # read_file accepts keep_line_endings to preserve CRLF in file backups.
-    "read_file_line_endings",
-)
-
 SERVICE_EDIT_FILE = "edit_file"
 MAX_EDITS = 100
 # Each edit scans and copies the whole text, so bound the work up front.

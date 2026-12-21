@@ -754,14 +754,6 @@ async def _dashboards(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any
     return _do_dashboards(hass, msg, **await _dashboards_prep(hass, msg))
 
 
-FLAGS: tuple[str, ...] = (
-    # Search reports whole-document matches, skipped YAML dashboards and load failures.
-    "dashboards_doc_search",
-    # The docs mode returns every storage dashboard's config in one frame.
-    "dashboards_docs",
-)
-
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="dashboards",
@@ -773,7 +765,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("query"): vol.Any(str, None),
         },
         handler=_dashboards,
-        capability="dashboards",
     ),
     ComponentCommand(
         name="dashboard_edit",
@@ -784,6 +775,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("patch"): list,
         },
         handler=_dashboard_edit,
-        capability="dashboard_edit",
     ),
 )

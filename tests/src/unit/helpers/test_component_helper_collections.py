@@ -360,19 +360,14 @@ async def test_a_listener_failure_after_the_store_is_not_reported_as_invalid(
     assert "listener rejected the entity" in reply["error"]["message"]
 
 
-async def test_the_commands_are_registered_and_advertised(
+async def test_the_commands_are_registered(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
     assert {
         "ha_mcp_tools/helper_schemas",
         "ha_mcp_tools/helper_item",
         "ha_mcp_tools/helper_write",
     } <= set(hass.data[core_websocket_api.DOMAIN])
-    assert {"helper_schemas", "helper_item", "helper_write"} <= set(
-        info["capabilities"]
-    )
 
 
 @pytest.mark.parametrize(

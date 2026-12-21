@@ -588,25 +588,6 @@ async def _registry_lookup(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     return _do_registry_lookup(hass, msg)
 
 
-FLAGS: tuple[str, ...] = (
-    # Return the blueprint's raw file text in yaml.
-    "blueprint_text",
-    # Include child devices and resolve their inherited areas in registry reads.
-    "device_registry_child_semantics",
-    # Return Core's effective_area_id for devices and entities, including in overview.
-    "effective_area_ids",
-    # Return Core's composed entity name as full_name.
-    "entity_enrich_full_name",
-    # Return has_entity_name, friendly_name and only the entity's own labels.
-    "entity_enrich_has_entity_name",
-    # Report whether the domain's entity component holds each match.
-    "entity_lookup_loaded",
-    # Restrict config_scene matches to scenes on the homeassistant platform.
-    "entity_lookup_config_scene",
-    # Accept unique_ids (with domain and platform) and config_entry_ids targets in registry_lookup.
-    "registry_lookup_keys",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="blueprint_get",
@@ -616,7 +597,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("path"): str,
         },
         handler=_blueprint_get,
-        capability="blueprint_get",
     ),
     ComponentCommand(
         name="device_get",
@@ -625,13 +605,11 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_entities", default=False): bool,
         },
         handler=_device_get,
-        capability="device_get",
     ),
     ComponentCommand(
         name="device_list",
         schema={},
         handler=_device_list,
-        capability="device_list",
     ),
     ComponentCommand(
         name="entity_enrich",
@@ -639,7 +617,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_ids"): [str],
         },
         handler=_entity_enrich,
-        capability="entity_enrich",
     ),
     ComponentCommand(
         name="entity_aliases",
@@ -647,7 +624,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_ids"): [str],
         },
         handler=_entity_aliases,
-        capability="entity_aliases",
     ),
     ComponentCommand(
         name="entity_lookup",
@@ -658,7 +634,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("config_scene"): bool,
         },
         handler=_entity_lookup,
-        capability="entity_lookup",
     ),
     ComponentCommand(
         name="entity_users",
@@ -666,7 +641,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_id"): str,
         },
         handler=_entity_users,
-        capability="entity_users",
     ),
     ComponentCommand(
         name="registry_lookup",
@@ -681,6 +655,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Inclusive("platform", "unique_id_key"): str,
         },
         handler=_registry_lookup,
-        capability="registry_lookup",
     ),
 )

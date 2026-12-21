@@ -140,6 +140,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("summary_until"): float,
         },
         handler=_history_page,
-        capability="history_page",
     ),
 )

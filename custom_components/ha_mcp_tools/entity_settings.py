@@ -110,7 +110,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("entity_ids", default=list): [str],
         },
         handler=_exposure_settings,
-        capability="exposure_settings",
     ),
     ComponentCommand(
         name="sensor_option_check",
@@ -119,6 +118,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("options"): dict,
         },
         handler=_sensor_option_check,
-        capability="sensor_option_check",
     ),
 )

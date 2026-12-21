@@ -250,12 +250,6 @@ async def _reference_data(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     return _do_reference_data(hass, msg)
 
 
-FLAGS: tuple[str, ...] = (
-    # include_targets adds device, area, floor and label IDs to reference_data.
-    "reference_data_targets",
-)
-
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="services_list",
@@ -265,7 +259,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("language"): str,
         },
         handler=_services_list,
-        capability="services_list",
     ),
     ComponentCommand(
         name="reference_data",
@@ -274,6 +267,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_targets", default=False): bool,
         },
         handler=_reference_data,
-        capability="reference_data",
     ),
 )

@@ -100,7 +100,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("yaml"): str,
         },
         handler=blueprint_validate,
-        capability="blueprint_validate",
     ),
     ComponentCommand(
         name="blueprint_consumers",
@@ -109,13 +108,11 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("path"): str,
         },
         handler=blueprint_consumers,
-        capability="blueprint_consumers",
     ),
     ComponentCommand(
         name="blueprint_domains",
         schema={},
         handler=blueprint_domains,
-        capability="blueprint_domains",
     ),
     ComponentCommand(
         name="blueprint_yaml",
@@ -124,6 +121,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("path"): str,
         },
         handler=blueprint_yaml,
-        capability="blueprint_yaml",
     ),
 )

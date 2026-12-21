@@ -161,6 +161,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_recorder_status,
-        capability="recorder_status",
     ),
 )

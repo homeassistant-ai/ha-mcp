@@ -213,6 +213,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_id"): vol.Match(rf"^({'|'.join(_STORAGE)})\.[^.]+$"),
         },
         handler=_loaded_config,
-        capability="loaded_config",
     ),
 )

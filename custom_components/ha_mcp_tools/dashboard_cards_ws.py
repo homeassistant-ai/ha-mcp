@@ -89,6 +89,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("card_type"): str,
         },
         handler=_dashboard_cards,
-        capability="dashboard_cards",
     ),
 )

@@ -160,6 +160,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("setups"): list,
         },
         handler=_config_entry_health,
-        capability="config_entry_health",
     ),
 )

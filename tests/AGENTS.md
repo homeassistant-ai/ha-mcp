@@ -145,7 +145,7 @@ Two markers gate on it, both dispatched from `pytest_collection_modifyitems`:
 
 The server entry also registers the `ha_mcp_tools/*` WebSocket surface
 (#2291), so on the two `embedded` shapes the shared
-component capabilities answer while the privileged *services* stay gone —
+component commands answer while the privileged *services* stay gone —
 that split is the whole point of the lanes, and `test_tools_entry_absent.py`
 asserts both halves.
 

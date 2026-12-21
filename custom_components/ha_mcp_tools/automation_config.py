@@ -311,11 +311,6 @@ async def async_automation_config(
         raise HomeAssistantError(str(err) or type(err).__name__) from err
 
 
-FLAGS: tuple[str, ...] = (
-    # automation_config accepts domain="script" for lookup.
-    "script_lookup",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="automation_config",
@@ -328,6 +323,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("domain"): vol.In(_DOMAINS),
         },
         handler=_automation_config,
-        capability="automation_config",
     ),
 )

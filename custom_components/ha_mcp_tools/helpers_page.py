@@ -179,6 +179,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="helper_page_rows",
         schema={},
         handler=_helper_page_rows,
-        capability="helper_page_rows",
     ),
 )

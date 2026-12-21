@@ -191,7 +191,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Exclusive("entity_id", "target"): cv.entity_id,
         },
         handler=_entity_entry,
-        capability="entity_entry",
     ),
     ComponentCommand(
         name="entity_restore",
@@ -203,6 +202,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("options"): {str: vol.Any(dict, None)},
         },
         handler=_entity_restore,
-        capability="entity_restore",
     ),
 )

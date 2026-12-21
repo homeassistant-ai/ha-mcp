@@ -258,7 +258,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("category_scopes"): [str],
         },
         handler=_registries,
-        capability="registries",
     ),
     ComponentCommand(
         name="registry_fields",
@@ -268,6 +267,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("scope"): str,
         },
         handler=_registry_fields,
-        capability="registry_fields",
     ),
 )

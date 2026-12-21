@@ -236,11 +236,6 @@ async def _app_ingress(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         return {"error": f"Core's ingress view could not be reached: {exc}"}
 
 
-FLAGS: tuple[str, ...] = (
-    # Ingress supports two-way WebSocket frames, subprotocols, queued sends and raw HTTP bodies.
-    "app_ingress_frames",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="app_ingress",
@@ -274,6 +269,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ],
         },
         handler=_app_ingress,
-        capability="app_ingress",
     ),
 )

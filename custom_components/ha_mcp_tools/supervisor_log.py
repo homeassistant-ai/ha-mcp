@@ -128,6 +128,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=read_journal,
-        capability="supervisor_log",
     ),
 )

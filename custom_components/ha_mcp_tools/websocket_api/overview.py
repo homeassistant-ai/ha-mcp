@@ -583,7 +583,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_repairs", default=True): bool,
         },
         handler=_overview,
-        capability="overview",
     ),
     ComponentCommand(
         name="helpers_list",
@@ -592,7 +591,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_flow_helpers", default=True): bool,
         },
         handler=_helpers_list,
-        capability="helpers_list",
     ),
     ComponentCommand(
         name="states",
@@ -600,6 +598,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_ids"): [str],
         },
         handler=_states,
-        capability="states",
     ),
 )

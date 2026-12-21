@@ -230,6 +230,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("previous_uid"): vol.Any(str, None),
         },
         handler=async_todo_item,
-        capability="todo_item",
     ),
 )

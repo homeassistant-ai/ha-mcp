@@ -495,6 +495,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("next_step_id"): str,
         },
         handler=async_flow_step,
-        capability="flow_step",
     ),
 )

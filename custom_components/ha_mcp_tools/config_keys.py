@@ -62,6 +62,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("domain"): vol.In(DOMAINS),
         },
         handler=_config_keys,
-        capability="config_keys",
     ),
 )

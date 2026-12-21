@@ -27,7 +27,7 @@ _LOGGER = logging.getLogger(__package__)
 
 
 # =============================================================================
-# ha_mcp_tools/bulk_call_service  (the BATCH write capability — Phase 3, D5a)
+# ha_mcp_tools/bulk_call_service  (the BATCH write command — Phase 3, D5a)
 # =============================================================================
 async def _bulk_call_service(
     hass: HomeAssistant, msg: dict[str, Any]
@@ -405,6 +405,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_bulk_call_service,
-        capability="bulk_call_service",
     ),
 )

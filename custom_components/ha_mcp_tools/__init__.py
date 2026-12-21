@@ -3357,7 +3357,7 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
             supports_response=SupportsResponse.ONLY,
         )
     # Register the in-process ha_mcp_tools/* WebSocket commands (info + search)
-    # the server calls behind a capability gate. Idempotent, and independent of
+    # the server calls when the component's version is its own. Idempotent, and independent of
     # the caller-token gate above — HA core authenticates the WS connection and
     # @require_admin gates each command (see websocket_api.py). The server
     # (embedded) entry registers the same surface (#2289), so a server-only

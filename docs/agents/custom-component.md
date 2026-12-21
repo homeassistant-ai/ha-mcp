@@ -194,12 +194,11 @@ those services on Home Assistant's live service registry, not the
 handshake.
 
 Add a `ComponentCommand` to the feature module's `COMMANDS` tuple. Give it
-the short name, schema without `type`, async handler and server capability
-(only `info` uses `None`). Run blocking work in the executor. Declare extra
-capabilities in `FLAGS` with one line explaining each. List new modules in
-`websocket_api.FEATURE_MODULES`. The registry supplies the prefix, admin gate,
-and caller context. Its `info` handler advertises the distinct command
-capabilities and flags in `websocket_api.CAPABILITIES`.
+the short name, schema without `type` and async handler. Run blocking work in
+the executor. List new modules in `websocket_api.FEATURE_MODULES`. The
+registry supplies the prefix, admin gate, and caller context. A command needs
+no capability: the server calls any command of a component whose version
+equals its own.
 
 When changing component-backed behavior:
 

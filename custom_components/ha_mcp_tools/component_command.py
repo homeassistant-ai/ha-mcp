@@ -9,9 +9,8 @@ from homeassistant.core import HomeAssistant
 
 @dataclass(frozen=True)
 class ComponentCommand:
-    """A short command name, request fields, async handler and server gate."""
+    """A short command name, request fields and async handler."""
 
     name: str
     schema: dict[Any, Any]
     handler: Callable[[HomeAssistant, dict[str, Any]], Awaitable[Any]]
-    capability: str | None  # Only the info handshake has no gate.

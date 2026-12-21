@@ -198,11 +198,3 @@ async def test_search_query_matches_number_options(
     assert [(m["card_path"], m["matched_field"]) for m in result["matches"]] == [
         ("views[0].cards[0]", "columns")
     ]
-
-
-async def test_docs_capability_is_advertised(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    """The component advertises ``dashboards_docs``, which gates the server's ``docs`` read."""
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-    assert "dashboards_docs" in info["capabilities"]

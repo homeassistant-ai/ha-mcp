@@ -10,7 +10,6 @@ talks to Core and to the component's commands registered on it
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -156,9 +155,3 @@ async def test_reply_keeps_its_shape_unless_targets_are_asked_for(
     got = await ws_result(component_ws, "ha_mcp_tools/reference_data")
 
     assert set(got) == {"services", "entity_ids"}
-
-
-async def test_targets_are_advertised(component_ws: MockHAClientWebSocket) -> None:
-    info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert "reference_data_targets" in info["capabilities"]

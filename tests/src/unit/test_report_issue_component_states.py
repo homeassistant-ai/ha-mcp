@@ -196,18 +196,16 @@ async def test_a_handshake_nobody_answers_blames_no_component(
     assert not no_component_paths
 
 
-async def test_a_newer_component_is_not_outdated(
+async def test_a_newer_component_is_outdated_too(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        component_commands,
-        "CAPABILITIES",
-        [*component_commands.CAPABILITIES, "next_release"],
-    )
+    """Server and component release in lockstep: a newer component is as
+    unsupported as an older one."""
+    monkeypatch.setattr(component_commands, "COMPONENT_VERSION", "99.0.0")
 
     report = await report_issue(component_core_client)
 
-    assert "Component problem" not in report["formatted_report"]
+    assert "Component problem" in report["formatted_report"]
 
 
 # Core's closed socket keeps its heartbeat timer, as in

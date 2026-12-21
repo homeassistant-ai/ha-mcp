@@ -125,14 +125,6 @@ async def test_a_template_that_renders_reports_no_failure(
     assert await _diagnose(component_ws, "{{ 1 }}") == {"stage": "none"}
 
 
-async def test_the_capability_is_advertised(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert "template_diagnose" in info["capabilities"]
-
-
 async def test_only_an_administrator_can_diagnose(
     component_ws_read_only: MockHAClientWebSocket,
 ) -> None:

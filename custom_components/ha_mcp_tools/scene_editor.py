@@ -99,6 +99,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="scene_ignored_domains",
         schema={},
         handler=_scene_ignored_domains,
-        capability="scene_ignored_domains",
     ),
 )

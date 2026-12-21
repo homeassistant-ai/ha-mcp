@@ -51,15 +51,6 @@ async def trace_store(hass: HomeAssistant) -> None:
     assert await async_setup_component(hass, "trace", {})
 
 
-async def test_command_is_advertised_as_a_capability(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    """The server sends this lookup only to a component that advertises it."""
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert "trace_context" in info["capabilities"]
-
-
 @pytest.mark.parametrize(
     "message",
     [

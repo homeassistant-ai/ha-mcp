@@ -259,11 +259,6 @@ exceptions:
   symbol: <module>
   expr: _FRAMING_HEADERS = frozenset({'content-encoding', 'content-length', 'transfer-encoding'})
   reason: HTTP framing headers of the wire encoding aiohttp undid, removed from HA-MCP's own reply of the decoded body; not Home Assistant values.
-- path: custom_components/ha_mcp_tools/app_ingress.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''app_ingress_frames'',)'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/automation_config.py
   rule: core-value
   symbol: <module>
@@ -289,11 +284,6 @@ exceptions:
   symbol: <module>
   expr: _DOMAINS = ('automation', 'script')
   reason: The domains the component's lookup command serves (its own domain field); each selects its own Core parts (automation's readers or the script integration's), and Core keeps no list of them.
-- path: custom_components/ha_mcp_tools/automation_config.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''script_lookup'',)'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/card_definitions.py
   rule: result-prose
   symbol: CardDefinitions.describe
@@ -404,11 +394,6 @@ exceptions:
   symbol: <module>
   expr: ALLOWED_COMMANDS = ('energy/save_prefs', 'history/history_during_period', 'recorder/statistics_during_period', 'recorder/statistic_during_period', 'recorder/list_statistic_ids', 'recorder/validate_statistics', 'recorder/update_statistics_issues', 'recorder/clear_statistics', 'recorder/update_statistics_metadata', 'recorder/change_statistics_unit', 'recorder/adjust_sum_statistics', 'recorder/import_statistics', 'logger/log_level')
   reason: 'The bridge''s command allowlist: a permission boundary (native-core-contracts.md), not a schema.'
-- path: custom_components/ha_mcp_tools/core_contract.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''integration_commands_all'',)'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/core_log_window.py
   rule: result-prose
   symbol: _integration_window
@@ -474,11 +459,6 @@ exceptions:
   symbol: build_edit_file_handler.handle_edit_file
   expr: '{''message'': ''File updated successfully''}'
   reason: HA-MCP's own report of what the tool did.
-- path: custom_components/ha_mcp_tools/file_ops.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''read_file_line_endings'',)'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/file_post_action.py
   rule: result-prose
   symbol: after_file_delete
@@ -754,11 +734,6 @@ exceptions:
   symbol: <module>
   expr: _RESPONSE_REJECTED = ('homeassistant', 'service_reponse_invalid')
   reason: 'Core''s own error code (translation domain and key) for a rejected service response: routing on the code.'
-- path: custom_components/ha_mcp_tools/websocket_api/config_entries.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''config_entries_first_enabled'', ''config_entries_subentry_data'', ''config_entries_type_filter'')'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/websocket_api/constants.py
   rule: string-list
   symbol: <module>
@@ -769,11 +744,6 @@ exceptions:
   symbol: <module>
   expr: _NAMED_CARD_MAP_KEYS = frozenset({'custom_fields', 'states'})
   reason: 'HA-MCP''s nested-card discovery heuristic over custom cards'' keys, used only to attribute search matches to a card (native-core-contracts.md: discovery, not a frontend contract).'
-- path: custom_components/ha_mcp_tools/websocket_api/dashboards.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''dashboards_doc_search'', ''dashboards_docs'')'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/websocket_api/hidden_reference.py
   rule: core-value
   symbol: _place_names
@@ -784,16 +754,6 @@ exceptions:
   symbol: <module>
   expr: _PRODUCT_NAME = ['home', 'assistant']
   reason: 'HA-MCP heuristic: product-name words a hidden-reference match ignores.'
-- path: custom_components/ha_mcp_tools/websocket_api/logbook.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''logbook_scoped_pages'',)'
-  reason: HA-MCP's own capability names (component handshake).
-- path: custom_components/ha_mcp_tools/websocket_api/lookups.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''blueprint_text'', ''device_registry_child_semantics'', ''effective_area_ids'', ''entity_enrich_full_name'', ''entity_enrich_has_entity_name'', ''entity_lookup_loaded'', ''entity_lookup_config_scene'', ''registry_lookup_keys'')'
-  reason: HA-MCP's own capability names (component handshake).
 - path: custom_components/ha_mcp_tools/websocket_api/search.py
   rule: core-value
   symbol: _registry_enrichment
@@ -809,16 +769,6 @@ exceptions:
   symbol: <module>
   expr: _VISIBILITY_BOOL_KEYS = ('exclude_hidden', 'respect_assist_exposure', 'enforce')
   reason: Keys of HA-MCP's own visibility settings.
-- path: custom_components/ha_mcp_tools/websocket_api/search.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''search_unified'', ''search_editor_bodies'', ''search_entry_references'', ''search_disabled_entities'', ''search_entity_membership'', ''entity_composed_name'', ''search_visibility'', ''search_visibility_allowlist_authorization'', ''search_visibility_enforce'')'
-  reason: HA-MCP's own capability names (component handshake).
-- path: custom_components/ha_mcp_tools/websocket_api/services.py
-  rule: string-list
-  symbol: <module>
-  expr: 'FLAGS: tuple[str, ...] = (''reference_data_targets'',)'
-  reason: HA-MCP's own capability names (component handshake).
 - path: src/ha_mcp/auth/provider.py
   rule: core-value
   symbol: HomeAssistantOAuthProvider.__init__

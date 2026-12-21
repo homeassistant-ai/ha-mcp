@@ -66,22 +66,6 @@ def _yaml_dashboards() -> dict[str, Any]:
     return {"yaml-dash": {"mode": "yaml", "filename": "yaml-dash.yaml", "title": "Y"}}
 
 
-async def test_the_new_commands_capabilities_are_advertised(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert {
-        "dashboards",
-        "dashboards_doc_search",
-        "services_list",
-        "reference_data",
-        "search_visibility",
-        "search_visibility_allowlist_authorization",
-        "server_entry",
-    } <= set(info["capabilities"])
-
-
 # --- list -------------------------------------------------------------------------
 
 

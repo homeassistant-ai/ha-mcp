@@ -168,13 +168,11 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_config_entries", default=True): bool,
         },
         handler=_system_snapshot,
-        capability="system_snapshot",
     ),
     ComponentCommand(
         name="server_entry",
         schema={},
         handler=_server_entry,
-        capability="server_entry",
     ),
     ComponentCommand(
         name="template_diagnose",
@@ -187,6 +185,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_template_diagnose,
-        capability="template_diagnose",
     ),
 )
