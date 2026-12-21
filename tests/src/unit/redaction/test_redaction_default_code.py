@@ -16,6 +16,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -124,6 +125,34 @@ async def test_the_code_is_shown_only_with_redaction_off(
 
     assert (CODE in text) is not redact
     assert (REDACTED_SET in text) is redact
+
+
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+async def test_the_helper_list_shows_the_code_only_with_redaction_off(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    door: str,
+    monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
+) -> None:
+    """A template lock or alarm panel is a helper: the list carries its
+    entity's registry row, options included."""
+    helper = MockConfigEntry(domain="template", title="Front door", options={})
+    helper.add_to_hass(hass)
+    entity_registry.async_update_entity(door, config_entry_id=helper.entry_id)
+
+    text, structured = await _call(
+        component_core_client,
+        monkeypatch,
+        "ha_config_list_helpers",
+        {"helper_type": "template"},
+        redact=redact,
+    )
+
+    ((row,),) = [record["entities"] for record in structured["helpers"]]
+    assert row["options"] == _code(door, REDACTED_SET if redact else CODE)
+    assert (CODE in text) is not redact
 
 
 async def test_code_mode_gets_the_entry_already_redacted(
