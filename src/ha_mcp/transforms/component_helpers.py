@@ -1,4 +1,4 @@
-"""Advertise Core's own simple-helper fields when the component serves helper writes."""
+"""Show Core's own simple-helper fields when the component serves helper writes."""
 
 from __future__ import annotations
 

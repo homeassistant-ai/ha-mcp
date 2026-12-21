@@ -85,8 +85,8 @@ def raise_component_unusable(caps: ComponentCaps | None, without: str) -> NoRetu
     do, the suggestions do not repeat it in other words."""
     from .helpers import raise_tool_error
 
-    # The code follows what answered: no component, one too old for the
-    # command (the advice is to update it), or one that served it and failed.
+    # The code follows what answered: no component, one of another version (the
+    # advice is to update it), or one that served the command and failed.
     if caps is None:
         code = ErrorCode.COMPONENT_NOT_INSTALLED
     elif caps.outdated and not is_embedded_mode():

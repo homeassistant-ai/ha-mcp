@@ -48,13 +48,13 @@ class TestFallbacks:
         )
 
     @BOTH_SETTINGS
-    async def test_failed_command_is_the_error_and_keeps_the_capability(
+    async def test_failed_command_is_the_error_and_keeps_the_handshake(
         self,
         component_core_client: HomeAssistantClient,
         fallback: bool,
     ) -> None:
         """Only ``unknown_command`` means the component lacks the command;
-        dropping the cached capabilities on any failure would re-probe on
+        dropping the cached handshake on any failure would re-probe on
         every call."""
         # A lookup that names no automation: the component refuses it, and
         # Core answers with an error that is not unknown_command.

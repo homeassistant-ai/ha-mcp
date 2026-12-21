@@ -11,8 +11,10 @@ from .response import _merge_partial_reason, _ResolvedSearch
 
 
 @no_component_only
-def _check_editor_body_support(req: _ResolvedSearch) -> list[str]:
-    """Say a body search without the component may be incomplete."""
+def _check_editor_body_support(
+    req: _ResolvedSearch, caps: ComponentCaps | None
+) -> list[str]:
+    """Say a body search the component did not serve may be incomplete."""
     if (
         not req.include_config
         or not req.body_eligible
@@ -21,7 +23,7 @@ def _check_editor_body_support(req: _ResolvedSearch) -> list[str]:
         return []
     return [
         component_unusable_warning(
-            None, "automation and script definition searches may be incomplete"
+            caps, "automation and script definition searches may be incomplete"
         )
     ]
 

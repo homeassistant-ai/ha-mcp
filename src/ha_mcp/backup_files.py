@@ -50,8 +50,8 @@ async def _fetch_file(
         raise PathNotAllowedError(
             entity_id,
             error,
-            custom_path_allowed=result.get("custom_path_allowed"),
-            volume_roots=result.get("volume_roots"),
+            custom_path_allowed=result["custom_path_allowed"],
+            volume_roots=result["volume_roots"],
         )
     raise HomeAssistantError(f"read_file failed for {entity_id!r}: {error}")
 

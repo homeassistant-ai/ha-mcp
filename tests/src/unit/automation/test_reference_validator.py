@@ -131,7 +131,7 @@ async def test_without_the_component_the_references_are_reported_unchecked(
     assert "not installed" in result["references_unchecked"]
 
 
-async def test_an_advertised_check_core_cannot_run_leaves_references_unchecked(
+async def test_a_check_core_cannot_run_leaves_references_unchecked(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

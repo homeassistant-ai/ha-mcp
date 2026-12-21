@@ -92,9 +92,8 @@ async def uncovered_flow_helper_error(
 ) -> _FlowHelperReadError:
     """Why the component's helper listing did not cover ``helper_type``.
 
-    A helper flow Core lists is missing there when the component predates
-    reading Core's list (it carries a fixed copy) or its own read of Core's
-    loader failed (custom helper integrations drop out): that is a failed read.
+    A helper flow Core lists is missing there when the component's own read of
+    Core's loader failed (custom helper integrations drop out): a failed read.
     A type Core does not list is no helper at all, so there is nothing to back
     up. A failed read of Core's list raises instead.
     """

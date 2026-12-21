@@ -28,6 +28,7 @@ from ha_mcp.tools import component_api, trace_lookup
 from ha_mcp.tools.trace_lookup import resolve_context_trace
 
 from .._command_faults import remove_commands
+from .._component_frames import older_component
 
 COMPONENT_LOOKUP = {
     "type": trace_lookup.TRACE_CONTEXT_COMMAND,
@@ -74,14 +75,13 @@ async def test_a_component_that_gives_no_answer_still_tries_core(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_unknown_component_command_falls_back_and_drops_the_capability(
+async def test_an_unknown_component_command_falls_back_and_drops_the_handshake(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A capability that routes to a command Core refuses is dropped, and Core's
-    own store still answers the lookup. The component advertises the lookup;
-    the server sends a command Core never registered."""
+    """The cached handshake is dropped when Core refuses the lookup's command,
+    and Core's own store still answers it."""
     run_id = await _store_run(hass)
     before = await component_api.get_component_caps(component_core_client)
     remove_commands(hass, trace_lookup.TRACE_CONTEXT_COMMAND)
@@ -102,6 +102,31 @@ async def test_an_unknown_component_command_falls_back_and_drops_the_capability(
         CORE_LOOKUP,
     ]
     assert await component_api.get_component_caps(component_core_client) is not before
+
+
+@pytest.mark.legacy_component_fallback
+@pytest.mark.parametrize("item", [("automation", "uid_1"), (None, None)])
+async def test_a_context_an_outdated_component_could_resolve_says_to_update_it(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    item: tuple[str | None, str | None],
+) -> None:
+    await _store_run(hass)
+    older_component(monkeypatch)
+    domain, item_id = item
+
+    with pytest.raises(ToolError) as excinfo:
+        if domain is not None and item_id is not None:
+            await resolve_context_trace(
+                component_core_client, domain, item_id, "ctx-parent"
+            )
+        else:
+            await trace_lookup.resolve_global_context(
+                component_core_client, "ctx-parent"
+            )
+
+    assert "Update it" in str(excinfo.value)
 
 
 async def test_home_assistant_without_a_trace_store_reports_core_s_answer(

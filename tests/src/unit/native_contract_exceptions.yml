@@ -5031,19 +5031,9 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_filesystem.py
   rule: result-prose
-  symbol: _assert_file_edits_supported
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f''ha_write_file(edits=...) needs a newer ha_mcp_tools custom component: the installed one has no {EDIT_FILE_SERVICE} service.'', suggestions=[''Settings → System → Updates → HA-MCP → Update'', ''Restart Home Assistant after the update completes'', ''Or send the whole file with content= instead of edits''])'
-  reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
-- path: src/ha_mcp/tools/tools_filesystem.py
-  rule: result-prose
   symbol: _fetch_caller_token
   expr: create_error_response(ErrorCode.INTERNAL_ERROR, 'ha_mcp_tools.get_caller_token did not return a usable token.', suggestions=failed_component_remedies())
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_filesystem.py
-  rule: result-prose
-  symbol: _raise_component_too_old
-  expr: 'create_error_response(ErrorCode.COMPONENT_NOT_INSTALLED, f"The installed ha_mcp_tools custom component is not this server''s version ({SERVER_VERSION}): {detail}. Update it in the Marketplace and restart Home Assistant.", suggestions=[''Settings → System → Updates → HA-MCP → Update'', ''Restart Home Assistant after update completes'', ''Then retry the operation'', ''If no update is listed yet, refresh its release data and look again: ha_manage_hacs(action="update_information", repository_id="homeassistant-ai/ha-mcp")''])'
-  reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/tools_filesystem.py
   rule: result-prose
   symbol: _raise_tools_entry_not_set_up

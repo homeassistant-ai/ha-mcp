@@ -524,7 +524,7 @@ async def test_a_slow_custom_refresh_still_lists_the_builtin_cards(
     assert result["custom_status"]["state"] == "loading"
 
 
-async def test_describe_drops_stale_capabilities_after_unknown_command(
+async def test_describe_drops_a_stale_handshake_after_unknown_command(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,

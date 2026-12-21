@@ -24,6 +24,8 @@ from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.visibility.model import VisibilityConfig
 
+from .._command_faults import remove_commands
+from .._component_frames import older_component
 from .._search_tool import _visibility, search_tools_on
 
 
@@ -273,6 +275,39 @@ async def test_without_the_component_a_definition_search_says_it_may_miss_bodies
         "definition searches may be incomplete" in warning
         for warning in result["warnings"]
     )
+
+
+@pytest.mark.legacy_component_fallback
+@pytest.mark.parametrize("outdated", [True, False], ids=["outdated", "fails"])
+async def test_a_definition_search_the_component_did_not_serve_says_so(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    outdated: bool,
+) -> None:
+    """An installed component that did not search leaves the bodies unsearched
+    too; only one of another version is told to update."""
+    if outdated:
+        older_component(monkeypatch)
+    else:
+        remove_commands(hass, "ha_mcp_tools/search")
+
+    result = await _search(
+        component_core_client,
+        tmp_path,
+        monkeypatch,
+        query="kitchen",
+        include_config=True,
+        search_types=["automation"],
+    )
+
+    (note,) = [
+        warning
+        for warning in result.get("warnings", [])
+        if "definition searches may be incomplete" in warning
+    ]
+    assert ("Update it" in note) is outdated
 
 
 async def test_without_the_component_disabled_entities_are_reported_unsearched(

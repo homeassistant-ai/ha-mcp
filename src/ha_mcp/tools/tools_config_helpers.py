@@ -649,5 +649,5 @@ def register_config_helper_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     from ..transforms.component_helpers import ComponentHelperSchemaTransform
 
     register_tool_methods(mcp, HelperConfigTools(client))
-    # Advertises Core's helper fields when the component serves helper writes.
+    # Shows Core's helper fields when the component serves helper writes.
     mcp.add_transform(ComponentHelperSchemaTransform(client))

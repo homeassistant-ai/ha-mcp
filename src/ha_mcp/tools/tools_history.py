@@ -313,7 +313,7 @@ class HistoryTools:
         include_schema: Annotated[
             bool,
             Field(
-                description="Include the running Core's native request schema when the component supports discovery; a history read also gets Core's need_attribute_domains."
+                description="Include the running Core's native request schema, read through the component; a history read also gets Core's need_attribute_domains."
             ),
         ] = False,
         core_options: Annotated[

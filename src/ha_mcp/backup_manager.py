@@ -1813,8 +1813,8 @@ class BackupManager:
         plus ``source="legacy"`` and the decode hints (``file_path`` /
         ``path_ambiguous``) so the caller can route view/diff/restore and warn
         on un-restorable (ambiguous) names. Returns ``(entries,
-        unavailable_reason)``: entries is ``[]`` when the component is too
-        old, unconfigured, or absent — ``list`` still works — and the reason
+        unavailable_reason)``: entries is ``[]`` when the component is
+        outdated, unconfigured, or absent — ``list`` still works — and the reason
         (when set) lets the caller flag the omission.
         """
         backups, unavailable_reason = await _list_legacy_backups(self._client)
@@ -1872,7 +1872,7 @@ class BackupManager:
         entries out of the listing — surfacing them is the whole point.
 
         Returns ``(entries, warnings)``: when the legacy sub-fetch was
-        suppressed (tools entry not set up / component too old), ``warnings``
+        suppressed (tools entry not set up / component outdated), ``warnings``
         says so, so the tool response doesn't read as a clean, complete list
         with the ``.bak`` history silently missing (#1996).
         """

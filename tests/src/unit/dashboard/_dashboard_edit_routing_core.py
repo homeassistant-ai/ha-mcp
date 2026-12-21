@@ -51,7 +51,7 @@ def use_backend(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
     """``absent``: no component. ``native``: the component's commands.
-    ``unknown_command``: the component still advertises ``dashboard_edit``,
+    ``unknown_command``: the component still answers the handshake,
     but Core no longer has the command, as after a downgrade mid-session."""
     if backend == "absent":
         return

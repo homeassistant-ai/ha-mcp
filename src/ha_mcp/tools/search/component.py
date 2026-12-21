@@ -866,9 +866,8 @@ class ComponentSearchMixin(LegacySearchMixin):
     ) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/search`` command over the per-client WebSocket.
 
-        ``visibility`` (the serialized hide config) is attached only when set, so
-        a plain-``search`` component (which lacks the param in its schema) never
-        receives it. ``dashboard_split`` asks for the window fetch the dashboard
+        ``visibility`` (the serialized hide config) is attached only when a filter
+        is active. ``dashboard_split`` asks for the window fetch the dashboard
         merge pages server-side.
         """
         ws = await get_websocket_client(

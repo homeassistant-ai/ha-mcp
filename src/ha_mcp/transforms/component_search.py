@@ -1,4 +1,4 @@
-"""Advertise unified search when the connected component supports its contract."""
+"""Show the unified search schema when the component serves the search."""
 
 from __future__ import annotations
 

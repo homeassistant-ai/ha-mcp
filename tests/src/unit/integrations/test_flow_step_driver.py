@@ -242,7 +242,7 @@ async def test_a_start_whose_answer_was_lost_may_have_been_applied(
     hass: HomeAssistant, flow_client: HomeAssistantClient
 ) -> None:
     target = FlowTarget("config", "derivative")
-    await advance_flow(flow_client, target)  # reads the component's capabilities first
+    await advance_flow(flow_client, target)  # runs the handshake first
 
     with (
         patch.object(

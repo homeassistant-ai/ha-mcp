@@ -175,7 +175,7 @@ async def test_an_older_component_is_refused_by_the_entity_tools(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_failed(
+async def test_an_enrich_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
     core_exposed.async_expose_entity(hass, "conversation", power, True)

@@ -334,9 +334,9 @@ async def test_a_component_without_the_bootstrap_service_gets_an_update_prompt(
     with pytest.raises(ToolError) as exc_info:
         await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
 
-    msg = str(exc_info.value)
-    assert "not this server's version" in msg
-    assert "pre-0.5.0" in msg
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["server_version"] == SERVER_VERSION
     service_calls.assert_not_called()
 
 
@@ -351,7 +351,7 @@ async def test_a_missing_tools_entry_is_told_to_add_the_entry_not_to_update(
     msg = str(exc_info.value)
     assert "HA-MCP File & YAML Tools" in msg
     assert "Add entry" in msg
-    assert "not this server's version" not in msg
+    assert "COMPONENT_OUTDATED" not in msg
     assert msg.index("Add entry") < msg.index("ha_manage_hacs")
     service_calls.assert_not_called()
 

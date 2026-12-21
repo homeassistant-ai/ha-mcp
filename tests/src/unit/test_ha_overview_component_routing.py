@@ -1,10 +1,10 @@
-"""Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component gate.
+"""Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component.
 
-When the component advertises the ``overview`` capability, ``ha_get_overview``
-fetches the eight raw reads (states + services + the three registries + config +
-notifications + repairs) in one ``ha_mcp_tools/overview`` WebSocket call and
-feeds those slices into its unchanged assembly, skipping the legacy ~8-fetch
-pipeline. These tests pin that fast path, the error-taxonomy fallbacks (silent
+With the component, ``ha_get_overview`` fetches six raw reads (states +
+services + the three registries + config) in one ``ha_mcp_tools/overview``
+WebSocket call and feeds those slices into the assembly the legacy path uses;
+notifications and repairs come from Core's own commands on either path. These
+tests pin that fast path, the error-taxonomy fallbacks (silent
 on ``unknown_command``; legacy + ``warnings[]`` on a command timeout, a dropped
 connection or a degraded slice), the active-visibility routing (the filter is
 applied server-side, so the component still serves), and parity between the

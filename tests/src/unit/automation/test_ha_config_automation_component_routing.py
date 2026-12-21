@@ -1,6 +1,6 @@
 """Routing tests for the automation tools' ``ha_mcp_tools/automation_config`` use.
 
-With the capability advertised, ``validate`` runs Core's validator before a
+With the component, ``validate`` runs Core's validator before a
 write, ``describe`` supplies the registered trigger and condition keys for a
 rejection's closest matches, and ``lookup`` resolves the automation through the
 registry and carries its entity, validation status and references. Without it,
@@ -123,7 +123,7 @@ class TestComponentValidation:
         assert stored["alias"] == "Passing"
 
     @BOTH_SETTINGS
-    async def test_an_advertised_command_refusal_keeps_cores_code(
+    async def test_a_command_refusal_keeps_cores_code(
         self,
         hass: HomeAssistant,
         tools: AutomationConfigTools,
@@ -135,13 +135,13 @@ class TestComponentValidation:
         remove_commands(hass, component_automation.WS_AUTOMATION_CONFIG)
 
         if fallback:
-            unique_id, _ = await _created(tools, "Older Component")
+            unique_id, _ = await _created(tools, "Unanswered Validate")
             assert (await core_client.get_automation_config(unique_id))["alias"] == (
-                "Older Component"
+                "Unanswered Validate"
             )
         else:
             with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
-                await _created(tools, "Older Component")
+                await _created(tools, "Unanswered Validate")
             assert error_body(exc)["ha_error_code"] == "unknown_command"
             upsert.assert_not_awaited()
         assert await component_api.get_component_caps(core_client) is not before

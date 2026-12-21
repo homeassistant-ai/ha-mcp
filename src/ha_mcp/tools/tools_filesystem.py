@@ -128,9 +128,8 @@ async def _bootstrap_service_state(client: Any) -> tuple[bool, bool]:
       YAML Tools" config entry was never added, is disabled or failed to set up
       (the services register only in that entry's setup), or the component
       isn't installed. An update cannot fix this.
-    - Domain services present but no ``get_caller_token`` — a genuinely old
-      (<0.5.0) component that pre-dates the bootstrap service; the call would
-      otherwise fail with an opaque 400 from HA. This one IS fixed by updating.
+    - Domain services present but no ``get_caller_token``: not a component of
+      this server's version. This one IS fixed by updating.
     """
     domain_services = await _registered_tool_services(client)
     if domain_services is None:
@@ -171,28 +170,6 @@ def _raise_tools_entry_not_set_up() -> NoReturn:
     )
 
 
-def _raise_component_too_old(detail: str) -> NoReturn:
-    """Single actionable 'update via the Marketplace' error path."""
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.COMPONENT_NOT_INSTALLED,
-            f"The installed ha_mcp_tools custom component is not this server's "
-            f"version ({SERVER_VERSION}): {detail}. "
-            "Update it in the Marketplace and restart Home Assistant.",
-            suggestions=[
-                "Settings → System → Updates → HA-MCP → Update",
-                "Restart Home Assistant after update completes",
-                "Then retry the operation",
-                (
-                    "If no update is listed yet, refresh its release data and "
-                    'look again: ha_manage_hacs(action="update_information", '
-                    'repository_id="homeassistant-ai/ha-mcp")'
-                ),
-            ],
-        )
-    )
-
-
 async def _fetch_caller_token(client: Any) -> str:
     """Call the bootstrap service and cache the returned token.
 
@@ -203,25 +180,17 @@ async def _fetch_caller_token(client: Any) -> str:
        up (or the component isn't installed). Surface the entry error, NOT an
        update prompt:
        a current component in this state misled users into fruitless
-       updates when the old code lumped it in with "too old" (#1996).
-    2. Domain present but no ``get_caller_token`` — pre-0.5.0 components
-       don't ship the bootstrap service. Surface an actionable "update"
-       error instead of letting HA return an opaque 400 to the caller.
-    3. The response carries the component's manifest version, and one that
-       differs from this server's is rejected with the same update prompt.
-
-    Components that pre-date the version-reporting field (returned no
-    ``version`` in the response) are treated as "too old" for the same
-    reason: the absence of the field IS the signal that the component
-    doesn't yet know how to report its capabilities to ha-mcp.
+       updates when the old code lumped it in with an outdated one (#1996).
+    2. Domain present but no ``get_caller_token``: not a component of this
+       server's version, so the Outdated error instead of HA's opaque 400.
+    3. The response carries the component's manifest version; any other than
+       this server's, a missing one included, is the same Outdated error.
     """
     domain_registered, bootstrap_registered = await _bootstrap_service_state(client)
     if not domain_registered:
         _raise_tools_entry_not_set_up()
     if not bootstrap_registered:
-        _raise_component_too_old(
-            "the get_caller_token bootstrap service is not registered (pre-0.5.0)"
-        )
+        raise_component_outdated("")
     result = await client.call_service(
         MCP_TOOLS_DOMAIN,
         CALLER_TOKEN_BOOTSTRAP_SERVICE,
@@ -241,13 +210,9 @@ async def _fetch_caller_token(client: Any) -> str:
                 suggestions=failed_component_remedies(),
             )
         )
-    raw_version: Any = unwrapped.get("version") if isinstance(unwrapped, dict) else None
-    if not isinstance(raw_version, str) or not raw_version:
-        _raise_component_too_old(
-            "the get_caller_token response did not include a version field"
-        )
-    if raw_version != SERVER_VERSION:
-        raise_component_outdated(raw_version)
+    version = unwrapped.get("version")
+    if version != SERVER_VERSION:
+        raise_component_outdated(version if isinstance(version, str) else "")
     _CALLER_TOKEN_CACHE[client] = token
     return token
 
@@ -346,31 +311,6 @@ async def _is_mcp_tools_available(client: Any) -> bool:
     """
     domain_registered, _ = await _bootstrap_service_state(client)
     return domain_registered
-
-
-async def _assert_file_edits_supported(client: Any) -> None:
-    """Replace an opaque missing-service failure with an update prompt.
-
-    Asks the service registry instead of comparing versions, which cannot tell
-    either way: an unreleased build (master, E2E, the dev environment) reports
-    the previous release's number while already carrying the service, and a dev
-    pre-release carries the next release's number, also when it was cut before
-    the service existed.
-    """
-    if EDIT_FILE_SERVICE in (await _registered_tool_services(client) or {}):
-        return
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.COMPONENT_NOT_INSTALLED,
-            "ha_write_file(edits=...) needs a newer ha_mcp_tools custom component: "
-            f"the installed one has no {EDIT_FILE_SERVICE} service.",
-            suggestions=[
-                "Settings → System → Updates → HA-MCP → Update",
-                "Restart Home Assistant after the update completes",
-                "Or send the whole file with content= instead of edits",
-            ],
-        )
-    )
 
 
 async def _probe_tools_services(client: Any) -> bool:
@@ -776,7 +716,6 @@ class FilesystemTools:
             service: str
             service_data: dict[str, Any]
             if edits is not None:
-                await _assert_file_edits_supported(self._client)
                 service = EDIT_FILE_SERVICE
                 service_data = {"path": path, "edits": edits}
             else:

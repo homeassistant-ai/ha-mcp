@@ -102,7 +102,7 @@ async def _get_fs_custom_paths(
     blurb (issue #1567).
 
     Always 200s with an ``available`` flag: when filesystem tools are off,
-    the component is missing/too old, or HA is unreachable or refuses the
+    the component is missing/outdated, or HA is unreachable or refuses the
     token, ``available``
     is False with a human-readable ``reason`` so the UI can show a disabled
     section instead of an error.

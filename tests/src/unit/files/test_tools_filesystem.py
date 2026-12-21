@@ -164,7 +164,6 @@ async def test_without_the_component_a_file_tool_says_how_to_install_it(
     assert ENTRY_NAME in recipe
     assert 'repository_id="homeassistant-ai/ha-mcp"' in recipe
     assert "enable it" in recipe
-    assert "too old" not in error["message"]
 
 
 async def test_with_the_server_entry_only_a_file_tool_asks_for_the_tools_entry(

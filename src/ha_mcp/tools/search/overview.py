@@ -168,17 +168,14 @@ def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices 
 
     The component returns bare in-process data (no ``{success, result}`` WS
     wrapper — design § ha_mcp_tools/overview); the server's ``get_system_overview``
-    + ``_fetch_*`` were written against the wrapped REST/WS payloads, so the three
-    registries and the notifications/repairs reads are re-wrapped here at the
-    seam. ``states`` / ``services`` / ``config`` already match their bare
+    was written against the wrapped REST/WS payloads, so the three registries are
+    re-wrapped here at the seam. ``states`` / ``services`` / ``config`` already match their bare
     ``get_states()`` / ``get_services()`` / ``get_config()`` shapes.
 
     Returns ``None`` (⇒ legacy fallback) when the snapshot can't be trusted: any
     required slice missing/malformed (see ``_REQUIRED_OVERVIEW_LIST_SLICES`` plus
     ``config``), or the component reported a non-empty ``slice_errors`` list (a
-    per-slice read failure it surfaced instead of silently emptying). The
-    flag-gated ``notifications`` / ``repairs`` slices stay lenient — absent or
-    malformed degrades to empty, matching a request that never asked for them.
+    per-slice read failure it surfaced instead of silently emptying).
     """
     result = component_result if isinstance(component_result, dict) else {}
 
@@ -371,12 +368,12 @@ class OverviewMixin(SearchToolsBase):
     async def _collect_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
         """Assemble the HA-sourced overview, preferring the in-process component.
 
-        The component's ``ha_mcp_tools/overview`` returns the eight raw reads the
-        legacy path makes today (states + services + the three registries +
-        config + notifications + repairs) in one WebSocket round-trip; the server
-        feeds those slices into its **unchanged** assembly
-        (``get_system_overview`` + ``system_info`` / ``notifications`` /
-        ``repairs``), so the two paths are byte-identical by construction. Routed
+        The component's ``ha_mcp_tools/overview`` returns six raw reads (states +
+        services + the three registries + config) in one WebSocket round-trip; the
+        server feeds those slices into the assembly the legacy path uses
+        (``get_system_overview`` + ``system_info``) and reads notifications and
+        repairs from Core's own commands on either path, so the two are
+        byte-identical by construction. Routed
         all-or-nothing per the ``ha_search`` precedent, gated solely on the
         component handshake. Unlike ``ha_search``, an active
         entity-visibility filter does NOT force the legacy path here:

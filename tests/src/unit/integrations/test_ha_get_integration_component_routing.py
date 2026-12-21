@@ -1,6 +1,6 @@
 """Routing of ``ha_get_integration`` over the ``ha_mcp_tools`` component.
 
-When the component advertises ``config_entries``, one frame serves an entry's
+With the component, one ``config_entries`` frame serves an entry's
 identity and options: no REST read and no options flow. Every miss of the
 component falls back to Core's REST list or single-entry read; a socket that
 cannot be opened falls back too, since those reads do not use it. A read never
@@ -293,7 +293,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_serves(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_component_read_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     entry = _entry(hass, domain=PLAIN)
@@ -315,7 +315,7 @@ async def test_an_unreachable_component_socket_falls_back_to_the_rest_read(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     """Core's reads are REST, so a socket that cannot be opened falls back
-    instead of failing the tool; the capability stays cached."""
+    instead of failing the tool; the handshake stays cached."""
     entry = _entry(hass, domain=PLAIN)
     assert await component_api.get_component_caps(client) is not None
 
