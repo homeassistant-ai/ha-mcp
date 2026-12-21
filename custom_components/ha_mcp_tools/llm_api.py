@@ -105,6 +105,32 @@ LIST_TOOLS_TIMEOUT_SECONDS = 10.0
 CALL_TOOL_TIMEOUT_SECONDS = 300.0
 
 
+def _canonical_assist_name(name: str) -> str:
+    """Map an exposed ``ha<digit>_*`` name to the canonical ``ha_*`` name."""
+    if (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2] in "0123456789"
+        and name[3] == "_"
+    ):
+        return f"ha_{name[4:]}"
+    return name
+
+
+def _tool_suffix(name: str) -> str | None:
+    """Return the suffix after ``ha_`` or ``ha<digit>_``, else None."""
+    if name.startswith("ha_"):
+        return name[3:]
+    if (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2] in "0123456789"
+        and name[3] == "_"
+    ):
+        return name[4:]
+    return None
+
+
 def _is_server_search_tool(name: str) -> bool:
     """True for the server's search tool, prefixed or not.
 
@@ -113,15 +139,61 @@ def _is_server_search_tool(name: str) -> bool:
     ``ha<digit>_search_tools``. The call proxies stay reachable: with Tool
     Search on they are Assist's route to tools that are not pinned.
     """
-    if name.startswith("ha_"):
-        return name[3:] == "search_tools"
-    return (
-        len(name) > 4
-        and name.startswith("ha")
-        and name[2].isdigit()
-        and name[3] == "_"
-        and name[4:] == "search_tools"
+    return _tool_suffix(name) == "search_tools"
+
+
+def _is_call_proxy(name: str) -> bool:
+    """True for a categorized call proxy, prefixed or not."""
+    return _tool_suffix(name) in (
+        "call_read_tool",
+        "call_write_tool",
+        "call_delete_tool",
     )
+
+
+def _dispatched_proxy_target(name: str, arguments: Any) -> str | None:
+    """Return the tool a call proxy will dispatch, after nested envelopes.
+
+    The server unwraps ``name``/``arguments`` when a proxy is called with
+    another proxy envelope. Exposure has to follow the same unwrap, or a
+    hidden target stays reachable one envelope down.
+    """
+    if not _is_call_proxy(name) or not isinstance(arguments, dict):
+        return None
+    target = arguments.get("name")
+    if not isinstance(target, str) or not target:
+        return None
+    nested = arguments.get("arguments")
+    while (
+        _is_call_proxy(target)
+        and isinstance(nested, dict)
+        and isinstance(nested.get("name"), str)
+        and "arguments" in nested
+    ):
+        target = nested["name"]
+        nested = nested.get("arguments")
+    return target
+
+
+def _target_is_exposed(name: str, exposed: set[str]) -> bool:
+    """Whether ``name`` matches an exposed tool after canonicalizing both."""
+    wanted = _canonical_assist_name(name)
+    return any(_canonical_assist_name(item) == wanted for item in exposed)
+
+
+def _full_catalog_url(server_url: str) -> str:
+    """The loopback URL that always lists the full catalog."""
+    return f"{server_url.rstrip('/')}/catalog/full"
+
+
+async def _list_exposed_targets(server_url: str) -> set[str]:
+    """Exposed tool names from the full catalog, including unpinned tools."""
+    async with (
+        asyncio.timeout(LIST_TOOLS_TIMEOUT_SECONDS),
+        mcp_session(_full_catalog_url(server_url)) as (session, _init),
+    ):
+        exposed, _pinned, _stamped = partition_tools((await session.list_tools()).tools)
+    return {tool.name for tool in exposed}
 
 
 @cache
@@ -497,12 +569,14 @@ class HaMcpTool(llm.Tool):
         *,
         title: str | None = None,
         hints: dict[str, Any] | None = None,
+        exposed_targets: set[str] | None = None,
     ) -> None:
         """Store the converted schema, the server's metadata and the endpoint."""
         self.name = name
         self.description = description
         self.parameters = parameters
         self._server_url = server_url
+        self._exposed_targets = exposed_targets
         declare_metadata(self, title=title, hints=hints)
 
     async def async_call(
@@ -512,6 +586,11 @@ class HaMcpTool(llm.Tool):
         llm_context: llm.LLMContext,
     ) -> llm.ToolResult:
         """Call the tool on the in-process server and return its result."""
+        refused = _refuse_hidden_proxy_target(
+            self.name, tool_input.tool_args, self._exposed_targets
+        )
+        if refused is not None:
+            return refused
         dumped = await _forward_tool_call(
             hass,
             self._server_url,
@@ -520,8 +599,21 @@ class HaMcpTool(llm.Tool):
             llm_context.platform,
         )
         if dumped is None:
-            return _unknown_tool(self.name)
+            target = _dispatched_proxy_target(self.name, tool_input.tool_args)
+            return _unknown_tool(target or self.name)
         return tool_result(dumped, error=dumped.get("isError") is True)
+
+
+def _refuse_hidden_proxy_target(
+    name: str, arguments: Any, exposed_targets: set[str] | None
+) -> llm.ToolResult | None:
+    """Unknown-tool when a proxy names a target outside the exposed set."""
+    if exposed_targets is None:
+        return None
+    target = _dispatched_proxy_target(name, arguments)
+    if target is None or _target_is_exposed(target, exposed_targets):
+        return None
+    return _unknown_tool(target)
 
 
 def _unknown_tool(name: str) -> llm.ToolResult:
@@ -561,6 +653,11 @@ async def _forward_tool_call(
             )
             if name not in {tool.name for tool in exposed}:
                 return None
+            target = _dispatched_proxy_target(name, arguments)
+            if target is not None:
+                live_targets = await _list_exposed_targets(server_url)
+                if not _target_is_exposed(target, live_targets):
+                    return None
             result = await session.call_tool(name, arguments)
     except _transport_errors() as err:
         if not is_transport_failure(err):
@@ -597,10 +694,18 @@ class HaMcpCallTool(llm.Tool):
         }
     )
 
-    def __init__(self, server_url: str, exposed_names: set[str]) -> None:
+    def __init__(
+        self,
+        server_url: str,
+        exposed_names: set[str],
+        exposed_targets: set[str] | None = None,
+    ) -> None:
         """Hold the loopback endpoint and the exposed-name allowlist."""
         self._server_url = server_url
         self._exposed_names = exposed_names
+        self._exposed_targets = (
+            exposed_names if exposed_targets is None else exposed_targets
+        )
         # Dispatches any exposed tool, so no hints: Core's least-safe defaults.
         declare_metadata(self, title="Call HA-MCP Tool", hints=None)
 
@@ -615,11 +720,15 @@ class HaMcpCallTool(llm.Tool):
         arguments = tool_input.tool_args.get("arguments") or {}
         if name not in self._exposed_names:
             return _unknown_tool(name)
+        refused = _refuse_hidden_proxy_target(name, arguments, self._exposed_targets)
+        if refused is not None:
+            return refused
         dumped = await _forward_tool_call(
             hass, self._server_url, name, arguments, llm_context.platform
         )
         if dumped is None:
-            return _unknown_tool(name)
+            target = _dispatched_proxy_target(name, arguments)
+            return _unknown_tool(target or name)
         return tool_result(dumped, error=dumped.get("isError") is True)
 
 
@@ -678,13 +787,27 @@ class HaMcpLlmApi(llm.API):
                 "instead of the per-tool settings."
             )
 
+        # A search-mode list shows the proxies and the pinned tools, not the
+        # unpinned catalog. Proxy calls still have to name an exposed target,
+        # so read that set from the full catalog when a proxy is reachable.
+        exposed_targets = {tool.name for tool in exposed}
+        if any(_is_call_proxy(tool.name) for tool in exposed):
+            try:
+                exposed_targets = await _list_exposed_targets(self.server_url)
+            except _transport_errors() as err:
+                if not is_transport_failure(err):
+                    raise
+                raise HomeAssistantError(
+                    f"Could not reach the in-process HA-MCP server: {err}"
+                ) from err
+
         prompt = init_result.instructions or _FALLBACK_API_PROMPT
         # full is the explicit opt-in; anything else — including an unknown
         # value — falls through to the compact/safe tool-search shape.
         if self.mode == EXPOSURE_FULL:
-            tools = self._build_full_tools(exposed)
+            tools = self._build_full_tools(exposed, exposed_targets)
         else:
-            tools = self._build_tool_search_tools(exposed, pinned)
+            tools = self._build_tool_search_tools(exposed, pinned, exposed_targets)
             prompt += _TOOL_SEARCH_PROMPT
 
         return llm.APIInstance(self, prompt, llm_context, tools)
@@ -707,7 +830,12 @@ class HaMcpLlmApi(llm.API):
             )
             return None
 
-    def _mirror(self, tool: Any, parameters: vol.Schema) -> HaMcpTool:
+    def _mirror(
+        self,
+        tool: Any,
+        parameters: vol.Schema,
+        exposed_targets: set[str] | None = None,
+    ) -> HaMcpTool:
         """Mirror one server tool with its title and safety hints."""
         return HaMcpTool(
             tool.name,
@@ -716,9 +844,12 @@ class HaMcpLlmApi(llm.API):
             self.server_url,
             title=tool_title(tool),
             hints=tool_hints(tool),
+            exposed_targets=exposed_targets if _is_call_proxy(tool.name) else None,
         )
 
-    def _build_full_tools(self, exposed: list[Any]) -> list[llm.Tool]:
+    def _build_full_tools(
+        self, exposed: list[Any], exposed_targets: set[str]
+    ) -> list[llm.Tool]:
         """Mirror every exposed tool directly (full-catalog mode)."""
         tools: list[llm.Tool] = []
         for tool in exposed:
@@ -726,11 +857,11 @@ class HaMcpLlmApi(llm.API):
             parameters = self._convert_parameters(tool, schema)
             if parameters is None:
                 continue
-            tools.append(self._mirror(tool, parameters))
+            tools.append(self._mirror(tool, parameters, exposed_targets))
         return tools
 
     def _build_tool_search_tools(
-        self, exposed: list[Any], pinned: set[str]
+        self, exposed: list[Any], pinned: set[str], exposed_targets: set[str]
     ) -> list[llm.Tool]:
         """Build the compact catalog: mirrored pinned tools + meta-tools."""
         tools: list[llm.Tool] = []
@@ -764,13 +895,13 @@ class HaMcpLlmApi(llm.API):
             if tool.name in pinned:
                 parameters = self._convert_parameters(tool, schema)
                 if parameters is not None:
-                    tools.append(self._mirror(tool, parameters))
+                    tools.append(self._mirror(tool, parameters, exposed_targets))
                     mirrored.add(tool.name)
         # Only a tool actually mirrored is in the agent's list; a pinned one
         # whose schema failed to convert stays a full search entry, reachable
         # through ha_call_tool.
         tools.append(HaMcpSearchTool(catalog, mirrored))
-        tools.append(HaMcpCallTool(self.server_url, exposed_names))
+        tools.append(HaMcpCallTool(self.server_url, exposed_names, exposed_targets))
         return tools
 
 

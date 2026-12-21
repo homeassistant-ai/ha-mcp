@@ -135,9 +135,30 @@ def _build_app(
 
     # JSON answers rather than SSE: the event-stream response keeps a shutdown
     # watcher task alive past the test, which Core's plugin refuses.
-    return server.streamable_http_app(
+    app = server.streamable_http_app(
         streamable_http_path=SECRET_PATH, stateless_http=True, json_response=True
     )
+    app.add_middleware(_CatalogPath, path=SECRET_PATH)
+    return app
+
+
+class _CatalogPath:
+    """Serve ``/catalog/full`` and ``/catalog/search`` on the same tool list.
+
+    The real server rewrites those suffixes onto the MCP path. The component
+    lists ``/catalog/full`` to learn which proxy targets Assist may run.
+    """
+
+    def __init__(self, app: Any, path: str) -> None:
+        self.app = app
+        self.path = path
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            route = str(scope.get("path", "")).rstrip("/")
+            if route in {f"{self.path}/catalog/full", f"{self.path}/catalog/search"}:
+                scope = {**scope, "path": self.path, "raw_path": self.path.encode()}
+        await self.app(scope, receive, send)
 
 
 @asynccontextmanager
