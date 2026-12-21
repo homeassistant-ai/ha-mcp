@@ -145,9 +145,11 @@ async def test_the_whole_overview_asks_the_component_once(
     assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
 
 
-# The fields= key alone takes the independent collectors; None the entity path.
+# The fields= keys alone take the independent collectors; None the entity path.
 _ROUTES = pytest.mark.parametrize(
-    "fields", [["home_summaries"], None], ids=["fields", "whole-overview"]
+    "fields",
+    [["ai_insights", "home_summaries"], None],
+    ids=["fields", "whole-overview"],
 )
 
 
@@ -173,6 +175,33 @@ async def test_a_summary_lists_as_many_entities_as_a_domain(
     persons = result["home_summaries"]["persons"]
     assert persons["count"] == 2
     assert len(persons["entity_ids"]) == listed
+
+
+@_ROUTES
+async def test_the_domains_filter_narrows_ai_insights(
+    hass: HomeAssistant,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+    fields: list[str] | None,
+) -> None:
+    """``ai_insights`` names only the requested domains; a home summary can
+    span several domains, so it stays the frontend's whole answer."""
+    await _home(hass, area_registry, device_registry, entity_registry)
+
+    lights = await _overview(component_core_client, fields, domains=[" Light "])
+    sensors = await _overview(component_core_client, fields, domains=["sensor"])
+
+    assert lights["ai_insights"] == {
+        "controllable_devices": ["light"],
+        "monitoring_sensors": [],
+    }
+    assert sensors["ai_insights"] == {
+        "controllable_devices": [],
+        "monitoring_sensors": ["sensor"],
+    }
+    assert lights["home_summaries"] == sensors["home_summaries"]
 
 
 async def test_an_entity_the_visibility_filter_hides_is_left_out(

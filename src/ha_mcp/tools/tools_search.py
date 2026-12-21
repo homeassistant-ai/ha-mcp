@@ -536,7 +536,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Filter to specific domains (e.g. 'light,sensor' or "
-                    "['light','sensor']). None = all domains."
+                    "['light','sensor']). None = all domains. "
+                    "Does not narrow home_summaries, the system_summary totals "
+                    "or service_availability."
                 ),
             ),
         ] = None,
@@ -712,6 +714,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 requested_fields=recognized_fields,
                 detail_level=detail_level,
                 max_entities_per_domain=max_entities_per_domain,
+                domains_filter=parsed_domains,
                 include_notifications=include_notifications_bool,
                 include_dismissed_repairs=include_dismissed_repairs_bool,
             )

@@ -159,6 +159,7 @@ class OverviewMixin(SearchToolsBase):
         requested_fields: set[str],
         detail_level: str,
         max_entities_per_domain: int | None,
+        domains_filter: list[str] | None,
         include_notifications: bool,
         include_dismissed_repairs: bool,
     ) -> dict[str, Any]:
@@ -176,7 +177,9 @@ class OverviewMixin(SearchToolsBase):
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
             await self._fetch_repairs(result, include_dismissed_repairs)
         if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
-            await self._fetch_insights(result, detail_level, max_entities_per_domain)
+            await self._fetch_insights(
+                result, detail_level, max_entities_per_domain, domains_filter
+            )
         return result
 
     async def _fetch_system_info(
@@ -236,14 +239,16 @@ class OverviewMixin(SearchToolsBase):
         result: dict[str, Any],
         detail_level: str,
         max_entities_per_domain: int | None,
+        domains_filter: list[str] | None,
     ) -> None:
         """Attach ``ai_insights`` and ``home_summaries``, the installed frontend's
         own rules run by the component on the entities the visibility filter
         leaves; when they cannot be read, a warning says why and the rest of the
         overview stands, as ``include_energy_suggestions`` keeps the energy
         preferences. Each summary's ``entity_ids`` stop at the overview's
-        per-domain entity cap; ``count`` counts them all. A warning the
-        overview already gave is not repeated."""
+        per-domain entity cap; ``count`` counts them all. ``domains_filter``
+        narrows ``ai_insights`` only: a summary can span several domains. A
+        warning the overview already gave is not repeated."""
         warnings: list[str] = []
         active, visibility, _ = await component_visibility_state()
         if active and visibility is None:
@@ -263,7 +268,11 @@ class OverviewMixin(SearchToolsBase):
             cap = self._smart_tools._resolve_overview_display_opts(
                 detail_level, max_entities_per_domain, None, None
             )[0]
-            result["ai_insights"] = listing["ai_insights"]
+            wanted = {d.strip().lower() for d in domains_filter or []}
+            result["ai_insights"] = {
+                key: [d for d in domains if not wanted or d in wanted]
+                for key, domains in listing["ai_insights"].items()
+            }
             result["home_summaries"] = {
                 summary: {"count": len(ids), "entity_ids": ids[:cap] if cap else ids}
                 for summary, ids in listing["home_summaries"].items()
@@ -476,6 +485,9 @@ class OverviewMixin(SearchToolsBase):
             await self._fetch_repairs(result, inputs.include_dismissed_repairs)
         if asked(_OVERVIEW_INSIGHT_FIELDS):
             await self._fetch_insights(
-                result, inputs.detail_level, inputs.max_entities_per_domain
+                result,
+                inputs.detail_level,
+                inputs.max_entities_per_domain,
+                inputs.domains_filter,
             )
         return result
