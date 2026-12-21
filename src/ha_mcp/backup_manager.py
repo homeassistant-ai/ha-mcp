@@ -10,7 +10,8 @@ Storage path resolution
 exists), else ``<data dir>/backups`` where the data dir is what
 ``utils.data_paths.get_data_dir`` resolves (``HA_MCP_CONFIG_DIR``,
 ``~/.ha-mcp``, or the tmpdir fallback). Snapshots under the pre-#2372 default
-``~/.local/share/ha_mcp/backups`` are read on request, as ``previous:<name>``.
+``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups`` are read on request, as
+``previous:<name>``.
 
 File format
 -----------
@@ -1540,11 +1541,21 @@ class BackupManager:
         finally:
             self._unprotect_snapshot(name)
 
+    def _pin_name(self, name: str) -> str:
+        """The name rotation sees: a ``previous:`` snapshot of the current
+        folder (the backup directory set to the previous one) is its file."""
+        bare = name.removeprefix(PREVIOUS_PREFIX)
+        if bare != name and previous_default_dir().resolve() == self._dir.resolve():
+            return bare
+        return name
+
     def _protect_snapshot(self, name: str) -> None:
+        name = self._pin_name(name)
         with self._snapshot_pin_lock:
             self._protected_snapshot_names[name] += 1
 
     def _unprotect_snapshot(self, name: str) -> None:
+        name = self._pin_name(name)
         with self._snapshot_pin_lock:
             self._protected_snapshot_names[name] -= 1
             if not self._protected_snapshot_names[name]:

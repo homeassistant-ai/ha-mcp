@@ -338,7 +338,8 @@ survives an agent's own mistakes.
                 description=(
                     "(edits.list / edits.view / edits.diff / edits.restore) Read the "
                     "auto-backups an earlier release kept in "
-                    "~/.local/share/ha_mcp/backups, read-only. New backups, a "
+                    "$XDG_DATA_HOME/ha_mcp/backups (~/.local/share/ha_mcp/backups "
+                    "without it), read-only. New backups, a "
                     "restore's safety backup included, still go to the current folder."
                 ),
             ),

@@ -157,3 +157,55 @@ async def test_listing_the_previous_folder_reports_the_current_folders_state(
 
     assert current["data"]["enabled"] is False
     assert previous["data"]["enabled"] is False
+
+
+async def test_restoring_from_the_previous_folder_keeps_its_source(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    backup_settings: Any,
+    previous_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the backup directory set to the previous folder, the restore's
+    safety backup rotates a full history without deleting its own source."""
+    monkeypatch.setattr(backup_settings, "auto_backup_dir", str(previous_dir))
+    manager = bm.get_backup_manager(core_client, backup_settings)
+    await set_up(hass, "input_select")
+    item_id = await create_item(core_client, "input_select", {"options": ["a", "b"]})
+    names = []
+    for n in range(backup_settings.auto_backup_retain_per_entity):
+        step = await core_client.send_websocket_message(
+            {
+                "type": "input_select/update",
+                "input_select_id": item_id,
+                "name": f"Step {n}",
+                "options": [f"o{n}"],
+            }
+        )
+        assert step["success"], step
+        path = await manager.maybe_snapshot(
+            "helper_input_select", f"input_select.{item_id}", force=True
+        )
+        assert path is not None
+        names.append(path.name)
+    oldest = sorted(names)[0]
+    changed = await core_client.send_websocket_message(
+        {
+            "type": "input_select/update",
+            "input_select_id": item_id,
+            "name": "Later",
+            "options": ["c"],
+        }
+    )
+    assert changed["success"], changed
+
+    restored = await manage_backup(
+        core_client,
+        scope="edits",
+        action="restore",
+        backup_name=oldest,
+        from_previous_dir=True,
+    )
+
+    assert restored["success"] is True, restored
+    assert oldest in _names(previous_dir)
