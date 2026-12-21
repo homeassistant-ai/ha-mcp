@@ -2723,7 +2723,7 @@ exceptions:
   rule: string-list
   symbol: <module>
   expr: _STATUS_FIELDS = {'purge_keep_days', 'auto_purge', 'oldest_state', 'entities'}
-  reason: Keys of the component bridge's own reply, checked to tell an older component apart.
+  reason: Keys of the component bridge's own reply, checked to tell a malformed reply apart.
 - path: src/ha_mcp/tools/history_pages.py
   rule: refusal
   symbol: _parse_entity_ids
@@ -5383,7 +5383,7 @@ exceptions:
   rule: string-list
   symbol: <module>
   expr: _SETTLED_FIELDS = {'settled', 'purge_keep_days', 'auto_purge', 'oldest_state'}
-  reason: Keys of the component bridge's own reply, checked to tell an older component apart.
+  reason: Keys of the component bridge's own reply, checked to tell a malformed reply apart.
 - path: src/ha_mcp/tools/tools_logs_manage.py
   rule: string-list
   symbol: <module>

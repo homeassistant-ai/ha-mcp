@@ -624,7 +624,7 @@ class ComponentSearchMixin(LegacySearchMixin):
     ) -> tuple[VisibilityWire | None, list[str]]:
         """The component search's ``visibility`` param and its warnings.
 
-        For a caller that has already confirmed the component advertises
+        For a caller that has already confirmed the component serves
         ``search``:
 
         - filter inactive → ``(None, [])``: the plain component search.

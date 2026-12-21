@@ -9,8 +9,8 @@ Transport order (best first), all fetching from Home Assistant's own code:
 
 1. ``ha_mcp_tools/logbook_events`` — Core's own ``EventProcessor`` run in the
    live HA process through the component (see
-   ``docs/agents/native-core-contracts.md``), when the capability is
-   advertised. Rows carry Core's names and ISO ``when``.
+   ``docs/agents/native-core-contracts.md``), when the component answers.
+   Rows carry Core's names and ISO ``when``.
    Every read is a bounded recorder page.
 2. ``/api/logbook`` — Core's REST view, the component-absent fallback for
    requests it can serve (no device filter, no action calls).

@@ -4,7 +4,7 @@ The component's ``config_entries`` command returns Core's
 ``ConfigEntry.as_json_fragment`` rows plus ``unique_id``, the entry's
 materialized ``options`` (secret-scrubbed) and its ``subentries`` identity rows.
 :func:`fetch_config_entries` is the one reader of that command, following the
-routing discipline the sibling component modules established: probe caps, send
+routing discipline the sibling component modules established: the handshake, send
 one frame and invalidate on ``unknown_command``. A failed component read is a
 tool error by default.
 

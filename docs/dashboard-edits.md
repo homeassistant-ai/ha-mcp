@@ -47,11 +47,11 @@ Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 
 ## Native Home Assistant support
 
-When HA MCP Tools advertises the `dashboard_edit` capability, storage dashboard
+With HA MCP Tools installed, storage dashboard
 edits use Home Assistant's own Lovelace API in-process. Structured patches combine
 loading, hash comparison, editing, saving, and readback in one WebSocket command.
 Python still runs in HA-MCP's existing sandbox; its final comparison, save,
-and readback use the same native command. This capability works without
+and readback use the same native command. It works without
 the File & YAML Tools entry.
 
 An external server without the component uses Core's WebSocket path for

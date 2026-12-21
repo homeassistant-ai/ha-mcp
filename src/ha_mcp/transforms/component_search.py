@@ -52,7 +52,7 @@ class ComponentSearchSchemaTransform(Transform):
 
     FunctionTool validates arguments against its function, not ``parameters``.
     Copying the advertised schema leaves cached schemas and old-client calls
-    intact. The shared capability cache remains scoped to the HA client.
+    intact. The shared handshake cache remains scoped to the HA client.
     """
 
     def __init__(self, client: Any) -> None:
@@ -64,7 +64,7 @@ class ComponentSearchSchemaTransform(Transform):
         except Exception:
             # Catalog discovery is best-effort; a failed probe must not hide
             # the usable legacy contract or prevent listing unrelated tools.
-            logger.debug("Search schema capability probe failed", exc_info=True)
+            logger.debug("Search schema probe failed", exc_info=True)
             return False
         # The catalog only describes the call: an outdated component is
         # refused when ha_search runs, not while tools are listed.

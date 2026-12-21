@@ -100,12 +100,12 @@ async def energy_suggestions(client: Any) -> dict[str, Any]:
 
 async def _contract_bridge(
     client: Any,
-    capability: str,
+    command: str,
     params: dict[str, Any],
     feature: str,
     absent_note: str = "Core still validates actual requests.",
 ) -> dict[str, Any]:
-    """Ask the component's ``capability`` bridge; ``feature`` names it in
+    """Ask the component's ``command`` bridge; ``feature`` names it in
     the reason and error texts."""
     unavailable = {"status": "unavailable", "reason": ""}
     try:
@@ -121,7 +121,7 @@ async def _contract_bridge(
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
-        response = await ws.send_command(f"ha_mcp_tools/{capability}", **params)
+        response = await ws.send_command(f"ha_mcp_tools/{command}", **params)
         result = response.get("result")
         if isinstance(result, dict) and result.get("status") in (
             "available",
@@ -129,14 +129,14 @@ async def _contract_bridge(
             "unavailable",
         ):
             return result
-        component_failed(f"ha_mcp_tools/{capability}", "malformed response")
+        component_failed(f"ha_mcp_tools/{command}", "malformed response")
         return unavailable
     except ToolError:
         raise
     except Exception as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-            component_failed(f"ha_mcp_tools/{capability}", str(exc), exc)
+            component_failed(f"ha_mcp_tools/{command}", str(exc), exc)
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
         advice = (

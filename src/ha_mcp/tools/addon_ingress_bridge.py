@@ -28,7 +28,7 @@ from .component_advice import component_unusable_warning
 from .component_api import component_serves, get_component_caps
 from .helpers import exception_to_structured_error, raise_tool_error
 
-CAPABILITY = "app_ingress"
+COMMAND = "app_ingress"
 
 
 async def ask_app_ingress(
@@ -64,7 +64,7 @@ async def ask_app_ingress(
     try:
         reply = await client.send_websocket_message(
             {
-                "type": f"ha_mcp_tools/{CAPABILITY}",
+                "type": f"ha_mcp_tools/{COMMAND}",
                 "slug": slug,
                 "path": path,
                 "timeout": timeout,

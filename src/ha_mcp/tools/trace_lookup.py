@@ -8,8 +8,8 @@ from .component_advice import COMPONENT_INSTALL_HINT, component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
 from .helpers import raise_core_refusal, raise_tool_error
 
-TRACE_CONTEXT_COMMAND = "ha_mcp_tools/trace_context"
-TRACE_CONTEXT_CAPABILITY = "trace_context"
+_TRACE_CONTEXT = "trace_context"
+TRACE_CONTEXT_COMMAND = f"ha_mcp_tools/{_TRACE_CONTEXT}"
 
 
 @dataclass(frozen=True)
@@ -56,7 +56,7 @@ async def _component_context(
         message["domain"] = domain
     if item_id is not None:
         message["item_id"] = item_id
-    payload = await ask_component(client, TRACE_CONTEXT_CAPABILITY, **message)
+    payload = await ask_component(client, _TRACE_CONTEXT, **message)
     if payload is None or payload.get("available") is False:
         return None
     parsed = _component_payload(payload)

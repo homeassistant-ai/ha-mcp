@@ -31,7 +31,7 @@ def _mark_unsearched(
 ) -> None:
     """Mark the result partial because the component did not search ``what``.
 
-    A component that advertises the search and fails it counts as missing.
+    A component that fails the search counts as missing.
     """
     reason = component_unusable_warning(caps, what)
     response.setdefault("warnings", []).append(reason)

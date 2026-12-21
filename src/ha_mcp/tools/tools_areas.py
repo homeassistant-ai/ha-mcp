@@ -266,7 +266,7 @@ class AreaTools:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return ``(areas, floors)`` as one consistent snapshot when possible.
 
-        Prefers the ``ha_mcp_tools`` component's ``registries`` capability — a
+        Prefers the ``ha_mcp_tools`` component's ``registries`` command — a
         single in-process read of both registries, closing the TOCTOU window
         between two independent list calls. Falls back to the legacy 2-call
         ``asyncio.gather`` when the component is unavailable, downgraded, or

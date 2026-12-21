@@ -72,7 +72,7 @@ logger = logging.getLogger(__name__)
 async def fetch_entity(client: Any, entity_id: str) -> dict[str, Any] | None:
     """The registry fields of ``entity_id``; None when it has no registry entry."""
     found = await _component_send(
-        client, "entity_entry", {"type": _ENTRY_COMMAND, "entity_id": entity_id}
+        client, {"type": _ENTRY_COMMAND, "entity_id": entity_id}
     )
     if found is _NOT_SERVED:
         return await _core_snapshot(client, entity_id)
@@ -115,7 +115,7 @@ def _entry_id(entity_id: str, config: Any) -> str:
     return entry_id
 
 
-async def _component_send(client: Any, capability: str, message: dict[str, Any]) -> Any:
+async def _component_send(client: Any, message: dict[str, Any]) -> Any:
     """A component command's reply; ``_NOT_SERVED`` when the component does
     not serve it, so the caller uses Core's commands."""
     if not component_supports(await get_component_caps(client)):
@@ -135,7 +135,7 @@ async def _lookup(client: Any, entry_id: str) -> dict[str, Any]:
     ``"deleted"``: what Core still keeps of it, or None when it keeps nothing.
     Without the component the key is absent: nobody knows."""
     found = await _component_send(
-        client, "entity_entry", {"type": _ENTRY_COMMAND, "entry_id": entry_id}
+        client, {"type": _ENTRY_COMMAND, "entry_id": entry_id}
     )
     if found is not _NOT_SERVED:
         lookup: dict[str, Any] = _manager()._require_dict(found, _ENTRY_COMMAND)
@@ -388,7 +388,7 @@ async def _restore_in_process(
     }
     if source != target:
         message["new_entity_id"] = target
-    reply = await _component_send(client, "entity_restore", message)
+    reply = await _component_send(client, message)
     if reply is _NOT_SERVED:
         return None
     reply = _manager()._require_dict(reply, _RESTORE_COMMAND)

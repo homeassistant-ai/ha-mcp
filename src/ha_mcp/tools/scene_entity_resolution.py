@@ -61,7 +61,7 @@ class SceneEntityResolutionMixin:
         Returns the resolved ``entity_id`` (or the naive ``scene.{scene_id}``
         guess when the component authoritatively reports the scene still absent
         after a settle). Returns ``None`` when the component is unavailable or
-        non-authoritative (capability miss, or the recheck went
+        non-authoritative (no component, or the recheck went
         unavailable/errored mid-retry), so the caller falls through to the
         legacy registry list+retry path. ``scene_id`` must already have its
         ``scene.`` prefix stripped.

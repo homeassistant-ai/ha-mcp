@@ -855,7 +855,7 @@ class SystemTools:
         ``repairs/list_issues`` also drops the issues of a disabled config entry,
         and the component's slice does not.
 
-        A capability miss, command error/timeout, or malformed slice falls back
+        No component, a command error/timeout, or a malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
         connection error falls back too: the legacy fetch uses a dedicated
         health WS client, REST and the bridge, which fails loud on a dead

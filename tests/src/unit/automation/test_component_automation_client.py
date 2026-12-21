@@ -130,7 +130,7 @@ class TestCrossSeam:
         self, hass: HomeAssistant, component_ws: MockHAClientWebSocket
     ) -> None:
         info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert component_automation.CAPABILITY in info["capabilities"]
+        assert component_automation.COMMAND in info["capabilities"]
 
     async def test_server_sends_the_command_the_component_registers(
         self, component_ws: MockHAClientWebSocket

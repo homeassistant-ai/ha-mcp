@@ -122,7 +122,7 @@ def raise_dashboard_edit_unsent(
     """Raise for an edit that failed before anything was sent; a token rejected
     on connect (the error itself or its ``__cause__``) is reported as that auth
     error instead of under the code ``reason`` maps to. That includes a token
-    rejected on this call's capability probe; a probe failure cached by an
+    rejected on this call's handshake; a probe failure cached by an
     earlier call arrives without a cause and keeps ``reason``'s code."""
     auth = exc if isinstance(exc, HomeAssistantAuthError) else exc.__cause__
     if isinstance(auth, HomeAssistantAuthError):

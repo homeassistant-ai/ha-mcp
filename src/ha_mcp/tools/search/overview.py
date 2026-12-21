@@ -424,7 +424,7 @@ class OverviewMixin(SearchToolsBase):
         (``get_system_overview`` + ``system_info`` / ``notifications`` /
         ``repairs``), so the two paths are byte-identical by construction. Routed
         all-or-nothing per the ``ha_search`` precedent, gated solely on the
-        ``overview`` capability. Unlike ``ha_search``, an active
+        component handshake. Unlike ``ha_search``, an active
         entity-visibility filter does NOT force the legacy path here:
         ``get_system_overview`` calls ``load_hidden_set`` unconditionally, which
         asks the component for the hidden set, and drops those entities from the
