@@ -41,7 +41,7 @@ async def _component_command(
 ) -> dict[str, Any]:
     """Run one allowlist command on the component and return its result.
 
-    The capability probe is strict: one that failed because Home Assistant was
+    The handshake probe is strict: one that failed because Home Assistant was
     unreachable surfaces as a reachability error to retry, not as a component
     that lacks the commands.
     """

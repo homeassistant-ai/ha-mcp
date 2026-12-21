@@ -52,7 +52,7 @@ def rest_last_reported_warning(client: Any) -> str:
 
 
 def failed_component_remedies() -> list[str]:
-    """A missing capability is the only reason to recommend an update."""
+    """Remedies for a component that failed; only an outdated one is told to update."""
     return list(DEFAULT_SUGGESTIONS[ErrorCode.COMPONENT_COMMAND_FAILED])
 
 

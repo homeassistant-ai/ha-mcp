@@ -2,7 +2,7 @@
 
 Every function returns ``None`` when the component cannot serve the request
 and the caller should use Core's WebSocket commands instead. A write falls back
-only when it provably never ran: the capability is absent, the command was not
+only when it provably never ran: the component is absent or outdated, the command was not
 sent, Core answered ``unknown_command``, or the component found no collection.
 That fallback runs when no component answers or with
 ``legacy_component_fallback`` on; by default an outdated or failing component

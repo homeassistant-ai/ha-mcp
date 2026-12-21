@@ -64,7 +64,7 @@ _BULK_ROW_SHAPE_SUGGESTION = (
 )
 
 # The ha_mcp_tools/bulk_call_service WS command (Phase 3, D5a): the BATCH write
-# capability. When the component advertises ``bulk_call_service`` the consumer
+# command. With the component the consumer
 # resolves every op's domain/service server-side (D6), sends one register-before-fire
 # batch frame, and maps each op's inline result (confirmed or not) back into the
 # legacy bulk response shape — no operation-id polling needed. Named once so the routing
@@ -874,8 +874,8 @@ class DeviceControlTools:
                     )
                 )
 
-            # Route through the component's bulk_call_service capability when
-            # advertised (D5a): one register-before-fire batch frame; HA confirms ops
+            # Route through the component's bulk_call_service command
+            # (D5a): one register-before-fire batch frame; HA confirms ops
             # inline (no operation-id polling) and each op's result says whether it
             # did. A None return means nothing dispatched (capability miss /
             # unresolvable op / pre-send failure), so the legacy path below is a safe

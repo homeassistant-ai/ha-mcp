@@ -55,9 +55,9 @@ and readback use the same native command. This capability works without
 the File & YAML Tools entry.
 
 An external server without the component uses Core's WebSocket path for
-edits, including structured patches. A failed or malformed capability probe
-stops the edit before saving. A missing required capability calls for an
-update. If Core has the entry but has yet to register the commands after a
+edits, including structured patches. A failed or malformed handshake stops
+the edit before saving. A component of another version than the server calls
+for an update. If Core has the entry but has yet to register the commands after a
 restart, try again within 60 seconds. See
 [component compatibility](agents/custom-component.md#compatibility) for
 discovery and the optional legacy behaviour.

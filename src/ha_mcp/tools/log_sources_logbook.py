@@ -51,8 +51,7 @@ from .logbook_cursor import (
 )
 from .response_helpers import add_timezone_metadata, require_ha_timezone
 
-# The component command serving Core's own logbook processor in-process, and
-# the capability that gates it.
+# The component command serving Core's own logbook processor in-process.
 LOGBOOK_EVENTS_COMMAND = "ha_mcp_tools/logbook_events"
 
 
@@ -303,7 +302,7 @@ class LogbookLogSourceMixin:
         A failed page must never be repeated as a whole-window read.
         """
         caps = await get_component_caps(self._client)
-        if not (component_supports(caps) and component_supports(caps)):
+        if not component_supports(caps):
             return None
         message = {**command, "type": LOGBOOK_EVENTS_COMMAND, "page": page}
         try:

@@ -33,7 +33,7 @@ REGISTRY_CHUNK_SIZE = 500
 
 
 async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
-    """Enumerate scenes through the existing capability-gated search command."""
+    """Enumerate scenes through the component's search command."""
     try:
         caps = await get_component_caps(client)
         if not component_supports(caps):

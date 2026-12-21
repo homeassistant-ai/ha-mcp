@@ -29,7 +29,7 @@ through the component:
 This module owns the caps-gated fetches so the routing discipline — probe caps,
 send one frame, invalidate on ``unknown_command`` — lives in one place instead
 of being duplicated per consumer (the pattern ``component_devices`` established
-for the ``device_get`` / ``device_list`` capabilities).
+for ``device_get`` / ``device_list``).
 ``fetch_entity_lookup_via_component`` returns ``None`` to mean "component
 unavailable — use the legacy path"; a component that answers authoritatively
 returns its payload (an EMPTY ``matches`` list is authoritative — "no registry
@@ -103,7 +103,7 @@ async def fetch_entity_lookup_via_component(
     list (no registry entry with that unique_id) is kept distinct from the
     ``None`` miss (component unavailable → legacy).
 
-    ``None`` on capability miss, downgrade (``unknown_command`` → invalidate the
+    ``None`` for an absent or outdated component, a downgrade (``unknown_command`` → invalidate the
     cached caps), command error/timeout (logged), a connection-establishment
     failure (logged — see the module docstring: the resolvers' legacy paths ride
     the WS bridge / REST, NOT this pooled socket, so a transport
@@ -120,8 +120,6 @@ async def fetch_entity_lookup_via_component(
         return None
     kwargs: dict[str, Any] = {"unique_id": unique_id}
     if config_scene:
-        if not component_supports(caps):
-            return None
         kwargs["config_scene"] = True
     if domain is not None:
         kwargs["domain"] = domain

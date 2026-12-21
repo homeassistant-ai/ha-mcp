@@ -199,8 +199,7 @@ the short name, schema without `type`, async handler and server capability
 capabilities in `FLAGS` with one line explaining each. List new modules in
 `websocket_api.FEATURE_MODULES`. The registry supplies the prefix, admin gate,
 and caller context. Its `info` handler advertises the distinct command
-capabilities and flags in `websocket_api.CAPABILITIES`. Keep the server's
-`REQUIRED_CAPABILITIES` in sync.
+capabilities and flags in `websocket_api.CAPABILITIES`.
 
 When changing component-backed behavior:
 
