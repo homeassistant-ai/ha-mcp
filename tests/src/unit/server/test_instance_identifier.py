@@ -230,23 +230,25 @@ async def test_skill_guide_and_overview_hints_use_exposed_names(
     assert _payload(retired) == _payload(current)
 
 
+@pytest.mark.parametrize("requested", ["ha_get_state", "ha_get_state'\""])
 async def test_skill_guide_error_keeps_a_submitted_file_named_like_a_tool(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    requested: str,
 ) -> None:
     monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(
             "ha7_get_skill_guide",
-            {"file": "ha_get_state"},
+            {"file": requested},
             raise_on_error=False,
         )
     assert result.is_error
     body = json.loads(result.content[0].text)
-    assert body["file"] == "ha_get_state"
-    assert "ha_get_state" in body["error"]["message"]
+    assert body["file"] == requested
+    assert repr(requested) in body["error"]["message"]
     assert "ha7_get_state" not in body["error"]["message"]
     guidance = json.dumps(body["error"])
     assert "ha7_get_skill_guide" in guidance

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import NotFoundError, ToolError
@@ -124,22 +125,30 @@ def _context_strings(value: Any) -> list[str]:
     return []
 
 
+def _protected_forms(protected: list[str]) -> list[str]:
+    """Return quoted and repr forms of submitted context values, longest first."""
+    forms = {
+        form
+        for value in protected
+        for form in (f"'{value}'", f'"{value}"', repr(value))
+    }
+    return sorted(forms, key=len, reverse=True)
+
+
 def _rewrite_guidance_text_preserving(text: str, protected: list[str]) -> str:
     """Rewrite tool names, leaving quoted submitted context values unchanged."""
-    placeholders: list[str] = []
-    updated = text
-    for value in sorted(set(protected), key=len, reverse=True):
-        for quote in ("'", '"'):
-            quoted = f"{quote}{value}{quote}"
-            if quoted not in updated:
-                continue
-            marker = f"\x00{len(placeholders)}\x00"
-            placeholders.append(quoted)
-            updated = updated.replace(quoted, marker)
-    updated = rewrite_tool_names(updated)
-    for index, quoted in enumerate(placeholders):
-        updated = updated.replace(f"\x00{index}\x00", quoted)
-    return updated
+    forms = _protected_forms(protected)
+    if not forms:
+        return rewrite_tool_names(text)
+    pattern = re.compile("|".join(re.escape(form) for form in forms))
+    parts: list[str] = []
+    last = 0
+    for match in pattern.finditer(text):
+        parts.append(rewrite_tool_names(text[last : match.start()]))
+        parts.append(match.group(0))
+        last = match.end()
+    parts.append(rewrite_tool_names(text[last:]))
+    return "".join(parts)
 
 
 def _rewrite_guidance_value(value: Any, protected: list[str]) -> Any:
