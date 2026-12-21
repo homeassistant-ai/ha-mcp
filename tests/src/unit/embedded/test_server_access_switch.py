@@ -165,12 +165,7 @@ def test_a_corrupt_runtime_config_in_the_server_wheel_stops_the_start(
         raising=False,
     )
 
-    # zipimporter may reject the archive while opening it, or only when the
-    # damaged member is decompressed. Either refusal has to stop the start.
-    with pytest.raises(
-        ReadOnlyStateError,
-        match=r"server wheel is unreadable|could not load runtime configuration",
-    ):
+    with pytest.raises(ReadOnlyStateError, match="server wheel is unreadable"):
         load_runtime_config()
 
 

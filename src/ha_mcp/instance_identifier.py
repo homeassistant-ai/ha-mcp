@@ -95,3 +95,15 @@ def canonical_tool_name(name: str) -> str:
     if name.startswith(prefix):
         return f"ha_{name[len(prefix) :]}"
     return name
+
+
+def canonical_config_tool_name(name: str) -> str:
+    """Map any ``ha<digit>_*`` settings name to the canonical ``ha_*`` name.
+
+    ``DISABLED_TOOLS`` and ``PINNED_TOOLS`` outlive the identifier a running
+    server started with. A later settings save changes the pending digit
+    immediately, so config names cannot be matched against that digit.
+    """
+    if len(name) > 4 and name.startswith("ha") and name[2].isdigit() and name[3] == "_":
+        return f"ha_{name[4:]}"
+    return name
