@@ -34,11 +34,7 @@ from ha_mcp._vendor.fastmcp.tools import Tool
 from ha_mcp._vendor.mcp.types import ToolAnnotations
 
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
-from ..instance_identifier import (
-    canonical_tool_name,
-    expose_tool_name,
-    rewrite_tool_names,
-)
+from ..instance_identifier import canonical_tool_name, expose_tool_name
 from ..renamed_tools import (
     add_stale_list_warning,
     current_tool_name,
@@ -711,9 +707,9 @@ class CategorizedSearchTransform(BM25SearchTransform):
             if tool.name in self._always_visible
             else {
                 "name": expose_tool_name(tool.name),
-                "description": rewrite_tool_names(summary(tool.description) or ""),
+                "description": summary(tool.description) or "",
                 "params": compact_params(tool.parameters),
-                "execute_via": rewrite_tool_names(self._execute_via_hint(tool)),
+                "execute_via": self._execute_via_hint(tool),
             }
             for tool in tools
         ]
@@ -757,9 +753,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
                     mode="json", exclude_none=True, by_alias=True
                 )
                 data["name"] = expose_tool_name(tool.name)
-                if isinstance(data.get("description"), str):
-                    data["description"] = rewrite_tool_names(data["description"])
-                data["execute_via"] = rewrite_tool_names(self._execute_via_hint(tool))
+                data["execute_via"] = self._execute_via_hint(tool)
                 results.append(data)
         if not found:
             if len(results) == 1:

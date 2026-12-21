@@ -16,7 +16,6 @@ the elicitation answer can stop or deny a call, never approve it.
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -73,11 +72,6 @@ def supports_mrtr(context: MiddlewareContext) -> bool:
     name = current_tool_name(canonical_tool_name(str(params.get("name", ""))))
     if name in CALL_PROXY_META_TOOLS:
         args = params.get("arguments") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except json.JSONDecodeError:
-                args = {}
         if isinstance(args, dict):
             name = current_tool_name(canonical_tool_name(str(args.get("name", ""))))
     # Nested code-mode calls keep blocking approval: replaying their outer

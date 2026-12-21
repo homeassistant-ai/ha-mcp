@@ -258,6 +258,37 @@ class TestToolSearchMode:
             hit["name"] for hit in payload(result)["results"]
         ]
 
+    @pytest.mark.parametrize(
+        "prefix",
+        ["", "7"],
+    )
+    async def test_server_search_and_call_proxies_are_never_mirrored(
+        self, hass: HomeAssistant, prefix: str
+    ) -> None:
+        """Assist already has its own search and call tools. The server's
+        copies, with or without an instance digit, would be duplicates."""
+        lead = f"ha{prefix}_" if prefix else "ha_"
+        tools = [
+            *self._catalog(),
+            ServedTool(f"{lead}search_tools", pinned=True),
+            ServedTool(f"{lead}call_read_tool", pinned=True),
+            ServedTool(f"{lead}call_write_tool", pinned=True),
+            ServedTool(f"{lead}call_delete_tool", pinned=True),
+        ]
+        async with serve(tools) as srv:
+            instance = await api_instance(hass, srv.port, EXPOSURE_TOOL_SEARCH)
+            full = await api_instance(hass, srv.port, EXPOSURE_FULL)
+
+        mirrored = set(_names(instance)) | set(_names(full))
+        # Tool-search mode always offers Assist's own ha_search_tools.
+        if prefix:
+            assert f"{lead}search_tools" not in mirrored
+        assert f"{lead}call_read_tool" not in mirrored
+        assert f"{lead}call_write_tool" not in mirrored
+        assert f"{lead}call_delete_tool" not in mirrored
+        assert _names(instance).count("ha_search_tools") == 1
+        assert "ha_search_tools" not in _names(full)
+
 
 class TestDefaultMode:
     async def test_an_omitted_mode_builds_the_tool_search_instance(

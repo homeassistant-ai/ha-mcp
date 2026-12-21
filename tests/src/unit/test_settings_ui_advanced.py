@@ -133,6 +133,8 @@ class TestSaveRefused:
     async def test_a_value_that_is_no_choice_is_a_400(self) -> None:
         assert (await _save({"log_level": "BANANAS"})).status_code == 400
         assert (await _save({"instance_identifier": "10"})).status_code == 400
+
+    async def test_a_single_digit_instance_identifier_is_saved(self) -> None:
         assert (await _save({"instance_identifier": "8"})).status_code == 200
 
     async def test_a_null_byte_in_text_is_a_400(self) -> None:

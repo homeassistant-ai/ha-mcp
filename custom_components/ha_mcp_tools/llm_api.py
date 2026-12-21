@@ -86,6 +86,18 @@ from .llm_tool_metadata import (
     tool_title,
 )
 
+# Server tool-search entry points. Assist synthesizes its own search and
+# call tools, so these are never mirrored — including when an instance
+# identifier exposes them as ha<digit>_*.
+_SERVER_SEARCH_AND_PROXY_SUFFIXES = frozenset(
+    {
+        "search_tools",
+        "call_read_tool",
+        "call_write_tool",
+        "call_delete_tool",
+    }
+)
+
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.util.json import JsonObjectType
@@ -103,6 +115,19 @@ LIST_TOOLS_TIMEOUT_SECONDS = 10.0
 # remote-server integration would allow. The conversation agent shows a spinner
 # for the duration, so err generous rather than kill a legitimate slow tool.
 CALL_TOOL_TIMEOUT_SECONDS = 300.0
+
+
+def _is_server_search_or_proxy(name: str) -> bool:
+    """True for the server's search tool and call proxies, prefixed or not."""
+    if name.startswith("ha_"):
+        return name[3:] in _SERVER_SEARCH_AND_PROXY_SUFFIXES
+    return (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2].isdigit()
+        and name[3] == "_"
+        and name[4:] in _SERVER_SEARCH_AND_PROXY_SUFFIXES
+    )
 
 
 @cache
@@ -647,7 +672,9 @@ class HaMcpLlmApi(llm.API):
         # meta-tool's name (the server's own tool-search mode registers an
         # ha_search_tools) — one name, one behavior.
         exposed = [
-            t for t in exposed if t.name not in (_SEARCH_TOOL_NAME, _CALL_TOOL_NAME)
+            t
+            for t in exposed
+            if t.name != _CALL_TOOL_NAME and not _is_server_search_or_proxy(t.name)
         ]
         if not stamped:
             _LOGGER.warning(
