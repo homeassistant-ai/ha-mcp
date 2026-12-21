@@ -232,12 +232,15 @@ def _raise_platform_mismatch(
     )
 
 
-async def flow_helper_entry_id(client: Any, helper_type: str, helper_id: str) -> str:
+async def flow_helper_entry_id(
+    client: Any, helper_type: str, helper_id: str, *, entry_ids: bool = True
+) -> str:
     """The config entry a flow helper's ``helper_id`` names: its entry_id as
     given, or the entity_id of one of its entities, resolved as
-    ha_remove_helpers_integrations resolves it. For a helper configured in
+    ha_remove_helpers_integrations resolves it. Without ``entry_ids`` a bare id
+    is refused (removal checks no entry's domain). For a helper configured in
     YAML the lookup's answer carries ha_config_list_helpers' hint."""
-    if "." not in helper_id:
+    if entry_ids and "." not in helper_id:
         return helper_id
     entry_id, reason = await get_entry_id_for_flow_helper(
         client, helper_type, helper_id

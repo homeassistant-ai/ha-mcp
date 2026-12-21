@@ -1535,7 +1535,9 @@ class IntegrationTools:
         client = self._client
         try:
             # Step 1: resolve target → entry_id (typed reason on failure)
-            entry_id = await flow_helper_entry_id(client, helper_type, target)
+            entry_id = await flow_helper_entry_id(
+                client, helper_type, target, entry_ids=False
+            )
 
             result: dict[str, Any] = await self._delete_resolved_flow_helper(
                 helper_type=helper_type,
