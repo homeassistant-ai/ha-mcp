@@ -9,9 +9,9 @@ Storage path resolution
 ``/data/ha_mcp_backups`` in the add-on (SUPERVISOR_TOKEN set + ``/data``
 exists), else ``<data dir>/backups`` where the data dir is what
 ``utils.data_paths.get_data_dir`` resolves (``HA_MCP_CONFIG_DIR``,
-``~/.ha-mcp``, or the tmpdir fallback). Installs that still hold snapshots
-under the pre-#2372 default ``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups``
-keep using that directory; see ``resolve_default_dir``.
+``~/.ha-mcp``, or the tmpdir fallback). Snapshots under the pre-#2372 default
+``~/.local/share/ha_mcp/backups`` are read only when ``auto_backup_dir`` names
+that directory.
 
 File format
 -----------
@@ -442,26 +442,6 @@ def _now_iso() -> str:
 _ADDON_BACKUP_DIR = Path("/data/ha_mcp_backups")
 
 
-def _legacy_default_dir() -> Path:
-    """The non-add-on default before #2372: XDG user-data, outside the data dir."""
-    xdg = os.environ.get("XDG_DATA_HOME")
-    if xdg:
-        return Path(xdg) / "ha_mcp" / "backups"
-    return (Path.home() / ".local" / "share" / "ha_mcp" / "backups").resolve()
-
-
-def _holds_files(path: Path) -> bool:
-    """Whether ``path`` is a directory with at least one entry.
-
-    An unreadable or missing directory counts as empty: nothing in it can be
-    listed or restored from, so there is nothing to keep using.
-    """
-    try:
-        return any(path.iterdir())
-    except OSError:
-        return False
-
-
 def resolve_default_dir() -> Path:
     """Pick a sane default backup directory for the current deployment mode.
 
@@ -472,23 +452,11 @@ def resolve_default_dir() -> Path:
     ``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups``, sat outside that
     volume: under a ``read_only`` root it was EROFS, which fails the mandatory
     pre-write snapshots closed, and on a writable root the snapshots were
-    discarded with the container (#2372).
-
-    An install that already holds snapshots under the previous default keeps
-    using it so its restore points stay listed and rotation keeps counting
-    them; only installs with nothing there move to the data dir.
+    discarded with the container (#2372). Snapshots left there are restored by
+    setting ``auto_backup_dir`` to it.
     """
     if os.environ.get("SUPERVISOR_TOKEN") and _ADDON_BACKUP_DIR.parent.is_dir():
         return _ADDON_BACKUP_DIR
-    legacy = _legacy_default_dir()
-    if _holds_files(legacy):
-        logger.info(
-            "Auto-backup: keeping existing backup dir %s (new installs default "
-            "to %s; set HAMCP_BACKUP_DIR to choose explicitly)",
-            legacy,
-            get_data_dir() / "backups",
-        )
-        return legacy
     return get_data_dir() / "backups"
 
 
