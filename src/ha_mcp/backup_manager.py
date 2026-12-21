@@ -99,7 +99,6 @@ from .backup_files import (
     file_read_error_code,
 )
 from .backup_flow_helpers import (
-    _fetch_flow_helper,
     _flow_entry_id,
     _flow_failure_reason,
     _flow_label,
@@ -108,15 +107,17 @@ from .backup_flow_helpers import (
     _FlowHelperBackupSkip,
     _FlowHelperReadError,
     _is_flow_helper_domain,
+    _is_flow_snapshot_domain,
     _is_helper_domain,
     _log_flow_helper_failure,
     _recreate_flow_helper,
     _restore_flow_helper,
     _validate_flow_snapshot,
 )
+from .backup_flow_helpers import fetch_any_helper as _fetch_any_helper
+from .backup_flow_helpers import restore_any_helper as _restore_any_helper
 from .backup_groups import fetch_group, restore_group
 from .backup_helper_target import comparison_target as _comparison_target
-from .backup_helper_target import fetch_helper as _fetch_helper
 from .backup_helper_target import note_no_safety_backup as _note_no_safety_backup
 from .backup_helper_target import (
     raise_with_restore_outcome as _raise_with_restore_outcome,
@@ -649,7 +650,7 @@ class BackupManager:
             handler = DomainHandler(
                 domain,
                 partial(_fetch_any_helper, helper_type=_flow_type(domain)),
-                partial(_restore_helper, helper_type=_flow_type(domain)),
+                partial(_restore_any_helper, helper_type=_flow_type(domain)),
             )
         if handler is None and (
             blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
@@ -1499,8 +1500,8 @@ class BackupManager:
         try:
             data = await self._read_restore_snapshot(name)
             try:
-                is_flow = await _is_flow_helper_domain(self._client, data["domain"])
-            except ToolError as err:  # nothing is sent before the type is known
+                is_flow = await _is_flow_snapshot_domain(self._client, data["domain"])
+            except (ToolError, HomeAssistantError) as err:  # nothing is sent yet
                 _raise_with_restore_outcome(
                     err,
                     {
@@ -1697,7 +1698,7 @@ class BackupManager:
         _validate_snapshot_envelope(data)
         data["warnings"] = []
         domain = data["domain"]
-        is_flow = await _is_flow_helper_domain(self._client, domain)
+        is_flow = await _is_flow_snapshot_domain(self._client, domain)
         if is_flow:
             snapshot = _validate_flow_snapshot(
                 data["entity_id"], data["config"], _flow_type(domain)
@@ -2262,21 +2263,13 @@ async def _restore_device(client: Any, entity_id: str, config: Any) -> Any:
     )
 
 
-async def _fetch_any_helper(client: Any, entity_id: str, helper_type: str) -> Any:
-    fetch = (
-        _fetch_flow_helper
-        if await _is_flow_helper_domain(client, f"helper_{helper_type}")
-        else _fetch_helper
-    )
-    return await fetch(client, entity_id, helper_type)
-
-
 def _helper_restore(handler: DomainHandler, is_flow: bool) -> Any:
-    """The handler's restore; for a flow type read by the restore, the flow
-    restore in place of the storage one ``handler_for`` builds."""
+    """The restore of the type the restore read, for a helper ``handler_for``
+    builds; any other handler restores itself."""
     restore = handler.restore
-    if is_flow and isinstance(restore, partial) and restore.func is _restore_helper:
-        return partial(_restore_flow_helper, **restore.keywords)
+    if isinstance(restore, partial) and restore.func is _restore_any_helper:
+        chosen = _restore_flow_helper if is_flow else _restore_helper
+        return partial(chosen, **restore.keywords)
     return restore
 
 

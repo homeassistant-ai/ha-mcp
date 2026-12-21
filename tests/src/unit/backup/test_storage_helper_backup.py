@@ -26,6 +26,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.client.exceptions import HomeAssistantCommandError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.config import get_global_settings
@@ -277,3 +278,34 @@ async def test_capturing_one_helper_type_keeps_the_other_types_parsed_snapshots(
         await manager.maybe_snapshot("helper_zone", zone, force=True)
 
     assert first.name not in [c.args[1] for c in read.call_args_list]
+
+
+async def test_a_storage_type_not_loaded_is_not_restored_as_a_flow_helper(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """A timer snapshot kept from before a restart without ``timer`` configured
+    is a storage snapshot still: the restore says what Core answers, not that
+    the snapshot is invalid."""
+    import yaml
+
+    for domain in ("config", "counter"):
+        assert await async_setup_component(hass, domain, {})
+    mgr = bm.BackupManager(get_global_settings(), component_core_client)
+    bm.register_default_handlers(mgr, component_core_client)
+    created = await _send(
+        component_core_client, {"type": "counter/create", "name": "Kept counter"}
+    )
+    counter = str(created["id"])
+    path = await mgr.maybe_snapshot("helper_counter", counter, force=True)
+    assert path is not None
+    data = mgr.read_snapshot(path.name)
+    data["domain"] = "helper_timer"
+    data["config"] = {"id": "kept", "name": "Kept", "duration": "0:01:00"}
+    data["entity_id"] = "kept"
+    timer = path.with_name(path.name.replace("helper_counter", "helper_timer"))
+    timer.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(HomeAssistantCommandError, match="Unknown command") as caught:
+        await mgr.restore_snapshot(timer.name)
+
+    assert caught.value.restore_outcome["domain"] == "helper_timer"  # type: ignore[attr-defined]
