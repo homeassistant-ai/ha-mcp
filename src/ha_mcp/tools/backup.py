@@ -340,7 +340,8 @@ survives an agent's own mistakes.
                     "auto-backups an earlier release kept in "
                     "$XDG_DATA_HOME/ha_mcp/backups (~/.local/share/ha_mcp/backups "
                     "without it), read-only. New backups, a "
-                    "restore's safety backup included, still go to the current folder."
+                    "restore's safety backup included, still go to the current folder. "
+                    "A plain edits.list reports the matching ones as previous_dir."
                 ),
             ),
         ] = False,
@@ -622,6 +623,7 @@ async def _edits_list(
     # The manager owns the merge (sync dir-glob off-thread + async
     # legacy service call) so this layer stays source-agnostic.
     warnings: list[str] = []
+    held = 0
     if previous:
         await mgr.ensure_directory_ready()  # ``enabled`` is the current folder's
         entries = await asyncio.to_thread(
@@ -637,6 +639,7 @@ async def _edits_list(
             entity_id=entity_id,
             limit=limit,
         )
+        held = await _previous_held(mgr, domain, entity_id)
     response: dict[str, Any] = {
         "success": True,
         "data": {
@@ -648,9 +651,26 @@ async def _edits_list(
             "retain_per_entity": settings.auto_backup_retain_per_entity,
         },
     }
+    if held:
+        response["data"]["previous_dir"] = {
+            "backup_dir": str(previous_default_dir()),
+            "count": held,
+        }
     if warnings:
         response["warnings"] = warnings
     return response
+
+
+async def _previous_held(
+    mgr: BackupManager, domain: str | None, entity_id: str | None
+) -> int:
+    """The matching snapshots the previous folder holds, when it is not the current one."""
+    if previous_default_dir().resolve() == mgr.backup_dir.resolve():
+        return 0
+    held = await asyncio.to_thread(
+        mgr.list_snapshots, domain=domain, entity_id=entity_id, previous=True
+    )
+    return len(held)
 
 
 async def _edits_view(

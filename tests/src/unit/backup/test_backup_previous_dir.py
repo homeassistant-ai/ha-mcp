@@ -126,16 +126,18 @@ async def test_a_filtered_listing_of_the_previous_folder_finds_its_snapshot(
         hass, core_client, snapshot_manager, previous_dir
     )
 
+    call = {"scope": "edits", "domain": "helper_input_select", "entity_id": item_id}
     listed = await manage_backup(
-        core_client,
-        scope="edits",
-        action="list",
-        domain="helper_input_select",
-        entity_id=item_id,
-        from_previous_dir=True,
+        core_client, action="list", from_previous_dir=True, **call
     )
+    current = await manage_backup(core_client, action="list", **call)
 
     assert [b["name"] for b in listed["data"]["backups"]] == [name]
+    assert current["data"]["backups"] == []
+    assert current["data"]["previous_dir"] == {
+        "backup_dir": str(previous_dir),
+        "count": 1,
+    }
 
 
 async def test_listing_the_previous_folder_reports_the_current_folders_state(
@@ -207,5 +209,8 @@ async def test_restoring_from_the_previous_folder_keeps_its_source(
         from_previous_dir=True,
     )
 
+    listed = await manage_backup(core_client, scope="edits", action="list")
+
     assert restored["success"] is True, restored
     assert oldest in _names(previous_dir)
+    assert "previous_dir" not in listed["data"]
