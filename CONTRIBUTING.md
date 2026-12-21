@@ -71,7 +71,7 @@ uv run lefthook install --reset-hooks-path
 - **Docs**: Update README.md for user-facing changes
 - **PRs**: Use the template, ensure tests pass
 - **Bot reviews**: Address every CodeRabbit finding, inline and top-level.
-  CodeRabbit nests some findings (Outside diff range, Nitpick) inside
+  CodeRabbit nests some findings (Additional comments, Outside diff, Nitpick) inside
   collapsed sections of its review bodies rather than inline threads — read
   the full bodies. See the [GitHub workflow reference](docs/agents/github-workflow.md#review-comments) for the sweep
 - **Translations**: A new language is two catalogs you write; the rest is
