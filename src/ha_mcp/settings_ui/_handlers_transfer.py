@@ -299,8 +299,6 @@ async def _write_tools(
     """
     if limits and not limits.allow({"permissions": current}, {"permissions": wanted}):
         raise TransferFailed("access_required", 403)
-    if not await _conditional_writes_supported(server):
-        raise TransferFailed("component_outdated", 409)
     for name, values in wanted.items():
         _, write, key = _TOOLS_SERVICES[name]
         written[name] = [values]
@@ -315,21 +313,6 @@ async def _write_tools(
         # The component applies what it accepts, so a refusal still wrote.
         if reply.get("rejected"):
             raise TransferFailed("invalid_backup", 400)
-
-
-async def _conditional_writes_supported(
-    server: HomeAssistantSmartMCPServer | None,
-) -> bool:
-    """Whether the component's permission setters take ``only_if``.
-
-    The undo depends on it, and a component released before it refuses the
-    argument; its service descriptions say which it is.
-    """
-    services = await _tool_services(server)
-    return all(
-        "only_if" in ((services.get(write) or {}).get("fields") or {})
-        for _, write, _ in _TOOLS_SERVICES.values()
-    )
 
 
 async def _apply_app_options(

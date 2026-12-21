@@ -438,7 +438,7 @@ class LogbookLogSourceMixin:
 
         ``send_websocket_message`` reports Home Assistant's own failures as a
         soft envelope carrying Core's code; only an unknown command (Core's
-        logbook not set up, or an older component) or a code-less transport
+        logbook not set up) or a code-less transport
         envelope (for example a proxy 403) may fall back. Any other rejection
         is authoritative and reaches the caller unchanged.
         """

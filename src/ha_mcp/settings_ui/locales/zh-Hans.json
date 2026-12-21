@@ -92,7 +92,6 @@
     "transfer.origin_denied": "请求并非来自此 Home Assistant 地址的 HA-MCP 侧边栏面板。请从侧边栏打开面板。反向代理必须传递原始的 Host 标头。",
     "transfer.read_failed": "无法读取所选文件。请重新选择文件。",
     "transfer.permissions_changed": "File & YAML Tools 权限在导入过程中发生了更改，因此导入已停止并保留了它们。请再次导入该文件。",
-    "transfer.component_outdated": "请在应用商店中更新 HA-MCP 并重启 Home Assistant，然后再次导入：已安装的 File & YAML Tools 无法撤销失败的权限导入。",
     "server.sidecar.disable": "永久禁用设置服务器",
     "server.sidecar.disable_title": "永久禁用设置界面：停止此服务器，并写入 ~/.ha-mcp/settings_ui_disabled，使其在 ha-mcp 将来的启动时不再自动启动。删除该文件即可重新启用。",
     "backups.loading": "正在加载备份状态…",

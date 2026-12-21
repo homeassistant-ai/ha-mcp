@@ -853,7 +853,7 @@ class SystemTools:
         in-process read instead of separate ``config_entries/get`` and registry
         round-trips at different instants. Repairs are not read from it: Core's
         ``repairs/list_issues`` also drops the issues of a disabled config entry,
-        and an older component's slice does not.
+        and the component's slice does not.
 
         A capability miss, command error/timeout, or malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A

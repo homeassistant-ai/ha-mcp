@@ -92,7 +92,6 @@
     "transfer.origin_denied": "A kérés nem a HA-MCP oldalsáv paneljéről érkezett ehhez a Home Assistant címhez. Nyissa meg a panelt az oldalsávból. Egy fordított proxynak (reverse proxy) továbbítania kell az eredeti Host fejlécet.",
     "transfer.read_failed": "A kiválasztott fájlt nem sikerült beolvasni. Válassza ki a fájlt újra.",
     "transfer.permissions_changed": "A File & YAML Tools engedélyei megváltoztak az importálás közben, ezért az importálás leállt és megtartotta őket. Importálja újra a fájlt.",
-    "transfer.component_outdated": "Frissítse a HA-MCP-t a piactéren, és indítsa újra a Home Assistantot, majd importálja újra: a telepített File & YAML Tools nem tudja visszavonni a sikertelen engedélyimportálást.",
     "server.sidecar.disable": "Beállítási kiszolgáló végleges letiltása",
     "server.sidecar.disable_title": "Véglegesen letiltja a beállítási felületet: leállítja ezt a kiszolgálót, ÉS létrehozza a ~/.ha-mcp/settings_ui_disabled fájlt, így az a jövőbeni ha-mcp indítások során nem indul újra. Az újbóli engedélyezéshez törölje ezt a fájlt.",
     "backups.loading": "Biztonsági mentési állapot betöltése…",

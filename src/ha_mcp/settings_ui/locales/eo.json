@@ -92,7 +92,6 @@
     "transfer.origin_denied": "La peto ne venis de la flanka panelo de HA-MCP ĉe ĉi tiu adreso de Home Assistant. Malfermu la panelon el la flanka menuo. Inversa prokurservilo devas transdoni la originalan kaplinion Host.",
     "transfer.read_failed": "Ne povis legi la elektitan dosieron. Elektu la dosieron denove.",
     "transfer.permissions_changed": "La permesoj de File & YAML Tools ŝanĝiĝis dum importado, do la importado haltis kaj konservis ilin. Importu la dosieron denove.",
-    "transfer.component_outdated": "Ĝisdatigu HA-MCP en Marketplace kaj restarigu Home Assistant, poste importu denove: la instalita File & YAML Tools ne povas malfari malsukcesan importadon de permesoj.",
     "server.sidecar.disable": "Konstante malŝalti agordan servilon",
     "server.sidecar.disable_title": "Konstante malŝaltas la agordan UI: haltigas ĉi tiun servilon KAJ skribas ~/.ha-mcp/settings_ui_disabled por ke ĝi ne reaperu ĉe estontaj lanĉoj de ha-mcp. Forigu tiun dosieron por re-ebligi.",
     "backups.loading": "Ŝarĝante sekurkopian staton…",

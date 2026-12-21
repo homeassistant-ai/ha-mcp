@@ -524,7 +524,7 @@ def _shape_component_search_response(
     if req.registry_eligible:
         parsed_result_fields = _parse_component_result_fields(req.result_fields)
         # Base records contain the six documented keys plus Core's composed
-        # name where the component sends one (an older component does not).
+        # name where the entity has one.
         # Requested enrichment fields retain the component's
         # area/floor/labels/aliases registry join; requested membership fields
         # append its opt-in state-derived metadata.
@@ -752,7 +752,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         serves the WHOLE call — dashboards bucket included — so the dashboards
         leg is CANCELLED on that failure rather than awaited: the legacy
         response carries its own dashboards bucket, and on the slow leg shapes
-        (an older component's per-dashboard walk, fuzzy, ``include_config``)
+        (fuzzy, ``include_config``)
         waiting would delay the fallback and then re-walk the same dashboards
         inside it.
 

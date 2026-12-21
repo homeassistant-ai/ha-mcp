@@ -2428,7 +2428,7 @@ async def _list_legacy_backups(client: Any) -> tuple[list[dict[str, Any]], str |
     service.
 
     Returns ``(backups, unavailable_reason)``. The legacy store is
-    best-effort: when the component predates the service, isn't configured
+    best-effort: when the component isn't configured
     (tools entry not set up), or is missing entirely, the entry list is ``[]``
     and ``unavailable_reason`` carries the human-readable cause — a
     ``HomeAssistantError`` or any ``ToolError`` out of

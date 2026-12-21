@@ -20,7 +20,6 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.service import async_set_service_schema
 from homeassistant.helpers.storage import Store
 
 from ha_mcp.__main__ import OAuthProxyClient
@@ -590,32 +589,6 @@ async def test_a_permission_saved_after_the_import_read_it_stops_the_import(
         "allowed_dirs": ["media"],
         "extra_yaml_keys": [],
     }
-
-
-async def test_a_component_without_conditional_writes_refuses_permissions(
-    hass: HomeAssistant,
-    monkeypatch: pytest.MonkeyPatch,
-    core_client: HomeAssistantClient,
-) -> None:
-    await make_file_service(hass, allowed="pyscript")
-    original = await _export(monkeypatch, core_client)
-    bundle = json.loads(json.dumps(original))
-    bundle["entries"]["tools"] = {"allowed_dirs": ["www"], "extra_yaml_keys": []}
-    # The description an older component registers: no only_if field.
-    async_set_service_schema(
-        hass,
-        "ha_mcp_tools",
-        "set_allowed_paths",
-        {"name": "Set Allowed Filesystem Paths", "fields": {"paths": {}}},
-    )
-
-    response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
-
-    assert (response.status_code, response.json()["error"]) == (
-        409,
-        "component_outdated",
-    )
-    assert await _export(monkeypatch, core_client) == original
 
 
 async def test_a_restore_the_component_rejects_is_an_incomplete_rollback(
