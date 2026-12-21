@@ -45,6 +45,7 @@ from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.yaml_extra_keys import effective_extra_yaml_write_keys
 
 from .._file_services import FileService, make_file_service
+from .._tool_errors import error_body
 
 # Where the component keeps its token (``.storage/ha_mcp_tools_auth``).
 TOKEN_STORE_KEY = f"{DOMAIN}_auth"
@@ -393,15 +394,18 @@ async def test_a_component_of_another_version_is_told_to_update(
     version: str,
 ) -> None:
     """Server and component release in lockstep: any other version, a later
-    or a malformed one included, is refused with the update prompt."""
+    or a malformed one included, is the Outdated error the handshake raises."""
     await set_component_version(hass, version)
 
     with pytest.raises(ToolError) as exc_info:
         await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
 
-    msg = str(exc_info.value)
-    assert "not this server's version" in msg
-    assert version in msg and SERVER_VERSION in msg
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert (body["component_version"], body["server_version"]) == (
+        version,
+        SERVER_VERSION,
+    )
 
 
 # --- ha_call_service refuses the ha_mcp_tools domain ------------------------

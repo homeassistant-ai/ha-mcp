@@ -31,7 +31,11 @@ from ..errors import ErrorCode, create_error_response
 from .auto_backup import raise_file_read_failure, with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_advice import failed_component_remedies, install_the_integration_step
-from .component_api import SERVER_VERSION, get_component_caps
+from .component_api import (
+    SERVER_VERSION,
+    get_component_caps,
+    raise_component_outdated,
+)
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
 from .config_file_visibility import refuse_changing_hidden_definitions
 from .file_edit_refusal import raise_edit_file_refusal
@@ -243,7 +247,7 @@ async def _fetch_caller_token(client: Any) -> str:
             "the get_caller_token response did not include a version field"
         )
     if raw_version != SERVER_VERSION:
-        _raise_component_too_old(f"reported version is {raw_version}")
+        raise_component_outdated(raw_version)
     _CALLER_TOKEN_CACHE[client] = token
     return token
 

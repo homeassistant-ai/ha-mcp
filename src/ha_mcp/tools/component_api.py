@@ -371,6 +371,11 @@ def _component_outdated(version: str) -> None:
             _warn_of_fallback(f"component {version}", "it differs from the server's")
         taking_no_component_path(f"component {version}")
         return
+    raise_component_outdated(version)
+
+
+def raise_component_outdated(version: str) -> NoReturn:
+    """The Outdated error for a component of another version than the server."""
     differs = (
         f"The installed ha_mcp_tools component is {version or 'unversioned'}, "
         f"and this server is {SERVER_VERSION}; they must be the same version."
