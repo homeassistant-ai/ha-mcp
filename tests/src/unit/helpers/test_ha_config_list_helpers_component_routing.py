@@ -375,6 +375,56 @@ async def test_a_flow_helper_set_by_entity_id_takes_its_entrys_write_guard(
     assert [c.args[1] for c in taken.call_args_list] == [entry.entry_id]
 
 
+async def test_a_flow_helper_set_by_a_secondary_entity_is_snapshotted_first(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Any
+) -> None:
+    """A utility meter set through one of its tariff sensors is snapshotted
+    under its config entry before the write, as when set by entry id."""
+    from ha_mcp import backup_manager as bm
+    from ha_mcp.config import get_global_settings
+
+    for domain in ("config", "llm"):
+        assert await async_setup_component(hass, domain, {})
+    entry = MockConfigEntry(
+        domain="utility_meter",
+        title="Meter",
+        options={
+            "name": "Meter",
+            "source": "sensor.energy",
+            "cycle": "daily",
+            "offset": 0,
+            "tariffs": ["peak", "offpeak"],
+            "net_consumption": False,
+            "delta_values": False,
+            "periodically_resetting": True,
+            "always_available": False,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    secondary = "sensor.meter_offpeak"
+    assert hass.states.get(secondary) is not None
+    captured: list[tuple[str, str]] = []
+    snapshot = bm.BackupManager.maybe_snapshot
+
+    async def record(self: Any, domain: str, entity_id: str, **kw: Any) -> Any:
+        captured.append((domain, entity_id))
+        return await snapshot(self, domain, entity_id, **kw)
+
+    with (
+        patch.object(get_global_settings(), "enable_auto_backup", True),
+        patch.object(bm.BackupManager, "maybe_snapshot", record),
+    ):
+        await HelperConfigTools(component_core_client).ha_config_set_helper(
+            helper_type="utility_meter",
+            helper_id=secondary,
+            config={"periodically_resetting": False},
+        )
+
+    assert ("helper_utility_meter", entry.entry_id) in captured, captured
+
+
 async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

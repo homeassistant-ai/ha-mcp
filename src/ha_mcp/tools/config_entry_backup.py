@@ -29,9 +29,10 @@ def helper_backup_id(kwargs: dict[str, Any]) -> str:
     return str(kwargs.get("helper_id") or kwargs.get("entry_id") or "")
 
 
-async def flow_helper_guard_id(client: Any, domain: str, helper_id: str) -> str:
-    """The config entry a flow helper's entity_id names, so a write by alias
-    takes the same write guard as one by entry id."""
+async def flow_helper_entry_target(client: Any, domain: str, helper_id: str) -> str:
+    """The config entry a flow helper's entity_id names, so a write by any of
+    its entities takes the entry's write guard and snapshot, as one by entry
+    id does."""
     from ..backup_flow_helpers import _is_flow_helper_domain  # import cycle
     from .flow_helper_lookup import get_entry_id_for_flow_helper
 

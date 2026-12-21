@@ -1499,7 +1499,20 @@ class BackupManager:
         self._protect_snapshot(name)
         try:
             data = await self._read_restore_snapshot(name)
-            is_flow = await _is_flow_helper_domain(self._client, data["domain"])
+            try:
+                is_flow = await _is_flow_helper_domain(self._client, data["domain"])
+            except ToolError as err:  # nothing is sent before the type is known
+                _raise_with_restore_outcome(
+                    err,
+                    {
+                        "restored_from": name,
+                        "domain": data["domain"],
+                        "entity_id": data["entity_id"],
+                        "safety_backup": None,
+                        "apply_status": "not_applied",
+                        "verification_status": "not_run",
+                    },
+                )
             if is_flow:
                 try:
                     snapshot = _validate_flow_snapshot(
@@ -1597,7 +1610,7 @@ class BackupManager:
             restore = (
                 partial(_restore_config_subentry, recreate_only=True)
                 if domain == "helper_config_subentry" and safety_path is None
-                else handler.restore
+                else _helper_restore(handler, is_flow)
                 if needs_safety
                 else partial(_recreate_flow_helper, helper_type=_flow_type(domain))
             )
@@ -2257,6 +2270,17 @@ async def _fetch_any_helper(client: Any, entity_id: str, helper_type: str) -> An
         else _fetch_helper
     )
     return await fetch(client, entity_id, helper_type)
+
+
+def _helper_restore(handler: DomainHandler, is_flow: bool) -> Any:
+    """The restore of a helper handler built on lookup, for the type the
+    restore already read; any other handler restores itself."""
+    restore = handler.restore
+    if isinstance(restore, partial) and restore.func is _restore_any_helper:
+        helper_type = restore.keywords["helper_type"]
+        chosen = _restore_flow_helper if is_flow else _restore_helper
+        return partial(chosen, helper_type=helper_type)
+    return restore
 
 
 async def _restore_any_helper(

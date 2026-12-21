@@ -329,7 +329,7 @@ def with_auto_backup(
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]]
     | None = None,
     precheck: Callable[[Any, str, dict[str, Any]], Awaitable[None]] | None = None,
-    guard_id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
+    id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
 ) -> Callable[..., Any]:
     """Decorate a write/destructive tool with pre-write auto-backup capture.
 
@@ -435,21 +435,15 @@ def with_auto_backup(
                 id_param=id_param,
                 id_fn=id_fn,
             )
-            guard_id = entity_id
-            if (
-                guard_id_resolver is not None
-                and backup_client is not None
-                and entity_id
-            ):
-                # An alias takes the write guard of the item it names.
-                guard_id = await guard_id_resolver(
-                    backup_client, snap_domain, entity_id
-                )
+            target_id = entity_id
+            if id_resolver is not None and backup_client is not None and entity_id:
+                # An alias is guarded and snapshotted as the item it names.
+                target_id = await id_resolver(backup_client, snap_domain, entity_id)
             async with _template_write_context(
                 backup_client,
                 settings,
                 snap_domain,
-                guard_id,
+                target_id,
             ):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)
                 skipped = None
@@ -466,6 +460,7 @@ def with_auto_backup(
                         id_fn=id_fn,
                         mandatory=mandatory,
                         domain_resolver=domain_resolver,
+                        target_id=target_id,
                     )
                 result = await func(*args, **kwargs)
                 if skipped and isinstance(result, dict):
@@ -581,6 +576,7 @@ async def _capture_pre_write_snapshot(
     id_fn: Callable[[dict[str, Any]], str] | None,
     mandatory: bool,
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]] | None,
+    target_id: str | None = None,
 ) -> str | None:
     """Resolve the snapshot target and capture a pre-write backup.
 
@@ -594,6 +590,7 @@ async def _capture_pre_write_snapshot(
     snap_domain, entity_id = _resolve_snapshot_target(
         kwargs, domain=domain, domain_fn=domain_fn, id_param=id_param, id_fn=id_fn
     )
+    entity_id = target_id or entity_id
     skipped: list[str] = []
     if entity_id:
         try:
