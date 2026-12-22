@@ -556,6 +556,23 @@ async def test_without_the_component_disabled_by_is_refused(
     assert "disabled_by was not applied" in refusal["error"]["message"]
 
 
+async def test_without_the_component_a_search_without_entities_ignores_disabled_by(
+    core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = await _search(
+        core_client,
+        tmp_path,
+        monkeypatch,
+        query="spare",
+        search_types=["automation"],
+        disabled_by="user",
+    )
+
+    assert result["success"] is True
+
+
 async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,

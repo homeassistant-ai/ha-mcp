@@ -3242,7 +3242,7 @@ exceptions:
 - path: src/ha_mcp/tools/search/component.py
   rule: core-value
   symbol: ComponentSearchMixin._send_component_search
-  expr: disabled_by is not None
+  expr: req.disabled_by is not None
   reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
 - path: src/ha_mcp/tools/search/component.py
   rule: result-prose

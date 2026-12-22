@@ -6,7 +6,7 @@ from typing import Any
 from ...client.exceptions import HomeAssistantConnectionError
 from ...errors import ErrorCode, create_error_response
 from ...visibility.gate import component_visibility_state
-from ..component_advice import component_unusable_warning
+from ..component_advice import raise_component_unusable
 from ..component_api import ask_component, core_tool_answer, get_component_caps
 from ..helpers import exception_to_structured_error, raise_tool_error
 
@@ -34,14 +34,7 @@ async def search_registry_names(
         reply = await ask_component(client, "name_search", search=search)
         if reply is None:
             caps = await get_component_caps(client)
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.COMPONENT_NOT_INSTALLED,
-                    component_unusable_warning(
-                        caps, "registry names were not searched"
-                    ),
-                )
-            )
+            raise_component_unusable(caps, "registry names were not searched")
     except HomeAssistantConnectionError as exc:
         exception_to_structured_error(exc)
     return {

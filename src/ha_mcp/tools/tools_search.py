@@ -477,6 +477,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
             entry_references=served,
             include_disabled=include_disabled and served,
+            # Without entities to filter, a reason is neither applied nor refused.
+            disabled_by=disabled_by if registry_eligible else None,
         )
 
         component_response: dict[str, Any] | None = None
@@ -490,13 +492,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             (
                 component_response,
                 component_answered,
-            ) = await self._ha_search_via_component(
-                req,
-                ctx,
-                visibility=visibility,
-                # Without entities to filter, a reason is neither applied nor refused.
-                disabled_by=disabled_by if registry_eligible else None,
-            )
+            ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
 
         # Without the entity search there is nothing for disabled_by to filter.
         if disabled_by is not None and registry_eligible and not component_answered:

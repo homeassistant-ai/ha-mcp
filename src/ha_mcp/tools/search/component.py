@@ -686,7 +686,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         ctx: Context | None,
         *,
         visibility: VisibilityWire | None = None,
-        disabled_by: str | None = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve ha_search from the component; ``None`` ⇒ run the legacy path.
 
@@ -706,12 +705,10 @@ class ComponentSearchMixin(LegacySearchMixin):
             if not _dashboard_split_serviceable(req):
                 return await self._dashboards_only_search(req), True
             return await self._component_search_with_dashboards(
-                req, ctx, visibility=visibility, disabled_by=disabled_by
+                req, ctx, visibility=visibility
             )
         try:
-            raw = await self._send_component_search(
-                req, visibility, disabled_by=disabled_by
-            )
+            raw = await self._send_component_search(req, visibility)
         except Exception as exc:  # noqa: BLE001
             return await self._component_search_fallback(req, ctx, exc), False
         response = _shape_component_search_response(req, raw.get("result") or {})
@@ -775,7 +772,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         ctx: Context | None,
         *,
         visibility: VisibilityWire | None,
-        disabled_by: str | None = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve a ``dashboard``-including request from both legs (issue #2289).
 
@@ -796,9 +792,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         is the tool's error (``component_failed``).
         """
         component_task = asyncio.ensure_future(
-            self._send_component_search(
-                req, visibility, dashboard_split=True, disabled_by=disabled_by
-            )
+            self._send_component_search(req, visibility, dashboard_split=True)
         )
         dashboard_task = asyncio.ensure_future(self._search_dashboards_leg(req))
         try:
@@ -900,7 +894,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         visibility: VisibilityWire | None = None,
         *,
         dashboard_split: bool = False,
-        disabled_by: str | None = None,
     ) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/search`` command over the per-client WebSocket.
 
@@ -916,6 +909,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         request = _build_component_search_request(req, dashboard_split=dashboard_split)
         if visibility is not None:
             request["visibility"] = visibility
-        if disabled_by is not None:
-            request["disabled_by"] = disabled_by
+        if req.disabled_by is not None:
+            request["disabled_by"] = req.disabled_by
         return await ws.send_command("ha_mcp_tools/search", **request)

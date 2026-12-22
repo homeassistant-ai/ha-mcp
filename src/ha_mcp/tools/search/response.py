@@ -650,6 +650,7 @@ class _ResolvedSearch:
     body_skipped_by_intent_gate: bool
     entry_references: bool = False
     include_disabled: bool = False
+    disabled_by: str | None = None
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

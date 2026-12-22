@@ -937,7 +937,7 @@ async def test_a_config_search_reads_secrets_yaml_off_the_event_loop(
     assert result["automations"] == []
 
 
-async def test_the_helper_collections_searched_are_the_frontends_helper_domains(
+async def test_the_helper_collections_searched_are_cores_helper_integrations(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     """Zone, person and tag have collections too, but their manifests do not
