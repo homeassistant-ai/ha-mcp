@@ -307,7 +307,7 @@ async def _scan_configs(
 async def discover_scenes(
     client: Any, *, query: str | None, search_in_config: bool, limit: int, offset: int
 ) -> dict[str, Any]:
-    """List compact scene metadata, optionally matching full storage attribute values."""
+    """List compact scene metadata, optionally matching their configuration."""
     rows = await _inventory(client)
     query_text = (query or "").strip().casefold()
     searched = await _mark_matches(client, rows, query_text)

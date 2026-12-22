@@ -34,8 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 # The documented per-record entity surface (result_fields= "Available keys").
-# Both legacy entity paths emit exactly these; the component path is trimmed
-# to them in _shape_component_search_response.
+# Both legacy entity paths emit exactly these.
 _ENTITY_RECORD_KEYS = (
     "entity_id",
     "friendly_name",
@@ -49,8 +48,7 @@ _COMPONENT_RECORD_KEYS = _ENTITY_RECORD_KEYS[:4]
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
-# (issue #1813 C1). Emitted per entity ONLY when named in result_fields — the
-# default record shape stays the six _ENTITY_RECORD_KEYS. Only the route without
+# (issue #1813 C1). Emitted per entity ONLY when named in result_fields. Only the route without
 # the component has them, joined from the registries on demand
 # (SearchTools._fetch_entity_enrichment). Ordered so a projected record lists them
 # consistently regardless of the caller's result_fields order.
@@ -125,9 +123,7 @@ def _validate_result_field_names(
 ) -> None:
     """Reject unknown ``result_fields`` names with the standard validation error.
 
-    ``result_fields`` now drives area/floor/labels/aliases enrichment (issue #1813
-    C1), so an unrecognised name is a hard error rather than a silently-empty
-    projection: the server must know which fields to compute. Empty is rejected too
+    An unrecognised name is an error, not a silently empty projection. Empty is rejected too
     (omit the parameter for full records). With ``allow_registry_fields`` (the
     component serves the search) a name ha_search does not know is a field of
     Core's entity registry record, which the component checks.
@@ -161,8 +157,7 @@ def _requested_enrichment(parsed_result_fields: list[str] | None) -> tuple[str, 
     """The enrichment fields named in ``result_fields``, in canonical order.
 
     Empty when ``result_fields`` is unset or names only base record keys — the
-    signal that no enrichment work (component key retention or a legacy registry
-    join) is needed, keeping the default search path cost-free.
+    signal that no registry join is needed.
     """
     if not parsed_result_fields:
         return ()

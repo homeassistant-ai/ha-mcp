@@ -864,6 +864,25 @@ async def test_a_resolved_secret_never_matches_but_a_plain_token_does(
     assert any(hit["match_in_config"] for hit in by_token["automations"])
 
 
+async def test_a_numeric_secret_neither_matches_nor_comes_back(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core resolves an unquoted secret to a number; part of it confirms it too."""
+    write_secrets(hass, "spare_code: 73915\n")
+    await _set_up(hass, "counter", {"code": {"initial": 73915}})
+
+    by_part = await _search(component_ws, query="7391", search_types=["helper"])
+    by_name = await _search(
+        component_ws,
+        query="counter.code",
+        search_types=["helper"],
+        include_config=True,
+    )
+
+    assert by_part["helpers"] == []
+    assert by_name["helpers"][0]["config"]["initial"] == "**redacted**"
+
+
 async def test_a_flow_helper_option_holding_a_secret_never_matches(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:

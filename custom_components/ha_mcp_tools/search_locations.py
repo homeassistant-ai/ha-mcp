@@ -73,8 +73,8 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
     """Resolve an area or floor once for the entire search result window."""
     # Core's lookup ignores case in a name but not in an id.
     normalized = query.strip().lower()
-    areas, exact_areas, areas_available = _entries(view.area, "area", normalized)
-    floors, exact_floors, floors_available = _entries(view.floor, "floor", normalized)
+    areas, found_areas, areas_available = _entries(view.area, "area", normalized)
+    floors, found_floors, floors_available = _entries(view.floor, "floor", normalized)
     unavailable = [
         name
         for name, available in (
@@ -85,14 +85,14 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
         )
         if not available
     ]
-    area_ids, warnings = exact_areas, []
-    if exact_areas and exact_floors:
+    area_ids, warnings = found_areas, []
+    if found_areas and found_floors:
         warnings = [
             f"'{query}' matches both an area and a floor; the exact area match was used."
         ]
-    elif exact_floors:
-        area_ids = {key for key, area in areas.items() if area.floor_id in exact_floors}
-        names = ", ".join(floors[key].name or key for key in sorted(exact_floors))
+    elif found_floors:
+        area_ids = {key for key, area in areas.items() if area.floor_id in found_floors}
+        names = ", ".join(floors[key].name or key for key in sorted(found_floors))
         warnings.append(
             f"'{query}' is a floor, not an area — expanded to "
             f"{len(area_ids)} area(s) on the matched floor(s) ({names})."

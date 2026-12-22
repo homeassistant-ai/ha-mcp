@@ -119,7 +119,14 @@ def _iter_config_entries(hass: HomeAssistant) -> list[Any]:
 
 
 def _reg_entity(view: _RegistryView, entity_id: str) -> Any:
-    return _call_lookup(view, "entity", "async_get", entity_id)
+    getter = getattr(view.entity, "async_get", None)
+    if getter is None:
+        return None
+    try:
+        return getter(entity_id)
+    except Exception:  # noqa: BLE001
+        view._access_failures.add("entity")
+        return None
 
 
 def _reg_entity_id(view: _RegistryView, platform: str, unique_id: str) -> str | None:
@@ -153,20 +160,6 @@ def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
     if view.device is None or not device_id:
         return None
     return view.device.async_get(device_id, include_composite_devices=False)
-
-
-def _call_lookup(view: _RegistryView, registry_name: str, method: str, key: str) -> Any:
-    registry = getattr(view, registry_name)
-    if registry is None:
-        return None
-    getter = getattr(registry, method, None)
-    if getter is None:
-        return None
-    try:
-        return getter(key)
-    except Exception:  # noqa: BLE001
-        view._access_failures.add(registry_name)
-        return None
 
 
 def _call_no_arg(obj: Any, method: str) -> Any:

@@ -125,8 +125,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description=(
                     "Narrow entity-registry results to an area (id, name, or alias), "
                     "or a floor (id, name, or alias), which expands to all areas "
-                    "on that floor. Without the ha_mcp_tools component also an "
-                    "unambiguous close spelling."
+                    "on that floor. Without the ha_mcp_tools component also a "
+                    "close spelling, which can match several areas; area_names "
+                    "lists them."
                 ),
             ),
         ] = None,
@@ -279,14 +280,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description=(
                     "Project each entity-registry record to only the specified "
                     'keys (e.g. ["entity_id", "state"]). None = full records. '
-                    "Base keys: entity_id, friendly_name, domain, state, name, and "
+                    "Base keys: entity_id, friendly_name, domain, state, name, disabled_by on a "
+                    "disabled entity, and "
                     "without the ha_mcp_tools component score and match_type. name is the name Home Assistant shows, "
                     "composed from the parent device, device and entity names "
                     "(served by a current ha_mcp_tools component); friendly_name "
                     "is the legacy state attribute and can differ from it. "
                     "Opt-in keys: is_group, member_entity_ids. "
-                    "The members are the ones Home Assistant's frontend lists for "
-                    "the entity: direct (not recursively expanded), "
+                    "Members are direct (not recursively expanded), "
                     "and omitted if visibility/include_hidden excludes a member. "
                     "Requesting member_entity_ids also retains is_group. "
                     "With the component, also any field of Home Assistant's "
@@ -350,8 +351,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         """Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
 
         Two surfaces run in parallel and return tagged results:
-          - **entities**: entity-registry matches (entity_id, friendly name,
-            area). Filter with `domain_filter`/`area_filter`/`state_filter` or
+          - **entities**: matching entities. Filter with `domain_filter`/`area_filter`/`state_filter` or
             another entity filter.
           - **automations / scripts / scenes / helpers / config_entries /
             dashboards**: matches *inside* config definitions — triggers,

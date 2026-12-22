@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from types import MappingProxyType
 from typing import Any
 
 import voluptuous as vol
@@ -13,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 
+from ..card_definitions import CARD_WORK_SECONDS
 from ..component_command import ComponentCommand
 from ..search_locations import (
     add_location_metadata,
@@ -80,12 +80,9 @@ async def do_search(  # noqa: PLR0915
     envelope.
 
     ``secret_values`` is the resolved-``!secret`` scrub set, loaded off the event
-    loop by :func:`_search_prep` and passed in (default empty — the loader is
-    skipped for an entity-only search, and direct callers/tests supply it
-    explicitly).
+    loop by :func:`_search_prep`, which skips it for an entity-only search.
     ``flow_domains`` / ``custom_domains`` name the helper flows and the custom-only
-    ones among them (:func:`_flow_helper_domains`); the defaults, Core's built-in
-    list and no custom domains, serve direct callers. A degraded scrub (reported by
+    ones among them (:func:`_flow_helper_domains`). A degraded scrub (reported by
     the pre-step for a helper search) adds :data:`SCRUB_DEGRADED_WARNING` to
     ``warnings`` when ``include_config`` is set and
     :data:`SCRUB_DEGRADED_MATCH_WARNING` when it is not; a failed read of Core's
@@ -161,24 +158,28 @@ async def do_search(  # noqa: PLR0915
             area_filter=location.area_ids if location else None,
             state_filter=state_filter,
             include_disabled=include_disabled,
-            registry_fields=registry_fields,
             filters=filters,
         )
         # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
         # independent of ``include_hidden``. See :func:`_visibility_hidden_set`.
-        records = {r["entity_id"]: r for r in found if r["entity_id"] not in hidden}
+        candidates = {s.entity_id: s for s in found if s.entity_id not in hidden}
+        # One deadline for both runs of the frontend's code: the server waits 30 s.
+        deadline = hass.loop.time() + CARD_WORK_SECONDS
         order, reasons = await find_entities(
-            hass, view, query_lower, sorted(records), include_disabled
+            hass, view, query_lower, sorted(candidates), include_disabled, deadline
         )
         partial_reasons.extend(reasons)
-        matches = [records[entity_id] for entity_id in order]
-        entity_total = len(matches)
-        page = matches[offset : offset + limit]
-        entity_has_more = offset + len(page) < entity_total
-        entities = [_project_entity(r) for r in page]
+        entity_total = len(order)
+        entities = [
+            _entity_record(candidates[entity_id], view, registry_fields)
+            for entity_id in order[offset : offset + limit]
+        ]
+        entity_has_more = offset + len(entities) < entity_total
         if membership_requested:
             partial_reasons.extend(
-                await _add_membership(hass, view, entities, hidden, include_hidden)
+                await _add_membership(
+                    hass, view, entities, hidden, include_hidden, deadline
+                )
             )
 
     # --- Config surfaces (automations, scripts, scenes, helpers, entries) ----
@@ -384,13 +385,7 @@ def _add_optional_keys(
 
 def _sort_key(rec: dict[str, Any]) -> str:
     """The order of the combined config results."""
-    return str(
-        rec.get("entity_id")
-        or rec.get("id")
-        or rec.get("name")
-        or rec.get("entry_id")
-        or ""
-    )
+    return str(rec.get("entity_id") or rec.get("name") or rec.get("entry_id") or "")
 
 
 async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -405,8 +400,8 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     handler never blocks the event loop. The loaded set, for a helper or
     config-entry search the degraded flag (which skips the entry search), and
     for a helper search the :func:`_flow_helper_domains` keys, are handed to
-    :func:`do_search`. A search of them reads each automation's, script's and
-    scene's configuration from Core's tool (:func:`configs_from_core`).
+    :func:`do_search`. An automation, script or scene search also reads their
+    configurations from Core's tools (:func:`configs_from_core`).
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
     scrub_surfaces = (
@@ -499,14 +494,13 @@ def search_entities(
     domain_filter: str | None,
     area_filter: set[str] | None,
     state_filter: str | None,
-    include_disabled: bool = False,
-    registry_fields: Sequence[str] = (),
-    filters: Mapping[str, str] = MappingProxyType({}),
-) -> list[dict[str, Any]]:
-    """The record of every state, and with ``include_disabled`` of every disabled
-    registry entry without a state, that passes the filters."""
-    results: list[dict[str, Any]] = []
-    # Lower the state filter once; the entity state is lowered per record so the
+    include_disabled: bool,
+    filters: Mapping[str, str],
+) -> list[Any]:
+    """Every state, and with ``include_disabled`` every disabled registry entry
+    without a state, that passes the filters."""
+    results: list[Any] = []
+    # Lower the state filter once; the entity state is lowered per entity so the
     # compare is case-insensitive (e.g. an input_select holding "Vacation"
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
@@ -514,37 +508,31 @@ def search_entities(
     for state in _entity_candidates(
         hass, view, include_disabled, domain_filter or None
     ):
-        rec = _entity_record(
-            state,
-            view,
-            registry_fields=registry_fields,
-        )
-        entity_id = rec["entity_id"]
-        if not passes(entity_id, _reg_entity(view, entity_id)):
+        entry = _reg_entity(view, state.entity_id)
+        if not passes(state.entity_id, entry):
             continue
-        if rec["_hidden"] and not include_hidden:
+        if entry and entry.hidden_by and not include_hidden:
             continue
         if (
             state_filter_lower is not None
-            and (rec["state"] or "").lower() != state_filter_lower
+            and (getattr(state, "state", None) or "").lower() != state_filter_lower
         ):
             continue
-        if area_filter is not None and rec["_area_id"] not in area_filter:
+        if area_filter is not None and (
+            entry is None
+            or er.async_get_effective_area_id(hass, entry) not in area_filter
+        ):
             continue
-        results.append(rec)
+        results.append(state)
     return results
 
 
 def _entity_record(
-    state: Any,
-    view: _RegistryView,
-    *,
-    registry_fields: Sequence[str] = (),
+    state: Any, view: _RegistryView, registry_fields: Sequence[str]
 ) -> dict[str, Any]:
-    """A state, or a disabled registry entry without one, with its registry
-    entry's fields and the internal ``_area_id`` / ``_hidden`` the filters read."""
-    entity_id = getattr(state, "entity_id", "") or ""
-    attrs = getattr(state, "attributes", None) or {}
+    """The wire record of a state, or of a disabled registry entry without one.
+    Requested registry fields come first, so a record key of the same name wins."""
+    entity_id = state.entity_id
     entry = _reg_entity(view, entity_id)
     composed = _composed_entity_name(view, entry)
     # A registry entry has no friendly_name attribute; it is shown by its
@@ -552,9 +540,10 @@ def _entity_record(
     friendly = (
         composed or entity_id
         if isinstance(state, er.RegistryEntry)
-        else attrs.get("friendly_name", entity_id)
+        else state.attributes.get("friendly_name", entity_id)
     )
     return {
+        **_registry_values(entry, registry_fields),
         "entity_id": entity_id,
         "name": composed or friendly,
         "friendly_name": friendly,
@@ -563,18 +552,6 @@ def _entity_record(
         # A State has no disabled_by; the registry entry keeps it, also while a
         # disabled entity's state is still up.
         **({"disabled_by": entry.disabled_by} if entry and entry.disabled_by else {}),
-        "_hidden": bool(entry and entry.hidden_by),
-        "_area_id": er.async_get_effective_area_id(view.hass, entry) if entry else None,
-        "_registry": _registry_values(entry, registry_fields),
-    }
-
-
-def _project_entity(rec: dict[str, Any]) -> dict[str, Any]:
-    """Strip internal ``_``-prefixed keys for the wire response. Requested
-    registry fields come first, so a record key of the same name wins."""
-    return {
-        **rec["_registry"],
-        **{key: value for key, value in rec.items() if not key.startswith("_")},
     }
 
 
@@ -584,12 +561,15 @@ async def _add_membership(
     records: list[dict[str, Any]],
     hidden: set[str],
     include_hidden: bool,
+    deadline: float,
 ) -> list[str]:
     """Add ``is_group`` and ``member_entity_ids``, or return why they are
     missing. The members are withheld when visibility or ``include_hidden``
     leaves one of them out."""
     try:
-        members = await group_members(hass, view, [r["entity_id"] for r in records])
+        members = await group_members(
+            hass, view, [r["entity_id"] for r in records], deadline
+        )
     except (HomeAssistantError, TimeoutError, ValueError) as err:
         return [f"Group members were not determined: {str(err) or 'it took too long'}"]
     for record in records:

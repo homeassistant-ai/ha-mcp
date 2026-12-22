@@ -144,10 +144,8 @@ _ALWAYS_KEEP_PROJECTION: frozenset[str] = frozenset(
         # Retained so a caller projecting ``fields=["results", ...]``
         # still gets the explanation.
         "state_filter_note",
-        # Resolved area names matching the ``area_filter`` input (which
-        # may be fuzzy, e.g. ``area_filter="kitchen"`` → matches
-        # ``["Kitchen", "Kitchen Pantry"]``). Surfaces which areas the
-        # search actually scanned — caller value beyond the input echo.
+        # Names of the areas ``area_filter`` matched: those of a floor, or
+        # without the component every close spelling.
         "area_names",
         # Entity-branch internal mode label ("name_search" with the
         # component, "exact_match" or "fuzzy_search" without it,
@@ -615,7 +613,7 @@ def _new_search_response(
             [
                 (
                     "entity search skipped: explicit search_types selects "
-                    "configuration-only search; omit search_types to search entities."
+                    "configuration-only search, so entity filters do not apply; omit search_types to search entities."
                 )
             ]
             if parsed_search_types is not None

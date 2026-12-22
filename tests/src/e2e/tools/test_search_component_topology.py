@@ -78,7 +78,7 @@ async def test_search_entities_successful_fuzzy_search_no_warning(mcp_client):
     assert data.get("success") is True
     if component_surface_available():
         assert data.get("search_type") == "name_search"
-        # Normal fuzzy search should NOT have warning or partial flag
+        # A search the component serves has no warning or partial flag
         assert not data.get("warnings"), f"Unexpected warnings: {data.get('warnings')}"
         assert "partial" not in data or data.get("partial") is not True
     else:

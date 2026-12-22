@@ -694,10 +694,14 @@ async def async_get_definitions(
     return _definitions
 
 
+def index_building() -> bool:
+    """The frontend index is still being built."""
+    return _build_task is not None and not _build_task.done()
+
+
 def _starting(status: dict[str, Any]) -> bool:
     """The card index or the custom-card refresh is still being built."""
-    building = _build_task is not None and not _build_task.done()
-    return building or status["state"] == "loading"
+    return index_building() or status["state"] == "loading"
 
 
 def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:

@@ -14,9 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import floor_registry as fr
 
 from custom_components.ha_mcp_tools.websocket_api import constants
 from ha_mcp._vendor.fastmcp import Client, FastMCP
@@ -318,23 +316,16 @@ async def test_without_the_component_the_inventory_comes_from_rest(
 @pytest.mark.usefixtures("stored")
 @pytest.mark.legacy_component_fallback
 async def test_partial_component_inventory_falls_back_to_rest(
-    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
-    area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
 ) -> None:
     """A registry the component cannot read makes its search partial; the
     tool must not take that page as the whole inventory."""
-    floor = floor_registry.async_create("Ground")
-    area = area_registry.async_create("Living", floor_id=floor.floor_id)
-    entity_registry.async_update_entity("scene.movie", area_id=area.id)
-
     with (
         patch.object(
-            fr.FloorRegistry,
-            "async_get_floor",
-            side_effect=RuntimeError("floor registry unavailable"),
+            entity_registry,
+            "async_get",
+            side_effect=RuntimeError("entity registry unavailable"),
         ),
         _spy(component_core_client, "get_states") as states,
     ):

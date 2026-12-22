@@ -3247,6 +3247,11 @@ exceptions:
 - path: src/ha_mcp/tools/search/component.py
   rule: result-prose
   symbol: _component_listing_metadata
+  expr: 'payload[''message''] = f''No area or floor has this ID, name or alias: {area}'''
+  reason: HA-MCP's own message about its area_filter; Core's find_areas and find_floors return nothing for an unknown name and say no more.
+- path: src/ha_mcp/tools/search/component.py
+  rule: result-prose
+  symbol: _component_listing_metadata
   expr: 'payload[''message''] = f''No {qualifier}entities found in area: {area}'''
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/search/entities.py

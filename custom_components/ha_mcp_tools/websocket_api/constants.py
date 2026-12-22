@@ -75,7 +75,7 @@ ALL_SEARCH_TYPES = [
     SEARCH_TYPE_HELPER,
     SEARCH_TYPE_CONFIG_ENTRY,
 ]
-# raw_config surfaces reached via each domain's EntityComponent in hass.data.
+# Searched in the configurations Core's own tools return.
 CONFIG_SEARCH_TYPES = (
     SEARCH_TYPE_AUTOMATION,
     SEARCH_TYPE_SCRIPT,

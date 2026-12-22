@@ -314,14 +314,14 @@ Design notes that are load-bearing:
 * **Data minimization.** Flow-helper indexing reads ``ConfigEntry.options`` /
   ``title`` only — **never** ``ConfigEntry.data`` (integration credentials).
 * **Search result bodies come from saved editor definitions.** Search matches
-  automations, scripts and scenes against their loaded configuration. When
+  automations, scripts and scenes against what Core's own tools return. When
   requested, automation and script bodies come from the editor file with YAML
   tags preserved. A package match directs callers to ``ha_config_get_yaml``
   for the source. Scenes return metadata only.
 * **Resolved secrets are scrubbed from the match corpus.** Because YAML bodies
   (and flow-helper options) can hold ``!secret`` values resolved to plaintext,
   a body leaf that exactly equals a ``secrets.yaml`` value is dropped before
-  scoring (:func:`_load_secret_values`) — otherwise a query equal to a suspected
+  matching (:func:`_load_secret_values`) — otherwise a query equal to a suspected
   secret would confirm it via ``match_in_config`` (a probe oracle). Blocked, not
   merely unemitted.
 * **Event-loop hygiene.** Every registry/state join is a pure in-memory read

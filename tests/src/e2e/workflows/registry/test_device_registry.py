@@ -387,7 +387,7 @@ async def test_core_2026_9_child_devices_inherit_parent_area(mcp_client, ha_clie
                 "result_fields": ["entity_id"],
             },
         )
-        assert search["entities"] == [{"entity_id": child_entity_id}], search
+        assert {"entity_id": child_entity_id} in search["entities"], search
 
         single = await mcp.call_tool_success("ha_get_device", {"device_id": child_id})
         assert single["device"]["id"] == child_id

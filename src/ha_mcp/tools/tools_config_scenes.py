@@ -154,7 +154,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         search_in_config: Annotated[
             bool,
             Field(
-                description="Also search full stored scene attribute values within a bounded scan"
+                description="Also search the scenes' configuration, attribute values included"
             ),
         ] = False,
         limit: Annotated[

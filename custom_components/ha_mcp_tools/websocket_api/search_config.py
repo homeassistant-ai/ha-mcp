@@ -10,7 +10,6 @@ from homeassistant.core import HomeAssistant
 from ..helper_collections import collection_owner, storage_helper_domains
 from .constants import (
     ENTITY_COMPONENTS_KEY,
-    FLOW_HELPER_DOMAINS,
     MAX_BODY_BYTES,
 )
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM
@@ -29,8 +28,8 @@ from .secrets import _scrub_secret_values
 def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool:
     """Whether a key or value anywhere in ``data`` contains the query.
 
-    A string equal to a resolved ``!secret`` never matches, so a search cannot
-    confirm a guessed secret.
+    A value equal to a resolved ``!secret`` never matches, so a search cannot
+    confirm a guessed secret, nor a number digit by digit.
     """
     if isinstance(data, Mapping):
         return any(
@@ -40,7 +39,7 @@ def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool
         )
     if isinstance(data, (list, tuple)):
         return any(contains(item, query_lower, secret_values) for item in data)
-    if data is None or (isinstance(data, str) and data in secret_values):
+    if data is None or (not isinstance(data, bool) and str(data) in secret_values):
         return False
     return query_lower in str(data).lower()
 
@@ -61,8 +60,8 @@ def search_config_surface(
     saved_bodies: dict[str, dict[str, Any]] | None,
     references: set[str],
     configs: Mapping[str, dict[str, Any]],
-    secret_values: frozenset[str] = frozenset(),
-    omit: Callable[[Any], bool] | None = None,
+    secret_values: frozenset[str],
+    omit: Callable[[Any], bool] | None,
 ) -> list[dict[str, Any]]:
     """One config domain's loaded entities that the query finds: by name as
     Core's name search finds them, or by text in ``configs``, the
@@ -98,8 +97,8 @@ def search_config_surface(
         state = hass.states.get(entity_id)
         name = state.name if state else entity_id
         item_id = entity.unique_id or (config or {}).get("id")
-        # Search matches the running configuration. Return the editor's saved
-        # definition by ID; Core can normalize action syntax during loading.
+        # Return the editor's saved definition by ID; Core can normalize action
+        # syntax during loading.
         body = saved_bodies.get(str(item_id)) if saved_bodies and item_id else None
         running = getattr(entity, "raw_config", None)
         if omit is not None and omit((entity_id, name, config, running, body)):
@@ -216,10 +215,10 @@ def _search_helpers(
     match_all: bool,
     include_config: bool,
     references: set[str],
-    secret_values: frozenset[str] = frozenset(),
-    flow_domains: frozenset[str] = FLOW_HELPER_DOMAINS,
-    custom_domains: frozenset[str] = frozenset(),
-    omit: Callable[[Any], bool] | None = None,
+    secret_values: frozenset[str],
+    flow_domains: frozenset[str],
+    custom_domains: frozenset[str],
+    omit: Callable[[Any], bool] | None,
 ) -> list[dict[str, Any]]:
     """Index collection helpers (states) + flow helpers (config-entry options),
     plus the YAML groups and persons in ``references`` (Core's Related set),
@@ -233,8 +232,8 @@ def _search_helpers(
     """
     results: list[dict[str, Any]] = []
 
-    # Collection helpers: entities in the state machine, matched on entity_id /
-    # friendly_name AND the searchable config body. That body is the stored
+    # Collection helpers: entities in the state machine, matched by Core's name
+    # search AND on the searchable config body. That body is the stored
     # helper (a schedule's weekday blocks, an input_select's stored ``options``
     # + ``initial``, …), falling back to the live state attributes for a helper
     # with no config (see _helper_bodies). The name still comes from the CURRENT
@@ -273,7 +272,11 @@ def _search_helpers(
                 "match_in_name": match_in_name,
                 "match_in_config": match_in_config,
                 "match_in_references": False,
-                **({"config": body or None} if include_config else {}),
+                **(
+                    {"config": _scrub_secret_values(body, secret_values) or None}
+                    if include_config
+                    else {}
+                ),
             }
         )
 
@@ -338,13 +341,9 @@ def _search_flow_helpers(
         if domain not in flow_domains:
             continue
         title = getattr(entry, "title", None) or ""
-        # ``ConfigEntry.options`` is a ``MappingProxyType`` in live HA, not a
-        # ``dict``; the old ``isinstance(..., dict)`` guard silently dropped it to
-        # ``{}``, so a flow helper's body (a template's ``state``, a group's
-        # members, …) was never indexed and ``match_in_config`` could never fire.
-        # Accept any ``Mapping`` so the persisted options are searchable and
-        # emittable under ``include_config`` — except a custom-only domain's,
-        # which stay unread (see ``_flow_helper_domains``).
+        # ``ConfigEntry.options`` is a ``MappingProxyType``, so accept any
+        # ``Mapping``; a custom-only domain's stay unread (see
+        # ``_flow_helper_domains``).
         raw_options = getattr(entry, "options", None)
         options = (
             dict(raw_options)

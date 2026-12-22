@@ -1523,8 +1523,9 @@ async def test_exact_area_id_short_circuits_fuzzy_aggregation(
     mcp_client, two_areas_with_shared_prefix
 ):
     """When ``area_filter`` is a literal area_id from
-    ``ha_list_floors_areas``, exact match wins — fuzzy aggregation of
-    sibling areas is suppressed. Pre-fix a query like
+    ``ha_list_floors_areas``, exact match wins — the fuzzy aggregation
+    of sibling areas, which only the route without the component has, is
+    suppressed. Pre-fix a query like
     ``bedroom_y_<suffix>`` would also partial_ratio-match its sibling
     ``bedroom_x_<suffix>`` (and the seeded ``bedroom`` area), surfacing
     every sibling area's entities under the supposedly-specific id."""
@@ -1598,8 +1599,8 @@ async def test_area_only_aggregates_all_matched_areas_issue_1170(
 
 @pytest.mark.asyncio
 async def test_search_concat_token_elision_issue_1170(mcp_client):
-    """End-to-end pipeline preserves the BM25 concat-token enrichment so
-    a separator-elided query (``bedlight``) lands on its target
+    """Without the component BM25's concat-token enrichment, with it the
+    frontend's search: a separator-elided query (``bedlight``) lands on its target
     (``light.bed_light``). Unit coverage exists in
     ``test_bm25_search.TestFuzzySearcherIssue1170::
     test_finding_2_elided_separator_query_finds_target_uniquely``;
@@ -1774,7 +1775,7 @@ async def test_search_include_hidden_false_filters_issue_1170(
 
 @pytest.mark.asyncio
 async def test_search_fuzzy_mode_penalises_hidden_issue_1170(mcp_client, hidden_helper):
-    """Fuzzy mode applies the same hidden-score penalty.
+    """Without the component, fuzzy mode applies the same hidden-score penalty.
 
     Default-True ``exact_match`` and the fuzzy path are SEPARATE code
     paths in search/modes.py — substring matching vs ``smart_entity_search``
@@ -1819,8 +1820,8 @@ async def test_search_fuzzy_mode_penalises_hidden_issue_1170(mcp_client, hidden_
 @pytest.mark.asyncio
 async def test_search_area_only_penalises_hidden_issue_1170(mcp_client):
     """Area branch (``area_filter`` only, no query) keeps hidden entities
-    in the area's bucket but applies the score penalty so visible peers
-    sort above them. ``include_hidden=False`` filters them out entirely.
+    in the area's bucket; without the component the score penalty sorts
+    visible peers above them. ``include_hidden=False`` filters them out entirely.
     """
     suffix = uuid.uuid4().hex[:8]
     area_name = f"e2e_1170_areahidden_{suffix}"
@@ -1899,8 +1900,8 @@ async def test_search_area_only_penalises_hidden_issue_1170(mcp_client):
 
 @pytest.mark.asyncio
 async def test_search_area_filtered_query_penalises_hidden_issue_1170(mcp_client):
-    """area_filter + query exercises a SEPARATE code path from the
-    plain area_only branch — `_hidden_by` is plumbed through
+    """Without the component, area_filter + query takes a SEPARATE code path
+    from the plain area_only branch — `_hidden_by` is plumbed through
     ``get_entities_by_area`` → ``entities_for_search`` enrichment →
     BM25 ``hidden_flags``. A regression in any of those hops would
     silently drop the penalty without breaking the simpler tests.
@@ -2009,8 +2010,8 @@ async def test_search_area_filtered_query_penalises_hidden_issue_1170(mcp_client
 
 @pytest.mark.asyncio
 async def test_search_domain_listing_penalises_hidden_issue_1170(mcp_client):
-    """Empty-query + domain_filter (the domain_listing branch) also
-    applies the hidden score penalty so visible domain entries sort
+    """Without the component, empty-query + domain_filter (the domain_listing
+    branch) also applies the hidden score penalty so visible domain entries sort
     above hidden ones, and ``include_hidden=False`` filters them out.
     """
     suffix = uuid.uuid4().hex[:8]

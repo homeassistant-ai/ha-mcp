@@ -22,6 +22,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
+from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
@@ -313,3 +315,118 @@ async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
     assert result["entities"] == [{"entity_id": "light.lamp"}]
     assert result["partial"] is True
     assert result["partial_reason"].count("out of memory") == 2
+
+
+async def test_a_label_finds_the_entities_core_reaches_through_it(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    label_registry: lr.LabelRegistry,
+) -> None:
+    """Core follows a label on an area, and on a device to its child devices. It
+    leaves out hidden and disabled entities, which the search still lists."""
+    label = label_registry.async_create("Quasarzone").label_id
+    attic = area_registry.async_create("Attic", labels={label})
+    config_entry = add_test_entry(hass)
+    strip = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "s")}, name="Strip"
+    )
+    device_registry.async_update_device(strip.id, labels={label})
+    outlet = device_registry.async_get_or_create_child(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "s1")},
+        name="Outlet",
+        parent_device_id=strip.id,
+    )
+    for name, device_id in (("lamp", None), ("spare", None), ("outlet", outlet.id)):
+        entity_registry.async_get_or_create(
+            "switch",
+            "test",
+            name,
+            suggested_object_id=name,
+            device_id=device_id,
+            config_entry=config_entry,
+        )
+        hass.states.async_set(f"switch.{name}", "on")
+    entity_registry.async_update_entity("switch.lamp", area_id=attic.id)
+    entity_registry.async_update_entity(
+        "switch.spare", area_id=attic.id, hidden_by=er.RegistryEntryHider.USER
+    )
+
+    result = await search(query="quasarzone")
+
+    assert sorted(_ids(result)) == ["switch.lamp", "switch.outlet", "switch.spare"]
+
+
+async def test_equal_matches_come_in_cores_order(
+    search: Search, entity_registry: er.EntityRegistry
+) -> None:
+    """Core's search orders a rank by name, whatever the registry's order."""
+    for name in ("Zeta lamp", "alpha lamp", "Mid lamp"):
+        entity_registry.async_get_or_create(
+            "light", "test", name, original_name=name, disabled_by=_USER
+        )
+
+    result = await search(query="lamp", include_disabled=True)
+
+    assert [hit["name"] for hit in result["entities"]] == [
+        "alpha lamp",
+        "Mid lamp",
+        "Zeta lamp",
+    ]
+
+
+async def test_an_exact_entity_id_needs_no_close_spellings(
+    hass: HomeAssistant, search: Search
+) -> None:
+    for number in (1, 2):
+        hass.states.async_set(f"sensor.kitchen_temperature_{number}", "20")
+
+    result = await search(query="sensor.kitchen_temperature_1")
+
+    assert _ids(result) == ["sensor.kitchen_temperature_1"]
+
+
+async def test_a_changed_frontend_answer_is_reported(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A frontend whose search wraps its hits gives no IDs, not no matches."""
+    monkeypatch.setattr(FrontendBuild, "run_expression", lambda *_: [None])
+    hass.states.async_set("light.bed_light", "on", {"friendly_name": "Bed Light"})
+
+    result = await search(query="bed ligt")
+
+    assert result["entities"] == []
+    assert "not an entity" in result["partial_reason"]
+    assert "words spread over" in result["partial_reason"]
+
+
+async def test_one_search_gives_the_frontend_one_deadline(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two deadlines in a row outlast the server's wait and lose Core's hits."""
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    deadlines: list[float] = []
+
+    async def late(_hass: Any, deadline: float, *_: Any) -> None:
+        deadlines.append(deadline)
+        raise TimeoutError
+
+    monkeypatch.setattr(search_sources, "_in_frontend", late)
+
+    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
+
+    assert result["entities"] == [{"entity_id": "light.lamp"}]
+    assert len(deadlines) == 2
+    assert deadlines[0] == deadlines[1]
+
+
+async def test_an_area_filter_that_names_nothing_says_so(
+    search: Search, area_registry: ar.AreaRegistry
+) -> None:
+    area_registry.async_create("Kitchen")
+
+    assert "No area or floor" in (await search(area_filter="Kichen"))["message"]
+    assert "No entities found" in (await search(area_filter="Kitchen"))["message"]

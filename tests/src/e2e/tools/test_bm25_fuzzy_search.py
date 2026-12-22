@@ -1,7 +1,8 @@
 """
 E2E tests for BM25 fuzzy search (issue #851).
 
-Tests that BM25 scoring improves search quality for:
+BM25 serves these without the component; with it Home Assistant's own searches
+must meet the same expectations:
 - Multi-word queries where terms exist but are not adjacent (the "dryer override" case)
 - Underscore/space equivalence in tokenization
 - Noise reduction (returning 0 instead of hundreds of false positives)

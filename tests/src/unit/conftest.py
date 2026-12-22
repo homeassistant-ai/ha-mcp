@@ -296,7 +296,7 @@ def _ssl_without_truststore_injection() -> None:
 @pytest.fixture(autouse=True)
 def _no_frontend_engine_kept_by_the_test() -> Iterator[None]:
     """Core's test plugin ends the threads a test started, the frontend
-    engine's among them; the next test on the worker builds its own."""
+    engine's among them; no later test may use that dead engine."""
     yield
     if cards := sys.modules.get("custom_components.ha_mcp_tools.card_definitions"):
         cards.reset_card_definitions_state()

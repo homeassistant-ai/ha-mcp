@@ -1401,7 +1401,7 @@ class EntityTools:
         when it has none), `has_entity_name`, `effective_area_id` (the area Home
         Assistant places the entity in, by its device if it has none itself) with
         its name in `area` and its floor's in `floor`, and `label_names`, the names
-        of the entity's own `labels` (ha_search's `labels` adds its device's).
+        of the entity's own `labels`.
 
         VOICE ASSISTANT EXPOSURE:
         An entry's stored exposure is in its `options`, per assistant;

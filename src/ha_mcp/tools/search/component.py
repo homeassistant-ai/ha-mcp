@@ -26,8 +26,6 @@ from ..component_api import (
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
-    _COMPONENT_RECORD_KEYS,
-    _COMPOSED_NAME_FIELD,
     _registry_fields,
     _requested_membership,
 )
@@ -179,37 +177,11 @@ class _DashboardLeg:
     error: str | None = None
 
 
-def _apply_entity_window(req: _ResolvedSearch, windowed: dict[str, Any]) -> None:
-    """Re-slice the over-fetched entity surface onto the caller's page.
-
-    The window fetch over-fetches every surface the request names. Entity
-    records merge with nothing, so their page is the same slice applied
-    server-side. ``entity_total_matches`` is a corpus total and
-    pagination-independent, so ``entity_has_more`` is recomputed against it
-    (and pinned, so the shaping helper never falls back to the sliced length).
-
-    No CURRENT request gets past the early return: the split needs an explicit
-    ``search_types``, which pins the call config-only
-    (``_compute_eligibility``), so the window carries no entity surface at all.
-    This is the guard that keeps the window honest if that eligibility ever
-    admits one — without it the entity page would silently be the whole
-    ``[0, offset + limit)`` prefix.
-    """
-    if not req.registry_eligible:
-        return
-    entities = _as_record_list(windowed.get("entities"))
-    total = int(windowed.get("entity_total_matches", len(entities)) or 0)
-    page = entities[req.offset : req.offset + req.limit]
-    windowed["entities"] = page
-    windowed["entity_total_matches"] = total
-    windowed["entity_has_more"] = (req.offset + len(page)) < total
-
-
 def _merge_sort_key(record: dict[str, Any]) -> str:
-    """Mirror of the component's ``_sort_key`` config tiebreak, dashboards added.
+    """Mirror of the component's ``_sort_key``, dashboards added.
 
     The component cuts its window by ``_sort_key``,
-    ``str(entity_id or id or name or entry_id or "")``
+    ``str(entity_id or name or entry_id or "")``
     (``custom_components/ha_mcp_tools/websocket_api/search.py``); those fields ride
     the wire records unchanged, so the merge reproduces the exact order that
     decided window membership. Dashboard records are outside the component
@@ -218,7 +190,6 @@ def _merge_sort_key(record: dict[str, Any]) -> str:
     """
     return str(
         record.get("entity_id")
-        or record.get("id")
         or record.get("name")
         or record.get("entry_id")
         or record.get("url_path")
@@ -245,7 +216,7 @@ def _merge_dashboard_window(
     boundary repeat on one page and vanish from the next as ``offset`` grows.
 
     Returns the component result rewritten for the caller's page — buckets
-    sliced, entity records re-sliced, totals and ``*_has_more`` recomputed —
+    sliced, the config total and ``config_has_more`` recomputed —
     plus the dashboards page.
     """
     tagged: list[tuple[str, dict[str, Any]]] = [
@@ -272,7 +243,6 @@ def _merge_dashboard_window(
     windowed["config_has_more"] = (req.offset + len(page)) < total or bool(
         component_result.get("config_has_more")
     )
-    _apply_entity_window(req, windowed)
 
     dashboards_page = [rec for name, rec in page if name == "dashboards"]
     if not req.include_config:
@@ -415,7 +385,8 @@ def _component_entity_search_mode(req: _ResolvedSearch) -> str:
 def _component_listing_metadata(
     req: _ResolvedSearch, payload: dict[str, Any], component_result: dict[str, Any]
 ) -> None:
-    """Preserve public listing labels and empty-area messages without rescanning."""
+    """Echo the domain and area filter, name the matched areas, and say when they
+    hold nothing or the filter names no area."""
     domain = _normalized_domain_filter(req.domain_filter)
     if domain:
         payload["domain_filter"] = domain
@@ -423,7 +394,10 @@ def _component_listing_metadata(
     if area:
         payload["area_filter"] = area
         payload["area_names"] = component_result.get("area_names", [])
-        if not payload["total_matches"]:
+        # A floor without areas and an unreadable registry have a warning of their own.
+        if not payload["area_names"] and not component_result.get("warnings"):
+            payload["message"] = f"No area or floor has this ID, name or alias: {area}"
+        elif not payload["total_matches"]:
             qualifier = f"{domain} " if domain else ""
             payload["message"] = f"No {qualifier}entities found in area: {area}"
 
@@ -441,8 +415,8 @@ def _shape_component_search_response(
     Projection (``result_fields`` on entity records, ``fields`` on the
     response), by-domain grouping, and the flat pagination / partial-mirror
     finalisation all stay server-side and reuse the same helpers the legacy
-    path uses (``_apply_search_outcome`` and friends), so the shape is
-    identical to the legacy response by construction.
+    path uses (``_apply_search_outcome`` and friends), so the envelope
+    is the legacy one; the entity records are the component's own.
 
     ``dashboard_leg`` carries the separately-served dashboards bucket for a
     ``dashboard``-including request (issue #2289); it is injected here, before
@@ -454,33 +428,7 @@ def _shape_component_search_response(
 
     if req.registry_eligible:
         parsed_result_fields = _parse_component_result_fields(req.result_fields)
-        # Base records contain the documented keys plus Core's composed
-        # name where the entity has one.
-        # Requested membership fields append its opt-in metadata.
-        membership = _requested_membership(parsed_result_fields)
-        # An entity outside the registry has no registry fields.
-        registry_fields = _registry_fields(parsed_result_fields)
-        record_keys = (
-            *_COMPONENT_RECORD_KEYS,
-            _COMPOSED_NAME_FIELD,
-            "disabled_by",
-            *membership,
-            *registry_fields,
-        )
-        conditional_keys = {
-            _COMPOSED_NAME_FIELD,
-            "disabled_by",
-            *membership,
-            *registry_fields,
-        }
-        entities = [
-            {
-                key: rec.get(key)
-                for key in record_keys
-                if key not in conditional_keys or key in rec
-            }
-            for rec in _as_record_list(component_result.get("entities"))
-        ]
+        entities = _as_record_list(component_result.get("entities"))
         entity_has_more = bool(component_result.get("entity_has_more", False))
         entity_payload: dict[str, Any] = {
             "results": entities,
@@ -518,9 +466,7 @@ def _shape_component_search_response(
             _component_config_payload(req, component_result, dashboard_leg),
         )
 
-    # The component reports a single overall partial flag (design § 1). In-process
-    # joins are effectively never partial, but a body too large to serialize can
-    # set it — carry it through honestly rather than assuming completeness.
+    # The component reports a single overall partial flag with its reason.
     if component_result.get("partial"):
         response["partial"] = True
         reason = component_result.get("partial_reason")
@@ -687,8 +633,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         A failing component leg takes the taxonomy's legacy fallback, which
         serves the WHOLE call — dashboards bucket included — so the dashboards
         leg is CANCELLED on that failure rather than awaited: the legacy
-        response carries its own dashboards bucket, and on the slow leg shapes
-        (fuzzy, ``include_config``)
+        response carries its own dashboards bucket, and with ``include_config``
         waiting would delay the fallback and then re-walk the same dashboards
         inside it.
 
