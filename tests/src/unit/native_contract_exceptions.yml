@@ -4716,11 +4716,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_dev.py
   rule: refusal
-  symbol: DevTools._require_queue
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''No active approval queue: tool security policies were not enabled when the server started, so the gating middleware and its queue are not wired.'', suggestions=[''Enable enable_tool_security_policies (ha_dev_manage_mcp_server set) and restart the server, then retry.''])'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: refusal
   symbol: DevTools._reset_setting
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{setting!r} is managed by the app (add-on) configuration; change it there or via action='set'.")
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
@@ -4741,19 +4736,9 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_dev.py
   rule: result-prose
-  symbol: DevTools._commit_gate
-  expr: warnings.append("Tool security policies are disabled (enable_tool_security_policies=false); this gate is stored but won't enforce until policies are enabled and the server restarts.")
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: result-prose
   symbol: DevTools._commit_gate_or_flag_partial
   expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f''The security-gate policy write failed: {exc}.{suffix}'', context={''partial_commit'': partial, ''persisted'': data})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: result-prose
-  symbol: DevTools._list_pending
-  expr: '{''note'': ''No active approval queue — tool security policies were not enabled at server startup; nothing is blocked.''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_dev.py
   rule: result-prose
   symbol: DevTools._list_tool_states

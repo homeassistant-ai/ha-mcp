@@ -1,7 +1,6 @@
 """The settings UI serves the live tool-approval routes only where a queue exists.
 
-A missing server and a server running without tool security policies (no
-approval queue) all fall back to stub handlers that answer 503 on the pending,
+Without a server it falls back to stub handlers that answer 503 on the pending,
 approve and deny routes. The decision PIN is a file in the data dir, so the stub
 set serves it for real.
 """
@@ -33,7 +32,7 @@ async def _answer(server, route_name: str) -> httpx.Response:
 
 @pytest.mark.parametrize(
     ("setup", "stub"),
-    [("no_server", True), ("no_queue", True), ("live", False)],
+    [("no_server", True), ("live", False)],
 )
 @pytest.mark.parametrize(
     ("route_name", "live_status"),
@@ -53,16 +52,12 @@ async def test_the_approval_routes_are_live_only_with_a_queue(
     monkeypatch: pytest.MonkeyPatch,
 ):
     server = _server(setup, monkeypatch, core_client)
-    if server is not None:
-        queue = getattr(server, "approval_queue", None)
-        assert (queue is None) is (setup == "no_queue")
-
     response = await _answer(server, route_name)
 
     assert response.status_code == (503 if stub else live_status)
 
 
-@pytest.mark.parametrize("setup", ["no_server", "no_queue", "live"])
+@pytest.mark.parametrize("setup", ["no_server", "live"])
 async def test_the_decision_pin_route_answers_in_every_mode(
     setup: str, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ):

@@ -604,7 +604,7 @@ class TestListTools:
         monkeypatch: pytest.MonkeyPatch,
         policies: bool,
     ) -> None:
-        """The gate is wired at startup only, whatever the saved flag says now."""
+        """An agent reads here whether a gate it sees holds calls."""
         server = serve(monkeypatch, core_client, policies=policies)
         result = await DevTools(core_client, server=server).ha_dev_manage_mcp_server(
             action="list_tools"

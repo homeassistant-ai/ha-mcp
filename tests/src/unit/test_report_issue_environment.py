@@ -27,7 +27,7 @@ from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp import __version__
 from ha_mcp._vendor import websockets as vendored_websockets
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.config import get_global_settings
+from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import server_version, tools_bug_report
 from ha_mcp.tools.bug_report_config import collect_config_toggles
 from ha_mcp.utils.data_paths import get_data_dir
@@ -136,7 +136,9 @@ async def test_unreachable_home_assistant_keeps_every_failed_probe_visible(
     for label in ("Home Assistant Install", "Supervisor"):
         assert report_line(report, label).startswith("unknown (system_health/info")
     assert "could not be verified" in report_line(report, "ha-mcp Version")
-    assert report_line(report, "Tool Policy") == "unreadable (invalid JSON)"
+    assert report_line(report, "Tool Policy") == (
+        "unreadable (invalid JSON), switched off"
+    )
 
 
 async def test_unanswered_state_read_keeps_the_rest_of_the_install(
@@ -156,18 +158,6 @@ async def test_unanswered_state_read_keeps_the_rest_of_the_install(
     assert report_line(report, "Entity Count") == "Unknown"
 
 
-async def test_report_works_when_the_policy_package_cannot_load(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The server keeps running when the policy package fails to import, and
-    that is exactly when a report is needed."""
-    monkeypatch.setitem(sys.modules, "ha_mcp.policy.persistence", None)
-
-    report = await report_issue(core_client)
-
-    assert report_line(report, "Tool Policy") == "unreadable (ModuleNotFoundError)"
-
-
 async def test_a_policy_that_fails_its_schema_is_reported_as_that(
     core_client: HomeAssistantClient,
 ) -> None:
@@ -176,8 +166,25 @@ async def test_a_policy_that_fails_its_schema_is_reported_as_that(
     report = await report_issue(core_client)
 
     assert report_line(report, "Tool Policy") == (
-        "unreadable (schema validation failed)"
+        "unreadable (schema validation failed), switched off"
     )
+
+
+@pytest.mark.parametrize(
+    ("switch", "state"), [("false", "switched off"), ("true", "active")]
+)
+async def test_the_report_says_whether_the_policy_is_in_force(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    switch: str,
+    state: str,
+) -> None:
+    monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", switch)
+    reset_global_settings()
+
+    report = await report_issue(core_client)
+
+    assert report_line(report, "Tool Policy").endswith(f", {state}")
 
 
 def test_toggles_carry_the_beta_flags_and_count_the_tool_lists(

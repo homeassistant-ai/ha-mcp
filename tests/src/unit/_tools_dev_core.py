@@ -10,6 +10,7 @@ upstream, served over loopback HTTP at ``SUPERVISOR_BASE_URL``.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -65,8 +66,7 @@ def serve(
     *,
     policies: bool = False,
 ) -> HomeAssistantSmartMCPServer:
-    """The real server with developer mode on; with ``policies`` its approval
-    queue is wired, as when security policies were on at startup."""
+    """The real server with developer mode on, and policies with ``policies``."""
     monkeypatch.setenv(FEATURE_FLAG, "true")
     if policies:
         monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
@@ -164,5 +164,10 @@ async def supervisor(
     served_at = await aiohttp_client(app)
     monkeypatch.setenv("SUPERVISOR_TOKEN", "supervisor-token-for-tests")
     monkeypatch.setenv("SUPERVISOR_BASE_URL", str(served_at.make_url("")).rstrip("/"))
+    # start.py sets it from the saved option, and a save or an import updates it.
+    monkeypatch.setenv(
+        "ENABLE_TOOL_SECURITY_POLICIES",
+        os.environ.get("ENABLE_TOOL_SECURITY_POLICIES", "false"),
+    )
     reset_global_settings()
     return upstream

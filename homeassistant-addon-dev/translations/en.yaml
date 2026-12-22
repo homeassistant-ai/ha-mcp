@@ -60,8 +60,7 @@ configuration:
       etc.) behind user approval. When a guarded tool is called, the agent tells the
       user to open the Tool Security Policies tab in the web UI and click Approve
       before the call proceeds. Per-tool rules with optional argument conditions are
-      configured in the Tool Security Policies tab. Off by default. Requires restart
-      to take effect.
+      configured in the Tool Security Policies tab. Off by default.
   enable_security_policy_tool:
     name: Let AI agents edit tool security policies
     description: 'Registers the ha_manage_security_policy tool, which lets connected

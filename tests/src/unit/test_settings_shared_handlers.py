@@ -262,8 +262,8 @@ class TestFeatureFlagFile:
     @pytest.mark.parametrize(
         ("content", "warning"),
         [
-            pytest.param("{not valid", "not valid JSON", id="not-json"),
-            pytest.param("[1,2,3]", "not a JSON object", id="not-an-object"),
+            pytest.param("{not valid", "cannot be read (Expecting", id="not-json"),
+            pytest.param("[1,2,3]", "cannot be read (a JSON list", id="not-an-object"),
         ],
     )
     def test_an_unreadable_file_warns_and_falls_back(
