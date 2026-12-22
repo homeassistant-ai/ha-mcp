@@ -21,7 +21,7 @@ from .app_supervisor_calls import (
 )
 from .component_advice import component_remedy
 from .component_api import ask_component
-from .helpers import raise_tool_error, structured_error_body
+from .helpers import extract_tool_error_message, raise_tool_error
 
 
 async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
@@ -134,8 +134,7 @@ async def list_addons(
             try:
                 reply = await _supervisor_api_call(client, f"/addons/{slug}/stats")
             except ToolError as exc:
-                body = structured_error_body(exc)
-                reason = body["error"]["message"] if body else exc
+                reason = extract_tool_error_message(exc)
                 stats_warnings.append(
                     f"Statistics unavailable for app {slug!r}: {reason}"
                 )

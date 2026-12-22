@@ -13,8 +13,7 @@ import json
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -27,11 +26,19 @@ from ha_mcp.utils.usage_logger import get_recent_logs
 
 from .._real_server import build_server
 from .._redaction_registry import clean_registry as clean_registry
-from .._tools_addons_core import options_refusal
+from .._tools_addons_core import SLUG, Route, options_refusal
+from .._tools_addons_core import core_route as core_route
+from .._tools_addons_core import core_supervisor as core_supervisor
+from .._tools_addons_core import supervisor as supervisor
+from .._tools_addons_core import target_app as target_app
 
 # As Core passes it on: without Supervisor's error key.
-REASON = "App core_mosquitto has invalid options: Unknown secret 'pw'"
-REFUSAL = options_refusal({"password": "q7w", "name": 'a "b"'}, REASON)
+REASON = f"App {SLUG} has invalid options: Unknown secret 'pw'"
+REFUSAL = options_refusal(
+    {"customize": {"active": False}, "password": "q7w", "name": 'a "b"'}, REASON
+)
+# Supervisor's refusal of a setting that is no app option.
+REFUSED_SETTING = "extra keys not allowed @ data['mqtt']. Got {'host': 'a'}"
 
 
 async def _get_state(
@@ -137,34 +144,35 @@ async def test_refused_app_options_in_an_answer_are_shown_only_with_redaction_of
     monkeypatch: pytest.MonkeyPatch,
     redact: bool,
 ) -> None:
-    hass.states.async_set("sensor.log", "on", {"line": REFUSAL, "ok": "x"})
+    hass.states.async_set("sensor.log", "on", {"lines": [REFUSAL, REFUSED_SETTING]})
 
     text, structured = await _get_state(
         core_client, monkeypatch, "sensor.log", redact=redact
     )
 
     shown = f"{REASON}. Got {REDACTED_OPTIONS}" if redact else REFUSAL
-    assert structured["data"]["attributes"] == {"line": shown, "ok": "x"}
-    assert json.loads(text)["data"]["attributes"] == {"line": shown, "ok": "x"}
+    lines = {"lines": [shown, REFUSED_SETTING]}
+    assert structured["data"]["attributes"] == lines
+    assert json.loads(text)["data"]["attributes"] == lines
 
 
 @pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_refused_app_options_in_a_tool_error_are_shown_only_with_redaction_off(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    redact: bool,
+    core_route: Route, monkeypatch: pytest.MonkeyPatch, redact: bool
 ) -> None:
-    async def start(_call: ServiceCall) -> None:
-        raise HomeAssistantError(f"Failed to start app: {REFUSAL}")
-
-    hass.services.async_register("hassio", "app_start", start)
+    core_route.supervisor.running()
+    core_route.supervisor.refuse(
+        "POST",
+        f"/addons/{SLUG}/start",
+        REFUSAL,
+        error_key="app_configuration_invalid_error",
+    )
 
     text, _ = await _call(
-        core_client,
+        core_route.client,
         monkeypatch,
         "ha_call_service",
-        {"domain": "hassio", "service": "app_start"},
+        {"domain": "hassio", "service": "app_start", "data": {"app": SLUG}},
         redact,
     )
 

@@ -68,17 +68,9 @@ JOB_COLLISION_RETRY_MAX_DELAY = 5.0
 _SUPERVISOR_SLUG_PATTERN = re.compile(r"[-_.A-Za-z0-9]+\Z")
 
 
-def _is_valid_supervisor_slug(value: str) -> bool:
-    """Return whether a value is safe as one Supervisor path segment."""
-    return (
-        value not in {".", ".."}
-        and _SUPERVISOR_SLUG_PATTERN.fullmatch(value) is not None
-    )
-
-
 def _validate_supervisor_slug(value: str, parameter: str = "slug") -> None:
     """Reject values that could escape a Supervisor path segment."""
-    if _is_valid_supervisor_slug(value):
+    if value not in {".", ".."} and _SUPERVISOR_SLUG_PATTERN.fullmatch(value):
         return
     raise_tool_error(
         create_validation_error(

@@ -219,8 +219,8 @@ def _validate_addon_access(
                 context={"slug": slug},
             )
         )
-    # Supervisor's address for an app without a container. A request to it would
-    # reach the sender's own host instead of the app.
+    # Supervisor's address for an app it knows no container network of. A request
+    # to it would reach the sender's own host instead of the app.
     if addon.get("ip_address") == "0.0.0.0":
         raise_tool_error(
             create_error_response(

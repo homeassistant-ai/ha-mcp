@@ -218,6 +218,7 @@ class TestListings:
         body = await rejected_call_body(read(core_route.client, **arguments))
 
         assert f"cannot use {names}: " in body["error"]["message"]
+        assert body["parameter"] == names.split(maxsplit=1)[0]
         assert core_route.supervisor.requests == []
 
     async def test_an_app_that_failed_is_not_counted_as_stopped(

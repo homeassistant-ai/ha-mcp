@@ -65,7 +65,11 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
-from .error_wording import QUOTED_REFUSED_OPTIONS, REFUSED_MAPPING
+from .error_wording import (
+    QUOTED_REFUSED_OPTIONS,
+    REFUSED_MAPPING,
+    quotes_refused_options,
+)
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -298,26 +302,23 @@ def redact_refused_options(text: str) -> str:
     return REFUSED_MAPPING.sub(REDACTED_OPTIONS, text)
 
 
-def _hide_quoted_options(obj: Any) -> Any:
-    """``obj`` without the options in each refusal of them that it quotes.
+def _hide_quoted_options(text: str) -> str:
+    """``text`` without the options in each refusal of them that it quotes.
 
     Core passes such a refusal on, in a service error or its log, without
     Supervisor's key. JSON text is parsed first: the options end with their
     string, not with the line.
     """
-    if isinstance(obj, dict):
-        return {key: _hide_quoted_options(value) for key, value in obj.items()}
-    if isinstance(obj, list):
-        return [_hide_quoted_options(item) for item in obj]
-    if not isinstance(obj, str) or not QUOTED_REFUSED_OPTIONS.search(obj):
-        return obj
+    if not quotes_refused_options(text):
+        return text
     try:
-        parsed = json.loads(obj)
+        parsed = json.loads(text)
     except ValueError:
-        return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", obj)
-    if isinstance(parsed, str):
-        return json.dumps(_hide_quoted_options(parsed))
-    return json.dumps(_hide_quoted_options(parsed), indent=2, ensure_ascii=False)
+        return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", text)
+    hidden = scrub_obj(parsed, ())
+    if isinstance(hidden, str):
+        return json.dumps(hidden)
+    return json.dumps(hidden, indent=2, ensure_ascii=False)
 
 
 def _redact_addon_options(
@@ -653,12 +654,14 @@ def clear_known_secret_values() -> None:
 
 
 def scrub_text(text: str, secrets: Sequence[str]) -> str:
-    """Replace every occurrence of each known secret with ``<redacted>``.
+    """Replace every occurrence of each known secret with ``<redacted>``, after
+    the app options in each refusal of them that ``text`` quotes.
 
     ``secrets`` must be ordered longest-first (``known_secret_values``
     provides that) so a secret that is a substring of another cannot leave
     fragments behind.
     """
+    text = _hide_quoted_options(text)
     for secret in secrets:
         if secret in text:
             text = text.replace(secret, REDACTED_KNOWN)
@@ -714,9 +717,7 @@ def scrub_known_secrets(text: str) -> str:
     replaced, while the flag is on."""
     if not redaction_enabled():
         return text
-    return scrub_text(
-        _hide_quoted_options(text), with_serialized_variants(known_secret_values())
-    )
+    return scrub_text(text, with_serialized_variants(known_secret_values()))
 
 
 class RedactSecretsMiddleware(Middleware):
@@ -753,10 +754,7 @@ class RedactSecretsMiddleware(Middleware):
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
-                    exc.args = tuple(
-                        scrub_obj(_hide_quoted_options(arg), secrets)
-                        for arg in exc.args
-                    )
+                    exc.args = tuple(scrub_obj(arg, secrets) for arg in exc.args)
             raise
         if not redaction_enabled():
             return result
@@ -765,14 +763,12 @@ class RedactSecretsMiddleware(Middleware):
         for block in getattr(result, "content", None) or []:
             text = getattr(block, "text", None)
             if isinstance(text, str):
-                scrubbed = scrub_text(_hide_quoted_options(text), secrets)
+                scrubbed = scrub_text(text, secrets)
                 if scrubbed != text:
                     block.text = scrubbed
         structured = getattr(result, "structured_content", None)
         if structured is not None:
-            result.structured_content = scrub_obj(
-                _hide_quoted_options(structured), secrets
-            )
+            result.structured_content = scrub_obj(structured, secrets)
         return result
 
     async def _redact_config_credentials(self, result: Any) -> None:

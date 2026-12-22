@@ -179,6 +179,10 @@ REFUSED_MAPPING = re.compile(r"(?<=\. Got )\{.*")
 QUOTED_REFUSED_OPTIONS = re.compile(rf"({_INVALID_OPTIONS}.*?\. Got )\{{.*")
 
 
+def quotes_refused_options(text: str) -> bool:
+    return QUOTED_REFUSED_OPTIONS.search(text) is not None
+
+
 def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:
     """The plain 404 of the Supervisor's router for a path it does not serve;
     Core's bridge relays the text as ``unknown_error`` and drops the status."""

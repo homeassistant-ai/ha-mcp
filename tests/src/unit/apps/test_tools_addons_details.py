@@ -95,7 +95,7 @@ async def test_a_long_changelog_is_cut(component_route: Route) -> None:
     result = await read(component_route.client, slug=SLUG, include=["changelog"])
 
     assert TRUNCATED in result["changelog"]
-    assert result["changelog"].count("x") < TEXT_LIMIT
+    assert len(result["changelog"]) <= TEXT_LIMIT
 
 
 async def test_an_app_that_cannot_be_installed_says_why(

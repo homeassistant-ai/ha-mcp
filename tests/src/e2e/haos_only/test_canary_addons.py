@@ -5,7 +5,7 @@ booted HAOS image with the curated app set installed by ``build_image.py``.
 The testcontainer suite cannot run these checks against a real Supervisor
 because its partial mock covers only a few direct REST endpoints.
 
-Seven concrete assertions:
+Eight concrete assertions:
 1. ``ha_get_app`` (default listing) contains every entry from ``ADDONS``,
    by display name.
 2. ``ha_get_app(slug=core_mosquitto)`` returns Supervisor-backed detail.
@@ -16,6 +16,8 @@ Seven concrete assertions:
 6. The Marketplace is loaded and reachable through its MCP tool in the
    emitted image.
 7. Supervisor words its refusal of an app's options as the redaction expects.
+8. The component reads an app's changelog, documentation, availability and
+   options check from the real Supervisor.
 """
 
 from __future__ import annotations
@@ -110,7 +112,7 @@ async def test_supervisor_app_details_via_component(mcp_client: Any) -> None:
 
 
 async def test_refused_app_options_are_worded_as_the_redaction_expects(
-    mcp_client: Any,
+    mcp_client: Any, ha_container_with_fresh_config: dict[str, Any]
 ) -> None:
     """``redact_secrets`` finds the options in a refusal by Supervisor's wording.
 
@@ -122,6 +124,9 @@ async def test_refused_app_options_are_worded_as_the_redaction_expects(
         checked = await mcp.call_tool_failure(
             "ha_manage_app", {"slug": "core_mosquitto", "options": options}
         )
+        assert REFUSED_MAPPING.search(checked["error"]["message"]), checked
+        if ha_container_with_fresh_config["backend"] == "haos_inaddon":
+            return  # Supervisor refuses ``supervisor/api`` from an app
         # As Core relays a refused save: without Supervisor's error key.
         saved = await mcp.call_tool_failure(
             "ha_call_service",
@@ -135,7 +140,6 @@ async def test_refused_app_options_are_worded_as_the_redaction_expects(
             },
         )
 
-    assert REFUSED_MAPPING.search(checked["error"]["message"]), checked
     assert QUOTED_REFUSED_OPTIONS.search(saved["error"]["message"]), saved
 
 
