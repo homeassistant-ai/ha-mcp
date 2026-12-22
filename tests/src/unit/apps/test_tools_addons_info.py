@@ -203,6 +203,23 @@ class TestListings:
 
         assert [app["slug"] for app in result["addons"]] == ["abc_puppet"]
 
+    async def test_a_query_matches_the_name_or_the_description_in_any_case(
+        self, core_route: Route
+    ) -> None:
+        blank = _store_app("core_other", "1.0", None)
+        apps = [
+            replace(blank, slug="by_name", name="MQTT Broker"),
+            replace(blank, slug="by_description", description="Runs a Broker"),
+            blank,
+        ]
+        store = StoreInfo(repositories=[], addons=apps)
+        core_route.supervisor.answer("GET", "/store", store.to_dict())
+
+        result = await read(core_route.client, source="available", query="bROKER")
+
+        found = [app["slug"] for app in result["addons"]]
+        assert found == ["by_name", "by_description"]
+
     @pytest.mark.parametrize(
         ("names", "arguments"),
         [
@@ -954,6 +971,17 @@ class TestRedaction:
 
         assert result["addon"]["options"] == {"maybe_pw": REDACTED_SET}
         assert len(result["warnings"]) == 1
+
+    async def test_the_default_options_of_an_app_not_installed_are_shown(
+        self, core_route: Route, redact_on: None, fresh_secrets: None
+    ) -> None:
+        """They come from the app's published configuration, not from a user."""
+        core_route.supervisor.not_installed(password="", port=1883)
+
+        result = await read(core_route.client, slug=SLUG)
+
+        assert result["addon"]["options"] == {"password": "", "port": 1883}
+        assert "warnings" not in result
 
     async def test_an_app_without_options_needs_no_warning(
         self, core_route: Route, redact_on: None, fresh_secrets: None

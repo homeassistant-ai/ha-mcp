@@ -90,30 +90,34 @@ async def test_a_known_secret_in_a_state_is_shown_only_with_redaction_off(
     assert f'"attributes":{{"token":"{shown}","ok":"x"}}' in text
 
 
+@pytest.mark.parametrize("secret", ["secretvalue1", "müller1234"])
 @pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_a_known_secret_in_a_tool_error_is_shown_only_with_redaction_off(
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     redact: bool,
+    secret: str,
 ) -> None:
-    register_known_secret_values(["secretvalue1"])
+    """A tool error is JSON in which a letter such as ü is escaped."""
+    register_known_secret_values([secret])
 
     text, _ = await _get_state(
-        core_client, monkeypatch, "sensor.secretvalue1", redact=redact
+        core_client, monkeypatch, f"sensor.{secret}", redact=redact
     )
 
-    shown = REDACTED_KNOWN if redact else "secretvalue1"
+    shown = REDACTED_KNOWN if redact else json.dumps(secret)[1:-1]
     assert f'"message": "Entity \'sensor.{shown}\' not found"' in text
 
 
+@pytest.mark.parametrize("secret", ['pass"word\\x', 'Müller"1234'])
 async def test_a_secret_with_quotes_is_scrubbed_from_the_json_text_too(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    secret: str,
 ) -> None:
     """The text block is the answer's JSON, where a quote or backslash in
-    the secret is escaped."""
-    secret = 'pass"word\\x'
+    the secret is escaped and a letter such as ü is not."""
     hass.states.async_set("sensor.vault", "on", {"token": secret})
     register_known_secret_values([secret])
 

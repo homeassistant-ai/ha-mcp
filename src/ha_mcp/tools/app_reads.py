@@ -92,7 +92,8 @@ def reject_unused_filters(
     repository: str | None,
     query: str | None,
 ) -> None:
-    """Refuse the arguments the asked read would otherwise ignore."""
+    """Refuse a filter or statistics the asked read has no use for. ``source``
+    beside ``slug`` is allowed: the app's details are the same whatever it says."""
     unused = [
         name
         for name, value, wanted in (
@@ -132,7 +133,9 @@ async def list_addons(
         async def _with_stats(addon: dict[str, Any]) -> dict[str, Any]:
             slug = addon["slug"]
             try:
-                reply = await _supervisor_api_call(client, f"/addons/{slug}/stats")
+                reply = await _supervisor_api_call(
+                    client, f"/addons/{slug}/stats", refusal_expected=True
+                )
             except ToolError as exc:
                 reason = extract_tool_error_message(exc)
                 stats_warnings.append(

@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from aiohasupervisor.models.addons import AddonsConfigValidate, StoreAddonComplete
+from aiohasupervisor.models.addons import AddonsConfigValidate
 
 from ha_mcp.config import get_global_settings
 from ha_mcp.redaction import REDACTED_OPTIONS, REDACTED_SET
@@ -63,8 +63,7 @@ async def test_a_store_apps_changelog_is_supervisors_answer(
     """Supervisor's info on an app that is not installed has no ``changelog``
     flag, so only its answer says whether there is one."""
     sup = component_route.supervisor
-    info = StoreAddonComplete.from_dict(app_info(SLUG) | {"installed": False})
-    sup.answer("GET", f"/addons/{SLUG}/info", info.to_dict())
+    sup.not_installed()
     sup.reply("GET", CHANGELOG, text="## 2.0\n- New broker")
 
     result = await read(component_route.client, slug=SLUG, include=["changelog"])

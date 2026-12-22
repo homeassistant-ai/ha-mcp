@@ -27,6 +27,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import pytest
+from aiohasupervisor.models import AddonState
 from homeassistant.core import HomeAssistant
 
 from .._core_client import routed_client as routed_client
@@ -680,6 +681,18 @@ class TestWhyCollectionStopped:
         assert (result["truncated"], result["message_count"]) == (True, 1)
         assert "message_limit" in result["hint"]
         assert "messages" not in result
+
+    @pytest.mark.parametrize("frames", [[], ['"' * 30_000]], ids=["empty", "too-large"])
+    async def test_the_result_comes_with_the_apps_state(
+        self, core_route: Route, frames: list[str | bytes]
+    ) -> None:
+        """Core closes the socket of a stopped app without an error."""
+        core_route.supervisor.running(state=AddonState.STOPPED)
+        core_route.target.frames = frames
+
+        result = await manage(core_route.client, slug=SLUG, path="/ws", websocket=True)
+
+        assert (result["closed_by"], result["state"]) == ("server_closed", "stopped")
 
     async def test_a_result_too_large_still_says_what_was_sent(
         self, core_route: Route

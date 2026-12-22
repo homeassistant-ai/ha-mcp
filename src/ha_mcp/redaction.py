@@ -253,6 +253,9 @@ def redact_addon_info(addon: dict[str, Any]) -> tuple[dict[str, Any], list[str]]
     schema = addon.get("schema")
     if not isinstance(options, dict) or not options:
         return addon, []
+    if addon.get("installed") is False:
+        # The defaults from the app's published configuration; none is saved.
+        return addon, []
     slug = addon["slug"]
     listed = _operator_listed_option_keys(slug)
     if not isinstance(schema, list) or not schema:
@@ -316,10 +319,7 @@ def _hide_quoted_options(text: str) -> str:
         parsed = json.loads(text)
     except ValueError:
         return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", text)
-    hidden = scrub_obj(parsed, ())
-    if isinstance(hidden, str):
-        return json.dumps(hidden)
-    return json.dumps(hidden, indent=2, ensure_ascii=False)
+    return json.dumps(scrub_obj(parsed, ()), indent=2, ensure_ascii=False)
 
 
 def _redact_addon_options(
@@ -675,18 +675,19 @@ def with_serialized_variants(secrets: Sequence[str]) -> tuple[str, ...]:
     FastMCP serializes a dict response into its text content block, so a
     secret containing a quote, backslash, or newline appears there in its
     JSON-escaped form (``abc\\"def``) — a raw-value scrub would miss it.
-    ToolError payloads are JSON strings with the same property.
+    ToolError payloads are JSON strings with the same property. FastMCP keeps a
+    non-ASCII character as it is, a ToolError payload escapes it.
     """
     variants = set(secrets)
     for secret in secrets:
-        escaped = json.dumps(secret)[1:-1]
-        if escaped != secret:
-            variants.add(escaped)
+        variants.add(json.dumps(secret)[1:-1])
+        variants.add(json.dumps(secret, ensure_ascii=False)[1:-1])
     return tuple(sorted(variants, key=len, reverse=True))
 
 
 def scrub_obj(obj: Any, secrets: Sequence[str]) -> Any:
-    """Recursively scrub known secret values from a JSON-shaped object.
+    """Recursively scrub known secret values, and the app options in each
+    refusal of them that a string quotes, from a JSON-shaped object.
 
     Dict keys are scrubbed too (a key can carry a secret); when two scrubbed
     keys collide, later ones get a deterministic ``#N`` suffix so no entry is

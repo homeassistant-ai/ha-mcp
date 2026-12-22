@@ -3911,11 +3911,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: result-prose
-  symbol: _resolve_http_route
-  expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f"App (add-on) ''{addon_name}'' is missing ip_address", context={''slug'': addon.get(''slug''), ''ip_address'': addon_ip})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_addons.py
-  rule: result-prose
   symbol: _send_app_http
   expr: 'create_error_response(ErrorCode.TIMEOUT_OPERATION, f"Operation ''app (add-on) API call to {addon_name!r}'' timed out after {timeout}s", details=f''path={path}, method={method}'', context={''slug'': slug, ''path'': path, ''operation'': f"app (add-on) API call to ''{addon_name}''", ''timeout_seconds'': timeout, ''direct_port'': bool(port)}, suggestions=addon_connection_failure_suggestions(client, port, slug, timed_out=True))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -3949,6 +3944,16 @@ exceptions:
   symbol: _truncate_http_response
   expr: '{''message'': f''The JSON object ({len(serialized)} bytes) exceeds the {MAX_RESPONSE_SIZE // 1024}KB limit.''}'
   reason: Discloses an HA-MCP response or workload bound.
+- path: src/ha_mcp/tools/tools_addons.py
+  rule: result-prose
+  symbol: _send_app_http
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Connection to ''{addon_name}'' broke off before a full answer: {e!s}", suggestions=[''The app (add-on) may have acted on it; check first''], context={''slug'': slug, ''path'': path})'
+  reason: 'HA-MCP''s own HTTP request to the app ended without an answer, so neither the app nor Home Assistant has a message to pass on; it carries the HTTP client''s reason.'
+- path: src/ha_mcp/tools/tools_addons.py
+  rule: result-prose
+  symbol: _validate_addon_access
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' is not installed", suggestions=[f"Install the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''install'')"], context={''slug'': slug})'
+  reason: 'Reports Supervisor''s own installed: false for this app, read live from /addons/<slug>/info; an app that is not installed has no address or ingress entry to send the request to.'
 - path: src/ha_mcp/tools/tools_addons.py
   rule: result-prose
   symbol: _validate_addon_access
