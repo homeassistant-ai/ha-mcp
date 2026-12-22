@@ -6,7 +6,9 @@ from typing import Any
 def job_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     """The job's steps in file order, those inside a ``parallel`` group included.
 
-    A scan of ``job["steps"]`` itself passes over a group's members."""
+    For a scan that must not miss a step: ``job["steps"]`` hides a group's
+    members. The members run at the same time, so a test of the order of two
+    steps reads ``job["steps"]``."""
     return [
         step
         for entry in job.get("steps") or []

@@ -442,7 +442,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
     assert resolver["outputs"] == {
         "superfluous": "${{ steps.compare.outputs.superfluous }}"
     }
-    compare = next(step for step in job_steps(resolver) if step.get("id") == "compare")
+    compare = next(step for step in resolver["steps"] if step.get("id") == "compare")
     assert "version.home-assistant.io/beta.json" in compare["run"]
     assert "version.home-assistant.io/stable.json" in compare["run"]
     assert '["supervisor"]' in compare["run"]
@@ -473,7 +473,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
                 "not after a superseding run cancels the workflow, and never "
                 "when the compare job failed or found beta equal to stable"
             )
-        steps = job_steps(job)
+        steps = job["steps"]
 
         resolve = next(
             step
@@ -552,7 +552,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
             assert "targets+=(/tmp/haos-beta-test-image.qcow2)" in diagnostics_script
 
         stable = _workflow(_WORKFLOW_DIR / _STABLE_WORKFLOW)
-        stable_steps = job_steps(stable["jobs"][stable_job_id])
+        stable_steps = stable["jobs"][stable_job_id]["steps"]
         stable_build = next(
             step
             for step in stable_steps
@@ -599,7 +599,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
     resolver = workflow["jobs"]["resolve-beta"]
     resolve = next(
         step
-        for step in job_steps(resolver)
+        for step in resolver["steps"]
         if "version.home-assistant.io/beta.json" in str(step.get("run", ""))
     )
     assert '["homeassistant"]["default"]' in resolve["run"], (
@@ -642,7 +642,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
         assert workflow_pins == pins, (
             f"{pinned_workflow} pins {workflow_pins} but the fixtures run {pins}"
         )
-    checkout = job_steps(resolver)[0]
+    checkout = resolver["steps"][0]
     assert str(checkout.get("uses", "")).startswith("actions/checkout@")
     assert checkout["with"]["sparse-checkout"] == "tests/test_constants.py"
     # A single-file pattern needs non-cone mode; actions/checkout defaults
@@ -695,7 +695,7 @@ def test_container_beta_resolver_across_stable_promotion(
     full lanes skip only the image the stable lanes already run, through the
     weeks a stable release spends in the beta channel."""
     workflow = _workflow(_WORKFLOW_DIR / _CONTAINER_BETA_WORKFLOW)
-    steps = job_steps(workflow["jobs"]["resolve-beta"])
+    steps = workflow["jobs"]["resolve-beta"]["steps"]
     resolver = next(step["run"] for step in steps if step.get("id") == "versions")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_constants.py").write_text(
@@ -815,7 +815,7 @@ def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     again while reporting a beta run.
     """
     job = _workflow(_WORKFLOW_DIR / "pr.yml")["jobs"]["unit-tests-beta"]
-    steps = job_steps(job)
+    steps = job["steps"]
     resolve = next(step for step in steps if step.get("id") == "beta")
     assert "version.home-assistant.io/beta.json" in resolve["run"]
     assert "pyproject.toml" in resolve["run"], (

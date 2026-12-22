@@ -95,6 +95,10 @@ def test_docs_size_check_enforces_root_instruction_budgets() -> None:
 
 def test_clean_tree_validators_precede_pr_controlled_execution() -> None:
     """ORDER IS LOAD-BEARING: uv sync runs the PR's own PEP 517 backend."""
+    top_level = [_step_name(step) for step in _fast_checks_job()["steps"]]
+    assert {"HACS validation", "Hassfest"} <= set(top_level), (
+        "a validator inside a parallel group runs beside the group's other steps"
+    )
     names = [_step_name(step) for step in _steps()]
     hassfest = names.index("Hassfest")
     hacs = names.index("HACS validation")
