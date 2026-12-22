@@ -3,18 +3,12 @@
 import logging
 import re
 from collections.abc import Collection, Iterable, Iterator
-from enum import StrEnum
-from typing import Any, Literal
+from typing import Any
 
 from ..tools.coercion import loads_if_json_container_str
-from .model import Policy, Predicate, Rule
+from .model import Policy, Predicate, RetiredArgumentRule, Rule, Verdict
 
 logger = logging.getLogger(__name__)
-
-
-class Verdict(StrEnum):
-    ALLOW = "allow"
-    REQUIRE_APPROVAL = "require_approval"
 
 
 def normalize_stringified_containers(value: Any) -> Any:
@@ -378,31 +372,6 @@ def match_rule(
     return all(
         match_predicate(p, args) or match_predicate(p, captured) for p in rule.when
     )
-
-
-class RetiredArgumentRule(Rule):
-    """A rule that gates a call only because it reads ``retired_argument``,
-    which its tool no longer takes (``_retired_argument``)."""
-
-    retired_argument: str
-
-
-def matched_rule_payload(
-    rule: Rule, *, mode: Literal["python", "json"] = "python"
-) -> dict[str, Any]:
-    """The ``matched_rule`` an approval names, with the reason a stale rule
-    gated the call; ``mode`` is each predicate's ``model_dump`` mode."""
-    payload: dict[str, Any] = {
-        "tool_name": rule.tool_name,
-        "when": [p.model_dump(mode=mode) for p in rule.when],
-    }
-    if isinstance(rule, RetiredArgumentRule):
-        payload["reason"] = (
-            f"{rule.tool_name} no longer takes the argument "
-            f"'{rule.retired_argument}' this rule reads, so the rule can never "
-            "match and holds every call of the tool instead; rewrite or remove it"
-        )
-    return payload
 
 
 def find_matching_rule(

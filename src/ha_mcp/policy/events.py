@@ -16,8 +16,7 @@ import anyio
 
 from ..client.rest_client import HomeAssistantAdminRequiredError
 from .approval_queue import PendingApproval
-from .evaluator import matched_rule_payload
-from .model import Rule
+from .model import Rule, matched_rule_payload
 
 if TYPE_CHECKING:
     from ..client.rest_client import HomeAssistantClient

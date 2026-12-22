@@ -53,7 +53,7 @@ _FILES = {
     "features": _FEATURE_FLAG_OVERRIDE_FILENAME,
     "backup": _BACKUP_OVERRIDE_FILENAME,
 }
-# They gate tool calls, so an import replaces them only after every other step.
+# They gate tool calls, so an import replaces them only after every other file.
 GATE_SECTIONS = frozenset({"policy", "visibility"})
 OTHER_SECTIONS = frozenset(_FILES) - GATE_SECTIONS
 _FEATURE_TYPES = {row.field: row.ftype for row in FEATURE_FLAG_FIELDS}
@@ -323,7 +323,7 @@ def _file_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
 
 
 @dataclass
-class _DocumentChange:
+class DocumentChange:
     key: str
     previous: dict[str, Any] | None
     written: dict[str, Any] | None
@@ -332,7 +332,7 @@ class _DocumentChange:
 
 @dataclass
 class ServerSettingsChanges:
-    documents: list[_DocumentChange]
+    documents: list[DocumentChange]
     restart_required: bool
 
 
@@ -348,7 +348,7 @@ def _next_revision(
 
 
 def _undo_documents(
-    directory: Path, changes: list[_DocumentChange], *, published: bool
+    directory: Path, changes: list[DocumentChange], *, published: bool
 ) -> bool:
     """Attempt every undo under the caller's file lock and report completeness."""
     complete = True
@@ -436,14 +436,14 @@ def restore_server_settings(
             raise ChangeRefused("This import may not make these changes")
         for key in _FILES.keys() - set(sections if sections is not None else _FILES):
             incoming[key] = old_content[key]
-        changed: list[_DocumentChange] = []
+        changed: list[DocumentChange] = []
         try:
             for key, name in _FILES.items():
                 value = incoming[key]
                 if old_content[key] == value:
                     continue
                 path = data_dir / name
-                change = _DocumentChange(
+                change = DocumentChange(
                     key, previous[key], _next_revision(key, value, previous[key])
                 )
                 _replace(path, change.written)

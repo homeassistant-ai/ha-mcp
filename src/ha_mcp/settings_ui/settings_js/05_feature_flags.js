@@ -17,7 +17,7 @@ const FEATURE_META = {
   },
   enable_tool_security_policies: {
     label: "Enable Tool Security Policies (advanced)",
-    help: "Gate high-stakes tool calls (lock/alarm control, automation writes, etc.) behind user approval. When a guarded tool is called, the agent tells the user to open the Tool Security Policies tab in the web UI and click Approve before the call proceeds. Per-tool rules with optional argument conditions are configured in the Tool Security Policies tab. Off by default. Requires restart to take effect.",
+    help: "Gate high-stakes tool calls (lock/alarm control, automation writes, etc.) behind user approval. When a guarded tool is called, the agent tells the user to open the Tool Security Policies tab in the web UI and click Approve before the call proceeds. Per-tool rules with optional argument conditions are configured in the Tool Security Policies tab. Off by default.",
   },
   read_only_mode: {
     label: "Read Only Mode",
@@ -313,7 +313,10 @@ function renderFeatureFlags(flags) {
           };
           renderFeatureFlags(_lastFeatureFlags);
         }
-        saveFeatureFlag(fieldName, input.checked);
+        saveFeatureFlag(fieldName, input.checked).then(saved => {
+          // The policy switch applies right away, failsafe mode included.
+          if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
+        });
       });
       const slider = document.createElement('span');
       slider.className = 'slider';
@@ -635,9 +638,11 @@ async function saveFeatureFlag(fieldName, value) {
   // banner. Same UX as the Tools tab. In standalone modes the restart
   // button is hidden (no supervisor to drive it) but the banner still
   // surfaces "restart required" as guidance.
-  updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
   if (data?.restart_required) {
+    updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
     markRestartRequired();
+  } else {
+    updateStatus(t('status.saved', {}, 'Saved.'), true);
   }
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what

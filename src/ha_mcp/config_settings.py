@@ -526,7 +526,7 @@ class Settings(BaseSettings):
     # tool calls through a per-tool policy with out-of-band web-UI approval
     # (issue #966). Disabled by default.
     enable_tool_security_policies: Annotated[
-        bool, Setting(surface="feature", app=_ALL_FLAVORS)
+        bool, Setting(surface="feature", app=_ALL_FLAVORS, applies_live=True)
     ] = Field(False, alias="ENABLE_TOOL_SECURITY_POLICIES")
 
     # Security-policy editing tool (issue #2148) — registers

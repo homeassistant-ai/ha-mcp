@@ -443,6 +443,11 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
 
+`tests/logger_registry_snapshot.py` lets a background thread name its first
+logger while pytest 9.2.0 walks the logger registry, which otherwise fails the
+test with "dictionary changed size during iteration". Remove it with the pytest
+release that walks a snapshot.
+
 `tests/stale_bundle_guard.py` fails a test that uses the component's built
 bundle while it is missing or was built from another `src/ha_mcp` or
 `wheels.json`: the test would run the earlier build's code. A test uses it

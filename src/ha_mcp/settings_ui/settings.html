@@ -195,17 +195,24 @@
   </span>
   <button class="restart-btn" id="restartBtn" style="display:none" data-i18n="actions.restart_addon">Restart App (add-on)</button>
 </div>
+<div class="pin-notice error" id="settingsFileNotice" role="alert" aria-live="assertive"></div>
+<div class="pin-notice error" id="policyFailsafeNotice" role="alert" aria-live="assertive" data-i18n="policies.failsafe">
+  Tool Security Policies failed to load when HA-MCP started, so HA-MCP is in
+  failsafe mode: your rules are not used, and every tool call except tool search
+  and managing approvals needs your approval on the Tool Security Policies tab.
+  Check the HA-MCP log for the error.
+</div>
 <div class="panel active" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" tabindex="0">
   <div class="readonly-notice" id="sharedSettingsNotice">
     <span data-i18n-html="notice.shared_settings">
       Server-wide features (Tool Search, YAML config editing, filesystem tools, etc.) appear in both the
       <strong>Server Settings</strong> tab and the app (add-on) Configuration page; they're the same settings
       either way. Either surface stays in sync with the other after the app (add-on) restarts.
-      Changes require HA-MCP to be restarted.
+      Most changes require HA-MCP to be restarted.
     </span>
     <span hidden data-i18n-html="notice.embedded_settings">
       Manage server-wide features such as Tool Search, YAML config editing, and filesystem tools in
-      <strong>Server Settings</strong>. Restart HA-MCP to apply changes. For connection settings and the
+      <strong>Server Settings</strong>. Most changes apply after an HA-MCP restart. For connection settings and the
       startup notification, open the integration page and select the gear next to <strong>HA-MCP Server</strong>.
     </span>
     <div>
@@ -255,8 +262,8 @@
       <path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/>
     </svg>
     <div class="ha-alert-body" data-i18n="server.auto_save_notice">
-      Settings on this tab save automatically. Changes take effect only after
-      you restart the App (add-on) (applies them server-side) and reconnect or
+      Settings on this tab save automatically. Most changes take effect only
+      after you restart the App (add-on) (applies them server-side) and reconnect or
       refresh the MCP server in your AI client (reloads the tool list), e.g.
       refresh tool list on claude.ai; in ChatGPT open Settings, then the
       plugin settings, select the connector and click Refresh tools;
@@ -378,9 +385,8 @@
         <div class="feature-name" id="policy-master-label" data-i18n="policies.global.enabled.label">Enable Tool Security Policies</div>
         <div class="feature-help" data-i18n="policies.global.enabled.help">
           Master switch. Mirrors the toggle in Server Settings. Off by
-          default. Toggle on and restart the App (add-on) to activate the
-          gating middleware. While off, the rules below persist but
-          aren't enforced.
+          default. Takes effect right away. While off, the rules below
+          persist but aren't enforced.
         </div>
         <div class="feature-locked-note" id="policy-master-locked" style="display:none"></div>
       </div>
@@ -425,8 +431,8 @@
         the loop, gate the tool BEFORE you enable it: on the Tools tab,
         switch on "security gated" for Manage Security Policy. That rule can
         be authored while the tool is still off, and it enforces once the
-        master switch above is on and the server has restarted. Restart the
-        App (add-on) after toggling either switch.
+        master switch above is on. Restart the app (add-on) after toggling
+        this switch.
       </div>
     </div>
     <div class="feature-row">
@@ -487,6 +493,11 @@
           <span class="slider"></span>
         </label>
       </div>
+    </div>
+    <div class="pin-notice error" id="policyEventsFailedNotice" role="alert" aria-live="assertive" data-i18n="policies.global.event_decisions.failed">
+      Approving from Home Assistant events failed to load when HA-MCP started,
+      so it does not work. Your rules still apply: approve or deny on this tab.
+      Check the HA-MCP log for the error.
     </div>
     <div class="ha-alert ha-alert-warning" role="note">
       <svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

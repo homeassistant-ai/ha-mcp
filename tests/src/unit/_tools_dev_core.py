@@ -65,8 +65,7 @@ def serve(
     *,
     policies: bool = False,
 ) -> HomeAssistantSmartMCPServer:
-    """The real server with developer mode on; with ``policies`` its approval
-    queue is wired, as when security policies were on at startup."""
+    """The real server with developer mode on, and policies with ``policies``."""
     monkeypatch.setenv(FEATURE_FLAG, "true")
     if policies:
         monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")

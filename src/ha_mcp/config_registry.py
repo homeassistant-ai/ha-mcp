@@ -26,6 +26,7 @@ __all__ = [
     "BETA_FEATURE_FIELDS",
     "EXTERNAL_ONLY_FEATURE_FIELDS",
     "FEATURE_FLAG_FIELDS",
+    "LIVE_FEATURE_FIELDS",
     "SETTING_BOUNDS",
     "ADVANCED_SETTINGS_BOUNDS",
     "_ADVANCED_SETTINGS_CHOICES",
@@ -261,6 +262,11 @@ ADVANCED_RESTART_REQUIRED: frozenset[str] = frozenset(
     name
     for name, _field, setting in _settings_of("advanced")
     if setting.restart_required
+)
+
+# Feature flags that the running server follows without a restart.
+LIVE_FEATURE_FIELDS: frozenset[str] = frozenset(
+    name for name, _field, setting in _settings_of("feature") if setting.applies_live
 )
 
 # Advanced fields that are also app options. In addon mode, start.py writes

@@ -1,6 +1,7 @@
 """Pydantic models for tool security policies."""
 
 import re
+from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import (
@@ -200,3 +201,33 @@ def bare_rule_gates(policy: Policy, tool: str) -> bool:
     if policy.rule_effect == "allow":
         return tool not in bare and "*" not in bare
     return tool in bare
+
+
+class Verdict(StrEnum):
+    ALLOW = "allow"
+    REQUIRE_APPROVAL = "require_approval"
+
+
+class RetiredArgumentRule(Rule):
+    """A rule that gates a call only because it reads ``retired_argument``,
+    which its tool no longer takes (``_retired_argument``)."""
+
+    retired_argument: str
+
+
+def matched_rule_payload(
+    rule: Rule, *, mode: Literal["python", "json"] = "python"
+) -> dict[str, Any]:
+    """The ``matched_rule`` an approval names, with the reason a stale rule
+    gated the call; ``mode`` is each predicate's ``model_dump`` mode."""
+    payload: dict[str, Any] = {
+        "tool_name": rule.tool_name,
+        "when": [p.model_dump(mode=mode) for p in rule.when],
+    }
+    if isinstance(rule, RetiredArgumentRule):
+        payload["reason"] = (
+            f"{rule.tool_name} no longer takes the argument "
+            f"'{rule.retired_argument}' this rule reads, so the rule can never "
+            "match and holds every call of the tool instead; rewrite or remove it"
+        )
+    return payload

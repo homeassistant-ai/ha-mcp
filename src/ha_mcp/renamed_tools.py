@@ -36,9 +36,10 @@ the old parameter name callable for a client that has not re-listed, and
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
+
+from .utils.result_warnings import add_result_warning
 
 # Retired tool name -> the name that serves it today.
 RENAMED_TOOLS: dict[str, str] = {
@@ -224,20 +225,4 @@ def add_stale_list_warning(result: Any, renames: Sequence[tuple[str, str]]) -> N
         f"refresh it ({CLIENT_TOOL_LIST_REFRESH_STEPS}), then start a new "
         "conversation."
     )
-    structured = getattr(result, "structured_content", None)
-    if isinstance(structured, dict):
-        result.structured_content = {
-            **structured,
-            "warnings": [*(structured.get("warnings") or []), warning],
-        }
-    for block in getattr(result, "content", None) or []:
-        text = getattr(block, "text", None)
-        if not isinstance(text, str):
-            continue
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            parsed["warnings"] = [*(parsed.get("warnings") or []), warning]
-            block.text = json.dumps(parsed)
+    add_result_warning(result, warning)

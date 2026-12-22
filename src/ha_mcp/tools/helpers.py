@@ -758,6 +758,15 @@ def clear_or_keep(value: str | None, param_name: str) -> str | None:
     return None if value is None else clearable_value(value, param_name) or ""
 
 
+class ServerTools:
+    """Base of the tools that also read the running server."""
+
+    def __init__(self, client: Any, server: Any | None = None) -> None:
+        self._client = client
+        # ``None`` only as a fallback: the registry always passes the server.
+        self._server = server
+
+
 def register_tool_methods(mcp: Any, instance: Any) -> None:
     """Register all @tool-decorated methods from a class instance with the MCP server.
 

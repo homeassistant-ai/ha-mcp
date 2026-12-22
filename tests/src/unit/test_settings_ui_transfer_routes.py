@@ -27,7 +27,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.config import reset_global_settings
+from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import component_api, tools_filesystem
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
@@ -284,6 +284,22 @@ async def test_standalone_server_imports_settings_exported_from_local_stdio(
     }
 
 
+async def test_importing_only_the_policy_switch_asks_for_no_restart(
+    settings_world: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+) -> None:
+    """The running server reads the switch on every call."""
+    _write(settings_world, "feature_flags.json", {"redact_secrets": True})
+    bundle = await _export(monkeypatch, core_client)
+    bundle["server_settings"]["features"]["enable_tool_security_policies"] = True
+
+    response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+    assert response.json()["restart_required"] is False
+    assert get_global_settings().enable_tool_security_policies is True
+
+
 class TestInsideTheApp:
     @pytest.fixture
     def app(
@@ -311,6 +327,41 @@ class TestInsideTheApp:
             "auto_backup_retain_per_entity": 9
         }
 
+    async def test_importing_only_the_policy_switch_asks_for_no_restart(
+        self,
+        app: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """The export also names every other app option, unchanged."""
+        options = {"enable_tool_search": True, "enable_tool_security_policies": False}
+        app.answer(*SELF_INFO, app_info(options=options))
+        # The import sets this variable itself; monkeypatch restores it.
+        monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "false")
+        reset_global_settings()
+        app.answer(*SELF_OPTIONS)
+        bundle = await _export(monkeypatch, core_client)
+        bundle["server_settings"]["features"]["enable_tool_security_policies"] = True
+
+        response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+        assert response.json()["restart_required"] is False
+
+    async def test_a_flag_this_app_has_no_option_for_still_asks_for_the_restart(
+        self,
+        app: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """The app reads such a flag from the file, at its next start."""
+        bundle = await _export(monkeypatch, core_client)
+        bundle["server_settings"]["features"]["enable_code_mode"] = True
+
+        response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+        assert response.json()["restart_required"] is True
+        assert app.sent(*SELF_OPTIONS) == []
+
     async def test_import_writes_the_app_options_it_changes(
         self,
         app: Supervisor,
@@ -329,6 +380,35 @@ class TestInsideTheApp:
             "enable_tool_search": True,
             "auto_backup_retain_per_entity": 30,
         }
+
+    async def test_an_import_that_cannot_save_the_rules_keeps_the_app_options(
+        self,
+        app: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """On a full disk it reported a failure and left the policies off."""
+        app.answer(*SELF_OPTIONS)
+        monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
+        reset_global_settings()
+        bundle = await _export(monkeypatch, core_client)
+        bundle["server_settings"]["features"] = {"enable_tool_search": False}
+        bundle["server_settings"]["policy"] = {"wait_seconds": 12}
+        replace = os.replace
+
+        def disk_full(source: Any, target: Any) -> None:
+            if Path(target).name == "tool_policy.json":
+                raise OSError(errno.ENOSPC, "No space left on device")
+            replace(source, target)
+
+        monkeypatch.setattr(os, "replace", disk_full)
+        response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+        assert (response.status_code, response.json()["error"]) == (
+            500,
+            "restore_failed",
+        )
+        assert app.sent(*SELF_OPTIONS) == []
 
     async def test_supervisor_refusing_the_options_restores_the_files(
         self,

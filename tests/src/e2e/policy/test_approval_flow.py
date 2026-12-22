@@ -112,10 +112,7 @@ async def policy_enabled_mcp(ha_container_with_fresh_config, monkeypatch, tmp_pa
     ha_client = HomeAssistantClient(base_url=base_url, token=token)
 
     server = HomeAssistantSmartMCPServer(client=ha_client)
-    assert getattr(server, "approval_queue", None) is not None, (
-        "ENABLE_TOOL_SECURITY_POLICIES=true did not register an ApprovalQueue; "
-        "verify _apply_tool_security_policies ran successfully."
-    )
+    assert not server.policies_failsafe, "the policies failed to load"
 
     handlers = build_policy_handlers(
         data_dir=tmp_path,

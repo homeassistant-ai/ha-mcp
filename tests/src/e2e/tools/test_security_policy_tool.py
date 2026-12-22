@@ -233,9 +233,7 @@ async def self_gated_policy_mcp(ha_container_with_fresh_config, monkeypatch, tmp
         token=container_info.get("token", TEST_TOKEN),
     )
     server = HomeAssistantSmartMCPServer(client=ha_client)
-    assert getattr(server, "approval_queue", None) is not None, (
-        f"{POLICIES_FLAG}=true did not register an ApprovalQueue"
-    )
+    assert not server.policies_failsafe, "the policies failed to load"
 
     client = Client(server.mcp)
     async with client:

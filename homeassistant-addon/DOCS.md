@@ -426,7 +426,7 @@ Gates high-stakes tool calls (lock/alarm control, automation writes, etc.) behin
 - Single-user setups where you're comfortable with the LLM acting autonomously
 - You haven't configured any policy rules yet (with no rules, the toggle has no effect — but the runtime cost is small either way)
 
-Off by default. Requires app restart to take effect.
+Off by default. Switching it in the web UI takes effect right away; changing it on the app's Configuration page takes effect when the app restarts or its web UI is next opened. If the part of the app that applies your rules fails to load when it starts, the app runs in failsafe mode: your rules are not used, and every tool call except tool search and managing approvals needs your approval in the web UI. The web UI, the app log and the tool responses say so. Turning this option off lets calls run again, but turning it back on returns to failsafe mode until a restart loads your rules. A corrupt `tool_policy.json` is different: it blocks every tool call until you repair or delete the file.
 
 **Example Configuration:**
 

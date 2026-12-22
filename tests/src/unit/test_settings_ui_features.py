@@ -10,6 +10,7 @@ its parent, and turning a parent off keeps what was saved under it.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from ha_mcp.config import (
 )
 from ha_mcp.server import HomeAssistantSmartMCPServer
 
+from ._policy_load_failure import rules_fail_to_load
 from ._settings_ui_app import app_server, settings_http
 from ._settings_ui_app import settings_world as settings_world
 
@@ -45,6 +47,76 @@ def _stored(tmp_path: Path, **flags: bool) -> None:
 def _on_disk(tmp_path: Path) -> dict[str, Any]:
     saved: dict[str, Any] = json.loads((tmp_path / "feature_flags.json").read_text())
     return saved
+
+
+class TestPolicySwitch:
+    async def test_the_save_asks_for_no_restart(self) -> None:
+        """The running server reads the switch on every call."""
+        response = await _save({"enable_tool_security_policies": True})
+
+        assert response.json()["restart_required"] is False
+        assert get_global_settings().enable_tool_security_policies is True
+
+    async def test_a_flag_saved_with_it_still_asks_for_the_restart(self) -> None:
+        response = await _save(
+            {"enable_tool_security_policies": True, "enable_tool_search": True}
+        )
+
+        assert response.json()["restart_required"] is True
+
+    @pytest.mark.parametrize("contents", [b"{broken", b"[]", b"\xff\xfe{}"])
+    async def test_a_save_refuses_a_settings_file_it_cannot_read(
+        self, tmp_path: Path, contents: bytes
+    ) -> None:
+        """Overwriting it would switch off the policies it may hold."""
+        (tmp_path / "feature_flags.json").write_bytes(contents)
+        reset_global_settings()
+
+        async with settings_http() as http:
+            assert (await http.get(FEATURES)).json()["settings_file_error"]
+        response = await _save({"redact_secrets": False})
+
+        assert response.status_code == 409
+        assert (tmp_path / "feature_flags.json").read_bytes() == contents
+        assert get_global_settings().enable_tool_security_policies is True
+        assert get_global_settings().read_only_mode is True
+
+    async def test_failsafe_mode_is_reported_and_logged(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The user has to learn that their own rules are not in use."""
+        rules_fail_to_load(monkeypatch)
+        broken = app_server(monkeypatch, core_client)
+        assert "Tool Security Policies failed to load" in caplog.text
+
+        async with settings_http(broken) as http:
+            features = (await http.get(FEATURES)).json()
+
+        assert features["policies_failsafe"] is True
+        assert features["event_approvals_failed"] is False
+
+    async def test_failed_event_approvals_are_reported_apart_from_failsafe_mode(
+        self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
+    ) -> None:
+        monkeypatch.setitem(sys.modules, "ha_mcp.policy.decisions", None)
+
+        async with settings_http(app_server(monkeypatch, core_client)) as http:
+            features = (await http.get(FEATURES)).json()
+
+        assert features["event_approvals_failed"] is True
+        assert features["policies_failsafe"] is False
+
+    async def test_a_working_server_is_not_in_failsafe_mode(
+        self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
+    ) -> None:
+        async with settings_http(app_server(monkeypatch, core_client)) as http:
+            features = (await http.get(FEATURES)).json()
+
+        assert features["policies_failsafe"] is False
+        assert features["settings_file_error"] is None
 
 
 class TestSave:

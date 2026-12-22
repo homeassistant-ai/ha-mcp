@@ -10,7 +10,6 @@ Implements lazy initialization pattern for improved startup time:
 from __future__ import annotations
 
 import logging
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar
 
@@ -19,6 +18,7 @@ from pydantic import Field
 from .config import _PACKAGE_VERSION, get_global_settings
 from .errors import ErrorCode, create_error_response
 from .http_transport import HttpTransportFastMCP as FastMCP
+from .policy_status import policies_enabled, policies_live
 from .server_instructions import (
     build_skills_instructions,
     compose_instructions,
@@ -264,15 +264,11 @@ class HomeAssistantSmartMCPServer:
         if should_emit_llm_api_metadata():
             from .llm_exposure import LlmExposureMiddleware
 
-            # policy_live: whether the gating middleware/queue actually wired
-            # at startup — stamped so the component can distinguish configured
-            # from enforcing on the connection it is using (#1990).
+            # policy_live: whether the policies gate calls right now — stamped
+            # so the component can distinguish configured from enforcing on
+            # the connection it is using (#1990).
             self.mcp.add_middleware(
-                LlmExposureMiddleware(
-                    policy_live=lambda: (
-                        getattr(self, "approval_queue", None) is not None
-                    )
-                )
+                LlmExposureMiddleware(policy_live=lambda: policies_live(self))
             )
 
         # Entity visibility enforce mode, INBOUND half (#2015) — always
@@ -297,9 +293,8 @@ class HomeAssistantSmartMCPServer:
         # asked for an acknowledgment key it could never usefully supply).
         self._apply_strict_bps_middleware()
 
-        # Wire tool security policies middleware (#966) — opt-in via
-        # ENABLE_TOOL_SECURITY_POLICIES. Must come last so the middleware
-        # wraps the final tool surface (including the search proxies).
+        # Wire tool security policies middleware (#966). Must come last so the
+        # middleware wraps the final tool surface (including the search proxies).
         self._apply_tool_security_policies()
 
         # Constrained installs can opt into cross-session tool queuing. This
@@ -587,11 +582,13 @@ class HomeAssistantSmartMCPServer:
     def _apply_tool_security_policies(self) -> None:
         """Register the tool security policies middleware (#966).
 
-        Opt-in via ``ENABLE_TOOL_SECURITY_POLICIES``. When enabled, every
-        tool call is funneled through :class:`PolicyMiddleware`, which
+        Always installed; ``ENABLE_TOOL_SECURITY_POLICIES`` is read on every
+        call, so switching it takes effect without a restart. While it is on,
+        every tool call is funneled through :class:`PolicyMiddleware`, which
         consults the persisted :class:`Policy` and gates calls matching
         a rule until the user approves or denies via the settings UI's
-        ``/api/policy/approve`` / ``/api/policy/deny`` endpoints.
+        ``/api/policy/approve`` / ``/api/policy/deny`` endpoints. Policies that
+        fail to load leave the server in failsafe mode (``policy/failsafe.py``).
 
         The middleware is exposed alongside an :class:`ApprovalQueue`
         attached to ``self.approval_queue`` so the settings-UI handler
@@ -622,62 +619,19 @@ class HomeAssistantSmartMCPServer:
                 exc_info=True,
             )
 
-        if not self.settings.enable_tool_security_policies:
-            return
+        from .policy.gate import build_policy_gate
 
-        try:
-            from .policy.approval_queue import ApprovalQueue
-            from .policy.decisions import ApprovalResponseListener
-            from .policy.middleware import PolicyMiddleware
-            from .policy.model import Policy
-            from .policy.persistence import load_policy
-            from .policy.server_channels import (
-                approval_ws_client,
-                emit_approval_result_as,
-            )
-            from .utils.data_paths import get_data_dir
-        except ImportError:
-            logger.exception(
-                "Tool Security Policies enabled (ENABLE_TOOL_SECURITY_POLICIES=true) "
-                "but the policy package failed to import. TOOL SECURITY GATING IS NOT ACTIVE; "
-                "all tool calls pass through ungated. Verify ha_mcp.policy is importable."
-            )
-            return
-
-        self.approval_queue = ApprovalQueue()
-        data_dir = get_data_dir()
-
-        def _policy_provider() -> Policy:
-            # Re-read from disk each call so UI edits via PUT
-            # /api/policy/config take effect immediately. The file is
-            # tiny; the cost is negligible relative to the network/HA
-            # roundtrip of a gated tool call.
-            return load_policy(data_dir)
-
-        # Reads the same policy file as the middleware, so the toggle that
-        # opens this channel is the one the user flips in the settings UI,
-        # with no restart in between.
-        self.approval_response_listener = ApprovalResponseListener(
-            policy_provider=_policy_provider,
-            queue=self.approval_queue,
-            data_dir=data_dir,
-            get_ws_client=partial(approval_ws_client, self),
-            emit_result=partial(emit_approval_result_as, self),
-        )
-
-        self.mcp.add_middleware(
-            PolicyMiddleware(
-                policy_provider=_policy_provider,
-                queue=self.approval_queue,
-                get_client=lambda: self.client,
-                ensure_decisions_listener=(
-                    self.approval_response_listener.ensure_subscribed
-                ),
-            )
-        )
+        gate = build_policy_gate(self)
+        self.approval_queue = gate.queue
+        self.approval_response_listener = gate.listener
+        self.policies_failsafe = gate.failsafe_notice is not None
+        self.event_approvals_failed = gate.listener is None
+        self.mcp.add_middleware(gate.middleware)
+        if gate.failsafe_notice is not None:
+            self.mcp.middleware.insert(0, gate.failsafe_notice)
         logger.info(
-            "Tool security policies middleware registered (data_dir=%s)",
-            data_dir,
+            "Tool security policies middleware registered, switched %s",
+            "on" if policies_enabled() else "off",
         )
 
     def _apply_read_only_catalog_filter(self) -> None:
