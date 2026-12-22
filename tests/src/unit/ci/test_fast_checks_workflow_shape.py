@@ -26,7 +26,6 @@ import pytest
 import yaml
 
 from ._ratchet_repo import commit
-from ._workflow_steps import job_steps
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
@@ -57,7 +56,12 @@ def _fast_checks_job() -> dict[str, Any]:
 
 
 def _steps() -> list[dict[str, Any]]:
-    return job_steps(_fast_checks_job())
+    """Every step in file order, those of the ``parallel`` group included."""
+    return [
+        step
+        for entry in _fast_checks_job()["steps"]
+        for step in entry.get("parallel", [entry])
+    ]
 
 
 def _step_name(step: dict[str, Any]) -> str:
@@ -159,6 +163,27 @@ def test_lane_timeout_matches_the_fetch_budget_docstring() -> None:
     assert _fast_checks_job()["timeout-minutes"] == 15
 
 
+def test_only_fast_checks_groups_steps_and_only_plain_commands() -> None:
+    """The other workflow tests read a job's top-level steps, so a checkout, an
+    action or a pytest run inside a group would pass them unseen, and so would
+    two steps that must run in order. A group in another job needs those tests
+    to read it first."""
+    groups = [
+        (job_id, step["parallel"])
+        for path in sorted(_WORKFLOW_DIR.glob("*.y*ml"))
+        for job_id, job in yaml.safe_load(path.read_text(encoding="utf-8"))[
+            "jobs"
+        ].items()
+        for step in job.get("steps", [])
+        if "parallel" in step
+    ]
+
+    assert {job_id for job_id, _ in groups} == {"fast-checks"}
+    for _, members in groups:
+        for step in members:
+            assert "uses" not in step and "pytest" not in step["run"], step["name"]
+
+
 @pytest.mark.parametrize(
     ("changed", "base", "reads_image"),
     [
@@ -212,8 +237,9 @@ def _setup_uv_sites() -> list[tuple[Path, dict[str, Any]]]:
                 continue
             sites.extend(
                 (path, step)
-                for step in job_steps(job)
-                if str(step.get("uses", "")).startswith("astral-sh/setup-uv")
+                for step in job.get("steps", [])
+                if isinstance(step, dict)
+                and str(step.get("uses", "")).startswith("astral-sh/setup-uv")
             )
     return sites
 

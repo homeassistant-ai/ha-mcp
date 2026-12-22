@@ -31,8 +31,6 @@ from typing import Any
 import pytest
 import yaml
 
-from ._workflow_steps import job_steps
-
 pytest_plugins = ["pytester"]
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -307,7 +305,9 @@ def _pytest_step(workflow: str, job_id: str) -> dict[str, Any]:
     """
     job = _job(workflow, job_id)
     steps = [
-        step for step in job_steps(job) if "uv run pytest" in str(step.get("run", ""))
+        step
+        for step in job.get("steps", [])
+        if isinstance(step, dict) and "uv run pytest" in str(step.get("run", ""))
     ]
     assert len(steps) == 1, (
         f"{workflow}::{job_id} must have exactly one pytest step, found "
@@ -339,8 +339,9 @@ def _job_pytest_run(workflow: str, job_id: str) -> str:
     """
     return "\n".join(
         _uncommented(str(step.get("run", "")))
-        for step in job_steps(_job(workflow, job_id))
-        if "uv run pytest" in _uncommented(str(step.get("run", "")))
+        for step in _job(workflow, job_id).get("steps", [])
+        if isinstance(step, dict)
+        and "uv run pytest" in _uncommented(str(step.get("run", "")))
     )
 
 
@@ -393,7 +394,9 @@ def test_ordinary_lane_does_not_carry_the_no_tools_env(
     job = _job(workflow, job_id)
     job_env = job.get("env") or {}
     assert "E2E_NO_TOOLS_ENTRY" not in job_env, f"{workflow}::{job_id} job env"
-    for step in job_steps(job):
+    for step in job.get("steps", []):
+        if not isinstance(step, dict):
+            continue
         assert "E2E_NO_TOOLS_ENTRY" not in _step_env(step), (
             f"{workflow}::{job_id} step {step.get('name')!r} drops the "
             "component entry, so the lane no longer covers the ordinary "
@@ -515,7 +518,7 @@ def test_no_run_stops_before_reporting_every_failure() -> None:
     for path in sorted(_WORKFLOW_DIR.glob("*.yml")):
         jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
         for job_id, job in jobs.items():
-            for step in job_steps(job):
+            for step in job.get("steps", []):
                 body = _uncommented(str(step.get("run", ""))).replace("\\\n", " ")
                 for line in body.splitlines():
                     if "uv run pytest" in line:
@@ -545,7 +548,9 @@ def _discover_e2e_lanes(directory: Path | None = None) -> set[tuple[str, str]]:
                 continue
             if (workflow, job_id) in _NON_TOPOLOGY_JOBS:
                 continue
-            for step in job_steps(job):
+            for step in job.get("steps", []):
+                if not isinstance(step, dict):
+                    continue
                 run = str(step.get("run", ""))
                 if "uv run pytest" in run and _E2E_TARGET.search(run):
                     discovered.add((workflow, job_id))
@@ -639,7 +644,12 @@ def test_every_non_topology_exclusion_names_a_job_that_exists() -> None:
         env_keys = (
             set(workflow_env)
             | set(job_env)
-            | {key for step in job_steps(job) for key in _step_env(step)}
+            | {
+                key
+                for step in job.get("steps", [])
+                if isinstance(step, dict)
+                for key in _step_env(step)
+            }
         )
         marks_a_lane = env_keys & {*_SELECTOR_NAMES, "E2E_NO_TOOLS_ENTRY"}
         assert not marks_a_lane, (
