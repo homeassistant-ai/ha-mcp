@@ -187,7 +187,7 @@ async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A component that advertises ``llm_tool_call`` but refuses it fails the
+    """A component that no longer knows ``llm_tool_call`` fails the
     tool, as any failed component command does: not a repairs error."""
     await _set_up_repairs(hass)
     _create_issue(hass, "deprecated_yaml_probe")

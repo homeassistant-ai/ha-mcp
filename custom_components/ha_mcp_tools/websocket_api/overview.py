@@ -264,11 +264,10 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """Return the in-process reads the server's overview assembles.
 
     ``states`` are Core's ``State.as_dict()`` with the live ``last_reported``,
-    ``entity_registry`` rows are
-    Core's ``as_partial_dict`` plus the name Core composes (``full_name``) and
-    the area Core resolves (``effective_area_id``), ``area_registry`` rows are
-    Core's ``AreaEntry.json_fragment``. ``services`` names each domain's
-    services only. The server reads config (REST ``/api/config``) and
+    ``entity_registry`` rows are Core's ``as_partial_dict`` plus the name Core
+    composes (``full_name``) and the area Core resolves (``effective_area_id``),
+    ``area_registry`` rows are Core's ``AreaEntry.json_fragment``. ``services``
+    names each domain's services only. The server reads config (REST ``/api/config``) and
     notifications from Core itself, and the repairs through Core's
     ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``).
     """

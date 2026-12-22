@@ -16,10 +16,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.config_entries import (
-    ConfigEntryState,
-    OptionsFlow,
-)
+from homeassistant.config_entries import ConfigEntryState, OptionsFlow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr

@@ -164,11 +164,7 @@ async def _inputs(hass: HomeAssistant) -> dict[str, Any]:
 
 async def _helper_page_rows(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_get_definitions(hass, timeout=15)
-        if build is None:
-            raise HomeAssistantError(
-                "The installed frontend's code could not be loaded"
-            )
+        build = await cd.async_frontend_build(hass)
         data = await _inputs(hass)
         rows = await hass.async_add_executor_job(_rows, build, data)
     return {"rows": rows}

@@ -1,13 +1,13 @@
 """Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component.
 
-With the component, ``ha_get_overview`` reads states, service names and the entity and area registries in one
-``ha_mcp_tools/overview`` WebSocket call, config and notifications from Core
-itself and repairs through ``core_repairs`` on either path. These tests pin
-that fast path, the
-error-taxonomy fallbacks (silent on ``unknown_command``; legacy + ``warnings[]``
-on a command timeout or a dropped connection), the
-active-visibility routing (the filter is applied server-side, so the component
-still serves), and parity between the two serving paths over the same Core.
+With the component, ``ha_get_overview`` reads states, service names and the
+entity and area registries in one ``ha_mcp_tools/overview`` WebSocket call and
+repairs through ``core_repairs``; config and notifications come from Core itself
+on either path. These tests pin that fast path, the error-taxonomy fallbacks
+(silent on ``unknown_command``; legacy + ``warnings[]`` on a command timeout or a
+dropped connection), the active-visibility routing (the filter is applied
+server-side, so the component still serves), and parity between the two serving
+paths over the same Core.
 
 The tool runs on the server's own client against a real ``hass``; spies on the
 client's reads let a test assert that on the component path only Core's config,
@@ -135,21 +135,8 @@ def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[AsyncMock]]:
         yield [states, services, config, bridge, run]
 
 
-# Core's own notification and repair reads run on every path.
-_CORE_READS = frozenset({"persistent_notification/get", "repairs/list_issues"})
-
-
-def _sent_types(bridge: AsyncMock) -> list[str]:
-    return [
-        call.args[0]["type"]
-        for call in bridge.await_args_list
-        if call.args[0]["type"] not in _CORE_READS
-    ]
-
-
 def _total(spies: list[AsyncMock]) -> int:
-    *reads, bridge = spies
-    return sum(spy.await_count for spy in reads) + len(_sent_types(bridge))
+    return sum(spy.await_count for spy in spies)
 
 
 def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> bool:

@@ -851,8 +851,7 @@ class SystemTools:
 
         The entities, states and config entries come from one consistent
         in-process read instead of separate ``config_entries/get`` and registry
-        round-trips at different instants. It carries no repairs;
-        ``_fetch_repairs`` reads Core's.
+        round-trips at different instants. ``_fetch_repairs`` reads the repairs.
 
         No component, a command error/timeout, or a malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A

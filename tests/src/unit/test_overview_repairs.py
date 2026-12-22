@@ -186,7 +186,7 @@ async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
     monkeypatch: pytest.MonkeyPatch,
     fields: list[str] | None,
 ) -> None:
-    """A component that advertises ``llm_tool_call`` but refuses it fails the
+    """A component that no longer knows ``llm_tool_call`` fails the
     overview, as any failed component command does: not a repairs error."""
     _raise(hass, "active_one")
     monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")

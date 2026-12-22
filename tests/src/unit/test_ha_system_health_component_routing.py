@@ -1,9 +1,8 @@
 """``ha_get_system_health``'s dead entities through the component's snapshot.
 
 Without the component, ``dead_entities`` reads the states, the entity registry
-and the config entries from Core, each at a different instant. When the
-component advertises ``system_snapshot``, one ``ha_mcp_tools/system_snapshot``
-read serves all three. Any miss or failure of that read sends the section back
+and the config entries from Core, each at a different instant. With the
+component, one ``ha_mcp_tools/system_snapshot`` read serves all three. Any miss or failure of that read sends the section back
 to its own reads. ``zwave_network`` takes its entry from the component's
 ``config_entries`` read instead. Repairs never come from the snapshot.
 

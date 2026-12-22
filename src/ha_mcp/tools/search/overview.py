@@ -126,14 +126,6 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
 OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
-def _wrap_registry(slice_value: Any) -> dict[str, Any]:
-    """Wrap a bare registry list in the ``{success, result}`` envelope the assembly expects."""
-    return {
-        "success": True,
-        "result": slice_value if isinstance(slice_value, list) else [],
-    }
-
-
 def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
     """The component's slices in the shapes ``get_system_overview`` reads.
 
@@ -144,8 +136,8 @@ def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
     return {
         "states": result["states"],
         "services": result["services"],
-        "area_registry": _wrap_registry(result["area_registry"]),
-        "entity_registry": _wrap_registry(result["entity_registry"]),
+        "area_registry": {"success": True, "result": result["area_registry"]},
+        "entity_registry": {"success": True, "result": result["entity_registry"]},
     }
 
 

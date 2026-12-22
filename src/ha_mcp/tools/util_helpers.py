@@ -450,7 +450,8 @@ async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> li
     """
     from .core_contract import statistics_issues
 
-    if not any(issue.get("domain") == "sensor" for issue in issues):
+    sensor_issues = [issue for issue in issues if issue.get("domain") == "sensor"]
+    if not sensor_issues:
         return []
     try:
         listing = await statistics_issues(client)
@@ -459,14 +460,10 @@ async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> li
         return [extract_tool_error_message(err)]
     if listing["status"] != "available":
         return [listing["reason"]]
-    for issue in issues:
-        found = listing["issues"].get(issue["issue_id"])
-        if issue.get("domain") == "sensor" and found:
-            issue["statistics_issue"] = found | {
-                "fixes": [
-                    {"tool": "ha_manage_logs", **fix} for fix in found.get("fixes", [])
-                ]
-            }
+    for issue in sensor_issues:
+        if found := listing["issues"].get(issue["issue_id"]):
+            fixes = [{"tool": "ha_manage_logs", **fix} for fix in found["fixes"]]
+            issue["statistics_issue"] = found | {"fixes": fixes}
     return []
 
 

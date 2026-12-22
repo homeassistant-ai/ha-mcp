@@ -266,7 +266,7 @@ async def test_well_formed_parameters_are_accepted(
         ("ha_mcp_tools/search", {"search_types": ["bogus"]}),
         ("ha_mcp_tools/search", {"exact": "yes"}),
         ("ha_mcp_tools/search", {"result_fields": ["hue_type"]}),
-        ("ha_mcp_tools/overview", {"include_notifications": "yes"}),
+        ("ha_mcp_tools/overview_insights", {"visibility": "yes"}),
         ("ha_mcp_tools/helpers_list", {"helper_types": "template"}),
         ("ha_mcp_tools/helpers_list", {"include_flow_helpers": "yes"}),
         ("ha_mcp_tools/states", {}),
