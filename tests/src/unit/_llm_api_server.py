@@ -57,8 +57,7 @@ class ServedTool:
     )
     exposed: bool = True
     pinned: bool = False
-    stamped: bool = True
-    params: str | None = "query (string)"
+    params: str = "query (string)"
     annotations: dict[str, Any] | None = None
     result: types.CallToolResult | None = None
 
@@ -66,16 +65,15 @@ class ServedTool:
         namespace: dict[str, Any] = {
             "llm_api_exposed": self.exposed,
             "pinned": self.pinned,
+            "params": self.params,
         }
-        if self.params is not None:
-            namespace["params"] = self.params
         return types.Tool.model_validate(
             {
                 "name": self.name,
                 "description": self.description or f"{self.name} description",
                 "inputSchema": self.input_schema,
                 "annotations": self.annotations,
-                "_meta": {"ha_mcp": namespace} if self.stamped else None,
+                "_meta": {"ha_mcp": namespace},
             }
         )
 

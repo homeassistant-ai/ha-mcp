@@ -19,7 +19,12 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import component_remedy
-from ..component_helper_collections import fetch_helper_schemas, read_helper_item
+from ..component_helper_collections import (
+    fetch_helper_schemas,
+    read_helper_item,
+    storage_helper_types,
+)
+from ..flow_helper_lookup import flow_helper_entry_id
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..integration_flow_steps import (
     FlowTarget,
@@ -29,7 +34,6 @@ from ..integration_flow_steps import (
 )
 from ..no_component import no_component_only
 from .listing import listed_items
-from .schemas import SIMPLE_HELPER_TYPES
 
 
 def _untyped(core_fields: list[dict[str, Any]]) -> list[str]:
@@ -64,6 +68,8 @@ def refuse_menu_choice(menu_choice: str, why: str, **context: Any) -> NoReturn:
 async def _describe_flow(
     client: Any, helper_type: str, menu_choice: str | None, entry_id: str | None
 ) -> dict[str, Any]:
+    if entry_id is not None:
+        entry_id = await flow_helper_entry_id(client, helper_type, entry_id)
     target = (
         await options_target(client, entry_id, helper_type)
         if entry_id is not None
@@ -167,7 +173,7 @@ async def _describe_helper(
     entity_id (its stored item is returned under ``stored``).
     """
     # ha_config_list_helpers checked the type: not storage means a helper flow.
-    if helper_type not in SIMPLE_HELPER_TYPES:
+    if helper_type not in await storage_helper_types(client):
         described = await _describe_flow(client, helper_type, menu_choice, helper_id)
     else:
         if menu_choice:

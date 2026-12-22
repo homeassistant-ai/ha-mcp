@@ -41,13 +41,13 @@ from ..client.rest_client import (
 )
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from ..instance_identifier import canonical_tool_name
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error, redacting_replies
 from .tool_hints import write_hints
 from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
 
 logger = logging.getLogger(__name__)
-
 # In-memory cache for saved custom tools, optionally persisted to disk.
 #
 # Lives at module level deliberately: ``ha_manage_custom_tool`` is a
@@ -871,7 +871,7 @@ class _SandboxBridge:
                 f"calls per execution)",
             )
 
-        if tool_name in _BLOCKED_TOOLS:
+        if (tool_name := canonical_tool_name(tool_name)) in _BLOCKED_TOOLS:
             return _sandbox_error(
                 ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
                 f"Tool '{tool_name}' cannot be called from sandbox code",

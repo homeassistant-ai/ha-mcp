@@ -6,12 +6,14 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 
+from ..component_command import ComponentCommand
 from ..const import DOMAIN
-from .constants import CALL_SERVICE_DEFAULT_TIMEOUT
+from .constants import CALL_SERVICE_DEFAULT_TIMEOUT, CALL_SERVICE_MAX_TIMEOUT
 from .registry import _state_as_dict, _state_get
 
 # All ws_* modules log through the websocket_api logger, so one logger
@@ -20,29 +22,10 @@ _LOGGER = logging.getLogger(__package__)
 
 
 # =============================================================================
-# ha_mcp_tools/call_service  (the first WRITE capability — Phase 3, issue #1813)
+# ha_mcp_tools/call_service  (the first WRITE command — Phase 3, issue #1813)
 # =============================================================================
-def _do_call_service(
-    hass: HomeAssistant, params: dict[str, Any], *, result: dict[str, Any]
-) -> dict[str, Any]:
-    """Pure sync formatter for ``call_service``.
-
-    ALL of the work — the authoritative domain block, the ``ServiceNotFound``
-    check, the pre-state capture, the expected-aware register-before-fire listener,
-    the single ``async_call`` dispatch, the immediate-match, and the bounded
-    confirmation wait — happens in the async :func:`_call_service_prep`, which hands
-    the finished result dict in as ``result``. This function only returns that
-    envelope (mirroring every other ``_do_*``: the WS wrapper's ``send_result`` adds
-    the outer success frame), so no awaiting / blocking work ever runs in a ``_do_*``
-    step (D2).
-    """
-    return result
-
-
-async def _call_service_prep(
-    hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
-    """Do all of ``call_service``'s async work; return ``{"result": <envelope>}``.
+async def _call_service(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch and report the observed state changes.
 
     The order is load-bearing:
 
@@ -210,7 +193,7 @@ async def _call_service_prep(
             unsub()
         if unsub_changed is not None:
             unsub_changed()
-    return {"result": result}
+    return result
 
 
 def _track_changed_states(hass: HomeAssistant, context: Any, changed: list[Any]) -> Any:
@@ -407,7 +390,7 @@ async def _await_confirmation(
     whose current state already equals its hint (a ``turn_on`` on an already-on light)
     with NO wait; the bounded wait runs only if some target is still unconfirmed and
     its expiry is swallowed (``partial``, never a failure). Kept as its own helper so
-    :func:`_call_service_prep` stays under the complexity gate; raise-proof re-read
+    :func:`_call_service` stays under the complexity gate; raise-proof re-read
     (``_match_immediate``), so nothing here escapes past the dispatch (I1).
     """
     import asyncio
@@ -496,7 +479,7 @@ def _build_call_service_result(
 
     ``confirmed`` is True only when every target reported within the wait;
     ``partial`` is a confirmation that lapsed (never a failure). ``dispatched`` is
-    only ever ``True`` here (a pre-dispatch problem raised out of the prep);
+    only ever ``True`` here (pre-dispatch errors propagate from the handler);
     reporting the flag rather than a literal keeps the D9 at-most-once boundary —
     "reached this shape ⇒ the single async_call fired" — explicit for the server,
     which never retries a dispatched write. ``service_response`` is present only
@@ -605,3 +588,24 @@ def _call_service_transition(
         "changed": old.get("state") != new.get("state"),
         "attributes_changed": attributes_changed,
     }
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="call_service",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("service"): str,
+            vol.Optional("service_data", default=dict): dict,
+            vol.Optional("entity_ids", default=list): [str],
+            vol.Optional("wait", default=True): bool,
+            vol.Optional("timeout", default=CALL_SERVICE_DEFAULT_TIMEOUT): vol.All(
+                vol.Any(int, float), vol.Range(min=0, max=CALL_SERVICE_MAX_TIMEOUT)
+            ),
+            vol.Optional("return_response", default=False): bool,
+            # This hint controls confirmation timing only.
+            vol.Optional("expected_state"): vol.Any(str, None),
+        },
+        handler=_call_service,
+    ),
+)

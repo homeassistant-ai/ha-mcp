@@ -11,6 +11,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.tools.component_api import SERVER_VERSION
 
 from ...utilities.assertions import (
     MCPAssertions,
@@ -198,8 +199,8 @@ async def test_native_dashboard_backend_measurements(
         )
         return
     # Other HAOS tests can briefly load a server entry. Core retains its shared
-    # WS handlers after unload, so exercise any available native capability.
-    assert "dashboard_edit" in info["result"]["capabilities"], info
+    # WS handlers after unload; a component of the server's version serves them.
+    assert info["result"]["component_version"] == SERVER_VERSION, info
 
     baseline = YAML(typ="safe").load((FIXTURES / "reporter-media.yaml").read_text())
     path = "edit-bench-" + uuid4().hex[:10]
@@ -302,7 +303,7 @@ async def test_native_concurrent_dashboard_edits_have_one_winner(
     if info.get("success") is not True:
         assert not component_surface_available(), info
         return
-    assert "dashboard_edit" in info["result"]["capabilities"], info
+    assert info["result"]["component_version"] == SERVER_VERSION, info
     path = "edit-race-" + uuid4().hex[:10]
     mcp = MCPAssertions(mcp_client)
     baseline = {"views": [{"title": "Before", "cards": []}]}

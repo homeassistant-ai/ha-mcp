@@ -31,7 +31,7 @@ async def read_entry_health(client: Any, entry_id: str | None = None) -> dict[st
     """``{"status": "available", "entries": [{entry_id, domain, title,
     health}]}`` for ``entry_id`` (every entry when ``None``), or
     ``{"status": "unavailable", "reason": ...}``."""
-    if not await component_serves(client, "config_entry_health"):
+    if not await component_serves(client):
         return {"status": "unavailable", "reason": NEEDS_COMPONENT}
     inputs: dict[str, Any] = {}
     for name, command in _CORE_INPUTS.items():

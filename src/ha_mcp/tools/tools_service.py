@@ -81,8 +81,8 @@ from .util_helpers import (
 )
 from .ws_waiters import wait_for_state_change
 
-# The ha_mcp_tools/call_service WS command: the first WRITE capability (Phase 3,
-# issue #1813). When the component advertises ``call_service`` the consumer routes a
+# The ha_mcp_tools/call_service WS command: the first WRITE command (Phase 3,
+# issue #1813). With the component the consumer routes a
 # single service call through this one in-process frame, which fires exactly one
 # ``async_call`` and returns the REAL pre->post transition, replacing the legacy REST
 # POST + ``_SERVICE_TO_STATE`` guess + WS-subscribe verification. Named once for tests.
@@ -1226,13 +1226,13 @@ class ServiceTools(EventCallMixin):
         timeout: float,
         return_response: bool,
     ) -> dict[str, Any] | _AmbiguousDispatch | None:
-        """Route one service call through the component ``call_service`` capability.
+        """Route one service call through the component ``call_service`` command.
 
         Returns one of three outcomes:
 
         * the component's frozen result envelope — ``{domain, service, dispatched,
           confirmed, partial, transitions, service_response?}`` — when the component
-          advertises ``call_service``, the frame lands, and its response arrives (the
+          answers, the frame lands, and its response arrives (the
           caller maps it and does NOT re-POST, even for a ``partial`` confirmation);
         * ``None`` when the component provably never dispatched, so the caller runs
           its legacy REST POST as a safe first fire;
@@ -1274,7 +1274,7 @@ class ServiceTools(EventCallMixin):
         invocation can reach REST.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "call_service"):
+        if not component_supports(caps):
             return None
         # PRE-SEND: an establishment failure means the frame provably never reached
         # the component. Split into its own try so a POST-SEND failure below is never
@@ -1880,7 +1880,7 @@ class ServiceTools(EventCallMixin):
             )
 
             # Route a confirmable single call, or one asking for a response, through
-            # the component capability (D8); a returned response means it served the
+            # the component command (D8); a returned response means it served the
             # call, None means fall through to the legacy path below (a safe first
             # fire, D9 at-most-once).
             component_response = await self._maybe_component_call_service(

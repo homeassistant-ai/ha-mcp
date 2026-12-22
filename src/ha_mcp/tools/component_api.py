@@ -1,4 +1,4 @@
-"""Route component commands on the capabilities Home Assistant advertises.
+"""Route component commands to a component of this server's version.
 
 Only an unknown info command and no enabled entry establish absence. A
 registered entry can precede its commands during startup. A command refusal
@@ -14,6 +14,7 @@ import weakref
 from dataclasses import dataclass
 from typing import Any, NoReturn
 
+from .._version import get_version
 from ..client.rest_client import (
     NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
@@ -34,14 +35,15 @@ from .helpers import (
     exception_to_structured_error,
     raise_core_refusal,
     raise_tool_error,
+    tool_error_from_response,
     ws_failure_code,
 )
 from .no_component import refuse_in_embedded, taking_no_component_path
 
 logger = logging.getLogger(__name__)
 
-# The WS command every 1.1.0+ component registers; probing it both checks
-# existence and lists the capabilities.
+# The WS command every component registers; probing it checks existence
+# and reads the component's version.
 INFO_COMMAND = "ha_mcp_tools/info"
 
 # HA's structured error code for a command no handler is registered for. Routing
@@ -49,7 +51,7 @@ INFO_COMMAND = "ha_mcp_tools/info"
 # ``HomeAssistantCommandError``) rather than matching the message text.
 UNKNOWN_COMMAND_CODE = "unknown_command"
 
-# A different wire format cannot establish which capabilities are missing.
+# A different wire format cannot be read at all.
 SUPPORTED_SCHEMA_VERSION = 1
 
 
@@ -88,29 +90,25 @@ def monotonic() -> float:
 
 @dataclass(frozen=True)
 class ComponentCaps:
-    """Snapshot of what the running ``ha_mcp_tools`` component can serve.
+    """The running ``ha_mcp_tools`` component's ``info`` handshake.
 
-    ``capabilities`` is the routing gate — the set of ``ha_mcp_tools/*``
-    commands the component actually registered. ``schema_version`` guards the
-    wire-format generation of those commands (a consumer needing a reshaped
-    payload checks ``schema_version >= N``). ``component_version`` and
-    ``limits`` are advisory (display / body-size caps). ``timezone`` is the
-    instance's ``hass.config.time_zone`` (an additive ``info`` field — ``None``
-    on a component too old to report it, or when unset); it is cached here for
-    the consumers that localize timestamps (issue #1813 Phase 2), but nothing
-    routes on it — capability negotiation, not a timezone floor.
+    ``component_version`` decides routing: it must equal this server's
+    version. ``schema_version`` guards the handshake's wire format.
+    ``limits`` are body-size caps. ``timezone`` is the instance's
+    ``hass.config.time_zone`` (``None`` when unset), cached for the consumers
+    that localize timestamps; nothing routes on it.
     """
 
     schema_version: int
     component_version: str
-    capabilities: frozenset[str]
     limits: dict[str, Any]
     timezone: str | None = None
 
     @property
-    def missing(self) -> frozenset[str]:
-        """Required capabilities missing from this handshake."""
-        return REQUIRED_CAPABILITIES - self.capabilities
+    def outdated(self) -> bool:
+        """Whether the component's version differs from this server's: server
+        and component release in lockstep, so any difference is unsupported."""
+        return self.component_version != SERVER_VERSION
 
 
 @dataclass(frozen=True)
@@ -202,20 +200,14 @@ def _auth_rejection_kind(exc: Exception) -> str | None:
 
 
 def _parse_caps(response: Any) -> ComponentCaps | None:
-    """Malformed data must never be mistaken for a missing capability."""
+    """Malformed data must never be mistaken for an outdated component."""
     if not isinstance(response, dict) or response.get("success") is not True:
         return None
     result = response.get("result")
     if not isinstance(result, dict):
         return None
     schema = result.get("schema_version")
-    capabilities = result.get("capabilities")
-    if (
-        type(schema) is not int
-        or schema < 1
-        or not isinstance(capabilities, list)
-        or not all(isinstance(cap, str) and cap.strip() for cap in capabilities)
-    ):
+    if type(schema) is not int or schema < 1:
         return None
     if schema != SUPPORTED_SCHEMA_VERSION:
         logger.warning(
@@ -229,7 +221,6 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
     return ComponentCaps(
         schema_version=schema,
         component_version=str(result.get("component_version", "")),
-        capabilities=frozenset(capabilities),
         limits=limits if isinstance(limits, dict) else {},
         timezone=timezone if isinstance(timezone, str) else None,
     )
@@ -273,25 +264,11 @@ async def _entry_error(client: Any) -> ErrorCode | None:
 
 async def _discover(client: Any, *, strict: bool) -> _Probe:
     """Only an unregistered info command needs an entry lookup."""
-    try:
-        ws = await get_websocket_client(
-            url=client.base_url,
-            token=client.token,
-            verify_ssl=getattr(client, "verify_ssl", None),
-        )
-    except HomeAssistantConnectionError as exc:
-        # Keep the existing REST-only route for clients without a WebSocket.
-        # A command lost on an open socket, a refused token or a reconnect
-        # after a successful handshake must never turn into a first REST call.
-        # The embedded server has no such route and reports the failure.
-        if (
-            strict
-            or client in _PROBES
-            or is_embedded_mode()
-            or _auth_rejection_kind(exc)
-        ):
-            raise
-        return _Probe()
+    ws = await get_websocket_client(
+        url=client.base_url,
+        token=client.token,
+        verify_ssl=getattr(client, "verify_ssl", None),
+    )
     try:
         response = await ws.send_command(INFO_COMMAND)
     except HomeAssistantCommandError as exc:
@@ -372,6 +349,8 @@ def _fallback_allowed() -> bool:
 
 
 _OUTDATED_WARNED: set[str] = set()
+# This server's own version, which the component's must equal.
+SERVER_VERSION = get_version()
 
 
 def _warn_of_fallback(what: str, reason: str) -> None:
@@ -385,22 +364,30 @@ def _warn_of_fallback(what: str, reason: str) -> None:
     )
 
 
-def _component_outdated(capability: str) -> None:
-    """Only the handshake can establish a capability mismatch."""
+def _component_outdated(version: str) -> None:
+    """Only the handshake can establish a version mismatch."""
     if _fallback_allowed():
-        if capability not in _OUTDATED_WARNED:
-            _OUTDATED_WARNED.add(capability)
-            _warn_of_fallback(capability, "the component does not offer it")
-        taking_no_component_path(f"capability {capability}")
+        if version not in _OUTDATED_WARNED:
+            _OUTDATED_WARNED.add(version)
+            _warn_of_fallback(f"component {version}", "it differs from the server's")
+        taking_no_component_path(f"component {version}")
         return
-    missing = f"The installed ha_mcp_tools component does not offer {capability}."
+    raise_component_outdated(version)
+
+
+def raise_component_outdated(version: str) -> NoReturn:
+    """The Outdated error for a component of another version than the server."""
+    differs = (
+        f"The installed ha_mcp_tools component is {version or 'unversioned'}, "
+        f"and this server is {SERVER_VERSION}; they must be the same version."
+    )
     embedded = is_embedded_mode()
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_OUTDATED,
-            missing if embedded else f"{missing} Update it {COMPONENT_VIA_MARKETPLACE}",
+            differs if embedded else f"{differs} Update it {COMPONENT_VIA_MARKETPLACE}",
             suggestions=failed_component_remedies() if embedded else None,
-            context={"capability": capability},
+            context={"component_version": version, "server_version": SERVER_VERSION},
         )
     )
 
@@ -462,20 +449,25 @@ def raise_malformed_reply(
 
 def _raise_not_an_administrator() -> NoReturn:
     """The component serves administrators only. Never try another route."""
-    exception_to_structured_error(
-        HomeAssistantAdminRequiredError(
-            "The ha_mcp_tools component serves administrators only and this "
-            "token's user is not an administrator"
-        ),
-        context={"component_path": INFO_COMMAND},
-        suggestions=["Check the Home Assistant token"],
+    refusal = HomeAssistantAdminRequiredError(
+        "The ha_mcp_tools component serves administrators only and this "
+        "token's user is not an administrator"
     )
+    raise tool_error_from_response(
+        exception_to_structured_error(
+            refusal,
+            context={"component_path": INFO_COMMAND},
+            suggestions=["Check the Home Assistant token"],
+            raise_error=False,
+        )
+    ) from refusal
 
 
 async def get_component_caps(
     client: Any, *, strict: bool = False
 ) -> ComponentCaps | None:
-    """Return negotiated capabilities or the established no-component route."""
+    """The handshake of a component of this server's version, or the
+    established no-component route."""
     probe = await _probe(client, strict=strict)
     if probe.entry_error:
         message, suggestion = _ENTRY_ERRORS[probe.entry_error]
@@ -510,131 +502,19 @@ async def get_component_caps(
         component_failed(INFO_COMMAND, probe.problem, probe.refusal)
     elif probe.caps is None:
         component_unanswered(INFO_COMMAND, "Home Assistant does not know it")
-    elif missing := probe.caps.missing:
-        _component_outdated(min(missing))
+    elif probe.caps.outdated:
+        _component_outdated(probe.caps.component_version)
     return probe.caps
 
 
-# Every capability the component advertises at this server's release. The
-# server and the component ship together, so a component that lacks one of
-# them is outdated, whichever capability a call asks for: no tool keeps a
-# branch for an older component. A unit test holds this equal to the
-# component's own list.
-REQUIRED_CAPABILITIES = frozenset(
-    {
-        "app_details",
-        "app_ingress",
-        "app_ingress_frames",
-        "automation_config",
-        "blueprint_consumers",
-        "blueprint_domains",
-        "blueprint_get",
-        "blueprint_text",
-        "blueprint_validate",
-        "blueprint_yaml",
-        "bulk_call_service",
-        "call_event",
-        "call_service",
-        "config_entries",
-        "config_entries_first_enabled",
-        "config_entries_subentry_data",
-        "config_entries_type_filter",
-        "config_entry_health",
-        "config_file_items",
-        "config_keys",
-        "config_references",
-        "core_contract",
-        "core_log_records",
-        "core_log_window",
-        "dashboard_cards",
-        "dashboard_edit",
-        "dashboards",
-        "dashboards_doc_search",
-        "dashboards_docs",
-        "device_get",
-        "device_list",
-        "device_registry_child_semantics",
-        "effective_area_ids",
-        "energy_suggestions",
-        "entity_aliases",
-        "entity_composed_name",
-        "entity_enrich",
-        "entity_enrich_full_name",
-        "entity_enrich_has_entity_name",
-        "entity_entry",
-        "entity_lookup",
-        "entity_lookup_config_scene",
-        "entity_lookup_loaded",
-        "entity_restore",
-        "entity_users",
-        "exposure_settings",
-        "fault_log",
-        "flow_outline",
-        "flow_step",
-        "helper_item",
-        "helper_schemas",
-        "helper_write",
-        "helpers_list",
-        "helpers_named",
-        "hidden_entities",
-        "history_page",
-        "integration_commands",
-        "integration_commands_all",
-        "integration_search",
-        "llm_tool_call",
-        "llm_tools",
-        "loaded_config",
-        "log_time_window",
-        "logbook_events",
-        "logbook_scoped_pages",
-        "oauth_callbacks",
-        "overview",
-        "read_file_line_endings",
-        "recorder_status",
-        "reference_data",
-        "reference_data_targets",
-        "registries",
-        "registry_fields",
-        "registry_lookup",
-        "registry_lookup_keys",
-        "registry_name_search",
-        "scene_ignored_domains",
-        "script_lookup",
-        "search",
-        "search_disabled_entities",
-        "search_editor_bodies",
-        "search_entity_membership",
-        "search_entry_references",
-        "search_unified",
-        "search_visibility",
-        "search_visibility_allowlist_authorization",
-        "search_visibility_enforce",
-        "sensor_option_check",
-        "server_entry",
-        "services_list",
-        "states",
-        "supervisor_log",
-        "system_log_entries",
-        "system_snapshot",
-        "template_diagnose",
-        "todo_item",
-        "trace_context",
-        "update_entities",
-    }
-)
-
-
-def component_supports(caps: ComponentCaps | None, capability: str) -> bool:
-    """A partial handshake only reaches here under legacy fallback."""
+def component_supports(caps: ComponentCaps | None) -> bool:
+    """Whether a component of this server's version answered; an outdated one
+    reaches here only under legacy fallback, which takes the no-component
+    route."""
     if caps is None:
-        component_unanswered(f"capability {capability}", "no component answered")
+        component_unanswered(INFO_COMMAND, "no component answered")
         return False
-    if caps.missing:
-        return False
-    if capability not in caps.capabilities:
-        component_failed(INFO_COMMAND, f"Unknown capability {capability}")
-        return False
-    return True
+    return not caps.outdated
 
 
 def is_unknown_command(exc: Exception) -> bool:
@@ -672,7 +552,7 @@ async def component_problem(client: Any, read_error: str | None) -> str | None:
     caps = probe.caps
     if caps is None:
         return None
-    if caps.missing:
+    if caps.outdated:
         warning = f"The ha_mcp_tools component {caps.component_version} is outdated for this server."
         if not is_embedded_mode():
             warning += f" Update it {COMPONENT_VIA_MARKETPLACE}"
@@ -682,19 +562,19 @@ async def component_problem(client: Any, read_error: str | None) -> str | None:
     return None
 
 
-async def component_serves(client: Any, capability: str) -> bool:
-    """Whether the installed component advertises ``capability``."""
-    return component_supports(await get_component_caps(client), capability)
+async def component_serves(client: Any) -> bool:
+    """Whether a component of this server's version answers."""
+    return component_supports(await get_component_caps(client))
 
 
 async def ask_component(
     client: Any, command: str, **params: Any
 ) -> dict[str, Any] | None:
-    """The component's reply to ``ha_mcp_tools/<command>``, a command whose
-    capability has its name. ``None`` when no component answers: the caller
+    """The component's reply to ``ha_mcp_tools/<command>``. ``None`` when no
+    component answers: the caller
     then works from Core's own commands. A command not sent, refused or
     answered without a result is :func:`component_failed`."""
-    if not await component_serves(client, command):
+    if not await component_serves(client):
         return None
     name = f"ha_mcp_tools/{command}"
     try:

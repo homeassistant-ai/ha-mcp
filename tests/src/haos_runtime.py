@@ -1235,13 +1235,13 @@ def refresh_dev_addon_source_in_qcow2(image_path: Path) -> None:  # noqa: PLR091
 
         # Dockerfile shape fixup (same as bake).
         dockerfile = staging / "Dockerfile"
-        patched = dockerfile.read_text()
+        from haos_python_base import dev_app_server_version, rewrite_python_base
+
+        patched = dev_app_server_version(dockerfile.read_text(), repo_root)
         for name in STABLE_ADDON_FILES:
             patched = patched.replace(
                 f"COPY homeassistant-addon/{name} /", f"COPY {name} /"
             )
-        from haos_python_base import rewrite_python_base
-
         dockerfile.write_text(rewrite_python_base(patched))  # ECR 429 fallback
 
         # Strip image: from config.yaml — Supervisor pulls from GHCR when

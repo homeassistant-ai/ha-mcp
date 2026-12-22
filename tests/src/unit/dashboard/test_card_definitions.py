@@ -524,14 +524,14 @@ async def test_a_slow_custom_refresh_still_lists_the_builtin_cards(
     assert result["custom_status"]["state"] == "loading"
 
 
-async def test_describe_drops_stale_capabilities_after_unknown_command(
+async def test_describe_drops_a_stale_handshake_after_unknown_command(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A downgraded component must not keep routing describe to a command Core
     no longer registers."""
-    monkeypatch.delitem(hass.data["websocket_api"], cd.WS_DASHBOARD_CARDS)
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/dashboard_cards")
     invalidated = MagicMock(wraps=describe_mod.invalidate_caps)
     monkeypatch.setattr(describe_mod, "invalidate_caps", invalidated)
 

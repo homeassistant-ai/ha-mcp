@@ -524,7 +524,7 @@ def _shape_component_search_response(
     if req.registry_eligible:
         parsed_result_fields = _parse_component_result_fields(req.result_fields)
         # Base records contain the six documented keys plus Core's composed
-        # name where the component sends one (an older component does not).
+        # name where the entity has one.
         # Requested enrichment fields retain the component's
         # area/floor/labels/aliases registry join; requested membership fields
         # append its opt-in state-derived metadata.
@@ -624,14 +624,13 @@ class ComponentSearchMixin(LegacySearchMixin):
     ) -> tuple[VisibilityWire | None, list[str]]:
         """The component search's ``visibility`` param and its warnings.
 
-        For a caller that has already confirmed the component advertises
+        For a caller that has already confirmed the component serves
         ``search``:
 
         - filter inactive → ``(None, [])``: the plain component search.
-        - filter active and config serialized → ``(<wire dict>, [])`` with
-          ``allowlist_authorization: True`` (an allow match authorizes past
-          category, HA-hidden, and Assist filters) and, in enforce mode,
-          ``enforce: True`` (the component omits the config records that
+        - filter active and config serialized → ``(<wire dict>, [])`` (an
+          allow match authorizes past category, HA-hidden, and Assist filters)
+          with, in enforce mode, ``enforce: True`` (the component omits the config records that
           reference a hidden entity).
         - config could not be loaded → ``(None, [warning])``: the component
           searches with no filter and the warning ``load_hidden_set`` gives on
@@ -753,7 +752,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         serves the WHOLE call — dashboards bucket included — so the dashboards
         leg is CANCELLED on that failure rather than awaited: the legacy
         response carries its own dashboards bucket, and on the slow leg shapes
-        (an older component's per-dashboard walk, fuzzy, ``include_config``)
+        (fuzzy, ``include_config``)
         waiting would delay the fallback and then re-walk the same dashboards
         inside it.
 
@@ -867,9 +866,8 @@ class ComponentSearchMixin(LegacySearchMixin):
     ) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/search`` command over the per-client WebSocket.
 
-        ``visibility`` (the serialized hide config) is attached only when set, so
-        a plain-``search`` component (which lacks the param in its schema) never
-        receives it. ``dashboard_split`` asks for the window fetch the dashboard
+        ``visibility`` (the serialized hide config) is attached only when a filter
+        is active. ``dashboard_split`` asks for the window fetch the dashboard
         merge pages server-side.
         """
         ws = await get_websocket_client(

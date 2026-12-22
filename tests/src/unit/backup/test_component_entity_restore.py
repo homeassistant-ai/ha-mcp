@@ -16,7 +16,6 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.homeassistant.exposed_entities import (
     async_listen_entity_updates,
 )
-from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
@@ -28,10 +27,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.entity_restore import (
-    WS_ENTITY_ENTRY,
-    WS_ENTITY_RESTORE,
-)
 from ha_mcp.backup_entities import restore_entity
 from ha_mcp.client.rest_client import HomeAssistantClient
 
@@ -60,6 +55,7 @@ async def desk(
 
     The integration names it, so an area of its own needs no name of its own.
     """
+    assert await async_setup_component(hass, "config", {})
     lr.async_get(hass).async_create("X")
     lr.async_get(hass).async_create("Work")
     config_entry = MockConfigEntry(domain="hue")
@@ -96,7 +92,7 @@ async def _restore(
 ) -> dict[str, Any]:
     result: dict[str, Any] = await ws_result(
         ws,
-        WS_ENTITY_RESTORE,
+        "ha_mcp_tools/entity_restore",
         **{
             "entry_id": desk.id,
             "entity_id": desk.entity_id,
@@ -126,6 +122,7 @@ async def test_every_saved_field_goes_in_one_registry_update(
         "success": True,
         "entity_entry": json.loads(json_dumps(entry.extended_dict)),
         "warnings": [],
+        "derive_disabled_by": False,
     }
     assert len(updates) == 1
     assert entry.categories == {"automation": "cat-a"}
@@ -162,7 +159,9 @@ async def test_an_entity_id_in_entry_id_finds_no_entry(
 ) -> None:
     """Core's registry also finds an entry by entity_id; the backup's entry id
     must not pick whatever entity holds that entity_id now."""
-    read = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=desk.entity_id)
+    read = await ws_result(
+        component_ws, "ha_mcp_tools/entity_entry", entry_id=desk.entity_id
+    )
     write = await _restore(component_ws, desk, entry_id=desk.entity_id)
 
     assert read == {"entry": None, "deleted": None}
@@ -216,82 +215,25 @@ async def test_an_unknown_hider_value_is_invalid(
 
 
 @pytest.mark.parametrize(
-    ("saved", "disabled_parent", "written"),
-    [
-        ("user", None, er.RegistryEntryDisabler.USER),
-        ("hass", None, er.RegistryEntryDisabler.HASS),
-        ("device", "device", er.RegistryEntryDisabler.DEVICE),
-        ("config_entry", "config_entry", er.RegistryEntryDisabler.CONFIG_ENTRY),
-        ("device", None, None),
-        ("config_entry", None, None),
-    ],
+    "saved",
+    [er.RegistryEntryDisabler.DEVICE, er.RegistryEntryDisabler.CONFIG_ENTRY, None],
 )
-async def test_a_disabler_core_sets_from_a_parent_needs_that_parent_disabled(
-    hass: HomeAssistant,
+async def test_derived_disabler_waits_for_cores_enable_command(
     component_ws: MockHAClientWebSocket,
     entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
     desk: er.RegistryEntry,
-    saved: str,
-    disabled_parent: str | None,
-    written: er.RegistryEntryDisabler | None,
+    saved: er.RegistryEntryDisabler | None,
 ) -> None:
-    """A device or config_entry value is written only while that parent is
-    disabled: Core resets it on the parent's next update otherwise."""
-    assert desk.device_id is not None
-    assert desk.config_entry_id is not None
-    if disabled_parent == "device":
-        device_registry.async_update_device(
-            desk.device_id, disabled_by=dr.DeviceEntryDisabler.USER
-        )
-    elif disabled_parent == "config_entry":
-        await hass.config_entries.async_set_disabled_by(
-            desk.config_entry_id, ConfigEntryDisabler.USER
-        )
-    await hass.async_block_till_done()
-    if disabled_parent is not None:
-        # Core disabled the entity for its parent; the user has disabled it since.
-        entity_registry.async_update_entity(
-            desk.entity_id, disabled_by=er.RegistryEntryDisabler.USER
-        )
-
+    """Core must still see a disabled entity when it decides whether to reload."""
+    entity_registry.async_update_entity(
+        desk.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
     result = await _restore(
         component_ws, desk, settings={**SETTINGS, "disabled_by": saved}
     )
-
-    entry = entity_registry.async_get(desk.id)
-    assert entry is not None
-    assert entry.disabled_by is written
-    if written is None:
-        [warning] = result["warnings"]
-        assert f"the backup holds {saved!r}" in warning
-    else:
-        assert result["warnings"] == []
-
-
-async def test_the_disabled_device_must_be_the_entitys_own(
-    component_ws: MockHAClientWebSocket,
-    entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
-    desk: er.RegistryEntry,
-) -> None:
-    assert desk.config_entry_id is not None
-    other = device_registry.async_get_or_create(
-        config_entry_id=desk.config_entry_id, identifiers={("hue", "other")}
-    )
-    device_registry.async_update_device(
-        other.id, disabled_by=dr.DeviceEntryDisabler.USER
-    )
-
-    result = await _restore(
-        component_ws, desk, settings={**SETTINGS, "disabled_by": "device"}
-    )
-
-    entry = entity_registry.async_get(desk.id)
-    assert entry is not None
-    assert entry.disabled_by is None
-    [warning] = result["warnings"]
-    assert "the device is not disabled now" in warning
+    assert result["derive_disabled_by"] is True
+    assert result["entity_entry"]["disabled_by"] == er.RegistryEntryDisabler.USER
+    assert result["warnings"] == []
 
 
 async def test_the_assistant_hears_of_an_exposure_change(
@@ -336,7 +278,7 @@ async def test_a_removed_entry_is_kept_while_its_config_entry_exists(
     entity_registry.async_remove(other.entity_id)
     entity_registry.async_remove(desk.entity_id)
 
-    read = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=desk.id)
+    read = await ws_result(component_ws, "ha_mcp_tools/entity_entry", entry_id=desk.id)
     write = await _restore(component_ws, desk)
 
     assert read["entry"] is None
@@ -364,7 +306,7 @@ async def test_an_orphaned_entry_is_kept_until_the_time_it_reports(
     entity_registry.async_remove(lamp.entity_id)
     entity_registry.async_remove(desk.entity_id)
 
-    found = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=lamp.id)
+    found = await ws_result(component_ws, "ha_mcp_tools/entity_entry", entry_id=lamp.id)
     deleted = found["deleted"]
     assert found["entry"] is None
     assert (deleted["entity_id"], deleted["config_entry_id"]) == ("light.lamp", None)
@@ -372,10 +314,10 @@ async def test_an_orphaned_entry_is_kept_until_the_time_it_reports(
 
     freezer.move_to(kept_until)
     entity_registry.async_purge_expired_orphaned_entities()
-    still = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=lamp.id)
+    still = await ws_result(component_ws, "ha_mcp_tools/entity_entry", entry_id=lamp.id)
     freezer.move_to(kept_until + timedelta(seconds=1))
     entity_registry.async_purge_expired_orphaned_entities()
-    gone = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=lamp.id)
+    gone = await ws_result(component_ws, "ha_mcp_tools/entity_entry", entry_id=lamp.id)
     write = await _restore(
         component_ws, lamp, entry_id=lamp.id, entity_id=lamp.entity_id
     )
@@ -393,13 +335,14 @@ async def test_a_live_entry_reads_its_current_entity_id(
 ) -> None:
     entity_registry.async_update_entity(desk.entity_id, new_entity_id="light.lamp")
 
-    found = await ws_result(component_ws, WS_ENTITY_ENTRY, entry_id=desk.id)
+    found = await ws_result(component_ws, "ha_mcp_tools/entity_entry", entry_id=desk.id)
 
     assert found == {"entry": {"id": desk.id, "entity_id": "light.lamp"}}
 
 
 @pytest.mark.parametrize(
-    ("command", "restore"), [(WS_ENTITY_ENTRY, False), (WS_ENTITY_RESTORE, True)]
+    ("command", "restore"),
+    [("ha_mcp_tools/entity_entry", False), ("ha_mcp_tools/entity_restore", True)],
 )
 async def test_commands_are_admin_gated(
     component_ws_read_only: MockHAClientWebSocket,
@@ -417,7 +360,7 @@ async def test_commands_are_admin_gated(
     assert entity_registry.async_get(desk.id) == desk
 
 
-async def test_the_servers_restore_is_written_by_the_component(
+async def test_the_component_restores_a_legacy_twelve_field_snapshot(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -428,7 +371,6 @@ async def test_the_servers_restore_is_written_by_the_component(
     """The server's restore message passes the component's schema, a removed
     options domain and a renamed entity included, and the component writes
     values Core's own update command refuses (``integration``)."""
-    assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(hass, "homeassistant", {})
     work = label_registry.async_get_label("work")
     assert work is not None

@@ -9,9 +9,9 @@ Storage path resolution
 ``/data/ha_mcp_backups`` in the add-on (SUPERVISOR_TOKEN set + ``/data``
 exists), else ``<data dir>/backups`` where the data dir is what
 ``utils.data_paths.get_data_dir`` resolves (``HA_MCP_CONFIG_DIR``,
-``~/.ha-mcp``, or the tmpdir fallback). Installs that still hold snapshots
-under the pre-#2372 default ``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups``
-keep using that directory; see ``resolve_default_dir``.
+``~/.ha-mcp``, or the tmpdir fallback). Snapshots under the pre-#2372 default
+``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups`` are read on request, as
+``previous:<name>``.
 
 File format
 -----------
@@ -35,9 +35,8 @@ Domain handlers
 - ``fetch(client, entity_id) -> config dict``  — read pre-write state
 - ``restore(client, entity_id, config) -> result`` — re-apply the saved state
 
-One handler per backed-up domain. Storage helper types each register one keyed
-``helper_<type>``; a flow helper gets one built on each lookup
-(``BackupManager.handler_for``).
+Helper handlers are built on lookup and resolve the collection or flow
+against the connected Home Assistant when called.
 """
 
 from __future__ import annotations
@@ -108,14 +107,17 @@ from .backup_flow_helpers import (
     _FlowHelperBackupSkip,
     _FlowHelperReadError,
     _is_flow_helper_domain,
+    _is_flow_snapshot_domain,
+    _is_helper_domain,
     _log_flow_helper_failure,
-    _make_flow_helper_handler,
     _recreate_flow_helper,
+    _restore_flow_helper,
     _validate_flow_snapshot,
 )
+from .backup_flow_helpers import fetch_any_helper as _fetch_any_helper
+from .backup_flow_helpers import restore_any_helper as _restore_any_helper
 from .backup_groups import fetch_group, restore_group
 from .backup_helper_target import comparison_target as _comparison_target
-from .backup_helper_target import fetch_helper as _fetch_helper
 from .backup_helper_target import note_no_safety_backup as _note_no_safety_backup
 from .backup_helper_target import (
     raise_with_restore_outcome as _raise_with_restore_outcome,
@@ -124,6 +126,7 @@ from .backup_helper_target import require_holds as _require_holds
 from .backup_helper_target import safety_target as _safety_target
 from .backup_integrations import fetch_integration, restore_integration
 from .backup_registry_items import COMPARED_ROW_DOMAINS as _COMPARED_ROW_DOMAINS
+from .backup_registry_items import _without
 from .backup_registry_items import compared_row as _compared_row
 from .backup_registry_items import fetch_area_or_floor as _fetch_area_or_floor
 from .backup_registry_items import fetch_category as _fetch_category
@@ -157,7 +160,6 @@ from .client.rest_client import (
 )
 from .config import get_global_settings
 from .errors import ErrorCode, get_error_code
-from .storage_helper_types import SIMPLE_HELPER_TYPES
 from .utils.config_write_lock import file_write_lock
 from .utils.data_paths import get_data_dir
 from .utils.registry_update_lock import registry_update_lock
@@ -323,10 +325,10 @@ def _handler_config(data: dict[str, Any]) -> Any:
     return data["config"]
 
 
-def _restore_is_flow_driven(domain: str) -> bool:
+def _restore_is_flow_driven(domain: str, is_flow: bool) -> bool:
     """A snapshot domain whose restore drives a Core flow, which can apply it
     partly: a flow helper, a config subentry or an integration entry."""
-    return _is_flow_helper_domain(domain) or domain in (
+    return is_flow or domain in (
         "helper_config_subentry",
         "integration",
     )
@@ -389,6 +391,8 @@ _BLUEPRINT_SNAPSHOT_DOMAIN = re.compile(r"blueprint_(\w+)", re.ASCII)
 # ":" never appears in a real snapshot filename (see ``_FILENAME_RE``), so the
 # prefix is an unambiguous routing discriminator.
 LEGACY_PREFIX = "legacy:"
+# A snapshot in the pre-#2372 default folder, read on request only.
+PREVIOUS_PREFIX = "previous:"
 
 
 # ----------------------------- handler protocol -----------------------------
@@ -440,24 +444,11 @@ def _now_iso() -> str:
 _ADDON_BACKUP_DIR = Path("/data/ha_mcp_backups")
 
 
-def _legacy_default_dir() -> Path:
-    """The non-add-on default before #2372: XDG user-data, outside the data dir."""
+def previous_default_dir() -> Path:
+    """The non-add-on default before #2372, outside the data dir."""
     xdg = os.environ.get("XDG_DATA_HOME")
-    if xdg:
-        return Path(xdg) / "ha_mcp" / "backups"
-    return (Path.home() / ".local" / "share" / "ha_mcp" / "backups").resolve()
-
-
-def _holds_files(path: Path) -> bool:
-    """Whether ``path`` is a directory with at least one entry.
-
-    An unreadable or missing directory counts as empty: nothing in it can be
-    listed or restored from, so there is nothing to keep using.
-    """
-    try:
-        return any(path.iterdir())
-    except OSError:
-        return False
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "ha_mcp" / "backups"
 
 
 def resolve_default_dir() -> Path:
@@ -470,23 +461,11 @@ def resolve_default_dir() -> Path:
     ``${XDG_DATA_HOME:-~/.local/share}/ha_mcp/backups``, sat outside that
     volume: under a ``read_only`` root it was EROFS, which fails the mandatory
     pre-write snapshots closed, and on a writable root the snapshots were
-    discarded with the container (#2372).
-
-    An install that already holds snapshots under the previous default keeps
-    using it so its restore points stay listed and rotation keeps counting
-    them; only installs with nothing there move to the data dir.
+    discarded with the container (#2372). Snapshots left there are read with a
+    ``previous:`` name; new ones are never written there.
     """
     if os.environ.get("SUPERVISOR_TOKEN") and _ADDON_BACKUP_DIR.parent.is_dir():
         return _ADDON_BACKUP_DIR
-    legacy = _legacy_default_dir()
-    if _holds_files(legacy):
-        logger.info(
-            "Auto-backup: keeping existing backup dir %s (new installs default "
-            "to %s; set HAMCP_BACKUP_DIR to choose explicitly)",
-            legacy,
-            get_data_dir() / "backups",
-        )
-        return legacy
     return get_data_dir() / "backups"
 
 
@@ -642,10 +621,14 @@ class BackupManager:
 
     def handler_for(self, domain: str) -> DomainHandler | None:
         handler = self._handlers.get(domain)
-        if handler is None and _is_flow_helper_domain(domain):
+        if handler is None and _is_helper_domain(domain):
             # Built per call, never registered (also blueprint_<domain> below):
             # a typo stays out of supported_domains().
-            handler = _make_flow_helper_handler(domain[7:])
+            handler = DomainHandler(
+                domain,
+                partial(_fetch_any_helper, helper_type=_flow_type(domain)),
+                partial(_restore_any_helper, helper_type=_flow_type(domain)),
+            )
         if handler is None and (
             blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
         ):
@@ -656,18 +639,17 @@ class BackupManager:
             )
         return handler
 
-    def supported_domains(self) -> list[str]:
-        """Return the sorted registered backup-domain keys, plus placeholders
-        for the blueprint domains and the flow helpers, whose handlers are
-        built on use.
+    async def supported_domains(self) -> list[str]:
+        """Registered domains and the helper collections of this installation."""
+        from .tools.component_helper_collections import storage_helper_types
 
-        Public accessor for callers that need to surface "what domains
-        are supported?" in user-facing error messages (e.g., the
-        ``ha_manage_backup(scope='edits', action='create')`` handler
-        when ``domain`` is unknown). Sorted for stable output.
-        """
+        domains = [*self._handlers, "blueprint_<domain>"]
+        if "helper_config_subentry" in self._handlers:
+            domains.extend(
+                f"helper_{kind}" for kind in await storage_helper_types(self._client)
+            )
         return [
-            *sorted([*self._handlers, "blueprint_<domain>"]),
+            *sorted(domains),
             "helper_<flow helper type>",
         ]
 
@@ -798,7 +780,7 @@ class BackupManager:
                 )
             return None
         entity_id = entity_id.removeprefix("group.") if domain == "group" else entity_id
-        if _is_flow_helper_domain(domain) and "." in entity_id:
+        if "." in entity_id and await _is_flow_helper_domain(self._client, domain):
             config = await self._fetch_config_for_snapshot(
                 handler,
                 entity_id,
@@ -1134,13 +1116,13 @@ class BackupManager:
         ``config`` (which is the whole automation, dashboard or file), so the
         read stops at the ``config:`` line and never parses the body: every
         listing row opens its file, and an unfiltered listing of hundreds of
-        whole-file snapshots has to stay a header read per row. Flow-helper
+        whole-file snapshots has to stay a header read per row. Helper
         snapshots are the exception: template snapshots from before #2632
         used entity aliases as headers, so the stable identity of every
         flow-helper snapshot is read from config.entry_id.
         """
         domain = path.name.split(".", 1)[0]
-        if _is_flow_helper_domain(domain):
+        if _is_helper_domain(domain):
             return self._entry_snapshot_identity(path, _flow_type(domain))
         try:
             with path.open(encoding="utf-8") as handle:
@@ -1163,7 +1145,7 @@ class BackupManager:
         return found if isinstance(found, str) else None
 
     def _entry_snapshot_identity(self, path: Path, helper_type: str) -> str | None:
-        """Validate new/changed flow-helper YAML once, including legacy alias headers.
+        """Validate new/changed helper YAML once, including legacy alias headers.
 
         Rotation still enumerates and stats the history to discover imported or
         changed files, but it does not repeatedly parse unrelated YAML bodies.
@@ -1178,18 +1160,32 @@ class BackupManager:
                 before.st_mtime_ns,
                 before.st_ctime_ns,
             )
+            # The cache holds the current folder's files, keyed by name.
+            cacheable = path.parent == self._dir
             with self._entry_identity_lock:
                 cached = self._entry_identity_cache.get(path.name)
-                if cached is not None and cached[0] == signature:
+                if cacheable and cached is not None and cached[0] == signature:
                     return cached[1]
             identity = None
             try:
-                data = self.read_snapshot(path.name)
+                data = (
+                    self.read_snapshot(path.name)
+                    if cacheable
+                    else self._load_snapshot(path, path.name)
+                )
                 entity_id = data.get("entity_id")
                 if isinstance(entity_id, str):
-                    identity = _flow_entry_id(
-                        entity_id, data.get("config"), helper_type
-                    )
+                    # Local history survives a collection being unloaded.
+                    # Stored items carry an id, flows an entry_id.
+                    config = data.get("config")
+                    if (
+                        isinstance(config, dict)
+                        and "id" in config
+                        and "entry_id" not in config
+                    ):
+                        identity = entity_id
+                    else:
+                        identity = _flow_entry_id(entity_id, config, helper_type)
             except (ValueError, HomeAssistantError) as err:
                 # A stable malformed file is cached as unowned, never deleted.
                 # Parser messages may contain option values; retain only type.
@@ -1206,7 +1202,8 @@ class BackupManager:
                 after.st_mtime_ns,
                 after.st_ctime_ns,
             ):
-                self._forget_entry_identity(path.name)
+                if cacheable:
+                    self._forget_entry_identity(path.name)
                 return None
         except OSError as err:
             logger.warning(
@@ -1214,10 +1211,12 @@ class BackupManager:
                 path.name,
                 type(err).__name__,
             )
-            self._forget_entry_identity(path.name)
+            if path.parent == self._dir:
+                self._forget_entry_identity(path.name)
             return None
-        with self._entry_identity_lock:
-            self._entry_identity_cache[path.name] = (signature, identity)
+        if cacheable:
+            with self._entry_identity_lock:
+                self._entry_identity_cache[path.name] = (signature, identity)
         return identity
 
     def _forget_entry_identity(self, name: str) -> None:
@@ -1228,13 +1227,18 @@ class BackupManager:
         self, domain: str, entity_id: str, protected: frozenset[str] = frozenset()
     ) -> None:
         candidates: set[Path] = set()
-        if _is_flow_helper_domain(domain):
+        if _is_helper_domain(domain):
             # Template snapshots from before #2632 used the entity alias as
             # their filename/header.
             candidates.update(self._dir.glob(f"{domain}.*.yaml"))
             names = {path.name for path in candidates}
+            # Only this domain's history was listed; other domains keep theirs.
             with self._entry_identity_lock:
-                for name in self._entry_identity_cache.keys() - names:
+                for name in [
+                    name
+                    for name in self._entry_identity_cache
+                    if name.startswith(f"{domain}.") and name not in names
+                ]:
                     del self._entry_identity_cache[name]
         else:
             for safe in listing_aliases(entity_id, domain):
@@ -1272,8 +1276,10 @@ class BackupManager:
         domain: str | None = None,
         entity_id: str | None = None,
         limit: int | None = None,
+        previous: bool = False,
     ) -> list[dict[str, Any]]:
-        if not self._dir.exists():
+        root = previous_default_dir() if previous else self._dir
+        if not root.exists():
             return []
         # ``entity_id`` comparison: filenames hold the sanitized form (see
         # ``_safe_entity_id``: any char outside ``[A-Za-z0-9._-]`` becomes ``_``),
@@ -1292,7 +1298,7 @@ class BackupManager:
         out: list[dict[str, Any]] = []
         # Newest first by capture time — see ``_snapshot_order`` for why the
         # filename itself is not the key.
-        for path in sorted(self._dir.glob("*.yaml"), key=_snapshot_order, reverse=True):
+        for path in sorted(root.glob("*.yaml"), key=_snapshot_order, reverse=True):
             row = self._listing_row(
                 path, domain=domain, safe_filter=safe_filter, entity_id=entity_id
             )
@@ -1319,7 +1325,7 @@ class BackupManager:
             return None
         if (
             safe_filter
-            and not _is_flow_helper_domain(meta["domain"])
+            and not _is_helper_domain(meta["domain"])
             and meta["entity_id"] not in safe_filter
         ):
             return None
@@ -1359,7 +1365,10 @@ class BackupManager:
         }
 
     def read_snapshot(self, name: str) -> dict[str, Any]:
-        path = self._resolve_snapshot_path(name)
+        return self._load_snapshot(self._resolve_snapshot_path(name), name)
+
+    @staticmethod
+    def _load_snapshot(path: Path, name: str) -> dict[str, Any]:
         text = path.read_text()
         try:
             data = yaml.safe_load(text)
@@ -1376,6 +1385,8 @@ class BackupManager:
         return data
 
     def delete_snapshot(self, name: str) -> Path:
+        if name.startswith(PREVIOUS_PREFIX):
+            raise ValueError("Snapshots in the previous backup folder are read-only")
         path = self._resolve_snapshot_path(name)
         with self._snapshot_pin_lock:
             if name in self._protected_snapshot_names:
@@ -1434,14 +1445,18 @@ class BackupManager:
         """Validate a snapshot name and return its absolute Path.
 
         Rejects any name that contains path separators or escapes the
-        backup directory.
+        backup directory; a ``previous:`` name is looked up in the pre-#2372
+        default folder.
         """
+        root = self._dir
+        if name.startswith(PREVIOUS_PREFIX):
+            name, root = name[len(PREVIOUS_PREFIX) :], previous_default_dir()
         if not name or os.sep in name or "/" in name or ".." in name:
             raise ValueError(f"Invalid snapshot name: {name!r}")
-        path = (self._dir / name).resolve()
-        # Defence-in-depth: post-resolve, verify still under backup_dir.
+        path = (root / name).resolve()
+        # Defence-in-depth: post-resolve, verify still under its folder.
         try:
-            path.relative_to(self._dir.resolve())
+            path.relative_to(root.resolve())
         except ValueError as err:
             raise ValueError(f"Invalid snapshot name: {name!r}") from err
         if not path.is_file():
@@ -1481,7 +1496,21 @@ class BackupManager:
         self._protect_snapshot(name)
         try:
             data = await self._read_restore_snapshot(name)
-            if _is_flow_helper_domain(data["domain"]):
+            try:
+                is_flow = await _is_flow_snapshot_domain(self._client, data["domain"])
+            except (ToolError, HomeAssistantError) as err:  # nothing is sent yet
+                _raise_with_restore_outcome(
+                    err,
+                    {
+                        "restored_from": name,
+                        "domain": data["domain"],
+                        "entity_id": data["entity_id"],
+                        "safety_backup": None,
+                        "apply_status": "not_applied",
+                        "verification_status": "not_run",
+                    },
+                )
+            if is_flow:
                 try:
                     snapshot = _validate_flow_snapshot(
                         data["entity_id"], data["config"], _flow_type(data["domain"])
@@ -1507,23 +1536,38 @@ class BackupManager:
                 guard = nullcontext()
             async with guard:
                 return await self._restore_snapshot_data(
-                    name, data, take_safety_backup=take_safety_backup
+                    name, data, take_safety_backup=take_safety_backup, is_flow=is_flow
                 )
         finally:
             self._unprotect_snapshot(name)
 
+    def _pin_name(self, name: str) -> str:
+        """The name rotation sees: a ``previous:`` snapshot of the current
+        folder (the backup directory set to the previous one) is its file."""
+        bare = name.removeprefix(PREVIOUS_PREFIX)
+        if bare != name and previous_default_dir().resolve() == self._dir.resolve():
+            return bare
+        return name
+
     def _protect_snapshot(self, name: str) -> None:
+        name = self._pin_name(name)
         with self._snapshot_pin_lock:
             self._protected_snapshot_names[name] += 1
 
     def _unprotect_snapshot(self, name: str) -> None:
+        name = self._pin_name(name)
         with self._snapshot_pin_lock:
             self._protected_snapshot_names[name] -= 1
             if not self._protected_snapshot_names[name]:
                 del self._protected_snapshot_names[name]
 
     async def _restore_snapshot_data(
-        self, name: str, data: dict[str, Any], *, take_safety_backup: bool
+        self,
+        name: str,
+        data: dict[str, Any],
+        *,
+        take_safety_backup: bool,
+        is_flow: bool,
     ) -> dict[str, Any]:
         domain = data["domain"]
         entity_id = data["entity_id"]
@@ -1549,14 +1593,18 @@ class BackupManager:
         apply_status: Literal["not_applied", "unknown", "applied"] = "not_applied"
         step = "safety_preflight"
         try:
-            needs_safety = await self._restore_needs_safety(handler, entity_id, config)
+            needs_safety = (
+                not is_flow or await handler.fetch(self._client, entity_id) is not None
+            )
             # Existing flow helpers, subentries and integration entries always
             # require a fresh recovery point: their flows can apply a restore
             # partly.
-            if needs_safety and (_restore_is_flow_driven(domain) or take_safety_backup):
+            if needs_safety and (
+                _restore_is_flow_driven(domain, is_flow) or take_safety_backup
+            ):
                 step = "safety_backup"
                 safety_path = await self._capture_restore_safety(
-                    domain, entity_id, outcome, config
+                    domain, entity_id, outcome, config, is_flow=is_flow
                 )
                 if safety_path is not None:
                     self._protect_snapshot(safety_path.name)
@@ -1569,18 +1617,18 @@ class BackupManager:
             restore = (
                 partial(_restore_config_subentry, recreate_only=True)
                 if domain == "helper_config_subentry" and safety_path is None
-                else handler.restore
+                else _helper_restore(handler, is_flow)
                 if needs_safety
                 else partial(_recreate_flow_helper, helper_type=_flow_type(domain))
             )
             result = await restore(self._client, entity_id, config)
         except BackupRestoreError as err:
-            if _is_flow_helper_domain(domain) and step != "apply":
+            if is_flow and step != "apply":
                 _log_flow_helper_failure(step, err)
             err.outcome = {**outcome, **err.outcome}
             raise
         except _RESTORE_ERRORS as err:
-            if _is_flow_helper_domain(domain):
+            if is_flow:
                 label = _flow_label(_flow_type(domain))
                 _log_flow_helper_failure(step, err)
                 message = _flow_safe_failure_detail(step, err) or (
@@ -1600,19 +1648,10 @@ class BackupManager:
         finally:
             if safety_path is not None:
                 self._unprotect_snapshot(safety_path.name)
-        if _is_flow_helper_domain(domain):
+        if is_flow:
             outcome.update(apply_status="applied", verification_status="matched")
             outcome.update(_flow_recreated_outcome(result, entity_id))
         return {**outcome, "result": result}
-
-    async def _restore_needs_safety(
-        self, handler: DomainHandler, entity_id: str, config: Any
-    ) -> bool:
-        if not _is_flow_helper_domain(handler.domain):
-            return True
-        # No existing entry to snapshot: recreation rechecks absence. An
-        # existing one is checked against the snapshot by its options flow.
-        return await handler.fetch(self._client, entity_id) is not None
 
     async def _capture_restore_safety(
         self,
@@ -1620,10 +1659,11 @@ class BackupManager:
         entity_id: str,
         outcome: dict[str, Any] | None = None,
         config: Any = None,
+        *,
+        is_flow: bool,
     ) -> Path | None:
         """Take a restore's recovery point; a failed capture raises and blocks it."""
-        is_flow = _is_flow_helper_domain(domain)
-        flow_driven = _restore_is_flow_driven(domain)
+        flow_driven = _restore_is_flow_driven(domain, is_flow)
         if not flow_driven and not getattr(self._settings, "enable_auto_backup", False):
             return None  # auto-backup off: no safety backup is promised
         # The restore overwrites the current state, so the throttle that a
@@ -1665,7 +1705,8 @@ class BackupManager:
         _validate_snapshot_envelope(data)
         data["warnings"] = []
         domain = data["domain"]
-        if _is_flow_helper_domain(domain):
+        is_flow = await _is_flow_snapshot_domain(self._client, domain)
+        if is_flow:
             snapshot = _validate_flow_snapshot(
                 data["entity_id"], data["config"], _flow_type(domain)
             )
@@ -1701,7 +1742,7 @@ class BackupManager:
             # Older snapshots carry the list's completion time, which the
             # fetch now leaves out.
             data["config"].pop("completed", None)
-        if _is_flow_helper_domain(domain) and current is not None:
+        if is_flow and current is not None:
             # Both MCP and Settings preview this comparison. Registry metadata
             # is recreation-only; an existing-entry restore applies options.
             data["config"] = {
@@ -1772,8 +1813,8 @@ class BackupManager:
         plus ``source="legacy"`` and the decode hints (``file_path`` /
         ``path_ambiguous``) so the caller can route view/diff/restore and warn
         on un-restorable (ambiguous) names. Returns ``(entries,
-        unavailable_reason)``: entries is ``[]`` when the component is too
-        old, unconfigured, or absent — ``list`` still works — and the reason
+        unavailable_reason)``: entries is ``[]`` when the component is
+        outdated, unconfigured, or absent — ``list`` still works — and the reason
         (when set) lets the caller flag the omission.
         """
         backups, unavailable_reason = await _list_legacy_backups(self._client)
@@ -1831,7 +1872,7 @@ class BackupManager:
         entries out of the listing — surfacing them is the whole point.
 
         Returns ``(entries, warnings)``: when the legacy sub-fetch was
-        suppressed (tools entry not set up / component too old), ``warnings``
+        suppressed (tools entry not set up / component outdated), ``warnings``
         says so, so the tool response doesn't read as a clean, complete list
         with the ``.bak`` history silently missing (#1996).
         """
@@ -2160,7 +2201,7 @@ async def _dashboard_resource_like(client: Any, config: dict[str, Any]) -> Any:
 
 
 async def _restore_dashboard_resource(client: Any, entity_id: str, config: Any) -> Any:
-    payload = _strip_readonly(config, "id", "type")
+    payload = _without(config, "id", "type")
     if "type" in config:  # Core imported old ``resources:`` entries without one
         payload["res_type"] = config["type"]
     update = {"type": "lovelace/resources/update", "resource_id": entity_id}
@@ -2180,24 +2221,6 @@ async def _restore_dashboard_resource(client: Any, entity_id: str, config: Any) 
             reason="invalid_snapshot",
         )
     return await _ws_send(client, {"type": "lovelace/resources/create", **payload})
-
-
-# Registry read-only fields
-#
-# Registry ``/update`` and ``/create`` commands refuse the ``created_at`` and
-# ``modified_at`` their lists return, which snapshots keep. The registry item
-# restores and diffs use this list when the component gives no answer; the
-# other restores apply it without asking.
-_REGISTRY_READONLY_KEYS = frozenset({"created_at", "modified_at"})
-
-
-def _strip_readonly(config: dict[str, Any], *extra: str) -> dict[str, Any]:
-    """Return ``config`` with read-only registry fields removed.
-
-    ``extra`` names further keys to remove, such as the row's ``id``.
-    """
-    drop = _REGISTRY_READONLY_KEYS | set(extra)
-    return {k: v for k, v in config.items() if k not in drop}
 
 
 # Devices — config/device_registry/{list,update}. ``ha_set_device`` mutates
@@ -2247,34 +2270,20 @@ async def _restore_device(client: Any, entity_id: str, config: Any) -> Any:
     )
 
 
-# Integration enable/disable — restore re-applies the disabled flag.
-
-
-# Helpers — one handler family. Entity ID is the id the tool was given (a bare
-# id or <type>.<id>); each helper type lists/restores via its native WS
-# endpoints (fetch: backup_helper_target.py). The decorator
-# constructs the domain key as ``helper_<type>`` so files group naturally.
-
-_HELPER_LIST_TYPES = SIMPLE_HELPER_TYPES
+def _helper_restore(handler: DomainHandler, is_flow: bool) -> Any:
+    """The restore of the type the restore read, for a helper ``handler_for``
+    builds; any other handler restores itself."""
+    restore = handler.restore
+    if isinstance(restore, partial) and restore.func is _restore_any_helper:
+        chosen = _restore_flow_helper if is_flow else _restore_helper
+        return partial(chosen, **restore.keywords)
+    return restore
 
 
 async def _restore_helper(
     client: Any, entity_id: str, config: Any, helper_type: str
 ) -> Any:
-    """Restore a storage helper via ``<helper_type>/update`` (tag, zone: restore_*).
-
-    Symmetric with ``_fetch_helper``: only list-backed types are
-    supported. Unsupported types raise ``LookupError`` so the restore
-    surface fails-loud rather than silently re-applying an
-    entity-state stub that doesn't reflect the original helper config.
-    """
-    if helper_type not in _HELPER_LIST_TYPES:
-        raise LookupError(
-            f"Helper type {helper_type!r} is config-entry-backed and cannot "
-            "be restored via the auto-backup snapshot path. Use the helper's "
-            "native edit tool (``ha_config_set_helper``) instead."
-        )
-    payload = _strip_readonly(config, "id")
+    payload = _without(config, "id")
     payload["type"] = f"{helper_type}/update"
     payload[f"{helper_type}_id"] = config.get("id", entity_id)
     item_id = payload[f"{helper_type}_id"]
@@ -2419,7 +2428,7 @@ async def _list_legacy_backups(client: Any) -> tuple[list[dict[str, Any]], str |
     service.
 
     Returns ``(backups, unavailable_reason)``. The legacy store is
-    best-effort: when the component predates the service, isn't configured
+    best-effort: when the component isn't configured
     (tools entry not set up), or is missing entirely, the entry list is ``[]``
     and ``unavailable_reason`` carries the human-readable cause — a
     ``HomeAssistantError`` or any ``ToolError`` out of
@@ -2628,11 +2637,6 @@ async def _check_entity_collision(
 
 # --------------------------- registry assembly ------------------------------
 
-# The storage-collection helper types, snapshotted as ``helper_<type>`` through
-# ``<type>/list`` and restored through ``<type>/update``. Flow helpers (config
-# entries) get a handler built on each lookup (``BackupManager.handler_for``).
-_KNOWN_HELPER_TYPES = sorted(_HELPER_LIST_TYPES)
-
 
 def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
     mgr.register(DomainHandler("automation", _fetch_automation, _restore_automation))
@@ -2665,14 +2669,6 @@ def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
     # edit_yaml_config(replace_file) since write_file by default rejects config files.
     # Backs the legacy-restore write path and its pre-restore safety snapshot.
     mgr.register(DomainHandler("yaml_file", _fetch_file_as_stored, _restore_yaml_file))
-    for helper_type in _KNOWN_HELPER_TYPES:
-        mgr.register(
-            DomainHandler(
-                f"helper_{helper_type}",
-                partial(_fetch_helper, helper_type=helper_type),
-                partial(_restore_helper, helper_type=helper_type),
-            )
-        )
     mgr.register(
         DomainHandler(
             "helper_config_subentry", _fetch_config_subentry, _restore_config_subentry

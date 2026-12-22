@@ -40,7 +40,6 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools import todo_items
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantAuthError,
@@ -172,7 +171,7 @@ async def _reply(
 ) -> dict[str, Any]:
     """Core's WebSocket reply to one ``ha_mcp_tools/todo_item`` action."""
     return await ws_call(
-        ws, todo_items.WS_TODO_ITEM, entity_id=entity_id, action=action, **fields
+        ws, "ha_mcp_tools/todo_item", entity_id=entity_id, action=action, **fields
     )
 
 
@@ -586,11 +585,9 @@ class TestComponent:
         )
         assert reply["success"], reply
 
-    async def test_command_registered_and_advertised(
+    async def test_command_registered(
         self, component_ws: MockHAClientWebSocket
     ) -> None:
-        info = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert todo_items.CAPABILITY in info["capabilities"]
         assert (await _run(component_ws, "resolve", refs=["Milk"]))["success"]
 
     async def test_command_is_admin_gated(
@@ -707,7 +704,7 @@ class TestClient:
         assert await get_component_caps(component_core_client) is not None
         socket = await pooled_socket(component_core_client)
         with (
-            dropped_on(hass, todo_items.WS_TODO_ITEM, socket),
+            dropped_on(hass, "ha_mcp_tools/todo_item", socket),
             pytest.raises(ToolError) as exc_info,
         ):
             await component_todo.todo_call(
@@ -728,7 +725,7 @@ class TestClient:
         """The capabilities still say todo_item; Core answers unknown_command
         for the command a downgraded component no longer registers."""
         assert await get_component_caps(component_core_client) is not None
-        monkeypatch.delitem(hass.data["websocket_api"], todo_items.WS_TODO_ITEM)
+        monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/todo_item")
         invalidated = MagicMock(wraps=component_todo.invalidate_caps)
         monkeypatch.setattr(component_todo, "invalidate_caps", invalidated)
         got = await component_todo.todo_item(

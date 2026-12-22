@@ -175,7 +175,7 @@ class TestListGroups:
         component_core_client: HomeAssistantClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        older_component(monkeypatch, "system_snapshot")
+        older_component(monkeypatch)
 
         with pytest.raises(ToolError) as exc_info:
             await GroupTools(component_core_client).ha_config_list_groups()

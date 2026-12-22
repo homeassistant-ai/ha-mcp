@@ -57,8 +57,8 @@ async def fetch_states_via_component(
 
     Returns ``{states, missing}``: ``states`` maps each id as requested (Core
     also finds a differently cased one) to ``State.as_dict()`` with the live
-    ``last_reported``. ``None`` when the component lacks the ``states``
-    capability, was downgraded (``unknown_command`` → invalidate the cached
+    ``last_reported``. ``None`` when the component is absent or
+    outdated, was downgraded (``unknown_command`` → invalidate the cached
     caps), or errored or returned a malformed payload (both logged at warning
     level, as the caller's REST read hides them). A WS transport failure
     (``HomeAssistantConnectionError``: a pooled-WS drop or a failed connect)
@@ -67,7 +67,7 @@ async def fetch_states_via_component(
     REST read raises the same connection error itself.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "states"):
+    if not component_supports(caps):
         return None
     try:
         raw = await _send_component_states(client, entity_ids)

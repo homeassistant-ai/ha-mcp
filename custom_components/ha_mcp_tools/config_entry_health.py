@@ -16,12 +16,14 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
 from . import card_definitions as cd
+from .component_command import ComponentCommand
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -29,8 +31,6 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-WS_CONFIG_ENTRY_HEALTH = "ha_mcp_tools/config_entry_health"
-CAPABILITY = "config_entry_health"
 # The module that holds the health function: its attention sources and its
 # entry state ratings. The function is the export that reads Repairs issues.
 _MARKERS = ('["reauth","reconfigure"]', 'migration_error:"error"')
@@ -125,46 +125,40 @@ async def _entry_inputs(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, An
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        if entry_id := msg.get("entry_id"):
-            entry = hass.config_entries.async_get_entry(entry_id)
-            if entry is None:
-                raise HomeAssistantError(f"Config entry not found: {entry_id}")
-            entries = [entry]
-        else:
-            entries = hass.config_entries.async_entries()
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
-            inputs = [await _entry_inputs(hass, entry) for entry in entries]
-            replies = {key: msg[key] for key in _FETCHED}
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _rate, build, inputs, replies
+async def _config_entry_health(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    if entry_id := msg.get("entry_id"):
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            raise HomeAssistantError(f"Config entry not found: {entry_id}")
+        entries = [entry]
+    else:
+        entries = hass.config_entries.async_entries()
+    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+        build = await cd.async_get_definitions(hass, timeout=15)
+        if build is None:
+            raise HomeAssistantError(
+                "The installed frontend's code could not be loaded"
             )
-        return {"result": result}
-
-    def do_config_entry_health(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_ENTRY_HEALTH,
-                vol.Optional("entry_id"): str,
-                vol.Required("issues"): dict,
-                vol.Required("log"): list,
-                vol.Required("flows"): list,
-                vol.Required("setups"): list,
-            },
-            do_config_entry_health,
-            prep,
+        inputs = [await _entry_inputs(hass, entry) for entry in entries]
+        replies = {key: msg[key] for key in _FETCHED}
+        result: dict[str, Any] = await hass.async_add_executor_job(
+            _rate, build, inputs, replies
         )
-    ]
+    return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_entry_health",
+        schema={
+            vol.Optional("entry_id"): str,
+            vol.Required("issues"): dict,
+            vol.Required("log"): list,
+            vol.Required("flows"): list,
+            vol.Required("setups"): list,
+        },
+        handler=_config_entry_health,
+    ),
+)

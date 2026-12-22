@@ -308,7 +308,7 @@ async def test_a_component_without_device_get_is_invalidated_and_falls_back(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_device_get_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_device_get_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     """Only this frame failed; the capability is still advertised (#1813 T1)."""
@@ -330,7 +330,7 @@ async def test_a_timed_out_device_get_falls_back_and_keeps_the_capability(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_unreachable_component_socket_falls_back_and_keeps_the_capability(
+async def test_an_unreachable_component_socket_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     """The legacy reads ride the WebSocket bridge, not the component's socket."""
@@ -378,7 +378,7 @@ async def test_a_component_without_device_list_is_invalidated_and_falls_back(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_device_list_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_device_list_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient, entry: MockConfigEntry
 ) -> None:
     _device(hass, entry, "d1")

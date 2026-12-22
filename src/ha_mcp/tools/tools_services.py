@@ -60,8 +60,7 @@ from .tool_hints import read_only_hints
 logger = logging.getLogger(__name__)
 
 # WS command name for the component's service catalog read (domain-scoped; see
-# ``component_api`` module docstring for the capability-negotiation pattern this
-# consumer follows).
+# ``component_api`` module docstring for the handshake this consumer follows).
 WS_SERVICES_LIST = "ha_mcp_tools/services_list"
 
 
@@ -408,7 +407,7 @@ async def _fetch_catalog_and_translations(
 
     Tries the component (``domain``-scoped, one frame) first; falls back to the
     legacy REST ``get_services()`` + WS ``frontend/get_translations`` pair on any
-    capability miss or fallback-eligible error. Both sources are Core's own
+    absent component or fallback-eligible error. Both sources are Core's own
     ``async_get_all_descriptions`` output, so the server's shaping runs unchanged
     over either; the component has already filled ``description_placeholders``.
     """
@@ -450,8 +449,8 @@ async def _fetch_services_list_via_component(
     the full domain-scoped catalog, so ``domains`` still lists every domain that
     passes ``domain_filter``. ``language`` is not sent either — the component
     resolves ``hass.config.language`` itself, and an explicit wire value would
-    override the instance's configured language. ``None`` on capability
-    miss, downgrade (``unknown_command`` → invalidate the cached caps), or
+    override the instance's configured language. ``None`` for an absent
+    or outdated component, a downgrade (``unknown_command`` → invalidate the cached caps), or
     command error/timeout (logged) — the caller falls back to the legacy REST +
     WS translations fetch.
 
@@ -466,7 +465,7 @@ async def _fetch_services_list_via_component(
     (mirrors ``get_component_caps``' own broad-catch precedent).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "services_list"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {}
     if domain is not None:

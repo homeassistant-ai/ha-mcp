@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
+from ..component_command import ComponentCommand
 
-def _do_call_event(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+
+async def _call_event(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Fire one event and return its context and listener counts.
 
     The wrapper has already attached ``ha_mcp_context`` from the connection.
@@ -32,3 +35,15 @@ def _do_call_event(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         "listener_count": listeners.get(event_type, 0),
         "wildcard_listener_count": listeners.get(MATCH_ALL, 0),
     }
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="call_event",
+        schema={
+            vol.Required("event_type"): str,
+            vol.Optional("event_data"): dict,
+        },
+        handler=_call_event,
+    ),
+)

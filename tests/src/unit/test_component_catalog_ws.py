@@ -1,8 +1,7 @@
 """The component's catalog commands on a real ``hass``.
 
 ``services_list`` is Core's ``/api/services`` catalog (with translations),
-``reference_data`` the service index and entity ids the reference checks of
-older servers read, and ``server_entry`` the component's own server config
+and ``server_entry`` the component's own server config
 entry. Services come from Core's ``input_boolean`` and ``counter``
 integrations; entries are ``MockConfigEntry`` rows.
 """
@@ -88,51 +87,6 @@ async def test_descriptions_core_no_longer_maps_fail_the_read(
     assert reply["success"] is False
 
 
-# --- reference_data ---------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("services")
-async def test_reference_data_names_every_service_and_entity(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    hass.states.async_set("light.a", "on")
-    hass.states.async_set("sensor.b", "1")
-
-    result = await ws_result(component_ws, "ha_mcp_tools/reference_data")
-
-    assert {e["domain"]: set(e["services"]) for e in result["services"]} == {
-        domain: set(names) for domain, names in hass.services.async_services().items()
-    }
-    assert all(
-        body == {} for e in result["services"] for body in e["services"].values()
-    )
-    assert set(result["entity_ids"]) == set(hass.states.async_entity_ids())
-
-
-@pytest.mark.usefixtures("services")
-async def test_reference_data_without_states_still_names_the_services(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    hass.states.async_set("light.a", "on")
-
-    result = await ws_result(
-        component_ws, "ha_mcp_tools/reference_data", include_states=False
-    )
-
-    assert result["entity_ids"] == []
-    assert result["services"]
-
-
-async def test_a_malformed_reference_frame_is_refused(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    reply = await ws_call(
-        component_ws, "ha_mcp_tools/reference_data", include_states="yes"
-    )
-
-    assert reply["error"]["code"] == "invalid_format"
-
-
 # --- server_entry -----------------------------------------------------------------
 
 
@@ -186,7 +140,6 @@ async def test_a_server_entry_frame_with_extra_keys_is_refused(
 _COMMANDS = {
     "ha_mcp_tools/dashboards": {"mode": "list"},
     "ha_mcp_tools/services_list": {},
-    "ha_mcp_tools/reference_data": {},
     "ha_mcp_tools/server_entry": {},
     "ha_mcp_tools/call_event": {"event_type": "probe_event"},
 }

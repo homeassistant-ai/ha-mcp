@@ -335,6 +335,7 @@ async def test_unknown_placeholders_and_literal_braces_survive(
 async def test_service_level_placeholders_resolve_in_core_text(
     list_services: Any,
 ) -> None:
+    """Service placeholders resolve even inside sections."""
     service = await _service(list_services, "dynamic")
 
     assert service["name"] == "Dynamic for you"

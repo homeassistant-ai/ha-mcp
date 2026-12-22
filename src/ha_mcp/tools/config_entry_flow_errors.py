@@ -49,9 +49,9 @@ def _parse_flow_api_error(api_error: HomeAssistantAPIError) -> dict[str, Any]:
 
 
 FLOW_STILL_OPEN = (
-    "The flow is still open: answer the step again with flow_id, giving the "
-    "whole answer (nothing from the rejected one is kept), or end it with "
-    "flow_id and abort=True."
+    "The flow is still open: answer the step again with the same target and "
+    "flow_id, giving the whole answer (nothing from the rejected one is kept), "
+    "or add abort=True instead to end it."
 )
 
 
@@ -241,9 +241,10 @@ def reject_set_integration_mode_conflicts(
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Nothing to do — provide 'domain' to add an "
-                "integration, or 'entry_id' (its options flow, or with "
-                "'enabled' to enable/disable it)",
+                "Name the target: 'domain' to add an integration, or "
+                "'entry_id' (its options flow, or with 'enabled' to "
+                "enable/disable it). A flow_id goes with the domain or "
+                "entry_id its flow was opened for",
                 suggestions=[
                     "Use ha_get_integration() to find valid config entry IDs",
                 ],

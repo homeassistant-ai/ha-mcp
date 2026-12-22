@@ -274,28 +274,6 @@ class TestTheRoute:
         assert result["status_code"] == 200
         assert [seen.method for seen in core_route.target.requests] == [method]
 
-    async def test_inside_the_app_a_component_without_frames_is_told_to_update(
-        self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A component without the capability is outdated: the call asks for
-        the component update and nothing is sent through it."""
-        from custom_components.ha_mcp_tools.websocket_api import system
-
-        monkeypatch.setattr(
-            system,
-            "CAPABILITIES",
-            [c for c in system.CAPABILITIES if c != "app_ingress_frames"],
-        )
-        bridge_route.supervisor.running()
-
-        body = await rejected_call_body(
-            manage(bridge_route.client, slug=SLUG, path="/ws", websocket=True)
-        )
-
-        assert body["error"]["code"] == "COMPONENT_OUTDATED"
-        assert "Update it" in body["error"]["message"]
-        assert bridge_route.target.requests == []
-
     async def test_inside_the_app_an_oversized_answer_is_refused(
         self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
     ) -> None:

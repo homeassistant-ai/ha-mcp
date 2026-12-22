@@ -21,7 +21,7 @@ from ha_mcp.tools import bug_report_sources
 from ._bug_report_core import JWT
 from ._bug_report_core import write_error_log as write_error_log
 from ._command_faults import before_handling, unanswered
-from ._component_frames import BOTH_SETTINGS, component_system, older_component
+from ._component_frames import BOTH_SETTINGS, component_commands, older_component
 from ._core_client import routed_client as routed_client
 from ._report_issue import report_issue, report_line
 
@@ -49,7 +49,7 @@ async def test_an_outdated_component_is_named_and_the_log_still_comes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``legacy_component_fallback`` silences no report of it either."""
-    older_component(monkeypatch, "core_log_window")
+    older_component(monkeypatch)
     write_error_log("2026-12-12 ERROR (MainThread) [custom] THE_ERROR\n")
 
     report = await report_issue(component_core_client)
@@ -164,7 +164,7 @@ async def test_only_an_external_server_says_how_to_fix_the_component(
     if server == "embedded":
         request.getfixturevalue("embedded")
     if state == "outdated":
-        older_component(monkeypatch, "core_log_window")
+        older_component(monkeypatch)
         report = await report_issue(component_core_client)
     else:
         with before_handling(hass, f"ha_mcp_tools/{state}", _fail):
@@ -196,18 +196,16 @@ async def test_a_handshake_nobody_answers_blames_no_component(
     assert not no_component_paths
 
 
-async def test_a_newer_component_is_not_outdated(
+async def test_a_newer_component_is_outdated_too(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        component_system,
-        "CAPABILITIES",
-        [*component_system.CAPABILITIES, "next_release"],
-    )
+    """Server and component release in lockstep: a newer component is as
+    unsupported as an older one."""
+    monkeypatch.setattr(component_commands, "COMPONENT_VERSION", "99.0.0")
 
     report = await report_issue(component_core_client)
 
-    assert "Component problem" not in report["formatted_report"]
+    assert "Component problem" in report["formatted_report"]
 
 
 # Core's closed socket keeps its heartbeat timer, as in

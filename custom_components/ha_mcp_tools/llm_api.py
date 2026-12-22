@@ -105,6 +105,25 @@ LIST_TOOLS_TIMEOUT_SECONDS = 10.0
 CALL_TOOL_TIMEOUT_SECONDS = 300.0
 
 
+def _is_server_search_tool(name: str) -> bool:
+    """True for the server's search tool, prefixed or not.
+
+    Assist synthesizes its own ``ha_search_tools``, so the server's copy is
+    never mirrored, including when an instance identifier exposes it as
+    ``ha<digit>_search_tools``. The call proxies stay reachable: with Tool
+    Search on they are Assist's route to tools that are not pinned.
+    """
+    if name.startswith("ha_"):
+        return name[3:] == "search_tools"
+    return (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2].isdigit()
+        and name[3] == "_"
+        and name[4:] == "search_tools"
+    )
+
+
 @cache
 def _schema_converter() -> Callable[[Any], Any]:
     """Resolve the bundled converter that produces Core schemas, off the event loop."""
@@ -537,9 +556,7 @@ async def _forward_tool_call(
                 _init,
             ),
         ):
-            exposed, _pinned, _stamped = partition_tools(
-                (await session.list_tools()).tools
-            )
+            exposed, _pinned = partition_tools((await session.list_tools()).tools)
             if name not in {tool.name for tool in exposed}:
                 return None
             result = await session.call_tool(name, arguments)
@@ -642,19 +659,16 @@ class HaMcpLlmApi(llm.API):
                 f"Could not reach the in-process HA-MCP server: {err}"
             ) from err
 
-        exposed, pinned, stamped = partition_tools(list_result.tools)
+        exposed, pinned = partition_tools(list_result.tools)
         # Never mirror or search a server-side tool that shares a synthesized
         # meta-tool's name (the server's own tool-search mode registers an
-        # ha_search_tools) — one name, one behavior.
+        # ha_search_tools) — one name, one behavior. The call proxies stay:
+        # with Tool Search on they are how Assist reaches unpinned tools.
         exposed = [
-            t for t in exposed if t.name not in (_SEARCH_TOOL_NAME, _CALL_TOOL_NAME)
+            t
+            for t in exposed
+            if t.name != _CALL_TOOL_NAME and not _is_server_search_tool(t.name)
         ]
-        if not stamped:
-            _LOGGER.warning(
-                "The running server does not stamp LLM-API exposure metadata; "
-                "applying the component's built-in conservative deny-list "
-                "instead of the per-tool settings."
-            )
 
         prompt = init_result.instructions or _FALLBACK_API_PROMPT
         # full is the explicit opt-in; anything else — including an unknown
@@ -732,12 +746,9 @@ class HaMcpLlmApi(llm.API):
                 "name": tool.name,
                 "description": tool.description or "",
                 "input_schema": schema,
+                # The server renders the compact params line (#2633).
+                "params": _tool_meta_namespace(tool)[META_PARAMS_KEY],
             }
-            # The server renders the compact params line (#2633); a server
-            # that predates the stamp leaves the hit without one.
-            params = (_tool_meta_namespace(tool) or {}).get(META_PARAMS_KEY)
-            if isinstance(params, str):
-                entry["params"] = params
             catalog.append(entry)
             if tool.name in pinned:
                 parameters = self._convert_parameters(tool, schema)

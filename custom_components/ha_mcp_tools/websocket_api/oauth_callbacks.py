@@ -16,6 +16,7 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
+from ..component_command import ComponentCommand
 from ..const import (
     OPT_ENABLE_WEBHOOK,
     OPT_OAUTH_ALLOW_ANY_CALLBACK,
@@ -30,25 +31,7 @@ from ..oauth_redirect_allowlist import (
     normalize_allowlist,
     stored_allowlist,
 )
-from .constants import (
-    WS_OAUTH_CALLBACKS,
-    WS_OAUTH_CALLBACKS_UPDATE,
-)
 from .system import _find_server_config_entry
-
-
-def _oauth_callbacks_schema() -> dict[Any, Any]:
-    return {vol.Required("type"): WS_OAUTH_CALLBACKS}
-
-
-def _oauth_callbacks_update_schema() -> dict[Any, Any]:
-    # ``reset`` restores the shipped default by removing the saved list.
-    return {
-        vol.Required("type"): WS_OAUTH_CALLBACKS_UPDATE,
-        # Bounded after normalizing, like Configure (_oauth_callbacks_update_prep).
-        vol.Exclusive("allowlist", "change"): [str],
-        vol.Exclusive("reset", "change"): True,
-    }
 
 
 def _server_entry_options(hass: HomeAssistant) -> tuple[Any, dict[str, Any]]:
@@ -80,20 +63,12 @@ def _do_oauth_callbacks(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
     return _describe(entry, options)
 
 
-def _do_oauth_callbacks_update(
-    hass: HomeAssistant, params: dict[str, Any], *, result: dict[str, Any]
-) -> dict[str, Any]:
-    """Pure formatter; :func:`_oauth_callbacks_update_prep` does the write."""
-    return result
-
-
-async def _oauth_callbacks_update_prep(
+async def _oauth_callbacks_update(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
     """Validate and save the list; an invalid entry saves nothing.
 
-    Returns ``{"result": {..., "saved": bool, "invalid": [...]}}`` so the
-    panel can point at the entries it must fix.
+    Report invalid entries so the panel can point at them.
     """
     entry, options = _server_entry_options(hass)
     if msg.get("reset"):
@@ -102,11 +77,9 @@ async def _oauth_callbacks_update_prep(
         entries, invalid = normalize_allowlist(msg["allowlist"])
         if invalid:
             return {
-                "result": {
-                    **_describe(entry, options),
-                    "saved": False,
-                    "invalid": invalid,
-                }
+                **_describe(entry, options),
+                "saved": False,
+                "invalid": invalid,
             }
         if len(entries) > MAX_OAUTH_CALLBACKS:
             raise HomeAssistantError(f"List at most {MAX_OAUTH_CALLBACKS} callbacks.")
@@ -115,16 +88,25 @@ async def _oauth_callbacks_update_prep(
     else:
         raise HomeAssistantError("oauth_callbacks_update needs allowlist or reset")
     hass.config_entries.async_update_entry(entry, options=options)
-    return {"result": {**_describe(entry, options), "saved": True, "invalid": []}}
+    return {**_describe(entry, options), "saved": True, "invalid": []}
 
 
-def command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
-    """Rows for :func:`websocket_api._command_specs`."""
-    return [
-        (_oauth_callbacks_schema(), _do_oauth_callbacks, None),
-        (
-            _oauth_callbacks_update_schema(),
-            _do_oauth_callbacks_update,
-            _oauth_callbacks_update_prep,
-        ),
-    ]
+async def _oauth_callbacks(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_oauth_callbacks(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="oauth_callbacks",
+        schema={},
+        handler=_oauth_callbacks,
+    ),
+    ComponentCommand(
+        name="oauth_callbacks_update",
+        schema={
+            vol.Exclusive("allowlist", "change"): [str],
+            vol.Exclusive("reset", "change"): True,
+        },
+        handler=_oauth_callbacks_update,
+    ),
+)

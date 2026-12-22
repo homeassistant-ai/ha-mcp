@@ -2,8 +2,7 @@
 
 The search runs on the server's own client against Core. ``component_core_client``
 adds the component's commands; ``_component_frames.older_component`` makes the
-component's ``ha_mcp_tools/info`` leave out capabilities a release before them
-lacked.
+component's ``ha_mcp_tools/info`` report an older version than the server's.
 """
 
 from __future__ import annotations

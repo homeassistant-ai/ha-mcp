@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import voluptuous as vol
 import yaml  # type: ignore[import-untyped]
 from homeassistant.components import automation, script
 from homeassistant.components.blueprint.const import DOMAIN as BLUEPRINT_DOMAIN
@@ -23,6 +24,7 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity_component import DATA_INSTANCES
 
+from ..component_command import ComponentCommand
 from .registry import (
     _all_device_entries,
     _all_entity_entries,
@@ -552,3 +554,106 @@ def _do_entity_users(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, A
         ),
         ItemType.SCRIPT: sorted(script.scripts_with_entity(hass, entity_id)),
     }
+
+
+async def _blueprint_get(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_blueprint_get(hass, msg, **await _blueprint_get_prep(hass, msg))
+
+
+async def _device_get(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_device_get(hass, msg)
+
+
+async def _device_list(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_device_list(hass, msg)
+
+
+async def _entity_enrich(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_entity_enrich(hass, msg)
+
+
+async def _entity_aliases(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_entity_aliases(hass, msg)
+
+
+async def _entity_lookup(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_entity_lookup(hass, msg)
+
+
+async def _entity_users(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_entity_users(hass, msg)
+
+
+async def _registry_lookup(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_registry_lookup(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="blueprint_get",
+        schema={
+            # Any string: the read answers only for a domain Core keeps blueprints for.
+            vol.Required("domain"): str,
+            vol.Required("path"): str,
+        },
+        handler=_blueprint_get,
+    ),
+    ComponentCommand(
+        name="device_get",
+        schema={
+            vol.Required("device_id"): str,
+            vol.Optional("include_entities", default=False): bool,
+        },
+        handler=_device_get,
+    ),
+    ComponentCommand(
+        name="device_list",
+        schema={},
+        handler=_device_list,
+    ),
+    ComponentCommand(
+        name="entity_enrich",
+        schema={
+            vol.Required("entity_ids"): [str],
+        },
+        handler=_entity_enrich,
+    ),
+    ComponentCommand(
+        name="entity_aliases",
+        schema={
+            vol.Required("entity_ids"): [str],
+        },
+        handler=_entity_aliases,
+    ),
+    ComponentCommand(
+        name="entity_lookup",
+        schema={
+            vol.Required("unique_id"): str,
+            vol.Optional("domain"): vol.Any(str, None),
+            vol.Optional("platform"): vol.Any(str, None),
+            vol.Optional("config_scene"): bool,
+        },
+        handler=_entity_lookup,
+    ),
+    ComponentCommand(
+        name="entity_users",
+        schema={
+            vol.Required("entity_id"): str,
+        },
+        handler=_entity_users,
+    ),
+    ComponentCommand(
+        name="registry_lookup",
+        schema={
+            # One target; the handler also rejects a request with none.
+            vol.Exclusive("entity_ids", "target"): [str],
+            vol.Exclusive("config_entry_id", "target"): str,
+            vol.Exclusive("config_entry_ids", "target"): [str],
+            # Core's own lookup key, ``async_get_entity_id(domain, platform, unique_id)``.
+            vol.Exclusive("unique_ids", "target"): [str],
+            vol.Inclusive("domain", "unique_id_key"): str,
+            vol.Inclusive("platform", "unique_id_key"): str,
+        },
+        handler=_registry_lookup,
+    ),
+)

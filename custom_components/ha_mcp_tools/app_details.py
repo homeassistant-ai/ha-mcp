@@ -9,8 +9,11 @@ import asyncio
 import re
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
+
+from .component_command import ComponentCommand
 
 PARTS = ("changelog", "documentation", "availability", "options_check")
 
@@ -45,7 +48,7 @@ async def _part(client: Any, part: str, slug: str) -> dict[str, Any]:
         }
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _app_details(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     if not is_hassio(hass):
         return {"unavailable": True}
     from homeassistant.components.hassio import get_supervisor_client
@@ -58,19 +61,17 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return dict(zip(msg["parts"], answers, strict=True))
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/app_details",
-                vol.Required("slug"): vol.Match(
-                    re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\Z")
-                ),
-                vol.Required("parts"): vol.All(
-                    [vol.In(PARTS)], vol.Length(min=1), vol.Unique()
-                ),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="app_details",
+        schema={
+            vol.Required("slug"): vol.Match(
+                re.compile(r"^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\Z")
+            ),
+            vol.Required("parts"): vol.All(
+                [vol.In(PARTS)], vol.Length(min=1), vol.Unique()
+            ),
+        },
+        handler=_app_details,
+    ),
+)

@@ -4,7 +4,7 @@ The component's ``config_entries`` command returns Core's
 ``ConfigEntry.as_json_fragment`` rows plus ``unique_id``, the entry's
 materialized ``options`` (secret-scrubbed) and its ``subentries`` identity rows.
 :func:`fetch_config_entries` is the one reader of that command, following the
-routing discipline the sibling component modules established: probe caps, send
+routing discipline the sibling component modules established: the handshake, send
 one frame and invalidate on ``unknown_command``. A failed component read is a
 tool error by default.
 
@@ -77,8 +77,7 @@ async def fetch_config_entries(
     component is the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    capability = "config_entries_first_enabled" if first_enabled else "config_entries"
-    if not component_supports(caps, capability):
+    if not component_supports(caps):
         return None
     query: dict[str, Any] = {}
     if entry_id is not None:
@@ -94,7 +93,7 @@ async def fetch_config_entries(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )

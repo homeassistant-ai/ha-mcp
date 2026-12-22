@@ -1,10 +1,10 @@
-"""Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component gate.
+"""Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component.
 
-When the component advertises the ``overview`` capability, ``ha_get_overview``
-fetches the eight raw reads (states + services + the three registries + config +
-notifications + repairs) in one ``ha_mcp_tools/overview`` WebSocket call and
-feeds those slices into its unchanged assembly, skipping the legacy ~8-fetch
-pipeline. These tests pin that fast path, the error-taxonomy fallbacks (silent
+With the component, ``ha_get_overview`` fetches six raw reads (states +
+services + the three registries + config) in one ``ha_mcp_tools/overview``
+WebSocket call and feeds those slices into the assembly the legacy path uses;
+notifications and repairs come from Core's own commands on either path. These
+tests pin that fast path, the error-taxonomy fallbacks (silent
 on ``unknown_command``; legacy + ``warnings[]`` on a command timeout, a dropped
 connection or a degraded slice), the active-visibility routing (the filter is
 applied server-side, so the component still serves), and parity between the
@@ -132,15 +132,29 @@ def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[AsyncMock]]:
         yield [states, services, config, bridge]
 
 
+# Core's own notification and repair reads run on every path.
+_CORE_READS = frozenset({"persistent_notification/get", "repairs/list_issues"})
+
+
+def _sent_types(bridge: AsyncMock) -> list[str]:
+    return [
+        call.args[0]["type"]
+        for call in bridge.await_args_list
+        if call.args[0]["type"] not in _CORE_READS
+    ]
+
+
 def _total(spies: list[AsyncMock]) -> int:
-    return sum(spy.await_count for spy in spies)
+    *reads, bridge = spies
+    return sum(spy.await_count for spy in reads) + len(_sent_types(bridge))
 
 
 def _only_asked_for_the_hidden_set(spies: list[AsyncMock]) -> bool:
     """The component's hidden set is the one read beside its ``overview``."""
     *reads, bridge = spies
-    (message,) = (call.args[0] for call in bridge.await_args_list)
-    return _total(reads) == 0 and message["type"] == "ha_mcp_tools/hidden_entities"
+    return sum(spy.await_count for spy in reads) == 0 and _sent_types(bridge) == [
+        "ha_mcp_tools/hidden_entities"
+    ]
 
 
 def _overview_frames(spy: AsyncMock) -> int:
@@ -171,7 +185,8 @@ class TestRouting:
         component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """When the component serves overview, none of the legacy fetches run."""
+        """When the component serves overview, none of the legacy fetches run;
+        notifications and repairs are Core's own reads on either path."""
         with sent_commands(socket) as sent:
             resp, spies = await _overview(client)
 

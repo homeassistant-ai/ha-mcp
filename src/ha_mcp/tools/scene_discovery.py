@@ -24,6 +24,7 @@ from .component_api import (
 )
 from .component_registry_lookup import resolve_entities_via_component
 from .no_component import no_component_only
+from .search.state import fetch_states_via_component
 
 logger = logging.getLogger(__name__)
 CONFIG_SCAN_TIMEOUT = 10.0
@@ -32,20 +33,13 @@ REGISTRY_CHUNK_SIZE = 500
 
 
 async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
-    """Enumerate scenes through the existing capability-gated search command."""
+    """Enumerate scenes through the component's search command."""
     try:
         caps = await get_component_caps(client)
-        if not component_supports(caps, "search"):
+        if not component_supports(caps):
             return None
         assert caps is not None
-        advertised = caps.limits.get("max_results", 500)
-        limit = (
-            min(advertised, 500)
-            if isinstance(advertised, int)
-            and not isinstance(advertised, bool)
-            and advertised > 0
-            else 500
-        )
+        limit = caps.limits["max_results"]
         async with asyncio.timeout(CONFIG_SCAN_TIMEOUT):
             ws = await get_websocket_client(
                 url=client.base_url,
@@ -138,34 +132,49 @@ async def _core_scene_states(client: Any) -> list[dict[str, Any]]:
     ]
 
 
+async def _component_attributes(
+    client: Any, entity_ids: list[str]
+) -> dict[str, dict[str, Any]] | None:
+    """Core's state attributes of each scene; the search rows carry none."""
+    read = await fetch_states_via_component(client, entity_ids)
+    if read is None:
+        return None
+    return {
+        entity_id: state.get("attributes") or {}
+        for entity_id, state in read["states"].items()
+    }
+
+
 async def _inventory(client: Any) -> list[dict[str, Any]]:
-    """Join names and owning platforms without treating vendor IDs as storage IDs."""
+    """Join names and owning platforms; the storage key is Core's ``id`` attribute."""
     states = await _component_inventory(client)
-    if states is None:
+    attributes = (
+        None
+        if states is None
+        else await _component_attributes(client, [row["entity_id"] for row in states])
+    )
+    if states is None or attributes is None:
         states = await _core_scene_states(client)
+        attributes = {row["entity_id"]: row.get("attributes") or {} for row in states}
     registry = await _registry_rows(client, [row["entity_id"] for row in states])
     rows = []
     for state in states:
         entity_id = state["entity_id"]
         entry = registry.get(entity_id, {})
-        platform = entry.get("platform")
-        integration_managed = bool(platform and platform != "homeassistant")
+        # As the frontend's scene editor: a scene is editable when Core gives it an id.
+        storage_id = attributes.get(entity_id, {}).get("id")
         rows.append(
             {
                 "entity_id": entity_id,
                 "name": state.get("friendly_name")
-                or state.get("attributes", {}).get("friendly_name")
+                or attributes.get(entity_id, {}).get("friendly_name")
                 or entry.get("name")
                 or entity_id,
-                "platform": platform,
+                "platform": entry.get("platform"),
                 "scene_id": None,
-                "config_available": False if integration_managed else None,
-                "config_status": "integration_managed"
-                if integration_managed
-                else "not_checked",
-                "_storage_id": entry.get("unique_id")
-                if platform == "homeassistant"
-                else None,
+                "config_available": None if storage_id else False,
+                "config_status": "not_checked" if storage_id else "not_editable",
+                "_storage_id": storage_id,
             }
         )
     return sorted(rows, key=lambda row: row["entity_id"])
@@ -181,14 +190,9 @@ def _matches_identity(row: dict[str, Any], query: str) -> bool:
 
 async def _read_config(client: Any, row: dict[str, Any], query: str) -> None:
     """Verify editable storage and search the exact body without returning it."""
-    if row["config_status"] == "integration_managed":
+    if row["config_status"] == "not_editable":
         return
     storage_id = row["_storage_id"]
-    if not storage_id:
-        # An unregistered scene has no stored config; its slug may be another
-        # scene's storage key.
-        row.update(config_available=False, config_status="not_in_storage")
-        return
     resolution = SceneResolution(
         storage_key=storage_id, registry_hit=True, platform=row["platform"]
     )
@@ -248,9 +252,7 @@ async def _scan_configs(
     client: Any, rows: list[dict[str, Any]], query: str
 ) -> dict[str, int]:
     """Bound concurrent config reads and cancel outstanding work at the deadline."""
-    candidates = iter(
-        row for row in rows if row["config_status"] != "integration_managed"
-    )
+    candidates = iter(row for row in rows if row["config_status"] != "not_editable")
 
     async def worker() -> None:
         for row in candidates:
@@ -274,9 +276,7 @@ async def _scan_configs(
         "failed": sum(row["config_status"] == "failed" for row in rows),
         "not_scanned": sum(row["config_status"] == "not_checked" for row in rows),
         "not_in_storage": sum(row["config_status"] == "not_in_storage" for row in rows),
-        "integration_managed": sum(
-            row["config_status"] == "integration_managed" for row in rows
-        ),
+        "not_editable": sum(row["config_status"] == "not_editable" for row in rows),
     }
 
 
@@ -322,7 +322,7 @@ async def discover_scenes(
     }
     if content_search:
         result["config_search_scope"] = (
-            "Home Assistant editable storage scenes; integration-managed and raw YAML bodies are unavailable"
+            "Scenes Home Assistant's scene editor can edit; the bodies of other scenes are unavailable"
         )
     if (
         scan["failed"]

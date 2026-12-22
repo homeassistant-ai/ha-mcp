@@ -103,7 +103,7 @@ async def _config_keys_from_core(
         if isinstance(keys, list) and keys and all(isinstance(k, str) for k in keys):
             return set(keys), None
         caps = await get_component_caps(client)
-        served = component_supports(caps, "config_keys")
+        served = component_supports(caps)
     except HomeAssistantError as exc:
         return None, component_unasked_warning(exc, without)
     except ToolError as failed:

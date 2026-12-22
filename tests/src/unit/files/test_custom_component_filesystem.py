@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.service import async_get_all_descriptions
 
 from custom_components.ha_mcp_tools import (
     SERVICE_DELETE_FILE,
@@ -546,24 +548,6 @@ class TestEditYamlConfig:
 
         assert result["success"] is True, result
 
-    async def test_a_server_that_still_sends_the_backup_flag_is_not_rejected(
-        self, files: FileService
-    ) -> None:
-        """The component reaches users ahead of the server, and a server older
-        than 7.9.0 sends ``backup`` on every call."""
-        result = await files(
-            SERVICE_EDIT_YAML_CONFIG,
-            {
-                "file": "configuration.yaml",
-                "action": "add",
-                "yaml_path": "recorder",
-                "content": "purge_keep_days: 5\n",
-                "backup": True,
-            },
-        )
-
-        assert result["success"] is True, result
-
     async def test_a_key_outside_the_allowed_list_is_refused_unless_the_call_adds_it(
         self, files: FileService
     ) -> None:
@@ -599,3 +583,21 @@ class TestEditYamlConfig:
         assert stored["keys"] == []
         assert edit["success"] is False
         assert "can never be edited" in edit["error"]
+
+
+async def test_every_described_field_is_one_the_service_accepts(
+    hass: HomeAssistant, files: FileService
+) -> None:
+    """``services.yaml`` feeds Home Assistant's action editor, so a field it
+    describes and the schema refuses makes a call built there fail."""
+    services = hass.services.async_services_for_domain(DOMAIN)
+    described = (await async_get_all_descriptions(hass))[DOMAIN]
+
+    assert described["edit_yaml_config"]["fields"]
+    refused = {}
+    for name, service in services.items():
+        assert isinstance(service.schema, vol.Schema)
+        accepted = {str(key) for key in service.schema.schema}
+        if extra := set(described[name]["fields"]) - accepted:
+            refused[name] = extra
+    assert refused == {}

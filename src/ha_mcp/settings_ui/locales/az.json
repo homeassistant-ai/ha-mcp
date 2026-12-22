@@ -92,7 +92,6 @@
     "transfer.origin_denied": "Sorğu bu Home Assistant ünvanındakı HA-MCP yan panelindən gəlməyib. Paneli yan paneldən açın. Əks proksi (reverse proxy) orijinal Host başlıq sətrini ötürməlidir.",
     "transfer.read_failed": "Seçilmiş faylı oxumaq olmadı. Faylı yenidən seçin.",
     "transfer.permissions_changed": "İdxal edərkən File & YAML Tools icazələri dəyişdi, ona görə də idxal dayandırıldı və onları saxladı. Faylı yenidən idxal edin.",
-    "transfer.component_outdated": "Marketplace-də HA-MCP-ni yeniləyin və Home Assistant-ı yenidən başladın, sonra yenidən idxal edin: quraşdırılmış File & YAML Tools uğursuz icazə idxalını ləğv edə bilməz.",
     "server.sidecar.disable": "Parametrlər serverini həmişəlik söndür",
     "server.sidecar.disable_title": "Parametrlər interfeysini həmişəlik söndürür: bu serveri dayandırır VƏ ~/.ha-mcp/settings_ui_disabled faylını yaradır ki, gələcəkdə ha-mcp işə salınanda yenidən başlamasın. Yenidən aktivləşdirmək üçün həmin faylı silin.",
     "backups.loading": "Ehtiyat nüsxələrin vəziyyəti yüklənir…",

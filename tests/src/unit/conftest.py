@@ -552,7 +552,9 @@ def embedded(core_client: HomeAssistantClient) -> Iterator[None]:
     """The server runs in-process, as the component's server entry starts it."""
     from ha_mcp import config
 
-    config.set_embedded_connection(core_client.base_url, core_client.token)
+    config.set_embedded_connection(
+        core_client.base_url, core_client.token, llm_api_enabled=True
+    )
     try:
         yield
     finally:
