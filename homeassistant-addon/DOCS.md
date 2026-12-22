@@ -4,7 +4,7 @@ AI assistant integration for Home Assistant via Model Context Protocol (MCP).
 
 ## About
 
-This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 86+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
+This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 85+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
 
 **Key Features:**
 - **Zero Configuration** - Automatically discovers Home Assistant connection
@@ -385,7 +385,7 @@ Requires app restart to take effect; clients see the new text after they reconne
 
 **Default:** `false`
 
-Replaces the full tool catalog (~86 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
+Replaces the full tool catalog (~85 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
 
 > ⚠️ **Do NOT enable this if your client has its own built-in tool search / deferred tools (claude.ai, Claude Desktop, Claude Code).** The two search layers conflict — running both at once does not work — and the client's built-in tool search is the better choice there anyway. Leave this off in those clients. Some Codex models and ChatGPT include deferred tools too — check your client/model directly to confirm its features so you don't leave this enabled unnecessarily.
 
@@ -434,7 +434,9 @@ Off by default. Requires app restart to take effect.
 enable_tool_security_policies: true
 ```
 
-Per-tool rules (including argument conditions like `args.domain in ['lock', 'alarm_control_panel']`) are configured from the **Tool Security Policies** tab in the web UI, not from `config.yaml`.
+Per-tool rules (including argument conditions like `args.domain in ['lock', 'alarm_control_panel']`) are configured from the **Tool Security Policies** tab in the web UI, not from `config.yaml`. `ha_call_service` judges its effective domains, services and entity IDs across `entity_id`, `target`, `data` and every `operations` row; a rule on `args.domain`, `args.service` or `args.entity_id` covers single calls and batch rows alike.
+
+Rules stored for the retired `ha_bulk_control` tool are not re-keyed to `ha_call_service`, because the merged tool has a wider surface (single calls and `ws_command`). A require-approval rule for `ha_bulk_control` holds every `ha_call_service` call until it is rewritten or removed; an allow rule for `ha_bulk_control` approves nothing. Rewrite old rules for `ha_call_service` with the conditions you intend.
 
 A tool's conditions are alternatives: a call matches when any one of them holds. **+ AND** adds a sub-condition to one condition, and that condition then holds only when all of its sub-conditions do, so each AND narrows the calls that condition matches. Sub-conditions that no single value can satisfy, such as `args.domain` equals `light` AND `args.domain` equals `lock`, make that condition match nothing for a plain value. The tab refuses to save a condition in which one argument must equal a string and also equal another string, NOT equal it, be one of a list without it, or NOT be one of a list with it (wildcard paths and case-only differences are not checked, although under an allow list they match nothing too); such a condition saved elsewhere is marked on its row. In a require-approval list, to gate a list argument that holds several values, use contains once for each value; under an allow list every item of a list must be approved, so use is one of with every value its items may take.
 
@@ -759,7 +761,7 @@ If the app is slow or unresponsive:
 
 <!-- ADDON_TOOLS_START -->
 
-The add-on provides 86+ MCP tools for controlling Home Assistant:
+The add-on provides 85+ MCP tools for controlling Home Assistant:
 
 > **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (biweekly, Wednesdays 10:00 UTC). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.
 
@@ -879,7 +881,7 @@ The add-on provides 86+ MCP tools for controlling Home Assistant:
 
 ### Service & Device Control
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
-- `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
+- `ha_call_service` — Call a Home Assistant service, run an operations batch, or send a WebSocket command.
 - `ha_get_operation_status` — Get the status of one or more device operations with real-time WebSocket verification.
 - `ha_list_services` — List available Home Assistant services, WebSocket commands or LLM API tools.
 

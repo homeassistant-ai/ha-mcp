@@ -3,8 +3,7 @@ and what each one reports.
 
 The tool runs on the server's own client against a real ``hass``; the lights
 are devices below Core's own ``light`` integration (``_switched_states``), so
-every call and state is Core's. Without the component every valid row is its
-own service call.
+every call and state is Core's.
 """
 
 from __future__ import annotations
@@ -21,10 +20,16 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools.device_control import DeviceControlTools
-from ha_mcp.tools.tools_service import register_service_tools
+from ha_mcp.tools.tools_service import ServiceTools, register_service_tools
 
+from ._llm_api_helpers import set_up_core_apis
 from ._operations import operations_without_listener as operations_without_listener
 from ._switched_states import Devices, Received, set_up_devices
+
+
+@pytest.fixture(autouse=True)
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
 
 
 @pytest.fixture
@@ -33,12 +38,16 @@ async def devices(hass: HomeAssistant) -> Devices:
     return await set_up_devices(hass, dict.fromkeys(lights, "off"))
 
 
+def _tools(client: HomeAssistantClient) -> ServiceTools:
+    return ServiceTools(client, DeviceControlTools(client))
+
+
 async def _rejected_batch(
     client: HomeAssistantClient, operations: list[Any]
 ) -> dict[str, Any]:
     """The structured payload of a batch the tool refused as a whole."""
     with pytest.raises(ToolError) as exc_info:
-        await DeviceControlTools(client).bulk_device_control(operations)
+        await _tools(client).ha_call_service(operations=operations)
     payload: dict[str, Any] = json.loads(str(exc_info.value))
     assert payload["success"] is False
     return payload
@@ -59,8 +68,10 @@ async def _run_tool(
 # --- a batch with nothing valid is refused ------------------------------------
 
 
-async def test_an_empty_batch_is_refused(core_client: HomeAssistantClient) -> None:
-    payload = await _rejected_batch(core_client, [])
+async def test_an_empty_batch_is_refused(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    payload = await _rejected_batch(component_core_client, [])
 
     assert "No operations provided" in payload["error"]["message"]
 
@@ -68,18 +79,18 @@ async def test_an_empty_batch_is_refused(core_client: HomeAssistantClient) -> No
 @pytest.mark.parametrize(
     ("operation", "named"),
     [
-        pytest.param({"action": "on"}, ["entity_id"], id="no-entity-id"),
-        pytest.param({"entity_id": "light.valid"}, ["action"], id="no-action"),
-        pytest.param({}, ["entity_id", "action"], id="neither"),
+        pytest.param({"domain": "light"}, ["service"], id="no-service"),
+        pytest.param({"service": "turn_off"}, ["domain"], id="no-domain"),
+        pytest.param({}, ["domain", "service"], id="neither"),
     ],
 )
 async def test_an_all_invalid_batch_dispatches_nothing_and_names_the_missing_fields(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     devices: Devices,
     operation: dict[str, Any],
     named: list[str],
 ) -> None:
-    payload = await _rejected_batch(core_client, [operation])
+    payload = await _rejected_batch(component_core_client, [operation])
 
     assert "All 1 operation(s) failed validation" in payload["error"]["message"]
     (detail,) = payload["skipped_details"]
@@ -89,9 +100,9 @@ async def test_an_all_invalid_batch_dispatches_nothing_and_names_the_missing_fie
 
 
 async def test_rows_that_are_not_objects_are_each_reported(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
 ) -> None:
-    payload = await _rejected_batch(core_client, ["not a dict", 123, None])
+    payload = await _rejected_batch(component_core_client, ["not a dict", 123, None])
 
     assert "All 3 operation(s) failed validation" in payload["error"]["message"]
     assert [d["index"] for d in payload["skipped_details"]] == [0, 1, 2]
@@ -101,22 +112,26 @@ async def test_rows_that_are_not_objects_are_each_reported(
 
 
 async def test_a_refused_batch_tells_the_caller_the_row_shape(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
 ) -> None:
-    payload = await _rejected_batch(core_client, [{"action": "on"}])
+    payload = await _rejected_batch(component_core_client, [{"domain": "light"}])
 
     suggestions = payload["error"]["suggestions"]
-    assert any("entity_id" in s for s in suggestions)
-    assert any("action" in s for s in suggestions)
-    assert any("service='turn_off'" in s for s in suggestions)
+    assert any("domain" in s and "service" in s for s in suggestions)
+    assert any("turn_on" in s for s in suggestions)
 
 
 async def test_a_skipped_row_is_echoed_back_as_sent(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
 ) -> None:
-    original_op = {"action": "on", "parameters": {"brightness": 100}}
+    original_op = {
+        "domain": "light",
+        "service": "turn_on",
+        "entity_id": "light.valid",
+        "parameters": {"brightness": 100},
+    }
 
-    payload = await _rejected_batch(core_client, [original_op])
+    payload = await _rejected_batch(component_core_client, [original_op])
 
     assert payload["skipped_details"][0]["operation"] == original_op
 
@@ -125,13 +140,13 @@ async def test_a_skipped_row_is_echoed_back_as_sent(
 
 
 async def test_invalid_rows_are_skipped_while_the_valid_row_runs(
-    core_client: HomeAssistantClient, devices: Devices
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        [
-            {"entity_id": "light.valid", "action": "on"},
-            {"action": "off"},
-            {"entity_id": "switch.test"},
+    result = await _tools(component_core_client).ha_call_service(
+        operations=[
+            {"domain": "light", "service": "turn_on", "entity_id": "light.valid"},
+            {"domain": "light"},
+            {"service": "turn_on"},
         ]
     )
 
@@ -141,52 +156,62 @@ async def test_invalid_rows_are_skipped_while_the_valid_row_runs(
     assert devices.targets() == ["light.valid"]
 
 
-async def test_a_service_style_row_is_skipped_without_rejecting_the_batch(
-    core_client: HomeAssistantClient, devices: Devices
+async def test_a_row_with_obsolete_action_key_is_skipped_without_rejecting_the_batch(
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        [
-            {"entity_id": "light.invalid", "action": "off", "service": "turn_off"},
-            {"entity_id": "light.valid", "action": "off"},
+    result = await _tools(component_core_client).ha_call_service(
+        operations=[
+            {
+                "entity_id": "light.invalid",
+                "action": "off",
+                "domain": "light",
+                "service": "turn_off",
+            },
+            {"domain": "light", "service": "turn_off", "entity_id": "light.valid"},
         ]
     )
 
     assert (result["skipped_operations"], result["successful_commands"]) == (1, 1)
     (detail,) = result["skipped_details"]
     assert detail["index"] == 0
-    assert "service" in detail["error"]["message"]
+    assert "unsupported key(s): action" in detail["error"]["message"]
     assert devices.targets() == ["light.valid"]
 
 
 # --- the registered tool: schema failures stay per row ------------------------
 
 
-async def test_a_service_style_row_sent_to_the_tool_is_skipped_and_the_rest_run(
-    core_client: HomeAssistantClient, devices: Devices
+async def test_a_row_with_obsolete_action_key_sent_to_the_tool_is_skipped(
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
     data = await _run_tool(
-        core_client,
+        component_core_client,
         [
-            {"entity_id": "light.invalid", "action": "off", "service": "turn_off"},
-            {"entity_id": "light.valid", "action": "off"},
+            {
+                "entity_id": "light.invalid",
+                "action": "off",
+                "domain": "light",
+                "service": "turn_off",
+            },
+            {"domain": "light", "service": "turn_off", "entity_id": "light.valid"},
         ],
     )
 
     assert (data["successful_commands"], data["skipped_operations"]) == (1, 1)
-    assert "service" in data["skipped_details"][0]["error"]["message"]
+    assert "action" in data["skipped_details"][0]["error"]["message"]
     assert devices.targets() == ["light.valid"]
 
 
 async def test_a_malformed_row_never_writes_its_values_to_the_log(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     devices: Devices,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        await _run_tool(
-            core_client,
+        data = await _run_tool(
+            component_core_client,
             [
-                {"entity_id": "light.valid", "action": "off"},
+                {"domain": "light", "service": "turn_off", "entity_id": "light.valid"},
                 {
                     "entity_id": "light.alarm",
                     "action": "off",
@@ -195,138 +220,86 @@ async def test_a_malformed_row_never_writes_its_values_to_the_log(
             ],
         )
 
-    assert "failed schema validation" in caplog.text
     assert "SENTINEL-SECRET-1234" not in caplog.text
+    assert data["successful_commands"] == 1
+    assert devices.targets() == ["light.valid"]
 
 
 async def test_every_malformed_row_is_reported_without_aborting_the_batch(
-    core_client: HomeAssistantClient, devices: Devices
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
+    valid = {
+        "domain": "light",
+        "service": "turn_off",
+        "entity_id": "light.valid",
+    }
     data = await _run_tool(
-        core_client,
+        component_core_client,
         [
-            {"entity_id": "", "action": "off"},
-            {
-                "entity_id": "light.negative_timeout",
-                "action": "off",
-                "timeout_seconds": -0.5,
-            },
-            {
-                "entity_id": "light.bad_parameters",
-                "action": "on",
-                "parameters": "{not-json",
-            },
-            {
-                "entity_id": "light.null_timeout",
-                "action": "off",
-                "timeout_seconds": None,
-            },
-            {
-                "entity_id": "light.null_validation",
-                "action": "off",
-                "validate_first": None,
-            },
-            {"entity_id": "light.valid", "action": "off"},
-            {
-                "entity_id": "light.integer_validation",
-                "action": "off",
-                "validate_first": 1,
-            },
-            {
-                "entity_id": "light.string_validation",
-                "action": "off",
-                "validate_first": "false",
-            },
-            # float(True) is 1.0: a bool must not become a one-second timeout.
-            {
-                "entity_id": "light.bool_timeout",
-                "action": "off",
-                "timeout_seconds": True,
-            },
-            # The advertised schema is strict: no coercing a numeric string.
-            {
-                "entity_id": "light.string_timeout",
-                "action": "off",
-                "timeout_seconds": "10",
-            },
-            # Present-but-null parameters are malformed, in both spellings.
-            {"entity_id": "light.null_parameters", "action": "off", "parameters": None},
-            {
-                "entity_id": "light.json_null_parameters",
-                "action": "off",
-                "parameters": "null",
-            },
-            # float() of an int this size raises OverflowError.
-            {
-                "entity_id": "light.oversized_timeout",
-                "action": "off",
-                "timeout_seconds": 10**400,
-            },
-            # json.loads raises RecursionError past the interpreter depth limit.
-            {
-                "entity_id": "light.deep_parameters",
-                "action": "off",
-                "parameters": "[" * 200_000 + "]" * 200_000,
-            },
-            # A non-string key must not make sorted()/join() abort the batch.
-            {"entity_id": "light.int_key", "action": "off", 1: "x"},
+            {"service": "turn_off", "entity_id": "light.valid"},
+            {"domain": "light", "entity_id": "light.valid"},
+            {**valid, "action": "off"},
+            {**valid, "parameters": {"brightness": 1}},
+            {**valid, "data": "{not-json"},
+            {**valid, "data": "null"},
+            {**valid, "data": "[1, 2]"},
+            {**valid, "target": "[1]"},
+            {**valid, 1: "x"},
+            valid,
         ],
     )
 
-    assert (data["successful_commands"], data["skipped_operations"]) == (1, 14)
-    assert [d["index"] for d in data["skipped_details"]] == [
-        *range(5),
-        *range(6, 15),
-    ]
+    assert (data["successful_commands"], data["skipped_operations"]) == (1, 9)
+    assert [d["index"] for d in data["skipped_details"]] == list(range(9))
     messages = [d["error"]["message"] for d in data["skipped_details"]]
     assert any("required fields" in m for m in messages)
-    # The decoder's reason and offset show the sender where its string broke.
-    json_message = next(m for m in messages if "invalid JSON parameters" in m)
-    assert "at position 1" in json_message
-    assert sum("validate_first" in m for m in messages) == 3
-    assert sum("timeout_seconds" in m for m in messages) == 5
-    assert sum("must be a JSON object" in m for m in messages) == 2
-    assert any("nested too deeply" in m for m in messages)
+    assert any("unsupported key(s): action" in m for m in messages)
+    assert any("unsupported key(s): parameters" in m for m in messages)
+    assert any("data" in m for m in messages)
+    assert any("target" in m for m in messages)
     assert any("unsupported key(s): 1" in m for m in messages)
     assert devices.targets() == ["light.valid"]
 
 
-async def test_a_numeric_entity_id_and_list_parameters_are_skipped(
-    core_client: HomeAssistantClient, devices: Devices
+async def test_a_numeric_entity_id_and_list_data_are_skipped(
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
-    """A numeric ``entity_id`` passes the missing-field check and a JSON list
-    passes the decoder; each still needs its own skip."""
+    """A numeric entity_id and a JSON list data each need their own skip."""
     data = await _run_tool(
-        core_client,
+        component_core_client,
         [
-            {"entity_id": 123, "action": "off"},
+            {"domain": "light", "service": "turn_off", "entity_id": 123},
             {
+                "domain": "light",
+                "service": "turn_on",
                 "entity_id": "light.list_parameters",
-                "action": "on",
-                "parameters": "[1, 2]",
+                "data": "[1, 2]",
             },
-            {"entity_id": "light.valid", "action": "off"},
+            {"domain": "light", "service": "turn_off", "entity_id": "light.valid"},
         ],
     )
 
     assert data["successful_commands"] == 1
     assert [d["index"] for d in data["skipped_details"]] == [0, 1]
     messages = [d["error"]["message"] for d in data["skipped_details"]]
-    assert "requires string entity_id and action" in messages[0]
-    assert "parameters must be a JSON object" in messages[1]
+    assert "entity_id" in messages[0]
+    assert "data" in messages[1]
     assert devices.targets() == ["light.valid"]
 
 
-async def test_light_parameters_sent_as_json_reach_the_light_service(
-    core_client: HomeAssistantClient, devices: Devices
+async def test_light_data_sent_as_json_reaches_the_light_service(
+    component_core_client: HomeAssistantClient,
+    hass: HomeAssistant,
+    devices: Devices,
 ) -> None:
     await _run_tool(
-        core_client,
+        component_core_client,
         [
             {
+                "domain": "light",
+                "service": "turn_on",
                 "entity_id": "light.kitchen",
-                "action": "on",
-                "parameters": '{"brightness_pct": 42}',
+                "data": '{"brightness_pct": 42}',
             }
         ],
     )
@@ -335,41 +308,53 @@ async def test_light_parameters_sent_as_json_reach_the_light_service(
     assert devices.calls == [
         Received("light.kitchen", "turn_on", {"brightness": round(42 * 255 / 100)})
     ]
+    state = hass.states.get("light.kitchen")
+    assert state is not None
 
 
 # --- a failing row keeps its own error, the others still run ------------------
 
 
 async def test_a_missing_entity_does_not_stop_the_sequential_batch(
-    core_client: HomeAssistantClient, devices: Devices
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        [
-            {"entity_id": "light.ok", "action": "on"},
-            {"entity_id": "light.missing", "action": "on"},
-            {"entity_id": "light.also_ok", "action": "on"},
+    result = await _tools(component_core_client).ha_call_service(
+        operations=[
+            {"domain": "light", "service": "turn_on", "entity_id": "light.ok"},
+            {
+                "domain": "light",
+                "service": "turn_on",
+                "entity_id": "light.missing",
+            },
+            {
+                "domain": "light",
+                "service": "turn_on",
+                "entity_id": "light.also_ok",
+            },
         ],
         parallel=False,
     )
 
     assert (result["total_operations"], result["successful_commands"]) == (3, 2)
-    assert len(result["results"]) == 3
-    assert result["results"][1]["error"]["code"] == ErrorCode.ENTITY_NOT_FOUND
+    assert result["skipped_operations"] == 1
+    (detail,) = result["skipped_details"]
+    assert detail["index"] == 1
+    assert detail["error"]["code"] == ErrorCode.ENTITY_NOT_FOUND
     assert devices.targets() == ["light.ok", "light.also_ok"]
 
 
 async def test_a_parallel_row_keeps_its_own_error_code(
-    core_client: HomeAssistantClient, devices: Devices
+    component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:
-    """Not flattened into SERVICE_CALL_FAILED."""
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        [
-            {"entity_id": "light.ok", "action": "on"},
-            {"entity_id": "light.kitchen", "action": "fly"},
+    """A refused service is reported separately from the row that ran."""
+    result = await _tools(component_core_client).ha_call_service(
+        operations=[
+            {"domain": "light", "service": "turn_on", "entity_id": "light.ok"},
+            {"domain": "light", "service": "fly", "entity_id": "light.kitchen"},
         ],
         parallel=True,
     )
 
     assert (result["total_operations"], result["successful_commands"]) == (2, 1)
-    assert result["results"][1]["error"]["code"] == ErrorCode.SERVICE_INVALID_ACTION
+    assert result["results"][1]["error"]["code"] == ErrorCode.SERVICE_CALL_FAILED
     assert devices.targets() == ["light.ok"]

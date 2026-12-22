@@ -140,100 +140,108 @@ def test_bulk_operations_schema_names_required_item_fields():
         item_schema = parameters["$defs"][item_schema["$ref"].rsplit("/", 1)[-1]]
 
     assert item_schema["type"] == "object"
-    assert set(item_schema["required"]) == {"entity_id", "action"}
-    assert {
-        "entity_id",
-        "action",
-        "parameters",
-        "timeout_seconds",
-        "validate_first",
-    } <= set(item_schema["properties"])
+    assert set(item_schema["required"]) == {"domain", "service"}
+    assert {"domain", "service", "entity_id", "target", "data"} <= set(
+        item_schema["properties"]
+    )
     assert item_schema["additionalProperties"] is False
+    assert item_schema["properties"]["domain"]["minLength"] == 1
+    assert item_schema["properties"]["service"]["minLength"] == 1
     assert item_schema["properties"]["entity_id"]["minLength"] == 1
-    assert item_schema["properties"]["action"]["minLength"] == 1
-    assert item_schema["properties"]["timeout_seconds"]["minimum"] == 0
-    assert "service" not in item_schema["properties"]
-    assert "domain" not in item_schema["properties"]
-    assert "Each item requires exact entity_id" in operations["description"]
+    for removed in ("action", "parameters", "timeout_seconds", "validate_first"):
+        assert removed not in item_schema["properties"]
+    assert (
+        "Each row takes domain, service and optional entity_id"
+        in operations["description"]
+    )
 
 
-@pytest.mark.parametrize("obsolete_key", ["domain", "service"])
+@pytest.mark.parametrize(
+    "obsolete_key",
+    ["action", "parameters", "timeout_seconds", "validate_first"],
+)
 def test_bulk_operation_schema_rejects_obsolete_keys(
     obsolete_key: str,
 ):
-    """The advertised item contract rejects obsolete service-style keys."""
+    """The advertised item contract rejects obsolete legacy row keys."""
     from ha_mcp.tools.tools_service import BulkControlOperation
 
     operation = {
+        "domain": "light",
+        "service": "turn_off",
         "entity_id": "light.kitchen",
-        "action": "off",
-        obsolete_key: "light" if obsolete_key == "domain" else "turn_off",
+        obsolete_key: "off",
     }
 
     with pytest.raises(ValidationError):
         TypeAdapter(BulkControlOperation).validate_python(operation)
 
 
-def test_bulk_operation_parameters_coerce_json_object_string():
-    """Nested parameters retain the project's lenient JSON-string compatibility."""
+def test_bulk_operation_data_coerces_json_object_string():
+    """Nested data retains the project's lenient JSON-string compatibility."""
     from ha_mcp.tools.tools_service import BulkControlOperation
 
     operation = TypeAdapter(BulkControlOperation).validate_python(
         {
+            "domain": "light",
+            "service": "turn_on",
             "entity_id": "light.kitchen",
-            "action": "on",
-            "parameters": '{"brightness_pct": 30}',
+            "data": '{"brightness_pct": 30}',
         }
     )
 
-    assert operation["parameters"] == {"brightness_pct": 30}
+    assert operation["data"] == {"brightness_pct": 30}
 
 
-def test_bulk_operation_timeout_rejects_negative_and_accepts_zero():
-    """Bulk timeout validation rejects negatives without excluding zero."""
+def test_bulk_operation_target_coerces_json_object_string():
+    """Nested target retains the project's lenient JSON-string compatibility."""
+    from ha_mcp.tools.tools_service import BulkControlOperation
+
+    operation = TypeAdapter(BulkControlOperation).validate_python(
+        {
+            "domain": "light",
+            "service": "turn_on",
+            "target": '{"area_id": "kitchen"}',
+        }
+    )
+
+    assert operation["target"] == {"area_id": "kitchen"}
+
+
+def test_bulk_operation_requires_non_empty_domain_and_service():
+    """The row refuses an empty domain or service."""
     from ha_mcp.tools.tools_service import BulkControlOperation
 
     adapter = TypeAdapter(BulkControlOperation)
-    operation = {"entity_id": "light.kitchen", "action": "off"}
+    operation = {"domain": "light", "service": "turn_off"}
 
-    with pytest.raises(ValidationError):
-        adapter.validate_python({**operation, "timeout_seconds": -1})
-
-    # ``True`` is the trap: ``float(True)`` is 1.0, so a bool that slips past
-    # the schema reads downstream as a one-second timeout.
-    for invalid_value in (float("inf"), "inf", float("nan"), True, False):
+    for bad in (
+        {"service": "turn_off"},
+        {"domain": "light"},
+        {**operation, "domain": ""},
+        {**operation, "service": ""},
+    ):
         with pytest.raises(ValidationError):
-            adapter.validate_python({**operation, "timeout_seconds": invalid_value})
+            adapter.validate_python(bad)
 
-    assert (
-        adapter.validate_python({**operation, "timeout_seconds": 0})["timeout_seconds"]
-        == 0
-    )
-    assert (
-        adapter.validate_python({**operation, "timeout_seconds": 0.5})[
-            "timeout_seconds"
-        ]
-        == 0.5
-    )
+    assert adapter.validate_python(operation) == operation
 
 
-@pytest.mark.parametrize("invalid_value", [None, 0, 1, "false", "true"])
-def test_bulk_operation_validate_first_requires_a_strict_boolean(invalid_value):
-    """Only JSON booleans satisfy the advertised validate_first contract."""
+def test_bulk_operation_data_must_be_an_object():
+    """Only a JSON object (or its string spelling) satisfies the data field."""
     from ha_mcp.tools.tools_service import BulkControlOperation
 
     adapter = TypeAdapter(BulkControlOperation)
-    operation = {"entity_id": "light.kitchen", "action": "off"}
+    operation = {"domain": "light", "service": "turn_off"}
 
-    with pytest.raises(ValidationError):
-        adapter.validate_python({**operation, "validate_first": invalid_value})
+    for invalid_value in (None, 123, "null", "[1, 2]", "{not-json"):
+        with pytest.raises(ValidationError):
+            adapter.validate_python({**operation, "data": invalid_value})
 
-    assert (
-        adapter.validate_python({**operation, "validate_first": False})[
-            "validate_first"
-        ]
-        is False
-    )
+    assert adapter.validate_python({**operation, "data": {}}) == {
+        **operation,
+        "data": {},
+    }
 
 
 def test_ha_call_service_params_all_have_descriptions():

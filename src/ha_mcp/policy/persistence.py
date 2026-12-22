@@ -9,7 +9,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..renamed_tools import RENAMED_TOOLS, RETIRED_ACTIONS, current_tool_name
+from ..renamed_tools import (
+    POLICY_RULES_NOT_REKEYED,
+    RENAMED_TOOLS,
+    RETIRED_ACTIONS,
+    current_tool_name,
+)
 from .model import Policy, Predicate, Rule
 
 logger = logging.getLogger(__name__)
@@ -53,14 +58,23 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
     its position, so a ``*`` rule that used to sit behind it still does — this
     re-keying is not the place to change which rule answers for a tool that
     only ever had one.
+
+    A tool in ``POLICY_RULES_NOT_REKEYED`` (``ha_bulk_control``) is left on
+    its retired name: its replacement has a wider surface, so the evaluator
+    holds every call of the replacement for that rule instead of re-keying
+    it. An allow rule on the retired name therefore approves nothing.
     """
-    if not any(rule.tool_name in RENAMED_TOOLS for rule in policy.rules):
+    rekeyed = {
+        rule.tool_name
+        for rule in policy.rules
+        if rule.tool_name in RENAMED_TOOLS
+        and rule.tool_name not in POLICY_RULES_NOT_REKEYED
+    }
+    if not rekeyed:
         return policy
 
     resolved: list[tuple[Rule, bool]] = [
-        (_renamed(rule, policy), True)
-        if rule.tool_name in RENAMED_TOOLS
-        else (rule, False)
+        (_renamed(rule, policy), True) if rule.tool_name in rekeyed else (rule, False)
         for rule in policy.rules
     ]
     authored: dict[str, int] = {

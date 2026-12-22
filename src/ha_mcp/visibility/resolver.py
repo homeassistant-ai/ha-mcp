@@ -355,8 +355,8 @@ def hidden_entity_ids(
 ) -> tuple[set[str], list[str]]:
     """Return ``(hidden_entity_ids, warnings)``.
 
-    ``strict`` (default False; the enforcement middleware and the bulk selector set
-    it) flips every fail-open degradation that would produce a degraded-dimension
+    ``strict`` (default False; the enforcement middleware and service target
+    filtering set it) flips every fail-open degradation that would produce a degraded-dimension
     warning into a :class:`VisibilityDataUnavailable` raise instead, so a degraded
     registry never silently leaks the entities an enforced area/label/allow deny should conceal.
     Benign notes (unknown ``exclude_categories``) still warn, never raise.
@@ -697,7 +697,7 @@ async def load_hidden_set(
     that fails or is outdated raises its own ``ToolError``, unless
     ``legacy_component_fallback`` is on.
 
-    ``strict`` (the enforcement middleware and the bulk selector) fails CLOSED
+    ``strict`` (the enforcement middleware and service target filtering) fails CLOSED
     instead: a config-load failure or any dimension that could not be applied
     raises :class:`VisibilityDataUnavailable` rather than returning a smaller
     set, so the enforcement path never leaks on degraded data.

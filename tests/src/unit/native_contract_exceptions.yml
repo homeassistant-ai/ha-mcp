@@ -1454,11 +1454,6 @@ exceptions:
   symbol: _report_route_note
   expr: notes.append(f'\n> {warning}\n')
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/bulk_selector.py
-  rule: result-prose
-  symbol: resolve_bulk_selector
-  expr: warnings.append(f"{hidden_count} matching entit{('y was' if hidden_count == 1 else 'ies were')} hidden by the entity visibility filter and excluded from this result.")
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/component_api.py
   rule: core-value
   symbol: _entry_error
@@ -1477,7 +1472,7 @@ exceptions:
 - path: src/ha_mcp/tools/component_api.py
   rule: string-list
   symbol: <module>
-  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tool_call', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_lookup_keys', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
+  expr: REQUIRED_CAPABILITIES = frozenset({'app_details', 'app_ingress', 'app_ingress_frames', 'automation_config', 'blueprint_consumers', 'blueprint_domains', 'blueprint_get', 'blueprint_text', 'blueprint_validate', 'blueprint_yaml', 'bulk_call_service', 'call_action', 'call_event', 'call_service', 'config_entries', 'config_entries_first_enabled', 'config_entries_subentry_data', 'config_entries_type_filter', 'config_entry_health', 'config_file_items', 'config_keys', 'config_references', 'core_contract', 'core_log_records', 'core_log_window', 'dashboard_cards', 'dashboard_edit', 'dashboards', 'dashboards_doc_search', 'dashboards_docs', 'device_get', 'device_list', 'device_registry_child_semantics', 'effective_area_ids', 'energy_suggestions', 'entity_aliases', 'entity_composed_name', 'entity_enrich', 'entity_enrich_full_name', 'entity_enrich_has_entity_name', 'entity_entry', 'entity_lookup', 'entity_lookup_config_scene', 'entity_lookup_loaded', 'entity_restore', 'entity_users', 'exposure_settings', 'fault_log', 'flow_outline', 'flow_step', 'helper_item', 'helper_schemas', 'helper_write', 'helpers_list', 'helpers_named', 'hidden_entities', 'history_page', 'integration_commands', 'integration_commands_all', 'integration_search', 'llm_tool_call', 'llm_tools', 'loaded_config', 'log_time_window', 'logbook_events', 'logbook_scoped_pages', 'oauth_callbacks', 'overview', 'read_file_line_endings', 'recorder_status', 'reference_data', 'reference_data_targets', 'registries', 'registry_fields', 'registry_lookup', 'registry_lookup_keys', 'registry_name_search', 'scene_ignored_domains', 'script_lookup', 'search', 'search_disabled_entities', 'search_editor_bodies', 'search_entity_membership', 'search_entry_references', 'search_unified', 'search_visibility', 'search_visibility_allowlist_authorization', 'search_visibility_enforce', 'sensor_option_check', 'server_entry', 'services_list', 'states', 'supervisor_log', 'system_log_entries', 'system_snapshot', 'template_diagnose', 'todo_item', 'trace_context', 'update_entities'})
   reason: HA-MCP's own capability names (component handshake).
 - path: src/ha_mcp/tools/component_automation.py
   rule: core-value
@@ -2069,106 +2064,6 @@ exceptions:
   symbol: import_settings_file
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Importing needs settings_file: an export''s settings_file, or a file downloaded from a settings page.")'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._parse_parameters
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_JSON, f''Invalid JSON in parameters: {parameters}'', suggestions=[''Parameters should be a valid JSON object'', "Example: {''brightness'': 102, ''color_temp_kelvin'': 4000}"], context={''entity_id'': entity_id, ''action'': action})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {i} contains unsupported key(s): {key_list}'', {''index'': i, ''unsupported_keys'': obsolete_keys}, suggestions=[_BULK_ROW_SHAPE_SUGGESTION])'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {i} is not a dict: {type(op).__name__}'', {''index'': i})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {i} requires string entity_id and action fields'', {''index'': i})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {i} timeout_seconds must be a non-negative number'', {''index'': i})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {i} validate_first must be a boolean'', {''index'': i})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools._validate_bulk_operations
-  expr: 'cls._skip_bulk_operation(skipped_operations, op, ErrorCode.VALIDATION_MISSING_PARAMETER, f"Operation at index {i} missing required fields: {'', ''.join(missing)}", {''index'': i})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools.bulk_device_control
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''All {len(operations)} operation(s) failed validation; nothing was dispatched'', suggestions=[_BULK_ROW_SHAPE_SUGGESTION, "Each operation requires ''entity_id'' and ''action''", ''Check skipped_details for the per-operation reason'', "Example: {''entity_id'': ''light.living_room'', " + "''action'': ''on''}"], context={''skipped_details'': skipped_operations})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools.bulk_device_control
-  expr: 'create_error_response(ErrorCode.VALIDATION_MISSING_PARAMETER, ''No operations provided'', suggestions=[''Provide a list of device control operations''], context={''results'': []})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: refusal
-  symbol: DeviceControlTools.get_bulk_operation_status
-  expr: create_error_response(ErrorCode.VALIDATION_MISSING_PARAMETER, 'No operation IDs provided', suggestions=['Provide the operation_ids that ha_bulk_control returned'])
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._build_ambiguous_bulk_response
-  expr: '{''message'': f''{entity_id} {action} dispatched but no usable batch confirmation arrived; not retried''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._build_bulk_response
-  expr: '{''message'': f''Use ha_get_operation_status(operation_id=[...]) to check all {len(operation_ids)} operations''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._execute_parallel
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Exception during execution: {result!s}'')'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._execute_sequential
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Exception during execution: {e!s}'')'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._map_component_op_result
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Entity not found: {entity_id}'', suggestions=[''Use ha_search to find the correct entity'', ''Check the entity is not disabled in Home Assistant''], context={''entity_id'': entity_id, ''action'': action})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._map_component_op_result
-  expr: '{''message'': f''{entity_id} {action} '' + (''confirmed'' if confirmed else ''dispatched'')}'
-  reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools._validate_entity_exists
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Entity not found: {entity_id}'', suggestions=[''Use ha_search to find the correct entity'', ''Check entity is not disabled in Home Assistant''], context={''entity_id'': entity_id, ''action'': action})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools.control_device_smart
-  expr: '{''message'': f''Command sent to {entity_id}. Use ha_get_operation_status to verify completion.''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools.get_device_operation_status
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, ''Operation cleaned up during status poll'', suggestions=[''Operation may have completed and been purged before '' + ''verification finished'', ''Use ha_bulk_control to start a new operation''], context={''operation_id'': operation_id})'
-  reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/device_control.py
-  rule: result-prose
-  symbol: DeviceControlTools.get_device_operation_status
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, ''Operation not found or expired'', suggestions=[''Operation may have been cleaned up after completion'', ''Check operation ID spelling'', ''Use ha_bulk_control to start a new operation''], context={''operation_id'': operation_id})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/device_control.py
   rule: result-prose
   symbol: DeviceControlTools.get_device_operation_status
@@ -5586,57 +5481,12 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_service.py
   rule: refusal
-  symbol: ServiceTools._run_bulk_selector
-  expr: create_validation_error('Selector mode requires action', parameter='action')
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: ServiceTools._run_bulk_selector
-  expr: create_validation_error(str(exc), parameter=exc.parameter)
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: ServiceTools._run_bulk_selector
-  expr: create_validation_error(str(exc), parameter=parameter)
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
   symbol: ServiceTools._validate_service_call_params
   expr: 'create_validation_error("ha_call_service cannot invoke services in the ''ha_mcp_tools'' domain. Use the dedicated MCP tool instead: ha_list_files, ha_read_file, ha_write_file, ha_delete_file, or ha_config_set_yaml.", parameter=''domain'')'
   reason: HA-MCP's own component services are served by its own tools.
 - path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: ServiceTools.ha_bulk_control
-  expr: create_validation_error('Provide exactly one of operations or selector; both were given', parameter='selector')
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: ServiceTools.ha_bulk_control
-  expr: create_validation_error('Provide exactly one of operations or selector; neither was given', parameter='operations')
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: ServiceTools.ha_bulk_control
-  expr: create_validation_error(_selector_only_parameter_message(offending_parameter), parameter=offending_parameter)
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: _parse_bulk_operations
-  expr: 'create_validation_error(''Operations parameter must be a list'', parameter=''operations'', details=f''Received type: {type(parsed_operations).__name__}'')'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: _parse_bulk_operations
-  expr: 'create_validation_error(f''Invalid operations parameter: {exc}'', parameter=''operations'', invalid_json=True)'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_service.py
-  rule: refusal
-  symbol: _reject_operations_group_member_conflicts
-  expr: 'create_validation_error(f"This operations batch targets a group/aggregate entity together with one or more of its own individual members: {detail}. Home Assistant applies the action to every member when the group entity is targeted, regardless of what else is listed separately -- a member row does not protect or exempt it from the group''s own action, and one absent from the batch entirely is not excluded by that absence either. Target ONLY the group, or ONLY the specific member(s) you want affected, never both in the same call.{selector_remedy}", parameter=''operations'')'
-  reason: 'HA-MCP safeguard: a batch never acts on a group and its own members at once.'
-- path: src/ha_mcp/tools/tools_service.py
   rule: result-prose
-  symbol: ServiceTools._build_component_call_response
+  symbol: ServiceTools._build_call_action_response
   expr: '{''message'': f''Successfully executed {domain}.{service}''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_service.py
@@ -5654,16 +5504,6 @@ exceptions:
   symbol: ServiceTools._project_service_result
   expr: warnings.append("result_attribute_keys was ignored because 'attributes' is not in result_fields. Add 'attributes' to result_fields (or omit result_fields) to apply result_attribute_keys.")
   reason: Tells the caller which of the tool's own parameters were ignored.
-- path: src/ha_mcp/tools/tools_service.py
-  rule: result-prose
-  symbol: ServiceTools.ha_call_service
-  expr: '{''message'': f''Successfully executed {domain}.{service}''}'
-  reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_service.py
-  rule: string-list
-  symbol: <module>
-  expr: _PER_ROW_SELECTOR_ONLY_PARAMETERS = frozenset({'action', 'parameters', 'timeout_seconds', 'validate_first'})
-  reason: The tool's own parameter names.
 - path: src/ha_mcp/tools/tools_services.py
   rule: refusal
   symbol: ServiceDiscoveryTools.ha_list_services
@@ -6364,6 +6204,187 @@ exceptions:
   symbol: <module>
   expr: 'frozenset({''climate'', ''cover'', ''fan'', ''humidifier'', ''light'', ''media_player'', ''scene'', ''switch'', ''todo'', ''vacuum'', ''water_heater''})'
   reason: 'Read only by _is_assist_exposed (frozen route), the no-component resolver''s Assist exposure: with the component, assist.py reads Core''s own DEFAULT_EXPOSED_DOMAINS.'
+- path: src/ha_mcp/tools/device_control.py
+  rule: result-prose
+  symbol: DeviceControlTools.get_device_operation_status
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, ''Operation not found or expired'', suggestions=[''Operation may have been cleaned up after completion'', ''Check operation ID spelling'', ''Use ha_call_service(operations=[...]) to start a new operation''], context={''operation_id'': operation_id})'
+  reason: 'HA-MCP''s own message about its own operation status (its tools, files, cursors, settings or result), not a statement of Home Assistant''s rules.'
+- path: src/ha_mcp/tools/device_control.py
+  rule: result-prose
+  symbol: DeviceControlTools.get_device_operation_status
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, ''Operation cleaned up during status poll'', suggestions=[''Operation may have completed and been purged before '' + ''verification finished'', ''Use ha_call_service(operations=[...]) to start a new operation''], context={''operation_id'': operation_id})'
+  reason: 'HA-MCP''s own message about its own operation status (its tools, files, cursors, settings or result), not a statement of Home Assistant''s rules.'
+- path: src/ha_mcp/tools/device_control.py
+  rule: refusal
+  symbol: DeviceControlTools.get_bulk_operation_status
+  expr: 'create_error_response(ErrorCode.VALIDATION_MISSING_PARAMETER, ''No operation IDs provided'', suggestions=[''Pass the non-empty operation_ids a batch returned; a component-confirmed batch returns operation_ids: [] because each row is confirmed inline, so read its results or use ha_get_state''])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: string-list
+  symbol: <module>
+  expr: '_ROW_KEYS = frozenset({''domain'', ''service'', ''entity_id'', ''target'', ''data''})'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _tool_error_body
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, str(exc) or ''Operation failed'')'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _parse_bulk_operations
+  expr: 'create_validation_error(f''Invalid operations parameter: {exc}'', parameter=''operations'', invalid_json=True)'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _parse_bulk_operations
+  expr: 'create_validation_error(''Operations parameter must be a list'', parameter=''operations'', details=f''Received type: {type(parsed).__name__}'')'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _validate_row
+  expr: '_skip(skipped, index, operation, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {index} is not a dict: {type(operation).__name__}'')'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _validate_row
+  expr: '_skip(skipped, index, operation, ErrorCode.VALIDATION_INVALID_PARAMETER, f"Operation at index {index} contains unsupported key(s): {'', ''.join(unknown_keys)}", suggestions=[_ROW_SHAPE_SUGGESTION])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _validate_row
+  expr: '_skip(skipped, index, operation, ErrorCode.VALIDATION_MISSING_PARAMETER, f"Operation at index {index} missing required fields: {'', ''.join(missing)}", suggestions=[_ROW_SHAPE_SUGGESTION])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _validate_row
+  expr: '_skip(skipped, index, operation, ErrorCode.VALIDATION_INVALID_PARAMETER, f''Operation at index {index} failed validation'' + (f'' for {location}'' if location else '''') + f'': {message}'', suggestions=[_ROW_SHAPE_SUGGESTION])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _reject_group_member_conflicts
+  expr: 'create_validation_error(f"This operations batch targets a group/aggregate entity together with one or more of its own individual members: {detail}. Home Assistant applies the action to every member when the group entity is targeted, regardless of what else is listed separately -- a member row does not protect or exempt it from the group''s own action. Target ONLY the group, or ONLY the specific member(s) you want affected, never both in the same call. To affect only the intended members, build one operations row for each intended member and omit the group row.", parameter=''operations'')'
+  reason: 'HA-MCP safeguard: a batch never acts on a group and its own members at once.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: reject_service_params_beside_operations
+  expr: 'create_validation_error(f"''{offender}'' is a service-call parameter and cannot be used with ''operations''. Send either one service call (domain and service) or an operations batch with no service-call parameters: each row carries its own domain, service, entity_id, target and data.", parameter=offender)'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _all_failed
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''All {parsed_count} operation(s) failed validation; nothing was dispatched'', suggestions=[_ROW_SHAPE_SUGGESTION, "Each operation requires ''domain'' and ''service''", ''Check skipped_details for the per-operation reason'', "Example: {''domain'': ''light'', ''service'': ''turn_on'', " + "''entity_id'': ''light.living_room''}"], context={''skipped_details'': skipped})'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: _resolve_eligible_rows
+  expr: 'create_validation_error(''target matches no visible entities; nothing was dispatched.'', parameter=''operations'')'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/service_batch.py
+  rule: refusal
+  symbol: dispatch_operations
+  expr: 'create_error_response(ErrorCode.VALIDATION_MISSING_PARAMETER, ''No operations provided'', suggestions=[''Provide a list of device control operations''], context={''results'': []})'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/service_target.py
+  rule: string-list
+  symbol: <module>
+  expr: 'TARGET_SCOPE_MEMBERS = (''device_id'', ''area_id'', ''floor_id'', ''label_id'')'
+  reason: 'HA-MCP target-inspection vocabulary: names the Core target scope fields that policy and visibility inspect before forwarding; Core''s extract_from_target and call_action schema own validation and expansion.'
+- path: src/ha_mcp/tools/service_target.py
+  rule: refusal
+  symbol: _fail_target
+  expr: 'create_validation_error(f''{message} Nothing was dispatched.'', parameter=''target'', context=context)'
+  reason: 'The tool''s own target parameter interface: refusal wrapper that reports Core''s rejected target and always adds that nothing was dispatched.'
+- path: src/ha_mcp/tools/service_target.py
+  rule: refusal
+  symbol: _extract_target
+  expr: 'create_validation_error(f''Home Assistant refused the target: {message}. Nothing was dispatched.'', parameter=''target'', context={''ha_error_code'': reply.get(''error_code'')})'
+  reason: 'Passes on Core''s target refusal from extract_from_target through the tool''s target parameter, keeping Core''s message and error code; the missing-resolution guard refuses an unusable Core reply before dispatch.'
+- path: src/ha_mcp/tools/service_target.py
+  rule: refusal
+  symbol: _extract_target
+  expr: 'create_validation_error(''Home Assistant returned no target resolution. Nothing was dispatched.'', parameter=''target'')'
+  reason: 'Passes on Core''s target refusal from extract_from_target through the tool''s target parameter, keeping Core''s message and error code; the missing-resolution guard refuses an unusable Core reply before dispatch.'
+- path: src/ha_mcp/tools/service_target.py
+  rule: result-prose
+  symbol: resolve_target
+  expr: 'warnings.append(f"Home Assistant found no {key.removeprefix(''missing_'')[:-1]} {'', ''.join(value)}; the target''s other matches were dispatched.")'
+  reason: 'HA-MCP''s own target-merge warning: discloses a replaced top-level entity_id or a Core-reported missing target member, passing on what Core resolved.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: string-list
+  symbol: <module>
+  expr: '_STATE_CHANGING_SERVICES = {''turn_on'', ''turn_off'', ''toggle'', ''open'', ''close'', ''lock'', ''unlock'', ''set_temperature'', ''set_hvac_mode'', ''set_fan_mode'', ''set_percentage'', ''set_preset_mode'', ''select_option'', ''set_value'', ''set_datetime'', ''set_cover_position'', ''set_position'', ''play_media'', ''media_play'', ''media_pause'', ''media_stop''}'
+  reason: 'HA-MCP''s own confirmation-wait policy: chooses when a single-target call waits for a target state change; Core validates and dispatches the call.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: core-value
+  symbol: <module>
+  expr: '{''automation'', ''script'', ''scene'', ''homeassistant'', ''notify'', ''tts'', ''persistent_notification'', ''logbook'', ''system_log''}'
+  reason: 'HA-MCP''s own confirmation-wait policy: chooses when a single-target call waits for a target state change; Core validates and dispatches the call.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: string-list
+  symbol: <module>
+  expr: '_NON_STATE_CHANGING_DOMAINS = {''automation'', ''script'', ''scene'', ''homeassistant'', ''notify'', ''tts'', ''persistent_notification'', ''logbook'', ''system_log''}'
+  reason: 'HA-MCP''s own confirmation-wait policy: chooses when a single-target call waits for a target state change; Core validates and dispatches the call.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: refusal
+  symbol: ServiceTools._validate_service_call_params
+  expr: 'create_validation_error(message, parameter=next(iter(errors)), context={''parameters'': errors})'
+  reason: 'The tool''s own parameter interface: service identifiers are checked for exact case before Core, with the tool''s own hints.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._core_action_error_response
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Home Assistant refused the service call: {message}'', suggestions=build_service_suggestions(domain, service, entity_id), context=context)'
+  reason: 'Passes on the service refusal Home Assistant''s own call_action tool returned, keeping its message and context.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: refusal
+  symbol: ServiceTools._prepare_component_target
+  expr: 'create_validation_error(''target matches no visible entities; nothing was dispatched.'', parameter=''target'')'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._prepare_component_target
+  expr: 'warnings.append(f"The visibility filter hid {hidden_count} target entit{(''y'' if hidden_count == 1 else ''ies'')}; they were not called.")'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: refusal
+  symbol: ServiceTools._filter_legacy_visibility
+  expr: 'create_validation_error(''target matches no visible entities; nothing was dispatched.'', parameter=''entity_id'')'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._filter_legacy_visibility
+  expr: 'warnings.append(f"The visibility filter hid {len(requested) - len(visible)} target entit{(''y'' if len(requested) - len(visible) == 1 else ''ies'')}; they were not called.")'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: refusal
+  symbol: ServiceTools._filter_legacy_visibility
+  expr: 'create_validation_error(''target matches entities hidden by the visibility filter; nothing was dispatched.'', parameter=''data'')'
+  reason: 'HA-MCP visibility filter: hidden targets are omitted or refused before dispatch and reported by count only, never naming a hidden entity.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._dispatch_operation_row
+  expr: '{''message'': ''The service call outcome is unknown; do not retry automatically.''}'
+  reason: 'Discloses a dispatched write whose outcome is unknown (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._dispatch_operation_row
+  expr: '{''warnings'': [*warnings, ''The service call outcome is unknown; check the entity state before retrying.'']}'
+  reason: 'Discloses a dispatched write whose outcome is unknown (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: result-prose
+  symbol: ServiceTools._call_service_over_rest
+  expr: '{''message'': f''Successfully executed {domain}.{service}''}'
+  reason: 'HA-MCP''s own report of what the tool did.'
+- path: src/ha_mcp/tools/tools_service.py
+  rule: refusal
+  symbol: ServiceTools.ha_call_service
+  expr: 'create_validation_error("''parallel'' is a batch-mode parameter and cannot be used with a single service call. Send either one service call without ''parallel'', or an operations batch.", parameter=''parallel'')'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/util_helpers.py
+  rule: string-list
+  symbol: <module>
+  expr: '_REPAIR_PROJECTION_FIELDS = (''issue_id'', ''domain'', ''severity'', ''translation_key'', ''ignored'', ''dismissed_version'', ''is_fixable'', ''breaks_in_ha_version'', ''created'', ''issue_domain'')'
+  reason: 'HA-MCP''s own response-size projection list for repair issues; each surfaced field passes through Core''s repair/list_issues record unchanged.'
+
 frozen_routes:
 - path: src/ha_mcp/tools/flow_steps_rest.py
   symbol: _outcome

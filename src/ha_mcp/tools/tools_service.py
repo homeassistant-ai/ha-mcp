@@ -31,14 +31,17 @@ from ..errors import (
     create_validation_error,
 )
 from ..read_only import WS_READS, require_write_access
+from ..visibility.gate import load_service_target_hidden
 from .backup_access import guard_snapshot_route
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from .component_advice import raise_component_unusable
 from .component_api import (
     component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
+    raise_malformed_reply,
 )
 from .config_entry_flow import is_component_domain
 from .event_call import EventCallMixin
@@ -47,6 +50,7 @@ from .helpers import (
     build_service_suggestions,
     exception_to_structured_error,
     log_tool_usage,
+    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
@@ -65,11 +69,18 @@ from .service_batch import (
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
     SERVICE_FAILED_AFTER_DISPATCH_HINT,
-    note_rejected_response,
     response_call_failed_hint,
     split_return_response_envelope,
 )
-from .service_target import resolve_target
+from .service_target import (
+    TARGET_SCOPE_MEMBERS,
+    ResolvedTarget,
+    entity_id_values,
+    filter_hidden_entities,
+    resolve_target,
+    target_selection_from_args,
+    verify_explicit_entities,
+)
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import (
     _SERVICE_TO_STATE,
@@ -78,19 +89,16 @@ from .util_helpers import (
 )
 from .ws_waiters import wait_for_state_change
 
-# The ha_mcp_tools/call_service WS command: the first WRITE capability (Phase 3,
-# issue #1813). When the component advertises ``call_service`` the consumer routes a
-# single service call through this one in-process frame, which fires exactly one
-# ``async_call`` and returns the REAL pre->post transition, replacing the legacy REST
-# POST + ``_SERVICE_TO_STATE`` guess + WS-subscribe verification. Named once for tests.
-WS_CALL_SERVICE = "ha_mcp_tools/call_service"
+# The component command that calls Core's ``homeassistant__call_action`` tool
+# and returns its answer with the context id of the dispatched event.
+WS_CALL_ACTION = "ha_mcp_tools/call_action"
 
 
 class _AmbiguousDispatch:
     """Sentinel type for a post-send-ambiguous component write (see below)."""
 
 
-# Returned by ``_call_service_via_component`` when the component frame was SENT but
+# Returned by ``_call_action_via_component`` when the component frame was SENT but
 # its response/confirmation never arrived (a response-wait timeout or a post-send
 # transport drop): the write MAY have landed, so the caller reports it as ``partial``
 # and MUST NOT re-POST via the legacy path (D9 at-most-once — an ambiguous post-send
@@ -355,9 +363,7 @@ class ServiceTools(EventCallMixin):
         service-call payload, but the single-entity ``/api/states/<id>``
         endpoint has no way to resolve either -- a 404 there proves nothing
         about whether the underlying call can succeed, so the fast-fail is
-        skipped entirely for one (see ``is_single_entity_target``; matches
-        the component route's own comma exclusion in
-        ``_maybe_component_call_service``).
+        skipped entirely for one (see ``is_single_entity_target``).
         """
         if entity_id is None:
             return None
@@ -527,20 +533,38 @@ class ServiceTools(EventCallMixin):
         entity_id: str | None,
         data: str | dict[str, Any] | None,
         return_response: bool = False,
+        warnings: list[str] | None = None,
     ) -> dict[str, Any]:
         """Handle a HomeAssistantConnectionError raised while calling a service.
 
-        Timeouts are treated as partial success (the service was dispatched but
-        Home Assistant did not respond in time) and return a partial-success
-        response. Non-timeout connection errors raise a structured ToolError.
+        A connect timeout before the POST is sent is a structured failure, not
+        a dispatched write. A read timeout after a sent POST is partial
+        success, and keeps the target-resolution warnings.
         """
-        # Check if this is a timeout - for service calls, timeouts typically
-        # mean the service was dispatched but HA didn't respond in time.
-        # The operation is likely still running (e.g., update.install, long automations).
+        unsent: HomeAssistantCommandNotSent | None = None
+        if isinstance(error, HomeAssistantCommandNotSent):
+            unsent = error
+        elif isinstance(error.__cause__, httpx.ConnectTimeout):
+            unsent = HomeAssistantCommandNotSent(
+                f"Request timeout before send: {error.__cause__}"
+            )
+            unsent.__cause__ = error.__cause__
+        if unsent is not None:
+            exception_to_structured_error(
+                unsent,
+                context={
+                    "domain": domain,
+                    "service": service,
+                    "entity_id": entity_id,
+                },
+                suggestions=build_service_suggestions(domain, service, entity_id),
+            )
+            return None  # unreachable: exception_to_structured_error always raises
         if isinstance(error.__cause__, httpx.TimeoutException):
-            return self._build_timeout_response(
+            response = self._build_timeout_response(
                 domain, service, entity_id, data, return_response=return_response
             )
+            return merge_visibility_warnings(response, list(warnings or []))
         # Non-timeout connection errors are real failures
         exception_to_structured_error(
             error,
@@ -567,10 +591,6 @@ class ServiceTools(EventCallMixin):
         suggestions = build_service_suggestions(domain, service, entity_id)
         if hint:
             suggestions.insert(0, hint)
-        if entity_id:
-            suggestions.append(
-                f"For universal control: ha_call_service('homeassistant', 'toggle', entity_id='{entity_id}')"
-            )
         exception_to_structured_error(
             error,
             context={
@@ -695,70 +715,19 @@ class ServiceTools(EventCallMixin):
             out["warnings"] = warnings
         return out
 
-    async def _call_service_via_component(
-        self,
-        *,
-        domain: str,
-        service: str,
-        service_data: dict[str, Any],
-        entity_ids: list[str],
-        wait: bool,
-        timeout: float,
-        return_response: bool,
-    ) -> dict[str, Any] | _AmbiguousDispatch | None:
-        """Route one service call through the component ``call_service`` capability.
+    @staticmethod
+    def _display_entity_id(
+        resolved: ResolvedTarget, original: str | None
+    ) -> str | None:
+        """The entity ID(s) the tool reports for a resolved target."""
+        if len(resolved.effective) == 1:
+            return resolved.effective[0]
+        if resolved.effective:
+            return ",".join(resolved.effective)
+        return original
 
-        Returns one of three outcomes:
-
-        * the component's frozen result envelope — ``{domain, service, dispatched,
-          confirmed, partial, transitions, service_response?}`` — when the component
-          advertises ``call_service``, the frame lands, and its response arrives (the
-          caller maps it and does NOT re-POST, even for a ``partial`` confirmation);
-        * ``None`` when the component provably never dispatched, so the caller runs
-          its legacy REST POST as a safe first fire;
-        * ``_COMPONENT_DISPATCH_AMBIGUOUS`` when the frame WAS sent but its
-          response/confirmation never arrived — the caller reports ``partial`` and
-          does NOT re-POST.
-
-        Verb resolution stays server-side (D6): the fully-formed ``domain`` /
-        ``service`` / ``service_data`` / ``entity_ids`` are handed to the component,
-        which fires exactly what it is given and never guesses a service name.
-
-        **D9 — at-most-once (correctness-critical).** The boundary is PRE-SEND vs
-        POST-SEND, NOT "error vs success":
-
-        * PRE-SEND → ``None`` (safe legacy first fire): no component, or, with
-          ``legacy_component_fallback`` on, ``unknown_command`` or an ESTABLISHMENT
-          failure; otherwise those are the call's error (``component_failed``). A
-          command-ERROR RESPONSE is the component's answer (its D1 block, Core's
-          schema, ``ServiceNotFound``): it is the call's error, never re-POSTed.
-          A call asking for a response gets ``service_error``, also not re-POSTed.
-        * POST-SEND → never retried: a confirmation that lapsed comes back as a
-          normal result dict (``partial=True`` / ``dispatched=True``). A response-wait
-          TIMEOUT (``HomeAssistantCommandTimeout`` — the frame was sent) or any
-          post-send transport drop is AMBIGUOUS-dispatched: the component's
-          ``@async_response`` handler is a background HA task, so the client
-          abandoning the message id does NOT cancel the write, and
-          ``async_call(blocking=True)`` is itself unbounded (a long ``update.install``
-          / script legitimately outlives the 30s response-wait). These return the
-          sentinel so the caller reports ``partial`` and MUST NOT re-POST — re-POSTing
-          here is the double-fire this split exists to prevent.
-
-        **Security (layered defense-in-depth).** The server-side reserved-domain guard
-        (``_validate_service_call_params``) gates BOTH this component route AND the
-        legacy REST fallback, refusing ``ha_mcp_tools`` before either runs — it is the
-        authoritative single-call gate. The component's own D1 block is the
-        authoritative refusal AT the component for any future consumer that reaches it
-        directly; here a component D1 refusal surfaces as the call's error, and the
-        REST POST is itself gated by the same server guard, so no ``ha_mcp_tools``
-        invocation can reach REST.
-        """
-        caps = await get_component_caps(self._client)
-        if not component_supports(caps, "call_service"):
-            return None
-        # PRE-SEND: an establishment failure means the frame provably never reached
-        # the component. Split into its own try so a POST-SEND failure below is never
-        # misclassified as pre-send.
+    async def _send_action_command(self, params: dict[str, Any]) -> tuple[str, Any]:
+        """Send one call_action frame, classifying failures by send boundary."""
         try:
             ws = await get_websocket_client(
                 url=self._client.base_url,
@@ -766,373 +735,350 @@ class ServiceTools(EventCallMixin):
                 verify_ssl=getattr(self._client, "verify_ssl", None),
             )
         except Exception as exc:  # noqa: BLE001
-            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
-            return None
-        # ``send_command`` transmits the frame INSIDE itself, AFTER its readiness guard
-        # and the actual socket write — so exception TYPE marks the send boundary:
-        # ``HomeAssistantCommandNotSent`` is raised ONLY before the socket write (the
-        # readiness guard, or send_json_message finding no socket) → the component's
-        # failure, and a legacy first fire only with ``legacy_component_fallback`` on; a
-        # command-ERROR response is the call's error and is never re-sent; a
-        # response-wait TIMEOUT, a send() that raised (bytes may already be on the
-        # socket), or a post-send transport drop (a mid-await socket close raises plain
-        # ``HomeAssistantConnectionError``) is POST-SEND/AMBIGUOUS → partial, never
-        # retried.
-        # The confirmation HINT: the expected primary state after ``service`` (or
-        # ``None`` for a service with no known primary state). The component confirms
-        # only on REACHING this state — skipping a multi-phase service's intermediate
-        # states / attribute-only noise — and immediate-matches an idempotent no-op; a
-        # ``None`` hint keeps its any-first-event confirmation. It governs confirmation
-        # TIMING only; the component still returns the REAL observed transition.
-        expected_state = _SERVICE_TO_STATE.get(service)
+            return "not_sent", exc
         try:
-            raw = await ws.send_command(
-                WS_CALL_SERVICE,
-                domain=domain,
-                service=service,
-                service_data=service_data,
-                entity_ids=entity_ids,
-                wait=wait,
-                timeout=timeout,
-                return_response=return_response,
-                expected_state=expected_state,
-            )
+            return "raw", await ws.send_command(WS_CALL_ACTION, **params)
         except HomeAssistantCommandNotSent as exc:
-            # PRE-SEND: the frame provably never left the process (send_command's
-            # readiness guard, or no socket left at send time). The write never
-            # happened, so legacy REST is a safe first fire.
-            component_failed(WS_CALL_SERVICE, f"not sent: {exc!r}", exc)
-            return None
+            return "not_sent", exc
         except HomeAssistantCommandError as exc:
-            if not is_unknown_command(exc):
-                self._raise_unexpected_call_service_error(
-                    exc,
-                    domain=domain,
-                    service=service,
-                    entity_id=next(iter(entity_ids), None),
-                )
-            # The command vanished: the next call re-probes.
-            invalidate_caps(self._client)
-            component_failed(WS_CALL_SERVICE, f"refused: {exc!r}", exc)
-            return None
+            return (
+                ("unknown_command", exc)
+                if is_unknown_command(exc)
+                else ("refused", exc)
+            )
+        except ToolError:
+            raise
         except Exception as exc:  # noqa: BLE001
-            # HomeAssistantCommandTimeout (response-wait expired — the frame WAS sent)
-            # or any post-send transport drop (e.g. a pooled-WS drop after send). The
-            # component may still be lawfully mid-write, so this is ambiguous-
-            # dispatched: report partial, NEVER re-POST (D9 at-most-once).
             logger.warning(
-                "%s post-send timeout/drop; reporting partial (not retried): %r",
-                WS_CALL_SERVICE,
+                "%s post-send timeout/drop; outcome unknown (not retried): %r",
+                WS_CALL_ACTION,
                 exc,
             )
-            return _COMPONENT_DISPATCH_AMBIGUOUS
-        result = raw.get("result")
-        # A SUCCESS result frame is produced ONLY after the prep ran to completion (the
-        # single async_call fired), so a malformed/unusable success envelope means the
-        # write already HAPPENED. Report it AMBIGUOUS (partial, never re-POSTed) — a
-        # ``None`` here would route to the legacy REST path and DOUBLE-APPLY. The
-        # happy-path envelope is a dict whose ``dispatched`` is True: presence of the
-        # key is not enough, since a received post-dispatch envelope whose
-        # ``dispatched`` isn't True is one we cannot trust to re-fire.
-        if not isinstance(result, dict) or result.get("dispatched") is not True:
-            return _COMPONENT_DISPATCH_AMBIGUOUS
-        return result
+            return "ambiguous", None
 
-    @staticmethod
-    def _component_verified_state(
-        transitions: list[Any], entity_id: str | None
-    ) -> str | None:
-        """The confirmed post-state for ``entity_id`` from the component transitions.
-
-        ``ha_call_service`` targets a single entity, so the component returns one
-        transition for it. Returns the transition's ``new_state.state`` (the REAL
-        post-dispatch state), or ``None`` when the entity vanished / has no state.
-        """
-        for transition in transitions:
-            if not isinstance(transition, dict):
-                continue
-            if entity_id is None or transition.get("entity_id") == entity_id:
-                new_state = transition.get("new_state")
-                if isinstance(new_state, dict):
-                    return new_state.get("state")
-        return None
-
-    @staticmethod
-    def _raise_for_missing_or_unavailable_target(
-        transitions: list[Any], entity_id: str
-    ) -> None:
-        """Report why a confirmation never landed, once it's certain it never will.
-
-        Only reached when the component result was NOT confirmed. No-op
-        (returns) unless ``entity_id`` is a single literal entity ID (see
-        ``is_single_entity_target``): a comma-joined multi-target or a Home
-        Assistant magic broadcast target (``"all"`` / ``"none"``) is never a
-        literal entity in the state machine, so its transition row carries a
-        null ``old_state`` unconditionally -- that proves nothing about
-        whether the (possibly successful) broadcast landed, unlike a genuine
-        single-entity miss.
-
-        For a real single-entity target: the transition's ``old_state`` is
-        ``None`` for an entity absent from the state machine at pre-dispatch
-        time — the component excludes it from the wait entirely (it
-        structurally cannot ever confirm), so an unconfirmed result with a
-        null ``old_state`` is unambiguous: raise ENTITY_NOT_FOUND immediately.
-        A real state dict whose ``state`` is ``"unavailable"`` stayed IN the
-        component's confirmation wait (unlike a nonexistent target, it can
-        legitimately reconnect and transition mid-dispatch — the caller only
-        reaches this branch after that chance has already lapsed); what
-        happened to it by ``new_state`` (the best-available POST-dispatch
-        read: ``_post_state`` re-reads live if the listener's exact
-        expected-state event never arrived) then decides the outcome:
-
-        * ``new_state`` is ``None`` — the entity was REMOVED during the
-          dispatch, a more specific outcome than "still unavailable" (which
-          would falsely assert it still exists), so raise ENTITY_NOT_FOUND.
-        * ``new_state`` still shows ``"unavailable"`` — raise
-          ENTITY_UNAVAILABLE.
-        * ``new_state`` shows anything else — the target reconnected but
-          settled on some state other than the hint (e.g. a lock that
-          reached "locking", not yet "locked"), demonstrably no longer
-          unavailable even though this op never confirmed. Reporting it as
-          ENTITY_UNAVAILABLE from the stale pre-state alone would discard
-          that real result, so no-op instead.
-
-        No-op also for any other unconfirmed target — a real, available
-        entity whose confirming event simply never arrived, OR no transition
-        row at all (``_dispatched_unconfirmed_result``'s empty
-        ``transitions`` after a post-dispatch formatting failure — the write
-        already landed, so an absent row proves nothing about existence) —
-        leaving the caller's existing generic partial/timeout wording for
-        those genuine-ambiguity cases.
-        """
-        if not is_single_entity_target(entity_id):
-            return
-        transition = next(
-            (
-                t
-                for t in transitions
-                if isinstance(t, dict) and t.get("entity_id") == entity_id
-            ),
-            None,
-        )
-        if transition is None:
-            return
-        old_state = transition.get("old_state")
-        if old_state is None:
-            raise_tool_error(create_entity_not_found_error(entity_id))
-        if not (
-            isinstance(old_state, dict) and old_state.get("state") == "unavailable"
-        ):
-            return
-        new_state = transition.get("new_state")
-        if new_state is None:
-            # Removed during the dispatch -- a more specific outcome than
-            # "still unavailable", which would falsely assert it still exists.
-            raise_tool_error(create_entity_not_found_error(entity_id))
-        if isinstance(new_state, dict) and new_state.get("state") == "unavailable":
-            raise_tool_error(create_entity_unavailable_after_dispatch_error(entity_id))
-
-    def _build_component_call_response(
+    def _handle_action_send_failure(
         self,
-        component_result: dict[str, Any],
+        status: str,
+        payload: Any,
+        *,
+        caps: Any,
+        legacy_allowed: bool,
+        without: str,
+    ) -> None:
+        """Map a failed/refused call_action frame, or return None to fall back."""
+        if status == "unknown_command":
+            invalidate_caps(self._client)
+        if status == "refused":
+            # The frame reached Core and was refused: never retry it on REST.
+            reply = (
+                {"error": str(payload), **payload.refusal_fields()}
+                if isinstance(payload, HomeAssistantCommandError)
+                else {"error": str(payload)}
+            )
+            raise_core_refusal(
+                WS_CALL_ACTION,
+                reply,
+                {"component_path": WS_CALL_ACTION},
+                suggestions=[SERVICE_FAILED_AFTER_DISPATCH_HINT],
+            )
+        component_failed(WS_CALL_ACTION, f"not sent: {payload!r}", payload)
+        if legacy_allowed:
+            return
+        raise_component_unusable(caps, without)
+
+    async def _call_action_via_component(
+        self,
+        *,
+        action: str,
+        target: dict[str, Any] | None,
+        data: dict[str, Any] | None,
+        legacy_allowed: bool,
+        without: str,
+    ) -> dict[str, Any] | _AmbiguousDispatch | None:
+        """Call Core's ``homeassistant__call_action`` through the component.
+
+        Returns the component's ``{ok, answer, context_id}``; ``None`` only when
+        ``legacy_allowed`` and the frame was provably not sent or refused as an
+        unknown command (the frozen plain-call route). A post-send timeout or
+        drop returns the ambiguous sentinel and is never retried.
+        """
+        caps = await get_component_caps(self._client)
+        if not component_supports(caps, "call_action"):
+            if legacy_allowed:
+                return None
+            raise_component_unusable(caps, without)
+        params: dict[str, Any] = {"action": action}
+        if target is not None:
+            params["target"] = target
+        if data:
+            params["data"] = data
+        status, payload = await self._send_action_command(params)
+        if status == "ambiguous":
+            return _COMPONENT_DISPATCH_AMBIGUOUS
+        if status != "raw":
+            self._handle_action_send_failure(
+                status,
+                payload,
+                caps=caps,
+                legacy_allowed=legacy_allowed,
+                without=without,
+            )
+            return None
+        result = payload.get("result") if isinstance(payload, dict) else None
+        if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
+            raise_malformed_reply(WS_CALL_ACTION, "answered without a usable result")
+        answer = result.get("answer")
+        return {
+            "ok": result["ok"],
+            "answer": answer if isinstance(answer, dict) else {"error": str(answer)},
+            "context_id": result.get("context_id"),
+        }
+
+    @staticmethod
+    def _core_action_error_response(
+        result: dict[str, Any],
         *,
         domain: str,
         service: str,
         entity_id: str | None,
-        data: str | dict[str, Any] | None,
-        should_wait: bool,
-        return_response: bool,
-        verbose: bool,
-        fields: list[str] | None,
-        attribute_keys: list[str] | None,
+        target: dict[str, Any] | None,
     ) -> dict[str, Any]:
-        """Map the component ``call_service`` result into ha_call_service's shape.
-
-        The component's real pre->post transition replaces the WS-subscribe-and-sample
-        verification (``_SERVICE_TO_STATE`` is now handed to the component as a
-        confirmation-timing HINT, not read here as the returned value): the
-        transition ``new_state`` records are the same ``State.as_dict()`` shape the
-        legacy REST POST returns, so they feed the SAME ``_project_service_result``
-        projection; the confirmed target's ``new_state.state`` becomes
-        ``verified_state``; and the component's ``partial`` flag (dispatched but the
-        confirming event lapsed) drives the same partial-success shape the legacy
-        timeout path produces (``_build_timeout_response``).
-        """
-        transitions = component_result.get("transitions") or []
-        # A nonexistent target's pre-dispatch read excludes it from the wait
-        # entirely, so it can never reach ``confirmed``; an "unavailable" one
-        # stays eligible and CAN reach it (a genuine reconnect-and-confirm) —
-        # only an UNCONFIRMED result is checked here, before building a generic
-        # partial/timeout response, using the same ``old_state``/``new_state``
-        # signal ``device_control.py``'s bulk-op mapping already reads from
-        # this identical transitions shape. A genuine confirmation lapse on a
-        # real, available target (old_state present, not "unavailable") falls
-        # through unchanged to the existing partial-success wording below.
-        if (
-            should_wait
-            and entity_id is not None
-            and not component_result.get("confirmed")
-        ):
-            self._raise_for_missing_or_unavailable_target(transitions, entity_id)
-        # The transition new_states are State.as_dict() records — the same shape the
-        # legacy REST POST returns — so the existing projection helpers apply
-        # unchanged (compact filters to the target, drops metadata / heavy lists).
-        new_states = [
-            transition["new_state"]
-            for transition in transitions
-            if isinstance(transition, dict)
-            and isinstance(transition.get("new_state"), dict)
-        ]
-        # A call asking for a response lists what the component lists: the states
-        # written under its context, then each target's state they do not hold.
-        changed = component_result.get("changed_states")
-        if isinstance(changed, list):
-            new_states = changed
-        projected_result, projection_warnings = self._project_service_result(
-            new_states,
-            entity_id=entity_id,
-            verbose=verbose,
-            fields=fields,
-            attribute_keys=attribute_keys,
+        """Structured error for Core's refusal, keeping Core's message."""
+        answer = result.get("answer") or {}
+        message = (
+            answer.get("error_text")
+            or answer.get("error")
+            or str(answer)
+            or "Unknown error"
         )
+        context: dict[str, Any] = {"domain": domain, "service": service}
+        if entity_id:
+            context["entity_id"] = entity_id
+        if target is not None:
+            context["target"] = target
+        context_id = result.get("context_id")
+        if context_id:
+            context["context_id"] = context_id
+            context["context"] = {"id": context_id}
+        response = create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            f"Home Assistant refused the service call: {message}",
+            suggestions=build_service_suggestions(domain, service, entity_id),
+            context=context,
+        )
+        return response
+
+    def _raise_core_action_error(
+        self,
+        result: dict[str, Any],
+        *,
+        domain: str,
+        service: str,
+        entity_id: str | None,
+        target: dict[str, Any] | None,
+    ) -> NoReturn:
+        raise_tool_error(
+            self._core_action_error_response(
+                result,
+                domain=domain,
+                service=service,
+                entity_id=entity_id,
+                target=target,
+            )
+        )
+
+    def _build_call_action_response(
+        self,
+        component_result: dict[str, Any],
+        *,
+        resolved: ResolvedTarget,
+        entity_id: str | None,
+        domain: str,
+        service: str,
+        data: str | dict[str, Any] | None,
+        return_response: bool,
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        """Map Core's call_action answer and context into ha_call_service's shape."""
+        answer = component_result.get("answer") or {}
+        context_id = component_result.get("context_id")
         response: dict[str, Any] = {
             "success": True,
             "domain": domain,
             "service": service,
-            "entity_id": entity_id,
+            "entity_id": self._display_entity_id(resolved, entity_id),
             "parameters": data,
-            "result": projected_result,
             "message": f"Successfully executed {domain}.{service}",
         }
-        if projection_warnings:
-            response.setdefault("warnings", []).extend(projection_warnings)
+        if resolved.target is not None:
+            response["target"] = resolved.target
+        if context_id:
+            response["context_id"] = context_id
+            response["context"] = {"id": context_id}
+        call_warnings = list(warnings)
         if return_response:
-            # Emit the key whenever it was requested, even for a null response —
-            # the legacy path does the same (``split_return_response_envelope``),
-            # and gating on ``is not None`` made the two paths answer the same
-            # call with different shapes. The component only sets the key for a
-            # non-null response, so a null one arrives as an absent key here.
-            response["service_response"] = component_result.get("service_response")
-            # ...which makes an absent key ambiguous: genuinely-null response, or
-            # one the component produced and dropped with the confirmation on its
-            # dispatched-unconfirmed path. Only the latter is possible when
-            # ``partial``, so warn there rather than on every null.
-            rejected = component_result.get("response_error")
-            if isinstance(rejected, dict):
-                note_rejected_response(response, rejected)
-            elif "service_response" not in component_result and component_result.get(
-                "partial"
-            ):
-                response.setdefault("warnings", []).append(
-                    COMPONENT_RESPONSE_UNCONFIRMED_WARNING
+            if "response" in answer:
+                response["service_response"] = answer["response"]
+            else:
+                response["service_response"] = None
+                call_warnings.append(
+                    "return_response=True was requested, but Home Assistant "
+                    "returned no response data."
                 )
-        self._note_confirmation(
-            response, component_result, transitions, entity_id, should_wait
-        )
+        if call_warnings:
+            response.setdefault("warnings", []).extend(call_warnings)
         return response
 
-    @classmethod
-    def _note_confirmation(
-        cls,
-        response: dict[str, Any],
-        component_result: dict[str, Any],
-        transitions: list[Any],
-        entity_id: str | None,
-        should_wait: bool,
-    ) -> None:
-        """Mark a partial result, or add the confirmed target's verified state."""
-        if component_result.get("partial"):
-            # Without a wait, only the component's post-dispatch fallback is
-            # partial. With one, this is reached only when
-            # _raise_for_missing_or_unavailable_target did NOT raise -- a genuine
-            # confirmation lapse on a real, available target. success stays True
-            # (the legacy timeout path's partial-success contract); a target
-            # proven nonexistent or still unavailable is a raised ToolError.
-            response["partial"] = True
-            if should_wait:
-                response.setdefault("warnings", []).append(
-                    "Service executed but state change could not be verified "
-                    "within timeout."
-                )
-        elif should_wait:
-            verified_state = cls._component_verified_state(transitions, entity_id)
-            if verified_state is not None:
-                response["verified_state"] = verified_state
-
-    async def _maybe_component_call_service(
+    async def _call_action_single(
         self,
         *,
         domain: str,
         service: str,
-        service_data: dict[str, Any],
+        entity_id: str | None,
+        target: dict[str, Any] | None,
+        data: str | dict[str, Any] | None,
+        resolved: ResolvedTarget,
+        return_response: bool,
+        wait: bool,
+        warnings: list[str],
+    ) -> dict[str, Any] | None:
+        """Dispatch one call through the component and confirm a single target."""
+        primary = (
+            resolved.effective[0]
+            if len(resolved.effective) == 1
+            and is_single_entity_target(resolved.effective[0])
+            else None
+        )
+        should_wait = bool(
+            wait
+            and primary is not None
+            and service in _STATE_CHANGING_SERVICES
+            and domain not in _NON_STATE_CHANGING_DOMAINS
+        )
+        initial_state: str | None = None
+        if should_wait and primary is not None:
+            initial_state = await self._validate_entity_before_wait(primary)
+        result = await self._call_action_via_component(
+            action=f"{domain}.{service}",
+            target=resolved.target,
+            data=resolved.data or None,
+            legacy_allowed=target is None,
+            without="the target option",
+        )
+        if result is None:
+            return None
+        display_id = self._display_entity_id(resolved, entity_id)
+        if isinstance(result, _AmbiguousDispatch):
+            response = self._build_timeout_response(
+                domain, service, display_id, data, return_response=return_response
+            )
+            response["outcome"] = "unknown"
+            if resolved.target is not None:
+                response["target"] = resolved.target
+            response.setdefault("warnings", []).append(
+                "The service call outcome is unknown; check the entity state "
+                "before retrying."
+            )
+            return merge_visibility_warnings(response, warnings)
+        if not result["ok"]:
+            self._raise_core_action_error(
+                result,
+                domain=domain,
+                service=service,
+                entity_id=display_id,
+                target=resolved.target,
+            )
+        response = self._build_call_action_response(
+            result,
+            resolved=resolved,
+            entity_id=entity_id,
+            domain=domain,
+            service=service,
+            data=data,
+            return_response=return_response,
+            warnings=warnings,
+        )
+        if should_wait and primary is not None:
+            await self._verify_state_change(primary, service, initial_state, response)
+        return response
+
+    async def _prepare_component_target(
+        self,
+        *,
+        target: dict[str, Any] | None,
         entity_id: str | None,
         data: str | dict[str, Any] | None,
-        should_wait: bool,
+    ) -> tuple[ResolvedTarget, list[str]]:
+        """Resolve, visibility-filter and existence-check a component target."""
+        service_data = self._parse_service_data(data, entity_id)
+        resolved = await resolve_target(
+            self._client,
+            target=target,
+            entity_id=entity_id,
+            data=service_data,
+        )
+        hidden = await load_service_target_hidden(self._client)
+        resolved, hidden_count = filter_hidden_entities(resolved, hidden)
+        if hidden_count and not resolved.effective:
+            raise_tool_error(
+                create_validation_error(
+                    "target matches no visible entities; nothing was dispatched.",
+                    parameter="target",
+                )
+            )
+        resolved = await verify_explicit_entities(self._client, resolved)
+        warnings = list(resolved.warnings)
+        if hidden_count:
+            warnings.append(
+                f"The visibility filter hid {hidden_count} target "
+                f"entit{'y' if hidden_count == 1 else 'ies'}; "
+                "they were not called."
+            )
+        return resolved, warnings
+
+    async def _call_service_through_component(
+        self,
+        *,
+        domain: str,
+        service: str,
+        entity_id: str | None,
+        target: dict[str, Any] | None,
+        data: str | dict[str, Any] | None,
         return_response: bool,
+        wait: bool,
         verbose: bool,
         fields: list[str] | None,
         attribute_keys: list[str] | None,
-    ) -> dict[str, Any] | None:
-        """Route a confirmable single call, or any call asking for a response,
-        through the component; ``None`` → do legacy.
-
-        A call that asks for a response always takes the component: only the
-        component lists the states such a call changed. Otherwise the route is
-        taken only when confirming a single entity (``should_wait``): the
-        component's value there is the confirmed pre->post transition, while for a
-        non-confirmed call (``wait=False``, no / multi entity, or a
-        non-state-changing domain) it returns ``transitions=[]`` and the legacy
-        REST POST, which lists the changed states (e.g. a scene's members), is
-        richer at the same one round-trip.
-
-        Returns a FINAL ``ha_call_service`` response when the component served the
-        call: the mapped transition, or — on a post-send timeout / transport drop
-        (the ambiguous sentinel) — the same dispatched-but-unconfirmed ``partial`` the
-        legacy timeout path builds, NEVER re-POSTed (D9 at-most-once). Returns ``None``
-        when the component was not used or provably never dispatched, so the caller
-        runs the legacy REST path as a safe first fire.
-
-        ``verbose`` routes to legacy too unless the call asks for a response: it
-        promises every downstream changed state, which the component lists only
-        for such a call, beside its confirmation targets' ``new_state``s.
-        """
-        # A comma-separated entity_id ("light.a,light.b") is a valid multi-target the
-        # compaction path expands, but the component confirms one LITERAL entity_id: it
-        # would wait for the nonexistent literal "light.a,light.b" and report a false
-        # ``partial`` with an empty result even though HA changed both real entities.
-        # Treat a comma as the multi-target signal: no confirmation target, and
-        # legacy REST POST unless the call asks for a response.
-        confirm = should_wait and not (entity_id and "," in entity_id)
-        if not return_response and (not confirm or verbose):
-            return None
-        should_wait = bool(confirm)
-        component_result = await self._call_service_via_component(
+    ) -> dict[str, Any]:
+        """Dispatch a single call through call_action, falling back to REST when it cannot."""
+        resolved, warnings = await self._prepare_component_target(
+            target=target, entity_id=entity_id, data=data
+        )
+        response = await self._call_action_single(
+            domain=domain,
+            service=service,
+            entity_id=entity_id,
+            target=target,
+            data=data,
+            resolved=resolved,
+            return_response=return_response,
+            wait=wait,
+            warnings=warnings,
+        )
+        if response is not None:
+            return response
+        service_data = self._parse_service_data(data, entity_id)
+        should_wait = bool(
+            wait
+            and entity_id is not None
+            and is_single_entity_target(entity_id)
+            and service in _STATE_CHANGING_SERVICES
+            and domain not in _NON_STATE_CHANGING_DOMAINS
+        )
+        return await self._call_service_over_rest(
             domain=domain,
             service=service,
             service_data=service_data,
-            entity_ids=[entity_id] if should_wait and entity_id else [],
-            wait=should_wait,
-            timeout=CONFIRMATION_TIMEOUT_S,
-            return_response=return_response,
-        )
-        if isinstance(component_result, _AmbiguousDispatch):
-            return self._build_timeout_response(
-                domain, service, entity_id, data, return_response=return_response
-            )
-        if component_result is None:
-            return None
-        if (failure := component_result.get("service_error")) is not None:
-            self._raise_unexpected_call_service_error(
-                HomeAssistantCommandError(f"Command failed: {failure.get('message')}"),
-                domain=domain,
-                service=service,
-                entity_id=entity_id,
-                hint=SERVICE_FAILED_AFTER_DISPATCH_HINT,
-            )
-        return self._build_component_call_response(
-            component_result,
-            domain=domain,
-            service=service,
             entity_id=entity_id,
             data=data,
             should_wait=should_wait,
@@ -1140,7 +1086,165 @@ class ServiceTools(EventCallMixin):
             verbose=verbose,
             fields=fields,
             attribute_keys=attribute_keys,
+            warnings=warnings,
         )
+
+    async def _filter_legacy_visibility(
+        self, entity_id: str | None, service_data: dict[str, Any]
+    ) -> tuple[str | None, list[str]]:
+        """Filter hidden targets on the frozen no-component route in enforce mode."""
+        hidden = await load_service_target_hidden(
+            self._client, legacy_no_component=True
+        )
+        warnings: list[str] = []
+        if not hidden:
+            return entity_id, warnings
+        if entity_id:
+            requested = entity_id_values(entity_id)
+            visible = [item for item in requested if item not in hidden]
+            if requested and not visible:
+                raise_tool_error(
+                    create_validation_error(
+                        "target matches no visible entities; nothing was dispatched.",
+                        parameter="entity_id",
+                    )
+                )
+            if len(visible) != len(requested):
+                entity_id = ",".join(visible)
+                service_data["entity_id"] = entity_id
+                warnings.append(
+                    f"The visibility filter hid {len(requested) - len(visible)} "
+                    f"target entit{'y' if len(requested) - len(visible) == 1 else 'ies'}; "
+                    "they were not called."
+                )
+        selection = target_selection_from_args({"data": service_data})
+        if any(member in selection for member in TARGET_SCOPE_MEMBERS):
+            legacy_resolved = await resolve_target(
+                self._client, target=None, entity_id=None, data=service_data
+            )
+            if hidden.intersection(legacy_resolved.effective):
+                raise_tool_error(
+                    create_validation_error(
+                        "target matches entities hidden by the visibility filter; "
+                        "nothing was dispatched.",
+                        parameter="data",
+                    )
+                )
+        return entity_id, warnings
+
+    async def _call_service_legacy(
+        self,
+        *,
+        domain: str,
+        service: str,
+        entity_id: str | None,
+        data: str | dict[str, Any] | None,
+        return_response: bool,
+        wait: bool,
+        verbose: bool,
+        fields: list[str] | None,
+        attribute_keys: list[str] | None,
+    ) -> dict[str, Any]:
+        """Dispatch a plain call over the frozen no-component REST route."""
+        service_data = self._parse_service_data(data, entity_id)
+        entity_id, warnings = await self._filter_legacy_visibility(
+            entity_id, service_data
+        )
+        should_wait = bool(
+            wait
+            and entity_id is not None
+            and is_single_entity_target(entity_id)
+            and service in _STATE_CHANGING_SERVICES
+            and domain not in _NON_STATE_CHANGING_DOMAINS
+        )
+        return await self._call_service_over_rest(
+            domain=domain,
+            service=service,
+            service_data=service_data,
+            entity_id=entity_id,
+            data=data,
+            should_wait=should_wait,
+            return_response=return_response,
+            verbose=verbose,
+            fields=fields,
+            attribute_keys=attribute_keys,
+            warnings=warnings,
+        )
+
+    async def _dispatch_operation_row(
+        self,
+        index: int,
+        row: BulkControlOperation,
+        resolved: ResolvedTarget,
+        warnings: list[str],
+    ) -> dict[str, Any]:
+        """Dispatch one operations row through the component call_action frame."""
+        domain, service = row["domain"], row["service"]
+        display_id = self._display_entity_id(resolved, row.get("entity_id"))
+        result = await self._call_action_via_component(
+            action=f"{domain}.{service}",
+            target=resolved.target,
+            data=resolved.data or None,
+            legacy_allowed=False,
+            without="the operations batch",
+        )
+        if result is None:
+            raise_component_unusable(None, "the operations batch")
+        if isinstance(result, _AmbiguousDispatch):
+            row_result: dict[str, Any] = {
+                "index": index,
+                "domain": domain,
+                "service": service,
+                "entity_id": display_id,
+                "command_sent": True,
+                "success": False,
+                "partial": True,
+                "outcome": "unknown",
+                "error": {
+                    "code": ErrorCode.TIMEOUT_OPERATION.value,
+                    "message": "The service call outcome is unknown; do not "
+                    "retry automatically.",
+                },
+                "warnings": [
+                    *warnings,
+                    "The service call outcome is unknown; check the entity "
+                    "state before retrying.",
+                ],
+            }
+            if resolved.target is not None:
+                row_result["target"] = resolved.target
+            return row_result
+        if not result["ok"]:
+            raise_tool_error(
+                self._core_action_error_response(
+                    result,
+                    domain=domain,
+                    service=service,
+                    entity_id=display_id,
+                    target=resolved.target,
+                )
+            )
+        answer = result["answer"]
+        context_id = result["context_id"]
+        row_result = {
+            "index": index,
+            "domain": domain,
+            "service": service,
+            "entity_id": display_id,
+            "command_sent": True,
+            "success": True,
+            "core_answer": answer,
+        }
+        if resolved.target is not None:
+            row_result["target"] = resolved.target
+        if context_id:
+            row_result["context_id"] = context_id
+            row_result["context"] = {"id": context_id}
+        if "response" in answer:
+            row_result["service_response"] = answer["response"]
+        if warnings:
+            row_result["warnings"] = list(warnings)
+        return row_result
 
     async def _call_operations_batch(
         self,
@@ -1158,12 +1262,14 @@ class ServiceTools(EventCallMixin):
         verbose: bool,
         result_fields: Any,
         result_attribute_keys: Any,
+        wait: bool = True,
     ) -> dict[str, Any]:
-        """Run one ``operations`` batch: the batch mode of ``ha_call_service``.
+        """Run one ``operations`` batch through the component call_action route.
 
-        Split out of the tool method to keep its McCabe complexity under the
-        repo's C901 threshold (docs/agents/development.md -- no per-file
-        exemptions).
+        Each row resolves and validates its target with Core's extraction and
+        visibility filtering before anything dispatches; rows go through one
+        ``ha_mcp_tools/call_action`` frame each. The component is required: the
+        batch never falls back to the legacy per-entity route.
         """
         reject_service_params_beside_operations(
             domain=domain,
@@ -1176,17 +1282,19 @@ class ServiceTools(EventCallMixin):
             verbose=verbose,
             result_fields=result_fields,
             result_attribute_keys=result_attribute_keys,
+            wait=wait,
         )
-        if self._device_tools is None:
-            raise_tool_error(
-                create_validation_error(
-                    "Batch mode needs the device tools, which this server did "
-                    "not register",
-                    parameter="operations",
-                )
-            )
+        caps = await get_component_caps(self._client)
+        if not component_supports(caps, "call_action"):
+            raise_component_unusable(caps, "the operations batch")
         return await dispatch_operations(
-            self._device_tools, operations, parallel=parallel, ctx=ctx
+            self._client,
+            operations,
+            parallel=parallel,
+            ctx=ctx,
+            validate_service=self._validate_service_call_params,
+            dispatch_row=self._dispatch_operation_row,
+            hidden_loader=lambda: load_service_target_hidden(self._client),
         )
 
     async def _call_service_over_rest(
@@ -1222,9 +1330,20 @@ class ServiceTools(EventCallMixin):
         if should_wait and entity_id is not None:
             initial_state = await self._validate_entity_before_wait(entity_id)
 
-        result = await self._client.call_service(
-            domain, service, service_data, return_response=return_response
-        )
+        try:
+            result = await self._client.call_service(
+                domain, service, service_data, return_response=return_response
+            )
+        except HomeAssistantConnectionError as error:
+            return self._handle_connection_error(
+                error,
+                domain=domain,
+                service=service,
+                entity_id=entity_id,
+                data=data,
+                return_response=return_response,
+                warnings=warnings,
+            )
 
         # Peel the return_response envelope apart BEFORE projection so the
         # response data is emitted once, top-level, and only the changed states
@@ -1298,7 +1417,8 @@ class ServiceTools(EventCallMixin):
                     "Entity ID(s) the service call targets — one ID ('light.living_room') "
                     "or several comma-separated ('light.a,light.b'). Optional for services "
                     "that don't target a specific entity. Wins over target.entity_id "
-                    "and over an entity_id inside data."
+                    "and over an entity_id inside data; a different target.entity_id "
+                    "it replaces is named in a warning."
                 ),
             ),
         ] = None,
@@ -1307,14 +1427,13 @@ class ServiceTools(EventCallMixin):
             JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Home Assistant target block, the shape the WebSocket "
-                    "call_service takes: entity_id, device_id, area_id, floor_id, "
-                    "label_id. Core expands a device, area, floor or label to its "
-                    "entities, so the call reaches every match; a target that "
+                    "Home Assistant target block: entity_id, device_id, area_id, "
+                    "floor_id, label_id, and exclude. Core validates and expands "
+                    "it, so a scope target reaches every match. A target that "
                     "matches nothing is refused, and IDs Core did not find come "
                     "back under warnings. A target that resolves to several "
-                    "entities is not state-confirmed, because there is no single "
-                    "entity to wait on."
+                    "entities is not state-confirmed. Requires the ha_mcp_tools "
+                    "component."
                 ),
             ),
         ] = None,
@@ -1349,13 +1468,9 @@ class ServiceTools(EventCallMixin):
                 description=(
                     "If True (default), wait for the entity state to change "
                     "before returning. Applies only to state-changing services "
-                    "called with a single entity_id. A target that resolves to "
-                    "several entities is not confirmed either: there is no "
-                    "single entity to watch. A comma-separated "
-                    "multi-target does not get confirmed by this: without "
-                    "return_response it falls through to a legacy path that "
-                    "polls for the literal composite entity_id and times out "
-                    "after 10s. Set wait=False for multi-target calls."
+                    "with exactly one effective entity. Multi-entity targets, "
+                    "composite entity_id values and scope targets that resolve "
+                    "to several entities are not waited on."
                 ),
             ),
         ] = True,
@@ -1363,10 +1478,10 @@ class ServiceTools(EventCallMixin):
             bool,
             Field(
                 description=(
-                    "Return HA's raw changed-state records unchanged. With "
-                    "return_response=True the response data still surfaces once as the "
-                    "top-level service_response key, never nested in result. Large for "
-                    "nested-group targets — prefer result_fields / result_attribute_keys."
+                    "Legacy no-component route only: return Home Assistant's "
+                    "changed-state records unchanged. Component-backed calls "
+                    "return Core's answer and context; no changed-state list is "
+                    "produced."
                 ),
             ),
         ] = False,
@@ -1376,10 +1491,9 @@ class ServiceTools(EventCallMixin):
             Field(
                 default=None,
                 description=(
-                    "Project each record in 'result' to only these top-level keys (e.g. "
-                    "['entity_id', 'state']). Setting this DISABLES default compaction — no"
-                    " entity-id filter, no metadata strip — and applies the explicit "
-                    "projection instead."
+                    "Legacy no-component route only: project each record in "
+                    "'result' to these top-level keys (e.g. ['entity_id', 'state']). "
+                    "Component-backed calls return no changed-state list."
                 ),
             ),
         ] = None,
@@ -1389,10 +1503,10 @@ class ServiceTools(EventCallMixin):
             Field(
                 default=None,
                 description=(
-                    "Project each record's 'attributes' dict to only these keys (e.g. "
-                    "['brightness', 'rgb_color']). Setting this DISABLES default "
-                    "compaction. Requires 'attributes' to be present in result_fields (or "
-                    "result_fields=None)."
+                    "Legacy no-component route only: project each record's "
+                    "'attributes' dict to these keys (e.g. ['brightness', "
+                    "'rgb_color']). Component-backed calls return no changed-state "
+                    "list."
                 ),
             ),
         ] = None,
@@ -1418,15 +1532,16 @@ class ServiceTools(EventCallMixin):
             JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Batch mode: several entity actions in one call. "
-                    "Each item requires exact entity_id "
-                    "and action, e.g. {'entity_id': 'light.kitchen', 'action': "
-                    "'off'}. A row that fails validation is reported and the "
-                    "rest still run; a batch in which every row fails "
+                    "Batch mode: several service calls in one call, one row "
+                    "per service, e.g. {'domain': 'light', 'service': "
+                    "'turn_off', 'entity_id': 'light.kitchen'}. Each row takes "
+                    "domain, service and optional entity_id, target or data. A "
+                    "row that fails validation is reported in skipped_details "
+                    "and the rest still run; a batch in which every row fails "
                     "dispatches nothing. A batch that targets a group together "
-                    "with one of its own members is refused. Cannot be "
-                    "combined with domain, service, entity_id, target, data "
-                    "or ws_command."
+                    "with one of its own members is refused. Cannot be combined "
+                    "with domain, service, entity_id, target, data or "
+                    "ws_command. Requires the ha_mcp_tools component."
                 )
             ),
         ] = None,
@@ -1441,7 +1556,7 @@ class ServiceTools(EventCallMixin):
         ] = True,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
-        """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
+        """Call a Home Assistant service, run an operations batch, or send a WebSocket command.
 
         When NOT to use: a dedicated tool that covers the job. It validates the
         request, reports the outcome in its own terms, and stays available where
@@ -1453,40 +1568,20 @@ class ServiceTools(EventCallMixin):
         issues with ha_manage_updates; set an integration's log level with
         ha_set_integration (log_level).
 
-        When to use: a service no dedicated tool covers. Services follow the
-        pattern domain.service (e.g., light.turn_on, climate.set_temperature);
-        ha_list_services lists them with their fields.
+        Services follow the pattern domain.service (e.g., light.turn_on,
+        climate.set_temperature); ha_list_services lists them with their fields.
+        Component-backed calls run Core's own call_action tool, so the service's
+        target validation, expansion and answer are Core's. The response carries
+        ``context_id`` and ``context.id`` (the event context Core used); a call
+        that asks for ``return_response`` surfaces Core's answer under
+        ``service_response``.
 
         EXAMPLES:
         - ha_call_service("light", "turn_on", entity_id="light.living_room")
         - ha_call_service("climate", "set_temperature", entity_id="climate.thermostat", data={"temperature": 22})
-        - ha_call_service("light", "turn_on", target={"entity_id": "light.kitchen"})
-
-        Target block: ``target`` takes the members Home Assistant's
-        ``call_service`` takes (``entity_id``, ``device_id``, ``area_id``,
-        ``floor_id``, ``label_id``). Core expands a device, area, floor or label
-        target to its entities, the way its own ``call_service`` command does,
-        and the call reaches every match. A target that matches nothing is
-        refused; IDs Core did not find come back under warnings. The top-level
-        ``entity_id`` parameter wins over ``target.entity_id`` and joins the
-        resolved set beside a scope member. A scope target that resolves to more
-        than one entity is not state-confirmed: there is no single entity to
-        watch, and ``wait`` has nothing to wait on.
-
-        Batch mode: ``operations`` carries several entity actions in one call.
-        Each row needs an exact
-        ``entity_id`` and an ``action``, plus optional ``parameters``,
-        ``timeout_seconds`` and ``validate_first``. A row that fails validation
-        is reported beside the rows that ran; a batch in which every row fails
-        dispatches nothing. A batch that targets a group together with one of
-        its own members is refused before anything runs. Rows go through the
-        component's ``bulk_call_service`` when it is installed, else through
-        one service call per row.
-
-        Result compaction (default ON): ``result`` is trimmed to the targeted
-        entity's record (drops parent-group propagation) and stripped of
-        ``context`` / ``last_*`` metadata and heavy attribute lists
-        (``effect_list``, ``hue_scenes``).
+        - ha_call_service("light", "turn_on", target={"area_id": "kitchen"})
+        - ha_call_service("cover", "set_cover_position", target={"area_id": "hall", "exclude": {"entity_id": "cover.door"}}, data={"position": 40})
+        - ha_call_service(operations=[{"domain": "light", "service": "turn_off", "entity_id": "light.kitchen"}, {"domain": "switch", "service": "turn_on", "target": {"area_id": "office"}}])
 
         For detailed service documentation, use ha_get_skill_guide.
 
@@ -1504,8 +1599,8 @@ class ServiceTools(EventCallMixin):
         require_write_access("ha_call_service")
 
         # Batch mode: several entity actions in one call. The rows carry their own
-        # entity, action and parameters, so a single-call parameter beside them has
-        # no meaning and is refused rather than silently ignored.
+        # service call fields, so a single-call parameter beside them has no
+        # meaning and is refused rather than silently ignored.
         if operations is not None:
             return await self._call_operations_batch(
                 operations,
@@ -1521,6 +1616,16 @@ class ServiceTools(EventCallMixin):
                 verbose=verbose,
                 result_fields=result_fields,
                 result_attribute_keys=result_attribute_keys,
+                wait=wait,
+            )
+        if parallel is False:
+            raise_tool_error(
+                create_validation_error(
+                    "'parallel' is a batch-mode parameter and cannot be used with "
+                    "a single service call. Send either one service call without "
+                    "'parallel', or an operations batch.",
+                    parameter="parallel",
+                )
             )
 
         # WebSocket-command escape hatch (issue #1839): reach WS commands that
@@ -1540,70 +1645,38 @@ class ServiceTools(EventCallMixin):
 
         domain, service = self._validate_service_call_params(domain, service)
         try:
-            # Resolve the target to the entity list every dispatch path carries;
-            # a target that matches nothing is refused, not dispatched at nothing.
-            resolved = await resolve_target(self._client, target, entity_id)
-            entity_id = resolved.entity_id
-            service_data = self._parse_service_data(data, entity_id)
-
-            return_response_bool = return_response
-            wait_bool = wait
-            verbose_bool = verbose
             parsed_result_fields, parsed_result_attribute_keys = (
                 self._parse_result_projection_params(
                     result_fields, result_attribute_keys
                 )
             )
-
-            # Determine if we should wait for state change: only for
-            # state-changing services with ONE entity to watch, not for
-            # trigger/reload/fire-and-forget services or services without
-            # entities. An expanded target of several entities has no single
-            # entity to confirm, so it is not waited on; a CSV the caller wrote
-            # keeps today's behaviour (see the wait Field description). This
-            # also chooses whether to hand the component wait and entity_ids.
-            should_wait = (
-                wait_bool
-                and entity_id is not None
-                and not resolved.expands_to_many
-                and service in _STATE_CHANGING_SERVICES
-                and domain not in _NON_STATE_CHANGING_DOMAINS
-            )
-
-            # Route a confirmable single call, or one asking for a response, through
-            # the component capability (D8); a returned response means it served the
-            # call, None means fall through to the legacy path below (a safe first
-            # fire, D9 at-most-once).
-            component_response = await self._maybe_component_call_service(
-                domain=domain,
-                service=service,
-                service_data=service_data,
-                entity_id=entity_id,
-                data=data,
-                should_wait=should_wait,
-                return_response=return_response_bool,
-                verbose=verbose_bool,
-                fields=parsed_result_fields,
-                attribute_keys=parsed_result_attribute_keys,
-            )
-            if component_response is not None:
-                return merge_visibility_warnings(
-                    component_response, list(resolved.warnings)
+            caps = await get_component_caps(self._client)
+            use_component = component_supports(caps, "call_action")
+            if target is not None and not use_component:
+                raise_component_unusable(caps, "the target option")
+            if use_component:
+                return await self._call_service_through_component(
+                    domain=domain,
+                    service=service,
+                    entity_id=entity_id,
+                    target=target,
+                    data=data,
+                    return_response=return_response,
+                    wait=wait,
+                    verbose=verbose,
+                    fields=parsed_result_fields,
+                    attribute_keys=parsed_result_attribute_keys,
                 )
-
-            # Legacy REST path (component absent, or it never dispatched).
-            return await self._call_service_over_rest(
+            return await self._call_service_legacy(
                 domain=domain,
                 service=service,
-                service_data=service_data,
                 entity_id=entity_id,
                 data=data,
-                should_wait=should_wait,
-                return_response=return_response_bool,
-                verbose=verbose_bool,
+                return_response=return_response,
+                wait=wait,
+                verbose=verbose,
                 fields=parsed_result_fields,
                 attribute_keys=parsed_result_attribute_keys,
-                warnings=list(resolved.warnings),
             )
         except HomeAssistantConnectionError as error:
             return self._handle_connection_error(
@@ -1612,9 +1685,6 @@ class ServiceTools(EventCallMixin):
                 service=service,
                 entity_id=entity_id,
                 data=data,
-                # The parameter, not ``return_response_bool`` — that local is
-                # bound inside the try and would be unbound if the error fired
-                # before it.
                 return_response=return_response,
             )
         except ToolError:

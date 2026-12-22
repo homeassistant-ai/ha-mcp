@@ -3899,7 +3899,7 @@
   {
     "name": "ha_call_service",
     "title": "Call Service",
-    "description": "Call any Home Assistant service or WebSocket command: the catch-all escape hatch.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nWhen to use: a service no dedicated tool covers. Services follow the\npattern domain.service (e.g., light.turn_on, climate.set_temperature);\nha_list_services lists them with their fields.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n- ha_call_service(\"light\", \"turn_on\", target={\"entity_id\": \"light.kitchen\"})\n\nTarget block: ``target`` takes the members Home Assistant's\n``call_service`` takes (``entity_id``, ``device_id``, ``area_id``,\n``floor_id``, ``label_id``). Core expands a device, area, floor or label\ntarget to its entities, the way its own ``call_service`` command does,\nand the call reaches every match. A target that matches nothing is\nrefused; IDs Core did not find come back under warnings. The top-level\n``entity_id`` parameter wins over ``target.entity_id`` and joins the\nresolved set beside a scope member. A scope target that resolves to more\nthan one entity is not state-confirmed: there is no single entity to\nwatch, and ``wait`` has nothing to wait on.\n\nBatch mode: ``operations`` carries several entity actions in one call.\nEach row needs an exact\n``entity_id`` and an ``action``, plus optional ``parameters``,\n``timeout_seconds`` and ``validate_first``. A row that fails validation\nis reported beside the rows that ran; a batch in which every row fails\ndispatches nothing. A batch that targets a group together with one of\nits own members is refused before anything runs. Rows go through the\ncomponent's ``bulk_call_service`` when it is installed, else through\none service call per row.\n\nResult compaction (default ON): ``result`` is trimmed to the targeted\nentity's record (drops parent-group propagation) and stripped of\n``context`` / ``last_*`` metadata and heavy attribute lists\n(``effect_list``, ``hue_scenes``).\n\nFor detailed service documentation, use ha_get_skill_guide.\n\n**WebSocket command escape hatch (advanced):**\nSome Home Assistant operations are WebSocket-only commands, not\nregistered services. Pass ``ws_command`` (instead of domain/service) to\nsend one no dedicated tool covers, with its parameters in ``data``:\nha_call_service(ws_command=\"<command type>\", data={...}).\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
+    "description": "Call a Home Assistant service, run an operations batch, or send a WebSocket command.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nServices follow the pattern domain.service (e.g., light.turn_on,\nclimate.set_temperature); ha_list_services lists them with their fields.\nComponent-backed calls run Core's own call_action tool, so the service's\ntarget validation, expansion and answer are Core's. The response carries\n``context_id`` and ``context.id`` (the event context Core used); a call\nthat asks for ``return_response`` surfaces Core's answer under\n``service_response``.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n- ha_call_service(\"light\", \"turn_on\", target={\"area_id\": \"kitchen\"})\n- ha_call_service(\"cover\", \"set_cover_position\", target={\"area_id\": \"hall\", \"exclude\": {\"entity_id\": \"cover.door\"}}, data={\"position\": 40})\n- ha_call_service(operations=[{\"domain\": \"light\", \"service\": \"turn_off\", \"entity_id\": \"light.kitchen\"}, {\"domain\": \"switch\", \"service\": \"turn_on\", \"target\": {\"area_id\": \"office\"}}])\n\nFor detailed service documentation, use ha_get_skill_guide.\n\n**WebSocket command escape hatch (advanced):**\nSome Home Assistant operations are WebSocket-only commands, not\nregistered services. Pass ``ws_command`` (instead of domain/service) to\nsend one no dedicated tool covers, with its parameters in ``data``:\nha_call_service(ws_command=\"<command type>\", data={...}).\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
     "inputSchema": {
       "properties": {
         "domain": {
@@ -3914,12 +3914,12 @@
         },
         "entity_id": {
           "type": "str | None",
-          "description": "Entity ID(s) the service call targets — one ID ('light.living_room') or several comma-separated ('light.a,light.b'). Optional for services that don't target a specific entity. Wins over target.entity_id and over an entity_id inside data.",
+          "description": "Entity ID(s) the service call targets — one ID ('light.living_room') or several comma-separated ('light.a,light.b'). Optional for services that don't target a specific entity. Wins over target.entity_id and over an entity_id inside data; a different target.entity_id it replaces is named in a warning.",
           "default": null
         },
         "target": {
           "type": "dict[str, Any] | None",
-          "description": "Home Assistant target block, the shape the WebSocket call_service takes: entity_id, device_id, area_id, floor_id, label_id. Core expands a device, area, floor or label to its entities, so the call reaches every match; a target that matches nothing is refused, and IDs Core did not find come back under warnings. A target that resolves to several entities is not state-confirmed, because there is no single entity to wait on.",
+          "description": "Home Assistant target block: entity_id, device_id, area_id, floor_id, label_id, and exclude. Core validates and expands it, so a scope target reaches every match. A target that matches nothing is refused, and IDs Core did not find come back under warnings. A target that resolves to several entities is not state-confirmed. Requires the ha_mcp_tools component.",
           "default": null
         },
         "data": {
@@ -3934,23 +3934,23 @@
         },
         "wait": {
           "type": "bool",
-          "description": "If True (default), wait for the entity state to change before returning. Applies only to state-changing services called with a single entity_id. A target that resolves to several entities is not confirmed either: there is no single entity to watch. A comma-separated multi-target does not get confirmed by this: without return_response it falls through to a legacy path that polls for the literal composite entity_id and times out after 10s. Set wait=False for multi-target calls.",
+          "description": "If True (default), wait for the entity state to change before returning. Applies only to state-changing services with exactly one effective entity. Multi-entity targets, composite entity_id values and scope targets that resolve to several entities are not waited on.",
           "default": true
         },
         "verbose": {
           "type": "bool",
-          "description": "Return HA's raw changed-state records unchanged. With return_response=True the response data still surfaces once as the top-level service_response key, never nested in result. Large for nested-group targets — prefer result_fields / result_attribute_keys.",
+          "description": "Legacy no-component route only: return Home Assistant's changed-state records unchanged. Component-backed calls return Core's answer and context; no changed-state list is produced.",
           "default": false
         },
         "result_fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each record in 'result' to only these top-level keys (e.g. ['entity_id', 'state']). Setting this DISABLES default compaction — no entity-id filter, no metadata strip — and applies the explicit projection instead."
+          "description": "Legacy no-component route only: project each record in 'result' to these top-level keys (e.g. ['entity_id', 'state']). Component-backed calls return no changed-state list."
         },
         "result_attribute_keys": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each record's 'attributes' dict to only these keys (e.g. ['brightness', 'rgb_color']). Setting this DISABLES default compaction. Requires 'attributes' to be present in result_fields (or result_fields=None)."
+          "description": "Legacy no-component route only: project each record's 'attributes' dict to these keys (e.g. ['brightness', 'rgb_color']). Component-backed calls return no changed-state list."
         },
         "ws_command": {
           "type": "str | None",
@@ -3959,7 +3959,7 @@
         },
         "operations": {
           "type": "list[SkipValidation[BulkControlOperation]] | None",
-          "description": "Batch mode: several entity actions in one call. Each item requires exact entity_id and action, e.g. {'entity_id': 'light.kitchen', 'action': 'off'}. A row that fails validation is reported and the rest still run; a batch in which every row fails dispatches nothing. A batch that targets a group together with one of its own members is refused. Cannot be combined with domain, service, entity_id, target, data or ws_command.",
+          "description": "Batch mode: several service calls in one call, one row per service, e.g. {'domain': 'light', 'service': 'turn_off', 'entity_id': 'light.kitchen'}. Each row takes domain, service and optional entity_id, target or data. A row that fails validation is reported in skipped_details and the rest still run; a batch in which every row fails dispatches nothing. A batch that targets a group together with one of its own members is refused. Cannot be combined with domain, service, entity_id, target, data or ws_command. Requires the ha_mcp_tools component.",
           "default": null
         },
         "parallel": {

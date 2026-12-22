@@ -25,10 +25,12 @@ from ha_mcp.tools.backup import register_backup_tools
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_hacs import HacsTools
 from ha_mcp.tools.tools_history import HistoryTools
+from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.tools_traces import TraceTools
 
 from ._deep_search_core import search_tools
 from ._hacs_marketplace import CARD_ID, MAIN, MAIN_ID, set_up_marketplace, stored
+from ._llm_api_helpers import set_up_core_apis
 from ._operations import operations_without_listener as operations_without_listener
 from ._switched_states import Devices, set_up_devices
 from ._trace_fixtures import automation_run, store_runs
@@ -259,11 +261,11 @@ async def test_marketplace_search_reports_status_fetch_filter_and_match(
     )
 
 
-# --- bulk_device_control ------------------------------------------------------
+# --- operations batch ---------------------------------------------------------
 
-TWO_OPS = [
-    {"entity_id": "light.a", "action": "on"},
-    {"entity_id": "light.b", "action": "off"},
+OPS = [
+    {"domain": "light", "service": "turn_on", "entity_id": "light.a"},
+    {"domain": "light", "service": "turn_off", "entity_id": "light.b"},
 ]
 
 
@@ -272,14 +274,35 @@ async def devices(hass: HomeAssistant) -> Devices:
     return await set_up_devices(hass, {"light.a": "off", "light.b": "on"})
 
 
-@pytest.mark.usefixtures("devices")
-async def test_sequential_bulk_reports_each_dispatched_op(
-    core_client: HomeAssistantClient,
+@pytest.fixture
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
+
+
+async def _batch(
+    client: HomeAssistantClient,
+    operations: list[dict[str, Any]],
+    *,
+    parallel: bool,
+    ctx: Context,
+) -> dict[str, Any]:
+    tools = ServiceTools(client, DeviceControlTools(client))
+    return await tools.ha_call_service(
+        operations=operations, parallel=parallel, ctx=ctx
+    )
+
+
+@pytest.mark.usefixtures("devices", "core_apis")
+async def test_sequential_batch_reports_each_dispatched_op(
+    component_core_client: HomeAssistantClient,
 ) -> None:
     log = ProgressLog()
 
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(op) for op in TWO_OPS], parallel=False, ctx=log.context
+    result = await _batch(
+        component_core_client,
+        [dict(op) for op in OPS],
+        parallel=False,
+        ctx=log.context,
     )
 
     assert result["successful_commands"] == 2
@@ -287,68 +310,80 @@ async def test_sequential_bulk_reports_each_dispatched_op(
         log,
         [
             (0, 2, "dispatching operations"),
-            (1, 2, "light.a on dispatched"),
-            (2, 2, "light.b off dispatched"),
+            (1, 2, "light.a turn_on dispatched"),
+            (2, 2, "light.b turn_off dispatched"),
             (2, 2, "dispatched 2 op(s)"),
         ],
     )
 
 
-@pytest.mark.usefixtures("devices")
-async def test_parallel_bulk_reports_only_the_dispatch_and_its_end(
-    core_client: HomeAssistantClient,
+@pytest.mark.usefixtures("devices", "core_apis")
+async def test_parallel_batch_reports_only_the_dispatch_and_its_end(
+    component_core_client: HomeAssistantClient,
 ) -> None:
     log = ProgressLog()
 
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(op) for op in TWO_OPS], parallel=True, ctx=log.context
+    result = await _batch(
+        component_core_client,
+        [dict(op) for op in OPS],
+        parallel=True,
+        ctx=log.context,
     )
 
     assert result["successful_commands"] == 2
     assert_reported(
         log,
-        [(0, 2, "dispatching operations"), (2, 2, "dispatched 2 op(s)")],
+        [
+            (0, 2, "dispatching operations"),
+            (2, 2, "dispatched 2 op(s); each op's result shows its outcome"),
+        ],
     )
 
 
-async def test_a_component_batch_with_an_unconfirmed_op_is_not_announced_confirmed(
-    component_core_client: HomeAssistantClient, devices: Devices
+@pytest.mark.usefixtures("devices", "core_apis")
+async def test_a_batch_with_a_bad_row_counts_only_dispatched_rows(
+    component_core_client: HomeAssistantClient,
 ) -> None:
     """Progress counts only the dispatched ops and leaves each op's outcome to
     its result."""
-    devices.behaviour["light.b"] = "stay"
     log = ProgressLog()
 
-    result = await DeviceControlTools(component_core_client).bulk_device_control(
-        operations=[
-            *({**op, "timeout_seconds": 0} for op in TWO_OPS),
-            {"action": "on"},
-        ],
+    result = await _batch(
+        component_core_client,
+        [*OPS, {"domain": "light"}],
+        parallel=True,
         ctx=log.context,
     )
 
-    assert [op["confirmed"] for op in result["results"][:2]] == [True, False]
+    assert result["successful_commands"] == 2
+    assert result["skipped_operations"] == 1
     assert_reported(
         log,
-        [(2, 2, "dispatched via component; each op's result shows its outcome")],
+        [
+            (0, 2, "dispatching operations"),
+            (2, 2, "dispatched 2 op(s); each op's result shows its outcome"),
+        ],
     )
-    (_, _, message) = log.reports[0]
+    (_, _, message) = log.reports[-1]
     assert "confirmed" not in (message or "")
 
 
-@pytest.mark.usefixtures("devices")
+@pytest.mark.usefixtures("devices", "core_apis")
 async def test_a_client_that_hangs_up_on_progress_still_gets_every_op_dispatched(
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
 ) -> None:
     """Each report is still attempted, and the dispatch result still returned."""
     log = ProgressLog(ConnectionError("transport gone"))
 
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(TWO_OPS[0])], parallel=False, ctx=log.context
+    result = await _batch(
+        component_core_client,
+        [dict(OPS[0])],
+        parallel=False,
+        ctx=log.context,
     )
 
     assert result["successful_commands"] == 1
-    assert len(result["operation_ids"]) == 1
+    assert result["operation_ids"] == []
     assert len(log.reports) == 3
     assert log.logged == []
 

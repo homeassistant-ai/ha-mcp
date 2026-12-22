@@ -22,7 +22,7 @@ If you run the app, you don't also need `uvx`: that would start a second, separa
 
 | Feature | Built-in HA MCP | ha-mcp |
 |---------|-----------------|--------|
-| Tools | ~15 basic tools | 86 comprehensive tools |
+| Tools | ~15 basic tools | 85 comprehensive tools |
 | Focus | Device control | Full system administration |
 | Automations | Limited | Create, edit, debug, trace |
 | Dashboards | No | Full dashboard management |
@@ -1146,9 +1146,10 @@ How the wait looks depends on the client:
   telling it to wait for your approval and call again.
 
 Nested calls inside custom scripts always use the blocking wait, because
-resuming a script could repeat earlier actions. Selector-based bulk calls
-and scene writes with `capture_devices` can only use their own approval
-within the original wait window; a fresh call requires a fresh approval.
+resuming a script could repeat earlier actions. `ha_call_service` operations
+batches and scene writes with `capture_devices` can only use their own
+approval within the original wait window; a fresh call requires a fresh
+approval.
 
 A rule in **Tool Security Policies** holds the call and shows it in the
 settings UI, which only helps while that tab is open. Every held request is
@@ -1195,7 +1196,7 @@ The event data carries `token`, `tool_name`, `args`, `created_at` and
 `tool_name` and `when`, and a `reason` when the rule reads an argument its tool
 no longer takes, so it holds every call of that tool. A policy
 can also gate a call no rule matched, through one of the fail-safes for raw
-WebSocket commands, for selector-based bulk calls and for scene writes with
+WebSocket commands, for `ha_call_service` operations batches and for scene writes with
 `capture_entities` or `capture_devices`. Then there is no
 rule to name and the key is absent.
 

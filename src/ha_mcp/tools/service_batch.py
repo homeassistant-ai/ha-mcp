@@ -1,14 +1,21 @@
 """The ``operations`` batch of ``ha_call_service`` (#2632).
 
-One call that carries several entity actions: the rows are validated once, a
-batch that targets a group or aggregate together with one of its own members is
-refused before anything is dispatched, and the dispatch goes through the
-component's ``ha_mcp_tools/bulk_call_service`` frame when the component
-advertises it, else through one legacy service call per row.
+One call that carries several service calls: each row uses the single-call
+vocabulary (``domain``, ``service``, plus ``entity_id``, ``target`` and
+``data``), validates on its own, and dispatches through the component's
+``ha_mcp_tools/call_action`` command. Core validates and expands each row's
+target; a row that fails validation is reported in ``skipped_details`` beside
+the rows that ran. A batch that targets a group together with one of its own
+members is refused before anything dispatches.
 """
 
+from __future__ import annotations
+
+import asyncio
+import json
 import logging
-from typing import Annotated, Any, NamedTuple, NotRequired, TypedDict, cast
+from collections.abc import Awaitable, Callable
+from typing import Annotated, Any, NamedTuple, NotRequired, TypedDict
 
 from pydantic import ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -16,104 +23,122 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantClient
-from ..errors import create_validation_error
+from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..utils.entity_membership import normalize_member_entity_ids
 from .coercion import JSON_STRING_COERCION, parse_json_param
 from .helpers import (
     exception_to_structured_error,
     format_member_list,
     raise_tool_error,
+    safe_progress,
+)
+from .service_target import (
+    ResolvedTarget,
+    filter_hidden_entities,
+    resolve_target,
+    verify_explicit_entities,
 )
 
 logger = logging.getLogger(__name__)
 
-# HA's native scene platform sets its ``entity_id`` attribute to the entities
-# the scene CONFIGURES (homeassistant/components/homeassistant/scene.py:
-# ``{ATTR_ENTITY_ID: list(self.scene_config.states)}``), not entities it is
-# structurally composed of. A scene assigned to a selected area must never be
-# admitted as an expansion root here.
-_NON_AGGREGATE_ROOT_DOMAINS = frozenset({"scene"})
+_ROW_KEYS = frozenset({"domain", "service", "entity_id", "target", "data"})
+_ROW_SHAPE_SUGGESTION = (
+    "Each operation is a service call: domain, service, and optionally "
+    "entity_id, target or data"
+)
 
 
 class BulkControlOperation(TypedDict):
     """One row of a ``ha_call_service`` ``operations`` batch."""
 
-    entity_id: Annotated[
+    domain: Annotated[
         str,
         Field(
             min_length=1,
-            description="Exact Home Assistant entity ID, e.g. 'light.kitchen'.",
+            description="Service domain, e.g. 'light' or 'lock'.",
         ),
     ]
-    action: Annotated[
+    service: Annotated[
         str,
         Field(
             min_length=1,
-            description=(
-                "Device action such as 'on', 'off', or 'toggle'. For lights, use "
-                "'off' instead of the ha_call_service form 'turn_off'."
+            description="Service name in the domain, e.g. 'turn_on' or 'unlock'.",
+        ),
+    ]
+    entity_id: NotRequired[
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                description=(
+                    "Entity ID(s) the row targets, one ID or comma-separated. "
+                    "Wins over target.entity_id."
+                ),
             ),
-        ),
+        ]
     ]
-    parameters: NotRequired[
+    target: NotRequired[
         Annotated[
             dict[str, Any],
             JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Optional action parameters, e.g. {'brightness_pct': 30} "
-                    "when action='on'. Each domain has a fixed allowlist of "
-                    "supported keys; keys outside it are ignored rather than "
-                    "rejected. Use ha_call_service for parameters this tool "
-                    "does not carry."
+                    "Home Assistant target block: entity_id, device_id, area_id, "
+                    "floor_id, label_id, and exclude. Core expands and validates it."
                 )
             ),
         ]
     ]
-    timeout_seconds: NotRequired[
+    data: NotRequired[
         Annotated[
-            float,
-            Field(
-                ge=0,
-                allow_inf_nan=False,
-                # ``strict`` for the same reason validate_first carries it:
-                # lax mode coerces ``true`` to 1.0, so a bool would land
-                # downstream as a silent one-second timeout.
-                strict=True,
-                description=(
-                    "Optional confirmation timeout. On the component path, all "
-                    "operations share the maximum requested wait (default 10s, "
-                    "capped at 60s); 0 disables confirmation waiting."
-                ),
-            ),
-        ]
-    ]
-    validate_first: NotRequired[
-        Annotated[
-            bool,
-            Field(
-                strict=True,
-                description=(
-                    "Report an ENTITY_NOT_FOUND failure when the target entity "
-                    "does not exist; default true. On the component batch path "
-                    "this is detected from the captured pre-state rather than by "
-                    "preventing dispatch. The action is always validated."
-                ),
-            ),
+            dict[str, Any],
+            JSON_STRING_COERCION,
+            Field(description="Optional service-call data for this row."),
         ]
     ]
 
 
-# Pydantic reads this runtime config when generating the TypedDict schema. Keep it
-# outside the class body because mypy permits only field declarations there.
 BulkControlOperation.__pydantic_config__ = ConfigDict(extra="forbid")  # type: ignore[attr-defined]
 _BULK_CONTROL_OPERATION_ADAPTER = TypeAdapter(BulkControlOperation)
 
 
-def _parse_bulk_operations(operations: Any) -> list[Any]:
-    """Parse explicit bulk rows while preserving per-row runtime failures."""
+def _skip(
+    skipped: list[dict[str, Any]],
+    index: int,
+    operation: Any,
+    code: ErrorCode,
+    message: str,
+    *,
+    suggestions: list[str] | None = None,
+) -> None:
+    entry = create_error_response(
+        code,
+        message,
+        suggestions=suggestions,
+        context={"index": index},
+    )
+    entry["operation"] = operation
+    skipped.append(entry)
+
+
+def _tool_error_body(exc: ToolError) -> dict[str, Any]:
+    """The structured response a ToolError carries, or a fallback shape."""
     try:
-        parsed_operations = parse_json_param(operations, "operations")
+        body = json.loads(str(exc))
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        return body
+    entry = create_error_response(
+        ErrorCode.VALIDATION_INVALID_PARAMETER, str(exc) or "Operation failed"
+    )
+    return entry
+
+
+def _parse_bulk_operations(operations: Any) -> list[Any]:
+    """Parse the batch JSON while preserving each row's runtime failure."""
+    try:
+        parsed = parse_json_param(operations, "operations")
     except ValueError as exc:
         raise_tool_error(
             create_validation_error(
@@ -122,60 +147,93 @@ def _parse_bulk_operations(operations: Any) -> list[Any]:
                 invalid_json=True,
             )
         )
-    if not isinstance(parsed_operations, list):
+    if not isinstance(parsed, list):
         raise_tool_error(
             create_validation_error(
                 "Operations parameter must be a list",
                 parameter="operations",
-                details=f"Received type: {type(parsed_operations).__name__}",
+                details=f"Received type: {type(parsed).__name__}",
             )
         )
-    operations_list: list[Any] = []
-    for index, operation in enumerate(parsed_operations):
+    return parsed
+
+
+def _validate_row(
+    index: int,
+    operation: Any,
+    skipped: list[dict[str, Any]],
+    validate_service: Callable[[str, str], Any] | None,
+) -> BulkControlOperation | None:
+    """Validate one row on its own; record a skip entry and return None if bad."""
+    if not isinstance(operation, dict):
+        _skip(
+            skipped,
+            index,
+            operation,
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"Operation at index {index} is not a dict: {type(operation).__name__}",
+        )
+        return None
+    unknown_keys = sorted(str(key) for key in set(operation) - _ROW_KEYS)
+    if unknown_keys:
+        _skip(
+            skipped,
+            index,
+            operation,
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"Operation at index {index} contains unsupported key(s): "
+            f"{', '.join(unknown_keys)}",
+            suggestions=[_ROW_SHAPE_SUGGESTION],
+        )
+        return None
+    missing = [
+        field
+        for field in ("domain", "service")
+        if not isinstance(operation.get(field), str) or not operation[field].strip()
+    ]
+    if missing:
+        _skip(
+            skipped,
+            index,
+            operation,
+            ErrorCode.VALIDATION_MISSING_PARAMETER,
+            f"Operation at index {index} missing required fields: {', '.join(missing)}",
+            suggestions=[_ROW_SHAPE_SUGGESTION],
+        )
+        return None
+    try:
+        row = _BULK_CONTROL_OPERATION_ADAPTER.validate_python(operation)
+    except ValidationError as exc:
+        first = exc.errors(include_url=False, include_input=False)[0]
+        location = ".".join(str(part) for part in first.get("loc", ()))
+        message = str(first.get("msg", "invalid value"))
+        _skip(
+            skipped,
+            index,
+            operation,
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"Operation at index {index} failed validation"
+            + (f" for {location}" if location else "")
+            + f": {message}",
+            suggestions=[_ROW_SHAPE_SUGGESTION],
+        )
+        return None
+    if validate_service is not None:
         try:
-            operations_list.append(
-                _BULK_CONTROL_OPERATION_ADAPTER.validate_python(operation)
-            )
-        except ValidationError as exc:
-            # include_input=False: a malformed row can carry a lock or alarm
-            # code in its `parameters`, and str(exc) would otherwise write
-            # that value to persistent logs.
-            logger.warning(
-                "operations row %d failed schema validation: %s",
-                index,
-                exc.errors(include_url=False, include_input=False),
-            )
-            # The malformed row is deliberately preserved (not dropped) so
-            # the runtime batch validator downstream still reports it as a
-            # per-operation failure with its own diagnostics, instead of it
-            # silently vanishing from the batch.
-            operations_list.append(operation)
-    return operations_list
+            validate_service(row["domain"], row["service"])
+        except ToolError as exc:
+            entry = _tool_error_body(exc)
+            entry["index"] = index
+            entry["operation"] = operation
+            skipped.append(entry)
+            return None
+    return row
 
 
 def _expand_membership_transitively(
     entity_id: str, states_by_id: dict[str, Any], *, visited: set[str] | None = None
 ) -> set[str]:
-    """Return every entity reachable from ``entity_id`` via nested
-    group/aggregate membership -- direct members and, recursively, THEIR
-    members too (an outer Zone containing an inner Room group, say).
-
-    ``visited`` guards against a membership cycle; an entity already seen
-    on this walk is treated as having no further members instead of
-    recursing forever. Keyword-only and defaulted to ``None`` (allocated
-    internally on first call) rather than a plain mutable positional
-    parameter: today every top-level caller happens to pass a fresh
-    ``set()``, but a positional mutable default is the kind of thing a
-    later "optimization" hoists out of a loop -- which would silently
-    start returning empty member sets (everything already "visited") and
-    lose conflicts instead of erroring. Best-effort, not authoritative: an
-    unknown or stateless entity simply contributes no members, mirroring
-    ``_find_group_member_conflicts``'s own tolerance for a batch that
-    references something ``states`` doesn't have -- this is a safety-net
-    scan over the small set of entities in one batch, not graph-integrity
-    validation of a resolved dispatch set, which is right to raise on those
-    cases.
-    """
+    """Every entity reachable from ``entity_id`` via group/aggregate membership."""
     if visited is None:
         visited = set()
     if entity_id in visited:
@@ -196,23 +254,7 @@ def _expand_membership_transitively(
 
 
 class _GroupConflict(NamedTuple):
-    """One group/aggregate entity's conflict with an operations batch.
-
-    ``unlisted_members``: this group's members that were NOT separately
-    listed in the batch -- the entities the group's own cascade will
-    change WITHOUT the caller having asked for them. This is the
-    actionable half of the report: the caller needs to know which
-    entities their attempt to exclude something actually failed to
-    protect. Preferred over ``redundant_members`` whenever non-empty.
-    ``redundant_members``: this group's members that WERE also listed
-    separately -- harmless (each ends up in the requested state either
-    way via the group's own fan-out), but still flagged as a conflict
-    since a differing per-row action or parameters races that fan-out
-    rather than safely overriding it. Reported only when
-    ``unlisted_members`` is empty (every member is already accounted
-    for), since naming the harmless rows instead of the harmed ones is
-    the wrong report even when both are non-empty.
-    """
+    """One group/aggregate entity's conflict with an operations batch."""
 
     unlisted_members: list[str]
     redundant_members: list[str]
@@ -221,24 +263,7 @@ class _GroupConflict(NamedTuple):
 def _find_group_member_conflicts(
     entity_ids: set[str], states: list[Any]
 ) -> dict[str, _GroupConflict]:
-    """Return ``{group_entity_id: _GroupConflict}`` for every group/
-    aggregate entity this batch targets alongside one or more of its own
-    members -- direct or nested (a batch targeting an outer group and a
-    leaf reachable only through an inner group it contains is exactly as
-    unsafe as targeting the inner group and that leaf directly).
-
-    Scenes ARE checked here, unlike ``_NON_AGGREGATE_ROOT_DOMAINS``, which
-    keeps a scene out of an expansion root: the two ask different questions.
-    Expanding an entity's ``entity_id`` attribute asks "may I include" -- no
-    for a scene, since its configured targets can live anywhere in the house
-    and would wrongly be dragged into a scope. This function asks "will
-    dispatching this row also change something else named in this same
-    batch" -- yes for a scene: ``scene.turn_on`` applies the scene's stored
-    states to every entity it configures, exactly the same batch-internal
-    race a real group's cascade creates. Skipping scenes here would leave
-    that race open for the one entity type whose whole purpose is fanning
-    a single action out to many others.
-    """
+    """Return ``{group_entity_id: _GroupConflict}`` for group/member overlaps."""
     states_by_id = {
         state["entity_id"]: state
         for state in states
@@ -257,46 +282,10 @@ def _find_group_member_conflicts(
     return conflicts
 
 
-async def _reject_operations_group_member_conflicts(
-    client: HomeAssistantClient, operations: list[Any]
+async def _reject_group_member_conflicts(
+    client: HomeAssistantClient, entity_ids: set[str]
 ) -> None:
-    """Fail closed when an operations-mode batch targets a group/aggregate
-    entity together with one or more of its own members.
-
-    Confirmed live (2026-08-23): Home Assistant (Hue Room/Zone groups in
-    particular) fans a service call on the GROUP entity out to every member
-    regardless of what else is in the same batch -- an operations batch
-    that turned off a Hue Room group plus 4 of its 5 members (deliberately
-    omitting the 5th, to exclude it) still turned the 5th member off too,
-    purely from the group row's own cascade. Listing a member row
-    separately does not shield it, so this fails the WHOLE batch closed
-    (nothing dispatched) rather than silently letting the group row's
-    cascade override an exclusion operations mode has no way to express.
-
-    Fails closed on its own states-fetch failure too: an unverifiable batch
-    is not a verified-safe one, and this is the same infrastructure-failure
-    stance the tool takes for any read it cannot verify.
-    ``client.get_states()`` itself now raises ``HomeAssistantConnectionError``
-    rather than swallowing a malformed response to ``[]`` (see its
-    docstring in ``rest_client.py``) -- that used to be the actual fail-OPEN
-    hole here: an HA hiccup silently produced an empty states list, which
-    read as "verified, no conflicts" instead of "could not verify".
-
-    A single-entity (or empty/all-malformed) batch cannot contain a
-    group/member conflict by construction, so the states fetch is skipped
-    entirely for it. Every batch with 2+ distinct entities still pays one
-    uncached, full ``GET /states`` here regardless of whether any of them
-    turn out to be a group -- this trades that fixed per-call cost for
-    simplicity over fetching only the batch's own (and transitively
-    reachable) entities, which would need N concurrent per-entity reads
-    instead of one bulk one and is bounded by batch size rather than
-    instance size. Revisit if that cost becomes a real bottleneck.
-    """
-    entity_ids = {
-        op["entity_id"]
-        for op in operations
-        if isinstance(op, dict) and isinstance(op.get("entity_id"), str)
-    }
+    """Fail closed when a batch targets a group with one of its own members."""
     if len(entity_ids) < 2:
         return
     try:
@@ -318,12 +307,6 @@ async def _reject_operations_group_member_conflicts(
     conflicts = _find_group_member_conflicts(entity_ids, states)
     if not conflicts:
         return
-    # Prefer naming the members that will be silently AFFECTED (not in the
-    # batch, so nothing else in the call protects them) over the ones
-    # merely redundant with the group's own row -- the redundant rows are
-    # harmless and not what the caller needs to fix. Falls back to naming
-    # the redundant ones only when every member is already accounted for
-    # (no unlisted ones exist to report).
     detail = "; ".join(
         (
             f"'{group}' will also affect {format_member_list(conflict.unlisted_members)}, "
@@ -334,26 +317,6 @@ async def _reject_operations_group_member_conflicts(
         )
         for group, conflict in sorted(conflicts.items())
     )
-    # A scene conflict is still real (see _find_group_member_conflicts'
-    # docstring), but selector mode cannot express "act on most of a scene
-    # while excluding some" -- scene is never an aggregate root there. That
-    # remedy sentence is only worth offering when at least one conflict is
-    # a real, selector-expressible aggregate.
-    non_scene_conflict = any(
-        not any(group.startswith(f"{d}.") for d in _NON_AGGREGATE_ROOT_DOMAINS)
-        for group in conflicts
-    )
-    selector_remedy = (
-        " To act on most of a group while excluding specific members, use "
-        "selector mode instead: exclude_entity_ids goes INSIDE selector, not "
-        "as a top-level argument, e.g. "
-        '{"selector": {"domain": "light", "area_ids": ["<area_id>"], '
-        '"exclude_entity_ids": ["<entity_to_skip>"]}, "action": "off"}. '
-        "area_ids/floor_ids must be exact registry IDs (call "
-        "ha_list_floors_areas to look them up), not display names."
-        if non_scene_conflict
-        else ""
-    )
     raise_tool_error(
         create_validation_error(
             "This operations batch targets a group/aggregate entity "
@@ -361,10 +324,10 @@ async def _reject_operations_group_member_conflicts(
             "Home Assistant applies the action to every member when the "
             "group entity is targeted, regardless of what else is listed "
             "separately -- a member row does not protect or exempt it from "
-            "the group's own action, and one absent from the batch entirely "
-            "is not excluded by that absence either. Target ONLY the group, "
-            "or ONLY the specific member(s) you want affected, never both "
-            f"in the same call.{selector_remedy}",
+            "the group's own action. Target ONLY the group, or ONLY the "
+            "specific member(s) you want affected, never both in the same "
+            "call. To affect only the intended members, build one operations "
+            "row for each intended member and omit the group row.",
             parameter="operations",
         )
     )
@@ -382,14 +345,9 @@ def _service_param_beside_operations_offender(
     verbose: bool,
     result_fields: Any,
     result_attribute_keys: Any,
+    wait: bool,
 ) -> str | None:
-    """Name the one service-call parameter set beside an ``operations`` batch.
-
-    Batch mode replaces the whole single-call surface: a row carries its own
-    entity, action and parameters, so a service-call parameter beside it would
-    be silently ignored. Naming the actual offender lets the caller fix it on
-    the first try instead of guessing which argument is wrong.
-    """
+    """Name the one service-call parameter set beside an ``operations`` batch."""
     for name, value in (
         ("domain", domain),
         ("service", service),
@@ -408,6 +366,8 @@ def _service_param_beside_operations_offender(
         return "result_fields"
     if result_attribute_keys is not None:
         return "result_attribute_keys"
+    if wait is False:
+        return "wait"
     return None
 
 
@@ -423,6 +383,7 @@ def reject_service_params_beside_operations(
     verbose: bool,
     result_fields: Any,
     result_attribute_keys: Any,
+    wait: bool = True,
 ) -> None:
     """Refuse a single-call parameter on a call that carries ``operations``."""
     offender = _service_param_beside_operations_offender(
@@ -436,6 +397,7 @@ def reject_service_params_beside_operations(
         verbose=verbose,
         result_fields=result_fields,
         result_attribute_keys=result_attribute_keys,
+        wait=wait,
     )
     if offender is None:
         return
@@ -444,32 +406,242 @@ def reject_service_params_beside_operations(
             f"'{offender}' is a service-call parameter and cannot be used "
             "with 'operations'. Send either one service call (domain and "
             "service) or an operations batch with no service-call "
-            "parameters: each row carries its own entity_id, action and "
-            "parameters.",
+            "parameters: each row carries its own domain, service, entity_id, "
+            "target and data.",
             parameter=offender,
         )
     )
 
 
+def _validated_rows(
+    parsed_operations: list[Any],
+    skipped: list[dict[str, Any]],
+    validate_service: Callable[[str, str], Any] | None,
+) -> list[tuple[int, BulkControlOperation]]:
+    rows: list[tuple[int, BulkControlOperation]] = []
+    for index, operation in enumerate(parsed_operations):
+        row = _validate_row(index, operation, skipped, validate_service)
+        if row is not None:
+            rows.append((index, row))
+    return rows
+
+
+def _all_failed(parsed_count: int, skipped: list[dict[str, Any]]) -> None:
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"All {parsed_count} operation(s) failed validation; "
+            "nothing was dispatched",
+            suggestions=[
+                _ROW_SHAPE_SUGGESTION,
+                "Each operation requires 'domain' and 'service'",
+                "Check skipped_details for the per-operation reason",
+                "Example: {'domain': 'light', 'service': 'turn_on', "
+                + "'entity_id': 'light.living_room'}",
+            ],
+            context={"skipped_details": skipped},
+        )
+    )
+
+
+async def _resolve_eligible_rows(
+    client: HomeAssistantClient,
+    rows: list[tuple[int, BulkControlOperation]],
+    *,
+    hidden: set[str],
+    skipped: list[dict[str, Any]],
+    hidden_warnings: list[str],
+) -> list[tuple[int, BulkControlOperation, ResolvedTarget, list[str]]]:
+    eligible: list[tuple[int, BulkControlOperation, ResolvedTarget, list[str]]] = []
+    for index, row in rows:
+        try:
+            resolved = await resolve_target(
+                client,
+                target=row.get("target"),
+                entity_id=row.get("entity_id"),
+                data=row.get("data") or {},
+            )
+            resolved, hidden_count = filter_hidden_entities(resolved, hidden)
+            warnings = list(resolved.warnings)
+            if hidden_count:
+                warning = (
+                    f"The visibility filter hid {hidden_count} target "
+                    f"entit{'y' if hidden_count == 1 else 'ies'}; "
+                    "they were not called."
+                )
+                hidden_warnings.append(warning)
+                warnings.append(warning)
+            if hidden_count and not resolved.effective:
+                raise_tool_error(
+                    create_validation_error(
+                        "target matches no visible entities; nothing was dispatched.",
+                        parameter="operations",
+                    )
+                )
+            resolved = await verify_explicit_entities(client, resolved)
+        except ToolError as exc:
+            entry = _tool_error_body(exc)
+            entry["index"] = index
+            entry["operation"] = row
+            skipped.append(entry)
+            continue
+        eligible.append((index, row, resolved, warnings))
+    return eligible
+
+
+def _batch_response(
+    parsed_count: int,
+    results: list[dict[str, Any]],
+    skipped: list[dict[str, Any]],
+    parallel: bool,
+    extra_warnings: list[str] | None = None,
+) -> dict[str, Any]:
+    successful = sum(1 for item in results if item.get("success") is True)
+    failed = len(results) - successful + len(skipped)
+    warnings_all = list(
+        dict.fromkeys(
+            [
+                warning
+                for item in results
+                for warning in (item.get("warnings") or [])
+                if isinstance(warning, str)
+            ]
+            + list(extra_warnings or [])
+        )
+    )
+    response: dict[str, Any] = {
+        "success": successful > 0,
+        "total_operations": parsed_count,
+        "successful_commands": successful,
+        "failed_commands": failed,
+        "skipped_operations": len(skipped),
+        "execution_mode": "parallel" if parallel else "sequential",
+        "operation_ids": [],
+        "results": results,
+        "follow_up": None,
+    }
+    if skipped:
+        response["skipped_details"] = skipped
+        response["suggestions"] = [
+            _ROW_SHAPE_SUGGESTION,
+            "Some operations were skipped due to validation errors",
+            "Each operation requires 'domain' and 'service' fields",
+            "Check skipped_details for specific errors",
+            "Example format: {'domain': 'light', 'service': 'turn_on', "
+            + "'entity_id': 'light.living_room'}",
+        ]
+    if warnings_all:
+        response["warnings"] = warnings_all
+    return response
+
+
+async def _run_rows(
+    eligible: list[tuple[int, BulkControlOperation, ResolvedTarget, list[str]]],
+    dispatch_row: Callable[
+        [int, BulkControlOperation, ResolvedTarget, list[str]],
+        Awaitable[dict[str, Any]],
+    ],
+    *,
+    parallel: bool,
+    ctx: Context | None,
+) -> list[dict[str, Any]]:
+    async def _run(
+        item: tuple[int, BulkControlOperation, ResolvedTarget, list[str]],
+    ) -> dict[str, Any]:
+        index, row, resolved, warnings = item
+        try:
+            return await dispatch_row(index, row, resolved, warnings)
+        except ToolError as exc:
+            entry = _tool_error_body(exc)
+            entry.update(
+                {
+                    "index": index,
+                    "domain": row["domain"],
+                    "service": row["service"],
+                    "command_sent": False,
+                }
+            )
+            return entry
+
+    if parallel:
+        results = list(await asyncio.gather(*(_run(item) for item in eligible)))
+    else:
+        results = []
+        total = len(eligible)
+        for position, item in enumerate(eligible, 1):
+            results.append(await _run(item))
+            row = item[1]
+            target = row.get("entity_id") or row["domain"]
+            await safe_progress(
+                ctx,
+                progress=position,
+                total=total,
+                message=f"{target} {row['service']} dispatched",
+            )
+    results.sort(key=lambda item: item.get("index", 0))
+    return results
+
+
 async def dispatch_operations(
-    device_tools: Any,
+    client: HomeAssistantClient,
     operations: Any,
     *,
     parallel: bool,
     ctx: Context | None,
+    validate_service: Callable[[str, str], Any] | None,
+    dispatch_row: Callable[
+        [int, BulkControlOperation, ResolvedTarget, list[str]],
+        Awaitable[dict[str, Any]],
+    ],
+    hidden_loader: Callable[[], Awaitable[set[str]]] | None,
 ) -> dict[str, Any]:
-    """Validate one ``operations`` batch, refuse a group/member mix, dispatch it.
+    """Validate one operations batch, guard group conflicts, dispatch each row.
 
-    The per-row validation, the group/aggregate fail-closed guard and the
-    "every row failed, so nothing was dispatched" refusal all stay where they
-    already are, inside the batch dispatch; this is the entry the merged
-    tool's ``operations`` mode uses.
+    Each eligible row resolves its target with Core's extraction and visibility
+    filtering before anything dispatches; rows that fail pre-dispatch checks
+    are reported in ``skipped_details``. The remaining rows go through
+    ``dispatch_row`` (the component ``call_action`` route).
     """
     parsed_operations = _parse_bulk_operations(operations)
-    await _reject_operations_group_member_conflicts(
-        cast(HomeAssistantClient, device_tools.client), parsed_operations
+    if not parsed_operations:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_MISSING_PARAMETER,
+                "No operations provided",
+                suggestions=["Provide a list of device control operations"],
+                context={"results": []},
+            )
+        )
+    skipped: list[dict[str, Any]] = []
+    rows = _validated_rows(parsed_operations, skipped, validate_service)
+    if not rows:
+        _all_failed(len(parsed_operations), skipped)
+    hidden = await hidden_loader() if hidden_loader is not None else set()
+    hidden_warnings: list[str] = []
+    eligible = await _resolve_eligible_rows(
+        client, rows, hidden=hidden, skipped=skipped, hidden_warnings=hidden_warnings
     )
-    result = await device_tools.bulk_device_control(
-        operations=parsed_operations, parallel=parallel, ctx=ctx
+    if not eligible:
+        _all_failed(len(parsed_operations), skipped)
+    entity_ids = {
+        entity
+        for _index, _row, resolved, _warnings in eligible
+        for entity in resolved.effective
+    }
+    await _reject_group_member_conflicts(client, entity_ids)
+    total = len(eligible)
+    await safe_progress(ctx, progress=0, total=total, message="dispatching operations")
+    results = await _run_rows(eligible, dispatch_row, parallel=parallel, ctx=ctx)
+    await safe_progress(
+        ctx,
+        progress=total,
+        total=total,
+        message=f"dispatched {total} op(s); each op's result shows its outcome",
     )
-    return cast(dict[str, Any], result)
+    return _batch_response(
+        len(parsed_operations),
+        results,
+        skipped,
+        parallel,
+        extra_warnings=hidden_warnings,
+    )

@@ -25,6 +25,10 @@ from homeassistant.components.climate import (
     ClimateEntityFeature,
     HVACMode,
 )
+from homeassistant.components.cover import (
+    CoverEntity,
+    CoverEntityFeature,
+)
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.components.lock import LockEntity
 from homeassistant.components.media_player import (
@@ -201,6 +205,50 @@ class Switch(_Device, SwitchEntity):
         await self.receive("turn_off", kwargs, self.to_off)
 
 
+class Cover(_Device, CoverEntity):
+    """A cover with open/close and, when supported, set position."""
+
+    def __init__(
+        self,
+        devices: Devices,
+        entity_id: str,
+        state: str,
+        *,
+        has_position: bool = True,
+    ) -> None:
+        super().__init__(devices, entity_id, state)
+        self._attr_is_closed = state == "closed"
+        self._attr_current_cover_position = 0 if state == "closed" else 100
+        self._attr_supported_features = (
+            CoverEntityFeature.OPEN | CoverEntityFeature.CLOSE
+        )
+        if has_position:
+            self._attr_supported_features |= CoverEntityFeature.SET_POSITION
+
+    def to_off(self) -> None:
+        self._attr_is_closed = True
+        self._attr_current_cover_position = 0
+
+    def to_on(self) -> None:
+        self._attr_is_closed = False
+        self._attr_current_cover_position = 100
+
+    async def async_open_cover(self, **kwargs: Any) -> None:
+        await self.receive("open_cover", kwargs, self.to_on)
+
+    async def async_close_cover(self, **kwargs: Any) -> None:
+        await self.receive("close_cover", kwargs, self.to_off)
+
+    async def async_set_cover_position(self, **kwargs: Any) -> None:
+        position = int(kwargs["position"])
+
+        def follow() -> None:
+            self._attr_current_cover_position = position
+            self._attr_is_closed = position == 0
+
+        await self.receive("set_cover_position", kwargs, follow)
+
+
 class Number(_Device, NumberEntity):
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
         super().__init__(devices, entity_id, state)
@@ -280,7 +328,8 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         await self.receive("media_pause", {}, follow)
 
 
-_DEVICES: dict[str, type[Switch | Number | Lock | Climate | MediaPlayer]] = {
+_DEVICES: dict[str, type[Cover | Switch | Number | Lock | Climate | MediaPlayer]] = {
+    "cover": Cover,
     "switch": Switch,
     "number": Number,
     "lock": Lock,
@@ -314,11 +363,13 @@ async def set_up_devices(
     hass: HomeAssistant,
     states: dict[str, str],
     members: dict[str, list[str]] | None = None,
+    no_position: set[str] | None = None,
 ) -> Devices:
     """One device per entity id in its starting state (``unavailable`` for one
     Core cannot reach), with Core's integration set up for each domain.
 
-    A light in ``members`` is a group light listing those members.
+    A light in ``members`` is a group light listing those members. A cover in
+    ``no_position`` does not support ``set_cover_position``.
     """
     devices = Devices()
     by_domain: dict[str, list[Entity]] = {}
@@ -327,6 +378,13 @@ async def set_up_devices(
         device: _Device
         if domain == "light":
             device = Light(devices, entity_id, state, (members or {}).get(entity_id))
+        elif domain == "cover":
+            device = Cover(
+                devices,
+                entity_id,
+                state,
+                has_position=entity_id not in (no_position or set()),
+            )
         else:
             device = _DEVICES[domain](devices, entity_id, state)
         by_domain.setdefault(domain, []).append(device)

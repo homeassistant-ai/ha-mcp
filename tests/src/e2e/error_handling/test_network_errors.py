@@ -433,15 +433,14 @@ class TestErrorHandling:
     async def _assert_dispatched_status_contract(
         self, mcp_client, operation_ids: list[str]
     ) -> None:
-        """Assert live status for the ids a bulk batch just dispatched.
+        """Assert live status for operation ids a batch dispatched.
 
-        Fabricated entities never appear in this list because the batch keeps
-        the validate_first=True default: control_device_smart validates the
-        entity before store_pending_operation registers an id, so a rejected
-        entity never gets one. Every id present therefore has to resolve to a
-        live per-item entry whose status is one a dispatched operation can
-        actually reach — never not_found, which would mean the batch lost
-        track of an operation it just created.
+        The component operations route confirms each row inline and returns
+        no operation ids, so a non-empty list here would come from another
+        source. Every id present has to resolve to a live per-item entry whose
+        status is one a dispatched operation can actually reach — never
+        not_found, which would mean the batch lost track of an operation it
+        just created.
 
         The not_found VALUE contract for ids that were never dispatched is
         pinned separately by test_operation_status.py's
@@ -508,11 +507,11 @@ class TestErrorHandling:
     async def _assert_empty_batch_rejected(self, mcp_client) -> None:
         """Assert an empty operations list is rejected rather than accepted.
 
-        bulk_device_control raises before touching any entity when the list is
+        dispatch_operations raises before touching any entity when the list is
         empty (VALIDATION_MISSING_PARAMETER, "No operations provided"), so the
-        wrapper hands back an explicit ``success: False``. An accepted empty
-        batch would mean the guard is gone and a caller's typo'd payload now
-        reports a clean no-op run.
+        wrapper hands back an explicit ``success: False`` whose error names
+        the missing operations. An accepted empty batch would mean the guard
+        is gone and a caller's typo'd payload now reports a clean no-op run.
         """
         empty_bulk_result = await self._safe_tool_call(
             mcp_client, "ha_call_service", {"operations": []}
@@ -527,30 +526,33 @@ class TestErrorHandling:
             f"an empty operations list must be rejected, not accepted as a "
             f"no-op batch: {empty_bulk_data}"
         )
+        assert "No operations provided" in str(empty_bulk_result), (
+            f"the empty-batch refusal must name the missing operations: "
+            f"{empty_bulk_result}"
+        )
         logger.info(
             f"  ✅ Empty entity list correctly failed: {_get_error_str(empty_bulk_data)}"
         )
 
-    async def _assert_invalid_action_rejected(
+    async def _assert_invalid_service_rejected(
         self, mcp_client, valid_entities: list[str]
     ) -> None:
-        """Assert an invalid action fails every item and dispatches nothing.
+        """Assert an invalid service fails every row and dispatches nothing.
 
-        The action check runs before anything is dispatched:
-        control_device_smart raises SERVICE_INVALID_ACTION as soon as the
-        action is outside the domain handler's valid_actions, ahead of
-        _build_service_call and of store_pending_operation, and the component
-        tier bails the whole batch back to legacy at resolution time for the
-        same reason. So every item lands in the response as a per-item failure
-        and no service call is ever dispatched — which is exactly what a
-        vocabulary drift would quietly undo.
+        Each row carries a valid domain and entity but a service Core does not
+        know. Every row fails on its own and no service call is dispatched —
+        which is exactly what a service-name drift would quietly undo.
         """
         invalid_action_result = await self._safe_tool_call(
             mcp_client,
             "ha_call_service",
             {
                 "operations": [
-                    {"entity_id": entity_id, "action": "invalid_action"}
+                    {
+                        "domain": "light",
+                        "service": "invalid_action",
+                        "entity_id": entity_id,
+                    }
                     for entity_id in valid_entities
                 ]
             },
@@ -559,26 +561,30 @@ class TestErrorHandling:
         if isinstance(invalid_action_result, dict) and invalid_action_result.get(
             "timed_out"
         ):
-            logger.warning("  invalid-action call timed out; tolerated on flaky lanes")
+            logger.warning("  invalid-service call timed out; tolerated on flaky lanes")
             return
 
         invalid_action_data = parse_mcp_result(invalid_action_result)
         assert invalid_action_data.get("failed_commands") == len(valid_entities), (
-            f"every operation carrying an invalid action must fail as a "
+            f"every operation carrying an invalid service must fail as a "
             f"per-item entry ({len(valid_entities)} expected): "
             f"{invalid_action_data}"
         )
         assert invalid_action_data.get("successful_commands") == 0, (
-            f"an invalid action is rejected before dispatch, so nothing may "
-            f"report success: {invalid_action_data}"
+            f"an invalid service fails before success is reported, so nothing "
+            f"may report success: {invalid_action_data}"
+        )
+        assert invalid_action_data.get("success") is False, (
+            f"a batch whose rows all failed reports success False: {invalid_action_data}"
         )
         logger.info(
-            f"  ✅ Invalid action correctly failed per item: "
+            f"  ✅ Invalid service correctly failed per item: "
             f"{invalid_action_data.get('failed_commands')} failed, "
             f"{invalid_action_data.get('successful_commands')} succeeded"
         )
 
     @pytest.mark.component_topology
+    @pytest.mark.requires_component_surface
     async def test_bulk_operation_error_scenarios(self, mcp_client):
         """
         Test: Bulk operation error scenarios
@@ -596,96 +602,89 @@ class TestErrorHandling:
         # 2. INVALID ENTITIES: Mix of valid and invalid entity IDs
         logger.info("❌ Testing mixed valid/invalid entities...")
 
-        # Get one valid entity. An empty valid_entities degrades every
-        # contract below (nothing dispatches, so no operation ids and no
-        # status section), which is why the helper only lets the tolerated
-        # search timeout produce one.
         found = await self._search_lights_or_tolerate_timeout(mcp_client, 1)
         if found is None:
-            logger.warning(
-                "  entity search timed out; proceeding with fabricated entities only"
-            )
+            logger.warning("  entity search timed out; skipping the mixed-entity batch")
             valid_entities: list[str] = []
         else:
             valid_entities = [found[0]["entity_id"]]
 
-        # Always non-empty: the two fabricated ids are unconditional.
-        mixed_entities = valid_entities + ["nonexistent.entity", "invalid.test"]
-
-        mixed_bulk_result = await self._safe_tool_call(
-            mcp_client,
-            "ha_call_service",
-            {
-                "operations": [
-                    # "on" is the control-action vocabulary
-                    # (valid_actions tables); "turn_on" is rejected
-                    # upfront for every entity, which kept this whole
-                    # block dead.
-                    {"entity_id": entity_id, "action": "on"}
-                    for entity_id in mixed_entities
-                ]
-            },
-        )
-
-        # A wholesale batch failure is the exact outcome this block
-        # exists to rule out, so it must FAIL the test, not skip it:
-        # an aborted batch arrives as a ToolError (folded into a
-        # plain dict by _safe_tool_call), never as a response with
-        # per-item entries. Only the wrapper-timeout leg is tolerated
-        # (flaky lanes), and the markers make the two legs tellable
-        # apart — parse_mcp_result hands a wrapper dict back unchanged,
-        # so read them here rather than after the parse.
-        if isinstance(mixed_bulk_result, dict) and mixed_bulk_result.get("timed_out"):
-            logger.warning("  bulk call timed out; tolerated on flaky lanes")
-        else:
-            assert not (
-                isinstance(mixed_bulk_result, dict)
-                and mixed_bulk_result.get("success") is False
-            ), (
-                f"bulk_device_control must not abort wholesale on a "
-                f"batch containing invalid entities: {mixed_bulk_result}"
-            )
-            mixed_bulk_data = parse_mcp_result(mixed_bulk_result)
-            # The fabricated IDs resolve to unknown services
-            # (nonexistent.turn_on). With the component, each fails on its
-            # own operation and the batch is confirmed in the component's
-            # frame (no polling handles); without it, the REST route serves
-            # the batch and each dispatched entity gets a polling handle.
-            #
-            # Value-check the per-item contract on the response: the
-            # valid entities succeed and both fabricated entities fail
-            # as structured per-item entries (a missing entity becomes
-            # ENTITY_NOT_FOUND inside the batch) instead of aborting it.
-            operation_ids = mixed_bulk_data.get("operation_ids", [])
-            assert mixed_bulk_data.get("successful_commands") == len(valid_entities), (
-                f"the valid entities must succeed: {mixed_bulk_data}"
-            )
-            assert mixed_bulk_data.get("failed_commands") == 2, (
-                f"both fabricated entities must fail as per-item entries "
-                f"(not abort the batch): {mixed_bulk_data}"
-            )
-            handles = 0 if component_surface_available() else len(valid_entities)
-            assert len(operation_ids) == handles, (
-                f"the status contract below must be consciously updated, "
-                f"not silently skipped: {mixed_bulk_data}"
-            )
-            logger.info(
-                f"  ✅ Mixed entities handled: "
-                f"{mixed_bulk_data.get('successful_commands')} succeeded, "
-                f"{mixed_bulk_data.get('failed_commands')} failed, "
-                f"{len(operation_ids)} operation ids"
-            )
-
-            # REST route only: dispatched operations get polling handles.
-            if operation_ids:
-                await self._assert_dispatched_status_contract(mcp_client, operation_ids)
-
-        # 3. INVALID ACTION: Bulk operation with invalid action.
-        # Gated on valid_entities because the tolerated search-timeout leg
-        # leaves nothing to aim the invalid action at.
-        logger.info("🎬 Testing invalid action...")
         if valid_entities:
-            await self._assert_invalid_action_rejected(mcp_client, valid_entities)
+            fabricated = [
+                "light.nonexistent_test_entity",
+                "light.invalid_test",
+            ]
+            mixed_bulk_result = await self._safe_tool_call(
+                mcp_client,
+                "ha_call_service",
+                {
+                    "operations": [
+                        {
+                            "domain": "light",
+                            "service": "turn_on",
+                            "entity_id": entity_id,
+                        }
+                        for entity_id in valid_entities + fabricated
+                    ]
+                },
+            )
+
+            # A wholesale batch failure is the exact outcome this block
+            # exists to rule out, so it must FAIL the test, not skip it:
+            # an aborted batch arrives as a ToolError (folded into a
+            # plain dict by _safe_tool_call), never as a response with
+            # per-item entries. Only the wrapper-timeout leg is tolerated
+            # (flaky lanes), and the markers make the two legs tellable
+            # apart — parse_mcp_result hands a wrapper dict back unchanged,
+            # so read them here rather than after the parse.
+            if isinstance(mixed_bulk_result, dict) and mixed_bulk_result.get(
+                "timed_out"
+            ):
+                logger.warning("  bulk call timed out; tolerated on flaky lanes")
+            else:
+                assert not (
+                    isinstance(mixed_bulk_result, dict)
+                    and mixed_bulk_result.get("success") is False
+                ), (
+                    f"ha_call_service must not abort wholesale on a "
+                    f"batch containing invalid entities: {mixed_bulk_result}"
+                )
+                mixed_bulk_data = parse_mcp_result(mixed_bulk_result)
+                operation_ids = mixed_bulk_data.get("operation_ids", [])
+                assert operation_ids == [], (
+                    f"a component batch confirms each row inline and returns "
+                    f"no polling handles: {mixed_bulk_data}"
+                )
+                assert mixed_bulk_data.get("successful_commands") == len(
+                    valid_entities
+                ), f"the valid entities must succeed: {mixed_bulk_data}"
+                assert mixed_bulk_data.get("failed_commands") == 2, (
+                    f"both fabricated entities must fail as per-item entries "
+                    f"(not abort the batch): {mixed_bulk_data}"
+                )
+                skipped = mixed_bulk_data.get("skipped_details", [])
+                assert len(skipped) == 2, (
+                    f"both fabricated entities must be reported in "
+                    f"skipped_details: {mixed_bulk_data}"
+                )
+                assert {
+                    entry.get("operation", {}).get("entity_id") for entry in skipped
+                } == set(fabricated), skipped
+                assert all(
+                    entry.get("error", {}).get("code") == "ENTITY_NOT_FOUND"
+                    for entry in skipped
+                ), skipped
+                logger.info(
+                    f"  ✅ Mixed entities handled: "
+                    f"{mixed_bulk_data.get('successful_commands')} succeeded, "
+                    f"{mixed_bulk_data.get('failed_commands')} failed, "
+                    f"{len(operation_ids)} operation ids"
+                )
+
+        # 3. INVALID SERVICE: Bulk operation with an unknown service.
+        logger.info("🎬 Testing invalid service...")
+        if valid_entities:
+            await self._assert_invalid_service_rejected(mcp_client, valid_entities)
 
         logger.info("✅ Bulk operation error scenarios test completed")
 
@@ -943,6 +942,9 @@ async def _run_concurrent_individual_operations(mcp_client, entities):
 
 async def _run_concurrent_bulk_operations(mcp_client, entities):
     """Run multiple bulk operations simultaneously and log the success count."""
+    if not component_surface_available():
+        logger.info("  operations batch requires the component; skipping bulk leg")
+        return
     logger.info("📦 Testing concurrent bulk operations...")
 
     entity_groups = [
@@ -960,7 +962,11 @@ async def _run_concurrent_bulk_operations(mcp_client, entities):
                 "ha_call_service",
                 {
                     "operations": [
-                        {"entity_id": entity_id, "action": action}
+                        {
+                            "domain": "light",
+                            "service": action,
+                            "entity_id": entity_id,
+                        }
                         for entity_id in entity_list
                     ]
                 },
@@ -971,15 +977,8 @@ async def _run_concurrent_bulk_operations(mcp_client, entities):
             return {"success": False, "error": str(e)}
 
     bulk_tasks = [
-        # "on"/"off" is the control-action vocabulary (valid_actions
-        # tables); "turn_on"/"turn_off" is rejected per item at action
-        # validation, before anything dispatches — control_device_smart
-        # raises SERVICE_INVALID_ACTION ahead of _build_service_call, and
-        # the component tier bails the batch to legacy at resolution time
-        # for the same reason. That kept this helper exercising nothing
-        # while reporting success.
-        bulk_operation(entity_groups[0], "on"),
-        bulk_operation(entity_groups[1] if len(entity_groups) > 1 else [], "off"),
+        bulk_operation(entity_groups[0], "turn_on"),
+        bulk_operation(entity_groups[1] if len(entity_groups) > 1 else [], "turn_off"),
     ]
 
     bulk_results = await asyncio.gather(*bulk_tasks, return_exceptions=True)

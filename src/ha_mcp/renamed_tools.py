@@ -3,12 +3,13 @@
 Home Assistant 2026.2 renamed add-ons to apps, and this server's two add-on
 tools moved with it. Issue #2329 then folded the two blueprint tools into one
 ``ha_manage_blueprints``, and #2632 folded ``ha_get_entity_exposure`` into
-``ha_get_entity`` and the two developer tools into
-``ha_dev_manage_mcp_server``. None breaks a call by name — clients resolve by
-name at runtime, and ``RenamedToolAliasMiddleware`` keeps the old name callable for
-one that has not re-listed yet. A call on the old exposure name gets
-``ha_get_entity``'s reply, where a registered entity's exposure is in its
-``entity_entry.options``.
+``ha_get_entity``, the two developer tools into
+``ha_dev_manage_mcp_server``, and ``ha_bulk_control`` into
+``ha_call_service``. ``RenamedToolAliasMiddleware`` keeps every old name
+callable for a client that has not re-listed yet; a folded tool has no
+argument adapter, so an old call gets the merged tool's validation reply. A
+call on the old exposure name gets ``ha_get_entity``'s reply, where a
+registered entity's exposure is in its ``entity_entry.options``.
 
 What does not repair itself is state a user already stored under the old name:
 a tool they disabled or pinned in the settings UI, a ``DISABLED_TOOLS`` entry,
@@ -23,11 +24,17 @@ A permission must not grow with the fold either: an allow-list rule of a tool
 in ``RETIRED_ACTIONS`` (the blueprint and developer tools) covers only the
 actions that tool had, and an LLM API opt-in holds only when every folded name
 has it. A rule for ``ha_get_entity_exposure`` moves to ``ha_get_entity`` as it is.
-And a call on a retired name carries the old signature, which
-``adapt_retired_arguments`` maps onto the current tool's: the blueprint
-tools' missing ``action``, the exposure tool's ``assistant``. Where the
-current tool drops a name the old one checked,
-``renamed_tool_middleware.adapt_retired_call`` has Core check it first.
+A call on a retired blueprint or developer name carries the old signature,
+which ``adapt_retired_arguments`` maps onto the current tool's missing
+``action``. Where the current tool drops a name the old one checked,
+``renamed_tool_middleware.adapt_retired_call`` has Core check it first. The
+other folded tools have no argument adapter: ``ha_bulk_control``'s
+``selector`` and ``action`` arguments are refused by ``ha_call_service``'s
+own schema.
+
+Policy rules for ``ha_bulk_control`` are not re-keyed: its replacement has a
+wider surface, so a rule stays on the retired name and holds every
+``ha_call_service`` call until the operator rewrites or removes it.
 
 A parameter can move the same way a tool does. ``RENAMED_PARAMETERS`` keeps
 the old parameter name callable for a client that has not re-listed, and
@@ -68,6 +75,13 @@ RENAMED_TOOLS: dict[str, str] = {
     # default (for a disable, that would re-enable a write tool).
     "ha_bulk_control": "ha_call_service",
 }
+
+# Retired names whose policy rules are deliberately not re-keyed. Their
+# replacement tool has a wider surface than the retired one (single calls, the
+# ws_command escape hatch), so re-keying an allow rule would widen it. A
+# require-approval rule stays on the retired name and holds every call of the
+# replacement until rewritten.
+POLICY_RULES_NOT_REKEYED: frozenset[str] = frozenset({"ha_bulk_control"})
 
 # Retired name -> the actions of the current tool that the retired one offered.
 RETIRED_ACTIONS: dict[str, tuple[str, ...]] = {

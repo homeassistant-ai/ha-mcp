@@ -29,6 +29,8 @@ from homeassistant.util.json import JsonValueType
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_service import ServiceTools
 
+from ._llm_api_helpers import set_up_core_apis
+
 TARGET = "test.x"
 SHELL_RESPONSE: dict[str, JsonValueType] = {
     "stdout": "abc",
@@ -62,6 +64,11 @@ def _register_echo(hass: HomeAssistant, *changed: str) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
+
+
 @pytest.fixture
 def tools(core_client: HomeAssistantClient) -> ServiceTools:
     return ServiceTools(core_client, None)
@@ -85,11 +92,11 @@ async def test_without_the_component_the_post_lists_its_states_and_response_once
     assert "warnings" not in response, response
 
 
-async def test_the_component_lists_a_confirmed_calls_changed_state_once(
+async def test_the_component_returns_a_confirmed_calls_response_once(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Where the changed states live: the component's confirmed call returns
-    the target's new state, compacted, beside the response data shipped once."""
+    """The component route carries Core's response data once and the context id;
+    no changed-state list is produced."""
 
     async def turn_on(call: ServiceCall) -> ServiceResponse:
         hass.states.async_set(TARGET, "on", {"brightness": 10})
@@ -105,19 +112,19 @@ async def test_the_component_lists_a_confirmed_calls_changed_state_once(
     )
 
     assert response["service_response"] == SHELL_RESPONSE
-    (record,) = response["result"]
-    assert (record["entity_id"], record["state"]) == (TARGET, "on")
-    assert "context" not in record
-    assert "last_changed" not in record
+    assert response["context_id"]
+    assert response["context"] == {"id": response["context_id"]}
+    assert response["verified_state"] == "on"
+    assert "result" not in response
     assert _occurrences(response, "stdout") == 1, response
     assert "warnings" not in response, response
 
 
-async def test_a_target_reported_again_after_its_write_is_listed_once(
+async def test_a_target_reported_again_after_its_write_still_confirms(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """A repeated report moves only ``last_reported`` on the same state, so the
-    confirmed state is the write already listed, not a second record."""
+    """A repeated report moves only ``last_reported`` on the same state; the
+    call still succeeds and returns Core's response once."""
 
     async def turn_on(call: ServiceCall) -> ServiceResponse:
         for reported_at in (1_800_000_000.0, 1_800_000_060.0):
@@ -139,15 +146,17 @@ async def test_a_target_reported_again_after_its_write_is_listed_once(
         domain="test", service="turn_on", entity_id=TARGET, return_response=True
     )
 
-    assert [record["entity_id"] for record in response["result"]] == [TARGET]
     assert response["verified_state"] == "on"
+    assert response["service_response"] == SHELL_RESPONSE
+    assert "result" not in response
+    assert _occurrences(response, "stdout") == 1, response
 
 
-async def test_a_verbose_confirmed_call_keeps_every_write_of_its_target(
+async def test_verbose_on_the_component_route_keeps_the_response_once(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The confirmation is the target's verification, not a replacement for
-    the writes Core recorded under the call's context."""
+    """Verbose is a legacy-route projection; the component route still returns
+    Core's response once and confirms the single target."""
 
     async def turn_on(call: ServiceCall) -> ServiceResponse:
         for level in (10, 200):
@@ -169,16 +178,18 @@ async def test_a_verbose_confirmed_call_keeps_every_write_of_its_target(
         verbose=True,
     )
 
-    levels = [r["attributes"]["brightness"] for r in response["result"]]
-    assert levels == [10, 200]
+    assert response["verified_state"] == "on"
+    assert response["service_response"] == SHELL_RESPONSE
+    assert "result" not in response
+    assert _occurrences(response, "stdout") == 1, response
 
 
 @pytest.mark.parametrize("verbose", [False, True], ids=["compact", "verbose"])
-async def test_the_component_lists_an_unconfirmed_calls_changed_states(
+async def test_the_component_returns_an_unconfirmed_calls_response_once(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, verbose: bool
 ) -> None:
-    """A call with no target to confirm still lists, through the component,
-    the states written under its context, with no install hint."""
+    """A call with no target to confirm still returns Core's response once,
+    with no changed-state list and no install hint."""
     _register_echo(hass, "light.x", "light.y")
 
     response = await ServiceTools(component_core_client, None).ha_call_service(
@@ -186,10 +197,8 @@ async def test_the_component_lists_an_unconfirmed_calls_changed_states(
     )
 
     assert response["service_response"] == SHELL_RESPONSE
-    assert sorted(r["entity_id"] for r in response["result"]) == [
-        "light.x",
-        "light.y",
-    ]
+    assert response["context_id"]
+    assert "result" not in response
     assert _occurrences(response, "stdout") == 1, response
     assert "warnings" not in response, response
 

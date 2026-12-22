@@ -349,11 +349,15 @@ callable for those clients without listing it: add a retired tool name to
 call under the current name, adds a warning with the refresh steps to the
 result and logs the first use. Never declare the old name in the tool's schema
 or register it as a second tool; either puts it back in `tools/list`. A tool
-folded into another goes in `RENAMED_TOOLS` as well, with an adapter in
-`_RETIRED_ARGUMENT_ADAPTERS` that maps its old arguments onto the tool that
-serves it now. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
-whose meaning or format changed stays rejected, and the unknown-parameter
-rejection names a stale tool list as the likely cause.
+folded into another goes in `RENAMED_TOOLS` as well. A folded tool has no
+argument adapter: an old call reaches the merged tool and gets its own
+validation reply, which says what the merged tool accepts now. `RENAMED_PARAMETERS`
+takes only a pure rename: a parameter whose meaning or format changed stays
+rejected, and the unknown-parameter rejection names a stale tool list as the
+likely cause. Stored policy rules for a retired tool whose replacement has a
+wider surface (listed in `POLICY_RULES_NOT_REKEYED`) are not re-keyed: a
+require-approval rule holds every call of the replacement until rewritten,
+and an allow rule approves nothing.
 
 Module size is canonical in
 [`AGENTS.md` → Code Conventions](../AGENTS.md#code-conventions). Flag a module

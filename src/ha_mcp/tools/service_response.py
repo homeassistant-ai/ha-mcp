@@ -98,7 +98,7 @@ def split_return_response_envelope(
     HA answers ``return_response=true`` with an envelope
     ``{"changed_states": [...], "service_response": ...}``. The response data
     belongs at the top level of ha_call_service's reply exactly ONCE — the
-    placement the component path (``_build_component_call_response``) already
+    placement the component path (``_build_call_action_response``) already
     uses — so it is peeled off here, BEFORE projection, leaving only the
     changed states to project into ``result``. Returning it in both places
     shipped it twice, byte-identical, doubling its token cost (issue #2085).

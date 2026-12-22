@@ -26,7 +26,7 @@ from .evaluator import (
     Verdict,
     evaluate,
     find_matching_rule,
-    has_dynamic_selector_targets,
+    has_dynamic_service_targets,
     has_unresolved_scene_members,
     matched_rule_payload,
     normalize_stringified_containers,
@@ -113,7 +113,7 @@ class PolicyMiddleware(Middleware):
         approval itself is consumed exactly once
         (``PendingApproval.claim``): a second waiter woken by the same
         decision gets its own pending row instead of riding the first
-        call's click. A dynamic call (``has_dynamic_selector_targets`` or
+        call's click. A dynamic call (``has_dynamic_service_targets`` or
         ``has_unresolved_scene_members``) never shares or reuses another
         call's pending entry, and is never reissued on TTL eviction: see
         the inline comments above the ``existing =``, ``pending =``, and
@@ -221,7 +221,7 @@ class PolicyMiddleware(Middleware):
         # device entities are read inside the tool, after this gate. A
         # capture_entities call names its entities, and the states it captures
         # are as unseen by the first approval as by a remembered one.
-        dynamic_targets = has_dynamic_selector_targets(
+        dynamic_targets = has_dynamic_service_targets(
             name, args
         ) or has_unresolved_scene_members(name, args)
         remember_minutes = (
@@ -590,7 +590,7 @@ class PolicyMiddleware(Middleware):
         dynamic call and for every call under an allow list) must not
         consult the cache here either. Under an allow list an entry left
         over from a require-approval list can be live. For a dynamic call
-        no reachable case arms one today (``has_dynamic_selector_targets``
+        no reachable case arms one today (``has_dynamic_service_targets``
         and ``has_unresolved_scene_members`` are pure functions of the name
         and args that also produce ``args_hash``, so static and dynamic
         calls cannot collide on one key), but the guard keeps this branch

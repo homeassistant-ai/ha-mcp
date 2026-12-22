@@ -533,6 +533,7 @@ REQUIRED_CAPABILITIES = frozenset(
         "blueprint_validate",
         "blueprint_yaml",
         "bulk_call_service",
+        "call_action",
         "call_event",
         "call_service",
         "config_entries",

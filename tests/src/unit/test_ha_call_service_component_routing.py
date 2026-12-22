@@ -1,10 +1,12 @@
-"""``ha_call_service`` through the component's ``call_service``, or Core's REST API.
+"""``ha_call_service`` through the component's ``call_action``, or Core's REST API.
 
-A confirmable single call goes to the component as one frame that fires one
-``async_call`` and returns the real transition. Everything else, and every
-case where the frame provably never reached the component, is one REST POST
-followed by the state-change wait. A frame that was sent but never answered is
-reported partial and never sent again (at most once).
+A plain call goes to the component as one ``ha_mcp_tools/call_action`` frame
+that runs Core's own ``homeassistant__call_action`` tool and returns Core's
+answer and context id. A single effective entity is state-confirmed after
+dispatch; multi-entity and non-state-changing calls are not waited on.
+Without the component, the frozen legacy REST route posts once and waits for
+the state change. A frame that was sent but never answered is reported
+partial with an unknown outcome and never sent again (at most once).
 
 The lights and the number are devices below Core's own ``light`` and
 ``number`` integrations (``_switched_states``); the services, states, events
@@ -20,6 +22,7 @@ from contextlib import ExitStack, contextmanager
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -42,17 +45,23 @@ from ha_mcp.tools.ws_waiters import wait_for_state_change
 
 from ._command_faults import dropped_on, pooled_socket, received
 from ._component_frames import BOTH_SETTINGS
+from ._llm_api_helpers import set_up_core_apis
 from ._switched_states import UNAVAILABLE, Devices, set_up_devices
 from ._tool_errors import error_of, rejected_call_body
 
-CALL_SERVICE = "ha_mcp_tools/call_service"
+CALL_ACTION = "ha_mcp_tools/call_action"
 NOT_PROOF = "does NOT prove"
 UNVERIFIED = "state change could not be verified"
 
 
 @pytest.fixture(autouse=True)
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
+
+
+@pytest.fixture(autouse=True)
 def _short_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A target that never confirms gives up quickly; one that does confirms at once."""
+    """A target that never confirms gives up quickly."""
     monkeypatch.setattr(tools_service, "CONFIRMATION_TIMEOUT_S", 0.5)
 
 
@@ -87,18 +96,18 @@ def _warnings(resp: dict[str, Any]) -> list[str]:
     return list(resp.get("warnings", []))
 
 
-# --- the component serves a confirmable single call -------------------------------
+# --- the component serves a plain call through call_action --------------------
 
 
 @pytest.mark.usefixtures("devices")
-async def test_a_confirmable_call_is_one_frame_with_the_real_transition(
+async def test_a_confirmable_call_is_one_frame_and_confirms_the_target(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     with (
-        received(hass, CALL_SERVICE) as seen,
+        received(hass, CALL_ACTION) as seen,
         _rest(component_core_client) as (
             post,
-            read,
+            _,
         ),
     ):
         resp = await _tools(component_core_client).ha_call_service(
@@ -111,23 +120,23 @@ async def test_a_confirmable_call_is_one_frame_with_the_real_transition(
     assert (resp["success"], resp["verified_state"]) == (True, "on")
     assert "partial" not in resp
     assert "service_response" not in resp
-    (record,) = resp["result"]
-    assert (record["entity_id"], record["state"]) == ("light.a", "on")
-    assert record["attributes"]["brightness"] == 255
+    assert "result" not in resp
+    assert resp["entity_id"] == "light.a"
+    assert resp["target"] == {"entity_id": "light.a"}
+    assert resp["context_id"]
+    assert resp["context"] == {"id": resp["context_id"]}
     post.assert_not_awaited()
-    read.assert_not_awaited()
-    (frame,) = seen[CALL_SERVICE]
-    assert frame["service_data"] == {"brightness": 255, "entity_id": "light.a"}
-    assert frame["entity_ids"] == ["light.a"]
-    assert (frame["wait"], frame["return_response"]) == (True, False)
-    assert frame["expected_state"] == "on"
+    frames = seen[CALL_ACTION]
+    assert [frame["action"] for frame in frames] == ["light.turn_on"]
+    assert frames[0]["target"] == {"entity_id": "light.a"}
+    assert frames[0]["data"] == {"brightness": 255}
 
 
 @pytest.mark.usefixtures("devices")
 async def test_a_service_with_no_known_end_state_confirms_on_any_change(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    with received(hass, CALL_SERVICE) as seen:
+    with received(hass, CALL_ACTION) as seen:
         resp = await _tools(component_core_client).ha_call_service(
             domain="number",
             service="set_value",
@@ -138,25 +147,23 @@ async def test_a_service_with_no_known_end_state_confirms_on_any_change(
     number = hass.states.get("number.a")
     assert number is not None
     assert resp["verified_state"] == number.state
-    assert [frame["expected_state"] for frame in seen[CALL_SERVICE]] == [None]
+    assert [frame["action"] for frame in seen[CALL_ACTION]] == ["number.set_value"]
+    assert seen[CALL_ACTION][0]["data"] == {"value": 21}
 
 
 @pytest.mark.usefixtures("devices")
-async def test_a_call_that_confirms_nothing_returns_cores_changed_states(
+async def test_a_scene_call_is_dispatched_and_not_waited_on(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """A scene's own state never becomes "on", so the call is not confirmed and
-    the component would answer it with no states at all; the REST POST
-    returns what the call changed."""
+    """A scene's own state never becomes "on", so the call is not waited on."""
     assert await async_setup_component(
         hass, "scene", {"scene": [{"name": "Movie", "entities": {"light.a": "on"}}]}
     )
-    # Core adds the platform's entities after the setup call returns.
     await hass.async_block_till_done()
     assert hass.states.get("scene.movie") is not None
 
     with (
-        received(hass, CALL_SERVICE) as seen,
+        received(hass, CALL_ACTION) as seen,
         _rest(component_core_client) as (
             post,
             _,
@@ -169,11 +176,11 @@ async def test_a_call_that_confirms_nothing_returns_cores_changed_states(
     assert resp["success"] is True
     assert "verified_state" not in resp
     assert "partial" not in resp
-    assert "scene.movie" in [r["entity_id"] for r in resp["result"]]
+    assert "result" not in resp
     lamp = hass.states.get("light.a")
     assert lamp is not None and lamp.state == "on"
-    post.assert_awaited_once()
-    assert seen[CALL_SERVICE] == []
+    post.assert_not_awaited()
+    assert [frame["action"] for frame in seen[CALL_ACTION]] == ["scene.turn_on"]
 
 
 @pytest.mark.usefixtures("devices")
@@ -182,16 +189,15 @@ async def test_a_call_that_confirms_nothing_returns_cores_changed_states(
     [("light.a", True), ("light.a,light.b", False)],
     ids=["verbose", "comma-separated-targets"],
 )
-async def test_calls_the_component_cannot_confirm_are_one_rest_post(
+async def test_verbose_and_comma_targets_reach_the_component_without_a_wait(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     entity_id: str,
     verbose: bool,
 ) -> None:
-    """Verbose wants every changed state; a comma list is no single entity the
-    component could wait for, and Core's states endpoint 404s it."""
+    """Verbose is a legacy-only projection; a comma list is several entities."""
     with (
-        received(hass, CALL_SERVICE) as seen,
+        received(hass, CALL_ACTION) as seen,
         _rest(component_core_client) as (
             post,
             _,
@@ -202,8 +208,15 @@ async def test_calls_the_component_cannot_confirm_are_one_rest_post(
         )
 
     assert resp["success"] is True
-    post.assert_awaited_once()
-    assert seen[CALL_SERVICE] == []
+    if entity_id == "light.a":
+        assert resp["verified_state"] == "on"
+    else:
+        assert "verified_state" not in resp
+    assert "result" not in resp
+    post.assert_not_awaited()
+    frames = seen[CALL_ACTION]
+    assert [frame["action"] for frame in frames] == ["light.turn_on"]
+    assert frames[0]["target"] == {"entity_id": entity_id}
 
 
 async def test_a_service_response_comes_back_through_the_frame(
@@ -227,7 +240,7 @@ async def test_a_service_response_comes_back_through_the_frame(
     )
 
     with (
-        received(hass, CALL_SERVICE) as seen,
+        received(hass, CALL_ACTION) as seen,
         _rest(component_core_client) as (
             post,
             _,
@@ -238,19 +251,20 @@ async def test_a_service_response_comes_back_through_the_frame(
         )
 
     assert resp["service_response"] == reply
+    assert resp["context_id"]
     assert not any(NOT_PROOF in w for w in _warnings(resp))
-    assert [frame["return_response"] for frame in seen[CALL_SERVICE]] == [True]
+    assert [frame["action"] for frame in seen[CALL_ACTION]] == ["script.answer"]
     post.assert_not_awaited()
 
 
-# --- what the component's transition says about the target --------------------------
+# --- what the call says about its target --------------------------------------
 
 
 @pytest.mark.usefixtures("devices")
 async def test_a_target_core_does_not_have_is_not_found_at_once(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    with _rest(component_core_client) as (post, read), pytest.raises(ToolError) as exc:
+    with _rest(component_core_client) as (post, _), pytest.raises(ToolError) as exc:
         await _tools(component_core_client).ha_call_service(
             domain="light", service="turn_on", entity_id="light.cuisine"
         )
@@ -258,7 +272,6 @@ async def test_a_target_core_does_not_have_is_not_found_at_once(
     assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
     assert "light.cuisine" in str(exc.value)
     post.assert_not_awaited()
-    read.assert_not_awaited()
 
 
 async def test_a_target_that_stays_unavailable_is_unavailable_after_dispatch(
@@ -291,36 +304,42 @@ async def test_a_target_removed_during_the_call_is_not_found_not_unavailable(
 
 
 @pytest.mark.usefixtures("devices")
-async def test_the_broadcast_target_all_is_never_not_found(
-    component_core_client: HomeAssistantClient,
+async def test_the_broadcast_target_all_is_dispatched_without_a_wait(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """``all`` is no entity in the state machine, but the broadcast may well
-    have landed: an unverified partial, not ENTITY_NOT_FOUND."""
-    resp = await _tools(component_core_client).ha_call_service(
-        domain="light", service="turn_off", entity_id="all"
-    )
+    """``all`` is no single real entity, so the call is dispatched as Core takes it."""
+    with received(hass, CALL_ACTION) as seen:
+        resp = await _tools(component_core_client).ha_call_service(
+            domain="light", service="turn_off", entity_id="all"
+        )
 
-    assert (resp["success"], resp["partial"]) == (True, True)
-    assert any(UNVERIFIED in w for w in _warnings(resp))
+    assert resp["success"] is True
+    assert "partial" not in resp
+    assert resp["entity_id"] == "all"
+    assert [frame["target"] for frame in seen[CALL_ACTION]] == [{"entity_id": "all"}]
 
 
-async def test_a_dispatched_call_that_never_confirms_is_partial_and_not_sent_again(
-    component_core_client: HomeAssistantClient, devices: Devices
+async def test_a_dispatched_call_that_never_confirms_is_unverified_and_not_sent_again(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    devices: Devices,
 ) -> None:
     devices.behaviour["light.a"] = "stay"
 
-    with _rest(component_core_client) as (post, _):
+    with received(hass, CALL_ACTION) as seen, _rest(component_core_client) as (post, _):
         resp = await _tools(component_core_client).ha_call_service(
             domain="light", service="turn_on", entity_id="light.a"
         )
 
-    assert (resp["success"], resp["partial"]) == (True, True)
+    assert resp["success"] is True
     assert "verified_state" not in resp
+    assert any(UNVERIFIED in w for w in _warnings(resp))
     assert len(devices.calls) == 1
+    assert len(seen[CALL_ACTION]) == 1
     post.assert_not_awaited()
 
 
-# --- the frame never reached the component: one REST POST ------------------------------
+# --- the frame never reached the component: the fallback rule -----------------
 
 
 @pytest.mark.usefixtures("devices")
@@ -333,6 +352,7 @@ async def test_without_the_component_the_call_is_one_rest_post(
         )
 
     assert (resp["success"], resp["verified_state"]) == (True, "on")
+    assert resp["result"]
     post.assert_awaited_once()
 
 
@@ -344,10 +364,10 @@ async def test_a_missing_advertised_command_invalidates_the_probe(
     monkeypatch: pytest.MonkeyPatch,
     fallback: bool,
 ) -> None:
-    """Core refuses the command, or with the setting on, the
-    call (which never ran) is posted once."""
+    """Core refuses the command, or with the setting on, the call (which
+    never ran) is posted once."""
     assert await get_component_caps(component_core_client) is not None
-    monkeypatch.delitem(hass.data["websocket_api"], CALL_SERVICE)
+    monkeypatch.delitem(hass.data["websocket_api"], CALL_ACTION)
 
     with (
         patch.object(tools_service, "invalidate_caps", wraps=invalidate_caps) as drop,
@@ -368,11 +388,13 @@ async def test_a_missing_advertised_command_invalidates_the_probe(
 
 @BOTH_SETTINGS
 async def test_a_call_core_refuses_through_the_frame_is_its_error(
-    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    devices: Devices,
+    fallback: bool,
 ) -> None:
-    """The service raised inside the component, which may have changed
-    something first: the refusal is the call's error, never posted again, with
-    the setting on too."""
+    """The service raised inside the component: the refusal is the call's
+    error, never posted again, with the setting on too."""
     devices.behaviour["light.a"] = "fail_once"
 
     with _rest(component_core_client) as (post, _):
@@ -383,13 +405,17 @@ async def test_a_call_core_refuses_through_the_frame_is_its_error(
         )
 
     assert body["service"] == "turn_on"
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     post.assert_not_awaited()
     assert len(devices.calls) == 1
 
 
 @BOTH_SETTINGS
 async def test_a_socket_that_cannot_connect_fails_or_sends_one_rest_post(
-    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    devices: Devices,
+    fallback: bool,
 ) -> None:
     """The call never reached the component: the error, or with the setting on
     the call's first and only landing by REST."""
@@ -411,19 +437,40 @@ async def test_a_socket_that_cannot_connect_fails_or_sends_one_rest_post(
 
 @BOTH_SETTINGS
 async def test_a_frame_never_sent_fails_or_falls_to_one_rest_post(
-    component_core_client: HomeAssistantClient, devices: Devices, fallback: bool
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    devices: Devices,
+    fallback: bool,
 ) -> None:
     assert await get_component_caps(component_core_client) is not None
     socket = await pooled_socket(component_core_client)
+    original_hidden = tools_service.load_service_target_hidden
 
-    with (
-        patch.object(
-            socket,
-            "send_command",
-            side_effect=HomeAssistantCommandNotSent("WebSocket not authenticated"),
-        ),
-        _rest(component_core_client) as (post, _),
-    ):
+    with ExitStack() as stack:
+
+        async def refuse_call_action_after_target(*args: Any, **kwargs: Any) -> Any:
+            hidden = await original_hidden(*args, **kwargs)
+            stack.enter_context(
+                patch.object(
+                    socket,
+                    "send_command",
+                    AsyncMock(
+                        side_effect=HomeAssistantCommandNotSent(
+                            "WebSocket not authenticated"
+                        )
+                    ),
+                )
+            )
+            return hidden
+
+        stack.enter_context(
+            patch.object(
+                tools_service,
+                "load_service_target_hidden",
+                refuse_call_action_after_target,
+            )
+        )
+        post, _ = stack.enter_context(_rest(component_core_client))
         resp = await _outcome(component_core_client)
 
     _never_ran_once(resp, post, devices, fallback=fallback)
@@ -447,7 +494,7 @@ def _never_ran_once(
     devices: Devices,
     *,
     fallback: bool,
-    path: str = CALL_SERVICE,
+    path: str = CALL_ACTION,
 ) -> None:
     """A call the component never received: the component's error, or with the
     setting on exactly one REST landing."""
@@ -472,20 +519,24 @@ async def test_a_socket_that_drops_after_the_send_is_partial_and_never_posted(
     socket = await pooled_socket(component_core_client)
 
     with (
-        dropped_on(hass, CALL_SERVICE, socket),
+        dropped_on(hass, CALL_ACTION, socket),
         _rest(component_core_client) as (post, _),
     ):
         resp = await _tools(component_core_client).ha_call_service(
             domain="light", service="turn_on", entity_id="light.a", return_response=True
         )
 
-    assert (resp["success"], resp["partial"]) == (True, True)
+    assert (resp["success"], resp["partial"], resp["outcome"]) == (
+        True,
+        True,
+        "unknown",
+    )
     assert resp["service_response"] is None
     assert any(NOT_PROOF in w for w in _warnings(resp))
     post.assert_not_awaited()
 
 
-# --- the REST path's own checks around the POST ---------------------------------------
+# --- the REST path's own checks around the POST -------------------------------
 
 
 @pytest.mark.usefixtures("devices")
@@ -626,3 +677,34 @@ async def test_an_unanswered_read_before_the_post_still_posts(
     assert resp["success"] is True
     post.assert_awaited_once()
     assert len(devices.calls) == 1
+
+
+async def test_a_connect_timeout_before_the_post_is_reported_as_unsent(
+    core_client: HomeAssistantClient, devices: Devices
+) -> None:
+    """A connect timeout proves the POST never left: not a partial write."""
+    with (
+        patch.object(
+            core_client,
+            "call_service",
+            AsyncMock(
+                side_effect=HomeAssistantConnectionError(
+                    "Request timeout: connect timed out"
+                )
+            ),
+        ) as post,
+        pytest.raises(ToolError) as exc,
+    ):
+        post.side_effect.__cause__ = httpx.ConnectTimeout("connect timed out")
+        await _tools(core_client).ha_call_service(
+            domain="light",
+            service="turn_on",
+            entity_id="light.a",
+            wait=False,
+        )
+
+    body = error_of(exc)
+    assert body["code"] == "CONNECTION_TIMEOUT", body
+    assert "Request timeout before send" in body["message"], body
+    assert devices.calls == []
+    post.assert_awaited_once()

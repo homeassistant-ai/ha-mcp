@@ -149,8 +149,9 @@ BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
     # Removes a dashboard's stored config, every view and card in it.
     # `lovelace/config/save` was already refused here; its delete twin
-    # restores the same state into a config the backup owns, so it needs
-    # the same refusal (#2632 review).
+    # resets a saved dashboard to its generated view, a write the
+    # recommended tool cannot express, so it needs the same refusal
+    # (#2632 review).
     "lovelace/config/delete": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",

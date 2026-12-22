@@ -1,15 +1,15 @@
 """``ha_call_service`` takes an ``operations`` batch (#2632).
 
-The batch is the one ``ha_bulk_control`` operations mode has always taken: each
-row names an entity and an action, a row that fails validation is reported
-beside the rows that ran, and a batch in which every row fails stops before any
-dispatch. A batch that targets a group together with one of its own members
-fails closed.
+Each row uses the single-call vocabulary: ``domain`` and ``service``, plus
+optional ``entity_id``, ``target`` and ``data``. Each row validates and
+resolves its own target with Core's extraction, then dispatches through the
+component's ``ha_mcp_tools/call_action`` command. A row that fails validation
+is reported in ``skipped_details`` beside the rows that ran, and a batch in
+which every row fails stops before any dispatch. A batch that targets a group
+together with one of its own members fails closed.
 
-The rows reach the component's ``ha_mcp_tools/bulk_call_service`` frame when
-the component advertises it and one service call per row otherwise. These tests
-run the latter, on a real ``hass``: the lights are devices below Core's own
-``light`` integration, so every call and every state is Core's.
+The lights below are devices under Core's own ``light`` integration, so every
+call, expansion and state is Core's.
 """
 
 from __future__ import annotations
@@ -19,7 +19,13 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.helpers import area_registry as ar
 
 from ha_mcp._vendor.fastmcp import FastMCP
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -28,11 +34,16 @@ from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_service import ServiceTools, register_service_tools
 
 from ._command_faults import received
-from ._operations import operations_without_listener as operations_without_listener
-from ._switched_states import Devices, set_up_devices
+from ._llm_api_helpers import set_up_core_apis
+from ._switched_states import Devices, recording_service, set_up_devices
 from ._tool_errors import rejected_call_body
 
-BULK = "ha_mcp_tools/bulk_call_service"
+CALL_ACTION = "ha_mcp_tools/call_action"
+
+
+@pytest.fixture(autouse=True)
+async def core_apis(hass: HomeAssistant) -> None:
+    await set_up_core_apis(hass)
 
 
 @pytest.fixture
@@ -41,12 +52,26 @@ async def devices(hass: HomeAssistant) -> Devices:
 
 
 @pytest.fixture
-def tools(core_client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(core_client, DeviceControlTools(core_client))
+def tools(component_core_client: HomeAssistantClient) -> ServiceTools:
+    return ServiceTools(
+        component_core_client, DeviceControlTools(component_core_client)
+    )
 
 
 def _off(*entity_ids: str) -> list[dict[str, Any]]:
-    return [{"entity_id": entity_id, "action": "off"} for entity_id in entity_ids]
+    return [
+        {"domain": "light", "service": "turn_off", "entity_id": entity_id}
+        for entity_id in entity_ids
+    ]
+
+
+def _link_entity(hass: HomeAssistant, entity_id: str, area_id: str) -> None:
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    assert entry is not None
+    registry.async_update_entity(entity_id, area_id=area_id)
 
 
 # --- every row reaches its entity --------------------------------------------
@@ -63,8 +88,22 @@ class TestTheBatchReachesTheDevices:
             operations=_off("light.kitchen", "light.hall")
         )
 
+        assert result["success"] is True
         assert result["total_operations"] == 2
         assert result["successful_commands"] == 2
+        assert result["failed_commands"] == 0
+        assert result["skipped_operations"] == 0
+        assert result["operation_ids"] == []
+        assert [row["index"] for row in result["results"]] == [0, 1]
+        assert [row["success"] for row in result["results"]] == [True, True]
+        assert [row["core_answer"] for row in result["results"]] == [
+            {"success": True},
+            {"success": True},
+        ]
+        assert all(
+            row["context_id"] and row["context"] == {"id": row["context_id"]}
+            for row in result["results"]
+        )
         assert sorted(devices.targets()) == ["light.hall", "light.kitchen"]
         kitchen = hass.states.get("light.kitchen")
         hall = hass.states.get("light.hall")
@@ -85,12 +124,14 @@ class TestTheBatchReachesTheDevices:
 
     async def test_the_registered_tool_runs_a_batch(
         self,
-        core_client: HomeAssistantClient,
+        component_core_client: HomeAssistantClient,
         devices: Devices,
     ) -> None:
         mcp = FastMCP("test")
         register_service_tools(
-            mcp, core_client, device_tools=DeviceControlTools(core_client)
+            mcp,
+            component_core_client,
+            device_tools=DeviceControlTools(component_core_client),
         )
         tool = await mcp.get_tool("ha_call_service")
 
@@ -99,12 +140,63 @@ class TestTheBatchReachesTheDevices:
         assert (result.structured_content or {})["successful_commands"] == 2
         assert sorted(devices.targets()) == ["light.hall", "light.kitchen"]
 
+    async def test_a_row_target_is_expanded_by_core(
+        self,
+        tools: ServiceTools,
+        hass: HomeAssistant,
+        area_registry: ar.AreaRegistry,
+        devices: Devices,
+    ) -> None:
+        kitchen = area_registry.async_create("Kitchen")
+        _link_entity(hass, "light.kitchen", kitchen.id)
+
+        result = await tools.ha_call_service(
+            operations=[
+                {
+                    "domain": "light",
+                    "service": "turn_on",
+                    "target": {"area_id": kitchen.id},
+                    "data": {"brightness": 10},
+                }
+            ]
+        )
+
+        row = result["results"][0]
+        assert row["success"] is True
+        assert row["entity_id"] == "light.kitchen"
+        assert row["target"] == {"area_id": kitchen.id}
+        assert devices.targets() == ["light.kitchen"]
+        assert devices.calls[0].data == {"brightness": 10}
+        state = hass.states.get("light.kitchen")
+        assert state is not None and state.attributes["brightness"] == 10
+
+    async def test_a_row_service_response_is_returned_whole(
+        self,
+        tools: ServiceTools,
+        hass: HomeAssistant,
+    ) -> None:
+        async def echo(call: ServiceCall) -> ServiceResponse:
+            return {"echo": call.data}
+
+        hass.services.async_register(
+            "test", "echo", echo, supports_response=SupportsResponse.OPTIONAL
+        )
+
+        result = await tools.ha_call_service(
+            operations=[{"domain": "test", "service": "echo", "data": {"value": "hi"}}]
+        )
+
+        row = result["results"][0]
+        assert row["success"] is True
+        assert row["service_response"] == {"echo": {"value": "hi"}}
+        assert row["core_answer"] == {"response": {"echo": {"value": "hi"}}}
+
 
 # --- a bad row does not stop the good ones -----------------------------------
 
 
 class TestOneBadRow:
-    async def test_a_row_missing_an_action_is_reported_beside_the_one_that_ran(
+    async def test_a_row_missing_a_service_is_reported_beside_the_one_that_ran(
         self,
         tools: ServiceTools,
         hass: HomeAssistant,
@@ -112,8 +204,12 @@ class TestOneBadRow:
     ) -> None:
         result = await tools.ha_call_service(
             operations=[
-                {"entity_id": "light.kitchen", "action": "off"},
-                {"entity_id": "light.hall"},
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen",
+                },
+                {"domain": "light", "entity_id": "light.hall"},
             ]
         )
 
@@ -127,41 +223,71 @@ class TestOneBadRow:
         hall = hass.states.get("light.hall")
         assert hall is not None and hall.state == "on"
 
-    async def test_a_row_with_an_unknown_action_keeps_its_own_error(
+    async def test_a_row_with_an_unknown_key_is_skipped(
         self,
         tools: ServiceTools,
         devices: Devices,
     ) -> None:
         result = await tools.ha_call_service(
             operations=[
-                {"entity_id": "light.kitchen", "action": "off"},
-                {"entity_id": "light.hall", "action": "fly"},
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen",
+                },
+                {"domain": "light", "service": "turn_off", "action": "off"},
             ]
         )
 
         assert result["successful_commands"] == 1
-        assert result["results"][1]["error"]["code"] == ErrorCode.SERVICE_INVALID_ACTION
+        detail = result["skipped_details"][0]
+        assert detail["index"] == 1
+        assert "unsupported key(s): action" in detail["error"]["message"]
+        assert devices.targets() == ["light.kitchen"]
+
+    async def test_a_row_whose_service_core_refuses_keeps_its_own_error(
+        self,
+        tools: ServiceTools,
+        devices: Devices,
+    ) -> None:
+        result = await tools.ha_call_service(
+            operations=[
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen",
+                },
+                {"domain": "light", "service": "fly", "entity_id": "light.hall"},
+            ]
+        )
+
+        assert result["successful_commands"] == 1
+        assert result["failed_commands"] == 1
+        row = result["results"][1]
+        assert row["index"] == 1
+        assert row["success"] is False
+        assert row["command_sent"] is False
+        assert row["error"]["code"] == ErrorCode.SERVICE_CALL_FAILED
+        assert "does not exist" in row["error"]["message"]
         assert devices.targets() == ["light.kitchen"]
 
 
-# --- the component serves the batch ------------------------------------------
+# --- the component serves each row over call_action --------------------------
 
 
 class TestTheComponentServesTheBatch:
-    async def test_the_rows_go_through_the_component_bulk_frame(
+    async def test_each_row_goes_through_a_call_action_frame(
         self,
         hass: HomeAssistant,
         component_core_client: HomeAssistantClient,
         devices: Devices,
     ) -> None:
-        """Every row is one server-resolved row of the component's batch frame:
-        no per-row REST call, and each row comes back confirmed inline."""
         tools = ServiceTools(
             component_core_client, DeviceControlTools(component_core_client)
         )
 
         with (
-            received(hass, BULK) as seen,
+            received(hass, CALL_ACTION) as seen,
             patch.object(
                 component_core_client,
                 "call_service",
@@ -173,20 +299,19 @@ class TestTheComponentServesTheBatch:
             )
 
         assert result["successful_commands"] == 2
-        assert [row["verification_method"] for row in result["results"]] == [
-            "component_state_change",
-            "component_state_change",
-        ]
-        assert result["operation_ids"] == []
         post.assert_not_awaited()
-        (frame,) = seen[BULK]
-        assert [
-            (row["domain"], row["service"], row["entity_ids"])
-            for row in frame["operations"]
-        ] == [
-            ("light", "turn_off", ["light.kitchen"]),
-            ("light", "turn_off", ["light.hall"]),
+        frames = seen[CALL_ACTION]
+        assert [frame["action"] for frame in frames] == [
+            "light.turn_off",
+            "light.turn_off",
         ]
+        assert [frame["target"] for frame in frames] == [
+            {"entity_id": "light.kitchen"},
+            {"entity_id": "light.hall"},
+        ]
+        context_ids = [row["context_id"] for row in result["results"]]
+        assert all(context_ids)
+        assert len(set(context_ids)) == 2
         assert sorted(devices.targets()) == ["light.hall", "light.kitchen"]
         hall = hass.states.get("light.hall")
         assert hall is not None and hall.state == "off"
@@ -202,7 +327,7 @@ class TestTheBatchGuards:
         devices: Devices,
     ) -> None:
         payload = await rejected_call_body(
-            tools.ha_call_service(operations=[{"entity_id": "light.kitchen"}])
+            tools.ha_call_service(operations=[{"domain": "light"}])
         )
 
         assert payload["error"]["code"] == ErrorCode.VALIDATION_INVALID_PARAMETER
@@ -254,6 +379,13 @@ class TestTheBatchGuards:
             pytest.param({"ws_command": "get_states"}, "ws_command", id="ws-command"),
             pytest.param({"return_response": True}, "return_response", id="response"),
             pytest.param({"verbose": True}, "verbose", id="verbose"),
+            pytest.param({"result_fields": ["state"]}, "result_fields", id="fields"),
+            pytest.param(
+                {"result_attribute_keys": ["brightness"]},
+                "result_attribute_keys",
+                id="attribute-keys",
+            ),
+            pytest.param({"wait": False}, "wait", id="wait"),
         ],
     )
     async def test_a_service_call_parameter_beside_operations_is_refused(
@@ -270,3 +402,164 @@ class TestTheBatchGuards:
         assert payload["parameter"] == named
         assert "cannot be used with 'operations'" in payload["error"]["message"]
         assert devices.calls == []
+
+    async def test_parallel_false_is_refused_on_a_single_call(
+        self,
+        tools: ServiceTools,
+        devices: Devices,
+    ) -> None:
+        payload = await rejected_call_body(
+            tools.ha_call_service(
+                domain="light",
+                service="turn_off",
+                entity_id="light.kitchen",
+                parallel=False,
+            )
+        )
+
+        assert payload["parameter"] == "parallel"
+        assert "batch-mode parameter" in payload["error"]["message"]
+        assert devices.calls == []
+
+    async def test_operations_require_the_component(
+        self,
+        core_client: HomeAssistantClient,
+        hass: HomeAssistant,
+    ) -> None:
+        devices = await set_up_devices(hass, {"light.kitchen": "on"})
+        tools = ServiceTools(core_client, DeviceControlTools(core_client))
+
+        payload = await rejected_call_body(
+            tools.ha_call_service(operations=_off("light.kitchen"))
+        )
+
+        assert payload["error"]["code"] == ErrorCode.COMPONENT_NOT_INSTALLED
+        assert devices.calls == []
+
+    async def test_a_target_requires_the_component(
+        self,
+        core_client: HomeAssistantClient,
+        hass: HomeAssistant,
+    ) -> None:
+        devices = await set_up_devices(hass, {"light.kitchen": "on"})
+        tools = ServiceTools(core_client, DeviceControlTools(core_client))
+
+        payload = await rejected_call_body(
+            tools.ha_call_service(
+                domain="light",
+                service="turn_off",
+                target={"entity_id": "light.kitchen"},
+            )
+        )
+
+        assert payload["error"]["code"] == ErrorCode.COMPONENT_NOT_INSTALLED
+        assert devices.calls == []
+
+    async def test_a_missing_entity_is_skipped_beside_the_one_that_runs(
+        self,
+        tools: ServiceTools,
+        hass: HomeAssistant,
+        devices: Devices,
+    ) -> None:
+        result = await tools.ha_call_service(
+            operations=[
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen",
+                },
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.missing",
+                },
+            ]
+        )
+
+        assert result["total_operations"] == 2
+        assert result["successful_commands"] == 1
+        assert result["failed_commands"] == 1
+        assert result["skipped_operations"] == 1
+        detail = result["skipped_details"][0]
+        assert detail["index"] == 1
+        assert detail["error"]["code"] == ErrorCode.ENTITY_NOT_FOUND
+        assert devices.targets() == ["light.kitchen"]
+        kitchen = hass.states.get("light.kitchen")
+        assert kitchen is not None and kitchen.state == "off"
+
+    async def test_a_comma_separated_entity_id_reaches_every_entity(
+        self,
+        tools: ServiceTools,
+        hass: HomeAssistant,
+        devices: Devices,
+    ) -> None:
+        result = await tools.ha_call_service(
+            operations=[
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen,light.hall",
+                }
+            ]
+        )
+
+        assert result["successful_commands"] == 1
+        assert result["failed_commands"] == 0
+        assert sorted(devices.targets()) == ["light.hall", "light.kitchen"]
+        for entity_id in ("light.kitchen", "light.hall"):
+            state = hass.states.get(entity_id)
+            assert state is not None and state.state == "off"
+
+    async def test_a_reserved_domain_row_is_skipped_and_the_valid_row_runs(
+        self,
+        tools: ServiceTools,
+        hass: HomeAssistant,
+        devices: Devices,
+    ) -> None:
+        token_calls = recording_service(hass, "ha_mcp_tools", "get_caller_token")
+
+        result = await tools.ha_call_service(
+            operations=[
+                {
+                    "domain": "light",
+                    "service": "turn_off",
+                    "entity_id": "light.kitchen",
+                },
+                {"domain": "ha_mcp_tools", "service": "get_caller_token"},
+            ]
+        )
+
+        assert result["successful_commands"] == 1
+        assert result["skipped_operations"] == 1
+        detail = result["skipped_details"][0]
+        assert detail["index"] == 1
+        assert "'ha_mcp_tools' domain" in detail["error"]["message"]
+        assert token_calls == []
+        assert devices.targets() == ["light.kitchen"]
+
+    async def test_hidden_rows_are_skipped_before_dispatch(
+        self,
+        tools: ServiceTools,
+        devices: Devices,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async def hidden(client: Any, *, legacy_no_component: bool = False) -> set[str]:
+            return {"light.hall"}
+
+        monkeypatch.setattr(
+            "ha_mcp.tools.tools_service.load_service_target_hidden", hidden
+        )
+
+        result = await tools.ha_call_service(
+            operations=_off("light.kitchen", "light.hall")
+        )
+
+        assert devices.targets() == ["light.kitchen"]
+        assert result["successful_commands"] == 1
+        assert result["skipped_operations"] == 1
+        detail = result["skipped_details"][0]
+        assert detail["index"] == 1
+        assert "target matches no visible entities" in detail["error"]["message"]
+        assert "light.hall" not in detail["error"]["message"]
+        assert not any("light.hall" in item for item in result["warnings"])
+        assert any("hid 1 target entity" in item for item in result["warnings"])

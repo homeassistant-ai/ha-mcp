@@ -6,7 +6,13 @@ from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
 from typing import Any, Literal
 
+from ..renamed_tools import POLICY_RULES_NOT_REKEYED, RENAMED_TOOLS
 from ..tools.coercion import loads_if_json_container_str
+from ..tools.service_target import (
+    TARGET_SCOPE_MEMBERS,
+    TARGET_SELECTION_KEYS,
+    has_template,
+)
 from .model import Policy, Predicate, Rule
 
 logger = logging.getLogger(__name__)
@@ -31,7 +37,7 @@ def normalize_stringified_containers(value: Any) -> Any:
     predicate targeting a nested field (``args.target.area_id``,
     ``args.operations.*.entity_id``) silently yield nothing: no rule
     matches, and — for ``ha_call_service`` — ``args.get("target")`` is a
-    string, which ``has_dynamic_selector_targets`` reads as a static call,
+    string, which ``has_dynamic_service_targets`` reads as a static call,
     so the fail-safe cannot see inside it either.
     Applying the same repair here, once, before evaluation and hashing,
     closes that gap for both plain predicate rules and the fail-safe, and
@@ -81,29 +87,159 @@ def _normalize_stringified_containers(value: Any) -> Any:
     return value
 
 
-TARGET_SCOPE_MEMBERS = ("area_id", "floor_id", "device_id", "label_id")
-"""``target`` members Core expands inside the tool, after this gate has run."""
+def _contains_scope_key(value: Any) -> bool:
+    """Whether a target-shaped value carries a scope member Core expands."""
+    if isinstance(value, dict):
+        return any(
+            key in TARGET_SCOPE_MEMBERS and item for key, item in value.items()
+        ) or any(_contains_scope_key(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_contains_scope_key(item) for item in value)
+    return False
 
 
-def has_dynamic_selector_targets(name: str, args: dict[str, Any]) -> bool:
+def _data_target_dynamic(data: Any) -> bool:
+    """Whether target fields inside ``data`` can expand to other entities."""
+    if not isinstance(data, dict):
+        return False
+    for key in TARGET_SELECTION_KEYS:
+        value = data.get(key)
+        if value is None:
+            continue
+        if key in TARGET_SCOPE_MEMBERS and value:
+            return True
+        if has_template(value):
+            return True
+    return False
+
+
+def _selection_dynamic(selection: Any) -> bool:
+    if isinstance(selection, dict):
+        return _contains_scope_key(selection) or has_template(selection)
+    return has_template(selection)
+
+
+def _row_dynamic(row: Any) -> bool:
+    if not isinstance(row, dict):
+        return False
+    return (
+        _selection_dynamic(row.get("target"))
+        or _data_target_dynamic(row.get("data"))
+        or (isinstance(row.get("entity_id"), str) and has_template(row["entity_id"]))
+    )
+
+
+def _operations_dynamic(operations: Any) -> bool:
+    return isinstance(operations, list) and any(_row_dynamic(row) for row in operations)
+
+
+def has_dynamic_service_targets(name: str, args: dict[str, Any]) -> bool:
     """Return whether identical arguments can resolve to different targets later.
 
     Single source of truth for the "resolves later" predicate: both
     ``PolicyMiddleware`` (approval-sharing/remembering gates) and
-    ``evaluate()`` below (the target fail-safe) must agree on exactly which
-    calls are "dynamic", or a future rename/extension of this check in one
-    place silently stops applying to the other.
+    ``evaluate()`` below (the target fail-safe) must agree on which calls are
+    dynamic.
 
-    A ``ha_call_service`` ``target`` that names an area, floor, device or label
-    is expanded to its entities by Core inside the tool. A ``target`` that only
-    names entities is exactly what the caller wrote, so it stays static.
+    A ``ha_call_service`` call is dynamic when a scope member or a template
+    can change its target: in ``target``, in the target fields inside
+    ``data``, in a top-level ``entity_id`` template, or in any ``operations``
+    row's own target, data target fields or template entity_id. A call that
+    only names explicit entity IDs is exactly what the caller wrote.
     """
     if name != "ha_call_service":
         return False
-    target = args.get("target")
-    return isinstance(target, dict) and any(
-        target.get(member) for member in TARGET_SCOPE_MEMBERS
+    entity_id = args.get("entity_id")
+    return bool(
+        _selection_dynamic(args.get("target"))
+        or _data_target_dynamic(args.get("data"))
+        or (isinstance(entity_id, str) and has_template(entity_id))
+        or _operations_dynamic(args.get("operations"))
     )
+
+
+def _one_or_many(values: list[str]) -> str | list[str]:
+    unique = list(dict.fromkeys(values))
+    return unique[0] if len(unique) == 1 else unique
+
+
+def _entity_values(value: Any) -> list[str]:
+    """The raw entity ID strings in ``value`` for policy path matching.
+
+    Surrounding whitespace and commas stay in the strings so allow-mode's
+    strict matcher can reject values Home Assistant would split or strip.
+    Non-strict matching splits them through ``_with_parts``.
+    """
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple)):
+        return [item for item in value if isinstance(item, str) and item]
+    return []
+
+
+def _collect_target_ids(entity_ids: list[str], block: Any) -> None:
+    if isinstance(block, dict) and "entity_id" in block:
+        entity_ids.extend(_entity_values(block["entity_id"]))
+
+
+def _collect_row_args(
+    domains: list[str],
+    services: list[str],
+    entity_ids: list[str],
+    row: Any,
+) -> None:
+    if not isinstance(row, dict):
+        return
+    if isinstance(row.get("domain"), str):
+        domains.append(row["domain"])
+    if isinstance(row.get("service"), str):
+        services.append(row["service"])
+    entity_ids.extend(_entity_values(row.get("entity_id")))
+    _collect_target_ids(entity_ids, row.get("target"))
+    row_data = row.get("data")
+    if isinstance(row_data, dict):
+        entity_ids.extend(_entity_values(row_data.get("entity_id")))
+
+
+def _effective_call_service_args(args: dict[str, Any]) -> dict[str, Any]:
+    """A ``ha_call_service`` view with the effective domains, services and IDs.
+
+    Raw ``operations``, ``target`` and ``data`` stay as sent so path rules on
+    their structure still work. The top-level ``domain``, ``service`` and
+    ``entity_id`` also expose what every row, target block and data target
+    field names, so a rule written against the single-call vocabulary judges
+    the whole call.
+    """
+    view = dict(args)
+    domains: list[str] = []
+    services: list[str] = []
+    entity_ids: list[str] = []
+    if isinstance(args.get("domain"), str):
+        domains.append(args["domain"])
+    if isinstance(args.get("service"), str):
+        services.append(args["service"])
+    entity_ids.extend(_entity_values(args.get("entity_id")))
+    _collect_target_ids(entity_ids, args.get("target"))
+    data = args.get("data")
+    if isinstance(data, dict):
+        entity_ids.extend(_entity_values(data.get("entity_id")))
+    operations = args.get("operations")
+    if isinstance(operations, list):
+        for row in operations:
+            _collect_row_args(domains, services, entity_ids, row)
+    if domains:
+        view["domain"] = _one_or_many(domains)
+    if services:
+        view["service"] = _one_or_many(services)
+    if entity_ids:
+        view["entity_id"] = _one_or_many(entity_ids)
+    return view
+
+
+def _effective_tool_args(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+    if tool_name == "ha_call_service":
+        return _effective_call_service_args(args)
+    return args
 
 
 def has_unresolved_scene_members(name: str, args: dict[str, Any]) -> bool:
@@ -377,6 +513,7 @@ def match_rule(
 ) -> bool:
     if rule.tool_name not in ("*", tool_name):
         return False
+    args = _effective_tool_args(tool_name, args)
     captured = _with_captured_entities(tool_name, args)
     if captured is args:
         return all(match_predicate(p, args, strict=strict) for p in rule.when)
@@ -400,6 +537,19 @@ class RetiredArgumentRule(Rule):
     retired_argument: str
 
 
+class RetiredToolRule(Rule):
+    """A rule for a retired tool that keeps gating its replacement.
+
+    ``ha_bulk_control`` rules are not re-keyed to ``ha_call_service`` because
+    the folded tool has a wider surface (single calls, ws_command). Such a
+    rule holds every call of the replacement tool until the operator rewrites
+    or removes it.
+    """
+
+    retired_tool: str
+    replacement_tool: str
+
+
 def matched_rule_payload(
     rule: Rule, *, mode: Literal["python", "json"] = "python"
 ) -> dict[str, Any]:
@@ -414,6 +564,12 @@ def matched_rule_payload(
             f"{rule.tool_name} no longer takes the argument "
             f"'{rule.retired_argument}' this rule reads, so the rule can never "
             "match and holds every call of the tool instead; rewrite or remove it"
+        )
+    elif isinstance(rule, RetiredToolRule):
+        payload["reason"] = (
+            f"The rule is for the retired tool '{rule.retired_tool}' and was not "
+            f"applied to '{rule.replacement_tool}', which has a wider surface, so "
+            "it holds every call of the tool instead; rewrite or remove it"
         )
     return payload
 
@@ -437,6 +593,18 @@ def find_matching_rule(
     for rule in policy.rules:
         if match_rule(rule, tool_name, args):
             return rule
+    if tool_name == "ha_call_service":
+        for rule in policy.rules:
+            if (
+                rule.tool_name in POLICY_RULES_NOT_REKEYED
+                and RENAMED_TOOLS.get(rule.tool_name) == tool_name
+            ):
+                return RetiredToolRule(
+                    tool_name=rule.tool_name,
+                    when=rule.when,
+                    retired_tool=rule.tool_name,
+                    replacement_tool=tool_name,
+                )
     if declared is not None:
         for rule in policy.rules:
             if argument := _retired_argument(rule, tool_name, declared):
@@ -469,36 +637,61 @@ def _retired_argument(
     return None
 
 
-TARGET_ARGUMENTS = ("entity_id", "target", "operations")
+TARGET_ARGUMENTS = ("entity_id", "target", "operations", "data")
 """Arguments that name the entities a call reaches, directly or after expansion."""
 
 
-def _predicate_reaches_target(path: str) -> bool:
-    """Whether ``path`` can walk into a target-naming argument (``TARGET_ARGUMENTS``).
+def _data_path_reaches_target(rest: list[str]) -> bool:
+    """Whether a path below ``args.data`` can inspect a target member."""
+    if not rest:
+        return True
+    head = rest[0]
+    return head in (*TARGET_SELECTION_KEYS, "*", KEYS_SEGMENT)
 
-    Those arguments sit directly under ``args``, so only the first two
-    segments after stripping the implicit ``args`` prefix matter. A literal
-    first segment in ``TARGET_ARGUMENTS`` obviously reaches one. A leading
-    ``*`` reaches them too -- a wildcard segment fans out over EVERY value at
-    that level (see ``iter_path_values``), landing on the ``operations`` list
-    value exactly as readily as any other top-level key -- but ``operations``
-    is a *list* and ``entity_id`` a string, so a literal segment right after
-    that wildcard (e.g. ``area_id`` in ``args.*.area_id``) can only ever match
-    a *dict* value at that level (like ``target``) --``walk()`` requires
-    ``isinstance(cur, dict)`` for a literal head, so it yields no value against
-    a list and can never reach an operation row. Only a SECOND wildcard
-    (``args.*.*...``, as in ``args.*.*.entity_id``) or no further segment at
-    all (bare ``args.*``, which yields the raw ``operations`` list value
-    itself) can actually reach inside. Any other concrete first segment (e.g.
-    ``domain``) addresses fields that are fixed at gate time and is precisely
-    excluded.
+
+def _operations_path_reaches_target(rest: list[str]) -> bool:
+    """Whether a path below ``args.operations`` can inspect a row's target."""
+    if not rest:
+        return True
+    if rest[0] not in ("*", KEYS_SEGMENT):
+        return False
+    after_row = rest[1:]
+    if not after_row:
+        return True
+    field = after_row[0]
+    if field in ("domain", "service"):
+        return False
+    if field in ("entity_id", "target", "*", KEYS_SEGMENT):
+        return True
+    if field == "data":
+        return _data_path_reaches_target(after_row[1:])
+    return False
+
+
+def _predicate_reaches_target(path: str) -> bool:
+    """Whether ``path`` can inspect entities a dynamic call resolves to later.
+
+    A leading wildcard always reaches targets: it fans out over every value
+    at that level, including ``target``, ``data`` and ``operations``. A
+    literal path reaches one when it starts at ``entity_id``, ``target``, a
+    target member inside ``data``, or an operation row's entity/target/data.
+    ``args.domain``, ``args.service`` and an operation row's fixed
+    ``domain``/``service`` do not reach a target and already got a precise
+    match attempt.
     """
     parts = _arg_segments(path)
     if not parts:
         return False
-    if parts[0] in TARGET_ARGUMENTS:
+    head = parts[0]
+    if head in ("*", KEYS_SEGMENT):
         return True
-    return parts[0] == "*" and (len(parts) == 1 or parts[1] == "*")
+    if head in ("entity_id", "target"):
+        return True
+    if head == "data":
+        return _data_path_reaches_target(parts[1:])
+    if head == "operations":
+        return _operations_path_reaches_target(parts[1:])
+    return False
 
 
 def _rule_reads_scene_capture(rule: Rule, tool_name: str, args: dict[str, Any]) -> bool:
@@ -574,7 +767,7 @@ def _evaluate_allow_list(
     (``_rule_reads_scene_capture``) cannot see it, so neither may approve
     that call.
     """
-    dynamic = has_dynamic_selector_targets(tool_name, args)
+    dynamic = has_dynamic_service_targets(tool_name, args)
     for rule in policy.rules:
         if not match_rule(rule, tool_name, args, strict=True):
             continue
@@ -635,7 +828,7 @@ def _evaluate_require_approval_list(
     # at gate time (e.g. args.domain) already had its precise shot at matching
     # above, and broadening it here would defeat a deliberately conditional rule
     # (a rule scoped to domain == "lock" must not gate a "light" call).
-    if has_dynamic_selector_targets(tool_name, args) and any(
+    if has_dynamic_service_targets(tool_name, args) and any(
         rule.tool_name in (tool_name, "*") and _rule_reaches_targets(rule)
         for rule in policy.rules
     ):

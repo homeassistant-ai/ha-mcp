@@ -23,6 +23,8 @@ CAPABILITY = "integration_search"
 WS_LLM_TOOL_CALL = "ha_mcp_tools/llm_tool_call"
 # Also: llm_tools takes ``api``, ``tool`` and ``build`` and returns ``api_prompt``.
 LLM_TOOL_CALL_CAPABILITY = "llm_tool_call"
+WS_CALL_ACTION = "ha_mcp_tools/call_action"
+CALL_ACTION_CAPABILITY = "call_action"
 
 
 def llm_context(hass: HomeAssistant, context: Context) -> llm.LLMContext:
@@ -66,6 +68,9 @@ async def call_core_tool(
             llm.ToolInput(tool_name=tool, tool_args=args)
         )
     except (HomeAssistantError, probatio.Invalid) as err:
+        return False, _raised(err)
+    except Exception as err:
+        _LOGGER.warning("Core tool %s raised", tool, exc_info=True)
         return False, _raised(err)
     return not (result.error or "error" in result.data), dict(result.data)
 
@@ -117,6 +122,23 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
     async def call_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"result": await _call_llm_tool(hass, msg)}
 
+    async def call_action_prep(
+        hass: HomeAssistant, msg: dict[str, Any]
+    ) -> dict[str, Any]:
+        from .websocket_api.call_service import _refuse_reserved_domain
+
+        domain, _, _ = msg["action"].partition(".")
+        _refuse_reserved_domain(domain)
+        args: dict[str, Any] = {"action": msg["action"]}
+        for key in ("target", "data"):
+            if key in msg:
+                args[key] = msg[key]
+        context = msg["ha_mcp_context"]
+        ok, answer = await call_core_tool(
+            hass, context, "homeassistant__call_action", args
+        )
+        return {"result": {"ok": ok, "answer": answer, "context_id": context.id}}
+
     def prepared_result(
         hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
     ) -> dict[str, Any]:
@@ -141,5 +163,15 @@ def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
             },
             prepared_result,
             call_prep,
+        ),
+        (
+            {
+                vol.Required("type"): WS_CALL_ACTION,
+                vol.Required("action"): str,
+                vol.Optional("target"): dict,
+                vol.Optional("data"): dict,
+            },
+            prepared_result,
+            call_action_prep,
         ),
     ]

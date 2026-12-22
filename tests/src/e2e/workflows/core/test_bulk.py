@@ -5,7 +5,8 @@ Tests the bulk control functionality for controlling multiple entities
 in a single operation.
 
 Note: ha_call_service expects 'operations' parameter as a list of dicts,
-each containing 'entity_id' and 'action' keys.
+each containing 'domain', 'service' and optional 'entity_id', 'target' or
+'data' keys. Operations require the ha_mcp_tools component.
 """
 
 import logging
@@ -19,19 +20,26 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.wait_helpers import wait_for_entity_state
 
 logger = logging.getLogger(__name__)
 
+pytestmark = pytest.mark.requires_component_surface
+
 
 def create_operations(
-    entities: list[str], action: str, parameters: dict | None = None
+    entities: list[str],
+    service: str,
+    parameters: dict | None = None,
+    *,
+    domain: str = "light",
 ) -> list[dict]:
-    """Create operations list for bulk_control."""
+    """Create a service-call operations list."""
     ops = []
     for entity_id in entities:
-        op = {"entity_id": entity_id, "action": action}
+        op = {"domain": domain, "service": service, "entity_id": entity_id}
         if parameters:
-            op["parameters"] = parameters
+            op["data"] = parameters
         ops.append(op)
     return ops
 
@@ -104,7 +112,9 @@ class TestBulkControl:
                     "ha_call_service",
                     {
                         "operations": create_operations(
-                            [group_entity_id, member_entity_ids[0]], "off"
+                            [group_entity_id, member_entity_ids[0]],
+                            "turn_off",
+                            domain="homeassistant",
                         )
                     },
                     expected_error="group/aggregate entity",
@@ -116,7 +126,11 @@ class TestBulkControl:
                 # about the group entity being untouchable.
                 await mcp.call_tool_success(
                     "ha_call_service",
-                    {"operations": create_operations([group_entity_id], "off")},
+                    {
+                        "operations": create_operations(
+                            [group_entity_id], "turn_off", domain="homeassistant"
+                        )
+                    },
                 )
                 logger.info("Group targeted alone dispatched normally")
             finally:
@@ -141,7 +155,7 @@ class TestBulkControl:
             },
         )
 
-        operations = create_operations([test_light_entity], "on")
+        operations = create_operations([test_light_entity], "turn_on")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -182,7 +196,7 @@ class TestBulkControl:
             },
         )
 
-        operations = create_operations([test_light_entity], "off")
+        operations = create_operations([test_light_entity], "turn_off")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -262,7 +276,7 @@ class TestBulkControl:
         logger.info(f"Testing with lights: {light_entities}")
 
         # Bulk turn on
-        operations = create_operations(light_entities, "on")
+        operations = create_operations(light_entities, "turn_on")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -276,7 +290,7 @@ class TestBulkControl:
         assert total >= 2, f"Should control multiple entities: {total}"
 
         # Bulk turn off
-        operations = create_operations(light_entities, "off")
+        operations = create_operations(light_entities, "turn_off")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -289,13 +303,9 @@ class TestBulkControl:
         """Test bulk_control with additional parameters (brightness)."""
         logger.info(f"Testing ha_call_service with parameters on {test_light_entity}")
 
-        operations = [
-            {
-                "entity_id": test_light_entity,
-                "action": "on",
-                "parameters": {"brightness_pct": 30},
-            }
-        ]
+        operations = create_operations(
+            [test_light_entity], "turn_on", {"brightness_pct": 30}
+        )
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -323,21 +333,16 @@ class TestBulkControl:
                 )
 
     async def test_bulk_control_empty_operations(self, mcp_client):
-        """Test bulk_control with empty operations list."""
+        """An empty operations list is rejected before anything dispatches."""
         logger.info("Testing ha_call_service with empty operations list")
 
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_call_service",
-            {"operations": []},
-        )
-
-        # Should return error or indicate no operations
-        if data.get("success"):
-            total = data.get("total_operations", 0)
-            assert total == 0, f"Should have 0 operations: {data}"
-        else:
-            logger.info("Empty operations list properly returned error")
+        async with MCPAssertions(mcp_client) as mcp:
+            await mcp.call_tool_failure(
+                "ha_call_service",
+                {"operations": []},
+                expected_error="No operations provided",
+            )
+        logger.info("Empty operations list properly returned error")
 
     async def test_bulk_control_mixed_domains(self, mcp_client):
         """Test bulk_control with entities from different domains."""
@@ -369,7 +374,7 @@ class TestBulkControl:
 
         logger.info(f"Testing with mixed entities: {entities}")
 
-        operations = create_operations(entities, "toggle")
+        operations = create_operations(entities, "toggle", domain="homeassistant")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations},
@@ -381,32 +386,28 @@ class TestBulkControl:
         )
 
     async def test_bulk_control_nonexistent_entity(self, mcp_client, test_light_entity):
-        """Test bulk_control gracefully handles non-existent entities."""
+        """The valid row runs and the missing entity row fails on its own."""
         logger.info("Testing ha_call_service with non-existent entity")
 
-        operations = [
-            {"entity_id": test_light_entity, "action": "on"},
-            {"entity_id": "light.nonexistent_test_xyz_12345", "action": "on"},
-        ]
-        result = await mcp_client.call_tool(
-            "ha_call_service",
-            {"operations": operations},
-        )
+        missing_entity = "light.nonexistent_test_xyz_12345"
+        operations = create_operations(
+            [test_light_entity], "turn_on"
+        ) + create_operations([missing_entity], "turn_on")
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_call_service", {"operations": operations}
+            )
 
-        data = parse_mcp_result(result)
-
-        # Response should handle this gracefully - either succeed partially
-        # or fail with appropriate error
-        if "total_operations" in data:
-            failed = data.get("failed_commands", 0)
-            if failed > 0:
-                logger.info(f"Properly reported failed commands: {failed}")
-            else:
-                logger.info(
-                    "Bulk operation completed (non-existent entity may be ignored)"
-                )
-        else:
-            logger.info("Bulk operation returned error as expected")
+        assert data.get("success") is True, data
+        assert data.get("successful_commands") == 1, data
+        assert data.get("failed_commands") == 1, data
+        assert data.get("skipped_operations") == 1, data
+        skipped = data.get("skipped_details", [])
+        assert len(skipped) == 1, data
+        failed = skipped[0]
+        assert failed.get("operation", {}).get("entity_id") == missing_entity, failed
+        assert failed.get("error", {}).get("code") == "ENTITY_NOT_FOUND", failed
+        assert missing_entity in failed.get("error", {}).get("message", ""), failed
 
     async def test_bulk_control_parallel_execution(self, mcp_client):
         """Test bulk_control with parallel execution (default)."""
@@ -426,7 +427,7 @@ class TestBulkControl:
 
         light_entities = [r.get("entity_id") for r in results[:3]]
 
-        operations = create_operations(light_entities, "on")
+        operations = create_operations(light_entities, "turn_on")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations, "parallel": True},
@@ -436,6 +437,7 @@ class TestBulkControl:
         # Verify operations completed
         total = data.get("total_operations", 0)
         assert total >= 2, f"Should have completed operations: {total}"
+        assert data.get("execution_mode") == "parallel", data
 
         exec_mode = data.get("execution_mode", "not_reported")
         logger.info(f"Parallel execution completed: {exec_mode}")
@@ -458,21 +460,102 @@ class TestBulkControl:
 
         light_entities = [r.get("entity_id") for r in results[:3]]
 
-        operations = create_operations(light_entities, "off")
+        operations = create_operations(light_entities, "turn_off")
         result = await mcp_client.call_tool(
             "ha_call_service",
             {"operations": operations, "parallel": False},
         )
 
         data = assert_mcp_success(result, "Bulk sequential execution")
-        # Note: API may or may not report execution_mode; it may always run parallel
-        # The important thing is that the operation succeeds with parallel=False
+        assert data.get("execution_mode") == "sequential", data
         exec_mode = data.get("execution_mode", "not_reported")
         logger.info(f"Execution completed with mode: {exec_mode}")
 
         # Verify operations completed
         total = data.get("total_operations", 0)
         assert total >= 2, f"Should have completed operations: {total}"
+
+    async def test_target_area_dispatch_with_exclusion(self, mcp_client):
+        """A plain call with target.area_id and exclude reaches only visible matches."""
+        suffix = uuid4().hex[:8]
+        area_id: str | None = None
+        entity_ids: list[str] = []
+        excluded_id: str | None = None
+        try:
+            async with MCPAssertions(mcp_client) as mcp:
+                area_data = await mcp.call_tool_success(
+                    "ha_set_area_or_floor",
+                    {"kind": "area", "name": f"Target area {suffix}"},
+                )
+                area_id = area_data["area_id"]
+                for label in ("one", "two", "excluded"):
+                    create_data = await mcp.call_tool_success(
+                        "ha_config_set_helper",
+                        {
+                            "helper_type": "input_boolean",
+                            "name": f"Target area {label} {suffix}",
+                            "config": {"initial": False},
+                        },
+                    )
+                    entity_id = _extract_bulk_boolean_entity_id(create_data)
+                    assert entity_id, f"Missing helper entity_id: {create_data}"
+                    entity_ids.append(entity_id)
+                    await mcp.call_tool_success(
+                        "ha_set_entity",
+                        {"entity_id": entity_id, "area_id": area_id},
+                    )
+                    if label == "excluded":
+                        excluded_id = entity_id
+                for entity_id in entity_ids:
+                    assert await wait_for_entity_state(mcp_client, entity_id, "off"), (
+                        f"Helper {entity_id} was not ready"
+                    )
+                assert excluded_id is not None
+                data = await mcp.call_tool_success(
+                    "ha_call_service",
+                    {
+                        "domain": "input_boolean",
+                        "service": "turn_on",
+                        "target": {
+                            "area_id": area_id,
+                            "exclude": {"entity_id": excluded_id},
+                        },
+                    },
+                )
+                assert data.get("success") is True, data
+                assert data.get("target", {}).get("area_id") == area_id, data
+
+            for entity_id in entity_ids:
+                if entity_id == excluded_id:
+                    excluded_state = await mcp_client.call_tool(
+                        "ha_get_state", {"entity_id": entity_id}
+                    )
+                    state_data = parse_mcp_result(excluded_state)
+                    state = state_data.get("data", {}).get("state")
+                    assert state == "off", (
+                        f"Excluded helper {entity_id} must stay off: {state_data}"
+                    )
+                else:
+                    assert await wait_for_entity_state(mcp_client, entity_id, "on"), (
+                        f"Area helper {entity_id} was not turned on"
+                    )
+        finally:
+            for entity_id in entity_ids:
+                await safe_call_tool(
+                    mcp_client,
+                    "ha_remove_helpers_integrations",
+                    {
+                        "helper_type": "input_boolean",
+                        "target": entity_id,
+                        "confirm": True,
+                    },
+                )
+            if area_id is not None:
+                await safe_call_tool(
+                    mcp_client,
+                    "ha_remove_area_or_floor",
+                    {"kind": "area", "id": area_id},
+                )
 
 
 @pytest.mark.asyncio
@@ -504,7 +587,7 @@ async def test_bulk_control_with_input_booleans(mcp_client, cleanup_tracker):
         pytest.skip("Could not create test input_booleans")
 
     # Bulk turn on
-    operations = create_operations(entity_ids, "on")
+    operations = create_operations(entity_ids, "turn_on", domain="input_boolean")
     result = await mcp_client.call_tool(
         "ha_call_service",
         {"operations": operations},

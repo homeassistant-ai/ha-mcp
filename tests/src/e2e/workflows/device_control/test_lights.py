@@ -104,13 +104,12 @@ async def wait_for_entity_state(
 
 def _log_bulk_operation_results(actual_data: dict[str, Any]) -> None:
     """Log individual operation results for debugging."""
-    if "entities" in actual_data:
-        for i, result in enumerate(actual_data["entities"]):
-            if isinstance(result, dict):
-                entity_id = result.get("entity_id", "unknown")
-                status = "success" if result.get("command_sent") else "failed"
-                error = result.get("error", "")
-                logger.debug(f"Operation {i + 1}: {entity_id} - {status} {error}")
+    for i, result in enumerate(actual_data.get("results", [])):
+        if isinstance(result, dict):
+            entity_id = result.get("entity_id", "unknown")
+            status = "success" if result.get("success") else "failed"
+            error = result.get("error", "")
+            logger.debug(f"Operation {i + 1}: {entity_id} - {status} {error}")
 
 
 async def _monitor_bulk_operation_status(mcp_client: Client, operation_ids) -> None:
@@ -259,6 +258,7 @@ class TestDeviceControl:
                 logger.warning(f"⚠️ Could not verify brightness: {e}")
 
     @pytest.mark.slow
+    @pytest.mark.requires_component_surface
     async def test_bulk_light_control(self, mcp_client: Client) -> None:
         """
         Test: Bulk device control with WebSocket verification
@@ -292,13 +292,20 @@ class TestDeviceControl:
             if i % 2 == 0:  # Turn on even-indexed lights
                 bulk_operations.append(
                     {
+                        "domain": "light",
+                        "service": "turn_on",
                         "entity_id": light_entity,
-                        "action": "on",
-                        "parameters": {"brightness_pct": 60},
+                        "data": {"brightness_pct": 60},
                     }
                 )
             else:  # Turn off odd-indexed lights
-                bulk_operations.append({"entity_id": light_entity, "action": "off"})
+                bulk_operations.append(
+                    {
+                        "domain": "light",
+                        "service": "turn_off",
+                        "entity_id": light_entity,
+                    }
+                )
 
         logger.info(f"🚀 Executing bulk operation on {len(bulk_operations)} lights...")
         bulk_result = await mcp_client.call_tool(
@@ -308,7 +315,7 @@ class TestDeviceControl:
         # Use the standard assertion utility for bulk operations
         bulk_data = assert_mcp_success(bulk_result, "bulk light control")
 
-        # For bulk_device_control, the data might be nested or direct
+        # The batch response holds the results and counts at the top level.
         actual_data = bulk_data.get("data", bulk_data)
 
         # Verify we have the expected bulk operation fields
