@@ -47,6 +47,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_disabled", default=False): bool,
         },
         handler=_search,
-        capability="registry_name_search",
     ),
 )

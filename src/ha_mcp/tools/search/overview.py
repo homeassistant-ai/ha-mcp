@@ -40,9 +40,7 @@ logger = logging.getLogger(__name__)
 class _OverviewInputs:
     """Resolved ``ha_get_overview`` inputs threaded to the routing/assembly.
 
-    All display params (``detail_level`` … ``offset``) stay server-side — the
-    component returns raw slices independent of them; the two include-flags gate
-    which slices it bothers to snapshot.
+    All of them stay server-side: the component's raw slices do not depend on them.
     """
 
     detail_level: str
@@ -126,21 +124,6 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
 OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
-def _build_component_overview_request(inputs: _OverviewInputs) -> dict[str, Any]:
-    """Translate resolved ha_get_overview inputs into an ``ha_mcp_tools/overview`` request.
-
-    The component returns raw slices independent of the display params
-    (``detail_level`` / ``domains`` / ``limit`` / ``offset`` /
-    ``max_entities_per_domain`` / ``include_state`` / ``include_entity_id`` stay
-    server-side — the server assembles), so only the two fetch-gating flags cross
-    the wire. Notifications and repairs come from Core's own
-    ``persistent_notification/get`` and ``repairs/list_issues``, so the
-    component is asked for neither.
-    """
-    del inputs
-    return {"include_notifications": False, "include_repairs": False}
-
-
 def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     """Wrap a bare registry list in the ``{success, result}`` envelope the assembly expects."""
     return {
@@ -149,11 +132,10 @@ def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     }
 
 
-# The always-present overview slices the component returns independent of any
-# request flag. Each must be a list; ``config`` (a dict) is checked separately.
-# A missing/malformed member means the component couldn't assemble a trustworthy
-# snapshot, so the caller falls back to the legacy fetch path rather than serve a
-# silently-degraded overview.
+# The overview slices the component always returns. Each must be a list;
+# ``config`` (a dict) is checked separately. A missing/malformed member means the
+# component couldn't assemble a trustworthy snapshot, so the reply is refused as
+# malformed rather than served as a silently-degraded overview.
 _REQUIRED_OVERVIEW_LIST_SLICES = (
     "states",
     "services",
@@ -172,7 +154,7 @@ def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices 
     re-wrapped here at the seam. ``states`` / ``services`` / ``config`` already match their bare
     ``get_states()`` / ``get_services()`` / ``get_config()`` shapes.
 
-    Returns ``None`` (⇒ legacy fallback) when the snapshot can't be trusted: any
+    Returns ``None`` (⇒ a malformed reply) when the snapshot can't be trusted: any
     required slice missing/malformed (see ``_REQUIRED_OVERVIEW_LIST_SLICES`` plus
     ``config``), or the component reported a non-empty ``slice_errors`` list (a
     per-slice read failure it surfaced instead of silently emptying).
@@ -400,37 +382,18 @@ class OverviewMixin(SearchToolsBase):
     async def _overview_via_component(
         self, inputs: _OverviewInputs
     ) -> dict[str, Any] | None:
-        """Serve the overview from the component's slices; ``None`` ⇒ run legacy.
+        """Serve the overview from the component's slices.
 
-        Error taxonomy (design § 4), mirroring ``_ha_search_via_component``:
-
-        - ``unknown_command`` (the component was downgraded mid-session, so the
-          cached positive caps are stale): invalidate the caps and return
-          ``None`` so the caller falls back **silently** — an expected,
-          non-actionable transition.
-        - any other ``HomeAssistantCommandError`` (a component handler bug) or a
-          ``HomeAssistantCommandTimeout`` (the component WS overview timed out):
-          serve the correct result from the legacy path, append a ``warnings[]``
-          entry, and ``log.warning`` — correct results now, breakage visible.
-        - a malformed slice payload (a required slice missing/malformed, or a
-          non-empty ``slice_errors`` — ``_build_overview_slices`` returns
-          ``None``): treated like the command-error branch (legacy + warning +
-          log), so a partial snapshot never serves a silently-degraded overview.
-        - ``HomeAssistantConnectionError`` (pooled-WS drop or a failed (re)connect
-          in ``get_websocket_client()``): served the same way — the legacy
-          overview reads ``/api/states`` + ``/api/services`` over REST and the
-          registries through the ``send_websocket_message`` bridge, so it
-          degrades to a partial overview rather than dying identically on a
-          pooled-WS drop; a transport failure must not escape. A token HA
-          rejects (``HomeAssistantAuthError``) takes this branch too, but the
-          legacy reads use the same token and fail with it.
-
-        Each fallback named here runs when no component answers or with
-        ``legacy_component_fallback`` on; by default an outdated or failing component
-        is the tool's error (``component_failed``).
+        A command error, a timeout, a lost connection and a malformed reply
+        (``_build_overview_slices`` returns ``None``) are the tool's error
+        (``component_failed``). Only with ``legacy_component_fallback`` on does the
+        legacy overview answer instead, with a ``warnings[]`` entry and a log line.
+        ``unknown_command`` (the component changed mid-session) also drops the
+        cached handshake; with the setting on it returns ``None``, and the caller
+        runs the legacy overview without a warning.
         """
         try:
-            raw = await self._send_component_overview(inputs)
+            raw = await self._send_component_overview()
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
@@ -466,17 +429,14 @@ class OverviewMixin(SearchToolsBase):
             return legacy
         return await self._assemble_overview(inputs, slices)
 
-    async def _send_component_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
+    async def _send_component_overview(self) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/overview`` command over the per-client WebSocket."""
         ws = await get_websocket_client(
             url=self._client.base_url,
             token=self._client.token,
             verify_ssl=getattr(self._client, "verify_ssl", None),
         )
-        return await ws.send_command(
-            "ha_mcp_tools/overview",
-            **_build_component_overview_request(inputs),
-        )
+        return await ws.send_command("ha_mcp_tools/overview")
 
     async def _assemble_overview(
         self, inputs: _OverviewInputs, prefetched: _OverviewSlices | None

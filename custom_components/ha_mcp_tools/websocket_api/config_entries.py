@@ -219,15 +219,6 @@ async def _config_entries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     return _do_config_entries(hass, msg, **await _config_entries_prep(hass, msg))
 
 
-FLAGS: tuple[str, ...] = (
-    # Select the first enabled, non-ignored entry and report whether it is loaded.
-    "config_entries_first_enabled",
-    # Include scrubbed subentry data on request.
-    "config_entries_subentry_data",
-    # Apply Core's integration type filter to the entry list.
-    "config_entries_type_filter",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="config_entries",
@@ -239,6 +230,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("type_filter"): [str],
         },
         handler=_config_entries,
-        capability="config_entries",
     ),
 )

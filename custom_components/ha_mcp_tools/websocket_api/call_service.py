@@ -22,7 +22,7 @@ _LOGGER = logging.getLogger(__package__)
 
 
 # =============================================================================
-# ha_mcp_tools/call_service  (the first WRITE capability — Phase 3, issue #1813)
+# ha_mcp_tools/call_service  (the first WRITE command — Phase 3, issue #1813)
 # =============================================================================
 async def _call_service(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Dispatch and report the observed state changes.
@@ -607,6 +607,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("expected_state"): vol.Any(str, None),
         },
         handler=_call_service,
-        capability="call_service",
     ),
 )

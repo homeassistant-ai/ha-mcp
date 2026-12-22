@@ -210,6 +210,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("item_id"): str,
         },
         handler=_trace_context,
-        capability="trace_context",
     ),
 )

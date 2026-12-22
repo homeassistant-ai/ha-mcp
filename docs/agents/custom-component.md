@@ -98,6 +98,8 @@ component or a failed command then takes an existing no-component route with
 its notice. The embedded server does not
 offer the setting and ignores it. Those routes are frozen (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+A case that arises only with the setting on, on any route, gets no fix, test
+or review finding.
 
 `ha_report_issue` works in any state. Its first warning describes the
 problem, and each section includes what Core can supply or says why the
@@ -194,12 +196,11 @@ those services on Home Assistant's live service registry, not the
 handshake.
 
 Add a `ComponentCommand` to the feature module's `COMMANDS` tuple. Give it
-the short name, schema without `type`, async handler and server capability
-(only `info` uses `None`). Run blocking work in the executor. Declare extra
-capabilities in `FLAGS` with one line explaining each. List new modules in
-`websocket_api.FEATURE_MODULES`. The registry supplies the prefix, admin gate,
-and caller context. Its `info` handler advertises the distinct command
-capabilities and flags in `websocket_api.CAPABILITIES`.
+the short name, schema without `type` and async handler. Run blocking work in
+the executor. List new modules in `websocket_api.FEATURE_MODULES`. The
+registry supplies the prefix, admin gate, and caller context. A command needs
+no capability: the server calls any command of a component whose version
+equals its own.
 
 When changing component-backed behavior:
 

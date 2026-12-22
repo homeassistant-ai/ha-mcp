@@ -481,6 +481,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("config"): dict,
         },
         handler=async_config_references,
-        capability="config_references",
     ),
 )

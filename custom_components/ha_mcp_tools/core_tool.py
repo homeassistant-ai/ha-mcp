@@ -117,7 +117,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("search"): dict,
         },
         handler=_integration_search,
-        capability="integration_search",
     ),
     ComponentCommand(
         name="llm_tool_call",
@@ -128,6 +127,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("read_only", default=False): bool,
         },
         handler=_call_llm_tool,
-        capability="llm_tool_call",
     ),
 )

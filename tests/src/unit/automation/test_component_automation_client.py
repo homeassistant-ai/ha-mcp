@@ -9,11 +9,9 @@ replies are the component's, delivered by Core's WebSocket API.
 from __future__ import annotations
 
 import logging
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from homeassistant.core import HomeAssistant
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import automation_config
@@ -23,7 +21,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools import component_api, component_automation, component_config_reads
 
-from .._component_core import ws_call, ws_result
+from .._component_core import ws_call
 from .._component_frames import BOTH_SETTINGS
 from .._tool_errors import rejected_call_body
 
@@ -126,12 +124,6 @@ class TestFallbacks:
 
 
 class TestCrossSeam:
-    async def test_server_gates_on_the_capability_the_component_advertises(
-        self, hass: HomeAssistant, component_ws: MockHAClientWebSocket
-    ) -> None:
-        info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert component_automation.COMMAND in info["capabilities"]
-
     async def test_server_sends_the_command_the_component_registers(
         self, component_ws: MockHAClientWebSocket
     ) -> None:

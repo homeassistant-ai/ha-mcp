@@ -39,14 +39,7 @@ async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
         if not component_supports(caps):
             return None
         assert caps is not None
-        advertised = caps.limits.get("max_results", 500)
-        limit = (
-            min(advertised, 500)
-            if isinstance(advertised, int)
-            and not isinstance(advertised, bool)
-            and advertised > 0
-            else 500
-        )
+        limit = caps.limits["max_results"]
         async with asyncio.timeout(CONFIG_SCAN_TIMEOUT):
             ws = await get_websocket_client(
                 url=client.base_url,

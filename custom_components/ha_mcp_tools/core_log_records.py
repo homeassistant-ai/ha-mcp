@@ -57,6 +57,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("text"): vol.All(str, vol.Length(max=1_000_000)),
         },
         handler=_core_log_records,
-        capability="core_log_records",
     ),
 )

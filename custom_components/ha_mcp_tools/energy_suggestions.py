@@ -144,6 +144,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="energy_suggestions",
         schema={},
         handler=_energy_suggestions,
-        capability="energy_suggestions",
     ),
 )

@@ -37,17 +37,13 @@ def _registered_schema(hass: HomeAssistant, command: str) -> Any:
 async def test_info_advertises_the_handshake_contract(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """The server negotiates every component command from this one reply."""
+    """The server checks the component's version from this one reply."""
     await hass.config.async_set_time_zone("America/New_York")
 
     info = await ws_result(component_ws, "ha_mcp_tools/info")
 
     assert info["schema_version"] == 1
     assert info["component_version"] == COMPONENT_VERSION
-    assert info["capabilities"] == list(websocket_api.CAPABILITIES)
-    # config_get was withdrawn before release (raw_config freshness lags the
-    # config file between write and reload) — it must not be advertised.
-    assert "config_get" not in info["capabilities"]
     assert info["limits"] == {"max_results": 500, "max_body_bytes": 1_000_000}
     assert info["timezone"] == "America/New_York"
 
@@ -98,14 +94,6 @@ async def test_stale_config_get_is_not_registered(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     assert "ha_mcp_tools/config_get" not in _registered(hass)
-
-
-def test_every_capability_has_a_provider() -> None:
-    for command in websocket_api.COMMANDS:
-        if command.name == "info":
-            assert command.capability is None
-        else:
-            assert command.capability
 
 
 async def test_a_non_admin_is_refused_every_command(
@@ -186,11 +174,6 @@ async def test_an_admin_can_read_component_results(
                 "offset": 0,
             },
         ),
-        (
-            "ha_mcp_tools/overview",
-            {},
-            {"include_notifications": True, "include_repairs": True},
-        ),
         ("ha_mcp_tools/helpers_list", {}, {"include_flow_helpers": True}),
         # Device-only reads stay minimal.
         ("ha_mcp_tools/device_get", {"device_id": "d1"}, {"include_entities": False}),
@@ -200,7 +183,6 @@ async def test_an_admin_can_read_component_results(
             {
                 "include_states": True,
                 "include_entities": True,
-                "include_issues": True,
                 "include_config_entries": True,
             },
         ),

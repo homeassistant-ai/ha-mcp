@@ -295,6 +295,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         },
         handler=_log_time_window,
-        capability="log_time_window",
     ),
 )

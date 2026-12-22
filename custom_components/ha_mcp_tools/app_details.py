@@ -73,6 +73,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_app_details,
-        capability="app_details",
     ),
 )

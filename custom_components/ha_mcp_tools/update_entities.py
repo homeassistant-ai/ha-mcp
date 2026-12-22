@@ -96,6 +96,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("entity_id"): str,
         },
         handler=_update_entities,
-        capability="update_entities",
     ),
 )

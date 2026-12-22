@@ -100,7 +100,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="oauth_callbacks",
         schema={},
         handler=_oauth_callbacks,
-        capability="oauth_callbacks",
     ),
     ComponentCommand(
         name="oauth_callbacks_update",
@@ -109,6 +108,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Exclusive("reset", "change"): True,
         },
         handler=_oauth_callbacks_update,
-        capability="oauth_callbacks",
     ),
 )

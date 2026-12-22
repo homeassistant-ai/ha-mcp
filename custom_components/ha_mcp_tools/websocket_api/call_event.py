@@ -45,6 +45,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("event_data"): dict,
         },
         handler=_call_event,
-        capability="call_event",
     ),
 )

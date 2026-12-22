@@ -135,6 +135,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_core_log_window,
-        capability="core_log_window",
     ),
 )

@@ -556,9 +556,7 @@ async def _forward_tool_call(
                 _init,
             ),
         ):
-            exposed, _pinned, _stamped = partition_tools(
-                (await session.list_tools()).tools
-            )
+            exposed, _pinned = partition_tools((await session.list_tools()).tools)
             if name not in {tool.name for tool in exposed}:
                 return None
             result = await session.call_tool(name, arguments)
@@ -661,7 +659,7 @@ class HaMcpLlmApi(llm.API):
                 f"Could not reach the in-process HA-MCP server: {err}"
             ) from err
 
-        exposed, pinned, stamped = partition_tools(list_result.tools)
+        exposed, pinned = partition_tools(list_result.tools)
         # Never mirror or search a server-side tool that shares a synthesized
         # meta-tool's name (the server's own tool-search mode registers an
         # ha_search_tools) — one name, one behavior. The call proxies stay:
@@ -671,12 +669,6 @@ class HaMcpLlmApi(llm.API):
             for t in exposed
             if t.name != _CALL_TOOL_NAME and not _is_server_search_tool(t.name)
         ]
-        if not stamped:
-            _LOGGER.warning(
-                "The running server does not stamp LLM-API exposure metadata; "
-                "applying the component's built-in conservative deny-list "
-                "instead of the per-tool settings."
-            )
 
         prompt = init_result.instructions or _FALLBACK_API_PROMPT
         # full is the explicit opt-in; anything else — including an unknown
@@ -754,12 +746,9 @@ class HaMcpLlmApi(llm.API):
                 "name": tool.name,
                 "description": tool.description or "",
                 "input_schema": schema,
+                # The server renders the compact params line (#2633).
+                "params": _tool_meta_namespace(tool)[META_PARAMS_KEY],
             }
-            # The server renders the compact params line (#2633); a server
-            # that predates the stamp leaves the hit without one.
-            params = (_tool_meta_namespace(tool) or {}).get(META_PARAMS_KEY)
-            if isinstance(params, str):
-                entry["params"] = params
             catalog.append(entry)
             if tool.name in pinned:
                 parameters = self._convert_parameters(tool, schema)

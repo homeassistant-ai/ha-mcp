@@ -80,6 +80,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("integration"): str,
         },
         handler=_entries,
-        capability="system_log_entries",
     ),
 )

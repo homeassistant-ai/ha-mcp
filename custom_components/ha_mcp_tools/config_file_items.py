@@ -256,6 +256,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("paths"): [str],
         },
         handler=_load,
-        capability="config_file_items",
     ),
 )

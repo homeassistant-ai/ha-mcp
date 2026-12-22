@@ -104,7 +104,7 @@ def do_search(  # noqa: PLR0915
     area_filter = params.get("area_filter")
     state_filter = params.get("state_filter")
     membership_requested = bool(params.get("result_fields"))
-    # Opt-in visibility filter (search_visibility capability). A non-empty dict of
+    # Opt-in visibility filter. A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
     visibility = params.get("visibility")
 
@@ -118,7 +118,7 @@ def do_search(  # noqa: PLR0915
     # hidden_entity_ids warnings).
     visibility_warnings: list[str] = []
     hidden: set[str] = set()
-    # The wire's ``enforce`` (search_visibility_enforce): also omit the config
+    # The wire's ``enforce``: also omit the config
     # records that reference a hidden entity, before counts/pagination.
     enforce = isinstance(visibility, Mapping) and bool(visibility.get("enforce"))
     if (
@@ -839,27 +839,6 @@ def _visibility_param_schema() -> Any:
     return vol.Schema(schema)
 
 
-FLAGS: tuple[str, ...] = (
-    # Apply location and state filters before pagination and accept any result window.
-    "search_unified",
-    # Include saved automation and script bodies from the editor files.
-    "search_editor_bodies",
-    # Find entity IDs in config entry data and options.
-    "search_entry_references",
-    # Include disabled registry entities on request.
-    "search_disabled_entities",
-    # Allow result_fields to request is_group and member_entity_ids.
-    "search_entity_membership",
-    # Search matches and returns Core's composed name, also shown in overview.
-    "entity_composed_name",
-    # Filter hidden entities before counting and paginating results.
-    "search_visibility",
-    # Let allowlist matches override category, hidden and Assist filters.
-    "search_visibility_allowlist_authorization",
-    # Omit config records that reference hidden entities when enforce is set.
-    "search_visibility_enforce",
-)
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="search",
@@ -881,7 +860,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("visibility"): _visibility_param_schema(),
         },
         handler=_search,
-        capability="search",
     ),
     ComponentCommand(
         name="hidden_entities",
@@ -889,6 +867,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("visibility"): _visibility_param_schema(),
         },
         handler=_hidden_entities,
-        capability="hidden_entities",
     ),
 )

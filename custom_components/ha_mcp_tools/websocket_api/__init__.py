@@ -1,20 +1,18 @@
 """In-process WebSocket command surface for the ha_mcp_tools component.
 
 This module registers versioned ``ha_mcp_tools/*`` WebSocket commands that the
-ha-mcp server calls in-process (same HA core, no REST/WS round-trips) behind a
-capability gate. The info handshake advertises command capabilities and
-feature flags. The handshake itself needs no capability.
+ha-mcp server calls in-process (same HA core, no REST/WS round-trips). The
+server uses them only when the component's version equals its own.
 
-* ``ha_mcp_tools/info`` — the handshake: ``schema_version`` + ``capabilities[]``
-  + ``component_version`` + advisory ``limits`` + the instance ``timezone``
-  (an additive field consumers detect by presence — no capability entry). One
-  cached probe tells the server which commands are live (capability
-  negotiation, NOT a version floor).
+* ``ha_mcp_tools/info`` — the handshake: ``schema_version`` +
+  ``component_version`` + advisory ``limits`` + the instance ``timezone``. One
+  cached probe tells the server whether the component is installed and of its
+  own version.
 * ``ha_mcp_tools/search`` — a unified in-process search over live registries and
   states, joined and scored, mirroring today's ``ha_search`` response envelope.
-  The search_entity_membership flag gates opt-in generic group metadata.
-  The search_unified flag covers area/floor resolution, state filtering before
-  pagination, queryless listing, and search windows beyond the advisory limit.
+  ``result_fields`` opts in to generic group metadata. It resolves areas and
+  floors, filters states before pagination, and serves queryless listings and
+  windows beyond the advisory limit.
 * ``ha_mcp_tools/hidden_entities`` — the entity_ids a visibility filter hides,
   resolved as the search does, for the reads the server filters itself.
 * ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
@@ -22,9 +20,8 @@ feature flags. The handshake itself needs no capability.
   settings tool on a sensor's options. See ``entity_settings.py``.
 * ``ha_mcp_tools/overview`` — the raw in-process reads the server's
   ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
-  services, entity/device/area registries, ``hass.config``, persistent
-  notifications, repairs issues) in one call, so the server builds its existing
-  overview envelope with no extra HA round-trips.
+  services, entity/device/area registries, ``hass.config``) in one call; the
+  server reads notifications and repairs from Core's own commands.
 * ``ha_mcp_tools/helpers_list`` — collection helpers (the stored items
   ``<type>/list`` returns) and flow helpers (``ConfigEntry.options``/``title``/``entry_id``,
   never ``entry.data``), each with its current entity_id and name from the
@@ -108,18 +105,10 @@ feature flags. The handshake itself needs no capability.
   pagination over the payload. No ``query`` coarse-filter (a per-service superset of
   the server's concatenation-based filter cannot be built cheaply, and no consumer
   forwards ``query``).
-* ``ha_mcp_tools/reference_data`` — the service index + entity-id universe the
-  config-reference validator of servers released before ``config_references``
-  consumes (kept for them): ``{services: [{domain, services:{name:{}}}],
-  entity_ids: [...]}``. The ``services`` shape is the REST ``/api/services`` list
-  (bodies are empty dicts — those validators index only the names);
-  ``entity_ids`` is every ``hass.states.async_all()`` id. With
-  ``include_targets`` (flag ``reference_data_targets``) it adds the device,
-  area, floor and label registry ids, for their target checks. Pure, no prep.
 * ``ha_mcp_tools/automation_config`` — Core's automation validator run on a
   proposed config (``validate``: Core's ``validation_status`` and humanized
   error), Core's trigger/condition descriptions (``describe``), and an
-  automation's or, with ``domain: "script"`` (capability ``script_lookup``), a
+  automation's or, with ``domain: "script"``, a
   script's registry row, validation repair issue and references (``lookup``).
   See ``automation_config.py``.
 * ``ha_mcp_tools/config_references`` — a proposed automation, script or scene
@@ -195,7 +184,7 @@ feature flags. The handshake itself needs no capability.
   Core's public ``trace/contexts`` (a run's own context) as its
   component-absent fallback; a parent context there is a not-found that names
   this command.
-* ``ha_mcp_tools/search`` (``search_visibility`` capability) — the search command
+* ``ha_mcp_tools/search`` — the search command
   additionally accepts a raw ``visibility`` config dict; when present it excludes
   the server's opt-in hidden entities before counts/pagination (the pure
   :func:`_visibility_hidden_set` mirrors the server's ``hidden_entity_ids``, with
@@ -216,7 +205,7 @@ feature flags. The handshake itself needs no capability.
   event type travels in the message body, so Core accepts the same names its
   WebSocket ``fire_event`` command does; the server keeps ``state_changed`` on
   its REST path because ``APIEventView`` rebuilds that payload's state dicts.
-* ``ha_mcp_tools/call_service`` — the FIRST write capability. Fires exactly one
+* ``ha_mcp_tools/call_service`` — the FIRST write command. Fires exactly one
   ``hass.services.async_call`` in-process and returns the REAL pre→post state
   transition for the target ``entity_ids`` — event-confirmed via an
   ``EVENT_STATE_CHANGED`` listener registered BEFORE the dispatch (closing the
@@ -238,7 +227,7 @@ feature flags. The handshake itself needs no capability.
   by each target's state that is none of them, and a response Core rejects after the service ran comes back as ``response_error``.
   A ``HomeAssistantError`` such a call raises comes back as ``service_error``
   (``translation_key``, ``message``): it may have run.
-* ``ha_mcp_tools/bulk_call_service`` — the BATCH write capability (D5a). One frame
+* ``ha_mcp_tools/bulk_call_service`` — the BATCH write command (D5a). One frame
   runs the D1 ``ha_mcp_tools`` domain block for EVERY operation FIRST, before any
   dispatch or listener: a batch is fail-closed — one refused op raises the whole
   frame and NOTHING dispatches, so no partial batch can smuggle a
@@ -283,17 +272,15 @@ feature flags. The handshake itself needs no capability.
   ``HomeAssistantError`` rather than silently returning an empty result.
 * ``ha_mcp_tools/system_snapshot`` — one consistent synchronous pass over the
   live objects the health path reads: ``config_entries`` (identity fields only —
-  no options/subentries), ``issues`` (the ``_overview_repairs`` slice),
-  ``entities`` (the ``registry_lookup`` row shape), ``states``
+  no options/subentries), ``entities`` (the ``registry_lookup`` row shape), ``states``
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches
   (optionally narrowed by ``domain`` / ``platform``, or by ``config_scene``
-  to the ``homeassistant`` platform's scenes, flag
-  ``entity_lookup_config_scene``), returned as
+  to the ``homeassistant`` platform's scenes), returned as
   ``{matches: [{entity_id, unique_id, platform, domain, config_entry_id,
   categories, disabled_by, hidden_by, loaded}]}``, ``loaded`` whether the
-  domain's entity component holds the entity (flag ``entity_lookup_loaded``).
+  domain's entity component holds the entity.
   Multiple matches across platforms are all returned; the server picks. The in-process read is authoritative
   immediately (no registry-write settle retry).
 * ``ha_mcp_tools/entity_users`` — the automations and scripts Core finds
@@ -320,9 +307,8 @@ get tools (issue #2632).
 
 Design notes that are load-bearing:
 
-* **Capability negotiation, not version-lockstep.** ``CAPABILITIES`` combines
-  command gates and feature flags. The server asks "do you support ``search``?" rather than "are you >= X". The
-  manifest version is reported for display only.
+* **Version lockstep.** Server and component release at one version, and the
+  server refuses a component whose ``component_version`` differs from its own.
 * **Data minimization.** Flow-helper indexing reads ``ConfigEntry.options`` /
   ``title`` only — **never** ``ConfigEntry.data`` (integration credentials).
 * **Search result bodies come from saved editor definitions.** Search matches
@@ -345,9 +331,9 @@ Design notes that are load-bearing:
   loop; the first two also ask Core's loader for the helper flows when flow
   helpers are in scope.
 
-Feature modules live here or in the parent package. Each exports COMMANDS,
-FLAGS, or both. This registry owns the info handshake and combines the
-declarations in FEATURE_MODULES.
+Feature modules live here or in the parent package. Each exports COMMANDS.
+This registry owns the info handshake and combines the declarations in
+FEATURE_MODULES.
 The shared wrapper adds the command type, admin gate and caller context.
 Return seam.PreSerializedResult for a payload already encoded off the loop.
 
@@ -475,11 +461,10 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
 
 
 async def _info(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """Report the commands and flags available on either entry."""
+    """Report the component's version, which the server requires to equal its own."""
     return {
         "schema_version": SCHEMA_VERSION,
         "component_version": COMPONENT_VERSION,
-        "capabilities": list(CAPABILITIES),
         "limits": dict(LIMITS),
         "timezone": _config_time_zone(hass),
     }
@@ -490,19 +475,12 @@ def _config_time_zone(hass: HomeAssistant) -> str:
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
-    ComponentCommand(name="info", schema={}, handler=_info, capability=None),
+    ComponentCommand(name="info", schema={}, handler=_info),
     *(
         command
         for module in FEATURE_MODULES
         for command in getattr(module, "COMMANDS", ())
     ),
-)
-FLAGS: tuple[str, ...] = tuple(
-    flag for module in FEATURE_MODULES for flag in getattr(module, "FLAGS", ())
-)
-CAPABILITIES = sorted(
-    {command.capability for command in COMMANDS if command.capability is not None}
-    | set(FLAGS)
 )
 
 
@@ -548,9 +526,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
         )
     loaded_config.async_follow_loads(hass)
     _LOGGER.debug(
-        "Registered ha_mcp_tools WS commands: schema_version=%s capabilities=%s",
+        "Registered %s ha_mcp_tools WS commands: schema_version=%s",
+        len(COMMANDS),
         SCHEMA_VERSION,
-        CAPABILITIES,
     )
 
 

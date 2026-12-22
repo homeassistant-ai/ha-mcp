@@ -9,7 +9,6 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import issue_registry as ir
 
 from ..component_command import ComponentCommand
 from ..helper_collections import storage_helper_domains
@@ -28,13 +27,11 @@ from .registry import (
     _iso,
     _iter_config_entries,
     _iter_states,
-    _mapping_values,
     _plainify,
     _reg_entity,
     _reg_name,
     _RegistryView,
     _resolve_registries,
-    _safe,
     _state_as_dict,
     _state_get,
 )
@@ -274,12 +271,11 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
 
     NOT the assembled overview envelope — the RAW slices the server's
     ``get_system_overview`` + ``ha_get_overview`` wrapper fetch today (states,
-    services, entity/device/area registries, ``hass.config``, persistent
-    notifications, repairs issues). The server runs its existing overview logic
-    over these, so detail_level / domains / pagination stay server-side and no
-    logic is duplicated (or drifts) in the component. Registries are BARE lists
-    (not the ``{success, result}`` WS wrapper); the server adapts. Collapses the
-    ~8 round-trips to one in-process call.
+    services, entity/device/area registries, ``hass.config``). The server runs
+    its existing overview logic over these, so detail_level / domains /
+    pagination stay server-side and no logic is duplicated (or drifts) in the
+    component. Registries are BARE lists (not the ``{success, result}`` WS
+    wrapper); the server adapts. One in-process call replaces a round-trip each.
 
     ``slice_errors`` names any slice whose accessor RAISED (empty list when
     clean). A missing/None registry degrades to an empty slice WITHOUT an entry —
@@ -288,9 +284,6 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     back to its legacy REST read for just that slice instead of trusting the
     empty value.
     """
-    include_notifications = params.get("include_notifications", True)
-    include_repairs = params.get("include_repairs", True)
-
     view = _resolve_registries(hass)
     slice_errors: list[str] = []
 
@@ -315,14 +308,6 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
             "area_registry", lambda: _overview_area_registry(view), []
         ),
         "config": _slice("config", lambda: _overview_config(hass), {}),
-        "notifications": _slice(
-            "notifications", lambda: _overview_notifications(hass), []
-        )
-        if include_notifications
-        else [],
-        "repairs": _slice("repairs", lambda: _overview_repairs(hass), [])
-        if include_repairs
-        else [],
     }
     result["slice_errors"] = slice_errors
     return result
@@ -461,74 +446,6 @@ def _overview_config(hass: HomeAssistant) -> dict[str, Any]:
     return {k: _plainify(raw[k]) for k in keys if k in raw}
 
 
-def _overview_notifications(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Active persistent notifications (``persistent_notification/get`` shape)."""
-    store = getattr(hass, "data", None)
-    data = store.get("persistent_notification") if isinstance(store, Mapping) else None
-    return [
-        {
-            "notification_id": _field(note, "notification_id"),
-            "title": _field(note, "title"),
-            "message": _field(note, "message"),
-            "created_at": _iso(_field(note, "created_at")),
-        }
-        for note in _notification_values(data)
-    ]
-
-
-def _field(obj: Any, key: str) -> Any:
-    """Read ``key`` from a mapping (``.get``) or an object (``getattr``)."""
-    if isinstance(obj, Mapping):
-        return obj.get(key)
-    return getattr(obj, key, None)
-
-
-def _notification_values(data: Any) -> list[Any]:
-    """Notification records: ``{id: note}`` mapping values, or a bare list."""
-    if isinstance(data, Mapping):
-        return list(data.values())
-    if isinstance(data, list):
-        return list(data)
-    return []
-
-
-def _overview_repairs(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """The issues HA core's ``repairs/list_issues`` lists, with its fields.
-
-    The server filters and projects them itself, as it does core's reply.
-    Like ``ws_list_issues``, it skips inactive entries (the stubs a restart
-    reloads until the integration raises the issue again) and the ones the
-    registry hides (``async_is_hidden``: its config entry is disabled).
-    ``ignored`` is derived from ``dismissed_version``, as core's list does.
-    """
-    registry = _safe(ir.async_get, hass)
-    issues = getattr(registry, "issues", None) if registry is not None else None
-    out: list[dict[str, Any]] = []
-    for issue in _mapping_values(issues):
-        if getattr(issue, "active", True) is False or registry.async_is_hidden(issue):
-            continue
-        dismissed = getattr(issue, "dismissed_version", None)
-        out.append(
-            {
-                "issue_id": getattr(issue, "issue_id", None),
-                "domain": getattr(issue, "domain", None),
-                "severity": _enum_value(getattr(issue, "severity", None)),
-                "translation_key": getattr(issue, "translation_key", None),
-                "translation_placeholders": _plainify(
-                    getattr(issue, "translation_placeholders", None)
-                ),
-                "ignored": dismissed is not None,
-                "dismissed_version": dismissed,
-                "is_fixable": getattr(issue, "is_fixable", None),
-                "breaks_in_ha_version": getattr(issue, "breaks_in_ha_version", None),
-                "created": _iso(getattr(issue, "created", None)),
-                "issue_domain": getattr(issue, "issue_domain", None),
-                "learn_more_url": getattr(issue, "learn_more_url", None),
-            }
-        )
-    return out
-
-
 # =============================================================================
 # ha_mcp_tools/states
 # =============================================================================
@@ -578,12 +495,8 @@ async def _states(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="overview",
-        schema={
-            vol.Optional("include_notifications", default=True): bool,
-            vol.Optional("include_repairs", default=True): bool,
-        },
+        schema={},
         handler=_overview,
-        capability="overview",
     ),
     ComponentCommand(
         name="helpers_list",
@@ -592,7 +505,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("include_flow_helpers", default=True): bool,
         },
         handler=_helpers_list,
-        capability="helpers_list",
     ),
     ComponentCommand(
         name="states",
@@ -600,6 +512,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("entity_ids"): [str],
         },
         handler=_states,
-        capability="states",
     ),
 )

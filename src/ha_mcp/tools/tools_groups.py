@@ -162,7 +162,6 @@ class GroupTools:
             snapshot = await ask_component(
                 self._client,
                 "system_snapshot",
-                include_issues=False,
                 include_config_entries=False,
                 include_entities=False,
                 include_states=True,

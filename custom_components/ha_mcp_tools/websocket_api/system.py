@@ -15,7 +15,6 @@ from ..const import (
     DOMAIN,
     ENTRY_TYPE_SERVER,
 )
-from .overview import _overview_repairs
 from .registry import (
     _all_entity_entries,
     _entity_partial_dict,
@@ -46,7 +45,7 @@ async def _template_diagnose(
 def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     """One consistent synchronous pass over the live objects the health path reads.
 
-    ``{config_entries: [...], issues: [...], entities: [...], states: [...]}`` —
+    ``{config_entries: [...], entities: [...], states: [...]}`` —
     every section read from the live in-memory objects in a SINGLE synchronous
     handler call, which is the point: it collapses the server's former 3x
     ``config_entries/get`` fetches (a TOCTOU where entries changed mid-read) into
@@ -58,7 +57,6 @@ def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       ``title`` / ``state`` / ``source`` / ``disabled_by``); the health view does
       not need ``options`` / ``subentries`` (and skipping them avoids the secret
       scrub here).
-    * ``issues`` — the ``_overview_repairs`` slice, reused verbatim.
     * ``entities`` — the ``registry_lookup`` row shape (``as_partial_dict``).
     * ``states`` — ``State.as_dict()`` per state, with the live ``last_reported``.
     """
@@ -68,9 +66,6 @@ def _do_system_snapshot(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
         [_config_entry_identity_row(e) for e in _iter_config_entries(hass)]
         if params.get("include_config_entries", True)
         else []
-    )
-    result["issues"] = (
-        _overview_repairs(hass) if params.get("include_issues", True) else []
     )
     result["entities"] = (
         [
@@ -164,17 +159,14 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         schema={
             vol.Optional("include_states", default=True): bool,
             vol.Optional("include_entities", default=True): bool,
-            vol.Optional("include_issues", default=True): bool,
             vol.Optional("include_config_entries", default=True): bool,
         },
         handler=_system_snapshot,
-        capability="system_snapshot",
     ),
     ComponentCommand(
         name="server_entry",
         schema={},
         handler=_server_entry,
-        capability="server_entry",
     ),
     ComponentCommand(
         name="template_diagnose",
@@ -187,6 +179,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
         },
         handler=_template_diagnose,
-        capability="template_diagnose",
     ),
 )

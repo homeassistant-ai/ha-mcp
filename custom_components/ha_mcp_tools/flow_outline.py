@@ -92,6 +92,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("flow"): vol.In(("config", "options")),
         },
         handler=async_flow_outline,
-        capability="flow_outline",
     ),
 )

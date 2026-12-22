@@ -47,8 +47,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Key under tools/list ``_meta`` (and the key inside it) the custom component
-# filters on. The component treats an ABSENT stamp as "server too old for
-# per-tool exposure" and falls back to its own conservative deny-list.
+# filters on.
 META_NAMESPACE = "ha_mcp"
 META_EXPOSED_KEY = "llm_api_exposed"
 META_PINNED_KEY = "pinned"

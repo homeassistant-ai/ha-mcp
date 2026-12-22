@@ -386,7 +386,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="helper_schemas",
         schema={},
         handler=_helper_schemas,
-        capability="helper_schemas",
     ),
     ComponentCommand(
         name="helpers_named",
@@ -395,7 +394,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("name"): str,
         },
         handler=_helpers_named,
-        capability="helpers_named",
     ),
     ComponentCommand(
         name="helper_item",
@@ -405,7 +403,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Exclusive("item_id", "target"): str,
         },
         handler=_helper_item,
-        capability="helper_item",
     ),
     ComponentCommand(
         name="helper_write",
@@ -417,6 +414,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("registry"): _REGISTRY_FIELDS,
         },
         handler=_helper_write,
-        capability="helper_write",
     ),
 )

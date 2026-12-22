@@ -38,6 +38,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("lines"): vol.All(int, vol.Range(min=1, max=2000)),
         },
         handler=_fault_log,
-        capability="fault_log",
     ),
 )

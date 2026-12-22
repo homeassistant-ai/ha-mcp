@@ -162,12 +162,6 @@ async def _logbook_events(
     return PreSerializedResult(payload=payload)
 
 
-FLAGS: tuple[str, ...] = (
-    # The page option bounds recorder reads within the requested logbook filters.
-    "logbook_scoped_pages",
-)
-
-
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="logbook_events",
@@ -191,6 +185,5 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             },
         },
         handler=_logbook_events,
-        capability="logbook_events",
     ),
 )
