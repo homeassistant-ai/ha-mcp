@@ -718,8 +718,8 @@ def _registry_enrichment(view: _RegistryView, entity_id: str) -> dict[str, Any]:
     if dev is not None:
         dev_row = _device_dict_repr(dev) or {}
         labels |= set(dev_row.get("labels") or [])
-        for attr in ("name_by_user", "name", "manufacturer", "model"):
-            val = dev_row.get(attr)
+        for key in ("name_by_user", "name", "manufacturer", "model"):
+            val = dev_row.get(key)
             if val:
                 dev_texts.append(str(val))
 
