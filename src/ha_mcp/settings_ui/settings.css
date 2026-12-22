@@ -82,6 +82,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     padding: 0 16px;
     height: 56px;
     background: var(--header-bg);
@@ -91,16 +92,23 @@
     z-index: 10;
     box-shadow: var(--header-shadow);
     flex-shrink: 0;
+    /* The title and the two header selects are nowrap by nature; without a
+       shrinkable floor the row keeps its intrinsic width and pushes the page
+       wider than the viewport on a phone. */
+    min-width: 0;
   }
-  .header-inner { display: flex; align-items: center; gap: 12px; }
+  .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
   .header h1 {
     font-size: 1.25rem;
     font-weight: 400;
     color: var(--header-text);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
-  .header-actions { display: flex; align-items: center; gap: 12px; }
+  .header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
 
   /* ── STATUS LIVE REGIONS ─────────────────────────────────────────────── */
   /* The old grey status pills are gone (HA doesn't park a persistent chip
@@ -871,14 +879,19 @@
   .a11y-contrast-warning { color: var(--warning); font-size: 0.8rem; margin-top: 10px; }
 
   /* ── THEME CONTROL (in header) ───────────────────────────────────────── */
-  .theme-control { display: inline-flex; align-items: center; gap: 6px; }
-  .theme-control-label { font-size: 0.75rem; color: var(--header-text); opacity: 0.7; }
+  .theme-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .theme-control-label { font-size: 0.75rem; color: var(--header-text); opacity: 0.7; white-space: nowrap; }
   .theme-toggle {
     background: color-mix(in srgb, var(--header-text) 12%, transparent);
     color: var(--header-text);
     border: 1px solid color-mix(in srgb, var(--header-text) 25%, transparent);
     border-radius: 4px;
     padding: 4px 8px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
+    /* A <select> defaults to the widest option it holds, which is what put the
+       header past the viewport edge; let it shrink and clip its own text. */
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
   }
   /* The closed control sits on the header and uses the header text colour, so
      it stays legible whether the header is dark (dark theme) or light (light
@@ -1017,6 +1030,25 @@
     .header h1 { font-size: 1.0625rem; }
     .panel { padding-top: 20px; }
     .policy-pending-args { max-height: 30vh; }
+
+    /* Toolbar: the title and the two selects cannot share one 360px line. Let
+       the row wrap onto two lines and cap each selector at half the width so
+       a long label (Hebrew, German) cannot set the header's width again. */
+    .header {
+      height: auto;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 12px;
+    }
+    .header h1 { white-space: normal; }
+    .header-actions { flex-wrap: wrap; gap: 8px; width: 100%; }
+    .theme-control { flex: 1 1 0; }
+    .theme-toggle { flex: 1 1 auto; }
+
+    /* The tab strip uses negative page margins so its scroll edge runs from
+       screen edge to screen edge. On a phone the 12px gutter above is
+       narrower than that -16px, which alone pushed the page 4px wide. */
+    .tabs { margin: 0 -12px; padding: 0 12px; }
 
     /* One control per line, aligned under its label + help. */
     .feature-row,

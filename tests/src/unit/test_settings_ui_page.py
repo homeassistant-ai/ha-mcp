@@ -187,3 +187,64 @@ class TestPolicyScopeNotice:
 
         assert "ha_call_event" in notice
         assert "ha_call_service" in notice
+
+
+class TestNarrowHeaderFitsTheViewport:
+    """#3472: the toolbar set the page's minimum width on a phone viewport.
+
+    ``.header`` is a ``space-between`` flex row whose title and two selects are
+    one line each, so the row kept its intrinsic width and the page scrolled
+    sideways: 60px of overflow at 360px wide, 100px at 320px, with the Theme
+    select cut off at the right edge (reported as an empty black band).
+    """
+
+    @staticmethod
+    def _declarations(css: str, selector: str) -> dict[str, str]:
+        """Merge the declarations of every rule that lists ``selector`` exactly."""
+        merged: dict[str, str] = {}
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if selector not in {part.strip() for part in selectors.split(",")}:
+                continue
+            for declaration in body.split(";"):
+                prop, _, value = declaration.partition(":")
+                if value.strip():
+                    merged[prop.strip()] = value.strip()
+        return merged
+
+    @pytest.fixture
+    def css(self, page: str) -> str:
+        joined = "".join(re.findall(r"<style[^>]*>(.*?)</style>", page, re.S))
+        return re.sub(r"/\*.*?\*/", "", joined, flags=re.S)
+
+    def test_the_header_and_its_selects_can_shrink(self, css: str) -> None:
+        """A flex item floors at its content width unless ``min-width`` says so."""
+        for selector in (
+            ".header",
+            ".header-inner",
+            ".header-actions",
+            ".theme-control",
+            ".theme-toggle",
+        ):
+            declared = self._declarations(css, selector)
+            assert declared.get("min-width") == "0", selector
+
+    def test_the_narrow_header_stacks_instead_of_overflowing(self, css: str) -> None:
+        """Below 640px the title takes one line and the two selects the next."""
+        narrow = css.split("@media (max-width: 640px)", 1)[1]
+
+        header = self._declarations(narrow, ".header")
+
+        assert header.get("flex-wrap") == "wrap"
+        assert header.get("height") == "auto"
+
+    def test_the_narrow_tab_strip_uses_the_page_gutter(self, css: str) -> None:
+        """The strip's negative margin has to cancel the phone page padding."""
+        narrow = css.split("@media (max-width: 640px)", 1)[1]
+
+        main = self._declarations(narrow, "main")
+        tabs = self._declarations(narrow, ".tabs")
+
+        gutter = re.search(r"0 (\d+px)", main["padding"])
+        assert gutter is not None
+        assert tabs["margin"] == f"0 -{gutter[1]}"
+        assert tabs["padding"] == f"0 {gutter[1]}"
