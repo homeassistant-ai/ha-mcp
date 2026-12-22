@@ -528,7 +528,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
             hass, _build_handler(schema, command.handler)
         )
     loaded_config.async_follow_loads(hass)
-    yaml_settings.async_follow_reloads(hass)
+    yaml_settings.loaded_from_yaml(hass)
     _LOGGER.debug(
         "Registered %s ha_mcp_tools WS commands: schema_version=%s",
         len(COMMANDS),

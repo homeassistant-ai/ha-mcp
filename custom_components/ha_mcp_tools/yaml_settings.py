@@ -4,54 +4,44 @@
 Core sets ``config_source`` to ``yaml`` when the ``homeassistant:`` section it
 loads holds a general setting, and to ``storage`` at the next update, although
 its next load applies the YAML values again. So ``yaml`` is remembered until
-Core reloads the section. A reload announces only its call: an update made
-after it and before the next question here hides that it loaded YAML settings.
+Core has loaded the section again. An update between that load and the next
+question here hides that the load took settings from YAML.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import ATTR_DOMAIN, ATTR_SERVICE, EVENT_CALL_SERVICE
-from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.core import callback
 from homeassistant.core_config import ConfigSource
 
 from .component_command import ComponentCommand
 
 if TYPE_CHECKING:
-    from homeassistant.core import Event, HomeAssistant
+    from homeassistant.core import HomeAssistant
 
-_FROM_YAML = "ha_mcp_tools_yaml_settings"
-
-
-@callback
-def _is_core_reload(data: Mapping[str, Any]) -> bool:
-    return (
-        data.get(ATTR_DOMAIN) == HOMEASSISTANT_DOMAIN
-        and data.get(ATTR_SERVICE) == "reload_core_config"
-    )
+# hass.data: the directory allowlist of the last load seen, and that load's
+# answer. A load Core completes builds a new allowlist; an update or a reload
+# that fails keeps the object.
+_LAST_LOAD = "ha_mcp_tools_yaml_settings"
 
 
 @callback
-def async_follow_reloads(hass: HomeAssistant) -> None:
-    """Remember what Core loaded. Like the commands, this lasts until a restart."""
-    if _FROM_YAML in hass.data:
-        return
-    hass.data[_FROM_YAML] = hass.config.config_source is ConfigSource.YAML
-
-    @callback
-    def forget(_event: Event) -> None:
-        hass.data[_FROM_YAML] = False
-
-    hass.bus.async_listen(EVENT_CALL_SERVICE, forget, event_filter=_is_core_reload)
+def loaded_from_yaml(hass: HomeAssistant) -> bool:
+    """Whether Core's last load of its general settings took any from YAML."""
+    allowlist = hass.config.allowlist_external_dirs
+    last: tuple[set[str] | None, bool] = hass.data.get(_LAST_LOAD, (None, False))
+    seen, from_yaml = last
+    if hass.config.config_source is ConfigSource.YAML:
+        from_yaml = True
+    elif allowlist is not seen:
+        from_yaml = False
+    hass.data[_LAST_LOAD] = (allowlist, from_yaml)
+    return from_yaml
 
 
 async def _yaml_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    if hass.config.config_source is ConfigSource.YAML:
-        hass.data[_FROM_YAML] = True
-    return {"from_yaml": hass.data[_FROM_YAML]}
+    return {"from_yaml": loaded_from_yaml(hass)}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

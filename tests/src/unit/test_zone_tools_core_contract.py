@@ -21,6 +21,7 @@ import pytest
 from homeassistant.components.zone.const import DATA_ZONE
 from homeassistant.core import HomeAssistant
 from homeassistant.core_config import ConfigSource
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -614,6 +615,12 @@ class TestHomeZone:
         for radius in (250, 260):
             result = await tools.ha_set_zone(zone_id="home", radius=radius)
             assert "YAML" in result["warnings"][0]
+
+        # Core keeps what it has loaded when a reload fails.
+        with pytest.raises(HomeAssistantError):
+            await reload("homeassistant: [broken\n")
+        result = await tools.ha_set_zone(zone_id="home", radius=265)
+        assert "YAML" in result["warnings"][0]
 
         await reload("homeassistant:\n")
         for radius in (270, 280):
