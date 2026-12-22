@@ -104,11 +104,11 @@ configuration:
       tehdy, když je zapnuto „Redigovat tajemství“. Ve výchozím nastavení prázdné.
   legacy_component_fallback:
     name: Záložní řešení pro starší komponentu
-    description: Použijte omezené funkce dostupné bez ha_mcp_tools, pokud chybí požadovaná
-      schopnost nebo selže příkaz. Zapněte toto nastavení pro zachování předchozího
-      chování nebo v případě, že nemůžete provést aktualizaci. Během spouštění vás
-      nástroje stále budou žádat o opakování. Ve výchozím nastavení vypnuto. Vztahuje
-      se pouze na externí servery.
+    description: Použít omezené funkce dostupné bez ha_mcp_tools, pokud komponenta
+      neodpovídá verzi serveru nebo selže příkaz. Povolte toto pro zachování předchozího
+      chování nebo pokud nemůžete provést aktualizaci. Během spouštění vás nástroje
+      stále vyzývají k opakování. Ve výchozím nastavení vypnuto. Vztahuje se pouze
+      na externí servery.
   ipv6_allowed_networks:
     name: Další povolené sítě IPv6
     description: 'Klienti IPv6 přistupují k vlastnímu portu tohoto serveru pouze z

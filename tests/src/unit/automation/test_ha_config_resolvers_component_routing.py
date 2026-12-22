@@ -6,7 +6,7 @@ not from its storage key. The legacy resolve lists the whole entity registry
 empty answer right after a write can be Core's registration lag (#1168), so it
 is rechecked once; an empty recheck falls back to ``scene.<key>``, and a
 recheck that gets no answer falls to the legacy resolve instead of guessing.
-Every miss of the component (no capability, a command it no longer knows, a
+Every miss of the component (none installed, a command it does not know, a
 timeout, a socket that cannot be opened) runs the legacy resolve. The removal
 first asks ``entity_lookup`` which scene has the key; a hit there names the
 entity, so the resolver's own frames follow only when it misses. Reading a
@@ -231,10 +231,10 @@ async def test_reading_a_scene_asks_the_component_only_which_scene_has_the_key(
     assert ENTITY_DUMP not in sent_types(sent)
 
 
-async def test_a_component_without_the_capability_is_refused(
+async def test_an_older_component_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    older_component(monkeypatch, "entity_lookup")
+    older_component(monkeypatch)
 
     body = await rejected_call_body(
         ConfigSceneTools(client).ha_config_remove_scene(scene_id=SCENE_ID, wait=True)
@@ -260,7 +260,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_lookup_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_lookup_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     async with held_command(hass, client, LOOKUP):

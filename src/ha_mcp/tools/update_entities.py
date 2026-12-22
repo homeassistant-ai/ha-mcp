@@ -19,7 +19,7 @@ from .update_categories import bridge_category, categorize_update
 
 logger = logging.getLogger(__name__)
 
-_CAPABILITY = "update_entities"
+_COMMAND = "update_entities"
 _NO_FEATURES_WARNING = (
     "Each row carries Home Assistant's supported_features number; decoding it "
     "into feature names (which updates can be installed, backed up or "
@@ -87,20 +87,18 @@ def _bridge_row(row: Any) -> dict[str, Any] | None:
 async def _bridge_rows(
     client: Any, entity_id: str | None
 ) -> list[dict[str, Any]] | None:
-    """Read advertised rows or leave the listing to the no-component route."""
+    """The component's update rows, or None to leave the listing to the no-component route."""
     params = {"entity_id": entity_id} if entity_id is not None else {}
-    reply = await ask_component(client, _CAPABILITY, **params)
+    reply = await ask_component(client, _COMMAND, **params)
     if reply is None:
         return None
     updates = reply.get("updates")
     if not isinstance(updates, list):
-        component_failed(
-            f"ha_mcp_tools/{_CAPABILITY}", "answered without an update list"
-        )
+        component_failed(f"ha_mcp_tools/{_COMMAND}", "answered without an update list")
         return None
     rows = [_bridge_row(row) for row in updates]
     if None in rows:
-        component_failed(f"ha_mcp_tools/{_CAPABILITY}", "answered with a malformed row")
+        component_failed(f"ha_mcp_tools/{_COMMAND}", "answered with a malformed row")
         return None
     if entity_id is not None and not rows:
         _raise_not_found(entity_id)

@@ -49,6 +49,12 @@ class TestFields:
 
         assert row["choices"] == ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
+    async def test_the_instance_identifier_offers_one_digit_or_off(self) -> None:
+        row = (await _fields())["instance_identifier"]
+
+        assert row["choices"] == ["", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        assert row["value"] == ""
+
     async def test_the_token_is_masked(self, monkeypatch: pytest.MonkeyPatch) -> None:
         with_env(monkeypatch, HOMEASSISTANT_TOKEN="real-secret-jwt-value")
 
@@ -126,6 +132,10 @@ class TestSaveRefused:
 
     async def test_a_value_that_is_no_choice_is_a_400(self) -> None:
         assert (await _save({"log_level": "BANANAS"})).status_code == 400
+        assert (await _save({"instance_identifier": "10"})).status_code == 400
+
+    async def test_a_single_digit_instance_identifier_is_saved(self) -> None:
+        assert (await _save({"instance_identifier": "8"})).status_code == 200
 
     async def test_a_null_byte_in_text_is_a_400(self) -> None:
         assert (await _save({"mcp_server_name": "evil\x00name"})).status_code == 400

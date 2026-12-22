@@ -21,7 +21,6 @@ from pytest_homeassistant.common import async_capture_events
 
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     CALL_SERVICE_MAX_TIMEOUT,
-    WS_CALL_SERVICE,
 )
 
 from ._component_core import ws_call, ws_result
@@ -84,7 +83,9 @@ async def _answering_script(hass: HomeAssistant, reply: dict[str, Any]) -> None:
 
 
 async def _call(client: Any, **params: Any) -> dict[str, Any]:
-    result: dict[str, Any] = await ws_result(client, WS_CALL_SERVICE, **params)
+    result: dict[str, Any] = await ws_result(
+        client, "ha_mcp_tools/call_service", **params
+    )
     return result
 
 
@@ -100,7 +101,10 @@ class TestRefusedBeforeDispatch:
         before = _state_listeners(hass)
 
         reply = await ws_call(
-            component_ws, WS_CALL_SERVICE, domain=domain, service="get_caller_token"
+            component_ws,
+            "ha_mcp_tools/call_service",
+            domain=domain,
+            service="get_caller_token",
         )
 
         assert not reply["success"]
@@ -119,7 +123,7 @@ class TestRefusedBeforeDispatch:
 
         reply = await ws_call(
             component_ws,
-            WS_CALL_SERVICE,
+            "ha_mcp_tools/call_service",
             domain="light",
             service="does_not_exist",
             entity_ids=["light.a"],
@@ -266,7 +270,7 @@ class TestUnconfirmedWrite:
 
         reply = await ws_call(
             component_ws,
-            WS_CALL_SERVICE,
+            "ha_mcp_tools/call_service",
             domain="light",
             service="turn_on",
             service_data=_LAMP,
@@ -425,7 +429,7 @@ class TestFrame:
 
         reply = await ws_call(
             component_ws,
-            WS_CALL_SERVICE,
+            "ha_mcp_tools/call_service",
             **frame,
             service_data=_LAMP,
         )

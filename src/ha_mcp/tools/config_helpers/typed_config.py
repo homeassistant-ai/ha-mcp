@@ -5,10 +5,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from ..component_helper_collections import fetch_helper_schemas
-from .schemas import (
-    _CORE_HELPER_SCHEMAS,
-    SIMPLE_HELPER_TYPES,
-)
+from .schemas import _CORE_HELPER_SCHEMAS
 
 
 @contextlib.asynccontextmanager
@@ -17,10 +14,9 @@ async def _core_schema_context(
 ) -> AsyncIterator[None]:
     """Serve Core's field lists to validation errors raised inside the block."""
     token = None
-    if helper_type in SIMPLE_HELPER_TYPES:
-        schemas = await fetch_helper_schemas(client)
-        if schemas:
-            token = _CORE_HELPER_SCHEMAS.set((schemas, action or "create"))
+    schemas = await fetch_helper_schemas(client)
+    if schemas and helper_type in schemas:
+        token = _CORE_HELPER_SCHEMAS.set((schemas, action or "create"))
     try:
         yield
     finally:

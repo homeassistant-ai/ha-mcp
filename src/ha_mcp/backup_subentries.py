@@ -52,7 +52,7 @@ def _subentry_data(data: Any) -> dict[str, Any]:
 async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, Any]]:
     """The entry's subentries with their data, through the component.
 
-    Core lists subentries without their data, so an older component that
+    Core lists subentries without their data, so an outdated component that
     cannot return it is an error, never a partial snapshot. A parent entry
     that no longer exists is an error too, not an entry without subentries.
     """
@@ -65,7 +65,7 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
             "subentry data cannot be read",
             "component_unavailable",
         )
-    if not component_supports(caps, "config_entries"):
+    if not component_supports(caps):
         raise _FlowHelperReadError(
             "The ha_mcp_tools component is outdated, so subentry data cannot be read",
             "component_outdated",

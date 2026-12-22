@@ -212,4 +212,4 @@ class TestEntityIdForm:
         )
         (row,) = [r for r in result["scenes"] if r["entity_id"] == "scene.key_a"]
 
-        assert (row["scene_id"], row["config_status"]) == (None, "not_in_storage")
+        assert (row["scene_id"], row["config_status"]) == (None, "not_editable")

@@ -19,7 +19,8 @@ from homeassistant.helpers import label_registry as lr
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import (
     SnapshotClock,
@@ -34,6 +35,7 @@ from .._backup_core import snapshot_clock as snapshot_clock
 from .._backup_core import snapshot_manager as snapshot_manager
 from .._config_dir_yaml import write_config_files
 from .._helper_tool_core import create_item, set_up
+from .._tool_errors import error_of
 
 MAX_PATCH_OPS = 200
 NESTED = "www/x/y.css"
@@ -109,8 +111,10 @@ async def test_a_diff_that_cannot_read_home_assistant_raises_instead_of_reading_
     path = await snapshot_of(snapshot_manager, add_label(label_registry, "Kitchen"))
     cut_off = bm.get_backup_manager(unreachable_client, backup_settings)
 
-    with pytest.raises(HomeAssistantConnectionError):
+    with pytest.raises(ToolError) as refused:
         await cut_off.diff_snapshot(path.name)
+
+    assert error_of(refused)["code"] == "CONNECTION_FAILED"
 
 
 async def test_a_diff_of_an_unknown_domain_is_a_lookup_error(

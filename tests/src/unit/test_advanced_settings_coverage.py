@@ -170,7 +170,7 @@ ENV_ONLY: dict[str, str] = {
     "SUPERVISOR_SOCKET": "Injected by Supervisor; the app's Unix socket to its API (bootstrap)",
     "HAMCP_ENV_FILE": "Selects which .env file to load — read before Settings is built",
     "HA_MCP_CONFIG_DIR": "Resolves the data dir that *holds* the override files (path)",
-    "XDG_DATA_HOME": "Root of the pre-#2372 auto-backup default; honoured only while snapshots remain there (path)",
+    "XDG_DATA_HOME": "Root of the pre-#2372 auto-backup folder, read only when a backup call asks for it (path)",
     "HA_MCP_BUILD_VERSION": "Build metadata stamped at image build (bootstrap)",
     "HA_MCP_DISABLE_SETTINGS_UI": "Kill-switch for the settings sidecar itself (chicken-and-egg)",
     "MCP_HOST": "HTTP listener bind address — configured before the server is up",

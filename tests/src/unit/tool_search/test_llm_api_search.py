@@ -46,7 +46,7 @@ def _tool(
     schema: dict[str, Any],
     *,
     exposed: bool = True,
-    params: str | None = _PARAMS,
+    params: str = _PARAMS,
 ) -> ServedTool:
     return ServedTool(
         name,
@@ -88,20 +88,6 @@ async def test_hit_carries_the_summary_line_and_the_servers_params(
         "description": "Create or update an automation, wrapped onto two lines.",
         "params": _PARAMS,
     }
-
-
-async def test_hit_from_a_server_without_the_stamp_has_no_params(
-    hass: HomeAssistant,
-) -> None:
-    result = await _search(
-        hass,
-        {"query": "automation"},
-        [_tool("ha_config_set_automation", _FULL_SCHEMA, params=None)],
-    )
-
-    [hit] = result.data["results"]
-    assert "params" not in hit
-    assert hit["description"]
 
 
 async def test_tools_hop_returns_the_full_schema_and_description(

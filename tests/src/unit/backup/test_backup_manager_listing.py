@@ -278,64 +278,33 @@ class TestDefaultDir:
         assert default_dir_manager.init_dir_error is None
         assert default_dir_manager.enabled
 
-    async def test_existing_home_snapshots_keep_their_dir(
+    async def test_snapshots_under_the_old_default_never_take_its_place(
         self,
         standalone_env: Path,
         tmp_path: Path,
         default_dir_manager: bm.BackupManager,
     ) -> None:
-        legacy = tmp_path / "home" / ".local" / "share" / "ha_mcp" / "backups"
-        legacy.mkdir(parents=True)
-        (legacy / "automation.kitchen.20260101_000000.yaml").write_text("x")
-
-        assert default_dir_manager.backup_dir == legacy.resolve()
-
-    async def test_existing_xdg_snapshots_keep_their_dir(
-        self,
-        standalone_env: Path,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        core_client: HomeAssistantClient,
-        backup_settings: config.Settings,
-    ) -> None:
-        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-        legacy = tmp_path / "xdg" / "ha_mcp" / "backups"
-        legacy.mkdir(parents=True)
-        (legacy / "script.morning.20260101_000000.yaml").write_text("x")
-        monkeypatch.setattr(backup_settings, "auto_backup_dir", "")
-
-        assert bm.BackupManager(backup_settings, core_client).backup_dir == legacy
-
-    async def test_an_empty_legacy_dir_moves_to_the_data_dir(
-        self,
-        standalone_env: Path,
-        tmp_path: Path,
-        default_dir_manager: bm.BackupManager,
-    ) -> None:
-        """An empty directory has nothing to list or restore from, so keeping it
-        would only preserve the ephemeral location the issue is about."""
-        (tmp_path / "home" / ".local" / "share" / "ha_mcp" / "backups").mkdir(
-            parents=True
-        )
+        """The pre-#2372 default is read only when ``auto_backup_dir`` names it."""
+        old = tmp_path / "home" / ".local" / "share" / "ha_mcp" / "backups"
+        old.mkdir(parents=True)
+        (old / "automation.kitchen.20260101_000000.yaml").write_text("x")
 
         assert default_dir_manager.backup_dir == standalone_env / "backups"
 
-    async def test_an_unreadable_legacy_dir_counts_as_empty(
+    async def test_the_old_default_is_used_when_configured(
         self,
         standalone_env: Path,
+        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         core_client: HomeAssistantClient,
         backup_settings: config.Settings,
     ) -> None:
-        def unreadable(path: Path) -> Any:
-            raise PermissionError("denied")
+        old = tmp_path / "home" / ".local" / "share" / "ha_mcp" / "backups"
+        old.mkdir(parents=True)
+        (old / "automation.kitchen.20260101_000000.yaml").write_text("x")
+        monkeypatch.setattr(backup_settings, "auto_backup_dir", str(old))
 
-        monkeypatch.setattr(Path, "iterdir", unreadable)
-        monkeypatch.setattr(backup_settings, "auto_backup_dir", "")
-
-        manager = bm.BackupManager(backup_settings, core_client)
-
-        assert manager.backup_dir == standalone_env / "backups"
+        assert bm.BackupManager(backup_settings, core_client).backup_dir == old
 
     async def test_the_addon_directory_is_unchanged_by_the_data_dir_default(
         self,

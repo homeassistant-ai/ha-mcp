@@ -39,14 +39,14 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.exceptions import HomeAssistantConnectionError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
-from ha_mcp.tools.tools_filesystem import (
-    MIN_COMPONENT_VERSION,
-    call_mcp_tools_service,
-)
+from ha_mcp.tools.component_api import SERVER_VERSION
+from ha_mcp.tools.tools_filesystem import call_mcp_tools_service
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.yaml_extra_keys import effective_extra_yaml_write_keys
 
+from .._component_frames import BOTH_SETTINGS, older_component, pooled
 from .._file_services import FileService, make_file_service
+from .._tool_errors import error_body
 
 # Where the component keeps its token (``.storage/ha_mcp_tools_auth``).
 TOKEN_STORE_KEY = f"{DOMAIN}_auth"
@@ -335,9 +335,9 @@ async def test_a_component_without_the_bootstrap_service_gets_an_update_prompt(
     with pytest.raises(ToolError) as exc_info:
         await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
 
-    msg = str(exc_info.value)
-    assert "too old" in msg
-    assert "pre-0.5.0" in msg
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["server_version"] == SERVER_VERSION
     service_calls.assert_not_called()
 
 
@@ -352,7 +352,7 @@ async def test_a_missing_tools_entry_is_told_to_add_the_entry_not_to_update(
     msg = str(exc_info.value)
     assert "HA-MCP File & YAML Tools" in msg
     assert "Add entry" in msg
-    assert "too old" not in msg
+    assert "COMPONENT_OUTDATED" not in msg
     assert msg.index("Add entry") < msg.index("ha_manage_hacs")
     service_calls.assert_not_called()
 
@@ -368,61 +368,66 @@ async def test_the_component_reason_is_surfaced_verbatim(
         await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
 
 
-@pytest.mark.parametrize(
-    "version",
-    [
-        MIN_COMPONENT_VERSION,
-        f"{int(MIN_COMPONENT_VERSION.split('.')[0]) + 1}.0.0",
-        f"{MIN_COMPONENT_VERSION}.dev4040",
-    ],
-    ids=["minimum", "above", "development build of the required release"],
-)
-async def test_a_component_at_or_above_the_minimum_is_accepted(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    tools_entry: FileService,
-    version: str,
+async def test_a_component_of_the_servers_version_is_accepted(
+    hass: HomeAssistant, core_client: HomeAssistantClient, tools_entry: FileService
 ) -> None:
-    """The gate is ``<``, so exactly the minimum and a later release pass."""
-    await set_component_version(hass, version)
+    await set_component_version(hass, SERVER_VERSION)
 
     result = await call_mcp_tools_service(core_client, SERVICE_GET_ALLOWED_PATHS, {})
 
     assert result["service_response"]["success"] is True
 
 
-async def test_an_earlier_dev_release_does_not_pass_the_file_tools_floor(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    tools_entry: FileService,
-) -> None:
-    await set_component_version(hass, "1.2.3.dev999999")
-    with pytest.raises(ToolError, match="too old"):
-        await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
-
-
 @pytest.mark.parametrize(
-    "version", ["1.x.0", "1.2.3-beta", "9.5.0.dev", "9.5.0.dev1.extra"]
+    "version",
+    [
+        f"{int(SERVER_VERSION.split('.')[0]) + 1}.0.0",
+        f"{SERVER_VERSION}.dev4040",
+        "1.2.3.dev999999",
+        "1.x.0",
+    ],
+    ids=["later release", "development build", "earlier build", "malformed"],
 )
-async def test_a_malformed_version_is_refused_without_an_update_prompt(
+async def test_a_component_of_another_version_is_told_to_update(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     tools_entry: FileService,
     version: str,
 ) -> None:
-    """Malformed versions must not pass the gate or be diagnosed as outdated."""
+    """Server and component release in lockstep: any other version, a later
+    or a malformed one included, is the Outdated error the handshake raises."""
     await set_component_version(hass, version)
 
     with pytest.raises(ToolError) as exc_info:
         await call_mcp_tools_service(core_client, SERVICE_LIST_FILES, {"path": "www"})
 
-    msg = str(exc_info.value)
-    assert "malformed version" in msg
-    assert version in msg
-    assert "ha_report_issue" in msg
-    assert "INTERNAL_ERROR" in msg
-    assert "Reinstall" not in msg
-    assert "too old" not in msg
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert (body["component_version"], body["server_version"]) == (
+        version,
+        SERVER_VERSION,
+    )
+
+
+@BOTH_SETTINGS
+async def test_a_component_that_changed_version_behind_the_server_is_told_to_update(
+    core_client: HomeAssistantClient,
+    tools_entry: FileService,
+    monkeypatch: pytest.MonkeyPatch,
+    fallback: bool,
+) -> None:
+    """The component keeps its token across an update and the Core restart that
+    follows it, so the token the server holds still opens its services."""
+    await call_mcp_tools_service(core_client, SERVICE_GET_ALLOWED_PATHS, {})
+    older_component(monkeypatch)
+    await (await pooled(core_client)).disconnect()
+
+    with pytest.raises(ToolError) as exc_info:
+        await call_mcp_tools_service(core_client, SERVICE_GET_ALLOWED_PATHS, {})
+
+    body = error_body(exc_info)
+    assert body["error"]["code"] == "COMPONENT_OUTDATED"
+    assert body["component_version"] == "0.0.0"
 
 
 # --- ha_call_service refuses the ha_mcp_tools domain ------------------------

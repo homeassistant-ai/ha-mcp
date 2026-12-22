@@ -151,11 +151,7 @@ async def test_local_calendar_lifecycle(mcp_client: Any, ha_client: Any) -> None
 
     entry_id: str | None = None
     try:
-        # Step 1 — drive the config flow via the REST client. The MCP
-        # ha_config_set_helper tool's helper_type literal doesn't cover
-        # local_calendar (it's an integration, not a helper), so we bypass it
-        # and hit the underlying client API directly. This is still an
-        # end-to-end exercise of HA's real config-flow machinery.
+        # local_calendar is an integration, so drive its config flow directly.
         flow_init = await ha_client.start_config_flow("local_calendar")
         assert flow_init.get("type") == "form", (
             f"Unexpected local_calendar flow init shape: {flow_init}"

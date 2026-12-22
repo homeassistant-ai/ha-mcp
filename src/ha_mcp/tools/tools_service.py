@@ -803,7 +803,7 @@ class ServiceTools(EventCallMixin):
         drop returns the ambiguous sentinel and is never retried.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "call_action"):
+        if not component_supports(caps):
             if legacy_allowed:
                 return None
             raise_component_unusable(caps, without)
@@ -1285,7 +1285,7 @@ class ServiceTools(EventCallMixin):
             wait=wait,
         )
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "call_action"):
+        if not component_supports(caps):
             raise_component_unusable(caps, "the operations batch")
         return await dispatch_operations(
             self._client,
@@ -1651,7 +1651,7 @@ class ServiceTools(EventCallMixin):
                 )
             )
             caps = await get_component_caps(self._client)
-            use_component = component_supports(caps, "call_action")
+            use_component = component_supports(caps)
             if target is not None and not use_component:
                 raise_component_unusable(caps, "the target option")
             if use_component:

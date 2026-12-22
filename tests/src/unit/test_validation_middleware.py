@@ -584,7 +584,7 @@ async def test_an_outdated_component_keeps_the_rejection_and_says_to_update(
     component_core_client: HomeAssistantClient,
     domain: str,
 ) -> None:
-    older_component(monkeypatch, "config_keys")
+    older_component(monkeypatch)
 
     body = await _trace_rejection(component_core_client, domain)
 

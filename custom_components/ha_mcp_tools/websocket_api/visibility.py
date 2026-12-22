@@ -16,7 +16,7 @@ from .registry import (
 )
 
 # =============================================================================
-# ha_mcp_tools/search — search_visibility (opt-in hidden-set exclusion)
+# ha_mcp_tools/search — the visibility filter (opt-in hidden-set exclusion)
 # =============================================================================
 # Core's EntityCategory values, so an unknown exclude_category hides nothing.
 _KNOWN_ENTITY_CATEGORIES = frozenset(category.value for category in EntityCategory)
@@ -42,10 +42,8 @@ _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
 class _AllowlistState(NamedTuple):
     """Effective restrict-mode activity, registry degradation, and precedence.
 
-    ``authorized`` is ``active`` plus the ``allowlist_authorization`` wire flag:
-    an allow match then authorizes the entity past the category, HA-hidden, and
-    Assist filters. Without the flag the legacy conjunctive semantics apply even
-    while ``active`` is True (an older server resolves that way itself).
+    ``authorized`` is ``active``: an allow match authorizes the entity past the
+    category, HA-hidden, and Assist filters.
     """
 
     active: bool
@@ -73,9 +71,6 @@ def _visibility_allowlist_state(
     degraded, so callers still warn while the explicit ID allowlist remains in
     force. This differs from the resolver's pre-fetch predicate, which asks only
     whether degradation would make Assist relevant again.
-
-    ``authorized`` additionally requires the ``allowlist_authorization`` wire flag:
-    an active allowlist alone keeps the legacy conjunctive precedence.
     """
     entity_ids_active = bool(visibility.get("allow_entity_ids"))
     registry_dimensions_active = bool(
@@ -83,8 +78,7 @@ def _visibility_allowlist_state(
     )
     degraded = registry_dimensions_active and not registry_by_id and bool(state_ids)
     active = entity_ids_active or (registry_dimensions_active and not degraded)
-    authorized = active and bool(visibility.get("allowlist_authorization"))
-    return _AllowlistState(active, degraded, authorized)
+    return _AllowlistState(active, degraded, active)
 
 
 def _visibility_inventory(
@@ -126,9 +120,7 @@ def _visibility_hidden_set(
     payloads the server passes), taking each entity's area from Core. The
     resolver's precedence applies: concrete deny and
     area/label excludes win; an allowlist match authorizes past the broad category,
-    Home Assistant hidden-state, and Assist filters when the wire opted into that
-    revised precedence with ``allowlist_authorization`` (without the flag those
-    filters still apply to a matched entity, matching the older server). The
+    Home Assistant hidden-state, and Assist filters. The
     Assist dimension delegates to the injectable ``should_expose_fn(entity_id) ->
     bool`` (:func:`_assist_should_expose` in production — a READ-ONLY reconstruction
     of core's ``async_should_expose`` from the explicit exposure map + expose_new +

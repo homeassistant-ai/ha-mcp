@@ -20,7 +20,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import file_ops
-from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -114,20 +113,6 @@ async def test_edits_reach_the_edit_service_without_a_whole_file_write(
     assert [s for s in _services(service) if s in WRITE_SERVICES] == [EDIT_FILE_SERVICE]
 
 
-async def test_content_write_works_on_a_component_without_edit_file(
-    hass: HomeAssistant, tools_client: HomeAssistantClient
-) -> None:
-    """Whole-file writes must not force a component update."""
-    hass.services.async_remove(DOMAIN, EDIT_FILE_SERVICE)
-
-    result = await FilesystemTools(tools_client).ha_write_file(
-        path="www/a.css", content="x"
-    )
-
-    assert result["success"] is True
-    assert await _read(hass, "www/a.css") == "x"
-
-
 @pytest.mark.parametrize(
     "modes",
     [{}, {"content": "x", "edits": EDITS}],
@@ -166,25 +151,6 @@ async def test_invalid_write_mode_is_not_hidden_behind_a_missing_component(
     assert json.loads(str(excinfo.value))["error"]["code"] == (
         "VALIDATION_INVALID_PARAMETER"
     )
-
-
-async def test_component_without_edit_file_gets_an_update_prompt(
-    hass: HomeAssistant, tools_client: HomeAssistantClient
-) -> None:
-    """Asks the registry, not a version: an unreleased build reports the
-    previous release's number with the service, and a dev pre-release the next
-    release's number, also without it."""
-    await _write(hass, "www/a.css", CARD)
-    hass.services.async_remove(DOMAIN, EDIT_FILE_SERVICE)
-
-    with _service_spy() as service, pytest.raises(ToolError) as excinfo:
-        await FilesystemTools(tools_client).ha_write_file(path="www/a.css", edits=EDITS)
-
-    assert json.loads(str(excinfo.value))["error"]["code"] == (
-        "COMPONENT_NOT_INSTALLED"
-    )
-    assert not WRITE_SERVICES & set(_services(service))
-    assert await _read(hass, "www/a.css") == CARD
 
 
 async def test_component_refusal_reaches_the_model_with_its_reason(

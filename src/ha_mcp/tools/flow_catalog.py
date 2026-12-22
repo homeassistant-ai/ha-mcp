@@ -13,7 +13,7 @@ from typing import Any, NamedTuple, NoReturn
 
 from ..errors import ErrorCode, create_error_response
 from .component_api import ask_component, component_absent
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
+from .component_helper_collections import storage_helper_types
 from .flow_translations import configured_language, fetch_flow_strings
 from .helper_flows import integration_descriptions
 from .helpers import raise_tool_error
@@ -84,10 +84,11 @@ async def helper_catalog(
     descriptions = await integration_descriptions(client)
     # Core drops its own entry for a domain a custom integration replaces.
     helpers = descriptions["core"]["helper"] | descriptions["custom"]["helper"]
+    storage_types = await storage_helper_types(client)
     rows = [
         _Row(domain, meta)
         for domain, meta in helpers.items()
-        if meta.get("config_flow") or domain in SIMPLE_HELPER_TYPES
+        if meta.get("config_flow") or domain in storage_types
     ]
     matched = [
         r
@@ -108,16 +109,13 @@ async def helper_catalog(
         key=lambda row: str(row["name"]).casefold(),
     )
     warnings += _category_hint(rows, category)
-    if helper_type != "all" and not any(r.domain == helper_type for r in rows):
-        warnings.append(
-            f"{helper_type} is not in Home Assistant's Create helper dialog; "
-            "ha_config_set_helper creates it all the same."
-        )
     response: dict[str, Any] = {
         "success": True,
         "count": len(catalog),
         "catalog": catalog,
     }
+    if helper_type in storage_types and helper_type not in helpers:
+        response["storage_helper"] = True
     if warnings:
         response["warnings"] = warnings
     return response

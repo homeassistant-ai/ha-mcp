@@ -167,14 +167,6 @@ SERVICE_EDIT_YAML_CONFIG_SCHEMA = vol.Schema(
         vol.Required("action"): vol.In(["add", "replace", "remove", "replace_file"]),
         vol.Required("yaml_path"): cv.string,
         vol.Optional("content"): cv.string,
-        # Back-compat shim: the component reaches users via the store ahead of the
-        # server, so a 0.10.0 component runs against the prior stable server
-        # until that server's next release. Pre-7.9.0 servers still send
-        # "backup": true on every edit_yaml_config call; this strict
-        # (PREVENT_EXTRA) schema would reject it ("extra keys not allowed")
-        # and break ha_config_set_yaml for everyone in that window. Accept and
-        # ignore it. Removable once the minimum supported server is >= 7.9.0.
-        vol.Optional("backup"): cv.boolean,
         # Caller-provided list of PACKAGES_ONLY_YAML_KEYS that the
         # caller wants the component to reject. Empty list (the
         # default) means no extra restrictions on top of the
@@ -189,14 +181,12 @@ SERVICE_EDIT_YAML_CONFIG_SCHEMA = vol.Schema(
         # on top of ALLOWED_YAML_KEYS (#1887). Additive only: the handler
         # filters YAML_KEY_DENYLIST out before use, so a caller cannot
         # unlock a trust-boundary key by sending it here. Empty list (the
-        # default) means the built-in allowlist applies unchanged, which
-        # is also what a caller that predates this field produces.
+        # default) means the built-in allowlist applies unchanged.
         vol.Optional("extra_allowed_keys", default=list): vol.All(
             cv.ensure_list, [cv.string]
         ),
-        # Two-step preview/confirm flow (#1720). Both optional with
-        # old-behavior defaults so a pre-confirm-flow server (which never
-        # sends them) still gets an immediate write.
+        # Two-step preview/confirm flow (#1720). Without them the write is
+        # immediate, as a backup restore needs.
         vol.Optional("require_confirm", default=False): cv.boolean,
         vol.Optional("confirm_token"): cv.string,
         vol.Optional(CALLER_TOKEN_FIELD): cv.string,
@@ -3357,7 +3347,7 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
             supports_response=SupportsResponse.ONLY,
         )
     # Register the in-process ha_mcp_tools/* WebSocket commands (info + search)
-    # the server calls behind a capability gate. Idempotent, and independent of
+    # the server calls when the component's version is its own. Idempotent, and independent of
     # the caller-token gate above — HA core authenticates the WS connection and
     # @require_admin gates each command (see websocket_api.py). The server
     # (embedded) entry registers the same surface (#2289), so a server-only

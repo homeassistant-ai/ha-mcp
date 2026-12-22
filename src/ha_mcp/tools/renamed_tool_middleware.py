@@ -85,9 +85,10 @@ async def adapt_retired_call(
 class RenamedToolAliasMiddleware(Middleware):
     """Dispatch a call on a retired tool or parameter name to its current name.
 
-    Installed first in the chain so every later middleware — read-only
-    exemptions, policy gating, redaction — sees the current names it is keyed
-    on, rather than an alias it would not recognise.
+    Installed after the instance-identifier middleware, so a call that
+    arrives as ``ha<digit>_*`` is already the canonical ``ha_*`` name, and
+    before read-only exemptions, policy gating, and redaction, which are
+    keyed on the current name rather than a retired alias.
     """
 
     def __init__(self, get_client: Callable[[], Any] | None = None) -> None:

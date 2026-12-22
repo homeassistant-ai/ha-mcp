@@ -47,8 +47,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Key under tools/list ``_meta`` (and the key inside it) the custom component
-# filters on. The component treats an ABSENT stamp as "server too old for
-# per-tool exposure" and falls back to its own conservative deny-list.
+# filters on.
 META_NAMESPACE = "ha_mcp"
 META_EXPOSED_KEY = "llm_api_exposed"
 META_PINNED_KEY = "pinned"
@@ -168,9 +167,7 @@ class LlmExposureMiddleware(Middleware):
 
     Runs after the visibility layer, so globally-disabled tools are already
     absent and never carry a stamp. ``server.py`` installs this middleware for
-    an embedded connection whose LLM API is enabled; older components that do
-    not send that flag retain the historical stamping behavior. Where it is
-    installed, the stamp is additive metadata — no tool is hidden or altered
+    an embedded connection whose LLM API is enabled. Where it is installed, the stamp is additive metadata — no tool is hidden or altered
     for regular MCP clients.
     """
 
@@ -278,14 +275,17 @@ class LlmExposureMiddleware(Middleware):
         overrides, pinned = self._current_settings()
         policy_block = self._policy_block()
 
+        from .instance_identifier import canonical_tool_name
+
         stamped: list[Tool] = []
         for tool in tools:
             meta = dict(tool.meta or {})
             namespace = dict(meta.get(META_NAMESPACE) or {})
+            canonical = canonical_tool_name(tool.name)
             namespace[META_EXPOSED_KEY] = effective_llm_api_exposed(
-                tool.name, tool.tags or set(), overrides
+                canonical, tool.tags or set(), overrides
             )
-            namespace[META_PINNED_KEY] = tool.name in pinned
+            namespace[META_PINNED_KEY] = canonical in pinned
             namespace[META_PARAMS_KEY] = compact_params(tool.parameters)
             namespace[META_POLICY_KEY] = policy_block
             meta[META_NAMESPACE] = namespace

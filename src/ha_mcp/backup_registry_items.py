@@ -35,8 +35,8 @@ logger = logging.getLogger(__name__)
 
 
 async def _rows(client: Any, kind: str) -> list[Any]:
-    # Route the read through the component's ``registries`` capability when
-    # available (one in-process read of the registry) instead of dumping the
+    # Route the read through the component's ``registries`` command when
+    # it answers (one in-process read of the registry) instead of dumping the
     # whole registry via WS. Lazy import to avoid the backup_manager → tools →
     # backup_manager cycle (same pattern as ``_fetch_device``). ``None`` from
     # the helper means "component unavailable"; fall back to the full list.
@@ -112,12 +112,9 @@ async def _registry_fields(
     client: Any, registry: str, item_id: Any = None, scope: Any = None
 ) -> dict[str, Any] | None:
     """The component's ``registry_fields`` answer for a registry and, with
-    ``item_id``, for one of its entries; None when the component cannot be asked
-    (no usable component, one without the command, command not sent or left
-    without an answer), refuses or answers in another shape.
-
-    None for a failing component only with ``legacy_component_fallback`` on; by default
-    that is the tool's error (``component_failed``).
+    ``item_id``, for one of its entries; None without the component. A failing
+    component is the tool's error (``component_failed``), and None only with
+    ``legacy_component_fallback`` on.
     """
     from .tools.component_api import (  # import cycle, as _rows
         ask_component,
@@ -140,6 +137,12 @@ async def _registry_fields(
         component_failed("ha_mcp_tools/registry_fields", "malformed")
         return None
     return answer
+
+
+@no_component_only
+def _legacy_stamps() -> frozenset[str]:
+    """Registry timestamps omitted when registry_fields is unavailable."""
+    return frozenset({"created_at", "modified_at"})
 
 
 def _only(row: dict[str, Any], keys: Any) -> dict[str, Any]:
@@ -274,7 +277,7 @@ async def _restore_item(
     registry = f"{noun}_registry"
     taken = await _registry_fields(client, noun)
     if taken is None:
-        update = payload = bm._strip_readonly(stored)
+        update = payload = _without(stored, *_legacy_stamps())
     else:
         update = _only(stored, taken["update_fields"])
         payload = _only(stored, taken["create_fields"])
@@ -478,7 +481,8 @@ async def compared_row(
     A list Core keeps in a set gets the snapshot's order, and a point in time
     Core sets itself the snapshot's value (or is left out when the snapshot
     has none), as ``registry_fields`` names them. ``registry_fields`` is asked
-    once, and only when the rows differ.
+    once, and only when the rows differ; None when it finds that Core no longer
+    holds the entry.
     """
     if current is None:
         # A restored label, category, area or floor can carry another id.
@@ -501,8 +505,8 @@ async def compared_row(
         else:
             in_order = {key: config[key] for key in lists if key in sets}
             current = {**current, **in_order}
-    if stamped is None:
-        readonly = _manager()._REGISTRY_READONLY_KEYS
+    if entry is None:
+        readonly = _legacy_stamps()
         if domain in REGISTRY_ITEM_DOMAINS:
             stamped = readonly
         else:
@@ -512,4 +516,6 @@ async def compared_row(
             )
             if untold:
                 warnings.append(_stamps_untold(client, untold))
+    elif stamped is None:  # Core no longer holds the entry
+        return None, []
     return {**_without(current, *stamped), **_only(config, stamped)}, warnings

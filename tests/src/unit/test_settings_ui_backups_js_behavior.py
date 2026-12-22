@@ -118,16 +118,21 @@ class TestBackupRestoreDiagnostics:
         ("mapping", "extra", "expected"),
         [
             (
-                {"created_entity_id": "sensor.new", "restored_entity_id": "sensor.old"},
+                [
+                    {
+                        "created_entity_id": "sensor.new",
+                        "restored_entity_id": "sensor.old",
+                    }
+                ],
                 {},
                 "Entity ID: sensor.new → sensor.old",
             ),
             (
-                {"created_entity_id": "sensor.new", "target_entity_id": "sensor.old"},
+                [{"created_entity_id": "sensor.new", "target_entity_id": "sensor.old"}],
                 {},
                 "Entity rename could not be confirmed: sensor.new → sensor.old",
             ),
-            ({}, {"entity_ids_restored": False}, "This snapshot has no entity mapping"),
+            ([], {"entity_ids_restored": False}, "This snapshot has no entity mapping"),
             (
                 # A flow helper with several entities reports one pair each.
                 [
@@ -140,7 +145,7 @@ class TestBackupRestoreDiagnostics:
         ],
     )
     def test_recreated_outcome_renders_mapping_and_safety_as_plain_text(
-        self, settings_script: str, mapping: dict | list, extra: dict, expected: str
+        self, settings_script: str, mapping: list, extra: dict, expected: str
     ) -> None:
         outcome = {
             "apply_status": "applied",

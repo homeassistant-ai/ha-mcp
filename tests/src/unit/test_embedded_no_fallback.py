@@ -18,8 +18,6 @@ from homeassistant.components.homeassistant.exposed_entities import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.ha_mcp_tools import core_contract as component_contract
-from custom_components.ha_mcp_tools.websocket_api.constants import CAPABILITIES
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -30,7 +28,6 @@ from ha_mcp.tools.component_advice import (
     component_unusable_warning,
 )
 from ha_mcp.tools.component_api import (
-    REQUIRED_CAPABILITIES,
     get_component_caps,
 )
 from ha_mcp.tools.component_registries import core_registry_list_reply
@@ -107,12 +104,12 @@ async def test_an_outdated_component_is_told_to_update_unless_the_server_ships_i
     embedded server ships inside the component, so it says to report it."""
     if server == "embedded":
         request.getfixturevalue("embedded")
-    older_component(monkeypatch, "entity_enrich")
+    older_component(monkeypatch)
 
     body = await rejected_call_body(_listing(component_core_client))
 
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
-    assert body["capability"] == "entity_enrich"
+    assert body["component_version"] == "0.0.0"
     assert _says_to_update_or_install(body["error"]) is (server == "standalone")
 
 
@@ -135,7 +132,7 @@ async def test_a_tools_fallback_does_not_go_unnoticed_on_an_embedded_lane(
 async def test_a_bridge_with_its_own_error_handler_keeps_the_outdated_code(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    older_component(monkeypatch, "core_contract")
+    older_component(monkeypatch)
 
     body = await rejected_call_body(
         core_contract(component_core_client, "energy/save_prefs", {})
@@ -144,18 +141,12 @@ async def test_a_bridge_with_its_own_error_handler_keeps_the_outdated_code(
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
-def test_the_server_requires_every_capability_the_component_advertises() -> None:
-    """Server and component ship together, so a capability the component
-    gains is one the server requires: the two lists change in one commit."""
-    assert frozenset(CAPABILITIES) == REQUIRED_CAPABILITIES
-
-
-async def test_a_component_lacking_a_capability_the_call_does_not_name_is_outdated(
+async def test_a_component_of_another_version_is_outdated_for_every_call(
     component_core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A component from before any capability is outdated for every call, so
-    no tool serves an older component's answer as if it were current."""
-    older_component(monkeypatch, "entity_enrich_full_name")
+    """A component of another version is outdated for every call, so no tool
+    serves an older component's answer as if it were current."""
+    older_component(monkeypatch)
 
     body = await rejected_call_body(_listing(component_core_client))
 
@@ -163,25 +154,17 @@ async def test_a_component_lacking_a_capability_the_call_does_not_name_is_outdat
 
 
 @pytest.mark.legacy_component_fallback
-@pytest.mark.parametrize("component", ["refusing", "outdated"])
-async def test_the_setting_sends_a_failing_or_outdated_component_to_core(
+async def test_the_setting_sends_a_failing_component_to_core(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    component: str,
 ) -> None:
-    if component == "outdated":
-        older_component(monkeypatch, "entity_enrich")
-
     with before_handling(hass, WS_ENTITY_ENRICH, _refused):
         result = await _listing(component_core_client)
 
     assert result["exposed_entities"] == _EXPOSED
     assert "entity_info" not in result
     (warning,) = result["warnings"]
-    assert (f"Update it {COMPONENT_VIA_MARKETPLACE}" in warning) is (
-        component == "outdated"
-    )
+    assert f"Update it {COMPONENT_VIA_MARKETPLACE}" not in warning
     assert "failed" not in warning
 
 
@@ -278,7 +261,7 @@ async def test_a_failing_contract_bridge_in_the_embedded_server_says_to_report_i
 ) -> None:
     """The embedded server ships inside the component, so a bridge that fails
     there is never put down to a missing or older component."""
-    with before_handling(hass, component_contract.COMMAND, _refused):
+    with before_handling(hass, "ha_mcp_tools/core_contract", _refused):
         body = await rejected_call_body(
             core_contract(component_core_client, "energy/save_prefs", {})
         )

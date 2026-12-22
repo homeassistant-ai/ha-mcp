@@ -366,7 +366,6 @@ class TestHandleEditYamlConfigDashboards:
                     "filename: dashboards/energy.yaml\n"
                     "show_in_sidebar: true\n"
                 ),
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -394,7 +393,6 @@ class TestHandleEditYamlConfigDashboards:
                 "action": "add",
                 "yaml_path": "lovelace.dashboards.bad-dash",
                 "content": ("mode: yaml\ntitle: Bad\nfilename: ../secrets.yaml\n"),
-                "backup": False,
             }
         )
         assert result["success"] is False
@@ -428,7 +426,6 @@ class TestHandleEditYamlConfigDashboards:
                 "action": "add",
                 "yaml_path": f"lovelace.dashboards.{url_path}",
                 "content": f"mode: yaml\n{entry}filename: dashboards/x.yaml\n",
-                "backup": False,
             }
         )
 
@@ -453,7 +450,6 @@ class TestHandleEditYamlConfigDashboards:
                 "file": "configuration.yaml",
                 "action": "remove",
                 "yaml_path": "lovelace.dashboards.single",
-                "backup": False,
             }
         )
 
@@ -485,7 +481,6 @@ class TestHandleEditYamlConfigDashboards:
                 "file": "configuration.yaml",
                 "action": "remove",
                 "yaml_path": "lovelace.dashboards.energy-dash",
-                "backup": False,
             }
         )
         assert result["success"] is True
@@ -506,7 +501,6 @@ class TestHandleEditYamlConfigDashboards:
                 "action": "add",
                 "yaml_path": "lovelace.dashboards.no-filename",
                 "content": "mode: yaml\ntitle: x\n",  # filename omitted
-                "backup": False,
             }
         )
         assert result["success"] is False
@@ -536,7 +530,6 @@ class TestHandleEditYamlConfigDashboards:
                     "filename: dashboards/energy.yaml\n"
                     "show_in_sidebar: true\n"
                 ),
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -564,7 +557,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "add",
                 "yaml_path": "command_line",
                 "content": "- sensor:\n    name: foo\n    command: 'echo 1'\n",
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -584,7 +576,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "replace",
                 "yaml_path": "shell_command",
                 "content": "new_cmd: 'echo new'\n",
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -602,7 +593,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "file": "configuration.yaml",
                 "action": "remove",
                 "yaml_path": "command_line",
-                "backup": False,
             }
         )
         assert result["success"] is False
@@ -623,7 +613,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "add",
                 "yaml_path": "template",
                 "content": "- sensor:\n    - name: t\n      state: 'ok'\n",
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -658,7 +647,6 @@ class TestHandleEditYamlConfigSingleKey:
                     "    legacy:\n"
                     "      value_template: 'ok'\n"
                 ),
-                "backup": False,
             }
         )
 
@@ -690,7 +678,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "add",
                 "yaml_path": "sensor",
                 "content": "sensors:\n  b:\n    value_template: 'b'\n",
-                "backup": False,
             }
         )
 
@@ -727,7 +714,6 @@ class TestHandleEditYamlConfigSingleKey:
                     "    t:\n"
                     "      value_template: 'ok'\n"
                 ),
-                "backup": False,
             }
         )
 
@@ -766,7 +752,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "add",
                 "yaml_path": "template",
                 "content": "- sensor:\n    - name: t\n      state: 'ok'\n",
-                "backup": False,
             }
         )
 
@@ -787,7 +772,6 @@ class TestHandleEditYamlConfigSingleKey:
                 "action": "add",
                 "yaml_path": "shell_command",
                 "content": "echo: 'echo hi'\n",
-                "backup": False,
             }
         )
         assert result["success"] is True, result
@@ -820,7 +804,6 @@ class TestHandleEditYamlConfigPathTraversal:
                 "action": "add",
                 "yaml_path": "automation",
                 "content": "- id: x\n  alias: x\n",
-                "backup": False,
             }
         )
         assert result["success"] is False
@@ -848,7 +831,6 @@ class TestHandleEditYamlConfigPackagesGate:
                 "action": "add",
                 "yaml_path": key,
                 "content": _PACKAGES_CONTENT[key],
-                "backup": False,
                 "disabled_packages_keys": [key],
             }
         )
@@ -865,7 +847,6 @@ class TestHandleEditYamlConfigPackagesGate:
                 "action": "add",
                 "yaml_path": "script",
                 "content": _PACKAGES_CONTENT["script"],
-                "backup": False,
                 "disabled_packages_keys": ["automation"],
             }
         )
@@ -885,7 +866,6 @@ class TestHandleEditYamlConfigPackagesGate:
                 "action": "add",
                 "yaml_path": "automation",
                 "content": _PACKAGES_CONTENT["automation"],
-                "backup": False,
                 "disabled_packages_keys": ["automation"],
             }
         )
@@ -903,7 +883,6 @@ class TestHandleEditYamlConfigPackagesGate:
                 "action": "add",
                 "yaml_path": "automation",
                 "content": _PACKAGES_CONTENT["automation"],
-                "backup": False,
                 "disabled_packages_keys": ["automatoin"],  # typo
             }
         )
@@ -918,7 +897,6 @@ class TestHandleEditYamlConfigPackagesGate:
                 "action": "add",
                 "yaml_path": "automation",
                 "content": _PACKAGES_CONTENT["automation"],
-                "backup": False,
             }
         )
         assert result["success"] is True, result

@@ -217,8 +217,19 @@ async def test_enabled_beside_another_mode_is_refused(
     assert entry.disabled_by is None
 
 
-async def test_a_call_naming_no_mode_is_refused(tools: IntegrationTools) -> None:
-    await _refused(tools.ha_set_integration(), "Nothing to do")
+@pytest.mark.parametrize(
+    "call",
+    [{}, {"flow_id": "open"}, {"flow_id": "open", "config": {"name": "x"}}],
+    ids=["nothing", "flow_id_alone", "flow_id_and_answer"],
+)
+async def test_a_call_naming_no_target_is_told_to_name_it(
+    tools: IntegrationTools, call: dict[str, Any]
+) -> None:
+    """A flow_id continues only its target's flow, so it does not stand alone."""
+    await _refused(
+        tools.ha_set_integration(**call),
+        "A flow_id goes with the domain or entry_id its flow was opened for",
+    )
 
 
 async def test_set_integration_has_explicit_safety_annotations(

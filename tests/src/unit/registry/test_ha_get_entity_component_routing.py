@@ -1,10 +1,9 @@
 """``ha_get_entity`` enrichment through the component, on a real ``hass``.
 
 The registry record comes from Core's ``config/entity_registry/get`` (one id)
-or ``get_entries`` (a list). When the component advertises ``entity_enrich``
-(with ``device_registry_child_semantics``), one ``ha_mcp_tools/entity_enrich``
+or ``get_entries`` (a list). With the component, one ``ha_mcp_tools/entity_enrich``
 frame adds what Core's record lacks: the area, floor and label NAMES beside the
-ids it carries, the composed name and ``has_entity_name``. Without it the record
+ids it carries, the composed name and ``has_entity_name``. Without the component the record
 comes back as Core sends it, with no enrichment keys and a warning.
 Registries are Core's own.
 """

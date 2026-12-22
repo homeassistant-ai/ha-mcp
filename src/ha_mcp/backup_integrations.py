@@ -61,9 +61,7 @@ async def _core_integration(client: Any, entity_id: str) -> Any:
     # An installed component whose command failed is not a missing one.
     caps = await get_component_caps(client)
     why = (
-        "component_read_failed"
-        if component_supports(caps, "config_entries")
-        else "component_unavailable"
+        "component_read_failed" if component_supports(caps) else "component_unavailable"
     )
     items = bm._require_list(
         await bm._ws_send(client, {"type": "config_entries/get"}),

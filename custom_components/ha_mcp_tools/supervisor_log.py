@@ -4,8 +4,11 @@ import re
 from contextlib import aclosing
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
+
+from .component_command import ComponentCommand
 
 
 async def _open(client: Any, source: str, options: Any, msg: dict[str, Any]) -> Any:
@@ -63,7 +66,7 @@ async def _read(client: Any, msg: dict[str, Any]) -> dict[str, Any]:
     return {"text": "".join(f"{line}\n" for line in lines), "first_cursor": cursor}
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def read_journal(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     if not is_hassio(hass):
         return {"unavailable": True}
     from aiohasupervisor.exceptions import (
@@ -103,30 +106,27 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         return {"error": text, "status": status}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    segment = r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*"
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/supervisor_log",
-                vol.Required("source"): vol.Match(
-                    re.compile(rf"^(?:app:)?{segment}\Z")
-                ),
-                vol.Optional("boot"): vol.Any(
-                    int, vol.Match(r"^(?:-?[0-9]+|[a-fA-F0-9]{32})\Z")
-                ),
-                vol.Optional("identifier"): vol.All(str, vol.Length(min=1, max=255)),
-                vol.Optional("latest"): bool,
-                vol.Optional("format"): vol.In(["plain", "verbose"]),
-                vol.Optional("listing"): vol.In(["boots", "identifiers"]),
-                vol.Optional("lines"): vol.All(int, vol.Range(min=1, max=10000)),
-                vol.Optional("range"): vol.All(
-                    str,
-                    vol.Length(max=2048),
-                    vol.Match(r"^(?:entries|realtime)=[\w;=.:-]+\Z"),
-                ),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
+_SEGMENT = r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*"
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="supervisor_log",
+        schema={
+            vol.Required("source"): vol.Match(re.compile(rf"^(?:app:)?{_SEGMENT}\Z")),
+            vol.Optional("boot"): vol.Any(
+                int, vol.Match(r"^(?:-?[0-9]+|[a-fA-F0-9]{32})\Z")
+            ),
+            vol.Optional("identifier"): vol.All(str, vol.Length(min=1, max=255)),
+            vol.Optional("latest"): bool,
+            vol.Optional("format"): vol.In(["plain", "verbose"]),
+            vol.Optional("listing"): vol.In(["boots", "identifiers"]),
+            vol.Optional("lines"): vol.All(int, vol.Range(min=1, max=10000)),
+            vol.Optional("range"): vol.All(
+                str,
+                vol.Length(max=2048),
+                vol.Match(r"^(?:entries|realtime)=[\w;=.:-]+\Z"),
+            ),
+        },
+        handler=read_journal,
+    ),
+)

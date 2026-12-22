@@ -10,13 +10,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-WS_CONFIG_KEYS = "ha_mcp_tools/config_keys"
-# Advertised by websocket_api's info; without it, or when the command is
-# refused or unanswered, the server says Core's fields could not be read.
-CAPABILITY = "config_keys"
 DOMAINS = ("automation", "script")
 
 
@@ -26,7 +26,7 @@ def config_keys(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     ``BLUEPRINT_INSTANCE_FIELDS``. A Core without them fails the command; the
     server then has no key list, as without the component."""
     from homeassistant.components.automation import config as automation
-    from homeassistant.components.blueprint import schemas as blueprint
+    from homeassistant.components.blueprint.schemas import BLUEPRINT_INSTANCE_FIELDS
     from homeassistant.components.script import config as script
 
     if msg["domain"] == "script":
@@ -47,19 +47,20 @@ def config_keys(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             probe = rename(probe)
         if key in probe:
             keys.add(key[:-1])
-    keys.update(str(key) for key in blueprint.BLUEPRINT_INSTANCE_FIELDS.schema)
+    keys.update(str(key) for key in BLUEPRINT_INSTANCE_FIELDS.schema)
     return {"keys": sorted(keys)}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers; no prep."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_KEYS,
-                vol.Required("domain"): vol.In(DOMAINS),
-            },
-            config_keys,
-            None,
-        )
-    ]
+async def _config_keys(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return config_keys(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_keys",
+        schema={
+            vol.Required("domain"): vol.In(DOMAINS),
+        },
+        handler=_config_keys,
+    ),
+)

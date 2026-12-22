@@ -500,10 +500,12 @@ async def test_a_recreation_that_stopped_half_way_names_the_new_helper(
         {"conflicting_entity_id": "sensor.example"}
         if reason == "entity_id_collision"
         else {
-            "entity_id_mapping": {
-                "created_entity_id": "sensor.generated",
-                "target_entity_id": "sensor.example",
-            }
+            "entity_id_mapping": [
+                {
+                    "created_entity_id": "sensor.generated",
+                    "target_entity_id": "sensor.example",
+                }
+            ]
         }
     )
     restore_fails_with(

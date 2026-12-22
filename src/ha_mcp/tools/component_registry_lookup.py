@@ -12,7 +12,7 @@ way today:
   to exist is absorbing the registry-registration LAG between a helper's creation
   and its entity landing in the registry index.
 
-When the component advertises the ``registry_lookup`` capability, both collapse
+With the component, both collapse
 to a single in-process read: ``registry_lookup(config_entry_id=...)`` returns
 every entity for one entry, ``registry_lookup(entity_ids=[...])`` returns the
 rows for a set of ids (with a ``missing`` list for ids with no registry entry).
@@ -30,7 +30,7 @@ reported, never turned into a delete by a guessed id.
 This module owns the caps-gated fetch so the routing discipline — probe caps,
 send one frame, invalidate on ``unknown_command``, fall back to the legacy path
 on any component error — lives in one place (the pattern ``component_devices``
-established for the ``device_get`` / ``device_list`` capabilities). Both helpers
+established for ``device_get`` / ``device_list``). Both helpers
 return ``None`` to mean "component unavailable — use the legacy path"; a component
 that answers returns its payload. Per the uniform transport-fallback taxonomy, a
 ``HomeAssistantConnectionError`` — a pooled-WS drop, or a failed (re)connect —
@@ -77,21 +77,21 @@ async def fetch_entities_for_config_entry_via_component(
     byte-identical to a ``config/entity_registry/list`` element and ALREADY
     filtered to the entry server-side (so the caller drops its client-side
     ``config_entry_id`` filter). Returns ``None`` — the caller falls back to the
-    legacy whole-registry dump — when the component lacks the ``registry_lookup``
-    capability, was downgraded (``unknown_command`` → invalidate the cached caps),
+    legacy whole-registry dump — when the component is absent or outdated, was
+    downgraded (``unknown_command`` → invalidate the cached caps),
     errored (logged), or answered with a shape that is not an ``entities`` list.
     An AUTHORITATIVE empty result (the entry genuinely has no entities) comes back
     as a present empty list, kept distinct from that ``None`` miss.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )
@@ -125,19 +125,20 @@ async def resolve_entities_via_component(
     ``RegistryEntry.as_partial_dict`` rows for the ids that resolved,
     ``missing`` lists the ids with no registry entry (never silently dropped).
     Returns ``None`` — the caller falls back to its legacy per-id read — on
-    capability miss, downgrade (``unknown_command`` → invalidate caps), error
+    an absent or outdated component, a downgrade (``unknown_command`` →
+    invalidate caps), error
     (logged), or a reply whose ``entities`` is not a list. Same error taxonomy and
     silent fallback as :func:`fetch_entities_for_config_entry_via_component`.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )

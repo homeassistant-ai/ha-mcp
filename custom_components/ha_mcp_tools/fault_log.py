@@ -4,9 +4,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.__main__ import FAULT_LOG_FILENAME
 from homeassistant.core import HomeAssistant
 
+from .component_command import ComponentCommand
 from .core_log import read_log_tail_sync
 
 
@@ -24,19 +26,17 @@ def _read(path: Path, lines: int) -> dict[str, Any]:
     }
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _fault_log(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     path = Path(hass.config.path(FAULT_LOG_FILENAME))
     return await hass.async_add_executor_job(_read, path, msg["lines"])
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/fault_log",
-                vol.Required("lines"): vol.All(int, vol.Range(min=1, max=2000)),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="fault_log",
+        schema={
+            vol.Required("lines"): vol.All(int, vol.Range(min=1, max=2000)),
+        },
+        handler=_fault_log,
+    ),
+)

@@ -343,6 +343,18 @@ async def test_a_missing_entity_does_not_stop_the_sequential_batch(
     assert devices.targets() == ["light.ok", "light.also_ok"]
 
 
+async def test_an_entity_id_without_a_domain_is_refused_before_dispatch(
+    component_core_client: HomeAssistantClient, devices: Devices
+) -> None:
+    payload = await _rejected_batch(
+        component_core_client,
+        [{"domain": "light", "service": "turn_on", "entity_id": "kitchen"}],
+    )
+
+    assert payload["error"]["code"] == ErrorCode.VALIDATION_INVALID_PARAMETER.value
+    assert devices.targets() == []
+
+
 async def test_a_parallel_row_keeps_its_own_error_code(
     component_core_client: HomeAssistantClient, devices: Devices
 ) -> None:

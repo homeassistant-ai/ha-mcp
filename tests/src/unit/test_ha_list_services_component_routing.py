@@ -165,8 +165,7 @@ async def test_unknown_command_invalidates_and_falls_back(
 ) -> None:
     """``unknown_command`` on the services_list frame → invalidate caps + legacy.
 
-    Core answers ``unknown_command`` for a command name it never registered,
-    as it does for a component that predates the command.
+    Core answers ``unknown_command`` for a command name it never registered.
     """
     monkeypatch.setattr(
         tools_services, "WS_SERVICES_LIST", "ha_mcp_tools/services_list_retired"
@@ -183,7 +182,7 @@ async def test_unknown_command_invalidates_and_falls_back(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_command_error_falls_back_and_keeps_the_capability(
+async def test_command_error_falls_back_and_keeps_the_handshake(
     client: HomeAssistantClient,
     component: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -221,7 +220,7 @@ async def test_connection_error_falls_back_to_legacy(
     REST fallback serves the catalog rather than the tool erroring out, and the
     transient error keeps the positive capability cached.
     """
-    assert component_supports(await get_component_caps(client), "services_list")
+    assert component_supports(await get_component_caps(client))
 
     with (
         patch.object(
@@ -236,4 +235,4 @@ async def test_connection_error_falls_back_to_legacy(
     assert resp["success"] is True
     assert "counter.increment" in resp["services"]
     _served_by_legacy(rest, bridge)
-    assert component_supports(await get_component_caps(client), "services_list")
+    assert component_supports(await get_component_caps(client))

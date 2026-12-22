@@ -1,11 +1,10 @@
-"""Routing tests for ``ha_search`` over the ``ha_mcp_tools`` component gate.
+"""Routing tests for ``ha_search`` over the ``ha_mcp_tools`` component.
 
-When the component advertises the ``search`` capability, ``ha_search`` serves
+With the component, ``ha_search`` serves
 the whole query from one ``ha_mcp_tools/search`` WebSocket call and skips the
 legacy REST/WS fetch pipeline entirely. These tests pin that fast path, the
 error-taxonomy fallbacks (silent on ``unknown_command``; legacy + ``warnings[]``
-on a timeout or a dropped connection), the capability gates an older component
-falls under, and response parity between the two paths.
+on a timeout or a dropped connection), an outdated component, and response parity between the two paths.
 
 The search runs on the server's own client against a real ``hass``; spies on
 each route show which one served it. The dashboard routes are in

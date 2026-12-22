@@ -422,7 +422,7 @@ async def test_a_flow_helper_missing_from_registry_and_state_is_reported_missing
 
     assert error["code"] == "ENTITY_NOT_FOUND"
     assert "template.ghost" in error["message"]
-    assert "May indicate" in error["message"]
+    assert "It may have been removed" in error["message"]
     assert "ha_search" in error["message"]
 
 

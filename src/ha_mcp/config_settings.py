@@ -14,6 +14,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ha_mcp._version import get_version
 from ha_mcp.config_meta import AppOption, Setting, setting_of
+from ha_mcp.instance_identifier import (
+    INSTANCE_IDENTIFIER_CHOICES,
+    normalize_instance_identifier,
+)
 from ha_mcp.runtime_config import parse_boolean_string
 
 logger = logging.getLogger(__name__)
@@ -286,6 +290,19 @@ class Settings(BaseSettings):
             multiline=True,
         ),
     ] = Field("", alias="HAMCP_CUSTOM_INSTRUCTIONS")
+
+    # Optional digit that rewrites exposed tool names from ha_<name> to
+    # ha<digit>_<name>, so several Home Assistant instances can be connected
+    # at once without identical tool names. Empty keeps the historical names.
+    instance_identifier: Annotated[
+        str,
+        Setting(
+            surface="advanced",
+            section="tools_surface",
+            restart_required=True,
+            choices=INSTANCE_IDENTIFIER_CHOICES,
+        ),
+    ] = Field("", alias="HAMCP_INSTANCE_IDENTIFIER")
 
     # Dashboard partial update tools (python_transform, find_card)
     # These are token-efficient alternatives to full config replacement.
@@ -924,6 +941,12 @@ class Settings(BaseSettings):
     def validate_log_level(cls, v: str) -> str:
         """Accept a log level in any case."""
         return _one_of(cls, "log_level", v.upper())
+
+    @field_validator("instance_identifier", mode="before")
+    @classmethod
+    def validate_instance_identifier(cls, v: object) -> str:
+        """Accept empty or one digit; reject every other value."""
+        return normalize_instance_identifier(v)
 
     model_config = SettingsConfigDict(
         # Absolute, and the same file load_dotenv already resolved above. A

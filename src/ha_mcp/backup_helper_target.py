@@ -61,8 +61,8 @@ def stored_target(
 async def fetch_helper(client: Any, entity_id: str, helper_type: str) -> Any:
     """Fetch a storage helper's full config from its ``<helper_type>/list``.
 
-    Registered for the storage helper types only; flow helpers (config
-    entries) have their own handler family (``_make_flow_helper_handler``).
+    Called for the storage helper types only; flow helpers (config
+    entries) have their own handler family.
     A failed list or registry read propagates: maybe_snapshot logs a WARNING,
     or for a mandatory snapshot (a restore's safety backup) blocks the write,
     rather than silently skipping.
@@ -107,7 +107,13 @@ async def safety_target(
             ) from err
     platform = domain.removeprefix("helper_")
     stored = config.get("id") if isinstance(config, dict) else None
-    if not stored or platform not in bm._HELPER_LIST_TYPES:
+    from .tools.component_helper_collections import storage_helper_types
+
+    if (
+        not stored
+        or not (domain.startswith("helper_") or domain == "zone")
+        or platform not in await storage_helper_types(client)
+    ):
         return HOME_ZONE if _holds_home_zone(domain, config) else entity_id
     try:
         rows = await bm._entity_registry_rows(client)
