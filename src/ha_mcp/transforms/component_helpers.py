@@ -1,4 +1,4 @@
-"""Advertise Core's own simple-helper fields when the component serves helper writes."""
+"""Show Core's own simple-helper fields when the component serves helper writes."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ class ComponentHelperSchemaTransform(Transform):
             schemas = await fetch_helper_schemas(self._client)
         except Exception:
             # Catalog discovery is best-effort; keep the static contract.
-            logger.debug("Helper schema capability probe failed", exc_info=True)
+            logger.debug("Helper schema probe failed", exc_info=True)
             return None
         if not schemas:
             return None

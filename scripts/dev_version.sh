@@ -4,7 +4,7 @@
 #
 # <next release> is what semantic-release would cut from the commits since the
 # last stable tag, so a dev build sorts between the release it follows and the
-# one it previews. The File & YAML Tools floor compares the release part.
+# one it previews.
 # The commit count makes every surface (PyPI, Docker, the dev app and
 # the component's pre-release) report the same number for the same commit.
 #

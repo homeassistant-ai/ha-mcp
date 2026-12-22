@@ -21,7 +21,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..no_component import no_component_only
-from ..util_helpers import filter_active_repairs, project_repair_fields
+from ..util_helpers import filter_active_repairs
 from .base import SearchToolsBase
 
 __all__ = [
@@ -63,15 +63,12 @@ class _OverviewSlices:
     ``registry_slices`` bundles the five ``get_system_overview`` inputs — bare
     ``states`` / ``services`` lists plus the three registries re-wrapped in the
     ``{success, result}`` envelope ``_extract_registry_list`` / ``load_hidden_set``
-    unwrap. ``config`` is the bare ``get_config()`` dict. ``notifications`` and
-    ``repairs`` are re-wrapped in the WS ``{success, result}`` envelope the
-    ``_fetch_*`` helpers unwrap (``repairs`` nested under ``result.issues``).
+    unwrap. ``config`` is the bare ``get_config()`` dict. Notifications and
+    repairs are read from Core itself, as Core's own commands send them.
     """
 
     registry_slices: dict[str, Any]
     config: dict[str, Any]
-    notifications: dict[str, Any]
-    repairs: dict[str, Any]
 
 
 # These disjoint sets partition every key documented by ha_get_overview's
@@ -136,15 +133,12 @@ def _build_component_overview_request(inputs: _OverviewInputs) -> dict[str, Any]
     (``detail_level`` / ``domains`` / ``limit`` / ``offset`` /
     ``max_entities_per_domain`` / ``include_state`` / ``include_entity_id`` stay
     server-side — the server assembles), so only the two fetch-gating flags cross
-    the wire: ``include_notifications`` mirrors the wrapper's flag;
-    ``include_repairs`` is always ``True`` because the wrapper always assembles
-    repairs (``include_dismissed_repairs`` only filters dismissed ones
-    server-side, it never skips the fetch).
+    the wire. Notifications and repairs come from Core's own
+    ``persistent_notification/get`` and ``repairs/list_issues``, so the
+    component is asked for neither.
     """
-    return {
-        "include_notifications": inputs.include_notifications,
-        "include_repairs": True,
-    }
+    del inputs
+    return {"include_notifications": False, "include_repairs": False}
 
 
 def _wrap_registry(slice_value: Any) -> dict[str, Any]:
@@ -174,17 +168,14 @@ def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices 
 
     The component returns bare in-process data (no ``{success, result}`` WS
     wrapper — design § ha_mcp_tools/overview); the server's ``get_system_overview``
-    + ``_fetch_*`` were written against the wrapped REST/WS payloads, so the three
-    registries and the notifications/repairs reads are re-wrapped here at the
-    seam. ``states`` / ``services`` / ``config`` already match their bare
+    was written against the wrapped REST/WS payloads, so the three registries are
+    re-wrapped here at the seam. ``states`` / ``services`` / ``config`` already match their bare
     ``get_states()`` / ``get_services()`` / ``get_config()`` shapes.
 
     Returns ``None`` (⇒ legacy fallback) when the snapshot can't be trusted: any
     required slice missing/malformed (see ``_REQUIRED_OVERVIEW_LIST_SLICES`` plus
     ``config``), or the component reported a non-empty ``slice_errors`` list (a
-    per-slice read failure it surfaced instead of silently emptying). The
-    flag-gated ``notifications`` / ``repairs`` slices stay lenient — absent or
-    malformed degrades to empty, matching a request that never asked for them.
+    per-slice read failure it surfaced instead of silently emptying).
     """
     result = component_result if isinstance(component_result, dict) else {}
 
@@ -198,8 +189,6 @@ def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices 
     if not isinstance(config, dict):
         return None
 
-    notifications = result.get("notifications")
-    repairs = result.get("repairs")
     return _OverviewSlices(
         registry_slices={
             "states": result["states"],
@@ -209,14 +198,6 @@ def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices 
             "device_registry": _wrap_registry(result["device_registry"]),
         },
         config=config,
-        notifications={
-            "success": True,
-            "result": notifications if isinstance(notifications, list) else [],
-        },
-        repairs={
-            "success": True,
-            "result": {"issues": repairs if isinstance(repairs, list) else []},
-        },
     )
 
 
@@ -311,37 +292,18 @@ class OverviewMixin(SearchToolsBase):
     async def _fetch_notifications(
         self,
         result: dict[str, Any],
-        *,
-        prefetched_notifications: dict[str, Any] | None = None,
     ) -> None:
-        """Attach active persistent notifications, warning on failure.
-
-        ``prefetched_notifications`` (the component's ``notifications`` slice
-        re-wrapped in the ``{success, result}`` envelope) is unwrapped by the same
-        code as the live fetch when given, skipping the WS call.
-        """
+        """Attach Core's active persistent notifications, warning on failure."""
         result["notification_count"] = 0
         result["notifications"] = []
         try:
-            ws_result = (
-                prefetched_notifications
-                if prefetched_notifications is not None
-                else await self._client.send_websocket_message(
-                    {"type": "persistent_notification/get"}
-                )
+            ws_result = await self._client.send_websocket_message(
+                {"type": "persistent_notification/get"}
             )
             if ws_result.get("success"):
                 notifications = ws_result.get("result", [])
                 result["notification_count"] = len(notifications)
-                result["notifications"] = [
-                    {
-                        "notification_id": n.get("notification_id"),
-                        "title": n.get("title"),
-                        "message": n.get("message"),
-                        "created_at": n.get("created_at"),
-                    }
-                    for n in notifications
-                ]
+                result["notifications"] = notifications
             else:
                 # HA answered and rejected. The pre-seeded zero would otherwise
                 # report "none pending" for a section that never ran, the same
@@ -365,25 +327,13 @@ class OverviewMixin(SearchToolsBase):
         self,
         result: dict[str, Any],
         include_dismissed_repairs_bool: bool,
-        *,
-        prefetched_repairs: dict[str, Any] | None = None,
     ) -> None:
-        """Attach active repairs issues, recording failures in repairs_error.
-
-        ``prefetched_repairs`` (the component's ``repairs`` slice re-wrapped in the
-        ``{success, result: {issues: [...]}}`` envelope) is unwrapped, filtered
-        (``filter_active_repairs``), and projected by the same code as the live
-        fetch when given, skipping the WS call.
-        """
+        """Attach active repairs issues, recording failures in repairs_error."""
         result["repair_count"] = 0
         result["repairs"] = []
         try:
-            repairs_result = (
-                prefetched_repairs
-                if prefetched_repairs is not None
-                else await self._client.send_websocket_message(
-                    {"type": "repairs/list_issues"}
-                )
+            repairs_result = await self._client.send_websocket_message(
+                {"type": "repairs/list_issues"}
             )
             if repairs_result.get("success"):
                 all_issues = repairs_result.get("result", {}).get("issues", [])
@@ -400,7 +350,8 @@ class OverviewMixin(SearchToolsBase):
                     ) - len(visible_issues)
                     if dismissed_count:
                         result["dismissed_repair_count"] = dismissed_count
-                result["repairs"] = [project_repair_fields(r) for r in visible_issues]
+                # Core's own repair rows, as repairs/list_issues sends them.
+                result["repairs"] = visible_issues
             else:
                 err = repairs_result.get("error") or {}
                 err_msg = (
@@ -417,14 +368,14 @@ class OverviewMixin(SearchToolsBase):
     async def _collect_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
         """Assemble the HA-sourced overview, preferring the in-process component.
 
-        The component's ``ha_mcp_tools/overview`` returns the eight raw reads the
-        legacy path makes today (states + services + the three registries +
-        config + notifications + repairs) in one WebSocket round-trip; the server
-        feeds those slices into its **unchanged** assembly
-        (``get_system_overview`` + ``system_info`` / ``notifications`` /
-        ``repairs``), so the two paths are byte-identical by construction. Routed
+        The component's ``ha_mcp_tools/overview`` returns six raw reads (states +
+        services + the three registries + config) in one WebSocket round-trip; the
+        server feeds those slices into the assembly the legacy path uses
+        (``get_system_overview`` + ``system_info``) and reads notifications and
+        repairs from Core's own commands on either path, so the two are
+        byte-identical by construction. Routed
         all-or-nothing per the ``ha_search`` precedent, gated solely on the
-        ``overview`` capability. Unlike ``ha_search``, an active
+        component handshake. Unlike ``ha_search``, an active
         entity-visibility filter does NOT force the legacy path here:
         ``get_system_overview`` calls ``load_hidden_set`` unconditionally, which
         asks the component for the hidden set, and drops those entities from the
@@ -435,7 +386,7 @@ class OverviewMixin(SearchToolsBase):
         identically on both paths.
         """
         caps = await get_component_caps(self._client)
-        if component_supports(caps, "overview"):
+        if component_supports(caps):
             component_result = await self._overview_via_component(inputs)
             if component_result is not None:
                 return component_result
@@ -559,16 +510,7 @@ class OverviewMixin(SearchToolsBase):
         )
 
         if inputs.include_notifications:
-            await self._fetch_notifications(
-                result,
-                prefetched_notifications=(
-                    prefetched.notifications if prefetched else None
-                ),
-            )
+            await self._fetch_notifications(result)
 
-        await self._fetch_repairs(
-            result,
-            inputs.include_dismissed_repairs,
-            prefetched_repairs=prefetched.repairs if prefetched else None,
-        )
+        await self._fetch_repairs(result, inputs.include_dismissed_repairs)
         return result

@@ -164,20 +164,10 @@ async def test_an_assistants_empty_listing_does_not_ask_the_component(
     assert "warnings" not in result
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "entity_enrich",
-        "effective_area_ids",
-        "exposure_settings",
-        "hidden_entities",
-        "sensor_option_check",
-    ],
-)
-async def test_a_component_too_old_for_the_entity_tools_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str, missing: str
+async def test_an_older_component_is_refused_by_the_entity_tools(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
 ) -> None:
-    older_component(monkeypatch, missing)
+    older_component(monkeypatch)
 
     body = await rejected_call_body(tools.ha_get_entity(entity_id=power))
 
@@ -185,7 +175,7 @@ async def test_a_component_too_old_for_the_entity_tools_is_refused(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_failed(
+async def test_an_enrich_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
     core_exposed.async_expose_entity(hass, "conversation", power, True)

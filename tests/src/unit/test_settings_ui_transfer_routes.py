@@ -20,7 +20,6 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.service import async_set_service_schema
 from homeassistant.helpers.storage import Store
 
 from ha_mcp.__main__ import OAuthProxyClient
@@ -29,7 +28,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import reset_global_settings
-from ha_mcp.tools import tools_filesystem
+from ha_mcp.tools import component_api, tools_filesystem
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
 from ._file_services import make_file_service
@@ -592,32 +591,6 @@ async def test_a_permission_saved_after_the_import_read_it_stops_the_import(
     }
 
 
-async def test_a_component_without_conditional_writes_refuses_permissions(
-    hass: HomeAssistant,
-    monkeypatch: pytest.MonkeyPatch,
-    core_client: HomeAssistantClient,
-) -> None:
-    await make_file_service(hass, allowed="pyscript")
-    original = await _export(monkeypatch, core_client)
-    bundle = json.loads(json.dumps(original))
-    bundle["entries"]["tools"] = {"allowed_dirs": ["www"], "extra_yaml_keys": []}
-    # The description an older component registers: no only_if field.
-    async_set_service_schema(
-        hass,
-        "ha_mcp_tools",
-        "set_allowed_paths",
-        {"name": "Set Allowed Filesystem Paths", "fields": {"paths": {}}},
-    )
-
-    response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
-
-    assert (response.status_code, response.json()["error"]) == (
-        409,
-        "component_outdated",
-    )
-    assert await _export(monkeypatch, core_client) == original
-
-
 async def test_a_restore_the_component_rejects_is_an_incomplete_rollback(
     hass: HomeAssistant,
     monkeypatch: pytest.MonkeyPatch,
@@ -700,9 +673,10 @@ async def test_a_component_older_than_the_server_is_named_as_the_reason(
     core_client: HomeAssistantClient,
 ) -> None:
     await make_file_service(hass, allowed="pyscript")
-    released = tools_filesystem.MIN_COMPONENT_VERSION
+    released = tools_filesystem.SERVER_VERSION
     ahead = f"{int(released.split('.')[0]) + 1}.0.0"
-    monkeypatch.setattr(tools_filesystem, "MIN_COMPONENT_VERSION", ahead)
+    monkeypatch.setattr(tools_filesystem, "SERVER_VERSION", ahead)
+    monkeypatch.setattr(component_api, "SERVER_VERSION", ahead)
 
     response = await post_settings(monkeypatch, core_client, EXPORT, {})
 

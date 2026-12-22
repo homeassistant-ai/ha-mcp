@@ -337,7 +337,7 @@ async def test_without_the_component_the_call_is_one_rest_post(
 
 
 @BOTH_SETTINGS
-async def test_a_missing_advertised_command_invalidates_the_probe(
+async def test_a_missing_command_invalidates_the_probe(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,

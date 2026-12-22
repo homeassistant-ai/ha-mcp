@@ -168,9 +168,7 @@ class LlmExposureMiddleware(Middleware):
 
     Runs after the visibility layer, so globally-disabled tools are already
     absent and never carry a stamp. ``server.py`` installs this middleware for
-    an embedded connection whose LLM API is enabled; older components that do
-    not send that flag retain the historical stamping behavior. Where it is
-    installed, the stamp is additive metadata — no tool is hidden or altered
+    an embedded connection whose LLM API is enabled. Where it is installed, the stamp is additive metadata — no tool is hidden or altered
     for regular MCP clients.
     """
 

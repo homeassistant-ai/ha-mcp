@@ -3,7 +3,7 @@
 The component resolves an item with Core's own lookup, writes through Core's
 todo services and reads the stored rows back from the list entity.
 ``todo_item`` returns ``None`` when the component did not run the action, so
-the caller uses Core's WebSocket commands instead: the capability is absent,
+the caller uses Core's WebSocket commands instead: the component is absent,
 the command was not sent, Core answered ``unknown_command``, or the component
 lacks Core's todo parts. That fallback runs when no component answers or with
 ``legacy_component_fallback`` on; by default an outdated or failing component
@@ -40,7 +40,6 @@ from .helpers import (
 )
 
 WS_TODO_ITEM = "ha_mcp_tools/todo_item"
-CAPABILITY = "todo_item"
 
 # ``unsupported`` is absent: ``todo_item`` turns it into the fallback.
 _REFUSAL_CODES = {
@@ -61,7 +60,7 @@ async def todo_item(
     failed to answer, raises ``HomeAssistantError``: a write's outcome is then
     unknown. A command not sent because the token was rejected raises
     ``HomeAssistantCommandNotSent``."""
-    if not component_supports(await get_component_caps(client), CAPABILITY):
+    if not component_supports(await get_component_caps(client)):
         return None
     try:
         result = await client.send_websocket_message(

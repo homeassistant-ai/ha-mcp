@@ -582,7 +582,7 @@ async def _get_entities_for_config_entry(
 ) -> list[dict[str, Any]]:
     """Return all entity_registry entries linked to the given config_entry_id.
 
-    When the component advertises ``registry_lookup`` a single in-process
+    With the component, a single in-process
     ``registry_lookup(config_entry_id=...)`` read returns the rows already scoped
     to the entry (byte-identical ``as_partial_dict`` shape), replacing the whole
     ``config/entity_registry/list`` dump, which runs when no component answers.

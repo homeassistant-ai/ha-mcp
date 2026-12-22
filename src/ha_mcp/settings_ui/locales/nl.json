@@ -92,7 +92,6 @@
     "transfer.origin_denied": "Het verzoek is niet afkomstig van het HA-MCP-zijbalkpaneel op dit Home Assistant-adres. Open het paneel vanuit de zijbalk. Een omgekeerde proxy (reverse proxy) moet de originele Host-header doorgeven.",
     "transfer.read_failed": "Kan het geselecteerde bestand niet lezen. Selecteer het bestand opnieuw.",
     "transfer.permissions_changed": "De machtigingen van File & YAML Tools zijn gewijzigd tijdens het importeren, dus het importeren is gestopt en de machtigingen zijn behouden. Importeer het bestand opnieuw.",
-    "transfer.component_outdated": "Werk HA-MCP bij in Marketplace en start Home Assistant opnieuw op, en importeer dan opnieuw: de geïnstalleerde File & YAML Tools kan een mislukte machtigingsimport niet ongedaan maken.",
     "server.sidecar.disable": "Instellingenserver permanent uitschakelen",
     "server.sidecar.disable_title": "Schakelt de instellingen-UI permanent uit: stopt deze server EN schrijft ~/.ha-mcp/settings_ui_disabled zodat deze niet opnieuw wordt gestart bij toekomstige ha-mcp lanceringen. Verwijder dat bestand om opnieuw in te schakelen.",
     "backups.loading": "Back-upstatus laden…",

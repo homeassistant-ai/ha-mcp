@@ -31,6 +31,7 @@ from ha_mcp.tools.tools_filesystem import (
     register_filesystem_tools,
 )
 
+from .._component_frames import older_component
 from .._file_services import make_file_service
 from .._tool_errors import error_of
 
@@ -163,7 +164,6 @@ async def test_without_the_component_a_file_tool_says_how_to_install_it(
     assert ENTRY_NAME in recipe
     assert 'repository_id="homeassistant-ai/ha-mcp"' in recipe
     assert "enable it" in recipe
-    assert "too old" not in error["message"]
 
 
 async def test_with_the_server_entry_only_a_file_tool_asks_for_the_tools_entry(
@@ -227,14 +227,9 @@ async def test_a_component_behind_the_server_is_refused_before_the_registry_is_r
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An answering component reports its version, so the gate needs no
-    registry read to refuse one older than the server."""
+    registry read to refuse one that differs from the server's."""
     await make_file_service(hass)
-    released = tools_filesystem.MIN_COMPONENT_VERSION
-    monkeypatch.setattr(
-        tools_filesystem,
-        "MIN_COMPONENT_VERSION",
-        f"{int(released.split('.')[0]) + 1}.0.0",
-    )
+    older_component(monkeypatch)
 
     with (
         _registry_reads(component_core_client) as registry,
@@ -242,7 +237,7 @@ async def test_a_component_behind_the_server_is_refused_before_the_registry_is_r
     ):
         await _list(component_core_client)
 
-    assert "too old" in error_of(exc)["message"]
+    assert error_of(exc)["code"] == "COMPONENT_OUTDATED"
     registry.assert_not_awaited()
 
 

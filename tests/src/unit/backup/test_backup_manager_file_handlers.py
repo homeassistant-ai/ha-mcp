@@ -2,7 +2,7 @@
 
 Core's config directory is this test's ``tmp_path``, and Core sets the File &
 YAML Tools entry up, which registers the services the handlers call and the
-``ha_mcp_tools/*`` commands the server reads the component's capabilities from.
+``ha_mcp_tools/*`` commands the server reads the component's version from.
 """
 
 from __future__ import annotations

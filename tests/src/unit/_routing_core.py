@@ -131,7 +131,7 @@ async def list_helpers(client: HomeAssistantClient, **kwargs: Any) -> dict[str, 
 
 @contextmanager
 def invalidations(module: ModuleType) -> Iterator[MagicMock]:
-    """A spy on ``module``'s capability invalidation; the real one still runs."""
+    """A spy on ``module``'s handshake invalidation; the real one still runs."""
     with patch.object(
         module, "invalidate_caps", MagicMock(wraps=invalidate_caps)
     ) as spy:

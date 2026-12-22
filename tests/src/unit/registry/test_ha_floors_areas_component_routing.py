@@ -1,9 +1,9 @@
-"""Routing tests for ``ha_list_floors_areas`` over the ``ha_mcp_tools`` component gate.
+"""Routing tests for ``ha_list_floors_areas`` over the ``ha_mcp_tools`` component.
 
 ``ha_list_floors_areas`` fetched the area AND floor registries via two
 concurrent but independent WebSocket list calls, a TOCTOU window where a
 registry change between the two reads could misclassify an area as
-orphaned/unassigned. When the component advertises ``registries``, both
+orphaned/unassigned. With the component, both
 registries come from ONE in-process ``ha_mcp_tools/registries`` read, and
 neither legacy list call is sent. Every backend degradation still falls back to
 the legacy 2-call gather: no component, ``unknown_command`` → invalidate + fall
@@ -77,7 +77,7 @@ async def socket(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:
 
 @pytest.fixture
 def invalidated(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """A spy on the capability invalidation; the real one still runs."""
+    """A spy on the handshake invalidation; the real one still runs."""
     spy = MagicMock(wraps=component_registries.invalidate_caps)
     monkeypatch.setattr(component_registries, "invalidate_caps", spy)
     return spy
@@ -345,7 +345,7 @@ class TestBackupCaptureLegacyFallback:
         domain, target, expected = await make(hass, client)
         handler = _manager(client, tmp_path).handler_for(domain)
         assert handler is not None
-        assert component_supports(await get_component_caps(client), "registries")
+        assert component_supports(await get_component_caps(client))
 
         with _pooled_fails(socket, timeout=timeout) as pooled:
             got = await handler.fetch(client, target)

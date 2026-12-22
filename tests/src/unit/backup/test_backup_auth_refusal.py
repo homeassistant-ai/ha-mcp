@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from homeassistant.auth.const import GROUP_ID_READ_ONLY
 from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -29,6 +30,7 @@ from ha_mcp.tools.auto_backup import with_auto_backup
 from ha_mcp.tools.backup_on_demand import capture_on_demand
 from ha_mcp.tools.tools_filesystem import call_mcp_tools_service
 
+from .._component_frames import pooled
 from .._edit_yaml import make_edit_yaml
 
 _FILE = ("file", "www/x.txt")
@@ -45,9 +47,31 @@ async def _revoked_after_bootstrap(
     return client
 
 
+async def _demoted_after_bootstrap(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> HomeAssistantClient:
+    """``client`` once it holds the caller token, its user is no longer an
+    administrator and its connection has to be opened again."""
+    await call_mcp_tools_service(client, "get_allowed_paths", {})
+    refresh_token = hass.auth.async_validate_access_token(client.token)
+    assert refresh_token is not None
+    await hass.auth.async_update_user(
+        refresh_token.user, group_ids=[GROUP_ID_READ_ONLY]
+    )
+    await (await pooled(client)).disconnect()
+    return client
+
+
+_AFTER_BOOTSTRAP = {
+    "revoked_token": _revoked_after_bootstrap,
+    "demoted_user": _demoted_after_bootstrap,
+}
+
+
 @pytest.fixture(
     params=[
         ("read_only_user", "AUTH_INSUFFICIENT_PERMISSIONS", _FILE),
+        ("demoted_user", "AUTH_INSUFFICIENT_PERMISSIONS", _FILE),
         ("unknown_token", "AUTH_INVALID_TOKEN", _FILE),
         ("revoked_token", "AUTH_INVALID_TOKEN", _FILE),
         (
@@ -56,7 +80,7 @@ async def _revoked_after_bootstrap(
             ("yaml", "configuration.yaml::template"),
         ),
     ],
-    ids=["non_admin", "rejected", "rejected_on_retry", "non_admin_yaml"],
+    ids=["non_admin", "demoted", "rejected", "rejected_on_retry", "non_admin_yaml"],
 )
 async def refusal(
     request: pytest.FixtureRequest,
@@ -67,8 +91,8 @@ async def refusal(
     """A client Core refuses, the code that must surface, and the target."""
     caller, code, target = request.param
     await make_edit_yaml(hass)  # the tools entry, so the bootstrap service exists
-    if caller == "revoked_token":
-        yield await _revoked_after_bootstrap(hass, core_client), code, target
+    if after_bootstrap := _AFTER_BOOTSTRAP.get(caller):
+        yield await after_bootstrap(hass, core_client), code, target
         return
     token = hass_read_only_access_token if caller == "read_only_user" else "not-a-token"
     client = HomeAssistantClient(

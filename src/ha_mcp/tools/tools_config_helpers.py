@@ -452,7 +452,7 @@ class HelperConfigTools:
         Assistant's selector, label and help text (`suggested_value` on an
         edit; `option_labels` / `field_labels` on a translated select or
         object selector); a menu lists menu_options. Answer with flow_id and
-        config (a form) or menu_choice (a menu); flow_id alone returns the step
+        config (a form) or menu_choice (a menu); without either it returns the step
         again, and flow_id with abort=True ends the flow.
         Without flow_id a new flow starts: menu_choice answers its opening
         menu and config the form after it, so a one-form helper is created or
@@ -649,5 +649,5 @@ def register_config_helper_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     from ..transforms.component_helpers import ComponentHelperSchemaTransform
 
     register_tool_methods(mcp, HelperConfigTools(client))
-    # Advertises Core's helper fields when the component serves helper writes.
+    # Shows Core's helper fields when the component serves helper writes.
     mcp.add_transform(ComponentHelperSchemaTransform(client))

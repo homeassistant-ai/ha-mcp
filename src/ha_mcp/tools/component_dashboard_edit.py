@@ -1,4 +1,4 @@
-"""Capability-negotiated dashboard writes with no retry after a sent command."""
+"""Dashboard writes through the component, with no retry after a sent command."""
 
 from __future__ import annotations
 
@@ -133,8 +133,8 @@ async def edit_dashboard_via_component(
 ) -> dict[str, Any] | None:
     """Return an authoritative edit result, or None for an unavailable command.
 
-    Legacy fallback requires confirmed absence of a compatible capability or
-    HA's definitive unknown_command. Never use the REST client's retrying
+    Legacy fallback requires an absent or outdated component, or HA's
+    definitive unknown_command. Never use the REST client's retrying
     WebSocket bridge for a native write.
     ``action`` labels local error responses only; it is not a command argument.
     """
@@ -143,7 +143,7 @@ async def edit_dashboard_via_component(
         return None
     try:
         caps = await get_component_caps(client, strict=True)
-        if not component_supports(caps, "dashboard_edit"):
+        if not component_supports(caps):
             return None
         ws = await get_websocket_client(
             url=client.base_url,

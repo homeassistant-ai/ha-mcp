@@ -320,9 +320,9 @@ class EventCallMixin:
     async def _fire_event_component(
         self, event_type: str, data: dict[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Fire through the component bridge when it advertises call_event.
+        """Fire through the component bridge's call_event command.
 
-        A command the component does not know drops the cached capabilities
+        A command the component does not know drops the cached handshake
         and is the call's error, as are other component errors, except a
         connection loss after the send, which returns ``partial`` because the
         event may already have fired.
@@ -332,7 +332,7 @@ class EventCallMixin:
         except HomeAssistantCommandNotSent as exc:
             _stop_on_auth(exc, event_type)
             raise
-        if not component_supports(caps, "call_event"):
+        if not component_supports(caps):
             return None
         try:
             raw = await self._client.send_websocket_message(

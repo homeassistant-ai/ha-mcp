@@ -200,14 +200,9 @@ feature flags. The handshake itself needs no capability.
   the server's opt-in hidden entities before counts/pagination (the pure
   :func:`_visibility_hidden_set` mirrors the server's ``hidden_entity_ids``, with
   the Assist dimension delegated to core's ``async_should_expose``), so
-  ``ha_search`` can route through the component even with an active filter. A
-  second ``search_visibility_allowlist_authorization`` capability declares that
-  this component understands the ``allowlist_authorization`` wire key, which the
-  server sends only to a component advertising it and which selects the revised
-  precedence (an allowlist match authorizes past category, HA-hidden, and Assist
-  filters). Without the key the component keeps the legacy conjunctive
-  precedence, so it stays correct against an older released server that still
-  resolves the old way in its own outbound scan. A degraded dimension (unknown
+  ``ha_search`` can route through the component even with an active filter.
+  An allowlist match authorizes past category, HA-hidden, and Assist filters.
+  A degraded dimension (unknown
   ``exclude_category`` / empty-registry allowlist / unavailable Assist) fails
   open, and :func:`_visibility_warnings` returns the resolver-parity
   ``visibility_warnings`` carried by the response so filtering is not silently

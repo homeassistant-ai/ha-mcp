@@ -122,7 +122,7 @@ def set_embedded_connection(
     token: str,
     verify_ssl: bool | None = None,
     config_dir: str | None = None,
-    llm_api_enabled: bool | None = None,
+    llm_api_enabled: bool = False,
 ) -> None:
     """Register the in-process HA connection for embedded mode.
 
@@ -144,8 +144,7 @@ def set_embedded_connection(
     derives an ``https://127.0.0.1`` loopback URL from Home Assistant's SSL
     config (issue #1890): HA's certificate is issued for its hostname, never
     for 127.0.0.1, so verification on the loopback connection can only fail.
-    ``None`` (the default, and what pre-#1890 components pass implicitly)
-    leaves ``Settings.verify_ssl`` alone.
+    ``None`` (the default) leaves ``Settings.verify_ssl`` alone.
 
     ``config_dir`` is Home Assistant's own configuration directory (#2329).
     Embedded mode is its only writer and it is read back through
@@ -169,10 +168,7 @@ def set_embedded_connection(
         _EMBEDDED_CONNECTION.pop("config_dir", None)
     else:
         _EMBEDDED_CONNECTION["config_dir"] = config_dir
-    if llm_api_enabled is None:
-        _EMBEDDED_CONNECTION.pop("llm_api_enabled", None)
-    else:
-        _EMBEDDED_CONNECTION["llm_api_enabled"] = llm_api_enabled
+    _EMBEDDED_CONNECTION["llm_api_enabled"] = llm_api_enabled
     if _settings is not None:
         _apply_embedded_connection(_settings)
 
@@ -202,9 +198,8 @@ def offered_feature_flags() -> tuple[FeatureFlagField, ...]:
 def get_embedded_config_dir() -> str | None:
     """Home Assistant's configuration directory, when running embedded.
 
-    ``None`` outside embedded mode, and on an embedded install whose component
-    predates the ``config_dir`` keyword. Consumers must treat it as an optional
-    capability and fall back to their component / service path.
+    ``None`` outside embedded mode, where consumers take their component /
+    service path.
     """
     config_dir = _EMBEDDED_CONNECTION.get("config_dir")
     return config_dir if isinstance(config_dir, str) and config_dir else None
@@ -215,13 +210,9 @@ def should_emit_llm_api_metadata() -> bool:
 
     Standalone and add-on clients have no consumer for ``_meta.ha_mcp``. An
     embedded server needs it only when the custom component exposes its LLM
-    API. A missing flag means an older component, so preserve the historical
-    embedded behavior until that component is upgraded.
+    API.
     """
-    if not _EMBEDDED_CONNECTION:
-        return False
-    enabled = _EMBEDDED_CONNECTION.get("llm_api_enabled")
-    return enabled if isinstance(enabled, bool) else True
+    return _EMBEDDED_CONNECTION.get("llm_api_enabled") is True
 
 
 def reset_embedded_connection() -> None:

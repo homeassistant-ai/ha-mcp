@@ -48,13 +48,13 @@ class TestFallbacks:
         )
 
     @BOTH_SETTINGS
-    async def test_failed_command_is_the_error_and_keeps_the_capability(
+    async def test_failed_command_is_the_error_and_keeps_the_handshake(
         self,
         component_core_client: HomeAssistantClient,
         fallback: bool,
     ) -> None:
         """Only ``unknown_command`` means the component lacks the command;
-        dropping the cached capabilities on any failure would re-probe on
+        dropping the cached handshake on any failure would re-probe on
         every call."""
         # A lookup that names no automation: the component refuses it, and
         # Core answers with an error that is not unknown_command.
@@ -130,7 +130,7 @@ class TestCrossSeam:
         self, hass: HomeAssistant, component_ws: MockHAClientWebSocket
     ) -> None:
         info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert component_automation.CAPABILITY in info["capabilities"]
+        assert component_automation.COMMAND in info["capabilities"]
 
     async def test_server_sends_the_command_the_component_registers(
         self, component_ws: MockHAClientWebSocket
@@ -146,9 +146,7 @@ class TestCrossSeam:
     async def test_server_asks_for_references_by_what_the_component_serves(
         self, component_ws: MockHAClientWebSocket
     ) -> None:
-        """A renamed flag or command would leave every reference unchecked."""
-        info: dict[str, Any] = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert component_config_reads.CONFIG_REFERENCES in info["capabilities"]
+        """A renamed command would leave every reference unchecked."""
         reply = await ws_call(
             component_ws,
             component_config_reads.WS_CONFIG_REFERENCES,

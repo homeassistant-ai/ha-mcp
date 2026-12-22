@@ -525,7 +525,7 @@ redact_app_option_keys: backup_password,snapshot_password
 
 **Default:** `false`
 
-Use the limited features available without `ha_mcp_tools` if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
+Use the limited features available without `ha_mcp_tools` if the component is not the server's version or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
 
 **Example Configuration:**
 

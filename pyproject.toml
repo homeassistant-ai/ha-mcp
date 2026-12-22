@@ -580,7 +580,6 @@ version_toml = ["pyproject.toml:project.version"]
 version_variables = [
     "custom_components/ha_mcp_tools/manifest.json:version",
     "custom_components/ha_mcp_tools/const.py:COMPONENT_VERSION",
-    "src/ha_mcp/tools/tools_filesystem.py:MIN_COMPONENT_VERSION",
 ]
 build_command = """
 pip install uv && uv lock &&

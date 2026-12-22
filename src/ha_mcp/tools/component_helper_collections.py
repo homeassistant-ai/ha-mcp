@@ -2,7 +2,7 @@
 
 Every function returns ``None`` when the component cannot serve the request
 and the caller should use Core's WebSocket commands instead. A write falls back
-only when it provably never ran: the capability is absent, the command was not
+only when it provably never ran: the component is absent or outdated, the command was not
 sent, Core answered ``unknown_command``, or the component found no collection.
 That fallback runs when no component answers or with
 ``legacy_component_fallback`` on; by default an outdated or failing component
@@ -41,7 +41,6 @@ logger = logging.getLogger(__name__)
 WS_HELPER_SCHEMAS = "ha_mcp_tools/helper_schemas"
 WS_HELPER_ITEM = "ha_mcp_tools/helper_item"
 WS_HELPER_WRITE = "ha_mcp_tools/helper_write"
-HELPER_CAPABILITIES = ("helper_schemas", "helper_item", "helper_write")
 
 # The inventory can change on a new connection or when Core loads a collection.
 _SCHEMA_TTL_S = 300.0
@@ -55,7 +54,7 @@ async def _component_ws(client: Any) -> Any | None:
     if not getattr(client, "base_url", None) or not getattr(client, "token", None):
         return None
     caps = await get_component_caps(client)
-    if not all(component_supports(caps, name) for name in HELPER_CAPABILITIES):
+    if not component_supports(caps):
         return None
     return await get_websocket_client(
         url=client.base_url,
@@ -94,7 +93,7 @@ async def fetch_helper_schemas(client: Any) -> dict[str, Any] | None:
         exception_to_structured_error(
             exc, context={"component_path": WS_HELPER_SCHEMAS}
         )
-    if not component_supports(caps, "helper_schemas"):
+    if not component_supports(caps):
         return None
     cached = _SCHEMA_CACHE.get(client)
     if (

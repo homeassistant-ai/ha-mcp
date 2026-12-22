@@ -97,7 +97,7 @@ async def describe_card_response(client: Any, card_type: str | None) -> dict[str
     form as the installed frontend defines it."""
     card_type = card_type or None
     caps = await get_component_caps(client)
-    if not component_supports(caps, "dashboard_cards"):
+    if not component_supports(caps):
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,

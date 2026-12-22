@@ -166,7 +166,7 @@ async def _attach_dashboard_skill(
         caps = await get_component_caps(client)
     except ToolError:
         caps = None
-    if MandatoryBPS and (caps is None or "dashboard_cards" not in caps.capabilities):
+    if MandatoryBPS and (caps is None or caps.outdated):
         files += ("references/dashboard-cards.md",)
     attach_skill_content(
         response,
@@ -901,7 +901,7 @@ async def _dashboards_via_component(
     component is the tool's error.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "dashboards"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"mode": mode}
     if url_path is not None:

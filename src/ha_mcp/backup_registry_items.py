@@ -35,8 +35,8 @@ logger = logging.getLogger(__name__)
 
 
 async def _rows(client: Any, kind: str) -> list[Any]:
-    # Route the read through the component's ``registries`` capability when
-    # available (one in-process read of the registry) instead of dumping the
+    # Route the read through the component's ``registries`` command when
+    # it answers (one in-process read of the registry) instead of dumping the
     # whole registry via WS. Lazy import to avoid the backup_manager → tools →
     # backup_manager cycle (same pattern as ``_fetch_device``). ``None`` from
     # the helper means "component unavailable"; fall back to the full list.

@@ -1821,7 +1821,7 @@ class IntegrationTools:
         """Resolve a SIMPLE helper's unique_id from the entity registry.
 
         Returns ``(unique_id, registry_result, component_used)``. When the
-        component advertises registry_lookup, ONE in-process read replaces the
+        component answers, ONE in-process read replaces the
         3-attempt exponential-backoff loop. That loop absorbed the
         registry-registration LAG between a helper's creation and its entity
         landing in the registry index (not a WS-timing race — the legacy read
@@ -1829,7 +1829,7 @@ class IntegrationTools:
         equally subject to that lag, but a bare id is resolved by its storage
         id before this read, and a stale/missing resolve is classified, never
         turned into a delete by a guessed id.
-        On capability miss / component error the legacy retry loop runs
+        Without the component, or on its error, the legacy retry loop runs
         unchanged. ``component_used`` records which path served the read so the
         exhausted-fallback detail can word the "3 attempts" text accurately.
         """

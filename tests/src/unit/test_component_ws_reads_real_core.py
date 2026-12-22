@@ -379,7 +379,7 @@ async def home(
     return {"device": device.id, "office": office.id, "floor": floor.floor_id}
 
 
-async def test_overview_returns_each_raw_slice_the_server_reads(
+async def test_overview_returns_each_raw_slice(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:
     result = await ws_result(component_ws, "ha_mcp_tools/overview")

@@ -92,7 +92,6 @@
     "transfer.origin_denied": "A solicitação não veio do painel lateral do HA-MCP neste endereço do Home Assistant. Abra o painel a partir da barra lateral. Um proxy reverso deve repassar o cabeçalho Host original.",
     "transfer.read_failed": "Não foi possível ler o arquivo selecionado. Selecione o arquivo novamente.",
     "transfer.permissions_changed": "As permissões do File & YAML Tools foram alteradas durante a importação, portanto a importação foi interrompida e as manteve. Importe o arquivo novamente.",
-    "transfer.component_outdated": "Atualize o HA-MCP no Marketplace e reinicie o Home Assistant, depois importe novamente: o File & YAML Tools instalado não pode desfazer uma importação de permissão com falha.",
     "server.sidecar.disable": "Desativar permanentemente o servidor de configurações",
     "server.sidecar.disable_title": "Desativa permanentemente a interface de configurações: para este servidor E escreve ~/.ha-mcp/settings_ui_disabled para que não seja reiniciado em futuros lançamentos do HA-MCP. Exclua esse arquivo para reativar.",
     "backups.loading": "Carregando estado do backup…",
