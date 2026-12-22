@@ -31,6 +31,9 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ha_mcp.tools import ws_waiters
+from ha_mcp.tools.component_advice import (
+    COMPONENT_INSTALL_HINT,
+)
 from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
@@ -462,6 +465,7 @@ class TestHomeZone:
     written with ``config/core/update`` as the Zones panel writes them."""
 
     @pytest.mark.parametrize("zone_id", ["home", "zone.home"])
+    @pytest.mark.usefixtures("component_core_client")
     async def test_the_home_zone_moves_with_the_general_settings(
         self, hass: HomeAssistant, office_client: HomeAssistantClient, zone_id: str
     ) -> None:
@@ -525,6 +529,7 @@ class TestHomeZone:
 
         assert error_of(exc_info)["code"] == "VALIDATION_INVALID_PARAMETER"
 
+    @pytest.mark.usefixtures("component_core_client")
     async def test_a_radius_core_rounds_is_read_back_as_core_stored_it(
         self, hass: HomeAssistant, office_client: HomeAssistantClient
     ) -> None:
@@ -537,18 +542,16 @@ class TestHomeZone:
         assert result["zone_data"]["radius"] == 80
         assert "warnings" not in result
 
-    async def test_a_home_zone_write_over_yaml_settings_says_it_may_not_last(
+    async def test_a_home_zone_write_without_the_component_says_to_install_it(
         self, hass: HomeAssistant, office_client: HomeAssistantClient
     ) -> None:
-        """Core takes the update and loads the YAML values again at its next
-        start, so a plain success would hide a change that is then lost."""
-        hass.config.config_source = ConfigSource.YAML
-
+        """Only the component can tell whether YAML settings undo the write."""
         result = await ZoneTools(office_client).ha_set_zone(zone_id="home", radius=250)
 
         assert hass.config.radius == 250
         (warning,) = result["warnings"]
         assert "YAML" in warning
+        assert COMPONENT_INSTALL_HINT in warning
 
     async def test_every_home_zone_write_over_yaml_settings_warns(
         self, hass: HomeAssistant, core_client: HomeAssistantClient

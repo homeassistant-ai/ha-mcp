@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import HomeAssistantAPIError, HomeAssistantConnectionError
+from .component_advice import component_unusable_warning
 from .component_api import get_component_caps
 from .helpers import raise_core_refusal
 from .ws_waiters import wait_for_state_attributes
@@ -18,21 +19,24 @@ from .ws_waiters import wait_for_state_attributes
 HOME_ZONE = "zone.home"
 # Core moves zone.home in a listener of its config update, after the reply.
 READBACK_TIMEOUT_S = 5.0
+_YAML_UNKNOWN = (
+    "it is unknown whether general settings in YAML replace this change at the "
+    "next start"
+)
 
 
 async def yaml_settings_warning(client: Any) -> list[str]:
-    """The warning for a home zone write while Core reports YAML settings.
+    """The warning for a home zone write on a Core with YAML settings.
 
     Core takes the update, stores it and loads the YAML values again at its next
     start; it does not say which settings YAML holds. Its first update makes it
-    report ``storage``, so the component keeps what it reported at its start;
-    without the component only the first write after a start warns.
+    report ``storage``, so only the component, which keeps what Core reported at
+    its start, can tell. Without it the warning says to install it.
     """
     caps = await get_component_caps(client)
-    source = caps and caps.start_config_source
-    if source is None:
-        source = (await client.get_config()).get("config_source")
-    if source != "yaml":
+    if caps is None:
+        return [component_unusable_warning(caps, _YAML_UNKNOWN)]
+    if caps.start_config_source != "yaml":
         return []
     return [
         (
