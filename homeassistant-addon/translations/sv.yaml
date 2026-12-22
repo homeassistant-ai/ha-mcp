@@ -102,9 +102,9 @@ configuration:
   legacy_component_fallback:
     name: Återgång till äldre komponent
     description: Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools
-      om en nödvändig funktion saknas eller om ett kommando misslyckas. Aktivera detta
-      för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under
-      uppstarten uppmanar verktyg dig fortfarande att försöka igen. Av som standard.
+      om komponenten inte är serverns version eller om ett kommando misslyckas. Aktivera
+      detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera.
+      Under uppstart ber verktygen dig fortfarande att försöka igen. Av som standard.
       Gäller endast externa servrar.
   ipv6_allowed_networks:
     name: Extra IPv6-nätverk som tillåts

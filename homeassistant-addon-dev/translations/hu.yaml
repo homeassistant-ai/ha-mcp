@@ -122,8 +122,8 @@ configuration:
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
     description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül
-      érhetők el, ha egy szükséges képesség hiányzik, vagy egy parancs meghiúsul.
-      Engedélyezze ezt a korábbi viselkedés megőrzéséhez, vagy amíg nem tud frissíteni.
+      érhetők el, ha a komponens nem a szerver verziója, vagy egy parancs meghiúsul.
+      Engedélyezze ezt a korábbi viselkedés megőrzéséhez, vagy amíg nem tudja frissíteni.
       Indításkor az eszközök továbbra is újrapróbálkozást kérnek. Alapértelmezés szerint
       ki van kapcsolva. Csak külső szerverekre vonatkozik.
   ipv6_allowed_networks:

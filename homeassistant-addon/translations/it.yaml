@@ -113,11 +113,11 @@ configuration:
       l'opzione "Rimuovi Segreti" è attiva. Vuoto per impostazione predefinita.
   legacy_component_fallback:
     name: Fallback per componenti legacy
-    description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se manca
-      una capacità richiesta o se un comando fallisce. Abilita questa opzione per
-      mantenere il comportamento precedente o se non puoi aggiornare. All'avvio, gli
-      strumenti chiederanno comunque di riprovare. Disattivata per impostazione predefinita.
-      Si applica solo ai server esterni.
+    description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se il
+      componente non corrisponde alla versione del server o se un comando fallisce.
+      Abilita questa opzione per mantenere il comportamento precedente o se non puoi
+      aggiornare. All'avvio, gli strumenti chiederanno comunque di riprovare. Disattivata
+      per impostazione predefinita. Si applica solo ai server esterni.
   ipv6_allowed_networks:
     name: Reti IPv6 extra consentite
     description: 'I client IPv6 raggiungono la porta di questo server solo dalla rete
