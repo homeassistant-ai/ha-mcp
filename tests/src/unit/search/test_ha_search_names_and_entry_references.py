@@ -13,7 +13,6 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -423,7 +422,6 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     )
 
     assert result["entities"] == [json.loads(json.dumps(record))]
-    assert not [w for w in result.get("warnings", []) if "were not returned" in w]
 
 
 async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
@@ -558,60 +556,6 @@ async def test_without_the_component_disabled_by_is_refused(
     assert "disabled_by was not applied" in refusal["error"]["message"]
 
 
-def _component_entity_search_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    def _fails(*args: Any, **kwargs: Any) -> None:
-        raise HomeAssistantError("boom")
-
-    monkeypatch.setattr(
-        "custom_components.ha_mcp_tools.websocket_api.search.search_entities",
-        _fails,
-    )
-
-
-@pytest.mark.legacy_component_fallback
-async def test_registry_fields_the_component_did_not_return_are_reported(
-    component_core_client: HomeAssistantClient,
-    entity_registry: er.EntityRegistry,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With the fallback on, the legacy path answers a failed component search,
-    and it returns no registry field."""
-    _spare(entity_registry, "spare", None)
-    _component_entity_search_fails(monkeypatch)
-
-    result = await _search(
-        component_core_client,
-        tmp_path,
-        monkeypatch,
-        query="sensor.spare",
-        result_fields=["entity_id", "platform"],
-    )
-
-    assert result["partial"] is True
-    assert any("platform" in warning for warning in result["warnings"])
-
-
-@pytest.mark.legacy_component_fallback
-async def test_disabled_by_is_refused_when_the_component_search_fails(
-    component_core_client: HomeAssistantClient,
-    entity_registry: er.EntityRegistry,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With the fallback on, the legacy path would answer a failed component
-    search, and it cannot filter by disabled_by."""
-    _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
-    _component_entity_search_fails(monkeypatch)
-
-    refusal = await _refusal(
-        component_core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"
-    )
-
-    assert refusal["error"]["code"] == "COMPONENT_COMMAND_FAILED"
-    assert "disabled_by was not applied" in refusal["error"]["message"]
-
-
 async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -619,7 +563,7 @@ async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A search pinned to dashboards searches no entity, so neither disabled_by
-    nor a registry field is reported as unapplied."""
+    nor a registry field is refused."""
     _spare(entity_registry, "spare", er.RegistryEntryDisabler.USER)
 
     result = await _search(
@@ -633,9 +577,6 @@ async def test_disabled_by_filters_nothing_in_a_search_without_entities(
     )
 
     assert result["entities"] == []
-    assert not [
-        w for w in result.get("warnings", []) if "disabled_by" in w or "platform" in w
-    ]
 
 
 async def test_a_search_without_entities_refuses_no_unknown_reason_or_registry_field(

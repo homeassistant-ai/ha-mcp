@@ -123,8 +123,7 @@ def _validate_result_field_names(
     projection: the server must know which fields to compute. Empty is rejected too
     (omit the parameter for full records). With ``allow_registry_fields`` (the
     component serves the search) a name ha_search does not know is a field of
-    Core's entity registry record, which the component checks; ``ha_search``
-    marks the result partial when the component then does not answer.
+    Core's entity registry record, which the component checks.
     """
     if parsed is None:
         return

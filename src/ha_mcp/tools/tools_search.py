@@ -4,20 +4,19 @@ Search and discovery tools for Home Assistant MCP server.
 This module provides entity search, system overview, deep search, and state retrieval tools.
 """
 
-from typing import Annotated, Any, Literal, NoReturn
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..errors import ErrorCode, create_error_response, create_validation_error
+from ..errors import create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .component_advice import component_unusable_warning
+from .component_advice import raise_component_unusable
 from .component_api import (
-    ComponentCaps,
     component_supports,
     get_component_caps,
 )
@@ -33,7 +32,6 @@ from .search.component import (
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
     _composed_name_notes,
-    _registry_fields,
     _validate_result_field_names,
 )
 from .search.notes import (
@@ -72,38 +70,6 @@ def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | N
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
     return parsed
-
-
-def _refuse_unapplied_disabled_by(caps: ComponentCaps | None, served: bool) -> NoReturn:
-    """Refuse a disabled_by the component did not apply; without it the result
-    would also hold the entities the filter leaves out."""
-    if caps is None:
-        code = ErrorCode.COMPONENT_NOT_INSTALLED
-    elif not served:
-        code = ErrorCode.COMPONENT_OUTDATED
-    else:
-        code = ErrorCode.COMPONENT_COMMAND_FAILED
-    raise_tool_error(
-        create_error_response(
-            code, component_unusable_warning(caps, "disabled_by was not applied")
-        )
-    )
-
-
-def _mark_unreturned_registry_fields(
-    response: dict[str, Any],
-    caps: ComponentCaps | None,
-    parsed_result_fields: list[str] | None,
-    entities_unanswered: bool,
-) -> None:
-    """Mark the result partial for the registry fields asked for when entities
-    were searched and the component, which alone returns them, did not answer."""
-    if entities_unanswered and (unreturned := _registry_fields(parsed_result_fields)):
-        _mark_unsearched(
-            response,
-            caps,
-            f"the registry fields {', '.join(unreturned)} were not returned",
-        )
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -487,9 +453,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         caps = await get_component_caps(self._client)
         served = component_supports(caps)
         # With the component, a name ha_search does not know is a registry
-        # field the component checks against Core's record; when entities
-        # were searched and the component did not answer, the result is
-        # marked partial.
+        # field the component checks against Core's record.
         _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,
@@ -535,9 +499,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             )
 
         # Without the entity search there is nothing for disabled_by to filter.
-        entities_unanswered = registry_eligible and not component_answered
-        if disabled_by is not None and entities_unanswered:
-            _refuse_unapplied_disabled_by(caps, served)
+        if disabled_by is not None and registry_eligible and not component_answered:
+            raise_component_unusable(caps, "disabled_by was not applied")
         response = (
             component_response
             if component_response is not None
@@ -569,9 +532,6 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             _mark_unsearched(
                 response, caps, "disabled registry entries were not searched"
             )
-        _mark_unreturned_registry_fields(
-            response, caps, parsed_result_fields, entities_unanswered
-        )
         return _omit_empty_warnings(response)
 
     @tool(
