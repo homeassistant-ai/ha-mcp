@@ -543,17 +543,26 @@ async def test_home_assistant_refuses_a_registry_field_or_reason_it_lacks(
     assert named in refusal["error"]["message"]
 
 
-async def test_without_the_component_disabled_by_is_refused(
+@pytest.mark.parametrize(
+    ("params", "without"),
+    [
+        ({"disabled_by": "user"}, "disabled_by was not applied"),
+        ({"registry_type": "entity"}, "registry names were not searched"),
+    ],
+)
+async def test_what_only_the_component_serves_is_refused_without_it(
     core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    params: dict[str, str],
+    without: str,
 ) -> None:
     refusal = await _refusal(
-        core_client, tmp_path, monkeypatch, query="spare", disabled_by="user"
+        core_client, tmp_path, monkeypatch, query="spare", **params
     )
 
     assert refusal["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-    assert "disabled_by was not applied" in refusal["error"]["message"]
+    assert without in refusal["error"]["message"]
 
 
 async def test_without_the_component_a_search_without_entities_ignores_disabled_by(
