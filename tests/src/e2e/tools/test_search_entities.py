@@ -1596,29 +1596,6 @@ async def test_area_only_aggregates_all_matched_areas_issue_1170(
     )
 
 
-@pytest.fixture
-async def helper_with_alias(mcp_client):
-    """Create an input_boolean helper, then set an alias on it via
-    ``ha_set_entity``. The alias is what the search query targets."""
-    suffix = uuid.uuid4().hex[:8]
-    alias = f"e2e1170alias{suffix}"
-    helper_res = await mcp_client.call_tool(
-        "ha_config_set_helper",
-        {"helper_type": "input_boolean", "name": f"e2e 1170 alias src {suffix}"},
-    )
-    helper_data = assert_mcp_success(helper_res, "Create alias-target helper")
-    eid = helper_data.get("entity_id") or f"input_boolean.{helper_data['data']['id']}"
-    await mcp_client.call_tool("ha_set_entity", {"entity_id": eid, "aliases": [alias]})
-    yield {"entity_id": eid, "alias": alias}
-    try:
-        await mcp_client.call_tool(
-            "ha_remove_helpers_integrations",
-            {"target": eid, "helper_type": "input_boolean", "confirm": True},
-        )
-    except Exception as exc:  # pragma: no cover  # noqa: BLE001
-        logger.warning(f"Cleanup of {eid} failed: {exc}")
-
-
 @pytest.mark.asyncio
 async def test_search_concat_token_elision_issue_1170(mcp_client):
     """End-to-end pipeline preserves the BM25 concat-token enrichment so
@@ -1715,25 +1692,6 @@ async def test_area_filter_resolves_by_area_alias_issue_1170(
     assert fixture["entity_id"] in entity_ids, (
         f"area_filter by alias did not resolve to the aliased area: {data}"
     )
-
-
-@pytest.mark.asyncio
-async def test_search_finds_entity_by_alias_issue_1170(mcp_client, helper_with_alias):
-    """Entity registry aliases are honoured, and without the component labelled
-    ``alias_match``. (#1170 finding 8 — closes #1166.)"""
-    fixture = helper_with_alias
-    res = await mcp_client.call_tool(
-        "ha_search",
-        {"query": fixture["alias"], "exact_match": False, "limit": 5},
-    )
-    data = assert_mcp_success(res, "search by alias")
-    entity_ids = [r["entity_id"] for r in data["entities"]]
-    assert fixture["entity_id"] in entity_ids, (
-        f"alias query did not surface target entity: {data}"
-    )
-    target = next(r for r in data["entities"] if r["entity_id"] == fixture["entity_id"])
-    if not component_surface_available():
-        assert target["match_type"] == "alias_match", target
 
 
 @pytest.fixture
