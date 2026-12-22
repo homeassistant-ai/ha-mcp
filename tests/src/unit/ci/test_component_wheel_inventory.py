@@ -146,16 +146,18 @@ def test_a_core_bump_reads_the_image_without_being_asked_to(tmp_path, monkeypatc
     monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
     _host_snapshot_at(monkeypatch, tmp_path / "no-snapshot.json")
     image = {"core": "2026.12.2", "installed": installed, "exact": installed}
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda args, **_: subprocess.CompletedProcess(
-            args, 0, stdout=json.dumps(image).encode()
-        ),
-    )
+    commands = []
+
+    def docker(args, **kwargs):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(image).encode())
+
+    monkeypatch.setattr(subprocess, "run", docker)
 
     with pytest.raises(SystemExit, match="Stale Core image pins"):
         bundle.image_pins("2026.12.2", check=True, inspect_image=False)
+    [command] = commands
+    assert "ghcr.io/home-assistant/home-assistant:2026.12.2" in command
 
 
 def test_sdist_only_dependency_identifies_package_and_architecture(
