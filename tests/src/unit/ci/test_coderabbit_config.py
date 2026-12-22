@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CODERABBIT_YAML = REPO_ROOT / ".coderabbit.yaml"
+FROZEN_STDIO_FILES = REPO_ROOT / "tests/src/unit/local_stdio_frozen.json"
 AGENTS_MD = REPO_ROOT / "AGENTS.md"
 CODEX_DELIVERY = REPO_ROOT / ".github" / "workflows" / "pr-codex-review-delivery.yml"
 CODEX_REQUEST = REPO_ROOT / ".github" / "workflows" / "pr-codex-review-request.yml"
@@ -153,6 +154,28 @@ def test_docstring_coverage_pre_merge_check_is_disabled() -> None:
         "reviews.pre_merge_checks.docstrings.mode must be 'off' — this disables "
         "only the percentage-based coverage check, not ordinary docstring review"
     )
+
+
+def test_path_filters_only_exclude_and_cover_the_frozen_local_stdio_files() -> None:
+    """A path filter that is wrong changes what gets reviewed with no signal.
+
+    A pattern without ``!`` limits review to the files it matches, a pattern
+    that matches nothing excludes nothing, and a frozen Local stdio file left
+    out gets findings nobody may act on.
+    """
+    filters = _config()["reviews"]["path_filters"]
+
+    includes = [pattern for pattern in filters if not pattern.startswith("!")]
+    assert not includes, f"{includes} would limit review to the files they match"
+    excluded = [pattern.removeprefix("!") for pattern in filters]
+    unmatched = [pattern for pattern in excluded if not list(REPO_ROOT.glob(pattern))]
+    assert not unmatched, f"{unmatched} match no file"
+    reviewed = [
+        path
+        for path in json.loads(FROZEN_STDIO_FILES.read_text("utf-8"))
+        if not any(PurePosixPath(path).full_match(pattern) for pattern in excluded)
+    ]
+    assert not reviewed, f"frozen Local stdio files still reviewed: {reviewed}"
 
 
 def test_bot_authors_stay_unreviewed() -> None:

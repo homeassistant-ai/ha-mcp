@@ -56,6 +56,19 @@ Bugs — `TypeError`, `AttributeError`, `KeyError`, `AssertionError`, etc. — *
 
 See issue #1266.
 
+## Local stdio
+
+Local stdio is deprecated and unsupported, and its own files are frozen
+([CONTRIBUTING.md](../CONTRIBUTING.md#local-stdio-support)).
+
+**Do NOT flag** anything about a Local stdio code path, in a frozen file or in
+a file it shares with supported modes (the stdio entry point in `__main__.py`,
+the sidecar branches of the settings UI, the `haos_stdio` test lane).
+
+**Flag HIGH severity** when a change edits a frozen file or its hash in
+`tests/src/unit/local_stdio_frozen.json` and no change to supported code in
+the same pull request requires it.
+
 ## Security Patterns
 
 **Critical security checks (flag HIGH/CRITICAL severity):**
