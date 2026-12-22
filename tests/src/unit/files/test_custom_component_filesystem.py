@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.service import async_get_all_descriptions
 
 from custom_components.ha_mcp_tools import (
     SERVICE_DELETE_FILE,
@@ -581,3 +583,21 @@ class TestEditYamlConfig:
         assert stored["keys"] == []
         assert edit["success"] is False
         assert "can never be edited" in edit["error"]
+
+
+async def test_every_described_field_is_one_the_service_accepts(
+    hass: HomeAssistant, files: FileService
+) -> None:
+    """``services.yaml`` feeds Home Assistant's action editor, so a field it
+    describes and the schema refuses makes a call built there fail."""
+    services = hass.services.async_services_for_domain(DOMAIN)
+    described = (await async_get_all_descriptions(hass))[DOMAIN]
+
+    assert described["edit_yaml_config"]["fields"]
+    refused = {}
+    for name, service in services.items():
+        assert isinstance(service.schema, vol.Schema)
+        accepted = {str(key) for key in service.schema.schema}
+        if extra := set(described[name]["fields"]) - accepted:
+            refused[name] = extra
+    assert refused == {}

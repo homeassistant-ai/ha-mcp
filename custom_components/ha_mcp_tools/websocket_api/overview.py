@@ -271,12 +271,11 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
 
     NOT the assembled overview envelope — the RAW slices the server's
     ``get_system_overview`` + ``ha_get_overview`` wrapper fetch today (states,
-    services, entity/device/area registries, ``hass.config``, persistent
-    notifications, repairs issues). The server runs its existing overview logic
-    over these, so detail_level / domains / pagination stay server-side and no
-    logic is duplicated (or drifts) in the component. Registries are BARE lists
-    (not the ``{success, result}`` WS wrapper); the server adapts. Collapses the
-    ~8 round-trips to one in-process call.
+    services, entity/device/area registries, ``hass.config``). The server runs
+    its existing overview logic over these, so detail_level / domains /
+    pagination stay server-side and no logic is duplicated (or drifts) in the
+    component. Registries are BARE lists (not the ``{success, result}`` WS
+    wrapper); the server adapts. One in-process call replaces a round-trip each.
 
     ``slice_errors`` names any slice whose accessor RAISED (empty list when
     clean). A missing/None registry degrades to an empty slice WITHOUT an entry —

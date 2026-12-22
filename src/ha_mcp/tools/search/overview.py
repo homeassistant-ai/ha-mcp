@@ -40,9 +40,7 @@ logger = logging.getLogger(__name__)
 class _OverviewInputs:
     """Resolved ``ha_get_overview`` inputs threaded to the routing/assembly.
 
-    All display params (``detail_level`` … ``offset``) stay server-side — the
-    component returns raw slices independent of them; the two include-flags gate
-    which slices it bothers to snapshot.
+    All of them stay server-side: the component's raw slices do not depend on them.
     """
 
     detail_level: str
@@ -126,21 +124,6 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
 OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
-def _build_component_overview_request(inputs: _OverviewInputs) -> dict[str, Any]:
-    """Translate resolved ha_get_overview inputs into an ``ha_mcp_tools/overview`` request.
-
-    The component returns raw slices independent of the display params
-    (``detail_level`` / ``domains`` / ``limit`` / ``offset`` /
-    ``max_entities_per_domain`` / ``include_state`` / ``include_entity_id`` stay
-    server-side — the server assembles), so only the two fetch-gating flags cross
-    the wire. Notifications and repairs come from Core's own
-    ``persistent_notification/get`` and ``repairs/list_issues``, so the
-    component is asked for neither.
-    """
-    del inputs
-    return {}
-
-
 def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     """Wrap a bare registry list in the ``{success, result}`` envelope the assembly expects."""
     return {
@@ -149,11 +132,10 @@ def _wrap_registry(slice_value: Any) -> dict[str, Any]:
     }
 
 
-# The always-present overview slices the component returns independent of any
-# request flag. Each must be a list; ``config`` (a dict) is checked separately.
-# A missing/malformed member means the component couldn't assemble a trustworthy
-# snapshot, so the caller falls back to the legacy fetch path rather than serve a
-# silently-degraded overview.
+# The overview slices the component always returns. Each must be a list;
+# ``config`` (a dict) is checked separately. A missing/malformed member means the
+# component couldn't assemble a trustworthy snapshot, so the caller falls back to
+# the legacy fetch path rather than serve a silently-degraded overview.
 _REQUIRED_OVERVIEW_LIST_SLICES = (
     "states",
     "services",
@@ -430,7 +412,7 @@ class OverviewMixin(SearchToolsBase):
         is the tool's error (``component_failed``).
         """
         try:
-            raw = await self._send_component_overview(inputs)
+            raw = await self._send_component_overview()
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
@@ -466,17 +448,14 @@ class OverviewMixin(SearchToolsBase):
             return legacy
         return await self._assemble_overview(inputs, slices)
 
-    async def _send_component_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
+    async def _send_component_overview(self) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/overview`` command over the per-client WebSocket."""
         ws = await get_websocket_client(
             url=self._client.base_url,
             token=self._client.token,
             verify_ssl=getattr(self._client, "verify_ssl", None),
         )
-        return await ws.send_command(
-            "ha_mcp_tools/overview",
-            **_build_component_overview_request(inputs),
-        )
+        return await ws.send_command("ha_mcp_tools/overview")
 
     async def _assemble_overview(
         self, inputs: _OverviewInputs, prefetched: _OverviewSlices | None
