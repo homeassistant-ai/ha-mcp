@@ -30,18 +30,29 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools import ws_waiters
+from ha_mcp.tools import ws_waiters, zone_home
 from ha_mcp.tools.component_advice import (
     COMPONENT_INSTALL_HINT,
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_zones import ZoneTools
+from ha_mcp.tools.zone_home import send_zone_write
 
 from ._backup_target_identity_core import create_named
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
-from ._core_setup import started_from_yaml, with_config_component
-from ._receipt_faults import at_entity_wait, lose_state_reads, on_receipt
+from ._core_setup import (
+    started_from_yaml,
+    with_config_component,
+    write_configuration,
+)
+from ._receipt_faults import (
+    at_entity_wait,
+    lose_state_reads,
+    on_receipt,
+    revoke,
+    wait_for_socket_close,
+)
 from ._tool_errors import error_of
 
 WAITS = pytest.mark.parametrize("wait", [True, False], ids=["wait", "no-wait"])
@@ -382,19 +393,35 @@ class TestZoneWrites:
         assert (result["zone_id"], result["entity_id"]) == ("school", None)
         assert any(UNKNOWN_COMMAND in warning for warning in result["warnings"])
 
-    async def test_a_create_whose_reply_is_lost_says_the_outcome_is_unknown(
-        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    @pytest.mark.parametrize(
+        ("command", "tool", "given"),
+        [
+            (
+                "zone/create",
+                "ha_set_zone",
+                {"name": "School", "latitude": 1, "longitude": 2},
+            ),
+            ("zone/delete", "ha_remove_zone", {"zone_id": "office"}),
+            ("config/core/update", "ha_set_zone", {"zone_id": "home", "radius": 250}),
+        ],
+    )
+    async def test_a_write_whose_reply_is_lost_says_the_outcome_is_unknown(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        command: str,
+        tool: str,
+        given: dict[str, Any],
     ) -> None:
-        """Core may have stored the zone: a blind retry would create another."""
+        """Core may have taken the write: a blind retry could create another
+        zone, or report a removed one as not found."""
         socket = await pooled_socket(office_client)
 
         with (
-            dropped_on(hass, "zone/create", socket),
+            dropped_on(hass, command, socket),
             pytest.raises(ToolError) as exc_info,
         ):
-            await ZoneTools(office_client).ha_set_zone(
-                name="School", latitude=1, longitude=2
-            )
+            await getattr(ZoneTools(office_client), tool)(**given)
 
         assert "write_outcome_unknown" in str(exc_info.value)
         assert "ha_get_zone" in json.dumps(error_of(exc_info))
@@ -568,6 +595,31 @@ class TestHomeZone:
 
         assert hass.config.config_source == ConfigSource.STORAGE
 
+    @pytest.mark.usefixtures("component_core_client")
+    async def test_a_reload_of_the_general_settings_decides_the_warning_anew(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        """Core loads its YAML general settings at a reload as at a start."""
+        assert await async_setup_component(hass, "homeassistant", {})
+        tools = ZoneTools(office_client)
+
+        async def reload(text: str) -> None:
+            write_configuration(hass, text)
+            await hass.services.async_call(
+                "homeassistant", "reload_core_config", blocking=True
+            )
+
+        await reload("homeassistant:\n  radius: 200\n")
+        assert hass.config.radius == 200
+        for radius in (250, 260):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "YAML" in result["warnings"][0]
+
+        await reload("homeassistant:\n")
+        for radius in (270, 280):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "warnings" not in result
+
     async def test_a_lost_readback_does_not_report_the_write_as_failed(
         self,
         hass: HomeAssistant,
@@ -586,6 +638,32 @@ class TestHomeZone:
 
         assert hass.config.radius == 90
         assert result["success"] is True
+        assert any("not read back" in warning for warning in result["warnings"])
+
+    # Revoking the token closes the server socket, leaving its heartbeat timer.
+    @pytest.mark.parametrize("expected_lingering_timers", [True])
+    async def test_a_token_revoked_before_the_readback_does_not_fail_the_write(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Core has answered the write; the readback then gets its 401."""
+        socket = await pooled_socket(office_client)
+
+        async def then_revoked(*sent: Any) -> dict[str, Any]:
+            reply = await send_zone_write(*sent)
+            revoke(hass, office_client.token)
+            await wait_for_socket_close(socket)
+            return reply
+
+        monkeypatch.setattr(zone_home, "send_zone_write", then_revoked)
+
+        result = await ZoneTools(office_client).ha_set_zone(
+            zone_id="zone.home", radius=90
+        )
+
+        assert hass.config.radius == 90
         assert any("not read back" in warning for warning in result["warnings"])
 
     async def test_a_yaml_zone_named_home_is_not_the_settings_home_zone(

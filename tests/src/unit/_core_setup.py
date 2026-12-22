@@ -79,6 +79,11 @@ def write_secrets(hass: HomeAssistant, text: str) -> None:
     Path(hass.config.path("secrets.yaml")).write_text(text, encoding="utf-8")
 
 
+def write_configuration(hass: HomeAssistant, text: str) -> None:
+    """Core's ``configuration.yaml``, which its next reload reads."""
+    Path(hass.config.path("configuration.yaml")).write_text(text, encoding="utf-8")
+
+
 def started_from_yaml(hass: HomeAssistant) -> None:
     """The component's commands on a Core that started with general settings in
     YAML: for a client whose component has not registered yet."""

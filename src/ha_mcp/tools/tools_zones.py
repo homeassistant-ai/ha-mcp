@@ -16,7 +16,6 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..backup_helper_target import stored_target
 from ..client.rest_client import (
     HomeAssistantAPIError,
-    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response, create_validation_error
@@ -33,7 +32,7 @@ from .helpers import (
 )
 from .tool_hints import read_only_hints, write_hints
 from .ws_waiters import verify_entity_removed
-from .zone_home import HOME_ZONE, write_home_zone
+from .zone_home import HOME_ZONE, send_zone_write, write_home_zone
 
 logger = logging.getLogger(__name__)
 
@@ -395,23 +394,9 @@ class ZoneTools:
     async def _write_zone(self, command: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Send ``command`` with ``fields``; the zone as Core stored it."""
         context = {"zone_id": fields.get("zone_id"), "name": fields.get("name")}
-        try:
-            result = await self._client.send_websocket_message(
-                {**fields, "type": command}
-            )
-        except HomeAssistantCommandNotSent:
-            raise
-        except HomeAssistantConnectionError as exc:
-            exception_to_structured_error(
-                exc,
-                context={**context, "write_outcome_unknown": True},
-                suggestions=[
-                    (
-                        "Home Assistant may have taken the change: check with "
-                        "ha_get_zone() before retrying"
-                    )
-                ],
-            )
+        result = await send_zone_write(
+            self._client, {**fields, "type": command}, context
+        )
         if not result.get("success"):
             raise_core_refusal(f"{command} failed", result, context)
         zone: dict[str, Any] = result["result"]
@@ -631,8 +616,10 @@ class ZoneTools:
                 context={"operation": "remove_zone"},
             )
             entity_id, storage_id = await self._resolve_zone(zone_id)
-            result = await self._client.send_websocket_message(
-                {"type": "zone/delete", "zone_id": storage_id}
+            result = await send_zone_write(
+                self._client,
+                {"type": "zone/delete", "zone_id": storage_id},
+                {"zone_id": zone_id, "entity_id": entity_id},
             )
             if not result.get("success"):
                 raise_core_refusal(

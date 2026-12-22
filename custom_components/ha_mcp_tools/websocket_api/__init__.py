@@ -144,6 +144,9 @@ server uses them only when the component's version equals its own.
   has loaded and the file and line its YAML loader read it from, for one
   defined outside the storage Core's config API edits. See
   ``loaded_config.py``.
+* ``ha_mcp_tools/yaml_settings`` — whether the general settings Core last
+  loaded came from YAML, for the home zone's warning. Lives in
+  ``yaml_settings.py``.
 * ``ha_mcp_tools/recorder_status`` — the recorder's purge settings and oldest
   state, and whether it records an entity, which Core's API does not serve;
   with ``wait``, held until the recorder has finished its work. See
@@ -383,6 +386,7 @@ from .. import (
     system_log_entries,
     todo_items,
     update_entities,
+    yaml_settings,
 )
 from ..component_command import ComponentCommand
 from ..const import COMPONENT_VERSION
@@ -455,12 +459,8 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     todo_items,
     trace_context,
     update_entities,
+    yaml_settings,
 )
-
-
-# Core's ``config_source`` as it started. It turns to ``storage`` with the first
-# update, while a start loads the YAML values again.
-_START_CONFIG_SOURCE = f"{WS_API_PREFIX}_start_config_source"
 
 
 async def _info(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -470,7 +470,6 @@ async def _info(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         "component_version": COMPONENT_VERSION,
         "limits": dict(LIMITS),
         "timezone": _config_time_zone(hass),
-        "start_config_source": hass.data[_START_CONFIG_SOURCE],
     }
 
 
@@ -528,8 +527,8 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(
             hass, _build_handler(schema, command.handler)
         )
-    hass.data.setdefault(_START_CONFIG_SOURCE, hass.config.config_source)
     loaded_config.async_follow_loads(hass)
+    yaml_settings.async_follow_reloads(hass)
     _LOGGER.debug(
         "Registered %s ha_mcp_tools WS commands: schema_version=%s",
         len(COMMANDS),

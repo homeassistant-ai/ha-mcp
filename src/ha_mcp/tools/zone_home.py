@@ -10,10 +10,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..client.rest_client import HomeAssistantAPIError, HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantAPIError,
+    HomeAssistantAuthError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantConnectionError,
+)
 from .component_advice import component_unusable_warning
-from .component_api import get_component_caps
-from .helpers import raise_core_refusal
+from .component_api import ask_component
+from .helpers import exception_to_structured_error, raise_core_refusal
 from .ws_waiters import wait_for_state_attributes
 
 HOME_ZONE = "zone.home"
@@ -30,13 +35,13 @@ async def yaml_settings_warning(client: Any) -> list[str]:
 
     Core takes the update, stores it and loads the YAML values again at its next
     start; it does not say which settings YAML holds. Its first update makes it
-    report ``storage``, so only the component, which keeps what Core reported at
-    its start, can tell. Without it the warning says to install it.
+    report ``storage``, so only the component, which remembers what Core loaded,
+    can tell. Without it the warning says to install it.
     """
-    caps = await get_component_caps(client)
-    if caps is None:
-        return [component_unusable_warning(caps, _YAML_UNKNOWN)]
-    if caps.start_config_source != "yaml":
+    settings = await ask_component(client, "yaml_settings")
+    if settings is None:
+        return [component_unusable_warning(None, _YAML_UNKNOWN)]
+    if not settings["from_yaml"]:
         return []
     return [
         (
@@ -44,6 +49,29 @@ async def yaml_settings_warning(client: Any) -> list[str]:
             "radius set there replaces this one at the next start."
         )
     ]
+
+
+async def send_zone_write(
+    client: Any, message: dict[str, Any], context: dict[str, Any]
+) -> dict[str, Any]:
+    """Core's reply to a zone write. When the reply is lost, the error says
+    that Core may have taken the change."""
+    try:
+        result: dict[str, Any] = await client.send_websocket_message(message)
+    except HomeAssistantCommandNotSent:
+        raise
+    except HomeAssistantConnectionError as exc:
+        exception_to_structured_error(
+            exc,
+            context={**context, "write_outcome_unknown": True},
+            suggestions=[
+                (
+                    "Home Assistant may have taken the change: check with "
+                    "ha_get_zone() before retrying"
+                )
+            ],
+        )
+    return result
 
 
 def is_home_zone_id(zone_id: str) -> bool:
@@ -56,8 +84,8 @@ async def set_home_zone(
     """Write the given fields with ``config/core/update`` and read
     ``zone.home`` back; Core refuses the whole update for a field it does not
     take."""
-    result = await client.send_websocket_message(
-        {"type": "config/core/update", **given}
+    result = await send_zone_write(
+        client, {"type": "config/core/update", **given}, {"zone_id": zone_id}
     )
     if not result.get("success"):
         raise_core_refusal(
@@ -84,7 +112,11 @@ async def set_home_zone(
             else None
         )
         state = moved or await client.get_entity_state(HOME_ZONE)
-    except (HomeAssistantAPIError, HomeAssistantConnectionError) as exc:
+    except (
+        HomeAssistantAPIError,
+        HomeAssistantAuthError,
+        HomeAssistantConnectionError,
+    ) as exc:
         response["warnings"] = [
             f"Home Assistant took the new location, but it was not read back: {exc}"
         ]

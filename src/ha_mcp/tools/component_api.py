@@ -96,15 +96,13 @@ class ComponentCaps:
     version. ``schema_version`` guards the handshake's wire format.
     ``limits`` are body-size caps. ``timezone`` is the instance's
     ``hass.config.time_zone`` (``None`` when unset), cached for the consumers
-    that localize timestamps; nothing routes on it. ``start_config_source`` is
-    ``hass.config.config_source`` as Core started.
+    that localize timestamps; nothing routes on it.
     """
 
     schema_version: int
     component_version: str
     limits: dict[str, Any]
     timezone: str | None = None
-    start_config_source: str | None = None
 
     @property
     def outdated(self) -> bool:
@@ -225,7 +223,6 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
         component_version=str(result.get("component_version", "")),
         limits=limits if isinstance(limits, dict) else {},
         timezone=timezone if isinstance(timezone, str) else None,
-        start_config_source=result.get("start_config_source"),
     )
 
 
