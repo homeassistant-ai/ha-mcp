@@ -56,6 +56,10 @@ _WORKFLOW = (
     '          exit "$status"\n'
 )
 _NOT_RUN = "no longer runs `uv run mypy tests/src/unit/ tests/addon/ || status=1`"
+_STEP = _WORKFLOW.partition("    steps:\n")[2]
+_GROUPED_STEP = "      - parallel:\n" + _STEP.replace(
+    "      ", "          ", 1
+).replace("\n  ", "\n      ")
 
 
 def _workflow(old: str, new: str) -> dict[str, str | None]:
@@ -346,6 +350,21 @@ def _listed(rule: str, entry: str) -> str:
             id="step-allowed-to-fail",
         ),
         pytest.param(
+            _workflow(
+                _STEP,
+                _GROUPED_STEP.replace(
+                    "- if:", "- continue-on-error: true\n            if:"
+                ),
+            ),
+            "step does not always run or fail",
+            id="step-in-a-parallel-group-allowed-to-fail",
+        ),
+        pytest.param(
+            _workflow("        run: |", "        background: true\n        run: |"),
+            "step does not always run or fail",
+            id="step-in-the-background-can-be-cancelled",
+        ),
+        pytest.param(
             _workflow("  fast-checks:\n", "  fast-checks:\n    if: false\n"),
             "job is gone or does not always run",
             id="job-skipped",
@@ -500,6 +519,9 @@ def test_an_exempted_test_is_reported(
             id="widened-check-allowlists-an-older-file-it-now-finds",
         ),
         pytest.param({_ALLOWLIST_PATH: "[]\n"}, id="allowlisted-stand-in-converted"),
+        pytest.param(
+            _workflow(_STEP, _GROUPED_STEP), id="type-check-moved-into-a-parallel-group"
+        ),
     ],
 )
 def test_converting_a_file_or_widening_a_rule_passes(

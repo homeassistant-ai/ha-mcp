@@ -96,6 +96,17 @@ def test_embedded_inventory_keeps_memory_store_without_cli_and_client_backends()
     }
 
 
+def _host_snapshot_at(monkeypatch, snapshot: Path) -> None:
+    """Point the fixed path Renovate's host writes the image facts to at ``snapshot``."""
+    monkeypatch.setattr(
+        bundle,
+        "Path",
+        lambda path: (
+            snapshot if path == "/opt/ha-mcp-image/stable.json" else Path(path)
+        ),
+    )
+
+
 def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     tmp_path, monkeypatch
 ):
@@ -106,11 +117,7 @@ def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     recorded = tmp_path / "component-image-pins.json"
     recorded.write_text(json.dumps({"core": core, "exact": installed}))
     monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
-    monkeypatch.setattr(
-        bundle,
-        "Path",
-        lambda path: host if path == "/opt/ha-mcp-image/stable.json" else Path(path),
-    )
+    _host_snapshot_at(monkeypatch, host)
 
     def docker(args, **kwargs):
         assert f"ghcr.io/home-assistant/home-assistant:{core}" in args
@@ -128,6 +135,29 @@ def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
 
     monkeypatch.setattr(subprocess, "run", docker)
     assert bundle.image_pins(core, check=True, inspect_image=True) == set(installed)
+
+
+def test_a_core_bump_reads_the_image_without_being_asked_to(tmp_path, monkeypatch):
+    """Without --inspect-image, a bump that leaves the pins behind must not pass
+    on the old version's record."""
+    installed = sorted(bundle.SHARED_BOUNDARIES)
+    recorded = tmp_path / "component-image-pins.json"
+    recorded.write_text(json.dumps({"core": "2026.12.1", "exact": installed}))
+    monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
+    _host_snapshot_at(monkeypatch, tmp_path / "no-snapshot.json")
+    image = {"core": "2026.12.2", "installed": installed, "exact": installed}
+    commands = []
+
+    def docker(args, **kwargs):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(image).encode())
+
+    monkeypatch.setattr(subprocess, "run", docker)
+
+    with pytest.raises(SystemExit, match="Stale Core image pins"):
+        bundle.image_pins("2026.12.2", check=True, inspect_image=False)
+    [command] = commands
+    assert "ghcr.io/home-assistant/home-assistant:2026.12.2" in command
 
 
 def test_sdist_only_dependency_identifies_package_and_architecture(
