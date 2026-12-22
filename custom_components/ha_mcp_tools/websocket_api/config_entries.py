@@ -6,10 +6,12 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.config_entries import HANDLERS, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
+from ..component_command import ComponentCommand
 from .registry import _mapping_values, _plainify
 from .secrets import _load_secret_scrub, _scrub_secret_values
 
@@ -211,3 +213,32 @@ def _config_subentries(
             row["data"] = _scrub_secret_values(data, data_secret_values)
         rows.append(row)
     return rows
+
+
+async def _config_entries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_config_entries(hass, msg, **await _config_entries_prep(hass, msg))
+
+
+FLAGS: tuple[str, ...] = (
+    # Select the first enabled, non-ignored entry and report whether it is loaded.
+    "config_entries_first_enabled",
+    # Include scrubbed subentry data on request.
+    "config_entries_subentry_data",
+    # Apply Core's integration type filter to the entry list.
+    "config_entries_type_filter",
+)
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_entries",
+        schema={
+            vol.Exclusive("entry_id", "entry_selection"): vol.Any(str, None),
+            vol.Exclusive("first_enabled", "entry_selection"): bool,
+            vol.Optional("domain"): vol.Any(str, None),
+            vol.Optional("include_subentry_data", default=False): bool,
+            vol.Optional("type_filter"): [str],
+        },
+        handler=_config_entries,
+        capability="config_entries",
+    ),
+)

@@ -18,7 +18,6 @@ from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_FIELDS
 from ha_mcp.backup_diff import DiffResponse
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.backup_registry_items import reordered_lists
@@ -137,13 +136,13 @@ async def test_a_diff_after_a_restore_under_the_same_id_ignores_the_timestamps(
     asked once per diff for the row's own registry."""
     snapshots = await _restored_under_the_same_id(hass, backup_manager)
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         diffs = [await backup_manager.diff_snapshot(name) for name in snapshots]
 
     for diff in diffs:
         assert (diff["entity_missing"], diff["unchanged"]) == (False, True), diff
         assert "warnings" not in diff
-    assert [msg["registry"] for msg in seen[WS_REGISTRY_FIELDS]] == [
+    assert [msg["registry"] for msg in seen["ha_mcp_tools/registry_fields"]] == [
         "label",
         "area",
         "floor",
@@ -163,10 +162,10 @@ async def test_a_category_diff_asks_about_the_category_in_its_scope(
     snapshot = await _snapshot(backup_manager, "category", f"automation:{category_id}")
     categories.async_update(scope="automation", category_id=category_id, icon="mdi:tag")
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         await backup_manager.diff_snapshot(snapshot)
 
-    (question,) = seen[WS_REGISTRY_FIELDS]
+    (question,) = seen["ha_mcp_tools/registry_fields"]
     assert (question["item_id"], question["scope"]) == (category_id, "automation")
 
 
@@ -193,7 +192,9 @@ async def test_a_diff_of_an_entry_the_component_does_not_find_ignores_the_timest
     leaves out without a component."""
     snapshots = await _restored_under_the_same_id(hass, backup_manager)
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, partial(_drop_the_entry, hass)):
+    with before_handling(
+        hass, "ha_mcp_tools/registry_fields", partial(_drop_the_entry, hass)
+    ):
         diffs = [await backup_manager.diff_snapshot(name) for name in snapshots]
 
     for diff in diffs:
@@ -212,7 +213,9 @@ async def test_a_diff_of_an_entry_the_component_does_not_find_reports_the_order(
     snapshot = await _snapshot(backup_manager, "area_or_floor", f"area:{area.id}")
     _store_reversed(backup_manager, snapshot, area, "aliases")
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, partial(_drop_the_entry, hass)):
+    with before_handling(
+        hass, "ha_mcp_tools/registry_fields", partial(_drop_the_entry, hass)
+    ):
         diff = cast(DiffResponse, await backup_manager.diff_snapshot(snapshot))
 
     assert diff["unchanged"] is False

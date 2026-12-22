@@ -359,7 +359,7 @@ async def test_a_failed_describe_in_the_embedded_server_says_to_report_it(
     def fail(msg: dict[str, Any]) -> None:
         raise HomeAssistantError("contract unavailable")
 
-    with before_handling(hass, core_contract.COMMAND, fail):
+    with before_handling(hass, "ha_mcp_tools/core_contract", fail):
         result = await _manage(
             component_core_client, "recorder/adjust_sum_statistics", describe=True
         )
@@ -646,7 +646,7 @@ def test_every_command_action_can_be_described_by_the_component() -> None:
     """The component's bridge describes only the commands on its own list."""
     commands = {action for action in get_args(LogsAction) if "/" in action}
 
-    assert commands <= set(core_contract.COMMANDS)
+    assert commands <= set(core_contract.ALLOWED_COMMANDS)
 
 
 def test_read_only_mode_allows_exactly_the_actions_that_wait_for_nothing() -> None:

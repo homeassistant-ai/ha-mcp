@@ -20,8 +20,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_SEARCH
-
 from .._component_core import ws_result
 from .._core_setup import set_up_domain as _set_up
 from .._core_setup import write_secrets
@@ -45,7 +43,7 @@ def _automation(
 
 
 async def _search(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return await ws_result(ws, WS_SEARCH, **params)
+    return await ws_result(ws, "ha_mcp_tools/search", **params)
 
 
 def _kind(result: dict[str, Any], kind: str) -> list[dict[str, Any]]:

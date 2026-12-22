@@ -32,14 +32,9 @@ from pytest_homeassistant.common import CLIENT_ID, MockConfigEntry, MockUser
 from custom_components.ha_mcp_tools import websocket_api as component_commands
 from custom_components.ha_mcp_tools import yaml_rt
 from custom_components.ha_mcp_tools.const import COMPONENT_VERSION
-from custom_components.ha_mcp_tools.websocket_api import system
 from custom_components.ha_mcp_tools.websocket_api.constants import (
-    CAPABILITIES,
     LIMITS,
     SCHEMA_VERSION,
-    WS_INFO,
-    WS_OVERVIEW,
-    WS_REGISTRY_FIELDS,
 )
 from ha_mcp.__main__ import OAuthProxyClient
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -94,7 +89,7 @@ def _at(freezer: TickingDateTimeFactory, mark: datetime, seconds: float) -> None
 
 
 def _info_probes(spy: AsyncMock) -> int:
-    return sum(1 for call in spy.call_args_list if call.args[0] == WS_INFO)
+    return sum(1 for call in spy.call_args_list if call.args[0] == "ha_mcp_tools/info")
 
 
 async def _restart_core(client: HomeAssistantClient) -> None:
@@ -117,11 +112,13 @@ async def test_the_component_info_is_what_routing_may_use(
     caps = await get_component_caps(component_core_client)
 
     assert caps is not None
-    assert caps.capabilities == frozenset(CAPABILITIES)
+    assert caps.capabilities == frozenset(component_commands.CAPABILITIES)
     assert caps.schema_version == SCHEMA_VERSION == SUPPORTED_SCHEMA_VERSION
     assert caps.component_version == COMPONENT_VERSION
     assert caps.limits == LIMITS
-    assert all(component_supports(caps, name) for name in CAPABILITIES)
+    assert all(
+        component_supports(caps, name) for name in component_commands.CAPABILITIES
+    )
     with pytest.raises(ToolError) as refused:
         component_supports(caps, UPGRADED)
     assert tool_error_code(refused.value) == "INTERNAL_ERROR"
@@ -150,12 +147,12 @@ async def test_a_client_without_tls_verification_probes_on_its_own_connection(
 async def test_one_info_probe_serves_every_later_call(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    with received(hass, WS_INFO) as seen:
+    with received(hass, "ha_mcp_tools/info") as seen:
         first = await get_component_caps(component_core_client)
         second = await get_component_caps(component_core_client)
 
     assert first is second
-    assert len(seen[WS_INFO]) == 1
+    assert len(seen["ha_mcp_tools/info"]) == 1
 
 
 @TICKING
@@ -196,7 +193,9 @@ async def test_a_component_of_another_schema_version_is_refused_and_logged_once(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """An unknown schema does not establish that any capability is missing."""
-    monkeypatch.setattr(system, "SCHEMA_VERSION", SUPPORTED_SCHEMA_VERSION + 1)
+    monkeypatch.setattr(
+        component_commands, "SCHEMA_VERSION", SUPPORTED_SCHEMA_VERSION + 1
+    )
 
     with caplog.at_level(logging.WARNING, logger=component_api.__name__):
         first = await rejected_call_body(get_component_caps(component_core_client))
@@ -218,7 +217,7 @@ async def test_a_lost_connection_is_not_cached_as_absence(
 ) -> None:
     """The first call after the connection recovers should see the component."""
     socket = await pooled_socket(component_core_client)
-    with dropped_on(hass, WS_INFO, socket):
+    with dropped_on(hass, "ha_mcp_tools/info", socket):
         body = await rejected_call_body(get_component_caps(component_core_client))
     assert body["error"]["code"] == "CONNECTION_FAILED"
     assert isinstance(await get_component_caps(component_core_client), ComponentCaps)
@@ -229,11 +228,11 @@ async def test_invalidated_caps_are_probed_again(
 ) -> None:
     await get_component_caps(component_core_client)
 
-    with received(hass, WS_INFO) as seen:
+    with received(hass, "ha_mcp_tools/info") as seen:
         invalidate_caps(component_core_client)
         await get_component_caps(component_core_client)
 
-    assert len(seen[WS_INFO]) == 1
+    assert len(seen["ha_mcp_tools/info"]) == 1
 
 
 @TICKING
@@ -255,10 +254,12 @@ async def test_a_component_upgraded_across_a_core_restart_is_adopted(
     """The server outlives the restart that loaded the new component, and must
     not keep routing on the old one's caps (#2967)."""
     first = await get_component_caps(component_core_client)
-    monkeypatch.setattr(system, "CAPABILITIES", [*CAPABILITIES, UPGRADED])
+    monkeypatch.setattr(
+        component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, UPGRADED]
+    )
     await _restart_core(component_core_client)
 
-    with received(hass, WS_INFO) as seen:
+    with received(hass, "ha_mcp_tools/info") as seen:
         second = await get_component_caps(component_core_client)
         third = await get_component_caps(component_core_client)
 
@@ -266,7 +267,7 @@ async def test_a_component_upgraded_across_a_core_restart_is_adopted(
     assert UPGRADED not in first.capabilities
     assert component_supports(second, UPGRADED)
     assert third is second
-    assert len(seen[WS_INFO]) == 1
+    assert len(seen["ha_mcp_tools/info"]) == 1
 
 
 async def test_a_restart_after_installation_ends_the_cached_absence(
@@ -292,10 +293,10 @@ async def test_caps_are_probed_again_once_their_connection_closed(
     await get_component_caps(component_core_client)
     await (await pooled_socket(component_core_client)).disconnect()
 
-    with received(hass, WS_INFO) as seen:
+    with received(hass, "ha_mcp_tools/info") as seen:
         await get_component_caps(component_core_client)
 
-    assert len(seen[WS_INFO]) == 1
+    assert len(seen["ha_mcp_tools/info"]) == 1
 
 
 async def test_a_failed_reprobe_does_not_reuse_caps_across_a_restart(
@@ -306,12 +307,16 @@ async def test_a_failed_reprobe_does_not_reuse_caps_across_a_restart(
     await get_component_caps(component_core_client)
     await _restart_core(component_core_client)
     with (
-        dropped_on(hass, WS_INFO, await pooled_socket(component_core_client)),
+        dropped_on(
+            hass, "ha_mcp_tools/info", await pooled_socket(component_core_client)
+        ),
         pytest.raises(ComponentDiscoveryError),
     ):
         await get_component_caps(component_core_client, strict=True)
     await websocket_manager.disconnect()
-    monkeypatch.setattr(system, "CAPABILITIES", [*CAPABILITIES, UPGRADED])
+    monkeypatch.setattr(
+        component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, UPGRADED]
+    )
 
     after = await get_component_caps(component_core_client, strict=True)
 
@@ -325,7 +330,7 @@ async def test_the_listing_lacks_only_the_names_while_the_component_starts(
     """A live config entry is not an absent integration, even on a strict read."""
     await _installed(hass)
     async_expose_entity(hass, "conversation", "light.lamp", True)
-    remove_commands(hass, WS_INFO)
+    remove_commands(hass, "ha_mcp_tools/info")
     await _restart_core(component_core_client)
     tools = EntityTools(component_core_client)
     during = await rejected_call_body(
@@ -483,7 +488,7 @@ async def test_without_an_enabled_entry_no_component_is_installed(
         await _installed(hass, disabled_by=ConfigEntryDisabler.USER)
     else:
         assert await async_setup_component(hass, "config", {})
-    remove_commands(hass, WS_INFO)
+    remove_commands(hass, "ha_mcp_tools/info")
 
     assert await get_component_caps(component_core_client) is None
 
@@ -494,7 +499,7 @@ async def test_a_failed_entry_read_is_not_an_absent_component(
     """A failed entry lookup cannot establish absence or authorize a write."""
     await _installed(hass)
     await get_component_caps(component_core_client)
-    remove_commands(hass, WS_INFO)
+    remove_commands(hass, "ha_mcp_tools/info")
     await _restart_core(component_core_client)
 
     component_core_client.list_config_entries = AsyncMock(  # type: ignore[method-assign]
@@ -516,13 +521,13 @@ async def test_a_command_the_component_does_not_advertise_is_not_sent(
     as outdated and sent nothing."""
     older_component(monkeypatch, "registry_fields")
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         body = await rejected_call_body(
             ask_component(component_core_client, "registry_fields", registry="label")
         )
 
     assert body["error"]["code"] == "COMPONENT_OUTDATED"
-    assert not seen[WS_REGISTRY_FIELDS]
+    assert not seen["ha_mcp_tools/registry_fields"]
 
 
 async def test_unknown_command_invalidates_caps_without_diagnosing_an_update(
@@ -531,7 +536,7 @@ async def test_unknown_command_invalidates_caps_without_diagnosing_an_update(
     """Only the next handshake can identify an entry that is starting."""
     await _installed(hass)
     await get_component_caps(component_core_client)
-    remove_commands(hass, WS_INFO, WS_OVERVIEW)
+    remove_commands(hass, "ha_mcp_tools/info", "ha_mcp_tools/overview")
 
     refusal = await rejected_call_body(ask_component(component_core_client, "overview"))
     assert refusal["ha_error_code"] == "unknown_command"
@@ -580,12 +585,12 @@ async def test_each_oauth_user_is_probed_once_however_requests_alternate(
     owner = await hass.auth.async_create_refresh_token(hass_owner_user, CLIENT_ID)
     tokens = [hass_access_token, hass.auth.async_create_access_token(owner)]
 
-    with received(hass, WS_INFO) as seen:
+    with received(hass, "ha_mcp_tools/info") as seen:
         for token in [*tokens, *tokens, tokens[0]]:
             with _signed_in(token):
                 assert isinstance(await get_component_caps(oauth_proxy), ComponentCaps)
 
-    assert len(seen[WS_INFO]) == 2
+    assert len(seen["ha_mcp_tools/info"]) == 2
 
 
 async def test_a_non_admins_refused_probe_leaves_the_admins_caps(
@@ -616,7 +621,7 @@ async def _failing_info(
     """``info`` fails as ``failure`` meanwhile; yields the error the probe meets."""
     socket = await pooled_socket(client)
     if failure == "connection":
-        with dropped_on(hass, WS_INFO, socket):
+        with dropped_on(hass, "ha_mcp_tools/info", socket):
             yield HomeAssistantConnectionError
     elif failure == "command":
         # The component's handler fails, and Core answers with an error.
@@ -638,10 +643,12 @@ async def _failing_info(
         ):
             yield ConnectionClosedError
     elif failure == "malformed":
-        with patch.object(system, "SCHEMA_VERSION", "one"):
+        with patch.object(component_commands, "SCHEMA_VERSION", "one"):
             yield None
     else:
-        with patch.object(system, "CAPABILITIES", [*CAPABILITIES, 17]):
+        with patch.object(
+            component_commands, "CAPABILITIES", [*component_commands.CAPABILITIES, 17]
+        ):
             yield None
 
 
@@ -686,7 +693,7 @@ async def test_the_embedded_server_never_says_to_update_the_component_it_ships_i
     known to fix it."""
     if failure == "unregistered":
         await _installed(hass)
-        remove_commands(hass, WS_INFO)
+        remove_commands(hass, "ha_mcp_tools/info")
         body = await rejected_call_body(get_component_caps(component_core_client))
     else:
         async with _failing_info(failure, hass, component_core_client):

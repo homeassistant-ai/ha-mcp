@@ -36,7 +36,6 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_CONFIG_ENTRIES
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import auto_backup
@@ -218,9 +217,14 @@ async def test_the_component_sends_subentry_data_only_when_a_backup_asks(
         ],
     ).add_to_hass(hass)
 
-    listed = await ws_result(component_ws, WS_CONFIG_ENTRIES, domain="ollama")
+    listed = await ws_result(
+        component_ws, "ha_mcp_tools/config_entries", domain="ollama"
+    )
     asked = await ws_result(
-        component_ws, WS_CONFIG_ENTRIES, domain="ollama", include_subentry_data=True
+        component_ws,
+        "ha_mcp_tools/config_entries",
+        domain="ollama",
+        include_subentry_data=True,
     )
 
     assert "data" not in listed["entries"][0]["subentries"][0]

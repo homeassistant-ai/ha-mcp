@@ -13,14 +13,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
 from .error_wording import unknown_entity
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-
-WS_EXPOSURE_SETTINGS = "ha_mcp_tools/exposure_settings"
-WS_SENSOR_OPTION_CHECK = "ha_mcp_tools/sensor_option_check"
-CAPABILITIES = ("exposure_settings", "sensor_option_check")
 
 
 def _do_exposure_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -92,24 +91,34 @@ def _do_sensor_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[st
     return {"refusal": None}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_EXPOSURE_SETTINGS,
-                vol.Optional("entity_ids", default=list): [str],
-            },
-            _do_exposure_settings,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): WS_SENSOR_OPTION_CHECK,
-                vol.Required("entity_id"): str,
-                vol.Required("options"): dict,
-            },
-            _do_sensor_option_check,
-            None,
-        ),
-    ]
+async def _exposure_settings(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    return _do_exposure_settings(hass, msg)
+
+
+async def _sensor_option_check(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    return _do_sensor_option_check(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="exposure_settings",
+        schema={
+            vol.Optional("entity_ids", default=list): [str],
+        },
+        handler=_exposure_settings,
+        capability="exposure_settings",
+    ),
+    ComponentCommand(
+        name="sensor_option_check",
+        schema={
+            vol.Required("entity_id"): str,
+            vol.Required("options"): dict,
+        },
+        handler=_sensor_option_check,
+        capability="sensor_option_check",
+    ),
+)

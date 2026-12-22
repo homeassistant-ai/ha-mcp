@@ -15,7 +15,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandTimeout,
@@ -140,8 +140,10 @@ async def test_an_outdated_component_is_refused(
 ) -> None:
     """The component's handshake lists every capability but the reference
     check: an outdated component, which is not supported."""
-    advertised = [c for c in system.CAPABILITIES if c != "config_references"]
-    monkeypatch.setattr(system, "CAPABILITIES", advertised)
+    advertised = [
+        c for c in component_commands.CAPABILITIES if c != "config_references"
+    ]
+    monkeypatch.setattr(component_commands, "CAPABILITIES", advertised)
 
     body = await rejected_call_body(
         validate_config_references(component_core_client, _CONFIG, "automation")

@@ -22,11 +22,6 @@ from homeassistant.helpers.json import json_dumps
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_DEVICE_GET,
-    WS_DEVICE_LIST,
-)
-
 from .._component_core import ws_result
 from .._core_setup import add_test_entry
 
@@ -61,11 +56,11 @@ def _device(
 
 
 async def _get(ws: MockHAClientWebSocket, device_id: str, **params: Any) -> Any:
-    return await ws_result(ws, WS_DEVICE_GET, device_id=device_id, **params)
+    return await ws_result(ws, "ha_mcp_tools/device_get", device_id=device_id, **params)
 
 
 async def _list(ws: MockHAClientWebSocket) -> Any:
-    return (await ws_result(ws, WS_DEVICE_LIST))["devices"]
+    return (await ws_result(ws, "ha_mcp_tools/device_list"))["devices"]
 
 
 @pytest.fixture

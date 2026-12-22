@@ -19,7 +19,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.blueprint_sources import COMPONENT_BODY_WARNING
 from ha_mcp.tools.tools_blueprints import BlueprintTools
@@ -102,9 +102,9 @@ def without_blueprint_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
     """A component that does not advertise ``blueprint_yaml``, as one that
     predates it."""
     monkeypatch.setattr(
-        system,
+        component_commands,
         "CAPABILITIES",
-        [name for name in system.CAPABILITIES if name != "blueprint_yaml"],
+        [name for name in component_commands.CAPABILITIES if name != "blueprint_yaml"],
     )
 
 

@@ -6,11 +6,14 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 
-from .constants import FLOW_HELPER_DOMAINS, HELPERS_LIST_COLLECTION_DOMAINS
+from ..component_command import ComponentCommand
+from ..helper_collections import storage_helper_domains
+from .constants import FLOW_HELPER_DOMAINS
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM, _flow_helper_domains
 from .registry import (
     _all_area_entries,
@@ -142,12 +145,14 @@ def _collection_helpers_list(
     was built from, else its state attributes. ``name`` is the CURRENT display
     name (a rename updates the registry, not the stored item — issue #1794).
     """
+    # Include zones for ha_get_zone. Core adds YAML persons and registry tag
+    # names to person/list and tag/list, so the server reads those directly.
     # A stored helper the registry cannot place would be listed twice (again
     # from its state); its type is left to the server's <type>/list.
     stored = {
         domain: rows
         for domain, rows in _stored_helpers(
-            hass, view, HELPERS_LIST_COLLECTION_DOMAINS
+            hass, view, storage_helper_domains(hass) | {"zone"}
         ).items()
         if all(entity_id for _item, _id, entity_id in rows)
     }
@@ -556,3 +561,45 @@ def _do_states(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
             continue
         states[entity_id] = as_dict
     return {"states": states, "missing": missing}
+
+
+async def _overview(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_overview(hass, msg)
+
+
+async def _helpers_list(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_helpers_list(hass, msg, **await _helpers_list_prep(hass, msg))
+
+
+async def _states(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_states(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="overview",
+        schema={
+            vol.Optional("include_notifications", default=True): bool,
+            vol.Optional("include_repairs", default=True): bool,
+        },
+        handler=_overview,
+        capability="overview",
+    ),
+    ComponentCommand(
+        name="helpers_list",
+        schema={
+            vol.Optional("helper_types"): [str],
+            vol.Optional("include_flow_helpers", default=True): bool,
+        },
+        handler=_helpers_list,
+        capability="helpers_list",
+    ),
+    ComponentCommand(
+        name="states",
+        schema={
+            vol.Required("entity_ids"): [str],
+        },
+        handler=_states,
+        capability="states",
+    ),
+)

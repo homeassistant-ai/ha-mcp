@@ -25,7 +25,6 @@ from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.websocket_api.constants import (
     FUZZY_THRESHOLD,
     HIDDEN_SCORE_PENALTY,
-    WS_SEARCH,
 )
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.utils.fuzzy_search import FuzzyEntitySearcher, calculate_ratio
@@ -50,7 +49,9 @@ def _register(
 
 
 async def _entities(ws: MockHAClientWebSocket, **params: Any) -> list[dict[str, Any]]:
-    result = await ws_result(ws, WS_SEARCH, search_types=["entity"], **params)
+    result = await ws_result(
+        ws, "ha_mcp_tools/search", search_types=["entity"], **params
+    )
     entities: list[dict[str, Any]] = result["entities"]
     return entities
 
@@ -258,11 +259,15 @@ async def test_entity_hits_page_with_their_own_total(
         hass.states.async_set(f"light.l{i}", "on", {"friendly_name": f"Lamp {i}"})
 
     first = await ws_result(
-        component_ws, WS_SEARCH, search_types=["entity"], query="lamp", limit=2
+        component_ws,
+        "ha_mcp_tools/search",
+        search_types=["entity"],
+        query="lamp",
+        limit=2,
     )
     last = await ws_result(
         component_ws,
-        WS_SEARCH,
+        "ha_mcp_tools/search",
         search_types=["entity"],
         query="lamp",
         limit=2,
@@ -304,7 +309,9 @@ async def test_an_empty_query_matches_every_entity(
     hass.states.async_set("light.a", "on", {"friendly_name": "A"})
     hass.states.async_set("light.b", "on", {"friendly_name": "B"})
 
-    result = await ws_result(component_ws, WS_SEARCH, search_types=["entity"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/search", search_types=["entity"]
+    )
 
     assert result["entity_total_matches"] == 2
     assert {(hit["match_type"], hit["score"]) for hit in result["entities"]} == {

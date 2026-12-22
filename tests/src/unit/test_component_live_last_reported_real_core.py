@@ -15,12 +15,6 @@ import pytest
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_BULK_CALL_SERVICE,
-    WS_CALL_SERVICE,
-    WS_SYSTEM_SNAPSHOT,
-)
-
 from ._component_core import ws_result
 
 ENTITY_ID = "sensor.plug_power"
@@ -59,7 +53,7 @@ async def test_the_snapshot_serves_the_live_last_reported(
 ) -> None:
     live = _re_reported(hass)
 
-    result = await ws_result(component_ws, WS_SYSTEM_SNAPSHOT)
+    result = await ws_result(component_ws, "ha_mcp_tools/system_snapshot")
 
     (state,) = [s for s in result["states"] if s["entity_id"] == ENTITY_ID]
     assert state["last_reported"] == live
@@ -73,7 +67,7 @@ async def test_a_call_transition_carries_the_live_last_reported(
 
     result = await ws_result(
         component_ws,
-        WS_CALL_SERVICE,
+        "ha_mcp_tools/call_service",
         domain="test",
         service="noop",
         entity_ids=[ENTITY_ID],
@@ -93,7 +87,7 @@ async def test_a_bulk_transition_carries_the_live_last_reported(
 
     result: dict[str, Any] = await ws_result(
         component_ws,
-        WS_BULK_CALL_SERVICE,
+        "ha_mcp_tools/bulk_call_service",
         operations=[{"domain": "test", "service": "noop", "entity_ids": [ENTITY_ID]}],
         wait=False,
     )

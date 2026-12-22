@@ -12,24 +12,18 @@ import dataclasses
 import logging
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from probatio import SchemaError, to_json_schema, to_openapi
 
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
-COMMAND = "ha_mcp_tools/core_contract"
-CAPABILITY = "core_contract"
-INTEGRATION_COMMAND = "ha_mcp_tools/integration_commands"
-INTEGRATION_CAPABILITY = "integration_commands"
-# integration_commands lists every registered command when no domain is given.
-ALL_COMMANDS_CAPABILITY = "integration_commands_all"
-LLM_TOOLS_COMMAND = "ha_mcp_tools/llm_tools"
-LLM_TOOLS_CAPABILITY = "llm_tools"
 # This is a bridge permission boundary, not a copy of the commands' fields.
-COMMANDS = (
+ALLOWED_COMMANDS = (
     "energy/save_prefs",
     "history/history_during_period",
     "recorder/statistics_during_period",
@@ -61,7 +55,7 @@ def _entry_schema(command: str, entry: Any) -> Any:
 
 
 def _schema(hass: HomeAssistant, command: str) -> Any:
-    if command not in COMMANDS:
+    if command not in ALLOWED_COMMANDS:
         raise ValueError("Unsupported Core contract")
     return _entry_schema(command, (hass.data.get("websocket_api") or {}).get(command))
 
@@ -144,7 +138,9 @@ def _describe(schema: Any) -> dict[str, Any]:
     return result
 
 
-def integration_commands(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _integration_commands(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
     """Describe the registered commands with their request schemas: a domain's
     own ``<domain>/`` commands, or every command when no domain is given."""
     domain = msg.get("domain")
@@ -220,7 +216,7 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             # Another integration's code: its failure is this API's row, not the listing's.
             _LOGGER.warning("LLM API %s cannot be listed", api_id, exc_info=True)
             row["error"] = f"{type(err).__name__}: {err}"
-    return {"result": {"status": "available", "apis": apis}}
+    return {"status": "available", "apis": apis}
 
 
 def _defaults() -> dict[str, Any]:
@@ -229,67 +225,17 @@ def _defaults() -> dict[str, Any]:
     return dict(EnergyManager.default_preferences())
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """Register on the shared admin-gated surface for both component entries."""
-
-    def execute(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        command = msg["command"]
-        if "payload" in msg:
-            return validate_request(hass, command, msg["payload"])
-        result = describe_contract(hass, command)
-        if command == "energy/save_prefs":
-            try:
-                result["default_preferences"] = _defaults()
-            except Exception:
-                _LOGGER.debug("Energy defaults unavailable", exc_info=True)
-        return result
-
-    async def units_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await statistics_metadata(hass, msg)}
-
-    def prepared_result(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): COMMAND,
-                vol.Required("command"): vol.In(COMMANDS),
-                vol.Optional("payload"): dict,
-            },
-            execute,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): INTEGRATION_COMMAND,
-                vol.Optional("domain"): str,
-            },
-            integration_commands,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): LLM_TOOLS_COMMAND,
-                vol.Optional("api"): str,
-                vol.Optional("tool"): str,
-                vol.Optional("build", default=True): bool,
-            },
-            prepared_result,
-            _llm_apis,
-        ),
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/statistics_units",
-                vol.Required("statistic_ids"): vol.All([str], vol.Length(min=1)),
-                vol.Required("units"): dict,
-            },
-            prepared_result,
-            units_prep,
-        ),
-    ]
+async def _execute(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    command = msg["command"]
+    if "payload" in msg:
+        return validate_request(hass, command, msg["payload"])
+    result = describe_contract(hass, command)
+    if command == "energy/save_prefs":
+        try:
+            result["default_preferences"] = _defaults()
+        except Exception:
+            _LOGGER.debug("Energy defaults unavailable", exc_info=True)
+    return result
 
 
 async def statistics_metadata(
@@ -321,3 +267,46 @@ async def statistics_metadata(
         # own unit_class leaves out for some statistics.
         record["conversion_unit_class"] = converter.UNIT_CLASS if converter else None
     return {"records": records}
+
+
+FLAGS: tuple[str, ...] = (
+    # integration_commands lists every registered command when no domain is given.
+    "integration_commands_all",
+)
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="core_contract",
+        schema={
+            vol.Required("command"): vol.In(ALLOWED_COMMANDS),
+            vol.Optional("payload"): dict,
+        },
+        handler=_execute,
+        capability="core_contract",
+    ),
+    ComponentCommand(
+        name="integration_commands",
+        schema={vol.Optional("domain"): str},
+        handler=_integration_commands,
+        capability="integration_commands",
+    ),
+    ComponentCommand(
+        name="llm_tools",
+        schema={
+            vol.Optional("api"): str,
+            vol.Optional("tool"): str,
+            vol.Optional("build", default=True): bool,
+        },
+        handler=_llm_apis,
+        capability="llm_tools",
+    ),
+    ComponentCommand(
+        name="statistics_units",
+        schema={
+            vol.Required("statistic_ids"): vol.All([str], vol.Length(min=1)),
+            vol.Required("units"): dict,
+        },
+        handler=statistics_metadata,
+        capability="core_contract",
+    ),
+)

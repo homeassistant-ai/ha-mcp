@@ -16,27 +16,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-WS_BLUEPRINT_VALIDATE = "ha_mcp_tools/blueprint_validate"
-WS_BLUEPRINT_CONSUMERS = "ha_mcp_tools/blueprint_consumers"
-WS_BLUEPRINT_DOMAINS = "ha_mcp_tools/blueprint_domains"
-WS_BLUEPRINT_YAML = "ha_mcp_tools/blueprint_yaml"
-# Advertised by websocket_api's info, named like their commands. Without the
-# first a blueprint is saved unchecked; without the second the consumers of a
-# template blueprint are unknown; without the third a domain goes unchecked;
-# without the fourth ``get`` reads the blueprint's file or re-downloads its
-# source_url, either of which can differ from the blueprint Core runs.
-CAPABILITIES = [
-    "blueprint_validate",
-    "blueprint_consumers",
-    "blueprint_domains",
-    "blueprint_yaml",
-]
 
-
-def blueprint_validate(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def blueprint_validate(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
     """Core's validation errors for the blueprint in ``msg["yaml"]``.
 
     Built as ``blueprint/save`` builds it. Text that is no blueprint for the
@@ -59,7 +49,9 @@ def blueprint_validate(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     return {"validation_errors": blueprint.validate()}
 
 
-def blueprint_consumers(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def blueprint_consumers(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
     """The entities built on the blueprint at ``msg["path"]``; ``None`` for a
     domain whose integration has no such lookup."""
     from homeassistant.components.automation import automations_with_blueprint
@@ -75,7 +67,7 @@ def blueprint_consumers(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, A
     return {"entity_ids": sorted(lookup(hass, msg["path"])) if lookup else None}
 
 
-def blueprint_domains(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def blueprint_domains(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """The domains Core keeps blueprint stores for: the keys its own
     ``blueprint/*`` commands look a domain up in."""
     from homeassistant.components.blueprint.const import DOMAIN
@@ -83,9 +75,7 @@ def blueprint_domains(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any
     return {"domains": sorted(hass.data.get(DOMAIN) or {})}
 
 
-async def _blueprint_yaml_prep(
-    hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
+async def blueprint_yaml(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """The blueprint at ``msg["path"]`` as Core has loaded it, read as
     ``blueprint__get_blueprint`` reads it: only a path Core lists, so none
     leaves the blueprint folder."""
@@ -94,51 +84,46 @@ async def _blueprint_yaml_prep(
 
     store = (hass.data.get(DOMAIN) or {}).get(msg["domain"])
     if store is None:
-        return {"text": None}
+        return {"yaml": None}
     value = (await store.async_get_blueprints()).get(msg["path"])
     # Core's re-dump of what it loaded: ``!input`` kept; comments dropped,
     # ``!include`` inlined and ``!env_var`` resolved as its loader read them (a
     # ``!secret`` fails the load). Core's ``blueprint/save`` writes the same.
-    return {"text": value.yaml() if isinstance(value, Blueprint) else None}
+    return {"yaml": value.yaml() if isinstance(value, Blueprint) else None}
 
 
-def blueprint_yaml(
-    hass: HomeAssistant, msg: dict[str, Any], *, text: str | None
-) -> dict[str, Any]:
-    """``None`` for a domain without a store, an unlisted path, or a
-    blueprint Core could not load."""
-    return {"yaml": text}
-
-
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_BLUEPRINT_VALIDATE,
-                vol.Required("domain"): str,
-                vol.Required("yaml"): str,
-            },
-            blueprint_validate,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): WS_BLUEPRINT_CONSUMERS,
-                vol.Required("domain"): str,
-                vol.Required("path"): str,
-            },
-            blueprint_consumers,
-            None,
-        ),
-        ({vol.Required("type"): WS_BLUEPRINT_DOMAINS}, blueprint_domains, None),
-        (
-            {
-                vol.Required("type"): WS_BLUEPRINT_YAML,
-                vol.Required("domain"): str,
-                vol.Required("path"): str,
-            },
-            blueprint_yaml,
-            _blueprint_yaml_prep,
-        ),
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="blueprint_validate",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("yaml"): str,
+        },
+        handler=blueprint_validate,
+        capability="blueprint_validate",
+    ),
+    ComponentCommand(
+        name="blueprint_consumers",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("path"): str,
+        },
+        handler=blueprint_consumers,
+        capability="blueprint_consumers",
+    ),
+    ComponentCommand(
+        name="blueprint_domains",
+        schema={},
+        handler=blueprint_domains,
+        capability="blueprint_domains",
+    ),
+    ComponentCommand(
+        name="blueprint_yaml",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("path"): str,
+        },
+        handler=blueprint_yaml,
+        capability="blueprint_yaml",
+    ),
+)
