@@ -51,8 +51,7 @@ logger = logging.getLogger(__name__)
 class _OverviewInputs:
     """Resolved ``ha_get_overview`` inputs threaded to the routing/assembly.
 
-    All display params (``detail_level`` … ``offset``) stay server-side; none
-    of them reach the component.
+    All of them stay server-side: the component's raw slices do not depend on them.
     """
 
     detail_level: str
@@ -369,7 +368,7 @@ class OverviewMixin(SearchToolsBase):
         the ``fields=`` projection are applied by ``ha_get_overview`` after this.
         """
         caps = await get_component_caps(self._client)
-        if component_supports(caps, "overview"):
+        if component_supports(caps):
             component_result = await self._overview_via_component(inputs)
             if component_result is not None:
                 return component_result
@@ -383,30 +382,14 @@ class OverviewMixin(SearchToolsBase):
     async def _overview_via_component(
         self, inputs: _OverviewInputs
     ) -> dict[str, Any] | None:
-        """Serve the overview from the component's slices; ``None`` ⇒ run legacy.
+        """Serve the overview from the component's slices.
 
-        Error taxonomy (design § 4), mirroring ``_ha_search_via_component``:
-
-        - ``unknown_command`` (the component was downgraded mid-session, so the
-          cached positive caps are stale): invalidate the caps and return
-          ``None`` so the caller falls back **silently** — an expected,
-          non-actionable transition.
-        - any other ``HomeAssistantCommandError`` (a component handler bug) or a
-          ``HomeAssistantCommandTimeout`` (the component WS overview timed out):
-          serve the correct result from the legacy path, append a ``warnings[]``
-          entry, and ``log.warning`` — correct results now, breakage visible.
-        - ``HomeAssistantConnectionError`` (pooled-WS drop or a failed (re)connect
-          in ``get_websocket_client()``): served the same way — the legacy
-          overview reads ``/api/states`` + ``/api/services`` over REST and the
-          registries through the ``send_websocket_message`` bridge, so it
-          degrades to a partial overview rather than dying identically on a
-          pooled-WS drop; a transport failure must not escape. A token HA
-          rejects (``HomeAssistantAuthError``) takes this branch too, but the
-          legacy reads use the same token and fail with it.
-
-        Each fallback named here runs when no component answers or with
-        ``legacy_component_fallback`` on; by default an outdated or failing component
-        is the tool's error (``component_failed``).
+        A command error, a timeout and a lost connection are the tool's error
+        (``component_failed``). Only with ``legacy_component_fallback`` on does the
+        legacy overview answer instead, with a ``warnings[]`` entry and a log line.
+        ``unknown_command`` (the component changed mid-session) also drops the
+        cached handshake; with the setting on it returns ``None``, and the caller
+        runs the legacy overview without a warning.
         """
         try:
             raw = await self._send_component_overview()

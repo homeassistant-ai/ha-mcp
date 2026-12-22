@@ -92,7 +92,6 @@
     "transfer.origin_denied": "הבקשה לא הגיעה מלוח HA-MCP בסרגל הצד בכתובת זו של Home Assistant. יש לפתוח את הלוח מסרגל הצד. שרת פרוקסי הפוך חייב להעביר את כותרת Host המקורית.",
     "transfer.read_failed": "לא ניתן היה לקרוא את הקובץ שנבחר. יש לבחור בו שוב.",
     "transfer.permissions_changed": "ההרשאות של File & YAML Tools השתנו במהלך הייבוא. הייבוא נעצר וההרשאות נשמרו. יש לייבא שוב את הקובץ.",
-    "transfer.component_outdated": "יש לעדכן את HA-MCP ב־Marketplace, להפעיל מחדש את Home Assistant ולייבא שוב. הגרסה המותקנת של File & YAML Tools אינה יכולה לבטל ייבוא הרשאות שנכשל.",
     "server.sidecar.disable": "השבתה לצמיתות של שרת ההגדרות",
     "server.sidecar.disable_title": "משבית לצמיתות את ממשק ההגדרות: עוצר את השרת הזה וכותב את הקובץ ~/.ha-mcp/settings_ui_disabled כדי שהשרת לא יופעל שוב בהפעלות עתידיות של ha-mcp. כדי להפעיל אותו מחדש יש למחוק את הקובץ.",
     "backups.loading": "מצב הגיבויים בטעינה…",

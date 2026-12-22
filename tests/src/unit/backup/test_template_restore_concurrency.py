@@ -147,22 +147,27 @@ async def test_failure_before_options_flow_keeps_not_applied_knowledge(
 ) -> None:
     source = await _capture(manager, entry)
     await set_template_state(hass, entry, "current")
-    handler = manager.handler_for(DOMAIN)
-    assert handler is not None
     unreachable = refused_url()
+    snapshot = manager.maybe_snapshot
 
-    async def restore_offline(client: Any, entity_id: str, config: Any) -> Any:
+    async def offline_after_safety(*args: Any, **kwargs: Any) -> Any:
         # Preflight and the mandatory safety capture are done; Home Assistant
-        # stops answering before the handler's pre-submit read.
-        client.base_url = unreachable
-        return await handler.restore(client, entity_id, config)
+        # stops answering before the restore's pre-submit read.
+        path = await snapshot(*args, **kwargs)
+        component_core_client.base_url = unreachable
+        return path
 
-    manager.register(bm.DomainHandler(DOMAIN, handler.fetch, restore_offline))
-
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with (
+        patch.object(manager, "maybe_snapshot", offline_after_safety),
+        pytest.raises(bm.BackupRestoreError) as caught,
+    ):
         await manager.restore_snapshot(source.name)
 
     options_flow.assert_not_awaited()
     assert caught.value.outcome["safety_backup"] is not None
     assert caught.value.outcome["apply_status"] == "not_applied"
+    assert (
+        "CONNECTION_FAILED" in str(caught.value)
+        or "connect" in str(caught.value).lower()
+    ), str(caught.value)
     assert entry.options["state"] == state_template("current")

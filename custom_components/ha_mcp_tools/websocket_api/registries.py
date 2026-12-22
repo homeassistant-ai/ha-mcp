@@ -8,10 +8,13 @@ from datetime import datetime
 from typing import Any
 
 import attr
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.json import json_bytes
 
+from ..component_command import ComponentCommand
+from .constants import REGISTRY_KINDS
 from .registry import (
     _all_area_entries,
     _all_floor_entries,
@@ -237,3 +240,32 @@ def _list_categories(registry: Any, scope: str) -> list[Any]:
         return list(lister(scope=scope))
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001
         return []
+
+
+async def _registries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_registries(hass, msg)
+
+
+async def _registry_fields(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_registry_fields(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="registries",
+        schema={
+            vol.Required("registries"): [vol.In(REGISTRY_KINDS)],
+            vol.Optional("category_scopes"): [str],
+        },
+        handler=_registries,
+    ),
+    ComponentCommand(
+        name="registry_fields",
+        schema={
+            vol.Required("registry"): vol.In(("device", "entity", *REGISTRY_KINDS)),
+            vol.Optional("item_id"): str,
+            vol.Optional("scope"): str,
+        },
+        handler=_registry_fields,
+    ),
+)

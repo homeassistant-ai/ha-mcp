@@ -6,8 +6,7 @@ options instead of a storage collection. Its snapshot is read through the
 component without starting a flow, and its restore writes the options back
 through the options flow, or creates the entry again when it is gone.
 
-``BackupManager.handler_for`` builds a handler for it on each lookup
-(``_make_flow_helper_handler``). The engine pieces the flow code shares with
+The engine pieces the flow code shares with
 other domains (the entity registry rows, the apply-and-verify step, the entity
 collision check) stay in ``backup_manager`` and are reached through
 ``_manager()``, as the other ``backup_<domain>`` modules do.
@@ -15,17 +14,15 @@ collision check) stay in ``backup_manager`` and are reached through
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+from ._vendor.fastmcp.exceptions import ToolError
 from .backup_entity_ids import _manager, _restore_entity_ids
 from .client.rest_client import HomeAssistantError
-from .storage_helper_types import SIMPLE_HELPER_TYPES
-
-if TYPE_CHECKING:
-    from .backup_manager import DomainHandler
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +40,30 @@ class _FlowHelperBackupSkip(_FlowHelperReadError):
     lists. Best-effort capture logs it at INFO."""
 
 
-def _is_flow_helper_domain(domain: str) -> bool:
-    """A ``helper_<type>`` snapshot domain of a config-entry (flow) helper.
+def _is_helper_domain(domain: str) -> bool:
+    """A storage or flow helper, excluding the separate subentry handler."""
+    return domain.startswith("helper_") and domain not in (
+        "helper_",
+        "helper_config_subentry",
+    )
 
-    Any type that is neither a storage helper nor a config subentry counts; the
-    type itself is not checked here. The tools check it against Core's helper
-    flow list (``helper_flows.require_helper_type``; ha_config_set_helper only
-    after its auto-backup capture, which checks an uncovered type itself), as
-    does ``resolve_config_entry_backup_domain`` for an arbitrary config entry.
-    """
-    helper_type = domain[7:] if domain.startswith("helper_") else ""
-    return helper_type not in ("", *SIMPLE_HELPER_TYPES, "config_subentry")
+
+async def _is_flow_helper_domain(client: Any, domain: str) -> bool:
+    from .tools.component_helper_collections import storage_helper_types
+
+    if not _is_helper_domain(domain):
+        return False
+    return _flow_type(domain) not in await storage_helper_types(client)
+
+
+async def _is_flow_snapshot_domain(client: Any, domain: str) -> bool:
+    """Whether a snapshot's helper type is one Core offers as a helper flow: a
+    storage type whose collection is not loaded is still not one."""
+    from .tools.helper_flows import helper_flow_types
+
+    if not await _is_flow_helper_domain(client, domain):
+        return False
+    return _flow_type(domain) in await helper_flow_types(client)
 
 
 def _flow_failure_reason(step: str, error: BaseException) -> str:
@@ -262,7 +272,7 @@ async def _restore_flow_helper(
     except _manager()._CAPTURE_TRANSIENT_ERRORS as err:
         _log_flow_helper_failure("options_preflight", err)
         raise _manager().BackupRestoreError(
-            f"{label} helper could not be checked; restore was not attempted"
+            f"{label} helper could not be checked; restore was not attempted: {err}"
         ) from err
     options = _flow_options(snapshot.get("options"), helper_type)
     return await _manager()._apply_and_verify(
@@ -468,10 +478,29 @@ async def _recreate_flow_helper(
     return response
 
 
-def _make_flow_helper_handler(helper_type: str) -> DomainHandler:
-    handler: DomainHandler = _manager().DomainHandler(
-        f"helper_{helper_type}",
-        partial(_fetch_flow_helper, helper_type=helper_type),
-        partial(_restore_flow_helper, helper_type=helper_type),
-    )
-    return handler
+async def fetch_any_helper(client: Any, entity_id: str, helper_type: str) -> Any:
+    """A helper's snapshot by its type's own fetch."""
+    from .backup_helper_target import fetch_helper
+
+    is_flow = await _is_flow_helper_domain(client, f"helper_{helper_type}")
+    fetch = _fetch_flow_helper if is_flow else fetch_helper
+    return await fetch(client, entity_id, helper_type)
+
+
+async def restore_any_helper(
+    client: Any, entity_id: str, config: Any, helper_type: str
+) -> Any:
+    """A helper's restore by its type, for a caller that has not read it."""
+    try:
+        is_flow = await _is_flow_helper_domain(client, f"helper_{helper_type}")
+    except ToolError as err:  # nothing is sent before the type is known
+        try:
+            cause = (json.loads(str(err)).get("error") or {}).get("message")
+        except ValueError:
+            cause = None
+        raise _manager().BackupRestoreError(
+            f"{_flow_label(helper_type)} helper could not be checked; restore was "
+            f"not attempted: {cause or err}"
+        ) from err
+    restore = _restore_flow_helper if is_flow else _manager()._restore_helper
+    return await restore(client, entity_id, config, helper_type)

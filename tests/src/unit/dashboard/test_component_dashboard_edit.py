@@ -556,7 +556,7 @@ async def test_an_unexpected_failure_is_logged_with_its_traceback_only(
     assert "Persistence failed" not in str(result)
 
 
-async def test_the_command_is_registered_advertised_and_admin_only(
+async def test_the_command_is_registered_and_admin_only(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     component_ws_read_only: MockHAClientWebSocket,
@@ -568,10 +568,8 @@ async def test_the_command_is_registered_advertised_and_admin_only(
     refused = await ws_call(component_ws_read_only, command, **request)
     unchanged = await _stored(component_ws)
     allowed = await ws_result(component_ws, command, **request)
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
 
     assert refused["error"]["code"] == "unauthorized"
     assert unchanged == {"title": "Before"}
     assert allowed["success"] is True
     assert await _stored(component_ws) == {"title": "After"}
-    assert "dashboard_edit" in info["capabilities"]

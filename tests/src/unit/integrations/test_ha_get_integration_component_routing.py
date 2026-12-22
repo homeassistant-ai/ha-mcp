@@ -1,6 +1,6 @@
 """Routing of ``ha_get_integration`` over the ``ha_mcp_tools`` component.
 
-When the component advertises ``config_entries``, one frame serves an entry's
+With the component, one ``config_entries`` frame serves an entry's
 identity and options: no REST read and no options flow. Every miss of the
 component falls back to Core's REST list or single-entry read; a socket that
 cannot be opened falls back too, since those reads do not use it. A read never
@@ -51,21 +51,19 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.ha_mcp_tools import websocket_api as component_ws_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools import component_api, component_config_entries
 from ha_mcp.tools.component_config_entries import (
     WS_CONFIG_ENTRIES,
-    fetch_config_entries,
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._client_spies import sent_commands
 from .._mock_flow_integration import answer_translations
 from .._routing_core import held_command, invalidations, pooled_socket, sent_frames
-from .._tool_errors import error_of, rejected_call_body
+from .._tool_errors import error_of
 
 OPTIONS = "flow_opts"  # an options flow that shows the stored options
 PLAIN = "flow_plain"  # no options flow
@@ -208,13 +206,6 @@ async def _get(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
     )
 
 
-def _without_capability(monkeypatch: pytest.MonkeyPatch, capability: str) -> None:
-    """The component as a build from before ``capability``."""
-    monkeypatch.setattr(
-        system, "CAPABILITIES", [c for c in system.CAPABILITIES if c != capability]
-    )
-
-
 # --- one entry -------------------------------------------------------------------
 
 
@@ -302,7 +293,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_serves(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_component_read_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     entry = _entry(hass, domain=PLAIN)
@@ -324,7 +315,7 @@ async def test_an_unreachable_component_socket_falls_back_to_the_rest_read(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     """Core's reads are REST, so a socket that cannot be opened falls back
-    instead of failing the tool; the capability stays cached."""
+    instead of failing the tool; the handshake stays cached."""
     entry = _entry(hass, domain=PLAIN)
     assert await component_api.get_component_caps(client) is not None
 
@@ -411,22 +402,6 @@ async def test_without_the_component_core_lists_the_entries(
 
     assert [e["entry_id"] for e in resp["entries"]] == [entry.entry_id]
     assert len(spies.rest_lists()) == 1
-    assert not sent_frames(sent, WS_CONFIG_ENTRIES)
-
-
-async def test_a_component_without_the_capability_is_refused_and_never_sent_the_read(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _without_capability(monkeypatch, "config_entries")
-    entry = _entry(hass)
-    socket = await pooled_socket(client)
-
-    with sent_commands(socket) as sent:
-        body = await rejected_call_body(
-            fetch_config_entries(client, entry_id=entry.entry_id)
-        )
-
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
     assert not sent_frames(sent, WS_CONFIG_ENTRIES)
 
 

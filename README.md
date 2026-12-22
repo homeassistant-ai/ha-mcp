@@ -98,6 +98,12 @@ Running the server on the same machine as your AI client? Unless another machine
 - **Local stdio (deprecated and unsupported):** the AI client launches HA-MCP directly. Existing users can [migrate their settings](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio) to the integration (recommended) or to a standalone server.
 - **OIDC authentication:** gate remote access behind an external identity provider (Authentik, Keycloak, Auth0, etc.) instead of a secret URL — all authenticated users share the server's Home Assistant credentials. See [OIDC Mode](docs/oidc.md).
 
+### Server configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `HAMCP_INSTANCE_IDENTIFIER` | empty | Optional digit `0`-`9`. When set, exposed tool names change from `ha_<name>` to `ha<digit>_<name>` (for example `ha0_get_overview`) so several Home Assistant instances can stay connected. `PINNED_TOOLS`, `DISABLED_TOOLS`, and saved tool settings use the canonical `ha_*` names. An exposed `ha<digit>_*` name is accepted and stored as that canonical name. Also editable in the web settings UI. Restart required. |
+
 <details>
 <summary><b>🌐 Remote access (Nabu Casa / Webhook Proxy app / OpenAI Tunnel)</b></summary>
 
@@ -335,7 +341,7 @@ A `ha_manage_*` tool combines several operations, so it is reachable from more t
 |---------|---------|-------------|
 | `ENABLE_TOOL_SEARCH` | `false` | Replace full tool catalog with search-based discovery (tools deferred behind on-demand search). |
 | `TOOL_SEARCH_MAX_RESULTS` | `5` | Max hidden tools returned per `ha_search_tools` call (range 2–10); a pinned tool that ranks inside that top count is added as a name-only stub on top of it. |
-| `PINNED_TOOLS` | empty | Comma-separated tool names to keep always visible. The web settings UI is the primary way to manage this. |
+| `PINNED_TOOLS` | empty | Comma-separated canonical `ha_*` tool names to keep always visible. The web settings UI is the primary way to manage this. An exposed `ha<digit>_*` name is accepted and stored as the canonical name. |
 
 ### When to enable
 

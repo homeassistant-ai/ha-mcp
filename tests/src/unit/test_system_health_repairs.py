@@ -22,7 +22,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_system import SystemTools
 
-from ._component_frames import older_component
 from ._repairs_tool_core import cores_issues
 from ._repairs_tool_core import either_route as either_route
 from ._tool_errors import error_body
@@ -210,26 +209,6 @@ async def test_without_the_component_no_repairs_need_no_warning(
     assert "error" not in result["repairs"]
     assert result["repairs"]["count"] == 0
     assert not any("repairs carry" in w for w in result.get("warnings", []))
-
-
-@pytest.mark.legacy_component_fallback
-async def test_with_the_fallback_an_outdated_component_says_to_update_it(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Without ``llm_tool_call`` the repairs' missing text points to the
-    component's update, not to an install."""
-    await _set_up_repairs(hass)
-    _create_issue(hass, "deprecated_yaml_probe")
-    older_component(monkeypatch, "llm_tool_call")
-
-    result = await _repairs(component_core_client)
-
-    assert any(
-        "repairs carry no title or description" in w and "Update it" in w
-        for w in result["warnings"]
-    )
 
 
 async def test_a_repair_whose_data_core_refuses_is_named_in_a_warning(

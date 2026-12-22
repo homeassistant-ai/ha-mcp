@@ -2,7 +2,7 @@
 
 Core's config directory is this test's ``tmp_path``, and Core sets the File &
 YAML Tools entry up, which registers the services the handlers call and the
-``ha_mcp_tools/*`` commands the server reads the component's capabilities from.
+``ha_mcp_tools/*`` commands the server reads the component's version from.
 """
 
 from __future__ import annotations
@@ -279,7 +279,7 @@ async def test_a_whole_yaml_file_is_snapshotted_as_text_and_registered(
     held: Any = file_snapshot_manager.read_snapshot(captured.name)
     assert held["kind"] == "text"
     assert held["config"] == "a: 1\n"
-    assert "yaml_file" in file_snapshot_manager.supported_domains()
+    assert "yaml_file" in await file_snapshot_manager.supported_domains()
 
 
 async def test_restoring_a_whole_yaml_file_replaces_it_verbatim(

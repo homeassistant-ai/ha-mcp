@@ -23,6 +23,7 @@ from homeassistant.components import auth, websocket_api
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
+from custom_components.ha_mcp_tools.const import COMPONENT_VERSION
 from ha_mcp.client.rest_client import HomeAssistantClient
 from tests.src import haos_runtime
 from tests.src.e2e import _conftest_topology as topology
@@ -71,6 +72,23 @@ def test_the_staged_dev_app_context_holds_every_file_the_dockerfile_copies(
     }
 
     assert sorted(expected - staged) == []
+
+
+def test_the_staged_dev_app_reports_the_components_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The image bake and the dev env's in-place app update build a server that
+    reports the component's version, which the server requires of the component."""
+    monkeypatch.syspath_prepend(str(_REPO_ROOT / "tests" / "haos_image_build"))
+    module = importlib.import_module("dev_addon_tree")
+    # The python base's registry probe is the one network call; keep ECR's.
+    base = importlib.import_module("python_base")
+    monkeypatch.setattr(base, "python_base_registry", lambda _: base.ECR_PYTHON)
+
+    module.stage_dev_addon_tree(_REPO_ROOT, tmp_path / "app")
+
+    dockerfile = (tmp_path / "app" / "Dockerfile").read_text(encoding="utf-8")
+    assert f"ENV HA_MCP_BUILD_VERSION={COMPONENT_VERSION}\n" in dockerfile
 
 
 def _load_dev_env_holder(monkeypatch: pytest.MonkeyPatch) -> object:

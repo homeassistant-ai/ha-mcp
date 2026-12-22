@@ -30,6 +30,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
 from . import card_definitions as cd
+from .component_command import ComponentCommand
 from .frontend_build import _balanced_end
 
 if TYPE_CHECKING:
@@ -37,8 +38,6 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-WS_STATISTICS_ISSUES = "ha_mcp_tools/statistics_issues"
-CAPABILITY = "statistics_issues"
 _PREFIX = "ui.panel.config.tools.tabs.statistics."
 # The module of the recorder statistics helpers, which also lists the types.
 _HELPERS_MARKERS = ("recorder/clear_statistics", "recorder/update_statistics_metadata")
@@ -200,39 +199,34 @@ def _statistics_issues(
     return {"status": "available", "issues": found}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
+async def _read_statistics_issues(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    issues = {
+        issue.issue_id: (issue.translation_key, dict(issue.data or {}))
+        for issue in ir.async_get(hass).issues.values()
+        if issue.domain == "sensor" and issue.active
+    }
+    if not issues:
+        return {"status": "available", "issues": {}}
+    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+        build = await cd.async_frontend_build(hass)
+        import hass_frontend
 
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        issues = {
-            issue.issue_id: (issue.translation_key, dict(issue.data or {}))
-            for issue in ir.async_get(hass).issues.values()
-            if issue.domain == "sensor" and issue.active
-        }
-        if not issues:
-            return {"result": {"status": "available", "issues": {}}}
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_frontend_build(hass)
-            import hass_frontend
-
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _statistics_issues,
-                build,
-                Path(hass_frontend.where()),
-                hass.config.language,
-                issues,
-            )
-        return {"result": result}
-
-    def do_statistics_issues(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {vol.Required("type"): WS_STATISTICS_ISSUES},
-            do_statistics_issues,
-            prep,
+        result: dict[str, Any] = await hass.async_add_executor_job(
+            _statistics_issues,
+            build,
+            Path(hass_frontend.where()),
+            hass.config.language,
+            issues,
         )
-    ]
+    return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="statistics_issues",
+        schema={},
+        handler=_read_statistics_issues,
+    ),
+)

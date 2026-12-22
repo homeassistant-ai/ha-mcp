@@ -202,7 +202,7 @@ async def _listed(
 
 
 @BOTH_SETTINGS
-async def test_a_missing_advertised_command_invalidates_the_probe(
+async def test_a_missing_command_invalidates_the_probe(
     hass: HomeAssistant,
     component: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,

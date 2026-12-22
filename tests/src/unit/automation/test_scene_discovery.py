@@ -75,7 +75,7 @@ async def test_list_keeps_storage_key_and_hue_is_not_editable(
     assert "config" not in rows["scene.movie"]
     assert rows["scene.hue"]["scene_id"] is None
     assert rows["scene.hue"]["config_available"] is False
-    assert rows["scene.hue"]["config_status"] == "integration_managed"
+    assert rows["scene.hue"]["config_status"] == "not_editable"
     # Only the storage scene's body is read; the Hue scene has none.
     read.assert_awaited_once()
 
@@ -226,7 +226,7 @@ async def test_invalid_discovery_parameters_are_refused_before_reading(
 async def test_component_inventory_pages_without_rest_states(
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """The component's advertised page size is honoured page by page."""
+    """The component's page size is honoured page by page."""
     ws = await get_websocket_client(
         url=component_core_client.base_url,
         token=component_core_client.token,

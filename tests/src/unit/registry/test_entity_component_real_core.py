@@ -18,12 +18,12 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.tools_entities import EntityTools
 
+from .._command_faults import before_handling
 from .._component_frames import observed, older_component
 from .._tool_errors import rejected_call_body
 
@@ -151,34 +151,23 @@ async def test_a_call_that_finds_no_row_gets_no_warning(
 
 
 async def test_an_assistants_empty_listing_does_not_ask_the_component(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools
+    hass: HomeAssistant, tools: EntityTools
 ) -> None:
     def unreadable(*_: Any) -> None:
         raise HomeAssistantError("Info unreadable")
 
-    monkeypatch.setattr(websocket_api, "do_info", unreadable)
-
-    result = await tools.ha_get_entity(exposed_to="cloud.alexa")
+    with before_handling(hass, "ha_mcp_tools/info", unreadable):
+        result = await tools.ha_get_entity(exposed_to="cloud.alexa")
 
     assert (result["exposed_entities"], result["count"]) == ({}, 0)
     assert "entity_info" not in result
     assert "warnings" not in result
 
 
-@pytest.mark.parametrize(
-    "missing",
-    [
-        "entity_enrich",
-        "effective_area_ids",
-        "exposure_settings",
-        "hidden_entities",
-        "sensor_option_check",
-    ],
-)
-async def test_a_component_too_old_for_the_entity_tools_is_refused(
-    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str, missing: str
+async def test_an_older_component_is_refused_by_the_entity_tools(
+    monkeypatch: pytest.MonkeyPatch, tools: EntityTools, power: str
 ) -> None:
-    older_component(monkeypatch, missing)
+    older_component(monkeypatch)
 
     body = await rejected_call_body(tools.ha_get_entity(entity_id=power))
 
@@ -186,7 +175,7 @@ async def test_a_component_too_old_for_the_entity_tools_is_refused(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_advertised_enrich_command_core_does_not_know_says_the_read_failed(
+async def test_an_enrich_command_core_does_not_know_says_the_read_failed(
     hass: HomeAssistant, tools: EntityTools, power: str
 ) -> None:
     core_exposed.async_expose_entity(hass, "conversation", power, True)
@@ -274,7 +263,6 @@ async def test_without_a_component_the_listing_says_to_install_it(
 @pytest.mark.legacy_component_fallback
 async def test_a_listing_whose_component_probe_fails_says_it_could_not_ask(
     hass: HomeAssistant,
-    monkeypatch: pytest.MonkeyPatch,
     tools: EntityTools,
     power: str,
 ) -> None:
@@ -283,9 +271,8 @@ async def test_a_listing_whose_component_probe_fails_says_it_could_not_ask(
     def unreadable(*_: Any) -> None:
         raise HomeAssistantError("Info unreadable")
 
-    monkeypatch.setattr(websocket_api, "do_info", unreadable)
-
-    result = await tools.ha_get_entity()
+    with before_handling(hass, "ha_mcp_tools/info", unreadable):
+        result = await tools.ha_get_entity()
 
     assert "entity_info" not in result
     [warning] = result["warnings"]

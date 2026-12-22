@@ -854,7 +854,7 @@ class SystemTools:
         round-trips at different instants. It carries no repairs;
         ``_fetch_repairs`` reads Core's.
 
-        A capability miss, command error/timeout, or malformed slice falls back
+        No component, a command error/timeout, or a malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
         connection error falls back too: the legacy fetch uses a dedicated
         health WS client, REST and the bridge, which fails loud on a dead
@@ -863,7 +863,7 @@ class SystemTools:
         component is the tool's error (``component_failed``).
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "system_snapshot"):
+        if not component_supports(caps):
             return None
         try:
             ws = await get_websocket_client(

@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 # Mapping from service name to the expected resulting primary state. The single
 # source of truth (imported by both ``tools_service`` and ``device_control``): it
 # is the confirmation HINT the server hands the component's ``call_service`` /
-# ``bulk_call_service`` capability so the component confirms only on REACHING that
+# ``bulk_call_service`` command so the component confirms only on REACHING that
 # state (skipping a multi-phase service's intermediate states and attribute-only
 # noise) and short-circuits an idempotent no-op. ``.get(service)`` is ``None`` for
 # every service without a known primary state (``set_temperature`` /

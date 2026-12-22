@@ -45,12 +45,12 @@ from .tool_catalog import (
 from .tools.helpers import raise_tool_error
 from .tools.tool_hints import read_only_hints
 from .transforms import DEFAULT_PINNED_TOOLS
+from .utils import skill_loader
 from .utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME,
     best_practices_skill,
     list_skill_files,
     log_skill_registration_summary,
-    parse_skill_frontmatter,
 )
 
 if TYPE_CHECKING:
@@ -120,7 +120,9 @@ class HomeAssistantSmartMCPServer:
             server_name = self.settings.mcp_server_name
             server_version = self.settings.mcp_server_version
 
-        skills = self._build_skills_instructions()
+        skills = build_skills_instructions(
+            skill_loader.get_skills_dir(), skill_tool_hidden(self.settings)
+        )
         self._instructions = {
             mode: compose_instructions(
                 skills, self.settings, tool_search=mode == "search"
@@ -225,12 +227,18 @@ class HomeAssistantSmartMCPServer:
         # Apply tool search transform (must come after all tools and
         # the skill guide tool are registered so it can wrap everything)
         self._apply_tool_search()
+        # Prefix exposed tool names after search has indexed the canonical catalog.
+        from .transforms.instance_identifier import install_instance_identifier
 
-        # Keep retired tool names callable for clients holding an older catalog;
-        # first in the chain, so everything after it sees the current name.
+        install_instance_identifier(self.mcp)
         from .mcp_client_context import McpClientDebugLogMiddleware
+        from .tools.instance_identifier_middleware import InstanceIdentifierMiddleware
         from .tools.renamed_tool_middleware import RenamedToolAliasMiddleware
 
+        # Map ha<digit>_* calls to ha_* before the rename alias and every later gate.
+        self.mcp.add_middleware(InstanceIdentifierMiddleware())
+        # Keep retired tool names callable for clients holding an older catalog;
+        # after the instance map, so everything after it sees the current name.
         self.mcp.add_middleware(RenamedToolAliasMiddleware(lambda: self.client))
         # After the alias, so the DEBUG line logs the current tool name.
         self.mcp.add_middleware(McpClientDebugLogMiddleware())
@@ -318,27 +326,6 @@ class HomeAssistantSmartMCPServer:
         # so it is innermost: its result scan sees the raw tool output before
         # any other middleware transforms it.
         self._apply_visibility_outbound_middleware()
-
-    def _get_skills_dir(self) -> Path | None:
-        """Return the bundled skills directory if it exists.
-
-        Skills are vendored via a git submodule at resources/skills-vendor/.
-        The actual skill directories live under the skills/ subdirectory
-        within that repo. Delegates to
-        :func:`ha_mcp.utils.skill_loader.get_skills_dir` so the write-tool
-        ``MandatoryBPS`` parameter resolves the same path.
-        """
-        from .utils.skill_loader import get_skills_dir
-
-        return get_skills_dir()
-
-    def _build_skills_instructions(self) -> str | None:
-        """The skills section of the instructions, or None without skills."""
-        return build_skills_instructions(
-            self._get_skills_dir(), skill_tool_hidden(self.settings)
-        )
-
-    _parse_skill_frontmatter = staticmethod(parse_skill_frontmatter)
 
     def _apply_settings_visibility(self) -> None:
         """Apply persisted tool visibility from ``tool_config.json``.
@@ -825,7 +812,7 @@ class HomeAssistantSmartMCPServer:
             "guidance_count": 0,
         }
 
-        skills_dir = self._get_skills_dir()
+        skills_dir = skill_loader.get_skills_dir()
 
         # Phase 1+2: Best-effort MCP resource registration. The skill
         # tool stands on its own (just reads disk in the handler), so
@@ -932,7 +919,7 @@ class HomeAssistantSmartMCPServer:
             # boot (gate fails open), operator runs `git submodule update
             # --init` in place, the gate flips ON, but a captured None here
             # would keep the acknowledgment key unobtainable until restart.
-            return self._handle_skill_guide_call(self._get_skills_dir(), file)
+            return self._handle_skill_guide_call(skill_loader.get_skills_dir(), file)
 
         self.mcp.tool(
             name=SKILL_TOOL_NAME,

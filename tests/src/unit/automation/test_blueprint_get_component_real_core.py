@@ -19,7 +19,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.blueprint_sources import COMPONENT_BODY_WARNING
 from ha_mcp.tools.tools_blueprints import BlueprintTools
@@ -27,7 +26,6 @@ from ha_mcp.tools.tools_blueprints import BlueprintTools
 from .._client_spies import sent_commands
 from .._command_faults import dropped_on
 from .._component_frames import pooled
-from .._tool_errors import rejected_call_body
 
 _PATH = "user/motion.yaml"
 _BLUEPRINT_GET = "ha_mcp_tools/blueprint_get"
@@ -97,17 +95,6 @@ async def _reloaded(hass: HomeAssistant) -> None:
     await hass.data["blueprint"]["automation"].async_reset_cache()
 
 
-@pytest.fixture
-def without_blueprint_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A component that does not advertise ``blueprint_yaml``, as one that
-    predates it."""
-    monkeypatch.setattr(
-        system,
-        "CAPABILITIES",
-        [name for name in system.CAPABILITIES if name != "blueprint_yaml"],
-    )
-
-
 async def test_get_returns_the_blueprint_core_loaded(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, blueprint: Path
 ) -> None:
@@ -148,16 +135,6 @@ async def test_a_file_edited_since_core_loaded_it_is_served_as_core_runs_it(
     assert "Edited Light" not in before["yaml"]
     assert after["metadata"]["name"] == "Edited Light"
     assert after["config"]["blueprint"]["name"] == "Edited Light"
-
-
-async def test_a_component_without_blueprint_yaml_is_refused(
-    component_core_client: HomeAssistantClient,
-    blueprint: Path,
-    without_blueprint_yaml: None,
-) -> None:
-    body = await rejected_call_body(_get(component_core_client))
-
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
 
 
 @pytest.mark.legacy_component_fallback

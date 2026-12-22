@@ -8,17 +8,20 @@ Core's row and an edited copy. Every live registry row is Core's.
 
 from __future__ import annotations
 
+import logging
 from functools import partial
 from typing import Any, cast
 
 import orjson
+import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_FIELDS
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_diff import DiffResponse
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.backup_registry_items import reordered_lists
@@ -137,13 +140,13 @@ async def test_a_diff_after_a_restore_under_the_same_id_ignores_the_timestamps(
     asked once per diff for the row's own registry."""
     snapshots = await _restored_under_the_same_id(hass, backup_manager)
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         diffs = [await backup_manager.diff_snapshot(name) for name in snapshots]
 
     for diff in diffs:
         assert (diff["entity_missing"], diff["unchanged"]) == (False, True), diff
         assert "warnings" not in diff
-    assert [msg["registry"] for msg in seen[WS_REGISTRY_FIELDS]] == [
+    assert [msg["registry"] for msg in seen["ha_mcp_tools/registry_fields"]] == [
         "label",
         "area",
         "floor",
@@ -163,10 +166,10 @@ async def test_a_category_diff_asks_about_the_category_in_its_scope(
     snapshot = await _snapshot(backup_manager, "category", f"automation:{category_id}")
     categories.async_update(scope="automation", category_id=category_id, icon="mdi:tag")
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         await backup_manager.diff_snapshot(snapshot)
 
-    (question,) = seen[WS_REGISTRY_FIELDS]
+    (question,) = seen["ha_mcp_tools/registry_fields"]
     assert (question["item_id"], question["scope"]) == (category_id, "automation")
 
 
@@ -183,41 +186,57 @@ async def test_a_diff_without_the_component_ignores_the_timestamps_too(
         assert "warnings" not in diff
 
 
-async def test_a_diff_of_an_entry_the_component_does_not_find_ignores_the_timestamps(
+async def test_a_diff_of_an_entry_core_drops_meanwhile_reports_it_missing(
     hass: HomeAssistant,
     backup_manager: BackupManager,
     component_core_client: HomeAssistantClient,
 ) -> None:
     """Core can drop an entry between the diff's read and its question. The
-    component then names no point in time, and the diff leaves out the two it
-    leaves out without a component."""
+    component then finds no entry, and the diff reports it missing."""
     snapshots = await _restored_under_the_same_id(hass, backup_manager)
-
-    with before_handling(hass, WS_REGISTRY_FIELDS, partial(_drop_the_entry, hass)):
-        diffs = [await backup_manager.diff_snapshot(name) for name in snapshots]
-
-    for diff in diffs:
-        assert (diff["entity_missing"], diff["unchanged"]) == (False, True), diff
-
-
-async def test_a_diff_of_an_entry_the_component_does_not_find_reports_the_order(
-    hass: HomeAssistant,
-    backup_manager: BackupManager,
-    component_core_client: HomeAssistantClient,
-) -> None:
-    """The component names the sets of an entry it finds. For one Core dropped
-    meanwhile it names none, so a list in another order is reported, with the
-    warning a diff without the component gives."""
-    area = ar.async_get(hass).async_create("Hall", aliases={"entrance", "lobby"})
+    area = ar.async_get(hass).async_create("Porch", aliases={"entrance", "lobby"})
     snapshot = await _snapshot(backup_manager, "area_or_floor", f"area:{area.id}")
     _store_reversed(backup_manager, snapshot, area, "aliases")
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, partial(_drop_the_entry, hass)):
-        diff = cast(DiffResponse, await backup_manager.diff_snapshot(snapshot))
+    with before_handling(
+        hass, "ha_mcp_tools/registry_fields", partial(_drop_the_entry, hass)
+    ):
+        diffs = [
+            await backup_manager.diff_snapshot(name) for name in [*snapshots, snapshot]
+        ]
 
-    assert diff["unchanged"] is False
-    (warning,) = diff["warnings"]
-    assert "aliases" in warning
+    for diff in diffs:
+        assert diff["entity_missing"] is True, diff
+
+
+def _fail(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("registry_fields failed")
+
+
+async def test_a_failing_registry_fields_is_an_error_not_the_no_component_path(
+    hass: HomeAssistant,
+    backup_manager: BackupManager,
+    component_core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With the component installed, a registry_fields that fails is the
+    tool's error: neither the diff nor the restore falls back to the
+    no-component timestamps."""
+    labels = lr.async_get(hass)
+    label = labels.async_create("Security")
+    snapshot = await _snapshot(backup_manager, "label", label.label_id)
+    labels.async_update(label.label_id, name="Alarm")
+    caplog.set_level(logging.DEBUG, logger="ha_mcp.tools.no_component")
+
+    with before_handling(hass, "ha_mcp_tools/registry_fields", _fail):
+        with pytest.raises(ToolError, match="registry_fields failed"):
+            await backup_manager.diff_snapshot(snapshot)
+        with pytest.raises(ToolError, match="registry_fields failed"):
+            await backup_manager.restore_snapshot(snapshot)
+
+    assert "No-component path" not in caplog.text
+    kept = labels.async_get_label(label.label_id)
+    assert kept is not None and kept.name == "Alarm"
 
 
 async def test_a_diff_after_a_restore_ignores_the_order_core_lists_aliases_in(

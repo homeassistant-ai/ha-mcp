@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
 
+from .component_command import ComponentCommand
 from .frontend_build import _MOD_RE, _balanced_end
 
 if TYPE_CHECKING:
@@ -29,10 +30,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_SCENE_IGNORED_DOMAINS = "ha_mcp_tools/scene_ignored_domains"
-# Advertised by websocket_api's info; without it, or when the command is
-# refused or unanswered, the server refuses capture_devices.
-CAPABILITY = "scene_ignored_domains"
 # scene.ts's deleteScene; the module that holds it is scene.ts.
 _ANCHOR = 'callApi("DELETE",`config/scene/config/'
 _STRING_ARRAY = re.compile(r'\[\s*"[^"\]]*"(?:\s*,\s*"[^"\]]*")*\s*\]')
@@ -83,29 +80,24 @@ def ignored_domains() -> list[str] | None:
     return domains
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        domains = await hass.async_add_executor_job(ignored_domains)
-        if domains is None:
-            # A refused read is a missing component to the server: an update
-            # that reads the frontend's new layout is the fix.
-            raise HomeAssistantError(
-                "The installed frontend holds no single list of the scene "
-                "editor's ignored domains"
-            )
-        return {"domains": domains}
-
-    def do_scene_ignored_domains(
-        hass: HomeAssistant, msg: dict[str, Any], *, domains: list[str]
-    ) -> dict[str, Any]:
-        return {"domains": domains}
-
-    return [
-        (
-            {vol.Required("type"): WS_SCENE_IGNORED_DOMAINS},
-            do_scene_ignored_domains,
-            prep,
+async def _scene_ignored_domains(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    domains = await hass.async_add_executor_job(ignored_domains)
+    if domains is None:
+        # A refused read is a missing component to the server: an update
+        # that reads the frontend's new layout is the fix.
+        raise HomeAssistantError(
+            "The installed frontend holds no single list of the scene "
+            "editor's ignored domains"
         )
-    ]
+    return {"domains": domains}
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="scene_ignored_domains",
+        schema={},
+        handler=_scene_ignored_domains,
+    ),
+)

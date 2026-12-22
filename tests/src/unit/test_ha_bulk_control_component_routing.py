@@ -251,7 +251,7 @@ async def test_a_batch_the_component_cannot_take_never_reaches_it(
 
 
 @BOTH_SETTINGS
-async def test_a_missing_advertised_command_invalidates_the_probe(
+async def test_a_missing_command_invalidates_the_probe(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,

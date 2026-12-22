@@ -261,8 +261,7 @@ class LogsManageTools:
             settled: bool = status["settled"]
             if not settled:
                 warnings.append(_still_working())
-            # A component released before these two fields came answers without them.
-            if status.get("migration_in_progress"):
+            if status["migration_in_progress"]:
                 warnings.append(MIGRATING)
             oldest = status["oldest_state"]
             return {

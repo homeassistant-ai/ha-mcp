@@ -92,7 +92,6 @@
     "transfer.origin_denied": "İstek, bu Home Assistant adresindeki HA-MCP kenar çubuğu panelinden gelmedi. Paneli kenar çubuğundan açın. Bir ters vekil sunucu (reverse proxy), orijinal Host üstbilgisini (header) geçirmelidir.",
     "transfer.read_failed": "Seçilen dosya okunamadı. Dosyayı tekrar seçin.",
     "transfer.permissions_changed": "İçe aktarma sırasında File & YAML Tools izinleri değişti, bu nedenle içe aktarma durduruldu ve mevcut izinler korundu. Dosyayı tekrar içe aktarın.",
-    "transfer.component_outdated": "Marketplace içinden HA-MCP'yi güncelleyin ve Home Assistant'ı yeniden başlatın, ardından tekrar içe aktarın: Yüklü olan File & YAML Tools, başarısız bir izin içe aktarımını geri alamaz.",
     "server.sidecar.disable": "Ayarlar sunucusunu kalıcı olarak devre dışı bırak",
     "server.sidecar.disable_title": "Ayarlar kullanıcı arayüzünü kalıcı olarak devre dışı bırakır: bu sunucuyu durdurur VE gelecekteki ha-mcp başlatmalarında yeniden başlamaması için ~/.ha-mcp/settings_ui_disabled dosyasını yazar. Yeniden etkinleştirmek için bu dosyayı silin.",
     "backups.loading": "Yedek durumu yükleniyor…",

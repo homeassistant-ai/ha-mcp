@@ -41,7 +41,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "dark-theme",
                 "content": "primary-color: '#1976D2'\naccent-color: '#FFC107'",
-                "backup": False,
             }
         )
 
@@ -72,7 +71,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "dark ",
                 "content": "primary-color: '#1976D2'",
-                "backup": False,
             }
         )
 
@@ -179,7 +177,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "dark-theme",
                 "content": "accent-color: '#FFC107'",
-                "backup": False,
             }
         )
 
@@ -203,7 +200,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "bad-theme",
                 "content": "primary-color: '#1976D2'",
-                "backup": False,
             }
         )
 
@@ -225,7 +221,6 @@ class TestThemeEditHandler:
                 "action": "replace",
                 "yaml_path": "light-theme",
                 "content": "primary-color: '#FFFFFF'\nnew-key: new-value",
-                "backup": False,
             }
         )
 
@@ -250,7 +245,6 @@ class TestThemeEditHandler:
                 "file": "themes/multi-theme.yaml",
                 "action": "remove",
                 "yaml_path": "theme1",
-                "backup": False,
             }
         )
 
@@ -272,7 +266,6 @@ class TestThemeEditHandler:
                 "file": "themes/single-theme.yaml",
                 "action": "remove",
                 "yaml_path": "only-theme",
-                "backup": False,
             }
         )
 
@@ -294,7 +287,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "theme-b",
                 "content": "primary-color: '#222222'",
-                "backup": False,
             }
         )
 
@@ -317,7 +309,6 @@ class TestThemeEditHandler:
                 "file": "themes/empty-theme.yaml",
                 "action": "remove",
                 "yaml_path": "nonexistent",
-                "backup": False,
             }
         )
 
@@ -331,7 +322,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "new-theme",
                 "content": "- not\n- a\n- mapping",
-                "backup": False,
             }
         )
 
@@ -345,7 +335,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "my.dotted.theme",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -359,7 +348,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -373,7 +361,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "theme",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -399,7 +386,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "MyTheme",
                 "content": "primary-color: '#abcdef'",
-                "backup": False,
             }
         )
 
@@ -419,7 +405,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "test-theme",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -445,7 +430,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "nested-theme",
                 "content": "primary-color: '#123456'",
-                "backup": False,
             }
         )
 
@@ -464,7 +448,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "template",
                 "content": "- sensor:\n    - name: Test\n      state: 'on'",
-                "backup": False,
             }
         )
 
@@ -482,7 +465,6 @@ class TestThemeEditHandler:
                 "action": "add",
                 "yaml_path": "automation",
                 "content": "- id: test\n  alias: Test\n  trigger: []",
-                "backup": False,
             }
         )
 

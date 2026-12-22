@@ -31,7 +31,6 @@ from pytest_homeassistant.common import MockConfigEntry
 from starlette.requests import Request
 
 from custom_components.ha_mcp_tools.websocket_api import registries
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_FIELDS
 from ha_mcp.backup_diff import DiffResponse
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -231,11 +230,11 @@ async def test_a_diff_of_an_unchanged_device_asks_the_component_nothing(
     path = await backup_manager.maybe_snapshot("device", device.id, force=True)
     assert path is not None
 
-    with received(hass, WS_REGISTRY_FIELDS) as seen:
+    with received(hass, "ha_mcp_tools/registry_fields") as seen:
         diff = await backup_manager.diff_snapshot(path.name)
 
     assert diff["unchanged"] is True, diff
-    assert seen[WS_REGISTRY_FIELDS] == []
+    assert seen["ha_mcp_tools/registry_fields"] == []
 
 
 async def test_the_backup_tool_puts_the_diff_warning_beside_the_diff(
@@ -369,7 +368,7 @@ async def test_a_refused_fields_read_does_not_advise_installation(
     component_core_client: HomeAssistantClient,
 ) -> None:
     snapshot = await _snapshot_then_rename(hass, backup_manager)
-    remove_commands(hass, WS_REGISTRY_FIELDS)
+    remove_commands(hass, "ha_mcp_tools/registry_fields")
 
     diff = cast(DiffResponse, await backup_manager.diff_snapshot(snapshot))
 

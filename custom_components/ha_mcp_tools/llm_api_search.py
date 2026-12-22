@@ -136,10 +136,11 @@ class HaMcpSearchTool(llm.Tool):
 
     def _hit(self, tool: dict[str, Any]) -> dict[str, Any]:
         """The compact entry: name, summary line and the server's params."""
-        hit = {"name": tool["name"], "description": summary(tool["description"])}
-        if "params" in tool:
-            hit["params"] = tool["params"]
-        return hit
+        return {
+            "name": tool["name"],
+            "description": summary(tool["description"]),
+            "params": tool["params"],
+        }
 
     def _full(self, names: list[str]) -> llm.ToolResult:
         """Full entries for *names* in the order given; an error when none

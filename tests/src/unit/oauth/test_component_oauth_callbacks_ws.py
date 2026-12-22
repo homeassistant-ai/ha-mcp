@@ -27,10 +27,6 @@ from custom_components.ha_mcp_tools.oauth_redirect_allowlist import (
     MAX_OAUTH_CALLBACKS,
     OPT_OAUTH_REDIRECT_ALLOWLIST,
 )
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_OAUTH_CALLBACKS,
-    WS_OAUTH_CALLBACKS_UPDATE,
-)
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.settings_ui import build_settings_handlers
 
@@ -41,15 +37,15 @@ CALLBACK = "https://chatgpt.example/cb"
 
 
 async def _read(ws: MockHAClientWebSocket) -> Any:
-    return await ws_result(ws, WS_OAUTH_CALLBACKS)
+    return await ws_result(ws, "ha_mcp_tools/oauth_callbacks")
 
 
 async def _update(ws: MockHAClientWebSocket, **fields: Any) -> Any:
-    return await ws_result(ws, WS_OAUTH_CALLBACKS_UPDATE, **fields)
+    return await ws_result(ws, "ha_mcp_tools/oauth_callbacks_update", **fields)
 
 
 async def _refused(ws: MockHAClientWebSocket, **fields: Any) -> str:
-    reply = await ws_call(ws, WS_OAUTH_CALLBACKS_UPDATE, **fields)
+    reply = await ws_call(ws, "ha_mcp_tools/oauth_callbacks_update", **fields)
     assert reply["success"] is False, reply
     message: str = reply["error"]["message"]
     return message
@@ -218,7 +214,7 @@ async def test_an_out_of_bounds_frame_is_refused(
 ) -> None:
     add_server_entry(hass)
 
-    reply = await ws_call(component_ws, WS_OAUTH_CALLBACKS_UPDATE, **frame)
+    reply = await ws_call(component_ws, "ha_mcp_tools/oauth_callbacks_update", **frame)
 
     assert reply["success"] is False
     assert reply["error"]["code"] == "invalid_format"
@@ -226,7 +222,10 @@ async def test_an_out_of_bounds_frame_is_refused(
 
 @pytest.mark.parametrize(
     ("command", "fields"),
-    [(WS_OAUTH_CALLBACKS, {}), (WS_OAUTH_CALLBACKS_UPDATE, {"reset": True})],
+    [
+        ("ha_mcp_tools/oauth_callbacks", {}),
+        ("ha_mcp_tools/oauth_callbacks_update", {"reset": True}),
+    ],
 )
 async def test_only_an_administrator_can_read_or_change_the_list(
     hass: HomeAssistant,

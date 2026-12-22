@@ -4,11 +4,13 @@ import os
 from pathlib import Path
 from typing import Any, BinaryIO
 
+import voluptuous as vol
 from homeassistant.const import KEY_DATA_LOGGING, KEY_DATA_LOGGING_DISABLED_REASON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
+from .component_command import ComponentCommand
 from .core_log_records import record_headers
 
 _MAX_BYTES = 1_000_000
@@ -114,26 +116,24 @@ async def _integration_window(
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/core_log_window",
-                vol.Required("lines"): vol.All(int, vol.Range(min=1, max=2000)),
-                vol.Optional("integration"): str,
-                vol.Optional("records"): bool,
-                vol.Optional("offset", default=0): vol.Any(
-                    vol.All(int, vol.Range(min=0)), str
-                ),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
-
-
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _core_log_window(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     result = await _window(hass, msg)
     if msg.get("records") and "text" in result:
         result["headers"] = await record_headers(hass, result["text"])
     return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="core_log_window",
+        schema={
+            vol.Required("lines"): vol.All(int, vol.Range(min=1, max=2000)),
+            vol.Optional("integration"): str,
+            vol.Optional("records"): bool,
+            vol.Optional("offset", default=0): vol.Any(
+                vol.All(int, vol.Range(min=0)), str
+            ),
+        },
+        handler=_core_log_window,
+    ),
+)

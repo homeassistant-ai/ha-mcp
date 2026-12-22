@@ -22,9 +22,11 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.validation_errors import validation_errors_as_dicts
 
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
@@ -32,12 +34,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_AUTOMATION_CONFIG = "ha_mcp_tools/automation_config"
-# Advertised by websocket_api's info; the server's automation tools require it.
-CAPABILITY = "automation_config"
-# Advertised once lookup takes ``domain: "script"``; a component without it
-# refuses the field, so the server asks it for automations only.
-SCRIPT_LOOKUP_CAPABILITY = "script_lookup"
 _DOMAINS = ("automation", "script")
 # The field each action reads; lookup takes either key.
 _NEEDS: dict[str, tuple[str, ...]] = {
@@ -288,17 +284,21 @@ def _require(msg: dict[str, Any]) -> None:
     action = msg["action"]
     needs = _NEEDS[action]
     if all(msg.get(field) in (None, "") for field in needs):
-        raise HomeAssistantError(
-            f"{WS_AUTOMATION_CONFIG} {action} needs {' or '.join(needs)}"
-        )
+        raise HomeAssistantError(f"{msg['type']} {action} needs {' or '.join(needs)}")
     if msg.get("domain") == "script" and action != "lookup":
-        raise HomeAssistantError(f"{WS_AUTOMATION_CONFIG} {action} is for automations")
+        raise HomeAssistantError(f"{msg['type']} {action} is for automations")
+
+
+async def _automation_config(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    _require(msg)
+    return await async_automation_config(hass, msg)
 
 
 async def async_automation_config(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    _require(msg)
     core = _script_parts() if msg.get("domain") == "script" else core_parts()
     try:
         return await _HANDLERS[msg["action"]](hass, core, msg)
@@ -307,35 +307,21 @@ async def async_automation_config(
     except Exception as err:
         # Core hides unexpected exception text behind unknown_error. Report
         # the exception's text as the command's error instead.
-        _LOGGER.warning(
-            "%s %s raised", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
-        )
+        _LOGGER.warning("%s %s raised", msg["type"], msg["action"], exc_info=True)
         raise HomeAssistantError(str(err) or type(err).__name__) from err
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_automation_config(hass, msg)}
-
-    def do_automation_config(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_AUTOMATION_CONFIG,
-                vol.Required("action"): vol.In(tuple(_NEEDS)),
-                vol.Optional("config"): dict,
-                vol.Optional("kind"): vol.In(_KINDS),
-                vol.Optional("entity_id"): str,
-                vol.Optional("unique_id"): str,
-                vol.Optional("domain"): vol.In(_DOMAINS),
-            },
-            do_automation_config,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="automation_config",
+        schema={
+            vol.Required("action"): vol.In(tuple(_NEEDS)),
+            vol.Optional("config"): dict,
+            vol.Optional("kind"): vol.In(_KINDS),
+            vol.Optional("entity_id"): str,
+            vol.Optional("unique_id"): str,
+            vol.Optional("domain"): vol.In(_DOMAINS),
+        },
+        handler=_automation_config,
+    ),
+)

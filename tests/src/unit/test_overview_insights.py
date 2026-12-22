@@ -140,7 +140,7 @@ async def test_the_whole_overview_asks_the_component_once(
         result = await _overview(component_core_client, None)
 
     sent = [call.args[0] for call in spy.call_args_list]
-    assert sent.count(overview_insights.WS_OVERVIEW_INSIGHTS) == 1
+    assert sent.count("ha_mcp_tools/overview_insights") == 1
     assert result["ai_insights"]["monitoring_sensors"] == ["sensor"]
     assert result["home_summaries"]["persons"]["entity_ids"] == ["person.ann"]
 

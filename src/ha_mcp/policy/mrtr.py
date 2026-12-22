@@ -67,13 +67,16 @@ def supports_mrtr(context: MiddlewareContext) -> bool:
     params = getattr(getattr(request, "_srctx", None), "params", None)
     if not isinstance(params, Mapping):
         return False
-    name = current_tool_name(params.get("name", ""))
+    from ..instance_identifier import canonical_tool_name
+
+    name = current_tool_name(canonical_tool_name(str(params.get("name", ""))))
     if name in CALL_PROXY_META_TOOLS:
         args = params.get("arguments") or {}
-        name = current_tool_name(args.get("name", ""))
+        if isinstance(args, dict):
+            name = current_tool_name(canonical_tool_name(str(args.get("name", ""))))
     # Nested code-mode calls keep blocking approval: replaying their outer
     # script could repeat effects that ran before it reached the gated tool.
-    return name == current_tool_name(context.message.name)
+    return name == current_tool_name(canonical_tool_name(context.message.name))
 
 
 def approval_answer(context: MiddlewareContext) -> ApprovalAnswer | None:

@@ -2,8 +2,7 @@
 
 ``list`` mirrors Core's ``lovelace/dashboards/list`` rows, ``get`` returns a
 storage dashboard's body (never a YAML one's: Core resolves ``!secret`` when it
-loads one), and ``search`` walks every storage dashboard's cards and whole
-document. Dashboards are Core's lovelace integration's, created and saved
+loads one), and ``search`` matches every storage dashboard's whole document. Dashboards are Core's lovelace integration's, created and saved
 through its own ``lovelace/*`` commands; a broken one is a store Core loads.
 """
 
@@ -64,22 +63,6 @@ async def _dashboard(
 
 def _yaml_dashboards() -> dict[str, Any]:
     return {"yaml-dash": {"mode": "yaml", "filename": "yaml-dash.yaml", "title": "Y"}}
-
-
-async def test_the_new_commands_capabilities_are_advertised(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    info = await ws_result(component_ws, "ha_mcp_tools/info")
-
-    assert {
-        "dashboards",
-        "dashboards_doc_search",
-        "services_list",
-        "reference_data",
-        "search_visibility",
-        "search_visibility_allowlist_authorization",
-        "server_entry",
-    } <= set(info["capabilities"])
 
 
 # --- list -------------------------------------------------------------------------
@@ -234,118 +217,18 @@ async def home(hass: HomeAssistant, component_ws: MockHAClientWebSocket) -> None
 
 
 @pytest.mark.usefixtures("home")
-async def test_a_search_names_the_card_its_view_and_its_path(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    result = await _search(component_ws, "light.kitchen")
-
-    assert result["truncated"] is False
-    # Never the YAML dashboard, which names the same light.
-    assert {m["url_path"] for m in result["matches"]} == {"dash-home"}
-    match = next(m for m in result["matches"] if m["matched_value"] == "light.kitchen")
-    assert (match["view_index"], match["view_title"]) == (0, "Living")
-    assert (match["card_type"], match["matched_field"]) == ("entities", "entities")
-    assert match["card_path"] == "views[0].cards[0]"
-
-
-@pytest.mark.usefixtures("home")
-@pytest.mark.parametrize(
-    ("query", "field", "card_type", "card_path"),
-    [
-        ("camera.front_door", "camera_image", "camera", "views[0].cards[1].cards[0]"),
-        ("kitchen notes", "content", "markdown", "views[0].sections[0].cards[0]"),
-    ],
-    ids=["nested-card", "section-card"],
-)
-async def test_a_nested_or_section_card_is_its_own_match(
-    component_ws: MockHAClientWebSocket,
-    query: str,
-    field: str,
-    card_type: str,
-    card_path: str,
-) -> None:
-    result = await _search(component_ws, query)
-
-    match = next(m for m in result["matches"] if m["matched_field"] == field)
-    assert (match["card_type"], match["card_path"]) == (card_type, card_path)
-
-
-async def test_view_badges_and_a_sections_header_card_are_searched(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    """The card walk never visits either; both name entities or text."""
-    await _lovelace(hass)
-    body = {
-        "views": [
-            {
-                "title": "Living",
-                "badges": [
-                    "sensor.badge_temp",
-                    {"type": "entity", "entity": "sensor.badge_hum"},
-                ],
-                "cards": [],
-            },
-            {
-                "type": "sections",
-                "header": {"card": {"type": "markdown", "content": "welcome banner"}},
-                "sections": [],
-            },
-        ]
-    }
-    await _dashboard(component_ws, "dash-badges", body=body)
-
-    bare = (await _search(component_ws, "sensor.badge_temp"))["matches"][0]
-    entity = (await _search(component_ws, "sensor.badge_hum"))["matches"][0]
-    header = (await _search(component_ws, "welcome banner"))["matches"][0]
-
-    assert (bare["card_type"], bare["matched_field"], bare["card_path"]) == (
-        "badge",
-        "badges",
-        "views[0].badges[0]",
-    )
-    assert bare["view_title"] == "Living"
-    assert (entity["matched_field"], entity["card_path"]) == (
-        "entity",
-        "views[0].badges[1]",
-    )
-    assert (header["card_type"], header["card_path"], header["view_index"]) == (
-        "markdown",
-        "views[1].header.card",
-        1,
-    )
-
-
-@pytest.mark.usefixtures("home")
 async def test_an_empty_query_matches_nothing(
     component_ws: MockHAClientWebSocket,
 ) -> None:
     result = await _search(component_ws, "")
 
-    assert (result["matches"], result["document_matches"], result["truncated"]) == (
-        [],
-        [],
-        False,
-    )
-
-
-async def test_a_search_with_too_many_matches_says_it_was_cut(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    await _lovelace(hass)
-    entities = [f"light.e{i}" for i in range(1000)]
-    body = {"views": [{"cards": [{"type": "entities", "entities": entities}]}]}
-    await _dashboard(component_ws, "dash-many", body=body)
-
-    result = await _search(component_ws, "light.e")
-
-    assert result["truncated"] is True
-    assert 0 < len(result["matches"]) < len(entities)
+    assert result["document_matches"] == []
 
 
 # --- search over whole documents (the server's ha_search dashboard bucket) ----------
 
 
-async def test_a_view_title_match_is_a_document_match_not_a_card_match(
+async def test_a_view_title_matches_the_whole_document(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     """The title is the dashboard's registry title, not its body's."""
@@ -356,7 +239,6 @@ async def test_a_view_title_match_is_a_document_match_not_a_card_match(
     by_view = await _search(component_ws, "solar_overview")
     by_body_title = await _search(component_ws, "body title")
 
-    assert by_view["matches"] == []
     for result in (by_view, by_body_title):
         assert result["document_matches"] == [
             {"url_path": "dash-solar", "title": "Solar"}

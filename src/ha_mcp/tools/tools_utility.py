@@ -295,12 +295,11 @@ class UtilityTools:
         Home Assistant reports a template error without its line. The component
         renders the same template in-process, where the Jinja exception still
         carries it. Returns ``(diagnosis, None)``, or ``(None, reason)`` when a
-        component that advertises the capability could not answer; without
-        the capability both are ``None`` and the error stands as Home
+        component could not answer; without the component both are ``None`` and the error stands as Home
         Assistant reported it.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "template_diagnose"):
+        if not component_supports(caps):
             return None, None
         params: dict[str, Any] = {
             "template": template,

@@ -51,7 +51,6 @@ WRITE_COMMANDS = (
     "homeassistant/expose_entity",
     "ha_mcp_tools/entity_restore",
 )
-COMPONENT_COMMANDS = ("ha_mcp_tools/entity_entry", "ha_mcp_tools/entity_restore")
 DESK_OPTIONS: dict[str, dict[str, Any]] = {
     "light": {"favorite_colors": []},
     "conversation": {"should_expose": False},
@@ -83,6 +82,14 @@ def entity_path(request: pytest.FixtureRequest) -> str:
 def lookup_command(entity_path: str) -> str:
     """The command the restore finds an entry by its id with, on this path."""
     return LOOKUP_COMMANDS[entity_path]
+
+
+@pytest.fixture
+def snapshot_command(entity_path: str) -> str:
+    """The command that reads settings by entity_id on this path."""
+    if entity_path == "component":
+        return LOOKUP_COMMANDS[entity_path]
+    return "config/entity_registry/get"
 
 
 @pytest.fixture
@@ -177,18 +184,6 @@ def with_device(
     return device
 
 
-@contextmanager
-def component_commands_removed(hass: HomeAssistant) -> Iterator[None]:
-    """Core does not know the component's entity commands, as after the
-    component was replaced by a release that predates them."""
-    registered = hass.data[websocket_api.DOMAIN]
-    removed = {command: registered.pop(command) for command in COMPONENT_COMMANDS}
-    try:
-        yield
-    finally:
-        registered.update(removed)
-
-
 async def entity_snapshot(manager: bm.BackupManager, entity_id: str) -> Path:
     """A snapshot of the registry entry ``entity_id``."""
     path = await manager.maybe_snapshot("entity", entity_id, tool_name="t")
@@ -221,10 +216,15 @@ def write_count(seen: dict[str, list[Any]]) -> int:
 
 @contextmanager
 def before_command(
-    hass: HomeAssistant, command: str, action: Callable[[], None], *, nth: int = 1
+    hass: HomeAssistant,
+    command: str,
+    action: Callable[[], None],
+    *,
+    nth: int = 1,
+    when: Callable[[dict[str, Any]], bool] | None = None,
 ) -> Iterator[None]:
     """Run ``action``, a change made in Core, just before Core's own handler
-    takes the ``nth`` message of ``command``. Core still answers it."""
+    takes the ``nth`` matching message of ``command``. Core still answers it."""
     core_handler, schema = hass.data[websocket_api.DOMAIN][command]
     seen = 0
 
@@ -232,9 +232,10 @@ def before_command(
         core: HomeAssistant, connection: Any, msg: dict[str, Any]
     ) -> None:
         nonlocal seen
-        seen += 1
-        if seen == nth:
-            action()
+        if when is None or when(msg):
+            seen += 1
+            if seen == nth:
+                action()
         core_handler(core, connection, msg)
 
     websocket_api.async_register_command(hass, command, act_then_answer, schema)

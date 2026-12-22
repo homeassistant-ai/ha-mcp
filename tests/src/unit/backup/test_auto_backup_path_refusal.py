@@ -133,15 +133,6 @@ async def test_the_refusal_says_whether_the_settings_can_allow_the_path(
     assert suggestion in json.dumps(error_body(exc)["error"])
 
 
-async def test_a_refusal_without_the_verdict_suggests_no_custom_path() -> None:
-    """A component that predates the verdict sends only its text, so whether
-    the path could be allowed is unknown."""
-    error = str(PathNotAllowedError("pyscript/x.py", READ_REFUSAL))
-
-    assert "Custom filesystem paths" not in error
-    assert "never available" not in error
-
-
 def _refusal() -> PathNotAllowedError:
     return PathNotAllowedError(
         "/backup/x.txt",

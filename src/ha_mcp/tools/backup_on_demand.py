@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ..backup_flow_helpers import _is_flow_helper_domain
+from ..backup_flow_helpers import _is_helper_domain
 from ..backup_manager import BackupManager, MandatoryBackupError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import refusal_behind_capture_failure
@@ -21,7 +21,7 @@ async def capture_on_demand(mgr: BackupManager, domain: str, entity_id: str) -> 
     for (when the component can name them), so a mistyped domain is refused as
     such.
     """
-    if _is_flow_helper_domain(domain):
+    if _is_helper_domain(domain):
         await require_helper_type(mgr._client, domain[7:])
     elif domain.startswith("blueprint_"):
         await check_blueprint_domain(mgr._client, domain.removeprefix("blueprint_"))

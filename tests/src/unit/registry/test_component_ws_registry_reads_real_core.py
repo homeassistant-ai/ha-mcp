@@ -32,14 +32,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, mock_config_flow
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_CONFIG_ENTRIES,
-    WS_ENTITY_LOOKUP,
-    WS_REGISTRIES,
-    WS_REGISTRY_LOOKUP,
-    WS_SYSTEM_SNAPSHOT,
-)
-
 from .._component_core import ws_call, ws_result
 from .._core_setup import write_secrets
 from .._executor_spy import executor_jobs, jobs_from
@@ -84,7 +76,7 @@ def _mosquitto(
 
 
 async def _entries(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return (await ws_result(ws, WS_CONFIG_ENTRIES, **params))["entries"]
+    return (await ws_result(ws, "ha_mcp_tools/config_entries", **params))["entries"]
 
 
 # --- config_entries ---------------------------------------------------------
@@ -127,7 +119,7 @@ async def test_entry_and_subentry_data_are_never_sent(
 ) -> None:
     _mosquitto(hass)
 
-    sent = json.dumps(await ws_result(component_ws, WS_CONFIG_ENTRIES))
+    sent = json.dumps(await ws_result(component_ws, "ha_mcp_tools/config_entries"))
 
     assert "DATA_SECRET_XYZ" not in sent
     assert "SUBSECRET" not in sent
@@ -181,7 +173,7 @@ async def test_options_holding_a_secret_are_redacted_at_any_depth(
         },
     )
 
-    result = await ws_result(component_ws, WS_CONFIG_ENTRIES)
+    result = await ws_result(component_ws, "ha_mcp_tools/config_entries")
 
     assert result["entries"][0]["options"] == {
         "top": "**redacted**",
@@ -201,7 +193,7 @@ async def test_options_inside_a_nested_mapping_proxy_are_redacted(
         options={"outer": MappingProxyType({"token": _SECRET, "keep": "kept"})},
     )
 
-    result = await ws_result(component_ws, WS_CONFIG_ENTRIES)
+    result = await ws_result(component_ws, "ha_mcp_tools/config_entries")
 
     assert result["entries"][0]["options"] == {
         "outer": {"token": "**redacted**", "keep": "kept"}
@@ -253,7 +245,7 @@ async def test_without_secrets_yaml_options_are_sent_silently_as_they_are(
     _mosquitto(hass, options={"token": _SECRET})
 
     with caplog.at_level(logging.WARNING, logger=_COMPONENT_LOGGER):
-        result = await ws_result(component_ws, WS_CONFIG_ENTRIES)
+        result = await ws_result(component_ws, "ha_mcp_tools/config_entries")
 
     assert result["entries"][0]["options"] == {"token": _SECRET}
     assert "secret_scrub_degraded" not in result
@@ -267,7 +259,7 @@ async def test_an_unreadable_secrets_yaml_is_signalled_as_degraded(
     write_secrets(hass, "{bad: yaml: [")
     _mosquitto(hass, options={"token": "unredacted"})
 
-    result = await ws_result(component_ws, WS_CONFIG_ENTRIES)
+    result = await ws_result(component_ws, "ha_mcp_tools/config_entries")
 
     assert result["secret_scrub_degraded"] is True
     assert result["entries"][0]["options"] == {"token": "unredacted"}
@@ -282,7 +274,7 @@ async def test_an_unreadable_secrets_yaml_warns_once(
     _mosquitto(hass)
 
     with caplog.at_level(logging.WARNING, logger=_COMPONENT_LOGGER):
-        await ws_result(component_ws, WS_CONFIG_ENTRIES)
+        await ws_result(component_ws, "ha_mcp_tools/config_entries")
 
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
@@ -335,7 +327,9 @@ async def test_lookup_by_config_entry_returns_all_of_its_entities(
 ) -> None:
     """Every entity of the entry, the disabled one too, as Core's
     ``config/entity_registry/list`` row."""
-    result = await ws_result(component_ws, WS_REGISTRY_LOOKUP, config_entry_id="cfg1")
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/registry_lookup", config_entry_id="cfg1"
+    )
 
     rows = {row["entity_id"]: row for row in result["entities"]}
     assert set(rows) == {"sensor.meter", "sensor.meter_peak", "sensor.meter_offpeak"}
@@ -351,7 +345,9 @@ async def test_lookup_by_ids_splits_found_from_missing(
     component_ws: MockHAClientWebSocket, meters: None
 ) -> None:
     result = await ws_result(
-        component_ws, WS_REGISTRY_LOOKUP, entity_ids=["sensor.meter", "sensor.ghost"]
+        component_ws,
+        "ha_mcp_tools/registry_lookup",
+        entity_ids=["sensor.meter", "sensor.ghost"],
     )
 
     assert [row["entity_id"] for row in result["entities"]] == ["sensor.meter"]
@@ -362,7 +358,9 @@ async def test_lookup_by_config_entries_returns_the_entities_of_each(
     component_ws: MockHAClientWebSocket, meters: None
 ) -> None:
     result = await ws_result(
-        component_ws, WS_REGISTRY_LOOKUP, config_entry_ids=["cfg2", "cfg-gone"]
+        component_ws,
+        "ha_mcp_tools/registry_lookup",
+        config_entry_ids=["cfg2", "cfg-gone"],
     )
 
     assert [row["entity_id"] for row in result["entities"]] == ["light.other"]
@@ -382,7 +380,7 @@ async def test_lookup_by_unique_ids_uses_cores_own_key(
 
     result = await ws_result(
         component_ws,
-        WS_REGISTRY_LOOKUP,
+        "ha_mcp_tools/registry_lookup",
         unique_ids=["meter", "meter_peak", "other", "ghost"],
         domain="sensor",
         platform="utility_meter",
@@ -412,7 +410,7 @@ async def test_a_lookup_without_a_target_is_an_error(
     component_ws: MockHAClientWebSocket, meters: None, params: dict[str, Any]
 ) -> None:
     """An empty result would read as "no matches" (#1813 M2)."""
-    reply = await ws_call(component_ws, WS_REGISTRY_LOOKUP, **params)
+    reply = await ws_call(component_ws, "ha_mcp_tools/registry_lookup", **params)
 
     assert reply["success"] is False
     assert "registry_lookup requires" in reply["error"]["message"]
@@ -448,13 +446,14 @@ async def test_the_snapshot_reads_every_health_slice_in_one_pass(
 ) -> None:
     assert await async_setup_component(hass, "config", {})
 
-    result = await ws_result(component_ws, WS_SYSTEM_SNAPSHOT)
+    result = await ws_result(component_ws, "ha_mcp_tools/system_snapshot")
 
     # Identity only: the health view has no use for options or subentries.
     (core,) = await ws_result(component_ws, "config_entries/get", domain="mqtt")
     identity = ("entry_id", "domain", "title", "state", "source", "disabled_by")
     assert result["config_entries"] == [{key: core[key] for key in identity}]
     assert "DATA_SECRET_XYZ" not in json.dumps(result)
+    assert "issues" not in result
     assert result["entities"] == [_as_sent(health.as_partial_dict)]
     (state,) = result["states"]
     assert (state["entity_id"], state["attributes"]["friendly_name"]) == (
@@ -468,14 +467,13 @@ async def test_the_snapshot_leaves_out_the_slices_turned_off(
 ) -> None:
     result = await ws_result(
         component_ws,
-        WS_SYSTEM_SNAPSHOT,
+        "ha_mcp_tools/system_snapshot",
         include_states=False,
         include_config_entries=False,
     )
 
     assert (result["states"], result["config_entries"]) == ([], [])
     assert result["entities"]
-    assert "issues" not in result
 
 
 # --- entity_lookup ----------------------------------------------------------
@@ -507,7 +505,7 @@ def shared_unique_id(hass: HomeAssistant, entity_registry: er.EntityRegistry) ->
 
 
 async def _matches(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return (await ws_result(ws, WS_ENTITY_LOOKUP, **params))["matches"]
+    return (await ws_result(ws, "ha_mcp_tools/entity_lookup", **params))["matches"]
 
 
 async def test_every_entity_with_the_unique_id_is_returned(
@@ -575,7 +573,7 @@ async def test_an_unavailable_entity_registry_is_an_error_not_no_match(
     """The server falls back to its own scan instead of trusting an empty
     answer it cannot tell from "no such entry"."""
     with patch.object(er, "async_get", side_effect=RuntimeError("core drift")):
-        reply = await ws_call(component_ws, WS_ENTITY_LOOKUP, unique_id="x")
+        reply = await ws_call(component_ws, "ha_mcp_tools/entity_lookup", unique_id="x")
 
     assert reply["success"] is False
 
@@ -609,7 +607,9 @@ async def test_area_rows_are_cores_area_list_rows(
         temperature_entity_id="sensor.t",
     )
 
-    result = await ws_result(component_ws, WS_REGISTRIES, registries=["area"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/registries", registries=["area"]
+    )
 
     assert list(result) == ["areas"]
     assert result["areas"] == await _core_rows(component_ws, "area")
@@ -627,7 +627,9 @@ async def test_floor_rows_are_cores_floor_list_rows(
     assert await async_setup_component(hass, "config", {})
     floor_registry.async_create("Upstairs", level=2, icon="mdi:stairs", aliases={"top"})
 
-    result = await ws_result(component_ws, WS_REGISTRIES, registries=["floor"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/registries", registries=["floor"]
+    )
 
     assert result["floors"] == await _core_rows(component_ws, "floor")
     assert "labels" not in result["floors"][0]
@@ -643,7 +645,9 @@ async def test_label_rows_are_cores_label_list_rows(
         "Favorites", color="red", description="fav", icon="mdi:star"
     )
 
-    result = await ws_result(component_ws, WS_REGISTRIES, registries=["label"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/registries", registries=["label"]
+    )
 
     assert result["labels"] == await _core_rows(component_ws, "label")
 
@@ -659,7 +663,7 @@ async def test_category_rows_are_cores_rows_for_each_scope(
 
     result = await ws_result(
         component_ws,
-        WS_REGISTRIES,
+        "ha_mcp_tools/registries",
         registries=["category"],
         category_scopes=["automation", "script"],
     )
@@ -678,7 +682,9 @@ async def test_only_the_requested_registries_are_sent(
     floor_registry.async_create("Up")
     label_registry.async_create("Fav")
 
-    result = await ws_result(component_ws, WS_REGISTRIES, registries=["area", "label"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/registries", registries=["area", "label"]
+    )
 
     assert set(result) == {"areas", "labels"}
 
@@ -691,7 +697,7 @@ async def test_categories_without_a_scope_are_an_error(
     params = {} if scopes is None else {"category_scopes": scopes}
 
     reply = await ws_call(
-        component_ws, WS_REGISTRIES, registries=["category"], **params
+        component_ws, "ha_mcp_tools/registries", registries=["category"], **params
     )
 
     assert reply["success"] is False
@@ -713,6 +719,8 @@ async def test_an_unavailable_registry_is_an_error_not_empty(
     """An empty list would let the backup capture read every row as missing
     and skip it (review-5 M-6); the server falls back to Core's list."""
     with patch.object(registry, "async_get", side_effect=RuntimeError("core drift")):
-        reply = await ws_call(component_ws, WS_REGISTRIES, registries=[kind], **params)
+        reply = await ws_call(
+            component_ws, "ha_mcp_tools/registries", registries=[kind], **params
+        )
 
     assert reply["success"] is False

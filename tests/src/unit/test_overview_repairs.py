@@ -195,27 +195,6 @@ async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
         await _overview(component_core_client, fields=fields)
 
 
-@pytest.mark.legacy_component_fallback
-async def test_with_the_fallback_a_refused_llm_tool_call_takes_the_frozen_route(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    repairs: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Under the legacy fallback a refused ``llm_tool_call`` gives the repairs
-    from ``repairs/list_issues``, with the warning that they carry no text."""
-    _raise(hass, "active_one")
-    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")
-
-    result = await _overview(component_core_client, fields=["repairs"])
-
-    assert _ids(result) == {"active_one"}
-    assert any(
-        "repairs carry no title or description" in warning
-        for warning in result["warnings"]
-    )
-
-
 @pytest.mark.parametrize(
     "fields", [None, ["repairs"]], ids=["whole-overview", "repairs-only"]
 )
@@ -251,34 +230,12 @@ async def test_repairs_through_an_outdated_component_say_to_update_it(
 ) -> None:
     """An outdated component is the tool's error, also when only the repairs
     are asked for."""
-    older_component(monkeypatch, "llm_tool_call")
+    older_component(monkeypatch)
 
     with pytest.raises(ToolError) as exc_info:
         await _overview(component_core_client, fields=fields)
 
     assert error_of(exc_info)["code"] == "COMPONENT_OUTDATED"
-
-
-@pytest.mark.legacy_component_fallback
-async def test_repairs_through_an_outdated_component_with_the_fallback_say_to_update_it(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    repairs: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """With the legacy fallback the overview answers, and the repairs' missing
-    text points to the update, not to an install."""
-    older_component(monkeypatch, "llm_tool_call")
-    _raise(hass, "active_one")
-
-    result = await _overview(component_core_client, fields=["repairs"])
-
-    (repair,) = result["repairs"]
-    assert "title" not in repair
-    assert any(
-        "repairs carry no title or description" in warning and "Update it" in warning
-        for warning in result["warnings"]
-    )
 
 
 async def test_no_repairs_yields_zero_count_and_empty_list(

@@ -15,6 +15,7 @@ from ...errors import ErrorCode, create_auth_error, create_error_response
 from ...utils.registry_update_lock import registry_update_lock
 from ..component_advice import COMPONENT_INSTALL_HINT
 from ..component_api import ask_component
+from ..component_helper_collections import storage_helper_types
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category
@@ -23,7 +24,7 @@ from ..helpers import (
     extract_tool_error_message,
     raise_tool_error,
 )
-from .schemas import SIMPLE_HELPER_TYPES
+from ..no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -350,17 +351,14 @@ async def validate_registry_ids(
     floor_id: str | None = None,
     fail_closed: bool = False,
 ) -> None:
-    """Validate that registry references point at entries that actually exist.
+    """Accept only the area, label, category and floor IDs Home Assistant's
+    registries list, before anything is written: its UI pickers offer only
+    those, so an unknown one never reaches Core from the UI.
 
-    Bug 16 (issue #1150) / issue #2159: HA's registry-update APIs accept any
-    string for a cross-registry reference and answer with a success envelope
-    either way, so without this check a typo or a since-deleted ID passes as a
-    completed write. What happens to the bad value differs per reference:
-    area_id / floor_id / category are stored verbatim and become a dangling
-    reference, while an unknown label_id is dropped (the area registry filters
-    the requested set through the label registry), leaving the caller with a
-    success it cannot distinguish from an applied one. Validate before sending
-    so the caller gets a clear error with the available IDs to choose from.
+    Core's writes answer an unknown ID too late or not at all: the entity
+    registry refuses an unknown area only on the registry write (after a
+    helper was created), its update command drops an unknown label, and an
+    unknown category or floor is stored as sent.
 
     ``categories`` maps a category SCOPE ("helpers", "automation", "script",
     "scene") to the category_id being assigned in that scope. With the
@@ -368,17 +366,10 @@ async def validate_registry_ids(
     registry, and each distinct scope, is one of Core's list commands, sent
     concurrently.
 
-    Skips:
-      - None values (caller did not pass — no change to apply). Inside
-        ``categories``, a None value means "clear" for that scope.
-      - Empty string area_id / category / floor_id (these mean "clear").
-      - Empty list labels (clear semantics).
-
-    Returns None. Raises ToolError with VALIDATION_INVALID_PARAMETER on the
-    first unknown ID encountered, with the available IDs included in the
-    suggestions list so the caller can correct. ``fail_closed`` additionally
-    rejects the write with CONNECTION_FAILED when any requested registry cannot
-    be read — a degraded lookup must never let a dangling reference through.
+    Skips None values (no change), an empty area_id, category or floor_id and
+    an empty label list (they clear). Raises VALIDATION_INVALID_PARAMETER for
+    the first unknown ID, with the available IDs; ``fail_closed`` also refuses
+    the write with CONNECTION_FAILED when a registry cannot be read.
     """
     checks = _registry_checks(area_id, labels, categories, floor_id)
     if not checks:
@@ -418,6 +409,7 @@ class _NameCheckSkipped(Exception):
     """A name check's read got no answer from Home Assistant."""
 
 
+@no_component_only
 async def _find_collision_in_flow_helpers(
     client: Any, helper_type: str, name: str
 ) -> str | None:
@@ -465,6 +457,7 @@ def _flatten_helper_list_result(result: dict[str, Any]) -> list[Any]:
     return list(inner)
 
 
+@no_component_only
 async def _find_collision_in_simple_helpers(
     client: Any, helper_type: str, name: str
 ) -> str | None:
@@ -574,7 +567,7 @@ async def _check_name_collision(
     # ha_config_set_helper checked the type: not storage means a helper flow.
     find = (
         _find_collision_in_simple_helpers
-        if helper_type in SIMPLE_HELPER_TYPES
+        if helper_type in await storage_helper_types(client)
         else _find_collision_in_flow_helpers
     )
     try:
@@ -589,7 +582,7 @@ async def _get_entities_for_config_entry(
 ) -> list[dict[str, Any]]:
     """Return all entity_registry entries linked to the given config_entry_id.
 
-    When the component advertises ``registry_lookup`` a single in-process
+    With the component, a single in-process
     ``registry_lookup(config_entry_id=...)`` read returns the rows already scoped
     to the entry (byte-identical ``as_partial_dict`` shape), replacing the whole
     ``config/entity_registry/list`` dump, which runs when no component answers.

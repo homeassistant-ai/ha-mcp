@@ -206,7 +206,7 @@ async def _via_component(client: Any, domain: str, path: str) -> _ComponentBody:
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "blueprint_get"):
+    if not component_supports(caps):
         return _NO_COMPONENT_BODY
     try:
         ws = await get_websocket_client(

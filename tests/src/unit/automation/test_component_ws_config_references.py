@@ -25,7 +25,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import config_references
-from custom_components.ha_mcp_tools.config_references import WS_CONFIG_REFERENCES
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.reference_validator import validate_config_references
 
@@ -101,7 +100,7 @@ async def _check(
     ws: MockHAClientWebSocket, config: dict[str, Any], kind: str = "automation"
 ) -> Any:
     return await ws_result(
-        ws, WS_CONFIG_REFERENCES, kind=kind, config=_proposed(config, kind)
+        ws, "ha_mcp_tools/config_references", kind=kind, config=_proposed(config, kind)
     )
 
 
@@ -491,7 +490,10 @@ async def test_the_command_is_admin_only(
     component_ws_read_only: MockHAClientWebSocket,
 ) -> None:
     reply = await ws_call(
-        component_ws_read_only, WS_CONFIG_REFERENCES, kind="automation", config={}
+        component_ws_read_only,
+        "ha_mcp_tools/config_references",
+        kind="automation",
+        config={},
     )
 
     assert reply["error"]["code"] == "unauthorized"

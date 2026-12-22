@@ -288,10 +288,8 @@ LITE_DOCSTRINGS: dict[str, str] = {
     "ha_config_list_helpers": (
         "List Home Assistant helpers of a given type, one page per "
         "call (`limit`/`offset`; `total_count` and `has_more` "
-        "describe the full set). The 12 storage-backed types "
-        "(input_button, input_boolean, input_select, input_number, "
-        "input_text, input_datetime, counter, timer, schedule, "
-        "zone, person, tag) are listed on every install. Flow-based "
+        "describe the full set). Use catalog=True for the available "
+        "types or describe=True for one type's schema. Flow-based "
         "types (template, group, utility_meter, derivative, and the "
         "rest) and `helper_type='all'` are served only through the "
         "ha_mcp_tools custom component.\n\n"
@@ -299,12 +297,8 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "ha_get_skill_guide."
     ),
     "ha_config_set_helper": (
-        "Create or update a Home Assistant helper. Supports all "
-        "supported helper types: the simple types (input_*, "
-        "counter, timer, schedule, zone, person, tag) and the "
-        "flow-based types (template, group, utility_meter, "
-        "derivative, statistics, trend, threshold, filter, "
-        "switch_as_x, and others).\n\n"
+        "Create or update a Home Assistant helper. "
+        "ha_config_list_helpers('all', catalog=True) lists the types.\n\n"
         "A simple type is written in one call; Home Assistant "
         "validates it and its error names any mistake. A flow-based type runs "
         "Home Assistant's flow one step per call: a call without "

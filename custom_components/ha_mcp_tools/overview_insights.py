@@ -23,6 +23,7 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.core import split_entity_id
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -32,14 +33,15 @@ from homeassistant.helpers.json import json_bytes
 from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
+from .component_command import ComponentCommand
+from .websocket_api.registry import _resolve_registries
+from .websocket_api.search import _search_hidden, _visibility_param_schema
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .frontend_build import FrontendBuild
 
-WS_OVERVIEW_INSIGHTS = "ha_mcp_tools/overview_insights"
-CAPABILITY = "overview_insights"
 # The module of SPECIAL_TOGGLE_ACTIONS and getToggleAction; canToggleDomain
 # imports it and returns whether both actions are among the domain's services.
 _TOGGLE_ACTION_MARKERS = ("close_valve", "open_cover", "unlock")
@@ -181,41 +183,30 @@ def _inputs(hass: HomeAssistant, hidden: set[str]) -> dict[str, Any]:
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    from .websocket_api.schemas import _visibility_param_schema
-    from .websocket_api.search import _resolve_registries, _search_hidden
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        hidden: set[str] = set()
-        warnings: list[str] = []
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_frontend_build(hass)
-            # No await between the hidden set and the states _inputs reads.
-            if msg.get("visibility"):
-                hidden, _known, warnings, _degraded = _search_hidden(
-                    hass, _resolve_registries(hass), msg["visibility"]
-                )
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _insights, build, _inputs(hass, hidden)
+async def _overview_insights(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    hidden: set[str] = set()
+    warnings: list[str] = []
+    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+        build = await cd.async_frontend_build(hass)
+        # No await between the hidden set and the states _inputs reads.
+        if msg.get("visibility"):
+            hidden, _known, warnings, _degraded = _search_hidden(
+                hass, _resolve_registries(hass), msg["visibility"]
             )
-        if warnings:
-            result["warnings"] = warnings
-        return {"result": result}
-
-    def do_overview_insights(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_OVERVIEW_INSIGHTS,
-                vol.Optional("visibility"): _visibility_param_schema(),
-            },
-            do_overview_insights,
-            prep,
+        result: dict[str, Any] = await hass.async_add_executor_job(
+            _insights, build, _inputs(hass, hidden)
         )
-    ]
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="overview_insights",
+        schema={vol.Optional("visibility"): _visibility_param_schema()},
+        handler=_overview_insights,
+    ),
+)

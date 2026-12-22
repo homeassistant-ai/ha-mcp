@@ -28,7 +28,10 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
 from .automation_config import _unavailable
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
@@ -36,8 +39,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_CONFIG_REFERENCES = "ha_mcp_tools/config_references"
-CAPABILITY = "config_references"
 _KINDS = ("automation", "script", "scene")
 
 
@@ -438,7 +439,7 @@ async def async_config_references(
 ) -> dict[str, Any]:
     core = core_parts()
     if isinstance(core, str):
-        _LOGGER.warning("%s: this Home Assistant lacks %s", WS_CONFIG_REFERENCES, core)
+        _LOGGER.warning("%s: this Home Assistant lacks %s", msg["type"], core)
         return _unavailable(
             f"this Home Assistant lacks {core}, which the reference check needs"
         )
@@ -464,7 +465,7 @@ async def async_config_references(
         }
     except Exception as err:
         _LOGGER.warning(
-            "%s failed on a %s config", WS_CONFIG_REFERENCES, msg["kind"], exc_info=True
+            "%s failed on a %s config", msg["type"], msg["kind"], exc_info=True
         )
         return _unavailable(
             f"the reference check failed ({type(err).__name__}: {err}); "
@@ -472,25 +473,13 @@ async def async_config_references(
         )
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_config_references(hass, msg)}
-
-    def do_config_references(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_REFERENCES,
-                vol.Required("kind"): vol.In(_KINDS),
-                vol.Required("config"): dict,
-            },
-            do_config_references,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_references",
+        schema={
+            vol.Required("kind"): vol.In(_KINDS),
+            vol.Required("config"): dict,
+        },
+        handler=async_config_references,
+    ),
+)

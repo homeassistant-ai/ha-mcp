@@ -15,6 +15,7 @@ import difflib
 import logging
 from typing import Any, Literal, NoReturn, cast
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 
 from ..client.rest_client import HomeAssistantAPIError, HomeAssistantError
@@ -241,7 +242,10 @@ async def raise_core_rejection(
     hints: list[str] = []
     for kind_text, key in unknown:
         kind = cast(Literal["trigger", "condition"], kind_text)
-        descriptions = await platform_descriptions(client, kind) or {}
+        try:
+            descriptions = await platform_descriptions(client, kind) or {}
+        except ToolError, HomeAssistantError:
+            continue  # a hint read that fails keeps Core's rejection as it is
         matches = closest_matches(key, sorted(descriptions))
         if not matches:
             continue

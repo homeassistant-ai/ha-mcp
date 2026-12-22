@@ -1,13 +1,14 @@
 name: Home Assistant Add-on Publish (Dev)
 
 on:
+  # The same pushes as publish-dev.yml: the dev app's server and the
+  # component's pre-release must share every dev version.
   push:
     branches: [master]
-    paths:
-      - 'src/**'
-      - 'homeassistant-addon/**'
-      - 'homeassistant-addon-dev/**'
-      - 'pyproject.toml'
+    paths-ignore:
+      - '*.md'
+      - 'docs/**'
+      - '.github/workflows/close-inactive-issues.yml'
   workflow_dispatch:
 
 env:

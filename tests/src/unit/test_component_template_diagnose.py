@@ -19,10 +19,6 @@ from homeassistant.helpers.template import Template
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import template_diagnose
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_INFO,
-    WS_TEMPLATE_DIAGNOSE,
-)
 
 from ._component_core import ws_call, ws_result
 
@@ -36,7 +32,9 @@ RUNAWAY = (
 
 
 async def _diagnose(ws: MockHAClientWebSocket, template: str, **params: Any) -> Any:
-    return await ws_result(ws, WS_TEMPLATE_DIAGNOSE, template=template, **params)
+    return await ws_result(
+        ws, "ha_mcp_tools/template_diagnose", template=template, **params
+    )
 
 
 async def test_a_syntax_error_names_its_line(
@@ -127,18 +125,12 @@ async def test_a_template_that_renders_reports_no_failure(
     assert await _diagnose(component_ws, "{{ 1 }}") == {"stage": "none"}
 
 
-async def test_the_capability_is_advertised(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    info = await ws_result(component_ws, WS_INFO)
-
-    assert "template_diagnose" in info["capabilities"]
-
-
 async def test_only_an_administrator_can_diagnose(
     component_ws_read_only: MockHAClientWebSocket,
 ) -> None:
-    reply = await ws_call(component_ws_read_only, WS_TEMPLATE_DIAGNOSE, template="1")
+    reply = await ws_call(
+        component_ws_read_only, "ha_mcp_tools/template_diagnose", template="1"
+    )
 
     assert reply["error"]["code"] == "unauthorized"
 
@@ -146,8 +138,8 @@ async def test_only_an_administrator_can_diagnose(
 async def test_omitted_options_default_and_the_timeout_is_a_float(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    schema = hass.data[core_websocket_api.DOMAIN][WS_TEMPLATE_DIAGNOSE][1]
-    message = {"id": 1, "type": WS_TEMPLATE_DIAGNOSE, "template": "{{ 1 }}"}
+    schema = hass.data[core_websocket_api.DOMAIN]["ha_mcp_tools/template_diagnose"][1]
+    message = {"id": 1, "type": "ha_mcp_tools/template_diagnose", "template": "{{ 1 }}"}
 
     defaults = schema(message)
     coerced = schema({**message, "timeout": 5})
@@ -162,7 +154,7 @@ async def test_an_out_of_range_timeout_is_refused(
     component_ws: MockHAClientWebSocket, timeout: int
 ) -> None:
     reply = await ws_call(
-        component_ws, WS_TEMPLATE_DIAGNOSE, template="x", timeout=timeout
+        component_ws, "ha_mcp_tools/template_diagnose", template="x", timeout=timeout
     )
 
     assert reply["error"]["code"] == "invalid_format"

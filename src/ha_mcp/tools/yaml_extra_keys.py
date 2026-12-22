@@ -28,8 +28,8 @@ async def effective_extra_yaml_write_keys(client: Any, settings: Any) -> list[st
     ``get_extra_yaml_keys``) and unions it with its own setting.
 
     On any read failure, fall back to the server setting alone; a component
-    older than this release is refused by the write itself
-    (``MIN_COMPONENT_VERSION``). The store is read per write rather than
+    of another version is refused by the write itself. The store is read per
+    write rather than
     cached: it changes at runtime from the options flow. YAML writes are rare
     and human-driven, so the extra round-trip is negligible.
     """

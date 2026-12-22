@@ -2,26 +2,28 @@
 
 from __future__ import annotations
 
-from typing import Any
-
-from custom_components.ha_mcp_tools.config_keys import WS_CONFIG_KEYS
+from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from ._component_core import ws_call, ws_result
 
 
 async def test_the_script_keys_are_cores_script_fields_and_its_blueprint_key(
-    component_ws: Any,
+    component_ws: MockHAClientWebSocket,
 ) -> None:
-    keys = (await ws_result(component_ws, WS_CONFIG_KEYS, domain="script"))["keys"]
+    keys = (await ws_result(component_ws, "ha_mcp_tools/config_keys", domain="script"))[
+        "keys"
+    ]
 
     assert {"sequence", "trace", "fields", "use_blueprint"} <= set(keys)
     assert "triggers" not in keys
 
 
 async def test_the_automation_keys_are_cores_automation_fields_and_its_blueprint_key(
-    component_ws: Any,
+    component_ws: MockHAClientWebSocket,
 ) -> None:
-    keys = (await ws_result(component_ws, WS_CONFIG_KEYS, domain="automation"))["keys"]
+    keys = (
+        await ws_result(component_ws, "ha_mcp_tools/config_keys", domain="automation")
+    )["keys"]
 
     assert {
         "id",
@@ -37,7 +39,7 @@ async def test_the_automation_keys_are_cores_automation_fields_and_its_blueprint
     assert "sequence" not in keys
 
 
-async def test_another_domain_is_refused(component_ws: Any) -> None:
-    reply = await ws_call(component_ws, WS_CONFIG_KEYS, domain="scene")
+async def test_another_domain_is_refused(component_ws: MockHAClientWebSocket) -> None:
+    reply = await ws_call(component_ws, "ha_mcp_tools/config_keys", domain="scene")
 
     assert reply["success"] is False

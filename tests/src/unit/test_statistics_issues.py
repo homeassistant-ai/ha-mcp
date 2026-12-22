@@ -97,7 +97,7 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
 
     result, sent = await _health(component_core_client)
 
-    assert sent.count(statistics_issues.WS_STATISTICS_ISSUES) == 1
+    assert sent.count("ha_mcp_tools/statistics_issues") == 1
     row = _rows(result["repairs"]["issues"])[issue_id]
     assert "description" not in row  # Core's answer has none
     fix = row["statistics_issue"]
@@ -183,7 +183,7 @@ async def test_a_sensor_repair_of_another_kind_gets_no_statistics_issue(
 
     result, sent = await _health(component_core_client)
 
-    assert statistics_issues.WS_STATISTICS_ISSUES in sent
+    assert "ha_mcp_tools/statistics_issues" in sent
     assert "statistics_issue" not in _rows(result["repairs"]["issues"])["other"]
 
 
@@ -204,7 +204,7 @@ async def test_other_repairs_are_left_as_core_gives_them(
     result, sent = await _health(component_core_client)
 
     assert "statistics_issue" not in result["repairs"]["issues"][0]
-    assert statistics_issues.WS_STATISTICS_ISSUES not in sent
+    assert "ha_mcp_tools/statistics_issues" not in sent
 
 
 async def _overview_repairs(client: HomeAssistantClient) -> dict[str, Any]:

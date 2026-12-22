@@ -281,7 +281,7 @@ class ZoneTools:
             # only) is joined with the registry and the YAML zones' states;
             # the fallback taxonomy lives in ``_get_zone_via_component``.
             caps = await get_component_caps(self._client)
-            if component_supports(caps, "helpers_list"):
+            if component_supports(caps):
                 component_response = await self._get_zone_via_component(zone_id)
                 if component_response is not None:
                     return component_response
@@ -416,7 +416,7 @@ class ZoneTools:
         """The zones' states through the component's targeted read, or every
         state when the component has no ``states`` command or it fails."""
         caps = await get_component_caps(self._client)
-        if component_supports(caps, "states"):
+        if component_supports(caps):
             try:
                 ws = await self._component_ws()
                 raw = await ws.send_command(

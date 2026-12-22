@@ -20,7 +20,8 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 
-from .._search_tool import _setup_visibility_disabled
+from .._component_frames import older_component
+from .._search_tool import _setup_visibility_disabled, search_tools_on
 
 
 @pytest.fixture
@@ -54,9 +55,7 @@ async def test_a_search_that_finds_nothing_says_the_component_is_missing(
     data = await search_tools.ha_search(query="nothing is called this")
 
     assert data["count"] == 0
-    assert any(
-        "No ha_mcp_tools component detected" in w for w in data.get("warnings", [])
-    )
+    assert any("so this search saw less" in w for w in data.get("warnings", []))
 
 
 async def test_a_search_that_finds_something_carries_no_component_hint(
@@ -65,9 +64,23 @@ async def test_a_search_that_finds_something_carries_no_component_hint(
     data = await search_tools.ha_search(query="light")
 
     assert data["entities"]
-    assert not any(
-        "No ha_mcp_tools component detected" in w for w in data.get("warnings", [])
+    assert not any("so this search saw less" in w for w in data.get("warnings", []))
+
+
+@pytest.mark.legacy_component_fallback
+async def test_an_empty_search_with_an_outdated_component_says_to_update_it(
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older_component(monkeypatch)
+    tools = search_tools_on(component_core_client, tmp_path, monkeypatch)
+
+    data = await tools.ha_search(
+        query="nothing is called this", search_types=["automation"]
     )
+
+    assert any("saw less" in w and "Update it" in w for w in data.get("warnings", []))
 
 
 @pytest.mark.legacy_component_fallback
@@ -103,5 +116,5 @@ async def test_an_empty_search_with_a_current_component_carries_no_hint(
     assert failed == ["search_entities"]
     assert data["count"] == 0
     warnings = data.get("warnings", [])
-    assert not any("No ha_mcp_tools component detected" in w for w in warnings)
+    assert not any("so this search saw less" in w for w in warnings)
     assert not any("update it" in w for w in warnings)

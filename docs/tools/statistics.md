@@ -31,11 +31,11 @@ The default follows Core's display conversion. Explicit units are described belo
 ## Native request options and schema discovery
 
 `include_schema=True` on `ha_get_history`, or on energy `mode="get"`, includes
-the running Core's contract when the component supports discovery. Descriptions
+the running Core's contract, read through the component. Descriptions
 are marked complete only when strict serialization succeeds, including nested
 validators; unsupported callables produce an explicit incomplete-description warning. Discovery failures preserve the read
 result and produce a top-level warning; energy dry runs still call the
-actual registered save schema. Without the capability, previews explicitly
+actual registered save schema. Without the component, previews explicitly
 report `proposal_validation.status="unavailable"` and `partial=True`.
 
 Statistics types go directly to Core, including `last_reset` and future types.

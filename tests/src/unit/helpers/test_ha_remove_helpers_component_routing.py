@@ -202,7 +202,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_component_read_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     button = await _button(hass, client)
@@ -405,7 +405,7 @@ async def test_a_component_without_the_command_is_invalidated(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_config_entry_read_keeps_the_capability(
+async def test_a_timed_out_config_entry_read_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     helper = _flow_helper(hass)

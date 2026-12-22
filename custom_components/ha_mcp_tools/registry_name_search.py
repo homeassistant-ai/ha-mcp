@@ -11,8 +11,10 @@ import voluptuous as vol
 from homeassistant.components.search import llm as core_search
 from homeassistant.core import HomeAssistant
 
+from .component_command import ComponentCommand
 
-def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+
+async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     items = core_search._ITEMS
     registry_type = msg["registry_type"]
     if registry_type != "all" and registry_type not in items:
@@ -35,13 +37,15 @@ def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return {"registry_matches": matches}
 
 
-def command_specs() -> list[tuple[dict[Any, Any], Any, Any]]:
-    """Core's types are checked against its own item table, not a copy."""
-    schema = {
-        vol.Required("type"): "ha_mcp_tools/registry_name_search",
-        vol.Required("registry_type"): str,
-        vol.Required("query"): vol.All(str, vol.Length(min=1)),
-        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
-        vol.Optional("include_disabled", default=False): bool,
-    }
-    return [(schema, _search, None)]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="registry_name_search",
+        schema={
+            vol.Required("registry_type"): str,
+            vol.Required("query"): vol.All(str, vol.Length(min=1)),
+            vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+            vol.Optional("include_disabled", default=False): bool,
+        },
+        handler=_search,
+    ),
+)

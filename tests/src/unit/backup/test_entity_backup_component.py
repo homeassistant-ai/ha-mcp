@@ -8,7 +8,7 @@ the server reads the component's answers. The tests both paths share are in
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -16,6 +16,7 @@ from freezegun import freeze_time
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import json_dumps
 
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import (
@@ -23,15 +24,13 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
 )
-from ha_mcp.tools.component_api import get_component_caps
 
 from .._backup_core import backup_settings as backup_settings
-from .._command_faults import received, unanswered
+from .._command_faults import before_handling, unanswered
 from ._entity_backup_core import (
     NOT_RESTORED,
     Desk,
     before_command,
-    component_commands_removed,
     crashing_on,
     entity_snapshot,
     with_config_entry,
@@ -47,68 +46,174 @@ from ._entity_backup_core import entity_path as entity_path
 
 RESTORE = "ha_mcp_tools/entity_restore"
 CORE_UPDATE = "config/entity_registry/update"
-INFO = "ha_mcp_tools/info"
 
 pytestmark = pytest.mark.parametrize("entity_path", ["component"])
 
 
-Setter = Callable[[er.EntityRegistry, str, bool], None]
-
-
-def _hidden(registry: er.EntityRegistry, entity_id: str, on: bool) -> None:
-    registry.async_update_entity(
-        entity_id, hidden_by=er.RegistryEntryHider.INTEGRATION if on else None
-    )
-
-
-def _disabled(registry: er.EntityRegistry, entity_id: str, on: bool) -> None:
-    registry.async_update_entity(
-        entity_id, disabled_by=er.RegistryEntryDisabler.HASS if on else None
-    )
-
-
-def _disabler_changed(registry: er.EntityRegistry, entity_id: str, on: bool) -> None:
-    registry.async_update_entity(
-        entity_id,
-        disabled_by=er.RegistryEntryDisabler.HASS
-        if on
-        else er.RegistryEntryDisabler.USER,
-    )
-
-
 @pytest.mark.parametrize(
-    ("field", "value", "setter"),
+    "saved",
     [
-        pytest.param("hidden_by", "integration", _hidden, id="hidden"),
-        pytest.param("disabled_by", "hass", _disabled, id="disabled"),
-        pytest.param("disabled_by", "hass", _disabler_changed, id="disabler_changed"),
+        er.RegistryEntryHider.INTEGRATION,
+        er.RegistryEntryDisabler.HASS,
+        er.RegistryEntryDisabler.INTEGRATION,
+        er.RegistryEntryDisabler.USER,
     ],
 )
-async def test_the_component_writes_a_value_only_core_sets(
+async def test_the_component_restores_explicit_hiders_and_disablers(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
     entity_handler: bm.DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
-    field: str,
-    value: str,
-    setter: Setter,
+    saved: er.RegistryEntryHider | er.RegistryEntryDisabler,
 ) -> None:
-    """Core's own update command refuses these; the component's write does
-    not, and a change of disabler needs no Core update."""
-    setter(entity_registry, desk.entity_id, True)
+    """Explicit values survive a change of hider or disabler without a Core update."""
+    original = entity_registry.async_update_entity(
+        desk.entity_id,
+        hidden_by=saved if isinstance(saved, er.RegistryEntryHider) else None,
+        disabled_by=saved if isinstance(saved, er.RegistryEntryDisabler) else None,
+    )
     snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
-    setter(entity_registry, desk.entity_id, False)
+    entity_registry.async_update_entity(
+        desk.entity_id,
+        hidden_by=None,
+        disabled_by=er.RegistryEntryDisabler.USER
+        if original.disabled_by
+        and original.disabled_by is not er.RegistryEntryDisabler.USER
+        else None,
+    )
 
     with written(hass) as seen:
         result = await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     entry = entity_registry.async_get(desk.entity_id)
     assert entry is not None
-    assert getattr(entry, field) == value
+    assert entry.hidden_by is original.hidden_by
+    assert entry.disabled_by is original.disabled_by
     assert result["warnings"] == [NOT_RESTORED]
-    assert [m["settings"][field] for m in seen[RESTORE]] == [value]
-    assert seen[CORE_UPDATE] == []
+    assert not seen[CORE_UPDATE]
+
+
+async def test_component_backup_round_trips_every_editable_field(
+    hass: HomeAssistant,
+    entity_manager: bm.BackupManager,
+    entity_registry: er.EntityRegistry,
+    desk: Desk,
+    no_component_paths: list[str],
+) -> None:
+    """A saved file restores the whole registry row without either frozen route."""
+    original = entity_registry.async_update_entity(
+        desk.entity_id,
+        name="Task light",
+        icon="mdi:lamp",
+        device_class="outlet",
+        aliases=[er.COMPUTED_NAME, "Desk light"],
+        hidden_by=er.RegistryEntryHider.INTEGRATION,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    path = await entity_snapshot(entity_manager, desk.entity_id)
+    saved = entity_manager.read_snapshot(path.name)["config"]
+    row = json.loads(json_dumps(original.extended_dict))
+    _, schema = hass.data["websocket_api"][CORE_UPDATE]
+    for key in schema.schema:
+        if str(key) in row:
+            assert saved[str(key)] == row[str(key)]
+    entity_registry.async_update_entity_options(desk.entity_id, "light", None)
+    entity_registry.async_update_entity(
+        desk.entity_id,
+        new_entity_id="light.lamp",
+        name=None,
+        icon=None,
+        device_class=None,
+        area_id=None,
+        aliases=[],
+        labels=set(),
+        categories={},
+        hidden_by=None,
+        disabled_by=None,
+    )
+
+    await entity_manager.restore_snapshot(path.name)
+
+    restored = entity_registry.async_get(desk.entry_id)
+    assert restored is not None
+    assert restored.extended_dict == {
+        **original.extended_dict,
+        "modified_at": restored.modified_at.timestamp(),
+    }
+    assert not no_component_paths
+
+
+@pytest.mark.parametrize("device_enabled", [True, False])
+async def test_saved_device_disabler_preserves_cores_enable_answer(
+    hass: HomeAssistant,
+    entity_client: HomeAssistantClient,
+    entity_handler: bm.DomainHandler,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    desk: Desk,
+    device_enabled: bool,
+) -> None:
+    """Core derives the disabler again and reports any required restart or reload."""
+    device = with_device(hass, entity_registry, device_registry, desk.entity_id)
+    device_registry.async_update_device(
+        device.id, disabled_by=dr.DeviceEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
+    assert snapshot["disabled_by"] == "device"
+    if device_enabled:
+        device_registry.async_update_device(device.id, disabled_by=None)
+        await hass.async_block_till_done()
+    entity_registry.async_update_entity(
+        desk.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+
+    result = await entity_handler.restore(entity_client, desk.entity_id, snapshot)
+
+    entry = entity_registry.async_get(desk.entry_id)
+    assert entry is not None
+    if device_enabled:
+        assert entry.disabled_by is None
+        assert result.get("require_restart") or result.get("reload_delay")
+    else:
+        assert entry.disabled_by is er.RegistryEntryDisabler.DEVICE
+    # The entry matches the backup either way: no mismatch is reported.
+    assert not any("instead of" in w for w in result.get("warnings", [])), result
+
+
+async def test_a_disable_after_the_read_is_still_undone_for_a_saved_device_disabler(
+    hass: HomeAssistant,
+    entity_client: HomeAssistantClient,
+    entity_handler: bm.DomainHandler,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    desk: Desk,
+) -> None:
+    """The entity is disabled between the restore's read and its write. Core
+    derives the saved device disabler from the enabled device, so the entity
+    ends enabled, with Core's enable answer."""
+    device = with_device(hass, entity_registry, device_registry, desk.entity_id)
+    device_registry.async_update_device(
+        device.id, disabled_by=dr.DeviceEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
+    device_registry.async_update_device(device.id, disabled_by=None)
+    await hass.async_block_till_done()
+
+    def disable(msg: dict) -> None:
+        entity_registry.async_update_entity(
+            desk.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+        )
+
+    with before_handling(hass, "ha_mcp_tools/entity_restore", disable):
+        result = await entity_handler.restore(entity_client, desk.entity_id, snapshot)
+
+    entry = entity_registry.async_get(desk.entry_id)
+    assert entry is not None
+    assert entry.disabled_by is None
+    assert result.get("require_restart") or result.get("reload_delay")
 
 
 async def test_the_component_enables_through_cores_update(
@@ -129,47 +234,8 @@ async def test_the_component_enables_through_cores_update(
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert await entity_handler.fetch(entity_client, desk.entity_id) == snapshot
-    [write] = seen[RESTORE]
-    assert "disabled_by" not in write["settings"]
     [enable] = seen[CORE_UPDATE]
     assert enable["disabled_by"] is None
-
-
-async def test_the_components_warnings_reach_the_result(
-    hass: HomeAssistant,
-    entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
-    entity_registry: er.EntityRegistry,
-    device_registry: dr.DeviceRegistry,
-    desk: Desk,
-) -> None:
-    """A device disabler written while its device is enabled would never go."""
-    device = with_device(hass, entity_registry, device_registry, desk.entity_id)
-    device_registry.async_update_device(
-        device.id, disabled_by=dr.DeviceEntryDisabler.USER
-    )
-    await hass.async_block_till_done()
-    snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
-    assert snapshot is not None
-    assert snapshot["disabled_by"] == "device"
-    device_registry.async_update_device(device.id, disabled_by=None)
-    await hass.async_block_till_done()
-    entity_registry.async_update_entity(
-        desk.entity_id, disabled_by=er.RegistryEntryDisabler.USER
-    )
-
-    result = await entity_handler.restore(entity_client, desk.entity_id, snapshot)
-
-    entry = entity_registry.async_get(desk.entity_id)
-    assert entry is not None
-    assert entry.disabled_by == er.RegistryEntryDisabler.USER
-    assert result["warnings"] == [
-        NOT_RESTORED,
-        (
-            "disabled_by stays 'user': the backup holds 'device', "
-            "and the device is not disabled now"
-        ),
-    ]
 
 
 async def test_what_core_keeps_of_a_removed_entity_with_a_config_entry(
@@ -363,33 +429,3 @@ async def test_no_answer_after_the_component_write_was_sent_is_unknown(
 
     assert vars(err.value)["restore_outcome"]["apply_status"] == "unknown"
     assert [len(seen[RESTORE]), len(seen[CORE_UPDATE])] == [1, 0]
-
-
-@pytest.mark.legacy_component_fallback
-async def test_a_component_without_the_commands_falls_back(
-    hass: HomeAssistant,
-    entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
-    entity_registry: er.EntityRegistry,
-    desk: Desk,
-) -> None:
-    """A component older than the commands answers unknown_command; Core's
-    commands restore, and the capabilities are probed again next time."""
-    snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
-    entity_registry.async_update_entity(
-        desk.entity_id, name="Desk", categories={"script": desk.cat_s}
-    )
-    assert await get_component_caps(entity_client) is not None
-
-    with (
-        component_commands_removed(hass),
-        written(hass) as seen,
-        received(hass, INFO) as probes,
-    ):
-        await entity_handler.restore(entity_client, desk.entity_id, snapshot)
-        probed_while_restoring = len(probes[INFO])
-        await get_component_caps(entity_client)
-
-    assert await entity_handler.fetch(entity_client, desk.entity_id) == snapshot
-    assert seen[CORE_UPDATE]
-    assert (probed_while_restoring, len(probes[INFO])) == (1, 2)
