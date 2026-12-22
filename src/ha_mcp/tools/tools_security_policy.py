@@ -24,7 +24,6 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..policy.editing import PolicyCaller, get_policy, set_policy
 from .coercion import JSON_STRING_COERCION
 from .helpers import (
-    ServerTools,
     exception_to_structured_error,
     log_tool_usage,
     register_tool_methods,
@@ -42,13 +41,16 @@ FEATURE_FLAG = "ENABLE_SECURITY_POLICY_TOOL"
 _POLICY_CALLER = PolicyCaller("ha_manage_security_policy", "get", "set")
 
 
-class SecurityPolicyTools(ServerTools):
-    """Read/write access to the tool security policy document.
+class SecurityPolicyTools:
+    """Read/write access to the tool security policy document."""
 
-    The server is used only to report whether the approval engine is running
-    (``policies_live``) and to drop remembered approvals when the rules change,
-    never to reach the queue's contents.
-    """
+    def __init__(self, client: Any, server: Any) -> None:
+        self._client = client
+        # The live server object, passed by the registry. Used only to
+        # report whether the approval engine is running (``policies_live``)
+        # and to drop remembered approvals when the rules change — never to
+        # reach the queue's contents.
+        self._server = server
 
     @tool(
         name="ha_manage_security_policy",

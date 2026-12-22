@@ -70,7 +70,6 @@ from .dev_settings_files import (
     settings_page_answer,
 )
 from .helpers import (
-    ServerTools,
     exception_to_structured_error,
     extract_structured_error_reason,
     log_tool_usage,
@@ -284,8 +283,13 @@ def _under_data(answer: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-class DevTools(ServerTools):
+class DevTools:
     """The developer-mode tool for server introspection and settings."""
+
+    def __init__(self, client: Any, server: Any | None = None) -> None:
+        self._client = client
+        # ``None`` only as a fallback: the registry always passes the server.
+        self._server = server
 
     @tool(
         name="ha_dev_manage_mcp_server",
@@ -908,7 +912,7 @@ class DevTools(ServerTools):
                 )
             save_policy(data_dir, new_policy)
             self._clear_remember_cache()
-        return enforcement_warnings(self._server)
+        return enforcement_warnings()
 
     @staticmethod
     def _apply_gate_to_policy(policy: Any, tool: str, gated: bool) -> tuple[Any, bool]:

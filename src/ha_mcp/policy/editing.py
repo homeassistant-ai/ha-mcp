@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from ..errors import ErrorCode, create_error_response
-from ..policy_status import policies_enabled, policies_failsafe, policies_live
+from ..policy_status import policies_enabled, policies_live
 from ..tools.helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
@@ -197,28 +197,20 @@ def _pre_save_warnings(
     # is moot; an empty allow list gates every call and still needs it.
     if not new_policy.rules and new_policy.rule_effect == "require_approval":
         return warnings
-    return warnings + enforcement_warnings(server)
+    return warnings + enforcement_warnings()
 
 
-def enforcement_warnings(server: Any) -> list[str]:
-    """Say when stored rules are not in use, which plain success would hide."""
-    if not policies_enabled():
-        return [
-            (
-                "Tool security policies are disabled "
-                "(enable_tool_security_policies=false); these rules are stored "
-                "but won't enforce until policies are enabled."
-            )
-        ]
-    if policies_failsafe(server):
-        return [
-            (
-                "Tool security policies failed to load when the server started "
-                "(check the server log), so it is in failsafe mode: every tool "
-                "call needs approval, and these rules are stored but not used."
-            )
-        ]
-    return []
+def enforcement_warnings() -> list[str]:
+    """Say when stored rules are not enforced, which plain success would hide."""
+    if policies_enabled():
+        return []
+    return [
+        (
+            "Tool security policies are disabled "
+            "(enable_tool_security_policies=false); these rules are stored "
+            "but won't enforce until policies are enabled."
+        )
+    ]
 
 
 def _commit_policy(

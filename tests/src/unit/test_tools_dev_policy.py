@@ -23,7 +23,6 @@ from ha_mcp.utils.data_paths import get_data_dir
 from ._dev_tool_env import POLICY_ACCESS_FLAG
 from ._dev_tool_env import _isolated_env as _isolated_env
 from ._dev_tool_env import _policy_access_on as _policy_access_on
-from ._policy_load_failure import rules_fail_to_load
 from ._tools_dev_core import dev_tools as dev_tools
 from ._tools_dev_core import (
     pending_call,
@@ -241,24 +240,6 @@ class TestRememberedApprovalsAreForgotten:
         assert not gating_server.approval_queue.is_remembered(
             "ha_call_service", "argshash"
         )
-
-
-@pytest.mark.usefixtures("_policy_access_on")
-async def test_gating_a_tool_in_failsafe_mode_says_rules_are_not_used(
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    gating_tools: DevTools,
-) -> None:
-    """The stored gate would read as the reason the tool is held."""
-    rules_fail_to_load(monkeypatch)
-    broken = DevTools(core_client, server=serve(monkeypatch, core_client))
-    gate = {"action": "set_tool", "tool": "ha_call_service", "gated": True}
-
-    stored = await broken.ha_dev_manage_mcp_server(**gate)
-    live = await gating_tools.ha_dev_manage_mcp_server(**gate)
-
-    assert any("stored but not used" in w for w in stored["warnings"])
-    assert "warnings" not in live
 
 
 class TestPolicyAccessGuard:

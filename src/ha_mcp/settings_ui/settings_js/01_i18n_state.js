@@ -248,8 +248,6 @@ let openGroups = new Set();
 const policyState = {
   enabled: false,
   enabledKnown: false,
-  // The policies failed to load, so while on, every call needs approval.
-  failsafe: false,
   bareRuleTools: new Set(),
   // rule_effect each surface was last rendered under: the Tools-tab gate
   // toggles (loadPolicyState) and the Policies-tab cards and selector
@@ -337,9 +335,6 @@ async function loadPolicyState() {
       policyState.enabled = !!(flag && flag.value);
       policyState.enabledKnown = flagReported(flag);
       policyState.masterFlag = flag || null;
-      policyState.failsafe = !!fdata.policies_failsafe;
-      const eventsNotice = document.getElementById('policyEventsFailedNotice');
-      if (eventsNotice) eventsNotice.classList.toggle('show', !!fdata.event_approvals_failed);
       const toolFlag = flags['enable_security_policy_tool'];
       policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
       policyState.manageToolKnown = flagReported(toolFlag);
@@ -363,7 +358,6 @@ async function loadPolicyState() {
     console.warn('[ha-mcp] failed to read feature flags', e);
     _clearFlagSwitchState();
   }
-  paintPolicyFailsafe();
   try {
     const r = await fetch('./api/policy/config');
     if (!r.ok) {

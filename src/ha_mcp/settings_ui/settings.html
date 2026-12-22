@@ -196,12 +196,6 @@
   <button class="restart-btn" id="restartBtn" style="display:none" data-i18n="actions.restart_addon">Restart App (add-on)</button>
 </div>
 <div class="pin-notice error" id="settingsFileNotice" role="alert" aria-live="assertive"></div>
-<div class="pin-notice error" id="policyFailsafeNotice" role="alert" aria-live="assertive" data-i18n="policies.failsafe">
-  Tool Security Policies failed to load when HA-MCP started, so HA-MCP is in
-  failsafe mode: your rules are not used, and every tool call except tool search
-  and managing approvals needs your approval on the Tool Security Policies tab.
-  Check the HA-MCP log for the error.
-</div>
 <div class="panel active" id="panel-tools" role="tabpanel" aria-labelledby="tab-tools" tabindex="0">
   <div class="readonly-notice" id="sharedSettingsNotice">
     <span data-i18n-html="notice.shared_settings">
@@ -493,11 +487,6 @@
           <span class="slider"></span>
         </label>
       </div>
-    </div>
-    <div class="pin-notice error" id="policyEventsFailedNotice" role="alert" aria-live="assertive" data-i18n="policies.global.event_decisions.failed">
-      Approving from Home Assistant events failed to load when HA-MCP started,
-      so it does not work. Your rules still apply: approve or deny on this tab.
-      Check the HA-MCP log for the error.
     </div>
     <div class="ha-alert ha-alert-warning" role="note">
       <svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

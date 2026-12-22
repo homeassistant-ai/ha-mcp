@@ -92,13 +92,11 @@ class TestAccessibility:
     def test_a_switch_that_cannot_be_trusted_interrupts_a_screen_reader(
         self, page: str
     ) -> None:
-        """A failed features read disables the switches the notice describes, in
-        failsafe mode the user's rules are not in use, and with an unreadable
-        settings file neither are the user's settings."""
+        """A failed features read disables the switches the notice describes, and
+        with an unreadable settings file the user's settings are not in use."""
         for notice_id in (
             "roUnknownNotice",
             "policyUnknownNotice",
-            "policyFailsafeNotice",
             "settingsFileNotice",
         ):
             tag = _tag_at(page, notice_id)

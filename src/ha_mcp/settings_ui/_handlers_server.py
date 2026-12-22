@@ -32,7 +32,6 @@ from ..config import load_settings, reset_global_settings
 from ..config_overrides import settings_file_error
 from ..config_registry import LIVE_FEATURE_FIELDS
 from ..errors import ErrorCode, create_error_response
-from ..policy_status import policies_failsafe
 from . import _persistence, _supervisor
 from ._tools_meta import BPS_MANDATORY_TOOLS, effective_mandatory_tools
 
@@ -394,11 +393,8 @@ async def feature_flags_payload(
 
     The settings page's answer, which the developer tool returns as well.
     ``warnings`` is there only when the app's saved options could not be read.
-    ``policies_failsafe``: the policies failed to load, so while the switch is
-    on every tool call needs approval. ``event_approvals_failed``: so did only
-    the part that decides approvals from Home Assistant events, and the rules
-    still apply. ``settings_file_error``: why the saved
-    settings cannot be read, so that defaults stand in for them.
+    ``settings_file_error``: why the saved settings cannot be read, so that
+    defaults stand in for them.
     """
     from ..config import (
         _FEATURE_FLAG_INT_BOUNDS,
@@ -434,8 +430,6 @@ async def feature_flags_payload(
 
     return {
         "flags": flags,
-        "policies_failsafe": policies_failsafe(server),
-        "event_approvals_failed": getattr(server, "event_approvals_failed", False),
         "settings_file_error": settings_file_error(),
         "beta_sub_flags": list(BETA_FEATURE_FIELDS),
         # Drives addon-aware locked-banner copy in the JS —

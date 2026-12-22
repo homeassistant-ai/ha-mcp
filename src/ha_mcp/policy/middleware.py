@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import anyio
 from anyio.to_thread import run_sync as run_in_thread
@@ -22,8 +22,17 @@ from ..renamed_tools import current_tool_name
 from ..tool_dispatch import CALL_PROXY_META_TOOLS, is_approval_management_call
 from ..tools.helpers import raise_tool_error, safe_progress
 from .approval_queue import ApprovalQueue, PendingApproval, compute_args_hash
+from .evaluator import (
+    Verdict,
+    evaluate,
+    find_matching_rule,
+    has_dynamic_selector_targets,
+    has_unresolved_scene_members,
+    matched_rule_payload,
+    normalize_stringified_containers,
+)
 from .events import emit_approval_requested
-from .model import Policy, Rule, Verdict, matched_rule_payload
+from .model import Policy, Rule
 from .mrtr import (
     ApprovalAnswer,
     ApprovalContinuation,
@@ -66,37 +75,6 @@ async def _declared_arguments(
     return frozenset((tool.parameters or {}).get("properties", {}))
 
 
-class Rules(Protocol):
-    """How the gate reads a policy's rules: ``evaluator``, or its failsafe."""
-
-    def normalize_stringified_containers(self, value: Any) -> Any:
-        """``value`` with JSON containers sent as strings decoded."""
-
-    def evaluate(
-        self,
-        tool_name: str,
-        args: dict[str, Any],
-        policy: Policy,
-        declared: Collection[str] | None,
-    ) -> Verdict:
-        """Whether the call needs an approval."""
-
-    def find_matching_rule(
-        self,
-        tool_name: str,
-        args: dict[str, Any],
-        policy: Policy,
-        declared: Collection[str] | None,
-    ) -> Rule | None:
-        """The rule that gates the call, if one does."""
-
-    def has_dynamic_selector_targets(self, name: str, args: dict[str, Any]) -> bool:
-        """Whether the call's targets are resolved only when it runs."""
-
-    def has_unresolved_scene_members(self, name: str, args: dict[str, Any]) -> bool:
-        """Whether the call captures entities its arguments do not name."""
-
-
 class PolicyMiddleware(Middleware):
     """Gate tool calls against a Policy, blocking with progress heartbeats."""
 
@@ -105,15 +83,12 @@ class PolicyMiddleware(Middleware):
         *,
         policy_provider: Callable[[], Policy],
         queue: ApprovalQueue,
-        rules: Rules | None = None,
         is_enabled: Callable[[], bool] = lambda: True,
         wait_seconds: int | None = None,
         get_client: Callable[[], HomeAssistantClient] | None = None,
         ensure_decisions_listener: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """Gate tool calls against ``policy_provider``'s policy.
-
-        ``rules`` decides which calls the policy gates; ``evaluator`` by default.
 
         ``is_enabled`` is asked on every call; while it says no, calls pass.
 
@@ -127,11 +102,6 @@ class PolicyMiddleware(Middleware):
         while nothing was subscribed, and it is a no-op unless the user
         switched deciding-from-events on.
         """
-        if rules is None:
-            from . import evaluator
-
-            rules = evaluator
-        self._rules: Rules = rules
         self._policy_provider = policy_provider
         self._queue = queue
         self._is_enabled = is_enabled
@@ -203,9 +173,7 @@ class PolicyMiddleware(Middleware):
         # copy used for gating; `context` itself is untouched, so the actual
         # tool call still receives the client's original wire shape.
         try:
-            args = self._rules.normalize_stringified_containers(
-                context.message.arguments or {}
-            )
+            args = normalize_stringified_containers(context.message.arguments or {})
         except RecursionError:
             # Fail-closed for the same reason the corrupt-policy branch
             # above is: silently evaluating (and hashing) unnormalized args
@@ -241,8 +209,7 @@ class PolicyMiddleware(Middleware):
             context, self._queue, name, args_hash, policy
         )
         declared = await _declared_arguments(context, name, policy)
-        verdict = self._rules.evaluate(name, args, policy, declared)
-        if verdict != Verdict.REQUIRE_APPROVAL:
+        if evaluate(name, args, policy, declared) != Verdict.REQUIRE_APPROVAL:
             return await call_next(context)
 
         return await self._gate_approval(
@@ -292,14 +259,14 @@ class PolicyMiddleware(Middleware):
         declared: frozenset[str] | None,
     ) -> Any:
         """Wait on one approval, returning a continuation only while it is pending."""
-        rule = self._rules.find_matching_rule(name, args, policy, declared)
+        rule = find_matching_rule(name, args, policy, declared)
         # A capture_devices scene call is single-use like a selector call: its
         # device entities are read inside the tool, after this gate. A
         # capture_entities call names its entities, and the states it captures
         # are as unseen by the first approval as by a remembered one.
-        dynamic_targets = self._rules.has_dynamic_selector_targets(
+        dynamic_targets = has_dynamic_selector_targets(
             name, args
-        ) or self._rules.has_unresolved_scene_members(name, args)
+        ) or has_unresolved_scene_members(name, args)
         remember_minutes = (
             0 if dynamic_targets else rule.remember_minutes if rule else 0
         )

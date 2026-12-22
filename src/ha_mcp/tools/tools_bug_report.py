@@ -74,7 +74,6 @@ from .bug_report_templates import (
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_api import component_problem, invalidate_caps
 from .helpers import (
-    ServerTools,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
@@ -395,7 +394,10 @@ def _build_formatted_report(
     return "\n".join(report_lines)
 
 
-class BugReportTools(ServerTools):
+class BugReportTools:
+    def __init__(self, client: Any) -> None:
+        self._client = client
+
     async def _add_home_assistant_info(
         self,
         diagnostic_info: dict[str, Any],
@@ -598,7 +600,6 @@ class BugReportTools(ServerTools):
         config_toggles = _get_config_toggles()
         tool_policy = await asyncio.to_thread(
             tool_policy_summary,
-            self._server,
             config_toggles.get("enable_tool_security_policies"),
         )
         mcp_transport, stdio_warning = _report_transport(ctx)
@@ -903,7 +904,7 @@ class BugReportTools(ServerTools):
 
 def register_bug_report_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     """Register bug report tools with the MCP server."""
-    register_tool_methods(mcp, BugReportTools(client, kwargs.get("server")))
+    register_tool_methods(mcp, BugReportTools(client))
 
 
 def _format_logs_for_report(logs: list[dict[str, Any]]) -> str:

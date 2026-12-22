@@ -39,17 +39,10 @@ function paintSettingsFileError(message) {
   ) : '';
 }
 
-// Shown above every tab: the user's rules are not in use.
-function paintPolicyFailsafe() {
-  const notice = document.getElementById('policyFailsafeNotice');
-  if (notice) notice.classList.toggle('show', policyState.enabled && policyState.failsafe);
-}
-
 // Paint-only half of the sync above: both switches plus the unknown-state
 // notice, from whatever policyState currently holds. Split out so a save
 // handler that has just re-read the state can repaint without refetching.
 function paintPolicyGlobalToggles() {
-  paintPolicyFailsafe();
   applyFlagToggle({
     toggleId: 'policy-master-toggle',
     noteId: 'policy-master-locked',

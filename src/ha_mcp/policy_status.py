@@ -13,9 +13,3 @@ def policies_enabled() -> bool:
 def policies_live(server: Any) -> bool:
     """Whether ``server`` holds calls for approval right now."""
     return policies_enabled() and getattr(server, "approval_queue", None) is not None
-
-
-def policies_failsafe(server: Any) -> bool:
-    """Whether the policies failed to load, so that every call needs approval
-    while the switch is on."""
-    return getattr(server, "policies_failsafe", False) is True

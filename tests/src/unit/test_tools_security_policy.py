@@ -358,24 +358,14 @@ class TestMissingRulesGuard:
 
 
 class TestEngineLivenessWarning:
-    """Policies that failed to load leave the stored rules unused."""
+    """Rules saved while policies are off are not enforced."""
 
     @pytest.fixture(autouse=True)
     def _policies_on(self, monkeypatch):
         monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
         reset_global_settings()
 
-    async def test_warns_in_failsafe_mode(self):
-        failsafe = SimpleNamespace(approval_queue=_queue(), policies_failsafe=True)
-        result = await SecurityPolicyTools(
-            MagicMock(), failsafe
-        ).ha_manage_security_policy(
-            action="set",
-            policy={"rules": [{"tool_name": "ha_call_service"}], "version": 0},
-        )
-        assert any("failed to load" in w for w in result["warnings"])
-
-    async def test_no_warning_when_engine_is_live(self):
+    async def test_no_warning_while_policies_are_on(self):
         server = SimpleNamespace(approval_queue=_queue())
         result = await SecurityPolicyTools(
             MagicMock(), server
@@ -383,7 +373,7 @@ class TestEngineLivenessWarning:
             action="set",
             policy={"rules": [{"tool_name": "ha_call_service"}], "version": 0},
         )
-        assert not [w for w in result.get("warnings", []) if "failed to load" in w]
+        assert not [w for w in result.get("warnings", []) if "disabled" in w]
 
     async def test_no_engine_warning_for_an_empty_rule_set(self, monkeypatch):
         """Nothing to gate, so nothing to warn about."""

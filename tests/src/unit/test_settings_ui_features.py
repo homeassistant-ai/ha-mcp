@@ -10,7 +10,6 @@ its parent, and turning a parent off keeps what was saved under it.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +26,6 @@ from ha_mcp.config import (
 )
 from ha_mcp.server import HomeAssistantSmartMCPServer
 
-from ._policy_load_failure import rules_fail_to_load
 from ._settings_ui_app import app_server, settings_http
 from ._settings_ui_app import settings_world as settings_world
 
@@ -81,41 +79,10 @@ class TestPolicySwitch:
         assert get_global_settings().enable_tool_security_policies is True
         assert get_global_settings().read_only_mode is True
 
-    async def test_failsafe_mode_is_reported_and_logged(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        core_client: HomeAssistantClient,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """The user has to learn that their own rules are not in use."""
-        rules_fail_to_load(monkeypatch)
-        broken = app_server(monkeypatch, core_client)
-        assert "Tool Security Policies failed to load" in caplog.text
-
-        async with settings_http(broken) as http:
+    async def test_a_readable_settings_file_reports_no_error(self) -> None:
+        async with settings_http() as http:
             features = (await http.get(FEATURES)).json()
 
-        assert features["policies_failsafe"] is True
-        assert features["event_approvals_failed"] is False
-
-    async def test_failed_event_approvals_are_reported_apart_from_failsafe_mode(
-        self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
-    ) -> None:
-        monkeypatch.setitem(sys.modules, "ha_mcp.policy.decisions", None)
-
-        async with settings_http(app_server(monkeypatch, core_client)) as http:
-            features = (await http.get(FEATURES)).json()
-
-        assert features["event_approvals_failed"] is True
-        assert features["policies_failsafe"] is False
-
-    async def test_a_working_server_is_not_in_failsafe_mode(
-        self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
-    ) -> None:
-        async with settings_http(app_server(monkeypatch, core_client)) as http:
-            features = (await http.get(FEATURES)).json()
-
-        assert features["policies_failsafe"] is False
         assert features["settings_file_error"] is None
 
 
