@@ -15,9 +15,11 @@ from homeassistant.components.scene.llm import GetConfigTool
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import setup_test_component_platform
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from .._component_core import ws_result
+from .._core_setup import add_test_entry
 from .._core_setup import set_up_domain as _set_up
 
 
@@ -114,8 +116,8 @@ class _IntegrationScene(Scene):
 async def test_a_scene_from_an_integration_is_matched_on_its_name(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """Core refuses its configuration, and only it: the scene next to it is
-    still matched on the value it sets."""
+    """Core keeps no configuration of it, so only its name is matched; the scene
+    next to it is still matched on the value it sets."""
     await _set_up(
         hass,
         "scene",
@@ -127,9 +129,10 @@ async def test_a_scene_from_an_integration_is_matched_on_its_name(
             }
         ],
     )
-    await hass.data[DATA_COMPONENT].async_add_entities(
-        [_IntegrationScene("Glow party")]
+    setup_test_component_platform(
+        hass, "scene", [_IntegrationScene("Glow party")], from_config_entry=True
     )
+    assert await hass.data[DATA_COMPONENT].async_setup_entry(add_test_entry(hass))
     await hass.async_block_till_done()
 
     result = await _search(component_ws, query="glow")
