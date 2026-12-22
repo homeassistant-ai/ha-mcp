@@ -124,9 +124,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Narrow entity-registry results to an area (id, name, or alias), "
-                    "an exact floor (id, name, or alias), or an unambiguous "
-                    "close-spelling floor match; a floor match expands to all areas "
-                    "on that floor."
+                    "or a floor (id, name, or alias), which expands to all areas "
+                    "on that floor. Without the ha_mcp_tools component also an "
+                    "unambiguous close spelling."
                 ),
             ),
         ] = None,
@@ -168,7 +168,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=True,
                 description=(
                     "Exact substring matching. Set False for fuzzy matching when the query "
-                    "may have typos."
+                    "may have typos. No effect when the ha_mcp_tools component serves "
+                    "the search: Home Assistant's own searches then match, typos included."
                 ),
             ),
         ] = True,
@@ -177,8 +178,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             Field(
                 default=True,
                 description=(
-                    "Include hidden entities in registry results, sorted "
-                    "after the visible entities that match as well. "
+                    "Include hidden entities in registry results. "
                     "Set False to exclude entirely."
                 ),
             ),
@@ -192,7 +192,34 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         disabled_by: Annotated[
             str | None,
             Field(
-                description="Only disabled entities with this reason, the disabled_by of Home Assistant's entity registry; an unknown reason is refused with Home Assistant's list. Includes disabled entities by itself and applies before the count and the page. Requires the component."
+                description="Only disabled entities with this reason, the disabled_by of Home Assistant's entity registry; an unknown reason is refused with Home Assistant's list. Includes disabled entities by itself, applies before the count and the page, and skips configuration search. Requires the component."
+            ),
+        ] = None,
+        device_filter: Annotated[
+            str | None,
+            Field(
+                description="Only entities of this device ID. This and the filters below are those of Settings > Entities; they work like disabled_by, alone or combined, and require the component."
+            ),
+        ] = None,
+        device_class_filter: Annotated[
+            str | None, Field(description="Only this device class.")
+        ] = None,
+        integration_filter: Annotated[
+            str | None, Field(description="Only entities of this integration's domain.")
+        ] = None,
+        label_filter: Annotated[
+            str | None, Field(description="Only entities with this label ID.")
+        ] = None,
+        voice_assistant_filter: Annotated[
+            str | None,
+            Field(
+                description="Only entities exposed to this assistant, e.g. conversation; an unknown one is refused with the list."
+            ),
+        ] = None,
+        status_filter: Annotated[
+            str | None,
+            Field(
+                description="Only this status: available, unavailable, enabled, disabled, visible, hidden, readonly (not in the registry) or restored (no longer provided by its integration)."
             ),
         ] = None,
         registry_type: Annotated[
@@ -252,25 +279,24 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description=(
                     "Project each entity-registry record to only the specified "
                     'keys (e.g. ["entity_id", "state"]). None = full records. '
-                    "Base keys: entity_id, friendly_name, domain, state, score, "
-                    "match_type, name. name is the name Home Assistant shows, "
+                    "Base keys: entity_id, friendly_name, domain, state, name, and "
+                    "without the ha_mcp_tools component score and match_type. name is the name Home Assistant shows, "
                     "composed from the parent device, device and entity names "
                     "(served by a current ha_mcp_tools component); friendly_name "
                     "is the legacy state attribute and can differ from it. "
-                    "Opt-in enrichment/membership keys (computed on request): "
-                    "area, floor, labels (its own and its device's; ha_get_entity's "
-                    "label_names are its own), aliases, is_group, member_entity_ids. "
-                    "Membership is recognized only when HA explicitly exposes a "
-                    "valid group_entities or legacy entity_id collection; "
-                    "member IDs are sorted, direct (not recursively expanded), "
+                    "Opt-in keys: is_group, member_entity_ids. "
+                    "The members are the ones Home Assistant's frontend lists for "
+                    "the entity: direct (not recursively expanded), "
                     "and omitted if visibility/include_hidden excludes a member. "
                     "Requesting member_entity_ids also retains is_group. "
                     "With the component, also any field of Home Assistant's "
-                    "entity registry record except options, such as disabled_by "
-                    "or platform; name, labels and aliases keep the meaning above, and a "
+                    "entity registry record except options, such as disabled_by, "
+                    "platform, area_id, labels (IDs) or aliases; name keeps the "
+                    "meaning above, and a "
                     "field the record lacks is refused by Home Assistant, which "
                     "lists the record's fields and calls the key registry_fields. "
-                    "Without the component an unknown key is rejected."
+                    "Without the component also area, floor, labels (names, its own "
+                    "and its device's) and aliases; an unknown key is rejected."
                 ),
             ),
         ] = None,
@@ -325,7 +351,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         Two surfaces run in parallel and return tagged results:
           - **entities**: entity-registry matches (entity_id, friendly name,
-            area). Filter with `domain_filter`/`area_filter`/`state_filter`.
+            area). Filter with `domain_filter`/`area_filter`/`state_filter` or
+            another entity filter.
           - **automations / scripts / scenes / helpers / config_entries /
             dashboards**: matches *inside* config definitions — triggers,
             actions, sequences, scene entity-sets, helper bodies, dashboard
@@ -353,8 +380,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             matching `ha_config_get_*`.
           - To list installed Apps (add-ons): use `ha_get_app`.
 
-        Config-body search is skipped when `domain_filter`/`area_filter`/
-        `state_filter` signal entity-only intent (keeping name lookups off the
+        Config-body search is skipped when an entity filter signals
+        entity-only intent (keeping name lookups off the
         expensive backend); a `warnings[]` entry names the skip. Repeat without
         entity filters to search configuration contents too.
 
@@ -383,6 +410,19 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             - All unavailable entities: ha_search(state_filter="unavailable")
             - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
+        entity_filters = {
+            name: value
+            for name, value in {
+                "disabled_by": disabled_by,
+                "device_filter": device_filter,
+                "device_class_filter": device_class_filter,
+                "integration_filter": integration_filter,
+                "label_filter": label_filter,
+                "voice_assistant_filter": voice_assistant_filter,
+                "status_filter": status_filter,
+            }.items()
+            if value
+        }
         if registry_type is not None:
             if not query or not query.strip():
                 raise_tool_error(
@@ -397,7 +437,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
-                or disabled_by is not None
+                or entity_filters
                 or include_config
                 or group_by_domain
                 or per_domain_limit is not None
@@ -438,6 +478,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 area_filter_text=area_filter_text,
                 state_filter_text=state_filter_text,
                 explicit_config_only=explicit_config_only,
+                entity_filters=bool(entity_filters),
             )
         )
 
@@ -445,7 +486,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             raise_tool_error(
                 create_validation_error(
                     "ha_search requires a non-empty query, or one of "
-                    "domain_filter / area_filter / state_filter to enumerate.",
+                    "domain_filter / area_filter / state_filter / disabled_by or "
+                    "another entity filter to enumerate.",
                     parameter="query",
                 )
             )
@@ -477,8 +519,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
             entry_references=served,
             include_disabled=include_disabled and served,
-            # Without entities to filter, a reason is neither applied nor refused.
-            disabled_by=disabled_by if registry_eligible else None,
+            # Without entities to filter, a filter is neither applied nor refused.
+            entity_filters=entity_filters if registry_eligible else {},
         )
 
         component_response: dict[str, Any] | None = None
@@ -494,9 +536,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 component_answered,
             ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
 
-        # Without the entity search there is nothing for disabled_by to filter.
-        if disabled_by is not None and registry_eligible and not component_answered:
-            raise_component_unusable(caps, "disabled_by was not applied")
+        # Without the entity search there is nothing for these to filter.
+        if req.entity_filters and not component_answered:
+            raise_component_unusable(
+                caps, f"these filters were not applied: {', '.join(req.entity_filters)}"
+            )
         response = (
             component_response
             if component_response is not None

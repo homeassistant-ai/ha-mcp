@@ -172,38 +172,47 @@ class TestComponentPath:
         assert request["result_fields"] == ["is_group", "member_entity_ids"]
         spies.states.assert_not_called()
 
-    async def test_component_path_retains_requested_enrichment(
-        self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
+    async def test_component_path_serves_the_registry_records_own_fields(
+        self,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """Requested enrichment keys survive the projection, with no legacy
-        enrichment fetch."""
+        """Area, labels and aliases come as Core's registry record holds them,
+        with no legacy enrichment fetch."""
         with routes(client, socket) as spies:
             resp = await _search(
                 client,
                 query="kitchen",
                 domain_filter="light",
-                result_fields=["entity_id", "area", "floor"],
+                result_fields=["entity_id", "area_id", "labels", "aliases"],
             )
 
+        entry = er.async_get(hass).async_get("light.kitchen")
+        assert entry is not None
         assert resp["entities"][0] == {
-            "entity_id": "light.kitchen",
-            "area": "Kitchen",
-            "floor": "Main",
+            key: json.loads(json.dumps(entry.extended_dict[key]))
+            for key in ("entity_id", "area_id", "labels", "aliases")
         }
+        assert resp["entities"][0]["area_id"]
         spies.bridge.assert_not_called()
 
+    @pytest.mark.parametrize("unknown", ["frobnicate", "area"])
     async def test_unknown_result_field_is_refused_against_cores_record(
-        self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
+        self,
+        client: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
+        unknown: str,
     ) -> None:
         """A name ha_search does not know is a field of Core's entity registry
         record to the component, and Home Assistant refuses one the record
         lacks in its own words."""
         with routes(client, socket) as spies, pytest.raises(ToolError) as excinfo:
-            await _search(client, query="kitchen", result_fields=["frobnicate"])
+            await _search(client, query="kitchen", result_fields=[unknown])
 
         refusal = str(excinfo.value)
         assert "value must be one of" in refusal
-        assert "Got 'frobnicate'" in refusal
+        assert f"Got '{unknown}'" in refusal
         spies.states.assert_not_called()
 
     async def test_component_supported_search_types_still_route_component(

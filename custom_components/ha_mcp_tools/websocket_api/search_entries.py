@@ -56,5 +56,4 @@ def entry_references(
             "entry_id": entry.entry_id,
             "title": entry.title,
             "match_in_config": True,
-            "score": 100,
         }

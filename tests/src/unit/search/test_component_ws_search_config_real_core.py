@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
+from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from ha_mcp.storage_helper_types import SIMPLE_HELPER_TYPES
@@ -122,7 +122,7 @@ async def test_an_entity_id_inside_a_longer_one_is_not_a_reference(
     MockConfigEntry(domain="test", data={"sensor": stored}).add_to_hass(hass)
 
     result = await _search(
-        component_ws, query="sensor.kitchen", search_types=["config_entry"], exact=False
+        component_ws, query="sensor.kitchen", search_types=["config_entry"]
     )
 
     assert result["config_entries"] == []
@@ -414,7 +414,7 @@ async def test_a_storage_body_is_withheld_without_include_config(
     result = await _search(component_ws, query="auto")
 
     assert result["automations"]
-    assert all(hit["config"] is None for hit in result["automations"])
+    assert all("config" not in hit for hit in result["automations"])
     assert all("config_hint" not in hit for hit in result["automations"])
 
 
@@ -466,7 +466,7 @@ async def test_an_enforcing_search_omits_the_configs_naming_a_hidden_entity(
         component_ws, query="probe", visibility={**_HIDING, "enforce": True}
     )
 
-    assert [hit["alias"] for hit in result["automations"]] == ["Probe plain"]
+    assert [hit["friendly_name"] for hit in result["automations"]] == ["Probe plain"]
     assert (result["scenes"], result["helpers"]) == ([], [])
     assert result["config_total_matches"] == 1
 
@@ -496,7 +496,7 @@ async def test_an_enforcing_search_finds_a_hidden_id_as_the_output_scan_does(
         component_ws, query="probe", visibility={**_HIDING, "enforce": True}
     )
 
-    assert [hit["alias"] for hit in result["automations"]] == ["Probe"] * listed
+    assert [hit["friendly_name"] for hit in result["automations"]] == ["Probe"] * listed
 
 
 @pytest.mark.parametrize(
@@ -544,7 +544,7 @@ async def test_an_enforcing_search_finds_a_hidden_name_as_the_output_scan_does(
         component_ws, query="probe", visibility={**_HIDING, "enforce": True}
     )
 
-    assert [hit["alias"] for hit in result["automations"]] == ["Probe"] * listed
+    assert [hit["friendly_name"] for hit in result["automations"]] == ["Probe"] * listed
 
 
 async def test_an_enforcing_search_keeps_a_config_ending_in_a_device_name(
@@ -576,7 +576,7 @@ async def test_an_enforcing_search_keeps_a_config_ending_in_a_device_name(
         },
     )
 
-    assert [hit["alias"] for hit in result["automations"]] == ["Probe"]
+    assert [hit["friendly_name"] for hit in result["automations"]] == ["Probe"]
 
 
 async def test_a_search_that_does_not_enforce_keeps_the_configs_naming_one(
@@ -624,17 +624,15 @@ async def test_search_types_select_the_surfaces_searched(
     assert automations["automations"] and not automations["entities"]
 
 
-async def test_a_config_name_substring_scores_100(
+async def test_a_part_of_a_config_name_finds_it(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """Config name hits are binary 100/0 like the server's exact path, not the
-    entity 80 tier."""
     await _set_up(hass, "automation", [_automation("Kitchen Auto", item_id="uid")])
 
     result = await _search(component_ws, query="kit", search_types=["automation"])
 
     (hit,) = result["automations"]
-    assert (hit["score"], hit["match_in_name"]) == (100, True)
+    assert hit["match_in_name"] is True
 
 
 async def test_a_domain_that_is_not_set_up_is_counted_inaccessible(
@@ -667,7 +665,7 @@ async def test_flow_helper_options_are_searched_and_entry_data_never_sent(
 
     (hit,) = _kind(result, "flow")
     assert (hit["helper_type"], hit["entry_id"]) == ("template", "e1")
-    assert hit["options"] == options
+    assert hit["config"] == options
     assert "DATA_SECRET_XYZ" not in json.dumps(result)
     assert "api_key" not in json.dumps(result)
     assert _kind(by_option, "flow")
@@ -681,12 +679,11 @@ async def test_flow_helper_options_are_withheld_without_include_config(
     result = await _search(component_ws, query="sun")
 
     (hit,) = _kind(result, "flow")
-    assert hit["options"] is None
+    assert "config" not in hit
 
 
-@pytest.mark.parametrize("exact", [True, False])
-async def test_flow_helper_options_match_in_both_modes(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, exact: bool
+async def test_flow_helper_options_match(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     """Core keeps ``ConfigEntry.options`` as a MappingProxyType; a dict-only
     guard once dropped it and no template helper body was searchable (e2e
@@ -700,14 +697,13 @@ async def test_flow_helper_options_match_in_both_modes(
         component_ws,
         query=marker,
         search_types=["helper"],
-        exact=exact,
         include_config=True,
     )
 
     (hit,) = _kind(result, "flow")
     assert (hit["entry_id"], hit["helper_type"]) == ("e1", "template")
     assert hit["match_in_config"] is True
-    assert marker in json.dumps(hit["options"])
+    assert marker in json.dumps(hit["config"])
 
 
 async def test_a_collection_helper_is_found_by_its_name(
@@ -719,7 +715,7 @@ async def test_a_collection_helper_is_found_by_its_name(
 
     (hit,) = _kind(result, "collection")
     assert (hit["helper_type"], hit["object_id"]) == ("input_boolean", "guest_mode")
-    assert hit["config"] is None
+    assert "config" not in hit
 
 
 @pytest.fixture
@@ -763,7 +759,7 @@ async def test_a_collection_helper_body_is_withheld_without_include_config(
     )
 
     (hit,) = _kind(result, "collection")
-    assert hit["config"] is None
+    assert "config" not in hit
 
 
 async def _stored_mode(hass: HomeAssistant, ws: MockHAClientWebSocket) -> Any:
@@ -868,18 +864,6 @@ async def test_a_resolved_secret_never_matches_but_a_plain_token_does(
     assert any(hit["match_in_config"] for hit in by_token["automations"])
 
 
-async def test_a_resolved_secret_never_matches_in_fuzzy_mode(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, leaky_automation: None
-) -> None:
-    write_secrets(hass, f"api_password: {_SECRET}\n")
-
-    result = await _search(
-        component_ws, query=_SECRET, search_types=["automation"], exact=False
-    )
-
-    assert result["automations"] == []
-
-
 async def test_a_flow_helper_option_holding_a_secret_never_matches(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
@@ -951,25 +935,3 @@ async def test_the_helper_collections_searched_are_cores_helper_integrations(
     assert {
         hit["helper_type"] for hit in _kind(result, "collection")
     } == SIMPLE_HELPER_TYPES - {"zone", "person", "tag"}
-
-
-@pytest.mark.parametrize("built_in", [True, False])
-async def test_a_custom_helper_collection_is_left_out(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, built_in: bool
-) -> None:
-    """A helper integration serving counter's collection under its own type
-    is searched only when it ships with Core."""
-    assert await async_setup_component(hass, "counter", {})
-    mock_integration(
-        hass,
-        MockModule("my_counter", partial_manifest={"integration_type": "helper"}),
-        built_in=built_in,
-    )
-    hass.config.components.add("my_counter")
-    handlers = hass.data["websocket_api"]
-    handlers["my_counter/create"] = handlers["counter/create"]
-    hass.states.async_set("my_counter.probe", "1", {"friendly_name": "Probe"})
-
-    result = await _search(component_ws, query="probe", search_types=["helper"])
-
-    assert bool(result["helpers"]) is built_in

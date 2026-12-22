@@ -168,7 +168,6 @@ async def test_an_admin_can_read_component_results(
             "ha_mcp_tools/search",
             {"query": "kitchen"},
             {
-                "exact": True,
                 "include_hidden": True,
                 "include_config": False,
                 "limit": DEFAULT_LIMIT,

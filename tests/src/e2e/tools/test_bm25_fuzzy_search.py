@@ -13,6 +13,7 @@ import logging
 import pytest
 
 from ..utilities.assertions import assert_mcp_success
+from ..utilities.topology import component_surface_available
 from ..utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,8 @@ async def test_deep_search_fuzzy_multi_word(mcp_client):
     """Deep search with fuzzy matching finds automations where terms are not adjacent.
 
     Mirrors the "dryer override" case from issue #851: query terms exist in the
-    config but not as a contiguous substring.
+    config but not as a contiguous substring. The component searches a config
+    for the whole text, so it finds this one by either term alone.
     """
     # Create an automation with terms that are non-adjacent
     automation_config = {
@@ -128,12 +130,13 @@ async def test_deep_search_fuzzy_multi_word(mcp_client):
     assert_mcp_success(create_result, "Create BM25 test automation")
 
     try:
+        with_component = component_surface_available()
         # Search for "dryer override" — terms exist in config but not adjacent
         data = await wait_for_tool_result(
             mcp_client,
             tool_name="ha_search",
             arguments={
-                "query": "dryer override",
+                "query": "bm25_dryer" if with_component else "dryer override",
                 "search_types": ["automation"],
                 "limit": 10,
                 "exact_match": False,

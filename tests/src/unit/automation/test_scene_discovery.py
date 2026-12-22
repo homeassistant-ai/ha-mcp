@@ -27,6 +27,7 @@ from ha_mcp.tools.helpers import register_tool_methods
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._config_dir_yaml import setup_scenes
+from .._core_setup import set_up_domain
 
 _MOVIE = {
     "id": "17000001",
@@ -253,6 +254,37 @@ async def test_component_inventory_pages_without_rest_states(
     assert [search["offset"] for search in searches] == [0, 1]
     assert all(search["limit"] == 1 for search in searches)
     assert all(search["search_types"] == ["entity"] for search in searches)
+
+
+@pytest.mark.parametrize(
+    "scenes", [{"stored": [_MOVIE]}, {"stored": [], "yaml_only": [_MOVIE]}]
+)
+async def test_the_component_searches_the_bodies_core_returns(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    scenes: dict[str, Any],
+) -> None:
+    """A query is ha_search's scene search, which also reads the body of a
+    scene in ``configuration.yaml``, so its total is exact."""
+    await setup_scenes(hass, **scenes)
+    _hue_scene(hass, entity_registry)
+    await set_up_domain(hass, "llm", {})
+    tools = ConfigSceneTools(component_core_client)
+
+    shallow = await tools.ha_config_get_scene(query="northern lights")
+    deep = await tools.ha_config_get_scene(
+        query="northern lights", search_in_config=True
+    )
+    named = await tools.ha_config_get_scene(query="movie", search_in_config=True)
+    by_key = await tools.ha_config_get_scene(query="17000001")
+
+    assert shallow["scenes"] == []
+    (row,) = deep["scenes"]
+    assert (row["entity_id"], row["match_in_config"]) == ("scene.movie", True)
+    assert deep["total_is_exact"] is True
+    assert [row["entity_id"] for row in named["scenes"]] == ["scene.movie"]
+    assert [row["entity_id"] for row in by_key["scenes"]] == ["scene.movie"]
 
 
 @pytest.mark.usefixtures("stored")

@@ -1,11 +1,9 @@
 """Resolve search locations from live registries without a server dependency.
 
-Core's intent helpers decide which area or floor a name means; the close
-spellings, for a name Core matches with none, are this module's own.
+Core's intent helpers decide which area or floor a name means.
 """
 
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import Any
 
 from homeassistant.helpers.intent import find_areas, find_floors
@@ -87,14 +85,18 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
         )
         if not available
     ]
-    area_ids, warnings = _resolve_area_query(
-        areas,
-        floors,
-        query,
-        exact_areas=exact_areas,
-        exact_floors=exact_floors,
-        floor_registry_available=floors_available,
-    )
+    area_ids, warnings = exact_areas, []
+    if exact_areas and exact_floors:
+        warnings = [
+            f"'{query}' matches both an area and a floor; the exact area match was used."
+        ]
+    elif exact_floors:
+        area_ids = {key for key, area in areas.items() if area.floor_id in exact_floors}
+        names = ", ".join(floors[key].name or key for key in sorted(exact_floors))
+        warnings.append(
+            f"'{query}' is a floor, not an area — expanded to "
+            f"{len(area_ids)} area(s) on the matched floor(s) ({names})."
+        )
     location = SearchLocation(
         area_ids=area_ids,
         area_names=sorted(areas[area_id].name or area_id for area_id in area_ids),
@@ -126,108 +128,3 @@ def _entries(
         # This is a boundary around HA's evolving registry accessors. Preserve
         # the unavailable signal rather than converting an outage to no matches.
         return {}, set(), False
-
-
-def _values(registry_id: str, entry: Any) -> list[str]:
-    return [
-        registry_id.lower(),
-        entry.name.lower(),
-        *(alias.lower() for alias in entry.aliases),
-    ]
-
-
-def _ratio(query: str, value: str) -> int:
-    return int(SequenceMatcher(None, query, value, autojunk=False).ratio() * 100)
-
-
-def _partial_ratio(query: str, value: str) -> int:
-    if not query or not value:
-        return 0
-    shorter, longer = sorted((query, value), key=len)
-    return max(
-        _ratio(shorter, longer[start : start + len(shorter)])
-        for start in range(len(longer) - len(shorter) + 1)
-    )
-
-
-def _best_matches(registry: dict[str, Any], query: str) -> tuple[set[str], int]:
-    scores = {
-        registry_id: max(
-            (_ratio(query, value) for value in _values(registry_id, entry) if value),
-            default=0,
-        )
-        for registry_id, entry in registry.items()
-    }
-    best = max(scores.values(), default=0)
-    return (
-        {key for key, score in scores.items() if score == best} if best >= 80 else set()
-    ), best
-
-
-def _resolve_area_query(
-    areas: dict[str, Any],
-    floors: dict[str, Any],
-    query: str,
-    *,
-    exact_areas: set[str],
-    exact_floors: set[str],
-    floor_registry_available: bool,
-) -> tuple[set[str], list[str]]:
-    """Prefer exact areas, then exact/unique close floors, then fuzzy areas."""
-    if exact_areas:
-        warnings = (
-            [
-                f"'{query}' matches both an area and a floor; the exact area match was used."
-            ]
-            if exact_floors
-            else []
-        )
-        return exact_areas, warnings
-    if exact_floors:
-        return _expand_floors(areas, floors, exact_floors, query, fuzzy=False)
-    if not floor_registry_available:
-        return set(), [
-            (
-                f"Floor data is unavailable, so '{query}' was matched only "
-                "against exact area IDs, names, and aliases; close-spelling "
-                "matching was skipped. Retry, or pass an exact area_id from "
-                "ha_list_floors_areas."
-            )
-        ]
-    normalized = query.lower().strip()
-    near_floors, floor_score = _best_matches(floors, normalized)
-    _, area_score = _best_matches(areas, normalized)
-    if len(near_floors) > 1 and floor_score > area_score:
-        names = sorted(floors[key].name or key for key in near_floors)
-        return set(), [
-            (
-                f"'{query}' ambiguously matches multiple floors: "
-                f"{', '.join(names)}. Use an exact floor name or ID."
-            )
-        ]
-    if len(near_floors) == 1 and floor_score > area_score:
-        return _expand_floors(areas, floors, near_floors, query, fuzzy=True)
-    return {
-        key
-        for key, entry in areas.items()
-        if any(_partial_ratio(normalized, value) >= 80 for value in _values(key, entry))
-    }, []
-
-
-def _expand_floors(
-    areas: dict[str, Any],
-    floors: dict[str, Any],
-    floor_ids: set[str],
-    query: str,
-    *,
-    fuzzy: bool,
-) -> tuple[set[str], list[str]]:
-    area_ids = {key for key, area in areas.items() if area.floor_id in floor_ids}
-    names = ", ".join(floors[key].name or key for key in sorted(floor_ids))
-    suffix = " from a close spelling" if fuzzy else ""
-    return area_ids, [
-        (
-            f"'{query}' is a floor, not an area — expanded to "
-            f"{len(area_ids)} area(s) on the matched floor(s) ({names}){suffix}."
-        )
-    ]

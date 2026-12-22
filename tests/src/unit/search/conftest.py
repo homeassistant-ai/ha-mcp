@@ -1,0 +1,21 @@
+"""One frontend build for the search tests of a worker: a text search runs the
+installed frontend's own code, and indexing it for every test takes seconds."""
+
+from __future__ import annotations
+
+import pytest
+
+from .._card_definitions_core import cd, real_definitions
+
+
+@pytest.fixture(scope="session")
+def search_definitions() -> cd.CardDefinitions:
+    """Made before the test starts, so its engine's thread outlives the test."""
+    return real_definitions()
+
+
+@pytest.fixture(autouse=True)
+def _shared_frontend_build(
+    search_definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cd, "_definitions", search_definitions)

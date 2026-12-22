@@ -520,7 +520,7 @@
     "advanced.ipv6_allowed_networks.label": "Extra IPv6 networks allowed",
     "advanced.ipv6_allowed_networks.help": "IPv6 clients reach this server's own port only from the local network: loopback, link-local, unique local (fc00::/7) and the networks the Home Assistant host is directly connected to. IPv4 is unaffected. List other IPv6 networks to allow, separated by commas or new lines (for example 2001:db8:5::/48). Adding ::/0 allows every IPv6 client, including from the internet if your router lets inbound IPv6 through.",
     "advanced.fuzzy_threshold.label": "Fuzzy-search threshold",
-    "advanced.fuzzy_threshold.help": "Lower values allow looser entity matching.",
+    "advanced.fuzzy_threshold.help": "Lower values allow looser entity matching. Applies only without the HA-MCP component; with it, Home Assistant's own search decides.",
     "advanced.automation_config_time_budget.label": "Automation config time budget (s)",
     "advanced.automation_config_time_budget.help": "Maximum time deep search spends fetching automation configs.",
     "advanced.script_config_time_budget.label": "Script config time budget (s)",

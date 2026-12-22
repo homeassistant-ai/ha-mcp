@@ -1,0 +1,315 @@
+"""``ha_search`` answers from Home Assistant's own searches, through the tool on
+a real ``hass`` with the component.
+
+The frontend's entity search gives typo matches, Core's ``search__search`` the
+names, aliases and disabled entities, and Core's registries the entities of a
+matched area.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+import quickjs
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
+from homeassistant.setup import async_setup_component
+
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.rest_client import HomeAssistantClient
+
+from .._card_definitions_core import cd
+from .._core_setup import add_test_entry
+from .._core_setup import set_up_domain as _set_up
+from .._search_tool import search_tools_on
+
+type Search = Callable[..., Awaitable[dict[str, Any]]]
+_USER = er.RegistryEntryDisabler.USER
+
+
+@pytest.fixture
+async def search(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Search:
+    for domain in ("llm", "search"):
+        assert await async_setup_component(hass, domain, {})
+    tools = search_tools_on(component_core_client, tmp_path, monkeypatch)
+
+    async def run(**params: Any) -> dict[str, Any]:
+        result: dict[str, Any] = await tools.ha_search(**params)
+        return result
+
+    return run
+
+
+def _ids(result: dict[str, Any]) -> list[str]:
+    return [hit["entity_id"] for hit in result["entities"]]
+
+
+async def test_disabled_by_alone_lists_the_disabled_entities(
+    search: Search, entity_registry: er.EntityRegistry
+) -> None:
+    """The call #3354 asks for; neither entity has a device."""
+    for name, reason in (
+        ("by_hand", _USER),
+        ("by_core", er.RegistryEntryDisabler.HASS),
+    ):
+        entity_registry.async_get_or_create(
+            "sensor", "test", name, suggested_object_id=name, disabled_by=reason
+        )
+
+    result = await search(include_disabled=True, disabled_by="user")
+
+    assert _ids(result) == ["sensor.by_hand"]
+    assert result["entities"][0]["disabled_by"] == "user"
+
+
+async def test_a_typo_finds_the_entity_by_default(
+    hass: HomeAssistant, search: Search
+) -> None:
+    hass.states.async_set("light.bed_light", "on", {"friendly_name": "Bed Light"})
+    hass.states.async_set("lock.front", "locked", {"friendly_name": "Front door"})
+
+    result = await search(query="bed ligt")
+
+    assert _ids(result) == ["light.bed_light"]
+    assert not {"score", "match_type"} & set(result["entities"][0])
+
+
+async def test_an_alias_finds_the_entity(
+    hass: HomeAssistant, search: Search, entity_registry: er.EntityRegistry
+) -> None:
+    entry = entity_registry.async_get_or_create(
+        "light", "test", "bed", suggested_object_id="bed"
+    )
+    entity_registry.async_update_entity(entry.entity_id, aliases=["Zorblamp"])
+    hass.states.async_set(entry.entity_id, "on", {"friendly_name": "Bed"})
+
+    assert _ids(await search(query="zorblamp")) == ["light.bed"]
+
+
+@pytest.mark.parametrize("by", ["query", "area_filter"])
+async def test_an_area_lists_its_diagnostic_and_disabled_entities(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    by: str,
+) -> None:
+    """Core's target lookup leaves both out by default."""
+    area = area_registry.async_create("Conservatory")
+    config_entry = add_test_entry(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "d")}, name="Hub"
+    )
+    device_registry.async_update_device(device.id, area_id=area.id)
+    for name, extra in (
+        ("battery", {"entity_category": er.EntityCategory.DIAGNOSTIC}),
+        ("spare", {"disabled_by": _USER}),
+    ):
+        entity_registry.async_get_or_create(
+            "sensor",
+            "test",
+            name,
+            suggested_object_id=name,
+            device_id=device.id,
+            config_entry=config_entry,
+            **extra,
+        )
+    hass.states.async_set("sensor.battery", "80")
+
+    result = await search(**{by: "Conservatory"}, include_disabled=True)
+
+    assert sorted(_ids(result)) == ["sensor.battery", "sensor.spare"]
+
+
+async def test_a_scene_is_found_by_the_name_home_assistant_shows(
+    hass: HomeAssistant, search: Search, entity_registry: er.EntityRegistry
+) -> None:
+    await _set_up(
+        hass, "scene", [{"id": "scn-1", "name": "Movie Night", "entities": {}}]
+    )
+    entity_registry.async_update_entity("scene.movie_night", name="Cinema Zed")
+    await hass.async_block_till_done()
+
+    result = await search(query="cinema zed", search_types=["scene"])
+
+    assert [hit["entity_id"] for hit in result["scenes"]] == ["scene.movie_night"]
+
+
+async def test_disabled_by_skips_the_configuration_search_and_says_so(
+    hass: HomeAssistant, search: Search
+) -> None:
+    await _set_up(
+        hass, "scene", [{"id": "scn-1", "name": "Movie Night", "entities": {}}]
+    )
+
+    result = await search(query="movie", disabled_by="integration")
+
+    assert not result.get("scenes")
+    assert any("disabled_by" in warning for warning in result["warnings"])
+
+
+@pytest.fixture
+async def entities_page(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    label_registry: lr.LabelRegistry,
+) -> dict[str, str]:
+    """One entity per filter of Settings > Entities, and one outside the registry."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    entry = add_test_entry(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "box")}
+    )
+    label = label_registry.async_create("Night")
+
+    def add(name: str, platform: str = "other", **given: Any) -> str:
+        entity_id = entity_registry.async_get_or_create(
+            "sensor", platform, name, suggested_object_id=name, **given
+        ).entity_id
+        if "disabled_by" not in given:
+            hass.states.async_set(entity_id, "1")
+        return entity_id
+
+    add("boxed", device_id=device.id, config_entry=entry)
+    add("labelled")
+    entity_registry.async_update_entity("sensor.labelled", labels={label.label_id})
+    add("warm", original_device_class="temperature")
+    hass.states.async_set("sensor.warm", "20", {"device_class": "temperature"})
+    add("spoken")
+    async_expose_entity(hass, "conversation", "sensor.spoken", True)
+    add("off", disabled_by=_USER)
+    add("concealed", hidden_by=er.RegistryEntryHider.USER)
+    add("gone")
+    hass.states.async_set("sensor.gone", "unavailable", {"restored": True})
+    hass.states.async_set("sensor.loose", "1")
+    return {"device": device.id, "label": label.label_id}
+
+
+_LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose"}
+
+
+@pytest.mark.parametrize(
+    ("filters", "expected"),
+    [
+        ({"device_filter": "device"}, {"boxed"}),
+        ({"label_filter": "label"}, {"labelled"}),
+        ({"device_class_filter": "temperature"}, {"warm"}),
+        ({"integration_filter": "test"}, {"boxed"}),
+        ({"voice_assistant_filter": "conversation"}, {"spoken"}),
+        ({"voice_assistant_filter": "cloud.alexa"}, set()),
+        ({"status_filter": "available"}, _LIVE),
+        ({"status_filter": "unavailable"}, {"gone"}),
+        ({"status_filter": "restored"}, {"gone"}),
+        ({"status_filter": "enabled"}, _LIVE | {"gone"}),
+        ({"status_filter": "disabled"}, {"off"}),
+        ({"status_filter": "visible"}, _LIVE - {"concealed"} | {"gone"}),
+        ({"status_filter": "hidden"}, {"concealed"}),
+        ({"status_filter": "readonly"}, {"loose"}),
+        ({"status_filter": "available", "integration_filter": "test"}, {"boxed"}),
+    ],
+)
+async def test_the_filters_of_the_entities_page(
+    search: Search,
+    entities_page: dict[str, str],
+    filters: dict[str, str],
+    expected: set[str],
+) -> None:
+    """Each works without a query and counts only what it keeps."""
+    given = {name: entities_page.get(value, value) for name, value in filters.items()}
+
+    result = await search(domain_filter="sensor", **given)
+    alone = await search(**given, limit=1)
+
+    assert set(_ids(result)) == {f"sensor.{name}" for name in expected}
+    assert result["entity_total_matches"] == len(expected)
+    assert len(alone["entities"]) == min(1, len(expected))
+
+
+@pytest.mark.parametrize(
+    ("filters", "listed"),
+    [
+        ({"status_filter": "asleep"}, "restored"),
+        ({"voice_assistant_filter": "hal"}, "conversation"),
+    ],
+)
+async def test_an_unknown_choice_is_refused_with_the_list(
+    search: Search, filters: dict[str, str], listed: str
+) -> None:
+    with pytest.raises(ToolError, match=listed):
+        await search(**filters)
+
+
+async def test_the_filters_take_the_pages_own_reading(
+    hass: HomeAssistant,
+    search: Search,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """A device brings its child devices' entities, a device class is the
+    state's, and an entity without a source belongs to its own domain."""
+    entry = add_test_entry(hass)
+    strip = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "strip")}
+    )
+    socket = device_registry.async_get_or_create_child(
+        config_entry_id=entry.entry_id,
+        identifiers={("test", "socket")},
+        parent_device_id=strip.id,
+    )
+    for name, device_id, reason in (
+        ("power", strip.id, _USER),
+        ("on", socket.id, None),
+    ):
+        entity_registry.async_get_or_create(
+            "sensor",
+            "test",
+            name,
+            suggested_object_id=name,
+            config_entry=entry,
+            device_id=device_id,
+            disabled_by=reason,
+            original_device_class="power",
+        )
+    hass.states.async_set("sensor.on", "1", {"device_class": "power"})
+    hass.states.async_set("light.loose", "on")
+
+    device = await search(device_filter=strip.id, include_disabled=True)
+    device_class = await search(device_class_filter="power", include_disabled=True)
+    integration = await search(integration_filter="light")
+
+    assert set(_ids(device)) == {"sensor.power", "sensor.on"}
+    assert _ids(device_class) == ["sensor.on"]
+    assert _ids(integration) == ["light.loose"]
+
+
+async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
+    hass: HomeAssistant,
+    search: Search,
+    search_definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_: Any, **__: Any) -> None:
+        raise quickjs.JSException("out of memory")
+
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    monkeypatch.setattr(search_definitions, "_js", fail)
+
+    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
+
+    assert result["entities"] == [{"entity_id": "light.lamp"}]
+    assert result["partial"] is True
+    assert result["partial_reason"].count("out of memory") == 2

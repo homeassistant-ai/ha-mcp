@@ -9,7 +9,7 @@ server uses them only when the component's version equals its own.
   cached probe tells the server whether the component is installed and of its
   own version.
 * ``ha_mcp_tools/search`` — a unified in-process search over live registries and
-  states, joined and scored, mirroring today's ``ha_search`` response envelope.
+  states, in the ``ha_search`` response envelope.
   ``result_fields`` opts in to generic group metadata. It resolves areas and
   floors, filters states before pagination, and serves queryless listings and
   windows beyond the advisory limit.

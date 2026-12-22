@@ -584,14 +584,13 @@ async def test_enrich_of_no_ids_is_empty(
 async def test_enrich_and_search_name_an_entity_alike(
     component_ws: MockHAClientWebSocket, enrich_home: None
 ) -> None:
-    """For an entity without a device, whose labels search adds."""
     enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
     search = await ws_result(
         component_ws, "ha_mcp_tools/search", query="light.lamp", search_types=["entity"]
     )
 
     (hit,) = search["entities"]
-    shared = enriched.keys() - {"effective_area_id", "full_name", "has_entity_name"}
+    shared = enriched.keys() & hit.keys()
     assert {key: hit[key] for key in shared} == {key: enriched[key] for key in shared}
     # Both carry the name Core composes: search as name, enrich as full_name.
     assert hit["name"] == enriched["full_name"]

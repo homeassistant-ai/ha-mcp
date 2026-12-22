@@ -674,6 +674,11 @@ exceptions:
   symbol: SearchLocation.add_unavailable
   expr: 'self.warnings.append(f"Location filtering is incomplete: unavailable {'', ''.join(added)} registry data; matches may be missing.")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: custom_components/ha_mcp_tools/search_locations.py
+  rule: result-prose
+  symbol: resolve_search_location
+  expr: 'warnings.append(f"''{query}'' is a floor, not an area — expanded to {len(area_ids)} area(s) on the matched floor(s) ({names}).")'
+  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: custom_components/ha_mcp_tools/server_pin.py
   rule: string-list
   symbol: <module>
@@ -739,11 +744,6 @@ exceptions:
   symbol: <module>
   expr: _PRODUCT_NAME = ['home', 'assistant']
   reason: 'HA-MCP heuristic: product-name words a hidden-reference match ignores.'
-- path: custom_components/ha_mcp_tools/websocket_api/search.py
-  rule: core-value
-  symbol: _registry_enrichment
-  expr: ('name_by_user', 'name', 'manufacturer', 'model')
-  reason: 'HA-MCP search corpus: which device fields a query is matched against.'
 - path: custom_components/ha_mcp_tools/websocket_api/search.py
   rule: string-list
   symbol: <module>
@@ -3235,20 +3235,10 @@ exceptions:
   expr: _PAYLOAD_KEYS = frozenset({'data', 'data_template', 'event_data', 'event_data_template', 'variables', 'for_each'})
   reason: 'HA-MCP safety guard for run_sequence (ha_call_service''s policy): the action-name walk skips these data positions and descends into every other key, so a new Core key can only add a refusal; Core has no marker for them.'
 - path: src/ha_mcp/tools/search/component.py
-  rule: core-value
-  symbol: ComponentSearchMixin._send_component_search
-  expr: req.disabled_by is not None
-  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
-- path: src/ha_mcp/tools/search/component.py
   rule: result-prose
   symbol: _component_listing_metadata
   expr: 'payload[''message''] = f''No {qualifier}entities found in area: {area}'''
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/search/component.py
-  rule: string-list
-  symbol: <module>
-  expr: '_SHAPED_KEYS = frozenset({''alias'', ''name'', ''friendly_name'', ''entity_id'', ''entry_id'', ''config'', ''options'', ''config_hint''})'
-  reason: Keys of the component's search record that ha_search renames or shapes into its own result.
 - path: src/ha_mcp/tools/search/entities.py
   rule: core-value
   symbol: EntityEnrichmentMixin._fetch_entity_enrichment
@@ -3353,7 +3343,7 @@ exceptions:
   rule: core-value
   symbol: search_registry_names
   expr: '{''area'', ''floor'', ''label''}'
-  reason: Registry kinds the component's own name search serves.
+  reason: 'HA-MCP visibility policy: the types of Core''s name search that name no entity, which the entity filter leaves alone.'
 - path: src/ha_mcp/tools/search/registry_names.py
   rule: refusal
   symbol: search_registry_names
@@ -5465,11 +5455,6 @@ exceptions:
   expr: 'create_error_response(code=ErrorCode.SERVICE_CALL_FAILED, message=''Home Assistant reported the resource was created but returned no resource_id, so it cannot be updated or deleted by this tool'', context={''action'': action}, suggestions=[''Run ha_config_list_dashboard_resources() to locate the resource and confirm whether it was created''])'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_search.py
-  rule: core-value
-  symbol: SearchTools.ha_search
-  expr: disabled_by is not None
-  reason: Whether the caller set ha_search's own disabled_by parameter; the component checks its value against Core's RegistryEntryDisabler.
-- path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: SearchTools.ha_get_overview
   expr: create_validation_error(str(exc), parameter='domains')
@@ -5502,7 +5487,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_search.py
   rule: refusal
   symbol: SearchTools.ha_search
-  expr: create_validation_error('ha_search requires a non-empty query, or one of domain_filter / area_filter / state_filter to enumerate.', parameter='query')
+  expr: create_validation_error('ha_search requires a non-empty query, or one of domain_filter / area_filter / state_filter / disabled_by or another entity filter to enumerate.', parameter='query')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_search.py
   rule: refusal

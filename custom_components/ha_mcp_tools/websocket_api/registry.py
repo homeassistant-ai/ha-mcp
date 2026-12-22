@@ -155,35 +155,6 @@ def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
     return view.device.async_get(device_id, include_composite_devices=False)
 
 
-def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
-    if area_id is None:
-        return None
-    area = _call_lookup(view, "area", "async_get_area", area_id)
-    name = getattr(area, "name", None) if area is not None else None
-    return str(name) if name else None
-
-
-def _floor_name_for_area(view: _RegistryView, area_id: str | None) -> str | None:
-    if area_id is None:
-        return None
-    area = _call_lookup(view, "area", "async_get_area", area_id)
-    floor_id = getattr(area, "floor_id", None) if area is not None else None
-    if floor_id is None:
-        return None
-    floor = _call_lookup(view, "floor", "async_get_floor", floor_id)
-    name = getattr(floor, "name", None) if floor is not None else None
-    return str(name) if name else None
-
-
-def _label_names(view: _RegistryView, label_ids: Any) -> list[str]:
-    names: list[str] = []
-    for label_id in sorted(label_ids or []):
-        label = _call_lookup(view, "label", "async_get_label", label_id)
-        name = getattr(label, "name", None) if label is not None else None
-        names.append(str(name) if name else str(label_id))
-    return names
-
-
 def _call_lookup(view: _RegistryView, registry_name: str, method: str, key: str) -> Any:
     registry = getattr(view, registry_name)
     if registry is None:

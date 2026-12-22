@@ -6,7 +6,7 @@ the component and legacy search routes.
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ...errors import create_validation_error
@@ -149,7 +149,8 @@ _ALWAYS_KEEP_PROJECTION: frozenset[str] = frozenset(
         # ``["Kitchen", "Kitchen Pantry"]``). Surfaces which areas the
         # search actually scanned — caller value beyond the input echo.
         "area_names",
-        # Entity-branch internal mode label ("exact_match", "fuzzy_search",
+        # Entity-branch internal mode label ("name_search" with the
+        # component, "exact_match" or "fuzzy_search" without it,
         # "area_only", "area_filtered_query", "domain_listing",
         # "state_listing"). E2E tests
         # pin its presence at 17+ assertion sites — callers verifiably
@@ -244,7 +245,7 @@ def _project_response_fields(
 
 _INTENT_SKIP_WARNING: str = (
     "config-body search skipped: domain_filter / area_filter / "
-    "state_filter signals entity-only intent. To search config bodies, "
+    "state_filter / disabled_by or another entity filter signals entity-only intent. To search config bodies, "
     "use the corresponding get/list tool or repeat the query without "
     "entity filters."
 )
@@ -313,20 +314,22 @@ def _compute_eligibility(
     area_filter_text: str,
     state_filter_text: str,
     explicit_config_only: bool,
+    entity_filters: bool = False,
 ) -> tuple[bool, bool, bool]:
     """Decide which sub-search branches the orchestrator should fan out to.
 
     Returns ``(registry_eligible, body_eligible, body_skipped_by_intent_gate)``:
 
     - ``registry_eligible``: the entity-registry branch runs whenever any of
-      ``query`` / ``domain_filter`` / ``area_filter`` / ``state_filter`` is set,
+      ``query`` / ``domain_filter`` / ``area_filter`` / ``state_filter`` /
+      ``entity_filters`` (``disabled_by``, ``status_filter``, …) is set,
       except when the caller pinned config-only via an explicit ``search_types``.
       ``state_filter`` alone is sufficient — it enumerates every entity in that
       state (issue #2002), mirroring the ``domain_filter``-only listing mode.
     - ``body_eligible``: the config-body branch runs only when a ``query``
       term is set AND the caller's inputs do not signal entity-only intent.
       "Entity-only intent" = any of ``domain_filter`` / ``area_filter`` /
-      ``state_filter`` is set; the caller is scoping to entities, so the
+      ``state_filter`` / ``entity_filters`` is set; the caller is scoping to entities, so the
       heavy config-body search would be wasted work (BAT-verified pattern).
       The gate is overridden by an explicit ``search_types`` pin.
     - ``body_skipped_by_intent_gate``: True when ``body_eligible`` was
@@ -335,11 +338,15 @@ def _compute_eligibility(
       surfaces a warning in this case so callers can opt back in.
     """
     any_registry_input = bool(
-        query_text or domain_filter_text or area_filter_text or state_filter_text
+        query_text
+        or domain_filter_text
+        or area_filter_text
+        or state_filter_text
+        or entity_filters
     )
     registry_eligible = any_registry_input and not explicit_config_only
     entity_intent_signal = bool(
-        domain_filter_text or area_filter_text or state_filter_text
+        domain_filter_text or area_filter_text or state_filter_text or entity_filters
     )
     body_eligible_unguarded = bool(query_text)
     body_eligible = body_eligible_unguarded and (
@@ -650,7 +657,7 @@ class _ResolvedSearch:
     body_skipped_by_intent_gate: bool
     entry_references: bool = False
     include_disabled: bool = False
-    disabled_by: str | None = None
+    entity_filters: dict[str, str] = field(default_factory=dict)
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

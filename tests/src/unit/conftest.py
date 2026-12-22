@@ -293,6 +293,15 @@ def _ssl_without_truststore_injection() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_frontend_engine_kept_by_the_test() -> Iterator[None]:
+    """Core's test plugin ends the threads a test started, the frontend
+    engine's among them; the next test on the worker builds its own."""
+    yield
+    if cards := sys.modules.get("custom_components.ha_mcp_tools.card_definitions"):
+        cards.reset_card_definitions_state()
+
+
+@pytest.fixture(autouse=True)
 def _clear_update_check_memo():
     """Clear ``get_update_info``'s in-memory ``lru_cache`` before each test.
 

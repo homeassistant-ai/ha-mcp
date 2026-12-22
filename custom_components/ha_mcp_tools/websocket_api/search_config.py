@@ -6,14 +6,12 @@ from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from homeassistant.core import HomeAssistant
-from homeassistant.loader import async_get_loaded_integration
 
 from ..helper_collections import collection_owner, storage_helper_domains
 from .constants import (
     ENTITY_COMPONENTS_KEY,
     FLOW_HELPER_DOMAINS,
     MAX_BODY_BYTES,
-    SEARCH_TYPE_SCENE,
 )
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM
 from .registry import (
@@ -24,37 +22,59 @@ from .registry import (
     _reg_entity_id,
     _RegistryView,
 )
-from .search_score import _config_score
+from .search_sources import core_matches
 from .secrets import _scrub_secret_values
 
 
+def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool:
+    """Whether a key or value anywhere in ``data`` contains the query.
+
+    A string equal to a resolved ``!secret`` never matches, so a search cannot
+    confirm a guessed secret.
+    """
+    if isinstance(data, Mapping):
+        return any(
+            query_lower in str(key).lower()
+            or contains(value, query_lower, secret_values)
+            for key, value in data.items()
+        )
+    if isinstance(data, (list, tuple)):
+        return any(contains(item, query_lower, secret_values) for item in data)
+    if data is None or (isinstance(data, str) and data in secret_values):
+        return False
+    return query_lower in str(data).lower()
+
+
 # --- Config surfaces (automation/script/scene) -------------------------------
+_ID_KEYS = {"automation": "id", "script": "script_id", "scene": "scene_id"}
+
+
 def search_config_surface(
     hass: HomeAssistant,
-    view: _RegistryView,
     domain: str,
     query_lower: str,
     *,
     match_all: bool,
-    exact: bool,
     partial_reasons: list[str],
     diagnostics: dict[str, int],
+    include_config: bool,
     saved_bodies: dict[str, dict[str, Any]] | None,
     references: set[str],
+    configs: Mapping[str, dict[str, Any]],
     secret_values: frozenset[str] = frozenset(),
-    scene_configs: Mapping[str, dict[str, Any]] | None = None,
     omit: Callable[[Any], bool] | None = None,
 ) -> list[dict[str, Any]]:
-    """Score one config domain's loaded entities (raw_config indexed, not emitted for YAML).
-
-    A scene is matched on ``scene_configs``, Core's configuration of it; one
-    without is matched on its entity ID and name.
+    """One config domain's loaded entities that the query finds: by name as
+    Core's name search finds them, or by text in ``configs``, the
+    configurations Core returns (searched, not emitted).
 
     An entity in ``references`` (Core's Related set) is listed even when its
     text does not match.
 
     ``omit`` is the enforcing search's test for a record that names a hidden
-    entity (``hidden_reference._hidden_reference_test``); such a record is left out.
+    entity (``hidden_reference._hidden_reference_test``); such a record is left
+    out. It also reads the running configuration, which holds the entities a
+    blueprint names itself; Core returns only the blueprint's inputs.
     """
     component = hass.data.get(domain) if getattr(hass, "data", None) else None
     entities = getattr(component, "entities", None)
@@ -64,91 +84,48 @@ def search_config_surface(
         )
         return []
 
-    name_key = "name" if domain == SEARCH_TYPE_SCENE else "alias"
+    named = set() if match_all else set(core_matches(hass, query_lower, domain, False))
     results: list[dict[str, Any]] = []
     for entity in entities:
-        entity_id = getattr(entity, "entity_id", None)
-        if not entity_id:
+        entity_id = entity.entity_id
+        config = configs.get(entity_id)
+        match_in_name = entity_id in named
+        match_in_config = not match_all and contains(config, query_lower, secret_values)
+        if not (
+            match_all or match_in_name or match_in_config or entity_id in references
+        ):
             continue
-        name, item_id, config_dict = _extract_config(domain, entity, scene_configs)
-
-        if match_all:
-            score: int | None = 100
-            match_in_name = False
-            match_in_config = False
-        else:
-            scored = _config_score(
-                query_lower,
-                entity_id,
-                name,
-                config_dict,
-                exact=exact,
-                secret_values=secret_values,
-            )
-            if scored is None and entity_id not in references:
-                continue
-            score, match_in_name, match_in_config = scored or (100, False, False)
+        state = hass.states.get(entity_id)
+        name = state.name if state else entity_id
+        item_id = entity.unique_id or (config or {}).get("id")
         # Search matches the running configuration. Return the editor's saved
         # definition by ID; Core can normalize action syntax during loading.
-        config_out = saved_bodies.get(item_id) if saved_bodies and item_id else None
-        if omit is not None and omit((entity_id, name, config_dict, config_out)):
+        body = saved_bodies.get(str(item_id)) if saved_bodies and item_id else None
+        running = getattr(entity, "raw_config", None)
+        if omit is not None and omit((entity_id, name, config, running, body)):
             continue
 
-        missing_editor_body = saved_bodies is not None and config_out is None
-        if config_out is not None:
-            if _too_large(config_out):
-                partial_reasons.append(f"{domain} {entity_id} body omitted (too large)")
-                config_out = None
-            else:
-                config_out = _scrub_secret_values(config_out, secret_values)
-
         rec: dict[str, Any] = {
-            "id": item_id,
             "entity_id": entity_id,
-            name_key: name,
-            "score": score,
+            _ID_KEYS[domain]: str(item_id) if item_id is not None else None,
+            "friendly_name": name,
             "match_in_name": match_in_name,
             "match_in_config": match_in_config,
             "match_in_references": entity_id in references,
-            "config": config_out,
         }
-        if missing_editor_body:
-            rec["config_hint"] = (
-                "Search could not find a saved editor definition for this match. "
-                "For a YAML package, use ha_config_get_yaml on the package file "
-                "if that tool is available."
-            )
+        if include_config:
+            if saved_bodies is not None and body is None:
+                rec["config_hint"] = (
+                    "Search could not find a saved editor definition for this match. "
+                    "For a YAML package, use ha_config_get_yaml on the package file "
+                    "if that tool is available."
+                )
+            if body is not None and _too_large(body):
+                partial_reasons.append(f"{domain} {entity_id} body omitted (too large)")
+                body = None
+            rec["config"] = _scrub_secret_values(body, secret_values) or None
         results.append(rec)
     return results
-
-
-def _extract_config(
-    domain: str, entity: Any, scene_configs: Mapping[str, dict[str, Any]] | None
-) -> tuple[str, str | None, dict[str, Any] | None]:
-    """Return (display_name, item_id, config_dict) for a config entity.
-
-    Uses defensive getattr because the exact accessor can drift across core
-    versions: automation/script expose ``raw_config``. A scene's
-    ``config_dict`` is its configuration from Core's ``scene__get_config``
-    tool, used to match, to find its id and name, and for the enforcing
-    search's hidden-reference test; it is never sent (see
-    :func:`search_config_surface`).
-    """
-    entity_id = getattr(entity, "entity_id", "") or ""
-    name = getattr(entity, "name", None) or entity_id
-    unique_id = getattr(entity, "unique_id", None)
-
-    if domain == SEARCH_TYPE_SCENE:
-        config_dict = (scene_configs or {}).get(entity_id)
-        if config_dict is not None and config_dict.get("name"):
-            name = str(config_dict["name"])
-    else:
-        raw = getattr(entity, "raw_config", None)
-        config_dict = dict(raw) if isinstance(raw, dict) else None
-    item_id = unique_id
-    if item_id is None and config_dict is not None:
-        item_id = config_dict.get("id")
-    return str(name), (str(item_id) if item_id is not None else None), config_dict
 
 
 def _too_large(config_dict: dict[str, Any]) -> bool:
@@ -217,16 +194,6 @@ def _entity_configs(hass: HomeAssistant, domains: Iterable[str]) -> dict[str, An
     return configs
 
 
-def _helper_collection_types(hass: HomeAssistant) -> set[str]:
-    """The built-in storage helpers Core runs right now. A custom one is left
-    out: nothing here knows which of its fields hold credentials."""
-    return {
-        domain
-        for domain in storage_helper_domains(hass)
-        if async_get_loaded_integration(hass, domain).is_built_in
-    }
-
-
 def _helper_bodies(
     hass: HomeAssistant, view: _RegistryView, domains: Iterable[str]
 ) -> dict[str, Any]:
@@ -247,7 +214,6 @@ def _search_helpers(
     query_lower: str,
     *,
     match_all: bool,
-    exact: bool,
     include_config: bool,
     references: set[str],
     secret_values: frozenset[str] = frozenset(),
@@ -261,7 +227,7 @@ def _search_helpers(
     such as a UI group by its config entry, is marked ``match_in_references``.
 
     An entry of a custom-only domain is matched on its title only and emitted with
-    ``options: None`` and ``options_withheld`` (see
+    ``config: None`` and ``options_withheld`` (see
     ``flow_domains._flow_helper_domains``). ``omit`` leaves out a helper that
     names a hidden entity (see :func:`search_config_surface`).
     """
@@ -273,8 +239,11 @@ def _search_helpers(
     # + ``initial``, …), falling back to the live state attributes for a helper
     # with no config (see _helper_bodies). The name still comes from the CURRENT
     # friendly_name, not the creation-time storage name.
-    collection_domains = _helper_collection_types(hass)
+    collection_domains = storage_helper_domains(hass)
     bodies = _helper_bodies(hass, view, collection_domains)
+    named = (
+        set() if match_all else set(core_matches(hass, query_lower, "entity", False))
+    )
     for state in _iter_states(hass):
         entity_id = getattr(state, "entity_id", "") or ""
         domain = entity_id.split(".")[0] if "." in entity_id else ""
@@ -288,22 +257,10 @@ def _search_helpers(
             body = _plainify(stored)
         else:
             body = dict(attrs) if isinstance(attrs, Mapping) else {}
-        if match_all:
-            score: int | None = 100
-            match_in_name = False
-            match_in_config = False
-        else:
-            scored = _config_score(
-                query_lower,
-                entity_id,
-                name,
-                body,
-                exact=exact,
-                secret_values=secret_values,
-            )
-            if scored is None:
-                continue
-            score, match_in_name, match_in_config = scored
+        match_in_name = entity_id in named
+        match_in_config = not match_all and contains(body, query_lower, secret_values)
+        if not (match_all or match_in_name or match_in_config):
+            continue
         if omit is not None and omit((entity_id, name, body)):
             continue
         results.append(
@@ -313,10 +270,10 @@ def _search_helpers(
                 "object_id": object_id,
                 "name": name,
                 "kind": "collection",
-                "score": score,
                 "match_in_name": match_in_name,
                 "match_in_config": match_in_config,
-                "config": body if include_config else None,
+                "match_in_references": False,
+                **({"config": body or None} if include_config else {}),
             }
         )
 
@@ -325,7 +282,6 @@ def _search_helpers(
             hass,
             query_lower,
             match_all=match_all,
-            exact=exact,
             include_config=include_config,
             secret_values=secret_values,
             flow_domains=flow_domains,
@@ -355,10 +311,10 @@ def _search_helpers(
                 "name": name,
                 "helper_type": entity_id.partition(".")[0],
                 "kind": "reference",
-                "score": 100,
                 "match_in_name": False,
                 "match_in_config": False,
                 "match_in_references": True,
+                **({"config": None} if include_config else {}),
             }
         )
     return results
@@ -369,7 +325,6 @@ def _search_flow_helpers(
     query_lower: str,
     *,
     match_all: bool,
-    exact: bool,
     include_config: bool,
     secret_values: frozenset[str],
     flow_domains: frozenset[str],
@@ -397,40 +352,29 @@ def _search_flow_helpers(
             else {}
         )
         entry_id = getattr(entry, "entry_id", None)
-        if match_all:
-            score = 100
-            match_in_name = False
-            match_in_config = False
-        else:
-            scored = _config_score(
-                query_lower,
-                title,
-                title,
-                options,
-                exact=exact,
-                secret_values=secret_values,
-            )
-            if scored is None:
-                continue
-            score, match_in_name, match_in_config = scored
+        match_in_name = not match_all and query_lower in title.lower()
+        match_in_config = not match_all and contains(
+            options, query_lower, secret_values
+        )
+        if not (match_all or match_in_name or match_in_config):
+            continue
         if omit is not None and omit((title, options)):
             continue
         record: dict[str, Any] = {
-            "entity_id": None,
             "helper_type": domain,
             "entry_id": entry_id,
             "name": title,
             "kind": "flow",
-            "score": score,
             "match_in_name": match_in_name,
             "match_in_config": match_in_config,
-            # Data minimization: options only, never entry.data.
-            "options": (
-                _scrub_secret_values(_plainify(options), secret_values)
-                if include_config and domain not in custom_domains
-                else None
-            ),
+            "match_in_references": False,
         }
+        if include_config:
+            # Data minimization: options only, never entry.data. A custom
+            # domain's are empty here.
+            record["config"] = (
+                _scrub_secret_values(_plainify(options), secret_values) or None
+            )
         if domain in custom_domains:
             record["options_withheld"] = OPTIONS_WITHHELD_CUSTOM
         results.append(record)

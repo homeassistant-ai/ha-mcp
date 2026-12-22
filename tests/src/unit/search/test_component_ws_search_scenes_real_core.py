@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 from homeassistant.components.scene import DATA_COMPONENT, Scene
-from homeassistant.components.scene.llm import GetConfigTool
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import setup_test_component_platform
 from pytest_homeassistant.typing import MockHAClientWebSocket
@@ -53,7 +53,7 @@ async def test_a_scene_matches_by_name_and_never_sends_a_body(
     result = await _search(component_ws, query="movie", include_config=True)
 
     (hit,) = result["scenes"]
-    assert hit["name"] == "Movie Night"
+    assert hit["friendly_name"] == "Movie Night"
     assert "source" not in hit
     assert "config_hint" not in hit
     assert hit["match_in_name"] is True
@@ -105,9 +105,11 @@ async def test_a_value_a_scene_sets_is_matched_but_not_sent(
 class _IntegrationScene(Scene):
     """A scene from an integration, which Core gives no configuration."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, device: DeviceInfo | None = None) -> None:
         self._attr_name = name
         self._attr_unique_id = name
+        self._attr_has_entity_name = device is not None
+        self._attr_device_info = device
 
     async def async_activate(self, **kwargs: Any) -> None:
         """Not activated here."""
@@ -144,67 +146,40 @@ async def test_a_scene_from_an_integration_is_matched_on_its_name(
     assert result["partial"] is False
 
 
-async def test_a_configuration_core_refuses_marks_the_result_partial(
+async def test_a_renamed_scene_is_found_by_the_name_home_assistant_shows(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
-    monkeypatch: pytest.MonkeyPatch,
+    entity_registry: er.EntityRegistry,
 ) -> None:
-    """A scene Home Assistant keeps a configuration of, which Core's tool
-    still refuses, makes the result partial and names Core's reason."""
     await _set_up(
-        hass,
-        "scene",
-        [{"id": "scn-g", "name": "Evening", "entities": {"light.tv": "on"}}],
+        hass, "scene", [{"id": "scn-1", "name": "Movie Night", "entities": {}}]
+    )
+    entity_registry.async_update_entity("scene.movie_night", name="Cinema Zed")
+    await hass.async_block_till_done()
+
+    result = await _search(component_ws, query="cinema zed", search_types=["scene"])
+
+    (hit,) = result["scenes"]
+    assert (hit["entity_id"], hit["friendly_name"]) == (
+        "scene.movie_night",
+        "Cinema Zed",
     )
 
-    async def refuse(*_: Any) -> Any:
-        raise HomeAssistantError("boom")
 
-    monkeypatch.setattr(GetConfigTool, "async_call", refuse)
-
-    result = await _search(component_ws, query="light.tv")
-
-    assert result["partial"] is True
-    assert "scene.evening (boom)" in result["partial_reason"]
-
-
-async def test_an_enforced_search_names_no_hidden_scene_core_refuses(
-    hass: HomeAssistant,
-    component_ws: MockHAClientWebSocket,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_scene_on_a_device_is_found_by_the_name_home_assistant_shows(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
-    """With ``enforce``, a hidden scene whose configuration Core refuses is left
-    out of the partial reason; a visible one next to it is still named. Without
-    ``enforce`` the filter leaves the refusals alone, so the hidden scene is named
-    too."""
-    await _set_up(
-        hass,
-        "scene",
-        [
-            {"id": "scn-g", "name": "Evening", "entities": {"light.tv": "on"}},
-            {"id": "scn-m", "name": "Morning", "entities": {"light.tv": "on"}},
-        ],
-    )
-
-    async def refuse(*_: Any) -> Any:
-        raise HomeAssistantError("boom")
-
-    monkeypatch.setattr(GetConfigTool, "async_call", refuse)
+    """MQTT and Hue name a scene after its device: "Living Zquoom Relax"."""
+    await _set_up(hass, "scene", [])
+    device = DeviceInfo(identifiers={("test", "zquoom")}, name="Living Zquoom")
+    scene = _IntegrationScene("Relax", device)
+    setup_test_component_platform(hass, "scene", [scene], from_config_entry=True)
+    assert await hass.data[DATA_COMPONENT].async_setup_entry(add_test_entry(hass))
+    await hass.async_block_till_done()
 
     result = await _search(
-        component_ws,
-        query="light.tv",
-        visibility={"deny_entity_ids": ["scene.evening"], "enforce": True},
+        component_ws, query="living zquoom relax", search_types=["scene"]
     )
 
-    assert result["partial"] is True
-    assert "scene.morning (boom)" in result["partial_reason"]
-    assert "scene.evening" not in json.dumps(result)
-
-    unenforced = await _search(
-        component_ws,
-        query="light.tv",
-        visibility={"deny_entity_ids": ["scene.evening"]},
-    )
-
-    assert "scene.evening (boom)" in unenforced["partial_reason"]
+    (hit,) = result["scenes"]
+    assert hit["friendly_name"] == "Living Zquoom Relax"

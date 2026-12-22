@@ -26,10 +26,9 @@ from ..component_api import (
 from ..smart_search import DEFAULT_CONCURRENCY_LIMIT, DeepSearchMixin
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
+    _COMPONENT_RECORD_KEYS,
     _COMPOSED_NAME_FIELD,
-    _ENTITY_RECORD_KEYS,
     _registry_fields,
-    _requested_enrichment,
     _requested_membership,
 )
 from .legacy import LegacySearchMixin
@@ -53,79 +52,6 @@ from .response import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-# The record keys _normalize_component_config_record renames or shapes.
-_SHAPED_KEYS = frozenset(
-    {
-        "alias",
-        "name",
-        "friendly_name",
-        "entity_id",
-        "entry_id",
-        "config",
-        "options",
-        "config_hint",
-    }
-)
-
-
-def _normalize_component_config_record(
-    bucket: str, rec: dict[str, Any], include_config: bool
-) -> dict[str, Any]:
-    """Map one component config-bucket record into the MCP search response.
-
-    The component speaks HA-native vocabulary (automations/scripts carry an
-    ``alias``, scenes a ``name``, storage ids ride an ``id`` key, and records
-    add ``kind``/``object_id`` metadata). The legacy deep-search
-    records that agents, tests, and downstream consumers key on use
-    ``friendly_name`` plus per-bucket id keys (``script_id``/``scene_id``) —
-    so normalize here, at the single seam, rather than teaching the component
-    the MCP envelope's vocabulary. Keep the component's explanations for
-    missing editor bodies and withheld helper options. Every key not renamed
-    or shaped here passes through as the component sent it.
-
-    ``config`` key semantics mirror the legacy pipeline's include_config pop:
-    present (possibly ``None`` for YAML/name-only matches) when
-    ``include_config`` is True, absent otherwise. Flow-helper records carry
-    their body under ``options`` component-side (data-minimized
-    ``ConfigEntry.options``); legacy calls the same payload ``config``.
-    """
-    if bucket == "config_entries":
-        return dict(rec)
-    entity_id = rec.get("entity_id")
-    name = rec.get("alias") or rec.get("name") or rec.get("friendly_name")
-    out = {key: value for key, value in rec.items() if key not in _SHAPED_KEYS}
-    if bucket == "helpers":
-        if rec.get("kind") == "flow" or (entity_id is None and rec.get("entry_id")):
-            out["entry_id"] = rec.get("entry_id")
-        else:
-            out["entity_id"] = entity_id
-        out["helper_type"] = rec.get("helper_type")
-        out["name"] = name
-    else:
-        out["entity_id"] = entity_id
-        if bucket == "scripts":
-            out["script_id"] = out.pop("id", None)
-        elif bucket == "scenes":
-            out["scene_id"] = out.pop("id", None)
-        out["friendly_name"] = name if name is not None else entity_id
-    out["score"] = rec.get("score")
-    out["match_in_name"] = bool(rec.get("match_in_name"))
-    out["match_in_config"] = bool(rec.get("match_in_config"))
-    # True when Home Assistant's reference graph named this config as
-    # referencing the queried entity (#2258). Independent of
-    # ``match_in_config``: a config the graph confirms but whose body was
-    # unreadable carries this flag alone.
-    out["match_in_references"] = bool(rec.get("match_in_references"))
-    if include_config:
-        config = rec.get("config")
-        if config is None and "options" in rec:
-            config = rec.get("options")
-        out["config"] = config if config else None
-        if "config_hint" in rec:
-            out["config_hint"] = rec["config_hint"]
-    return out
 
 
 # What ``load_hidden_set`` says on the legacy route for the same failure.
@@ -182,7 +108,6 @@ def _build_component_search_request(
         search_types.extend(_component_body_search_types(req))
     request: dict[str, Any] = {
         "search_types": search_types,
-        "exact": req.exact_match,
         "include_hidden": req.include_hidden,
         "include_config": req.include_config,
         "limit": (req.offset + req.limit) if dashboard_split else req.limit,
@@ -198,14 +123,13 @@ def _build_component_search_request(
     domain_filter = _normalized_domain_filter(req.domain_filter)
     if domain_filter:
         request["domain_filter"] = domain_filter
-    area_filter = (req.area_filter or "").strip()
-    if area_filter:
-        request["area_filter"] = area_filter
-    state_filter = (req.state_filter or "").strip()
-    if state_filter:
-        request["state_filter"] = state_filter
-    if req.include_disabled:
-        request["include_disabled"] = True
+    optional = {
+        "area_filter": (req.area_filter or "").strip(),
+        "state_filter": (req.state_filter or "").strip(),
+        "include_disabled": req.include_disabled,
+        **req.entity_filters,
+    }
+    request.update({key: value for key, value in optional.items() if value})
     if req.entry_references and req.body_eligible and req.parsed_search_types is None:
         # The component's default surfaces include integration settings, which
         # it searches only when Core's valid_entity_id accepts the query.
@@ -244,9 +168,7 @@ def _dashboard_split_serviceable(req: _ResolvedSearch) -> bool:
 class _DashboardLeg:
     """The dashboards surface's contribution to a component-served ha_search.
 
-    ``records`` are legacy-shaped (``url_path`` / ``title`` /
-    ``score``), NOT component records — they never pass through
-    ``_normalize_component_config_record``. ``failed`` is the leg's own
+    ``records`` carry ``url_path`` / ``title``. ``failed`` is the leg's own
     "not scanned" count, reported with the deep path's wording. ``error`` is
     set only when the leg raised, in which case the bucket is empty and the
     response says so rather than reading as a clean zero.
@@ -286,8 +208,8 @@ def _apply_entity_window(req: _ResolvedSearch, windowed: dict[str, Any]) -> None
 def _merge_sort_key(record: dict[str, Any]) -> str:
     """Mirror of the component's ``_sort_key`` config tiebreak, dashboards added.
 
-    The component cuts its window with ``(-score, _sort_key)`` where
-    ``_sort_key`` is ``str(entity_id or id or name or "")``
+    The component cuts its window by ``_sort_key``,
+    ``str(entity_id or id or name or entry_id or "")``
     (``custom_components/ha_mcp_tools/websocket_api/search.py``); those fields ride
     the wire records unchanged, so the merge reproduces the exact order that
     decided window membership. Dashboard records are outside the component
@@ -309,21 +231,18 @@ def _merge_dashboard_window(
     component_result: dict[str, Any],
     dashboard_records: list[dict[str, Any]],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Page the window fetch and the dashboards leg as ONE score-sorted list.
+    """Page the window fetch and the dashboards leg as ONE sorted list.
 
-    The legacy contract is a global score sort across every config bucket, then
-    ``[offset : offset + limit]`` (``_deep._paginate_and_build_response``), so
+    The order is one sort across every config bucket, then
+    ``[offset : offset + limit]``, so
     the merged page has to be cut server-side. It is exact: the component
     fetched the whole ``[0, offset + limit)`` window of its own corpus, a
     superset of every component record that can reach the caller's page, and
     the leg returns its bucket unpaginated.
 
-    The cut uses the SAME total order that selected the window —
-    ``(-score, _merge_sort_key)``, mirroring the component's
-    ``(-score, _sort_key)`` — because window membership is decided by the
-    component's order: cutting the merge with any other order lets an
-    equal-score record at a window boundary repeat on one page and vanish
-    from the next as ``offset`` grows.
+    The cut uses the SAME order that selected the window, ``_merge_sort_key``
+    as the component's ``_sort_key``: any other lets a record at a window
+    boundary repeat on one page and vanish from the next as ``offset`` grows.
 
     Returns the component result rewritten for the caller's page — buckets
     sliced, entity records re-sliced, totals and ``*_has_more`` recomputed —
@@ -336,9 +255,7 @@ def _merge_dashboard_window(
         for record in _as_record_list(component_result.get(bucket))
     ]
     tagged.extend(("dashboards", record) for record in dashboard_records)
-    tagged.sort(
-        key=lambda item: (-(item[1].get("score") or 0), _merge_sort_key(item[1]))
-    )
+    tagged.sort(key=lambda item: _merge_sort_key(item[1]))
     page = tagged[req.offset : req.offset + req.limit]
 
     total = int(component_result.get("config_total_matches", 0) or 0) + len(
@@ -467,9 +384,7 @@ def _component_config_payload(
 ) -> dict[str, Any]:
     """Build the config-surface payload ``_apply_search_outcome`` consumes.
 
-    Component records are normalized into the legacy vocabulary; the
-    dashboards leg's records are already legacy-shaped, so they are attached
-    as-is (issue #2289).
+    The component's and the dashboards leg's records pass whole.
     """
     config_has_more = bool(component_result.get("config_has_more", False))
     payload: dict[str, Any] = {
@@ -482,10 +397,7 @@ def _component_config_payload(
     }
     for bucket in _CONFIG_BUCKETS:
         if bucket in component_result:
-            payload[bucket] = [
-                _normalize_component_config_record(bucket, rec, req.include_config)
-                for rec in _as_record_list(component_result.get(bucket))
-            ]
+            payload[bucket] = _as_record_list(component_result.get(bucket))
     if dashboard_leg is not None:
         payload["dashboards"] = dashboard_leg.records
     return payload
@@ -496,7 +408,7 @@ def _component_entity_search_mode(req: _ResolvedSearch) -> str:
     if (req.area_filter or "").strip():
         return "area_filtered_query" if req.query_text else "area_only"
     if req.query_text:
-        return "exact_match" if req.exact_match else "fuzzy_search"
+        return "name_search"
     return "domain_listing" if (req.domain_filter or "").strip() else "state_listing"
 
 
@@ -514,10 +426,6 @@ def _component_listing_metadata(
         if not payload["total_matches"]:
             qualifier = f"{domain} " if domain else ""
             payload["message"] = f"No {qualifier}entities found in area: {area}"
-    if not req.query_text:
-        match_type = "area_match" if area else payload["search_type"]
-        for entity in payload["results"]:
-            entity["match_type"] = match_type
 
 
 def _shape_component_search_response(
@@ -528,7 +436,7 @@ def _shape_component_search_response(
 ) -> dict[str, Any]:
     """Map an ``ha_mcp_tools/search`` result into the ha_search envelope.
 
-    The component returns per-surface records already scored and paginated
+    The component returns per-surface records already ordered and paginated
     (``entities`` + config buckets with ``*_total_matches`` / ``*_has_more``).
     Projection (``result_fields`` on entity records, ``fields`` on the
     response), by-domain grouping, and the flat pagination / partial-mirror
@@ -546,19 +454,16 @@ def _shape_component_search_response(
 
     if req.registry_eligible:
         parsed_result_fields = _parse_component_result_fields(req.result_fields)
-        # Base records contain the six documented keys plus Core's composed
+        # Base records contain the documented keys plus Core's composed
         # name where the entity has one.
-        # Requested enrichment fields retain the component's
-        # area/floor/labels/aliases registry join; requested membership fields
-        # append its opt-in state-derived metadata.
+        # Requested membership fields append its opt-in metadata.
         membership = _requested_membership(parsed_result_fields)
         # An entity outside the registry has no registry fields.
         registry_fields = _registry_fields(parsed_result_fields)
         record_keys = (
-            *_ENTITY_RECORD_KEYS,
+            *_COMPONENT_RECORD_KEYS,
             _COMPOSED_NAME_FIELD,
             "disabled_by",
-            *_requested_enrichment(parsed_result_fields),
             *membership,
             *registry_fields,
         )
@@ -877,7 +782,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         try:
             records, failed = await self._smart_tools.search_dashboards_surface(
                 req.query_text.lower(),
-                req.exact_match,
+                True,
                 semaphore,
                 include_config=req.include_config,
             )
@@ -886,7 +791,13 @@ class ComponentSearchMixin(LegacySearchMixin):
             # ``str(asyncio.TimeoutError())`` is "" — fall back to the type name
             # so the errors[] entry never reads "dashboards: ".
             return _DashboardLeg(records=[], error=str(exc) or type(exc).__name__)
-        return _DashboardLeg(records=list(records), failed=failed)
+        return _DashboardLeg(
+            records=[
+                {key: value for key, value in record.items() if key != "score"}
+                for record in records
+            ],
+            failed=failed,
+        )
 
     async def _send_component_search(
         self,
@@ -909,6 +820,4 @@ class ComponentSearchMixin(LegacySearchMixin):
         request = _build_component_search_request(req, dashboard_split=dashboard_split)
         if visibility is not None:
             request["visibility"] = visibility
-        if req.disabled_by is not None:
-            request["disabled_by"] = req.disabled_by
         return await ws.send_command("ha_mcp_tools/search", **request)

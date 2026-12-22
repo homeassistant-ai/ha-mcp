@@ -80,12 +80,16 @@ HELPER_COLLECTION_KEYS = {
 }
 HELPER_FLOW_KEYS = HELPER_COLLECTION_KEYS - {"entity_id"} | {"entry_id"}
 ENTITY_KEYS = {"entity_id", "friendly_name", "domain", "state", "score", "match_type"}
-# The component path adds the name Core composes, which only it can ask for.
-COMPONENT_ENTITY_KEYS = ENTITY_KEYS | {"name"}
+# The component path adds the name Core composes, which only it can ask for, and
+# gives no score: Home Assistant's own searches give an order.
+COMPONENT_ENTITY_KEYS = ENTITY_KEYS - {"score", "match_type"} | {"name"}
 # ...and passes on the other keys of its config records.
-COMPONENT_AUTOMATION_KEYS = AUTOMATION_KEYS | {"id"}
-COMPONENT_COLLECTION_KEYS = HELPER_COLLECTION_KEYS | {"kind", "object_id"}
-COMPONENT_FLOW_KEYS = HELPER_FLOW_KEYS | {"kind"}
+COMPONENT_AUTOMATION_KEYS = AUTOMATION_KEYS - {"score"} | {"id"}
+COMPONENT_COLLECTION_KEYS = HELPER_COLLECTION_KEYS - {"score"} | {
+    "kind",
+    "object_id",
+}
+COMPONENT_FLOW_KEYS = HELPER_FLOW_KEYS - {"score"} | {"kind"}
 SECRET = "hunter2-contractmarker-secret"
 
 
@@ -103,6 +107,7 @@ def search(
 @pytest.fixture
 async def marker_home(hass: HomeAssistant) -> None:
     """A home where the query 'contractmarker' hits every surface once."""
+    await set_up_domain(hass, "llm", {})
     hass.states.async_set(
         "light.contractmarker_lamp", "on", {"friendly_name": "Contractmarker Lamp"}
     )
@@ -195,12 +200,12 @@ async def test_all_surfaces_match_and_shape_to_legacy_keys(
     assert "ha_config_get_yaml" in package["config_hint"]
     assert all(rec["friendly_name"] for rec in autos.values())
     for rec in _records(shaped, "scripts"):
-        assert set(rec) == SCRIPT_KEYS | {"config", "config_hint"}, rec
+        assert set(rec) == SCRIPT_KEYS - {"score"} | {"config", "config_hint"}, rec
         assert rec["script_id"] == "contractmarker_script"
         assert rec["config"] is None
         assert "ha_config_get_yaml" in rec["config_hint"]
     for rec in _records(shaped, "scenes"):
-        assert set(rec) == SCENE_KEYS | {"config"}, rec
+        assert set(rec) == SCENE_KEYS - {"score"} | {"config"}, rec
         assert rec["scene_id"] == "scn1"
         assert rec["config"] is None
     by_kind = {
@@ -209,7 +214,6 @@ async def test_all_surfaces_match_and_shape_to_legacy_keys(
     }
     assert set(by_kind["collection"]) == COMPONENT_COLLECTION_KEYS | {"config"}
     assert set(by_kind["flow"]) == COMPONENT_FLOW_KEYS | {"config"}
-    # The flow helper's body rides `options` component-side, `config` here.
     assert by_kind["flow"]["config"] == {"template": "{{ 1 }}"}
 
 
@@ -379,17 +383,16 @@ def sensor_on_a_device(
 
 
 @pytest.mark.usefixtures("sensor_on_a_device")
-async def test_a_child_devices_own_area_and_floor_reach_the_public_search(
+async def test_a_child_devices_own_area_finds_its_entity(
     search: Callable[..., Any],
 ) -> None:
     """The child's direct area wins over its parent's, exactly as Core does."""
-    record = await _entity(search, result_fields=["entity_id", "area", "floor"])
+    record = await _entity(
+        search, area_filter="Garage", result_fields=["entity_id", "area_id"]
+    )
 
-    assert record == {
-        "entity_id": "sensor.enrichmarker",
-        "area": "Garage",
-        "floor": "Ground",
-    }
+    # The entity itself has no area; Core's record says so.
+    assert record == {"entity_id": "sensor.enrichmarker", "area_id": None}
 
 
 @pytest.mark.parametrize(
@@ -397,7 +400,7 @@ async def test_a_child_devices_own_area_and_floor_reach_the_public_search(
     [
         (
             ["light.two", "light.one"],
-            {"is_group": True, "member_entity_ids": ["light.one", "light.two"]},
+            {"is_group": True, "member_entity_ids": ["light.two", "light.one"]},
         ),
         # A leaf says is_group=False; absence is not rewritten to null.
         (None, {"is_group": False}),
@@ -434,7 +437,7 @@ async def test_member_ids_never_lose_the_group_discriminator(
     assert members == {
         "entity_id": "light.enrichmarker",
         "is_group": True,
-        "member_entity_ids": ["light.one", "light.two"],
+        "member_entity_ids": ["light.two", "light.one"],
     }
 
 
@@ -491,14 +494,39 @@ def test_the_servers_membership_normalizer(
     assert normalize_member_entity_ids(state.attributes) == expected
 
 
-@pytest.mark.parametrize(("attributes", "expected"), _MEMBERSHIP_CASES)
-async def test_the_component_normalizes_membership_like_the_server(
+@pytest.mark.parametrize(
+    ("attributes", "capabilities", "expected"),
+    [
+        (
+            {"group_entities": ["light.two", "light.one"], "entity_id": ["light.old"]},
+            None,
+            ["light.two", "light.one"],
+        ),
+        ({"entity_id": ("light.two", "light.one")}, None, ["light.two", "light.one"]),
+        ({"group_entities": []}, None, []),
+        ({"entity_id": "light.reference"}, None, None),
+        ({}, {"group_entities": ["light.one"]}, ["light.one"]),
+        ({}, None, None),
+        # Core sends the frontend no state that has no JSON form.
+        ({"entity_id": b"light.reference"}, None, None),
+    ],
+)
+async def test_the_component_gives_the_members_the_frontend_lists(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
+    entity_registry: er.EntityRegistry,
     attributes: dict[str, Any],
+    capabilities: dict[str, Any] | None,
     expected: list[str] | None,
 ) -> None:
-    """Server and component normalization stay aligned across all edge cases."""
+    entity_registry.async_get_or_create(
+        "light",
+        "test",
+        "marker",
+        suggested_object_id="marker",
+        original_name="Membership marker",
+        capabilities=capabilities,
+    )
     hass.states.async_set(
         "light.marker", "on", {"friendly_name": "Membership marker", **attributes}
     )

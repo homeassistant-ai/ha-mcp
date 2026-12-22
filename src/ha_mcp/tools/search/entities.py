@@ -44,13 +44,14 @@ _ENTITY_RECORD_KEYS = (
     "score",
     "match_type",
 )
+# The component's records: Home Assistant's own searches give an order, no score.
+_COMPONENT_RECORD_KEYS = _ENTITY_RECORD_KEYS[:4]
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
 # (issue #1813 C1). Emitted per entity ONLY when named in result_fields — the
-# default record shape stays the six _ENTITY_RECORD_KEYS. The component search
-# already computes these per hit (its area/floor/labels/aliases registry join);
-# the legacy path joins them from the registries on demand
+# default record shape stays the six _ENTITY_RECORD_KEYS. Only the route without
+# the component has them, joined from the registries on demand
 # (SearchTools._fetch_entity_enrichment). Ordered so a projected record lists them
 # consistently regardless of the caller's result_fields order.
 _ENRICHMENT_FIELDS: tuple[str, ...] = ("area", "floor", "labels", "aliases")
@@ -107,10 +108,16 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
+# With the component every other name is a field of Core's registry record.
+_COMPONENT_RESULT_FIELDS = frozenset(
+    {*_COMPONENT_RECORD_KEYS, _COMPOSED_NAME_FIELD, *_MEMBERSHIP_FIELDS}
+)
+
+
 def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
-    """The requested names that are not ha_search's own record keys, which the
-    component checks as fields of Home Assistant's entity registry record."""
-    return [f for f in parsed_result_fields or () if f not in _ALLOWED_RESULT_FIELDS]
+    """The requested names that are not keys of the component's records, which it
+    checks as fields of Home Assistant's entity registry record."""
+    return [f for f in parsed_result_fields or () if f not in _COMPONENT_RESULT_FIELDS]
 
 
 def _validate_result_field_names(
@@ -137,7 +144,7 @@ def _validate_result_field_names(
         )
     if allow_registry_fields:
         return
-    unknown = _registry_fields(parsed)
+    unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
     if unknown:
         raise_tool_error(
             create_validation_error(
@@ -262,12 +269,10 @@ def _entity_enrichment_fields(
 ) -> dict[str, Any]:
     """Compute the requested enrichment fields for one entity from registry data.
 
-    Mirrors the component's ``_registry_enrichment`` so the legacy and
-    component-served ``result_fields`` values agree: device-inherited area/labels
-    (the entity's own value wins, else the device's direct-or-parent effective
-    area), area→floor resolution, and
-    label id→name (falling back to the id when a label has no name). ``aliases``
-    pass through from the registry entry. Only the requested keys are returned.
+    Device-inherited area/labels (the entity's own value wins, else the device's
+    direct-or-parent effective area), area→floor resolution, and label id→name
+    (falling back to the id when a label has no name). ``aliases`` pass through
+    from the registry entry. Only the requested keys are returned.
 
     String aliases only: HA core's aliases can carry the COMPUTED_NAME sentinel,
     which serializes as ``null`` over the WS registry read; a blind ``str()`` would
@@ -587,8 +592,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
         one ``config/entity_registry/get_entries`` gives each id's aliases + area_id
         + label ids + device_id, and the area/floor/label registry lists resolve
         those ids to NAMES (the device registry supplies device-inherited
-        area/labels, matching the component's ``_registry_enrichment``). Only the
-        registries a requested field actually needs are fetched — an aliases-only
+        area/labels). Only the registries a requested field actually needs are
+        fetched — an aliases-only
         request skips the four registry list reads, and a caller that already
         holds the registry entries (the area-mode haystack fetch) passes them as
         ``prefetched_entries`` so no second ``get_entries`` round-trip is made.

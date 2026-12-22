@@ -15,7 +15,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -27,15 +26,15 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from .._command_faults import remove_commands
 from .._component_frames import older_component
+from .._core_setup import set_up_tools_entry
 from .._search_tool import _visibility, search_tools_on
 
 
 @pytest.fixture
 async def core_name_search(hass: HomeAssistant) -> None:
-    """Core's LLM API with its ``search__search`` tool, which the component's
-    manifest loads."""
-    for domain in ("llm", "search"):
-        assert await async_setup_component(hass, domain, {})
+    """The component set up through its entry, so Core loads ``llm`` and
+    ``search`` as the manifest's dependencies."""
+    await set_up_tools_entry(hass)
 
 
 async def _search(
@@ -242,7 +241,6 @@ async def test_an_entity_id_search_finds_the_entry_with_or_without_search_types(
                 "entry_id": entry.entry_id,
                 "title": entry.title,
                 "match_in_config": True,
-                "score": 100,
             }
         ]
 
@@ -408,8 +406,8 @@ async def test_every_registry_field_of_a_disabled_entity_comes_back_when_asked(
     entry = entity_registry.async_update_entity("sensor.spare", device_class="date")
     # The record Core's config/entity_registry/get returns.
     record = dict(entry.extended_dict)
-    # options holds a lock's code; name, labels and aliases are ha_search's own keys.
-    for withheld in ("options", "name", "labels", "aliases"):
+    # options holds a lock's code; name is the composed name of every record.
+    for withheld in ("options", "name"):
         del record[withheld]
 
     result = await _search(
@@ -445,32 +443,6 @@ async def test_an_entity_without_a_registry_entry_has_no_registry_fields(
     )
 
     assert result["entities"] == [{"entity_id": "sensor.loose"}]
-
-
-async def test_an_empty_registry_still_refuses_an_unknown_registry_field(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    entity_registry: er.EntityRegistry,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The field names come from Core's record, not from an existing entry, so
-    an empty registry refuses an unknown name with the full list."""
-    assert not entity_registry.entities
-    hass.states.async_set("sensor.loose", "1", {"friendly_name": "Loose"})
-
-    with pytest.raises(ToolError) as excinfo:
-        await _search(
-            component_core_client,
-            tmp_path,
-            monkeypatch,
-            query="sensor.loose",
-            result_fields=["entity_id", "no_such_registry_field"],
-        )
-
-    refusal = str(excinfo.value)
-    assert "Got 'no_such_registry_field'" in refusal
-    assert "'platform'" in refusal
 
 
 async def test_disabled_by_keeps_only_that_reason_before_the_count(
@@ -546,7 +518,8 @@ async def test_home_assistant_refuses_a_registry_field_or_reason_it_lacks(
 @pytest.mark.parametrize(
     ("params", "without"),
     [
-        ({"disabled_by": "user"}, "disabled_by was not applied"),
+        ({"disabled_by": "user"}, "not applied: disabled_by"),
+        ({"status_filter": "hidden"}, "not applied: status_filter"),
         ({"registry_type": "entity"}, "registry names were not searched"),
     ],
 )

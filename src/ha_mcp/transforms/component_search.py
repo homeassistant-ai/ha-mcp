@@ -18,7 +18,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_LEGACY_PARAMETERS = frozenset({"search_types", "include_config", "config_time_budget"})
+_LEGACY_PARAMETERS = frozenset(
+    {"search_types", "include_config", "config_time_budget", "exact_match"}
+)
 _DESCRIPTION = (
     "Search Home Assistant entities and configuration contents.\n\n"
     "Use dedicated get/list tools first when the resource type is known: "
@@ -27,7 +29,8 @@ _DESCRIPTION = (
     "and ha_config_get_automation, "
     "ha_config_get_script, and ha_config_list_helpers handle their own types.\n\n"
     "Use ha_search for broader discovery and deep searches across entities, "
-    "automations, scripts, scenes, and helpers. Search for a complete entity ID "
+    "automations, scripts, scenes, and helpers. Entities are found and ordered "
+    "by Home Assistant's own searches, close spellings included. Search for a complete entity ID "
     "to find integrations whose stored settings reference it. Each match identifies "
     "the entry by domain, entry ID and title. "
     "To search full stored scene attribute values, use "
@@ -43,7 +46,7 @@ _QUERY_DESCRIPTION = (
     "Entity name fragment, free-text configuration term, or exact entity_id. "
     "Use an exact entity_id for reference "
     "checks before a rename or deletion. Omit to enumerate entities by "
-    "domain_filter, area_filter, and/or state_filter."
+    "domain_filter, area_filter, state_filter or any other filter."
 )
 
 
