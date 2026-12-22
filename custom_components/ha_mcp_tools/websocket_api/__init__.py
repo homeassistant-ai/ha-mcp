@@ -22,14 +22,12 @@ server uses them only when the component's version equals its own.
   ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
   services, entity/device/area registries, ``hass.config``) in one call; the
   server reads notifications and repairs from Core's own commands.
-* ``ha_mcp_tools/helpers_list`` — collection helpers (the stored items
-  ``<type>/list`` returns) and flow helpers (``ConfigEntry.options``/``title``/``entry_id``,
-  never ``entry.data``), each with its current entity_id and name from the
-  registry, for the server's flow-helper backups and ``ha_get_zone``.
-  ``covered_types`` names the types it enumerated; ``person`` and ``tag`` are
-  not, since their lists add more than the stored items. A custom-only helper
-  integration is listed with ``options: None`` and ``options_withheld`` (see
-  ``flow_domains._flow_helper_domains``).
+* ``ha_mcp_tools/helpers_list`` — flow helpers
+  (``ConfigEntry.options``/``title``/``entry_id``, never ``entry.data``), each
+  with its current entity_id and name from the registry, for the server's
+  flow-helper backups. ``covered_types`` names the types it enumerated. A
+  custom-only helper integration is listed with ``options: None`` and
+  ``options_withheld`` (see ``flow_domains._flow_helper_domains``).
 * ``ha_mcp_tools/states`` — a bulk state read: ``State.as_dict()`` for each
   requested entity_id (a pure ``hass.states.get`` in-memory read) plus the list
   of ids with no state, so the server's ``ha_get_state`` serves a 100-entity
@@ -146,6 +144,9 @@ server uses them only when the component's version equals its own.
   has loaded and the file and line its YAML loader read it from, for one
   defined outside the storage Core's config API edits. See
   ``loaded_config.py``.
+* ``ha_mcp_tools/yaml_settings`` — whether the general settings Core last
+  loaded came from YAML, for the home zone's warning. Lives in
+  ``yaml_settings.py``.
 * ``ha_mcp_tools/recorder_status`` — the recorder's purge settings and oldest
   state, and whether it records an entity, which Core's API does not serve;
   with ``wait``, held until the recorder has finished its work. See
@@ -276,8 +277,8 @@ server uses them only when the component's version equals its own.
   (``State.as_dict()`` with the live ``last_reported``). ``include_*`` flags gate each section. Reading them in a
   single frame kills the 3x ``config_entries/get`` TOCTOU the server had.
 * ``ha_mcp_tools/entity_lookup`` — registry entries whose ``unique_id`` matches
-  (optionally narrowed by ``domain`` / ``platform``, or by ``config_scene``
-  to the ``homeassistant`` platform's scenes), returned as
+  (optionally narrowed by ``domain`` / ``platform``, or by ``config_item`` to
+  the entities of the items Core's config API for the domain stores), returned as
   ``{matches: [{entity_id, unique_id, platform, domain, config_entry_id,
   categories, disabled_by, hidden_by, loaded}]}``, ``loaded`` whether the
   domain's entity component holds the entity.
@@ -385,6 +386,7 @@ from .. import (
     system_log_entries,
     todo_items,
     update_entities,
+    yaml_settings,
 )
 from ..component_command import ComponentCommand
 from ..const import COMPONENT_VERSION
@@ -457,6 +459,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     todo_items,
     trace_context,
     update_entities,
+    yaml_settings,
 )
 
 
@@ -525,6 +528,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
             hass, _build_handler(schema, command.handler)
         )
     loaded_config.async_follow_loads(hass)
+    yaml_settings.loaded_from_yaml(hass)
     _LOGGER.debug(
         "Registered %s ha_mcp_tools WS commands: schema_version=%s",
         len(COMMANDS),

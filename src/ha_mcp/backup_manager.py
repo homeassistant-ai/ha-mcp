@@ -2235,9 +2235,8 @@ async def _fetch_device(client: Any, device_id: str) -> Any:
     # Route the single-device capture through the component's ``device_get`` when
     # available (one in-process read of the raw DeviceEntry) instead of dumping the
     # whole registry — the same pre-write snapshot ``ha_set_device`` /
-    # ``ha_remove_device`` capture. Lazy import to avoid the backup_manager →
-    # tools → backup_manager cycle. ``None`` from the helper means "component
-    # unavailable"; fall back to the full-list scan.
+    # ``ha_remove_device`` capture. Lazy import: backup_manager → tools →
+    # backup_manager cycle. ``None``: no component, so scan the full list.
     from .tools.component_devices import fetch_device_via_component
 
     result = await fetch_device_via_component(client, device_id)

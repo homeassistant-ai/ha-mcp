@@ -1,7 +1,8 @@
-"""Pre-write backups for the zone, person and tag helpers (#2632).
+"""Pre-write backups for the person and tag helpers (#2632).
 
 ha_config_set_helper snapshots every helper it edits under
-``helper_<helper_type>``. Zone, person and tag are storage collections like the
+``helper_<helper_type>``. It once wrote zones too, so ``helper_zone`` snapshots
+may exist and still restore. Person, tag and zone are storage collections like the
 input_* helpers, so they share the same ``<type>/list`` capture and
 ``<type>/update`` restore, which writes the whole stored item back. A tag's
 name lives in the entity registry, so its snapshot records the registry's own
@@ -123,7 +124,7 @@ async def test_backup_domains_include_only_loaded_storage_collections(
     assert "helper_timer" not in domains
 
 
-@pytest.mark.parametrize("helper_type", ["zone", "person", "tag"])
+@pytest.mark.parametrize("helper_type", ["person", "tag"])
 async def test_ha_config_set_helper_edits_have_a_backup_handler(
     core_client: HomeAssistantClient, helper_type: str
 ) -> None:

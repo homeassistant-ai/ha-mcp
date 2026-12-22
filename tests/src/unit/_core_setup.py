@@ -8,9 +8,11 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import ConfigSource
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, TOOLS_ENTRY_TITLE
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -75,3 +77,15 @@ def install_custom_helper(
 def write_secrets(hass: HomeAssistant, text: str) -> None:
     """Core's ``secrets.yaml`` with throwaway test values."""
     Path(hass.config.path("secrets.yaml")).write_text(text, encoding="utf-8")
+
+
+def write_configuration(hass: HomeAssistant, text: str) -> None:
+    """Core's ``configuration.yaml``, which its next reload reads."""
+    Path(hass.config.path("configuration.yaml")).write_text(text, encoding="utf-8")
+
+
+def started_from_yaml(hass: HomeAssistant) -> None:
+    """The component's commands on a Core that started with general settings in
+    YAML: for a client whose component has not registered yet."""
+    hass.config.config_source = ConfigSource.YAML
+    websocket_api.async_register_commands(hass)

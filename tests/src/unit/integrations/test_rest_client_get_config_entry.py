@@ -1,10 +1,9 @@
 """``HomeAssistantClient.get_config_entry`` reads one entry over WebSocket.
 
 Core's ``config_entries/get_single`` answers ``{"config_entry": fragment}`` for
-one entry, or ``not_found``. Core has no REST read for one entry, so the REST
-entry list stays as the fallback for the cases the WebSocket cannot serve: no
-answer came back, or the token's user is not an admin (``get_single`` is
-admin-only, the REST list is open to every user).
+one entry, or ``not_found``. ``get_single`` is admin-only and the REST entry
+list is open to every user, so a token whose user is not an admin reads the
+entry from that list.
 
 Every read goes to a real ``hass`` through the server's own client.
 """
@@ -31,6 +30,8 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
+
+from .._command_faults import dropped_on, pooled_socket
 
 _REST_LOGGER = "ha_mcp.client.ws_command"
 
@@ -109,29 +110,23 @@ async def test_not_found_is_the_404_callers_expect_and_not_an_error_log(
 
 
 @pytest.mark.usefixtures("config")
-async def test_no_websocket_answer_falls_back_to_the_rest_list(
+async def test_a_read_without_an_answer_is_a_connection_error(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
+    """The read is not repeated on another transport, and a lost connection
+    never reads as a missing entry."""
     entry = _add_entry(hass)
-    _add_entry(hass, "moon")
     _send_spy, list_spy = _spies(core_client)
+    socket = await pooled_socket(core_client)
 
     with (
-        patch.object(
-            core_client,
-            "send_websocket_message",
-            side_effect=HomeAssistantConnectionError("closed"),
-        ),
+        dropped_on(hass, "config_entries/get_single", socket),
         list_spy as listed,
+        pytest.raises(HomeAssistantConnectionError),
     ):
-        read = await core_client.get_config_entry(entry.entry_id)
-        with pytest.raises(HomeAssistantAPIError) as exc:
-            await core_client.get_config_entry("missing")
+        await core_client.get_config_entry(entry.entry_id)
 
-    assert read["entry_id"] == entry.entry_id
-    assert listed.await_count == 2
-    # The REST fallback still reports a missing entry as the 404.
-    assert exc.value.status_code == 404
+    listed.assert_not_awaited()
 
 
 @pytest.mark.usefixtures("config")

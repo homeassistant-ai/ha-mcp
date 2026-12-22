@@ -273,14 +273,15 @@ async def test_a_registered_entity_without_a_unique_id_is_never_deleted_by_guess
 async def test_an_entity_the_component_misses_but_core_has_is_not_reported_missing(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """zone.home has a state but no registry entry: the caller learns it is
-    not registry-managed, not that it was already deleted."""
-    assert await async_setup_component(hass, "zone", {})
+    """A timer state set through the API has no registry entry: the caller
+    learns it is not registry-managed, not that it was already deleted."""
+    assert await async_setup_component(hass, "timer", {})
+    hass.states.async_set("timer.tea", "idle")
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent, pytest.raises(ToolError) as exc:
         await IntegrationTools(client).ha_remove_helpers_integrations(
-            target="zone.home", helper_type="zone", confirm=True, wait=False
+            target="timer.tea", helper_type="timer", confirm=True, wait=False
         )
 
     assert error_of(exc)["code"] == "RESOURCE_NOT_FOUND"

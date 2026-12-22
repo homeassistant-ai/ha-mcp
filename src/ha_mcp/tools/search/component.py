@@ -834,9 +834,9 @@ class ComponentSearchMixin(LegacySearchMixin):
         """The dashboards bucket for a merged component search.
 
         Reuses the deep path's own dashboards surface, which is already
-        component-first (the dashboards ``search`` frame) with the legacy
-        per-dashboard walk as its fallback — so the merged route covers exactly
-        the dashboards the legacy route covers.
+        component-first (the dashboards ``search`` frame), with the legacy
+        per-dashboard walk where no component answers — so the merged route
+        covers exactly the dashboards the legacy route covers.
 
         An ordinary failure is reported through ``_DashboardLeg.error`` instead
         of raising: the other surfaces succeeded, so the call returns them and

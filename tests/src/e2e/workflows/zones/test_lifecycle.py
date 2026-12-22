@@ -155,7 +155,7 @@ class TestZoneLifecycle:
         """
         Test: Create zone with passive mode enabled
 
-        Passive zones don't trigger automations on enter/exit.
+        Passive zones are hidden in the frontend and never become a tracker's state.
         """
         logger.info("Testing passive zone creation...")
 

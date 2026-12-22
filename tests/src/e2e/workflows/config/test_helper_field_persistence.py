@@ -766,25 +766,21 @@ class TestZoneIconPersistence:
         async with MCPAssertions(mcp_client) as mcp:
             assert await _stored_icon(ha_client, zone_id) == "mdi:school"
             await mcp.call_tool_success(
-                "ha_config_set_helper",
-                {"helper_type": "zone", "helper_id": entity_id,
-                 "icon": "mdi:home-city"},
-            )  # fmt: skip
+                "ha_set_zone", {"zone_id": entity_id, "icon": "mdi:home-city"}
+            )
             assert await _stored_icon(ha_client, zone_id) == "mdi:home-city"
 
-    async def test_zone_stored_icon_clear_reports_the_kept_icon(
+    async def test_an_empty_zone_icon_is_refused(
         self, mcp_client: Client, ha_client: Any, icon_zone: tuple[str, str]
     ) -> None:
-        """Clearing the icon of a zone that stores one must say Home Assistant
-        kept it, instead of a silent success while the icon keeps showing.
-        """
+        """Core refuses an empty icon, so clearing one must not read as done."""
         entity_id, zone_id = icon_zone
         async with MCPAssertions(mcp_client) as mcp:
-            result = await mcp.call_tool_success(
-                "ha_config_set_helper",
-                {"helper_type": "zone", "helper_id": entity_id, "icon": ""},
+            await mcp.call_tool_failure(
+                "ha_set_zone",
+                {"zone_id": entity_id, "icon": ""},
+                expected_error="icon",
             )
-            assert any("mdi:school" in w for w in result.get("warnings", [])), result
             assert await _stored_icon(ha_client, zone_id) == "mdi:school"
 
 

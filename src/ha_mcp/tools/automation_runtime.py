@@ -74,13 +74,19 @@ async def resolve_post_write_entity(
     response: dict[str, Any],
 ) -> str | None:
     """Resolve a config id's entity after a write when registration may lag."""
+    # Why the write's own check got no answer (upsert_automation_config).
+    lost = response.pop("entity_check_error", None)
     if wait and not entity_id and config_id and not config_id.startswith("automation."):
         try:
             return await wait_for_automation_entity_by_unique_id(client, config_id)
         except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-            response.setdefault("warnings", []).append(
-                f"Automation registration verification failed: {e}"
-            )
+            lost = e
+    if lost:
+        # Nobody looked, so "the entity was not found" would name wrong causes.
+        response.pop("entity_not_verified", None)
+        response.setdefault("warnings", []).append(
+            f"Automation registration verification failed: {lost}"
+        )
     return entity_id
 
 

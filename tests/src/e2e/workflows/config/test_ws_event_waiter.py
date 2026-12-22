@@ -12,9 +12,7 @@ warning in the tool response:
 The fix routes ``ws_waiters.wait_for_entity_registered`` (and siblings)
 through a WebSocket ``state_changed`` / ``entity_registry_updated``
 subscription, then re-samples REST after the event arrives. This file
-exercises the happy path against the real test HA so a regression in
-either the WS subscription path or the REST fallback surfaces as a test
-failure.
+exercises the happy path against the real test HA.
 
 The tests are tagged ``config`` so the existing ``config`` lane in CI picks
 them up alongside the other helper CRUD tests.
@@ -51,7 +49,7 @@ class TestWsEventWaiter:
         """A successful create on the test HA must not surface the
         "not yet queryable" warning. That warning was the failure mode
         that motivated #1152 — its presence here would mean the WS waiter
-        timed out and we fell back to a stale REST sample."""
+        timed out."""
         create_result = await mcp_client.call_tool(
             "ha_config_set_helper",
             {

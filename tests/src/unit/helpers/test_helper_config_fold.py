@@ -284,32 +284,6 @@ async def test_websocket_update_of_a_person_reads_its_storage_items(
     assert stored["name"] == "Pat"
 
 
-async def test_zone_update_without_icon_keeps_a_stored_icon(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tools: HelperConfigTools
-) -> None:
-    await set_up(hass, "zone")
-    # Another zone with an icon comes first, so the lookup must match by id.
-    await tools.ha_config_set_helper(
-        helper_type="zone",
-        name="Other",
-        icon="mdi:map",
-        config={"latitude": 3.0, "longitude": 4.0, "radius": 100.0},
-    )
-    created = await tools.ha_config_set_helper(
-        helper_type="zone",
-        name=fresh_name(),
-        icon="mdi:school",
-        config={"latitude": 1.0, "longitude": 2.0, "radius": 100.0},
-    )
-    item_id = created["data"]["id"]
-    await tools.ha_config_set_helper(
-        helper_type="zone", helper_id=item_id, config={"radius": 50.0}
-    )
-    stored = await stored_item(core_client, "zone", item_id)
-    assert stored["icon"] == "mdi:school"
-    assert stored["radius"] == 50.0
-
-
 async def test_collection_payload_keeps_tag_id_on_create() -> None:
     create = {"type": "tag/create", "name": "T", "tag_id": "abc"}
     update = {"type": "tag/update", "tag_id": "abc", "name": "T2"}

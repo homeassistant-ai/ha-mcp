@@ -268,9 +268,10 @@ class AreaTools:
 
         Prefers the ``ha_mcp_tools`` component's ``registries`` command — a
         single in-process read of both registries, closing the TOCTOU window
-        between two independent list calls. Falls back to the legacy 2-call
-        ``asyncio.gather`` when the component is unavailable, downgraded, or
-        errors on this frame. Updates ``progress["phase"]`` for the caller's
+        between two independent list calls. Core's two list calls serve only an
+        installation without the component; a failing component is the tool's
+        error (``component_failed``) unless ``legacy_component_fallback`` is on.
+        Updates ``progress["phase"]`` for the caller's
         error-context reporting either way.
         """
         component_result = await fetch_registries_via_component(

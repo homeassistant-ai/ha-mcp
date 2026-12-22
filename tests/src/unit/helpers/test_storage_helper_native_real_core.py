@@ -125,13 +125,12 @@ async def test_a_name_core_numbers_after_an_existing_helper_is_reported(
 
 
 @pytest.mark.parametrize(
-    ("domain", "yaml", "name", "config"),
+    ("domain", "yaml", "name"),
     [
-        ("person", [{"id": "pat1", "name": "Yaml Pat"}], "yaml pat", None),
-        ("input_boolean", {"yaml_flag": None}, "Yaml Flag", None),
-        ("zone", [], "Home", {"latitude": 52.1, "longitude": 4.3}),
+        ("person", [{"id": "pat1", "name": "Yaml Pat"}], "yaml pat"),
+        ("input_boolean", {"yaml_flag": None}, "Yaml Flag"),
     ],
-    ids=["a YAML person", "a YAML input_boolean", "Core's own home zone"],
+    ids=["a YAML person", "a YAML input_boolean"],
 )
 async def test_a_helper_that_is_not_stored_is_found_as_a_duplicate(
     hass: HomeAssistant,
@@ -139,17 +138,16 @@ async def test_a_helper_that_is_not_stored_is_found_as_a_duplicate(
     domain: str,
     yaml: Any,
     name: str,
-    config: dict[str, Any] | None,
 ) -> None:
     """Core numbers a new helper's entity after any entity of that id. One
-    defined in YAML, or the home zone Core makes itself, is not among the
-    stored helpers, and the warning says this tool cannot update it."""
+    defined in YAML is not among the stored helpers, and the warning says this
+    tool cannot update it."""
     assert await async_setup_component(hass, domain, {domain: yaml})
 
     before = hass.states.async_entity_ids(domain)
 
     created = await HelperConfigTools(component_core_client).ha_config_set_helper(
-        helper_type=domain, name=name, config=config
+        helper_type=domain, name=name
     )
     await hass.async_block_till_done()
 
