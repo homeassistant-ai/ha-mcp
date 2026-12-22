@@ -59,3 +59,35 @@ async def test_an_unreadable_manifest_does_not_block_setup(
     )
     device = await _registered_device(hass, device_registry)
     assert device.sw_version == COMPONENT_VERSION
+
+
+async def test_the_device_is_registered_as_a_service(
+    hass: HomeAssistant, device_registry: dr.DeviceRegistry
+) -> None:
+    """Software entries without physical hardware must use the service entry type."""
+    device = await _registered_device(hass, device_registry)
+    assert device.entry_type is dr.DeviceEntryType.SERVICE
+
+
+async def test_an_existing_device_without_entry_type_is_updated_to_service(
+    hass: HomeAssistant, device_registry: dr.DeviceRegistry
+) -> None:
+    """Upgrading from a release that left entry_type unset marks the device as a service."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    before = device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, entry.entry_id)},
+        name="N",
+        model="M",
+    )
+    assert before.entry_type is None
+
+    await entry_device.async_register_entry_device(hass, entry, name="N", model="M")
+
+    after = device_registry.async_get_device_by_identifier(
+        (DOMAIN, entry.entry_id), entry.entry_id
+    )
+    assert after is not None
+    assert after.id == before.id
+    assert after.entry_type is dr.DeviceEntryType.SERVICE

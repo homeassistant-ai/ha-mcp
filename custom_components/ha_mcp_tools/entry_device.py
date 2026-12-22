@@ -58,6 +58,7 @@ async def async_register_entry_device(
         model=model,
         sw_version=version,
         configuration_url="https://github.com/homeassistant-ai/ha-mcp",
+        entry_type=dr.DeviceEntryType.SERVICE,
     )
 
 
