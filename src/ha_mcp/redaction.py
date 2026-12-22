@@ -12,7 +12,8 @@ surfaces stop returning operator secrets verbatim:
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
    The options Supervisor prints when it refuses them are replaced as a whole,
-   in the response of any tool.
+   in the response of any tool. What ``ha_call_service`` reads through
+   ``supervisor/api``, such as an options check, keeps them.
 2. **Integration options**: an integration's forms mark the password fields.
    ``ha_get_integration`` opens no flow (#2987) and reads the forms the
    integration declares; which values it also replaces when a form cannot be

@@ -144,14 +144,20 @@ async def test_refused_app_options_in_an_answer_are_shown_only_with_redaction_of
     monkeypatch: pytest.MonkeyPatch,
     redact: bool,
 ) -> None:
-    hass.states.async_set("sensor.log", "on", {"lines": [REFUSAL, REFUSED_SETTING]})
+    # Supervisor quotes the name of a missing secret as saved.
+    names = ["'pw'", "'pw\nold'", "'pw. Got old'"]
+    refusals = [REFUSAL.replace("'pw'", name) for name in names]
+    kept = [REFUSED_SETTING, f"{REASON}. Got {REDACTED_OPTIONS}\n{REFUSED_SETTING}"]
+    hass.states.async_set("sensor.log", "on", {"lines": [*refusals, *kept]})
 
     text, structured = await _get_state(
         core_client, monkeypatch, "sensor.log", redact=redact
     )
 
-    shown = f"{REASON}. Got {REDACTED_OPTIONS}" if redact else REFUSAL
-    lines = {"lines": [shown, REFUSED_SETTING]}
+    if redact:
+        shown = f"{REASON}. Got {REDACTED_OPTIONS}"
+        refusals = [shown.replace("'pw'", name) for name in names]
+    lines = {"lines": [*refusals, *kept]}
     assert structured["data"]["attributes"] == lines
     assert json.loads(text)["data"]["attributes"] == lines
 

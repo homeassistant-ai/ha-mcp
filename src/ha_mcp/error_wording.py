@@ -175,8 +175,12 @@ def supervisor_invalid_options(text: str) -> bool:
 # ends in the refused value's ``repr``, and options fail without a path, so it is
 # all of them. Only for a text already known to refuse an app's options.
 REFUSED_MAPPING = re.compile(r"(?<=\. Got )\{.*")
-# The same inside any text, such as a service error or a log line.
-QUOTED_REFUSED_OPTIONS = re.compile(rf"({_INVALID_OPTIONS}.*?\. Got )\{{.*")
+# The same inside any text, such as a service error or a log. The reason can hold a
+# line break, since Supervisor quotes the name of a missing secret as saved. It
+# reaches neither past options already replaced nor into the next refusal.
+QUOTED_REFUSED_OPTIONS = re.compile(
+    rf"({_INVALID_OPTIONS}(?s:(?!Got <redacted: |{_INVALID_OPTIONS}).)*?\. Got )\{{.*"
+)
 
 
 def quotes_refused_options(text: str) -> bool:
