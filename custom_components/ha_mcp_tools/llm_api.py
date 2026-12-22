@@ -105,6 +105,25 @@ LIST_TOOLS_TIMEOUT_SECONDS = 10.0
 CALL_TOOL_TIMEOUT_SECONDS = 300.0
 
 
+def _is_server_search_tool(name: str) -> bool:
+    """True for the server's search tool, prefixed or not.
+
+    Assist synthesizes its own ``ha_search_tools``, so the server's copy is
+    never mirrored, including when an instance identifier exposes it as
+    ``ha<digit>_search_tools``. The call proxies stay reachable: with Tool
+    Search on they are Assist's route to tools that are not pinned.
+    """
+    if name.startswith("ha_"):
+        return name[3:] == "search_tools"
+    return (
+        len(name) > 4
+        and name.startswith("ha")
+        and name[2].isdigit()
+        and name[3] == "_"
+        and name[4:] == "search_tools"
+    )
+
+
 @cache
 def _schema_converter() -> Callable[[Any], Any]:
     """Resolve the bundled converter that produces Core schemas, off the event loop."""
@@ -645,9 +664,12 @@ class HaMcpLlmApi(llm.API):
         exposed, pinned, stamped = partition_tools(list_result.tools)
         # Never mirror or search a server-side tool that shares a synthesized
         # meta-tool's name (the server's own tool-search mode registers an
-        # ha_search_tools) — one name, one behavior.
+        # ha_search_tools) — one name, one behavior. The call proxies stay:
+        # with Tool Search on they are how Assist reaches unpinned tools.
         exposed = [
-            t for t in exposed if t.name not in (_SEARCH_TOOL_NAME, _CALL_TOOL_NAME)
+            t
+            for t in exposed
+            if t.name != _CALL_TOOL_NAME and not _is_server_search_tool(t.name)
         ]
         if not stamped:
             _LOGGER.warning(

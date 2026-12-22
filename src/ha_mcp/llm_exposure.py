@@ -278,14 +278,17 @@ class LlmExposureMiddleware(Middleware):
         overrides, pinned = self._current_settings()
         policy_block = self._policy_block()
 
+        from .instance_identifier import canonical_tool_name
+
         stamped: list[Tool] = []
         for tool in tools:
             meta = dict(tool.meta or {})
             namespace = dict(meta.get(META_NAMESPACE) or {})
+            canonical = canonical_tool_name(tool.name)
             namespace[META_EXPOSED_KEY] = effective_llm_api_exposed(
-                tool.name, tool.tags or set(), overrides
+                canonical, tool.tags or set(), overrides
             )
-            namespace[META_PINNED_KEY] = tool.name in pinned
+            namespace[META_PINNED_KEY] = canonical in pinned
             namespace[META_PARAMS_KEY] = compact_params(tool.parameters)
             namespace[META_POLICY_KEY] = policy_block
             meta[META_NAMESPACE] = namespace

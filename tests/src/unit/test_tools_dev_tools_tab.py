@@ -111,6 +111,19 @@ class TestToolState:
         )
         assert tool_config()["tools"]["ha_write_file"] == "disabled"
 
+    async def test_set_tool_accepts_the_exposed_instance_name(
+        self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The catalog shows ``ha7_get_history``. Pinning that name must
+        reach the same tool as ``ha_get_history``."""
+        monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+        dev = DevTools(core_client, server=serve(monkeypatch, core_client))
+        result = await dev.ha_dev_manage_mcp_server(
+            action="set_tool", tool="ha7_get_history", state="pinned"
+        )
+        assert result["data"]["state"] == "pinned"
+        assert tool_config()["tools"]["ha_get_history"] == "pinned"
+
     async def test_a_best_practices_tool_stays_on_in_strict_mode(
         self, served: DevTools
     ) -> None:
