@@ -71,8 +71,7 @@ class PathNotAllowedError(ToolError):
     (#2908). The message names no operation and leaves out the component's read
     allowlist, which would mislead a write; the component's own text stays in
     ``context``. The component's refusal also says whether its settings UI would
-    take the path as a custom path (``custom_path_allowed``, ``None`` from a
-    component that predates it) and which absolute roots that UI accepts
+    take the path as a custom path (``custom_path_allowed``) and which absolute roots that UI accepts
     (``volume_roots``).
     """
 
@@ -81,8 +80,8 @@ class PathNotAllowedError(ToolError):
         path: str,
         component_error: str,
         *,
-        custom_path_allowed: bool | None = None,
-        volume_roots: list[str] | None = None,
+        custom_path_allowed: bool,
+        volume_roots: list[str],
         message: str | None = None,
         suggestions: list[str] | None = None,
         context: dict[str, Any] | None = None,
@@ -90,7 +89,7 @@ class PathNotAllowedError(ToolError):
         self.path = path
         self.component_error = component_error
         self.custom_path_allowed = custom_path_allowed
-        self.volume_roots = volume_roots or []
+        self.volume_roots = volume_roots
         super().__init__(
             json.dumps(
                 create_error_response(
@@ -111,8 +110,6 @@ class PathNotAllowedError(ToolError):
 
     def custom_path_suggestions(self) -> list[str]:
         """Suggest a custom path only where the settings UI can accept one."""
-        if self.custom_path_allowed is None:
-            return []
         if self.custom_path_allowed:
             return [
                 (
@@ -141,8 +138,8 @@ def raise_file_read_failure(result: dict[str, Any], path: str) -> NoReturn:
     raise PathNotAllowedError(
         path,
         str(result.get("error", "")),
-        custom_path_allowed=result.get("custom_path_allowed"),
-        volume_roots=result.get("volume_roots"),
+        custom_path_allowed=result["custom_path_allowed"],
+        volume_roots=result["volume_roots"],
     )
 
 
@@ -200,7 +197,8 @@ def refusal_behind_capture_failure(err: BaseException) -> ToolError | None:
     backend the wrapped write needs, so when that refuses the call the capture
     fails FIRST and the write would be refused as ``BACKUP_CAPTURE_FAILED``,
     burying the real error one level deep. Three refusals are surfaced:
-    ``COMPONENT_NOT_INSTALLED`` (no tools entry, #2292) and
+    ``COMPONENT_NOT_INSTALLED`` (no tools entry, #2292) or
+    ``COMPONENT_OUTDATED`` (not this server's version), and
     ``PathNotAllowedError`` (the path is outside the allowlist, #2908) as they
     were raised, and a ``HomeAssistantAuthError`` from any capture backend, not
     only the File & YAML Tools services, as a new error under the auth code.
@@ -235,7 +233,7 @@ def refusal_behind_capture_failure(err: BaseException) -> ToolError | None:
                 isinstance(payload, dict)
                 and isinstance(payload.get("error"), dict)
                 and payload["error"].get("code")
-                == ErrorCode.COMPONENT_NOT_INSTALLED.value
+                in (ErrorCode.COMPONENT_NOT_INSTALLED, ErrorCode.COMPONENT_OUTDATED)
             ):
                 return cause
         stack.extend(
@@ -329,6 +327,7 @@ def with_auto_backup(
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]]
     | None = None,
     precheck: Callable[[Any, str, dict[str, Any]], Awaitable[None]] | None = None,
+    id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
 ) -> Callable[..., Any]:
     """Decorate a write/destructive tool with pre-write auto-backup capture.
 
@@ -434,11 +433,15 @@ def with_auto_backup(
                 id_param=id_param,
                 id_fn=id_fn,
             )
+            target_id = entity_id
+            if id_resolver is not None and backup_client is not None and entity_id:
+                # An alias is guarded and snapshotted as the item it names.
+                target_id = await id_resolver(backup_client, snap_domain, entity_id)
             async with _template_write_context(
                 backup_client,
                 settings,
                 snap_domain,
-                entity_id,
+                target_id,
             ):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)
                 skipped = None
@@ -455,6 +458,7 @@ def with_auto_backup(
                         id_fn=id_fn,
                         mandatory=mandatory,
                         domain_resolver=domain_resolver,
+                        target_id=target_id,
                     )
                 result = await func(*args, **kwargs)
                 if skipped and isinstance(result, dict):
@@ -492,10 +496,12 @@ async def _template_write_context(
     """
     # Both options-update tools take stable config-entry IDs. Alias-based helper
     # removal and dotted subentry targets have separate resolution paths.
-    is_entry_write = (
-        _is_flow_helper_domain(domain) or domain == "integration"
-    ) and "." not in entity_id
-    if is_entry_write and entity_id and client is not None:
+    if (
+        entity_id
+        and client is not None
+        and "." not in entity_id
+        and (domain == "integration" or await _is_flow_helper_domain(client, domain))
+    ):
         manager = get_backup_manager(client, settings)
         async with manager.config_entry_write_guard(entity_id):
             yield
@@ -568,6 +574,7 @@ async def _capture_pre_write_snapshot(
     id_fn: Callable[[dict[str, Any]], str] | None,
     mandatory: bool,
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]] | None,
+    target_id: str | None = None,
 ) -> str | None:
     """Resolve the snapshot target and capture a pre-write backup.
 
@@ -581,6 +588,7 @@ async def _capture_pre_write_snapshot(
     snap_domain, entity_id = _resolve_snapshot_target(
         kwargs, domain=domain, domain_fn=domain_fn, id_param=id_param, id_fn=id_fn
     )
+    entity_id = target_id or entity_id
     skipped: list[str] = []
     if entity_id:
         try:

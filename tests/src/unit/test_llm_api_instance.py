@@ -67,27 +67,6 @@ class TestFullMode:
 
         assert _names(instance) == ["ha_get_state"]
 
-    async def test_an_unstamped_server_falls_back_to_the_deny_list(
-        self, hass: HomeAssistant, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Older server packages don't stamp exposure: the component applies
-        its conservative built-in deny-list instead, loudly."""
-        tools = [
-            ServedTool(name, stamped=False)
-            for name in (
-                "ha_get_state",
-                "ha_restart",
-                "ha_write_file",
-                "ha_dev_manage_mcp_server",
-            )
-        ]
-        async with serve(tools) as srv:
-            with caplog.at_level(logging.WARNING):
-                instance = await api_instance(hass, srv.port, EXPOSURE_FULL)
-
-        assert _names(instance) == ["ha_get_state"]
-        assert "does not stamp LLM-API exposure metadata" in caplog.text
-
     async def test_a_server_without_instructions_still_gives_the_agent_a_prompt(
         self, hass: HomeAssistant
     ) -> None:
@@ -257,6 +236,46 @@ class TestToolSearchMode:
         assert "ha_search_tools" not in [
             hit["name"] for hit in payload(result)["results"]
         ]
+
+    @pytest.mark.parametrize(
+        "prefix",
+        ["", "7"],
+    )
+    async def test_server_search_and_call_proxies_are_never_mirrored(
+        self, hass: HomeAssistant, prefix: str
+    ) -> None:
+        """Assist synthesizes its own search tool, so the server's copy is
+        never mirrored. The call proxies stay reachable: with Tool Search on
+        they are how Assist reaches tools that are not pinned."""
+        lead = f"ha{prefix}_" if prefix else "ha_"
+        tools = [
+            *self._catalog(),
+            ServedTool(f"{lead}search_tools", pinned=True),
+            ServedTool(f"{lead}call_read_tool", pinned=True),
+            ServedTool(f"{lead}call_write_tool", pinned=True),
+            ServedTool(f"{lead}call_delete_tool", pinned=True),
+        ]
+        proxy_args = {"name": "ha_get_state", "arguments": {"entity_id": "sun.sun"}}
+        async with serve(tools) as srv:
+            instance = await api_instance(hass, srv.port, EXPOSURE_TOOL_SEARCH)
+            full = await api_instance(hass, srv.port, EXPOSURE_FULL)
+            result = await call(
+                hass,
+                tool_named(instance, "ha_call_tool"),
+                {"name": f"{lead}call_read_tool", "arguments": proxy_args},
+            )
+
+        mirrored = set(_names(instance)) | set(_names(full))
+        # Tool-search mode always offers Assist's own ha_search_tools.
+        if prefix:
+            assert f"{lead}search_tools" not in mirrored
+        for proxy in ("call_read_tool", "call_write_tool", "call_delete_tool"):
+            assert f"{lead}{proxy}" in _names(instance)
+            assert f"{lead}{proxy}" in _names(full)
+        assert srv.calls == [(f"{lead}call_read_tool", proxy_args)]
+        assert result.error is False
+        assert _names(instance).count("ha_search_tools") == 1
+        assert "ha_search_tools" not in _names(full)
 
 
 class TestDefaultMode:

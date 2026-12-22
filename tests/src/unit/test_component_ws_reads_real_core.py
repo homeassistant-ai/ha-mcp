@@ -30,14 +30,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_BLUEPRINT_GET,
-    WS_ENTITY_ENRICH,
-    WS_OVERVIEW,
-    WS_SEARCH,
-    WS_STATES,
-)
-
 from ._component_core import ws_result
 from ._core_setup import write_secrets
 from ._executor_spy import executor_jobs, jobs_from
@@ -56,7 +48,9 @@ async def test_states_splits_found_from_missing(
     hass.states.async_set("sensor.b", "21", {"friendly_name": "B"})
 
     result = await ws_result(
-        component_ws, WS_STATES, entity_ids=["light.a", "sensor.b", "light.ghost"]
+        component_ws,
+        "ha_mcp_tools/states",
+        entity_ids=["light.a", "sensor.b", "light.ghost"],
     )
 
     assert set(result["states"]) == {"light.a", "sensor.b"}
@@ -73,7 +67,9 @@ async def test_a_state_is_the_one_rest_sends(
     state = hass.states.get("light.a")
     assert state is not None
 
-    result = await ws_result(component_ws, WS_STATES, entity_ids=["light.a"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/states", entity_ids=["light.a"]
+    )
 
     assert result["states"]["light.a"] == _as_sent(state.as_dict())
 
@@ -83,7 +79,7 @@ async def test_states_for_no_ids_is_empty(
 ) -> None:
     hass.states.async_set("light.a", "on")
 
-    result = await ws_result(component_ws, WS_STATES, entity_ids=[])
+    result = await ws_result(component_ws, "ha_mcp_tools/states", entity_ids=[])
 
     assert result == {"states": {}, "missing": []}
 
@@ -93,7 +89,9 @@ async def test_a_repeated_id_is_returned_once(
 ) -> None:
     hass.states.async_set("light.a", "on")
 
-    result = await ws_result(component_ws, WS_STATES, entity_ids=["light.a", "light.a"])
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/states", entity_ids=["light.a", "light.a"]
+    )
 
     assert list(result["states"]) == ["light.a"]
     assert result["missing"] == []
@@ -110,7 +108,9 @@ async def test_a_state_core_cannot_serialize_is_reported_missing(
         return None if state.entity_id == "sensor.x" else real(state)
 
     with patch.object(State, "as_dict", as_dict):
-        result = await ws_result(component_ws, WS_STATES, entity_ids=["sensor.x"])
+        result = await ws_result(
+            component_ws, "ha_mcp_tools/states", entity_ids=["sensor.x"]
+        )
 
     assert result == {"states": {}, "missing": ["sensor.x"]}
 
@@ -153,7 +153,7 @@ async def blueprint_stores(hass: HomeAssistant) -> None:
 async def _blueprint(
     ws: MockHAClientWebSocket, path: str, domain: str = "automation"
 ) -> Any:
-    return await ws_result(ws, WS_BLUEPRINT_GET, domain=domain, path=path)
+    return await ws_result(ws, "ha_mcp_tools/blueprint_get", domain=domain, path=path)
 
 
 async def test_blueprint_get_returns_the_body_blueprint_list_lacks(
@@ -379,10 +379,10 @@ async def home(
     return {"device": device.id, "office": office.id, "floor": floor.floor_id}
 
 
-async def test_overview_returns_each_raw_slice_the_server_reads(
+async def test_overview_returns_each_raw_slice(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, home: dict[str, Any]
 ) -> None:
-    result = await ws_result(component_ws, WS_OVERVIEW)
+    result = await ws_result(component_ws, "ha_mcp_tools/overview")
 
     state = next(s for s in result["states"] if s["entity_id"] == "light.lamp")
     assert (state["state"], state["attributes"]["friendly_name"]) == ("on", "Lamp")
@@ -417,16 +417,8 @@ async def test_overview_returns_each_raw_slice_the_server_reads(
     assert "base_url" not in result["config"]
     allowlist = result["config"]["allowlist_external_dirs"]
     assert sorted(allowlist) == sorted(hass.config.allowlist_external_dirs)
-    core_notes = await ws_result(component_ws, "persistent_notification/get")
-    assert result["notifications"] == [
-        {
-            key: note[key]
-            for key in ("notification_id", "title", "message", "created_at")
-        }
-        for note in core_notes
-    ]
-    repair = next(r for r in result["repairs"] if r["issue_id"] == "active_issue")
-    assert (repair["severity"], repair["ignored"]) == ("warning", False)
+    # Notifications and repairs are Core's own commands' answers, not slices.
+    assert "notifications" not in result and "repairs" not in result
     assert result["slice_errors"] == []
 
 
@@ -446,24 +438,10 @@ async def test_the_overview_places_a_child_device_in_its_parents_area(
         parent_device_id=parent.id,
     )
 
-    rows = (await ws_result(component_ws, WS_OVERVIEW))["device_registry"]
+    rows = (await ws_result(component_ws, "ha_mcp_tools/overview"))["device_registry"]
 
     areas = {row["id"]: row["effective_area_id"] for row in rows}
     assert areas[child.id] == home["office"]
-
-
-async def test_overview_leaves_out_the_sections_turned_off(
-    component_ws: MockHAClientWebSocket, home: dict[str, Any]
-) -> None:
-    result = await ws_result(
-        component_ws,
-        WS_OVERVIEW,
-        include_notifications=False,
-        include_repairs=False,
-    )
-
-    assert (result["notifications"], result["repairs"]) == ([], [])
-    assert result["states"] and result["entity_registry"]
 
 
 async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
@@ -476,7 +454,7 @@ async def test_an_unavailable_registry_is_an_empty_slice_not_an_error(
         patch.object(dr, "async_get", side_effect=RuntimeError("gone")),
         patch.object(ar, "async_get", side_effect=RuntimeError("gone")),
     ):
-        result = await ws_result(component_ws, WS_OVERVIEW)
+        result = await ws_result(component_ws, "ha_mcp_tools/overview")
 
     assert result["entity_registry"] == []
     assert result["device_registry"] == []
@@ -492,7 +470,7 @@ async def test_a_failed_slice_is_named_and_the_others_still_served(
     with patch.object(
         er, "async_get_full_entity_name", side_effect=RuntimeError("blew up")
     ):
-        result = await ws_result(component_ws, WS_OVERVIEW)
+        result = await ws_result(component_ws, "ha_mcp_tools/overview")
 
     assert result["slice_errors"] == ["entity_registry"]
     assert result["entity_registry"] == []
@@ -546,9 +524,9 @@ def _full_name(hass: HomeAssistant, entity_id: str) -> str | None:
 
 
 async def _enrich(ws: MockHAClientWebSocket, *entity_ids: str) -> Any:
-    return (await ws_result(ws, WS_ENTITY_ENRICH, entity_ids=list(entity_ids)))[
-        "entities"
-    ]
+    return (
+        await ws_result(ws, "ha_mcp_tools/entity_enrich", entity_ids=list(entity_ids))
+    )["entities"]
 
 
 async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
@@ -609,7 +587,7 @@ async def test_enrich_and_search_name_an_entity_alike(
     """For an entity without a device, whose labels search adds."""
     enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
     search = await ws_result(
-        component_ws, WS_SEARCH, query="light.lamp", search_types=["entity"]
+        component_ws, "ha_mcp_tools/search", query="light.lamp", search_types=["entity"]
     )
 
     (hit,) = search["entities"]

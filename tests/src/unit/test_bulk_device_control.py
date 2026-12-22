@@ -358,6 +358,17 @@ async def test_a_missing_entity_does_not_stop_the_sequential_batch(
     assert devices.targets() == ["light.ok", "light.also_ok"]
 
 
+async def test_an_entity_id_without_a_domain_is_one_core_does_not_have(
+    core_client: HomeAssistantClient, devices: Devices
+) -> None:
+    result = await DeviceControlTools(core_client).bulk_device_control(
+        [{"entity_id": "kitchen", "action": "on"}], parallel=False
+    )
+
+    assert result["results"][0]["error"]["code"] == ErrorCode.ENTITY_NOT_FOUND
+    assert devices.targets() == []
+
+
 async def test_a_parallel_row_keeps_its_own_error_code(
     core_client: HomeAssistantClient, devices: Devices
 ) -> None:

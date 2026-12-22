@@ -175,28 +175,11 @@ async def test_authorizing_allowlist_makes_unavailable_assist_no_degradation(
         {
             "allow_entity_ids": ["light.a"],
             "respect_assist_exposure": True,
-            "allowlist_authorization": True,
         },
     )
 
     assert _ids(result) == {"light.a"}
     assert "visibility_warnings" not in result
-
-
-async def test_legacy_wire_allowlist_still_warns_on_unavailable_assist(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, entry: MockConfigEntry
-) -> None:
-    """Without ``allowlist_authorization`` Assist still applies beside the
-    allowlist, so its absence is a degradation the operator must see."""
-    _register(hass, entry, "light.a")
-
-    result = await _search(
-        component_ws,
-        {"allow_entity_ids": ["light.a"], "respect_assist_exposure": True},
-    )
-
-    assert len(result["visibility_warnings"]) == 1
-    assert _ASSIST_UNAVAILABLE in result["visibility_warnings"][0]
 
 
 async def test_every_skipped_dimension_is_warned_about(

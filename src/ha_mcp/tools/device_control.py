@@ -64,7 +64,7 @@ _BULK_ROW_SHAPE_SUGGESTION = (
 )
 
 # The ha_mcp_tools/bulk_call_service WS command (Phase 3, D5a): the BATCH write
-# capability. When the component advertises ``bulk_call_service`` the consumer
+# command. With the component the consumer
 # resolves every op's domain/service server-side (D6), sends one register-before-fire
 # batch frame, and maps each op's inline result (confirmed or not) back into the
 # legacy bulk response shape — no operation-id polling needed. Named once so the routing
@@ -130,20 +130,7 @@ class DeviceControlTools:
         try:
             parameters = self._parse_parameters(parameters, entity_id, action)
 
-            # Parse domain from entity ID
-            if "." not in entity_id:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.ENTITY_INVALID_ID,
-                        f"Invalid entity ID format: {entity_id}",
-                        suggestions=[
-                            "Entity ID must be in format 'domain.entity_name'",
-                            "Use ha_search to find the correct entity ID",
-                        ],
-                        context={"entity_id": entity_id, "action": action},
-                    )
-                )
-
+            # Core refuses an entity ID it cannot parse.
             domain = entity_id.split(".", maxsplit=1)[0]
             handler = get_domain_handler(domain)
 
@@ -887,10 +874,10 @@ class DeviceControlTools:
                     )
                 )
 
-            # Route through the component's bulk_call_service capability when
-            # advertised (D5a): one register-before-fire batch frame; HA confirms ops
+            # Route through the component's bulk_call_service command
+            # (D5a): one register-before-fire batch frame; HA confirms ops
             # inline (no operation-id polling) and each op's result says whether it
-            # did. A None return means nothing dispatched (capability miss /
+            # did. A None return means nothing dispatched (no component /
             # unresolvable op / pre-send failure), so the legacy path below is a safe
             # first fire (D9 at-most-once).
             component_response = await self._bulk_via_component(
@@ -1173,17 +1160,17 @@ class DeviceControlTools:
         skipped_operations: list[dict[str, Any]],
         parallel: bool,
     ) -> dict[str, Any] | None:
-        """Route the batch through the component ``bulk_call_service`` capability.
+        """Route the batch through the component ``bulk_call_service`` command.
 
         Returns a legacy-shaped bulk response (built by the SAME
         ``_build_bulk_response`` the legacy path uses, with ``operation_ids`` empty
         and ``follow_up`` None since confirmation is inline) when the component
-        advertises ``bulk_call_service`` and the frame lands, else ``None`` so the
+        answers and the frame lands, else ``None`` so the
         caller runs the unchanged legacy operation-registry path.
 
         **D9 (at-most-once, per batch).** The boundary is PRE-SEND vs POST-SEND:
 
-        * ``None`` (nothing dispatched → safe legacy first fire): a capability miss,
+        * ``None`` (nothing dispatched → safe legacy first fire): no component,
           an op that could not be resolved server-side, an empty batch, a batch whose
           entity_ids are not all distinct (the component's per-entity waiter cannot
           confirm a repeated entity), an ``unknown_command`` (caps invalidated), a
@@ -1204,7 +1191,7 @@ class DeviceControlTools:
           re-dispatch would double-fire every landed op, inverting ``toggle`` ops).
         """
         caps = await get_component_caps(self.client)
-        if not component_supports(caps, "bulk_call_service"):
+        if not component_supports(caps):
             return None
 
         rows = self._resolve_component_rows(valid_operations)

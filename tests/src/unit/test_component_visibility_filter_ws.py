@@ -272,7 +272,6 @@ async def test_skipped_area_allowlist_does_not_bypass_assist_exposure(
         {
             "allow_areas": ["kitchen"],
             "respect_assist_exposure": True,
-            "allowlist_authorization": True,
         },
     )
 
@@ -309,7 +308,7 @@ async def test_denied_entity_stays_hidden_when_its_area_is_allowed(
 async def test_allowlisted_entity_passes_category_hidden_and_assist_filters(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, entry: MockConfigEntry
 ) -> None:
-    """With ``allowlist_authorization`` an allow match authorizes the entity
+    """An allow match authorizes the entity
     past the broad category, hidden and Assist filters."""
     await _set_up_assist(hass)
     _register(
@@ -325,47 +324,10 @@ async def test_allowlisted_entity_passes_category_hidden_and_assist_filters(
             "exclude_hidden": True,
             "allow_entity_ids": ["sensor.allowed"],
             "respect_assist_exposure": True,
-            "allowlist_authorization": True,
         },
     )
 
     assert _ids(result) == {"sensor.allowed"}
-
-
-async def test_legacy_wire_allowlisted_entity_is_still_hidden_by_its_category(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, entry: MockConfigEntry
-) -> None:
-    """Without ``allowlist_authorization`` (an older server) an allow match
-    still faces the category filter, as that server's own scan does."""
-    _register(hass, entry, "sensor.allowed", category=EntityCategory.DIAGNOSTIC)
-    _register(hass, entry, "sensor.drop")
-
-    result = await _search(
-        component_ws,
-        {
-            "exclude_categories": ["diagnostic"],
-            "allow_entity_ids": ["sensor.allowed"],
-        },
-    )
-
-    assert _ids(result) == set()
-
-
-async def test_legacy_wire_allowlisted_entity_is_still_hidden_by_assist(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket, entry: MockConfigEntry
-) -> None:
-    await _set_up_assist(hass)
-    _register(hass, entry, "light.allowed")
-    _register(hass, entry, "light.drop")
-    async_expose_entity(hass, "conversation", "light.allowed", False)
-
-    result = await _search(
-        component_ws,
-        {"allow_entity_ids": ["light.allowed"], "respect_assist_exposure": True},
-    )
-
-    assert _ids(result) == set()
-    assert "visibility_warnings" not in result
 
 
 async def test_excluded_area_wins_over_allow_entity_ids(
@@ -460,7 +422,6 @@ async def test_search_enumerates_the_entity_registry_once(
             {
                 "allow_entity_ids": ["light.a"],
                 "respect_assist_exposure": True,
-                "allowlist_authorization": True,
             },
         )
 
@@ -482,7 +443,6 @@ async def test_search_accepts_every_visibility_key_the_server_sends(
         "allow_labels": ["lb2"],
         "exclude_hidden": True,
         "respect_assist_exposure": True,
-        "allowlist_authorization": True,
     }
 
     result = await _search(component_ws, visibility)

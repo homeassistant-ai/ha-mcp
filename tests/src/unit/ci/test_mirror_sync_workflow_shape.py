@@ -466,6 +466,16 @@ class TestDevVersionScript:
             const.DIST_NAME_DEV,
         )
 
+    def test_the_dev_app_builds_on_every_push_the_dev_channel_publishes(self) -> None:
+        """The server requires the component's own version, so the dev app's
+        server and the component's pre-release must come from the same pushes."""
+
+        def push_filter(workflow: str) -> object:
+            data = yaml.safe_load((_WORKFLOWS / workflow).read_text(encoding="utf-8"))
+            return (data.get("on") or data[True])["push"]
+
+        assert push_filter("addon-publish-dev.yml") == push_filter("publish-dev.yml")
+
     @pytest.mark.parametrize("workflow", ["publish-dev.yml", "addon-publish-dev.yml"])
     def test_every_dev_surface_uses_the_script(self, workflow: str) -> None:
         assert "DEV_VERSION=$(scripts/dev_version.sh)" in (

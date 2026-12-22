@@ -10,18 +10,15 @@ carry.
 
 from typing import Any, NoReturn
 
-from ...client.exceptions import HomeAssistantCommandError
+from ..._vendor.fastmcp.exceptions import ToolError
+from ...client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ...errors import ErrorCode, create_error_response
 from ..component_advice import install_hint_if_absent
-from ..component_api import UNKNOWN_COMMAND_CODE, ask_component, is_unknown_command
+from ..component_api import ask_component
 from ..component_config_entries import SCRUB_DEGRADED_WARNING, fetch_config_entries
-from ..helper_flows import core_helper_domains, storage_helper_types
+from ..helper_flows import core_helper_domains
 from ..helpers import exception_to_structured_error, raise_tool_error
 from ..response_helpers import build_pagination_metadata
-from .schemas import SIMPLE_HELPER_TYPES
-
-# HA-MCP's helper tools also manage these; Core does not file them as helpers.
-_MANAGED_STORAGE_TYPES = frozenset({"person", "tag", "zone"})
 
 # options_withheld on a custom helper integration's entry: nothing tells which
 # of its options hold credentials.
@@ -30,11 +27,6 @@ _OPTIONS_WITHHELD_CUSTOM = "custom_integration"
 _ROWS_UNANSWERED = (
     "The helpers carry no entity-registry rows ('{key}'): the ha_mcp_tools "
     "component adds them and did not answer (absent, outdated or failed)."
-)
-
-_TYPES_NOT_SET_UP = (
-    "Not listed: {types}. Home Assistant answered unknown_command to their "
-    "<type>/list, so it has not set them up; its log says why."
 )
 
 
@@ -49,25 +41,15 @@ def listed_items(listed: Any) -> list[Any]:
     return listed if isinstance(listed, list) else []
 
 
-async def _core_list(
-    client: Any, helper_type: str, *, unknown_is_empty: bool = False
-) -> list[dict[str, Any]] | None:
+async def _core_list(client: Any, helper_type: str) -> list[dict[str, Any]]:
     """Core's ``<helper_type>/list``, one record per item.
 
     person/list groups its items (``{"storage": [...], "config": [...]}``); each
     item then carries its group as ``source``, so the listing pages as one list.
-    ``None`` when Core has no such command and ``unknown_is_empty`` is set.
     """
     try:
-        answer = await client.run_ws_command(
-            {"type": f"{helper_type}/list"},
-            expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE})
-            if unknown_is_empty
-            else frozenset(),
-        )
+        answer = await client.run_ws_command({"type": f"{helper_type}/list"})
     except HomeAssistantCommandError as err:
-        if unknown_is_empty and is_unknown_command(err):
-            return None
         exception_to_structured_error(err, context={"helper_type": helper_type})
     if isinstance(answer, dict):
         return [
@@ -79,18 +61,16 @@ async def _core_list(
 
 
 async def _storage_helper_records(
-    client: Any, helper_type: str, *, unknown_is_empty: bool = False
-) -> tuple[list[dict[str, Any]] | None, list[str]]:
+    client: Any, helper_type: str
+) -> tuple[list[dict[str, Any]], list[str]]:
     """A storage type's items, each with its entity-registry row beside as
     ``entity`` (``None`` when the registry holds none), and the warnings.
 
     The row is the one Core's collection keys by the item's id
     (``async_get_entity_id(type, type, id)``). When the component does not
-    answer, the items go out as Core sent them, with a warning. The items are
-    ``None`` when Core answers ``unknown_command`` and ``unknown_is_empty`` is
-    set, as in :func:`_core_list`.
+    answer, the items go out as Core sent them, with a warning.
     """
-    items = await _core_list(client, helper_type, unknown_is_empty=unknown_is_empty)
+    items = await _core_list(client, helper_type)
     if not items:
         return items, []
     found = await ask_component(
@@ -149,36 +129,82 @@ async def _flow_helper_records(
     return records, warnings
 
 
+async def _yaml_helper_records(
+    client: Any, helper_type: str | None
+) -> list[dict[str, Any]]:
+    """Helpers configured in YAML: the rows Home Assistant's Helpers page lists
+    and does not mark editable, decided by the installed frontend's own code
+    (the component's ``helper_page_rows``)."""
+    answer = await ask_component(client, "helper_page_rows")
+    if answer is None:
+        return []
+    return [
+        {
+            "entity_id": row["entity_id"],
+            "name": row.get("name") or row["entity_id"],
+            "editable": False,
+            "helper_type": row["type"],
+        }
+        for row in answer["rows"]
+        if not row["editable"] and helper_type in (None, row["type"])
+    ]
+
+
+async def yaml_helper(client: Any, entity_id: str) -> dict[str, Any] | None:
+    """The record ha_config_list_helpers lists for ``entity_id`` when it is a
+    helper configured in YAML; None otherwise, and without the component."""
+    return next(
+        (
+            r
+            for r in await _yaml_helper_records(client, None)
+            if r["entity_id"] == entity_id
+        ),
+        None,
+    )
+
+
+async def yaml_helper_hint(client: Any, entity_id: str) -> list[str]:
+    """The hint added to Home Assistant's answer when ``entity_id`` is a
+    helper configured in YAML, as ha_config_list_helpers lists it. A read that
+    fails adds no hint, so it never replaces the answer it would annotate."""
+    try:
+        record = await yaml_helper(client, entity_id)
+    except ToolError, HomeAssistantError:
+        return []
+    if record is None:
+        return []
+    return [
+        (
+            f"ha_config_list_helpers lists {entity_id} with editable: false: it "
+            "is configured in YAML, which Home Assistant changes only in that file."
+        )
+    ]
+
+
+def _without_type(record: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in record.items() if key != "helper_type"}
+
+
 async def _all_helper_records(client: Any) -> tuple[list[dict[str, Any]], list[str]]:
     """Every helper, each record with its ``helper_type`` beside.
 
-    The storage types are Core's helper integrations without a config flow that
-    answer a ``<type>/list``, and the managed ones; the flow helpers are Core's
-    config entries of helper integrations. Requires the component.
+    The storage types are the collections the component reads from Core; the
+    flow helpers are Core's config entries of helper integrations. Requires
+    the component.
     """
+    from ..component_helper_collections import storage_helper_types  # import cycle
+
     flows = await _flow_helper_records(client, None)
     if flows is None:
         _raise_all_requires_component()
     flow_helpers, warnings = flows
     helpers: list[dict[str, Any]] = []
-    not_set_up: list[str] = []
-    for helper_type in sorted(
-        await storage_helper_types(client) | _MANAGED_STORAGE_TYPES
-    ):
-        records, type_warnings = await _storage_helper_records(
-            client, helper_type, unknown_is_empty=True
-        )
-        if records is None:
-            # A type HA-MCP manages has a <type>/list once set up; Core
-            # describes others (manual) that never have one.
-            if helper_type in SIMPLE_HELPER_TYPES:
-                not_set_up.append(helper_type)
-            continue
+    for helper_type in sorted(await storage_helper_types(client)):
+        records, type_warnings = await _storage_helper_records(client, helper_type)
         helpers.extend({**r, "helper_type": helper_type} for r in records)
         warnings.extend(w for w in type_warnings if w not in warnings)
-    if not_set_up:
-        warnings.append(_TYPES_NOT_SET_UP.format(types=", ".join(not_set_up)))
     helpers.extend({**r, "helper_type": r["domain"]} for r in flow_helpers)
+    helpers.extend(await _yaml_helper_records(client, None))
     return helpers, warnings
 
 
@@ -186,15 +212,19 @@ async def helper_records(
     client: Any, helper_type: str
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The records of a storage type, a flow type or "all", and the warnings."""
+    from ..component_helper_collections import storage_helper_types  # import cycle
+
     if helper_type == "all":
         return await _all_helper_records(client)
-    if helper_type in SIMPLE_HELPER_TYPES:
+    if helper_type in await storage_helper_types(client):
         records, warnings = await _storage_helper_records(client, helper_type)
-        return records or [], warnings
-    flows = await _flow_helper_records(client, helper_type)
-    if flows is None:
-        _raise_flow_requires_component(helper_type)
-    return flows
+    else:
+        flows = await _flow_helper_records(client, helper_type)
+        if flows is None:
+            _raise_flow_requires_component(helper_type)
+        records, warnings = flows
+    yaml = await _yaml_helper_records(client, helper_type)
+    return [*records, *(_without_type(r) for r in yaml)], warnings
 
 
 def helpers_response(

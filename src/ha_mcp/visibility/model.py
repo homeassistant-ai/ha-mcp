@@ -16,9 +16,8 @@ class VisibilityWire(TypedDict):
     and ``load_hidden_set`` build it); this type only describes what it emits.
 
     The required keys are exactly :meth:`VisibilityConfig.to_wire`: the nine hide
-    dimensions and ``allowlist_authorization``, which opts the component into the
-    revised precedence (an allow match authorizes past the category, HA-hidden,
-    and Assist filters).
+    dimensions. An allow match authorizes past the category, HA-hidden, and
+    Assist filters.
     """
 
     exclude_categories: list[str]
@@ -30,7 +29,6 @@ class VisibilityWire(TypedDict):
     allow_areas: list[str]
     allow_labels: list[str]
     respect_assist_exposure: bool
-    allowlist_authorization: bool
     enforce: NotRequired[bool]
 
 
@@ -108,13 +106,12 @@ class VisibilityConfig(BaseModel):
 
         Emits the nine hide dimensions the ``visibility`` param of the component's
         ``search`` and ``hidden_entities`` consumes (``_visibility_hidden_set``),
-        one-to-one with what ``may_hide`` and ``hidden_entity_ids`` read, and the ``allowlist_authorization`` precedence
-        flag, which is not a dimension. ``version``/``enabled`` are omitted: the
+        one-to-one with what ``may_hide`` and ``hidden_entity_ids`` read.
+        ``version``/``enabled`` are omitted: the
         component applies the dimensions unconditionally, and the server only ever
         sends this dict when the filter is active, so an ``enabled`` gate would be
         redundant. Kept in lockstep with ``_visibility_hidden_set``; a new
-        dimension must be added on both sides (a new component capability), not
-        silently dropped here.
+        dimension must be added on both sides, not silently dropped here.
         """
         return {
             "exclude_categories": list(self.exclude_categories),
@@ -126,5 +123,4 @@ class VisibilityConfig(BaseModel):
             "allow_areas": list(self.allow_areas),
             "allow_labels": list(self.allow_labels),
             "respect_assist_exposure": self.respect_assist_exposure,
-            "allowlist_authorization": True,
         }

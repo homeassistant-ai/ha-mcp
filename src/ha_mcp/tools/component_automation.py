@@ -6,7 +6,7 @@ returns Core's trigger or condition descriptions, and ``lookup`` returns the
 automation's (or a script's) registry row, the validation status Core reported
 in its repair issue and the references Core's helpers find. Each helper returns
 ``None`` when the component did not answer, and the caller uses Core's
-REST/WebSocket API instead: the capability is absent, the command was not sent
+REST/WebSocket API instead: the component is absent, the command was not sent
 or got no answer, Core answered ``unknown_command``, the component failed, or
 it reported ``unavailable`` (a Core import or part it needs is missing).
 That fallback runs when no component answers or with
@@ -24,14 +24,14 @@ from .component_api import ask_component, component_failed
 logger = logging.getLogger(__name__)
 
 WS_AUTOMATION_CONFIG = "ha_mcp_tools/automation_config"
-CAPABILITY = "automation_config"
+COMMAND = "automation_config"
 
 
 async def _automation_config(
     client: Any, action: str, **fields: Any
 ) -> dict[str, Any] | None:
     """The component's reply to one action; None when it gave no usable one."""
-    reply = await ask_component(client, CAPABILITY, action=action, **fields)
+    reply = await ask_component(client, COMMAND, action=action, **fields)
     if reply is None:
         return None
     if reply.get("status") == "unavailable":

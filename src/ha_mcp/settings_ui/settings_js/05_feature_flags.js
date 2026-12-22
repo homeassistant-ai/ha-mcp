@@ -29,7 +29,7 @@ const FEATURE_META = {
   },
   legacy_component_fallback: {
     label: "Legacy component fallback",
-    help: "Use the limited features available without ha_mcp_tools if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.",
+    help: "Use the limited features available without ha_mcp_tools if the component is not the server's version or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.",
   },
   enable_mandatory_bps: {
     label: "Attach best-practice skills on writes",

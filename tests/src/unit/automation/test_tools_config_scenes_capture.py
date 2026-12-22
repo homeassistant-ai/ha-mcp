@@ -596,16 +596,16 @@ class TestDeviceCapture:
         assert COMPONENT_INSTALL_HINT in body["error"]["suggestions"]
         assert await stored_scenes(hass) == before
 
-    async def test_a_component_without_the_editors_domains_is_refused_unwritten(
+    async def test_an_older_component_is_refused_unwritten(
         self,
         hass: HomeAssistant,
         entity_registry: er.EntityRegistry,
         tools: ConfigSceneTools,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """An older component serves the device read but not the domains: it
-        is outdated, and nothing is written."""
-        older_component(monkeypatch, scene_editor.CAPABILITY)
+        """A component of an older version is outdated, and nothing is
+        written."""
+        older_component(monkeypatch)
         lamp = _lamp(hass, entity_registry)
         before = await stored_scenes(hass)
 

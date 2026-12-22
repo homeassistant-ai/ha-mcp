@@ -2,9 +2,8 @@
 
 Several tools resolve a device the same wasteful way today — pull the ENTIRE
 device registry and filter for one entry (``ha_get_device`` single lookup,
-``ha_remove_device``'s body and the ``@with_auto_backup`` capture read). When
-the component advertises the ``device_get`` / ``device_list`` capabilities,
-that whole-registry dump becomes a single in-process read: ``device_get`` returns one ``DeviceEntry.dict_repr`` by
+``ha_remove_device``'s body and the ``@with_auto_backup`` capture read). With
+the component, that whole-registry dump becomes a single in-process read: ``device_get`` returns one ``DeviceEntry.dict_repr`` by
 id, ``device_list`` returns them all — each a ``config/device_registry/list``
 element, with the area Core places the device in as ``effective_area_id``:
 beside the device in ``device_get``, in the row in ``device_list`` (see
@@ -15,7 +14,7 @@ This module owns the caps-gated fetch so the routing discipline — probe caps,
 send one frame, invalidate on ``unknown_command``, fall back to the legacy path
 on any component error — lives in one place instead of being duplicated per
 consumer (the pattern ``search.state.fetch_states_via_component`` established
-for the ``states`` capability). Both helpers return ``None`` to mean "component
+for ``states``). Both helpers return ``None`` to mean "component
 unavailable — use the legacy path"; a component that answers authoritatively
 returns its payload (with ``device`` possibly ``None`` for "no such device").
 
@@ -63,8 +62,8 @@ async def fetch_device_via_component(
     Returns the component's ``{"device": <raw dict> | None}`` payload (the raw
     ``DeviceEntry.dict_repr`` for the id, byte-identical to a
     ``config/device_registry/list`` element), with the ``effective_area_id`` of a
-    found device as a sibling key, or ``None`` when the component lacks
-    the ``device_get`` capability, was downgraded (``unknown_command`` →
+    found device as a sibling key, or ``None`` when the component is absent
+    or outdated, was downgraded (``unknown_command`` →
     invalidate the cached caps), or errored (logged). A component that answers
     with ``{"device": None}`` is authoritative — the device does not exist — so
     the caller must distinguish that from a ``None`` return (which means "component
@@ -89,7 +88,7 @@ async def fetch_device_via_component(
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "device_get"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"device_id": device_id}
     if include_entities:
@@ -99,7 +98,7 @@ async def fetch_device_via_component(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )
@@ -127,8 +126,8 @@ async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
     """One ``ha_mcp_tools/device_list`` read; ``None`` ⇒ use the legacy path.
 
     Returns the component's ``{"devices": [<row>, ...]}`` payload (each a
-    ``config/device_registry/list`` row plus ``effective_area_id``) or ``None`` on
-    capability miss, downgrade (``unknown_command`` → invalidate caps), command
+    ``config/device_registry/list`` row plus ``effective_area_id``) or ``None`` for
+    an absent or outdated component, a downgrade (``unknown_command`` → invalidate caps), command
     error/timeout, or a connection-establishment failure (all logged) — same
     error-taxonomy and silent fallback as :func:`fetch_device_via_component`.
 
@@ -137,14 +136,14 @@ async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
     the tool's error (``component_failed``).
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "device_list"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )

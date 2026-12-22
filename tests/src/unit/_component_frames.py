@@ -21,7 +21,7 @@ from homeassistant.components import websocket_api
 from homeassistant.components.websocket_api import ActiveConnection
 from homeassistant.core import HomeAssistant
 
-from custom_components.ha_mcp_tools.websocket_api import system as component_system
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import (
@@ -44,13 +44,10 @@ BOTH_SETTINGS = pytest.mark.parametrize(
 )
 
 
-def older_component(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
-    """The component's ``ha_mcp_tools/info`` advertises all but ``missing``."""
-    monkeypatch.setattr(
-        component_system,
-        "CAPABILITIES",
-        [c for c in component_system.CAPABILITIES if c not in missing],
-    )
+def older_component(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The component's ``ha_mcp_tools/info`` reports an older version than
+    the server's own."""
+    monkeypatch.setattr(component_commands, "COMPONENT_VERSION", "0.0.0")
 
 
 async def pooled(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:

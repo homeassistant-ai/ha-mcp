@@ -15,7 +15,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandTimeout,
@@ -23,8 +22,6 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools import component_config_reads
 from ha_mcp.tools.reference_validator import validate_config_references
-
-from .._tool_errors import rejected_call_body
 
 _CONFIG: dict[str, Any] = {
     "triggers": [{"trigger": "event", "event_type": "arrived"}],
@@ -134,23 +131,7 @@ async def test_without_the_component_the_references_are_reported_unchecked(
     assert "not installed" in result["references_unchecked"]
 
 
-async def test_an_outdated_component_is_refused(
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The component's handshake lists every capability but the reference
-    check: an outdated component, which is not supported."""
-    advertised = [c for c in system.CAPABILITIES if c != "config_references"]
-    monkeypatch.setattr(system, "CAPABILITIES", advertised)
-
-    body = await rejected_call_body(
-        validate_config_references(component_core_client, _CONFIG, "automation")
-    )
-
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
-
-
-async def test_an_advertised_check_core_cannot_run_leaves_references_unchecked(
+async def test_a_check_core_cannot_run_leaves_references_unchecked(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

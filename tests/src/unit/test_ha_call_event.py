@@ -20,13 +20,11 @@ import pytest
 from homeassistant.components import websocket_api
 from homeassistant.const import EVENT_STATE_CHANGED, MATCH_ALL
 from homeassistant.core import HomeAssistant, State, callback
-from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import async_capture_events
 
 from custom_components.ha_mcp_tools.websocket_api import async_register_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.tools import event_call
 from ha_mcp.tools.component_api import component_probe_auth_kind
 from ha_mcp.tools.tools_service import ServiceTools
@@ -67,31 +65,6 @@ def lookups(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     spy = AsyncMock(wraps=event_call.get_event_listeners)
     monkeypatch.setattr(event_call, "get_event_listeners", spy)
     return spy
-
-
-@pytest.fixture
-async def rest_only_client(
-    hass: HomeAssistant,
-    aiohttp_client: Any,
-    hass_access_token: str,
-    socket_enabled: None,
-) -> AsyncIterator[HomeAssistantClient]:
-    """The server's client on a Core that serves REST but no WebSocket API,
-    as behind a proxy that does not pass WebSocket upgrades."""
-    assert await async_setup_component(hass, "api", {})
-    server = await aiohttp_client(hass.http.app)
-    client = HomeAssistantClient(
-        base_url=str(server.make_url("")).rstrip("/"),
-        token=hass_access_token,
-        verify_ssl=False,
-    )
-    try:
-        yield client
-    finally:
-        try:
-            await websocket_manager.disconnect()
-        finally:
-            await client.close()
 
 
 @pytest.fixture
@@ -408,52 +381,6 @@ async def test_a_token_revoked_mid_session_is_not_retried_over_rest(
     rest_fires.assert_not_awaited()
 
 
-# --- No WebSocket: the REST fallback --------------------------------------
-
-
-async def test_without_a_websocket_the_event_fires_over_rest(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient, lookups: AsyncMock
-) -> None:
-    """The fallback says why the context is missing, and reuses the counts
-    read before the WebSocket attempt instead of waiting for them twice."""
-    fired = async_capture_events(hass, "my_event")
-    _listen(hass, "my_event", 2)
-    audience = hass.bus.async_listeners()["my_event"]
-
-    result = await ServiceTools(rest_only_client, None).ha_call_event(
-        "my_event", {"key": "value"}
-    )
-    await hass.async_block_till_done()
-
-    (event,) = fired
-    assert event.data == {"key": "value"}
-    assert result["success"] is True
-    assert (result["context"], result["context_id"]) == ({}, None)
-    assert result["listener_count"] == audience
-    assert any("WebSocket fire_event was unavailable" in w for w in result["warnings"])
-    lookups.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    "event_type", ["bad/event", "bad?event", "bad#event", "bad%3F"]
-)
-async def test_the_rest_fallback_refuses_url_delimiters_and_says_why(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient, event_type: str
-) -> None:
-    """In a URL path the type would be truncated or decoded; the refusal names
-    the fallback and the WebSocket failure, not the event type alone."""
-    fired = async_capture_events(hass, event_type)
-
-    with pytest.raises(ToolError) as exc_info:
-        await ServiceTools(rest_only_client, None).ha_call_event(event_type)
-
-    message = str(exc_info.value)
-    assert "REST fallback" in message
-    assert "WebSocket fire_event command was not sent" in message
-    assert "cannot contain path separators" in message
-    assert fired == []
-
-
 # --- No answer --------------------------------------------------------------
 
 
@@ -531,7 +458,7 @@ async def test_a_refused_connection_is_an_error_not_a_partial_success(
     with pytest.raises(ToolError) as exc_info:
         await ServiceTools(unreachable_client, None).ha_call_event("my_event")
 
-    assert "Check Home Assistant connection" in error_of(exc_info)["suggestions"]
+    assert error_of(exc_info)["code"] == "CONNECTION_FAILED"
 
 
 @pytest.mark.legacy_component_fallback

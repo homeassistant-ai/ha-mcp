@@ -28,11 +28,13 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..backup_manager import (
     LEGACY_PREFIX,
+    PREVIOUS_PREFIX,
     BackupManager,
     BackupRestoreError,
     MandatoryBackupError,
     SnapshotInUseError,
     get_backup_manager,
+    previous_default_dir,
     restore_error_code,
 )
 from ..backup_todo import TodoListNotLoaded
@@ -329,6 +331,20 @@ survives an agent's own mistakes.
                 description="(edits.delete) Bulk-delete auto-backups older than this many days.",
             ),
         ] = None,
+        from_previous_dir: Annotated[
+            bool,
+            Field(
+                default=False,
+                description=(
+                    "(edits.list / edits.view / edits.diff / edits.restore) Read the "
+                    "auto-backups an earlier release kept in "
+                    "$XDG_DATA_HOME/ha_mcp/backups (~/.local/share/ha_mcp/backups "
+                    "without it), read-only. New backups, a "
+                    "restore's safety backup included, still go to the current folder. "
+                    "A plain edits.list reports the matching ones as previous_dir."
+                ),
+            ),
+        ] = False,
         settings_file: Annotated[
             dict[str, Any] | None,
             JSON_STRING_COERCION,
@@ -398,6 +414,7 @@ survives an agent's own mistakes.
             backup_name=backup_name,
             older_than_days=older_than_days,
             limit=limit,
+            from_previous_dir=from_previous_dir,
         )
 
 
@@ -458,8 +475,10 @@ async def _dispatch_edits_action(
     backup_name: str | None,
     older_than_days: int | None,
     limit: int,
+    from_previous_dir: bool = False,
 ) -> dict[str, Any]:
     """Route a ``scope="edits"`` action to its per-entity auto-backup handler."""
+    backup_name = _previous_dir_name(action, backup_name, from_previous_dir)
     # Entity snapshots are filed under Core's lowercase id (maybe_snapshot).
     entity_id = entity_id.lower() if domain == "entity" and entity_id else entity_id
     if action == "create" and domain and entity_id:
@@ -471,7 +490,9 @@ async def _dispatch_edits_action(
     if action == "create":
         return await _edits_create(mgr, scope, action, domain, entity_id)
     if action == "list":
-        return await _edits_list(mgr, settings, domain, entity_id, limit)
+        return await _edits_list(
+            mgr, settings, domain, entity_id, limit, previous=from_previous_dir
+        )
     if action == "view":
         return await _edits_view(mgr, scope, action, backup_name)
     if action == "diff":
@@ -494,6 +515,25 @@ async def _dispatch_edits_action(
         return restored
     # action == "delete"
     return await _edits_delete(mgr, domain, entity_id, backup_name, older_than_days)
+
+
+def _previous_dir_name(
+    action: str, backup_name: str | None, from_previous_dir: bool
+) -> str | None:
+    """The name ``backup_name`` is read under; with ``from_previous_dir`` in
+    the read-only previous folder, which only list, view, diff and restore read."""
+    if not from_previous_dir:
+        return backup_name
+    if action not in ("list", "view", "diff", "restore"):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "from_previous_dir reads the previous backup folder; "
+                f"edits.{action} works on the current one only.",
+                context={"action": action},
+            )
+        )
+    return f"{PREVIOUS_PREFIX}{backup_name}" if backup_name else None
 
 
 async def _refuse_hidden_file_backup(
@@ -548,7 +588,7 @@ async def _edits_create(
                 f"No backup handler registered for domain={dom!r}",
                 context={"domain": dom, "entity_id": eid},
                 suggestions=[
-                    "Supported domains: " + ", ".join(mgr.supported_domains()),
+                    "Supported domains: " + ", ".join(await mgr.supported_domains()),
                 ],
             )
         )
@@ -574,30 +614,63 @@ async def _edits_list(
     domain: str | None,
     entity_id: str | None,
     limit: int,
+    *,
+    previous: bool = False,
 ) -> dict[str, Any]:
-    """(edits, list) List per-entity auto-backups plus legacy .bak entries."""
+    """(edits, list) List per-entity auto-backups plus legacy .bak entries, or
+    with ``previous`` the snapshots in the pre-#2372 default folder."""
     # Edits-store snapshots + pre-#1579 legacy .bak entries (#1579).
     # The manager owns the merge (sync dir-glob off-thread + async
     # legacy service call) so this layer stays source-agnostic.
-    entries, warnings = await mgr.list_edits_and_legacy(
-        domain=domain,
-        entity_id=entity_id,
-        limit=limit,
-    )
+    warnings: list[str] = []
+    held = 0
+    if previous:
+        await mgr.ensure_directory_ready()  # ``enabled`` is the current folder's
+        entries = await asyncio.to_thread(
+            mgr.list_snapshots,
+            domain=domain,
+            entity_id=entity_id,
+            limit=limit,
+            previous=True,
+        )
+    else:
+        entries, warnings = await mgr.list_edits_and_legacy(
+            domain=domain,
+            entity_id=entity_id,
+            limit=limit,
+        )
+        held = await _previous_held(mgr, domain, entity_id)
     response: dict[str, Any] = {
         "success": True,
         "data": {
             "backups": entries,
             "count": len(entries),
-            "backup_dir": str(mgr.backup_dir),
+            "backup_dir": str(previous_default_dir() if previous else mgr.backup_dir),
             "enabled": mgr.enabled,
             "throttle_minutes": settings.auto_backup_throttle_minutes,
             "retain_per_entity": settings.auto_backup_retain_per_entity,
         },
     }
+    if held:
+        response["data"]["previous_dir"] = {
+            "backup_dir": str(previous_default_dir()),
+            "count": held,
+        }
     if warnings:
         response["warnings"] = warnings
     return response
+
+
+async def _previous_held(
+    mgr: BackupManager, domain: str | None, entity_id: str | None
+) -> int:
+    """The matching snapshots the previous folder holds, when it is not the current one."""
+    if previous_default_dir().resolve() == mgr.backup_dir.resolve():
+        return 0
+    held = await asyncio.to_thread(
+        mgr.list_snapshots, domain=domain, entity_id=entity_id, previous=True
+    )
+    return len(held)
 
 
 async def _edits_view(

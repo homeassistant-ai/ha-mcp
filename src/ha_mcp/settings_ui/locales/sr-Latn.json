@@ -92,7 +92,6 @@
     "transfer.origin_denied": "Zahtev nije došao sa bočne trake HA-MCP na ovoj Home Assistant adresi. Otvorite panel sa bočne trake. Reverzni proksi mora proslediti originalno zaglavlje Host.",
     "transfer.read_failed": "Čitanje izabrane datoteke nije uspelo. Izaberite datoteku ponovo.",
     "transfer.permissions_changed": "Dozvole za File & YAML Tools su se promenile tokom uvoza, pa je uvoz zaustavljen i zadržane su. Ponovo uvezite datoteku.",
-    "transfer.component_outdated": "Ažurirajte HA-MCP u Marketplace i ponovo pokrenite Home Assistant, pa uvezite ponovo: instalirani File & YAML Tools ne može da opozove neuspešan uvoz dozvola.",
     "server.sidecar.disable": "Trajno onemogući server podešavanja",
     "server.sidecar.disable_title": "Trajno onemogućava korisnički interfejs podešavanja: zaustavlja ovaj server I upisuje ~/.ha-mcp/settings_ui_disabled tako da se ne pokreće ponovo pri budućim pokretanjima ha-mcp-a. Izbrišite tu datoteku da biste ga ponovo omogućili.",
     "backups.loading": "Učitavanje stanja rezervnih kopija…",

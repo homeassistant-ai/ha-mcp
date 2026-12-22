@@ -52,7 +52,7 @@ async def response_call_failed_hint(client: Any, return_response: bool) -> str |
     if not return_response:
         return None
     try:
-        served = component_supports(await get_component_caps(client), "call_service")
+        served = component_supports(await get_component_caps(client))
     except ToolError:
         # A hint on the call's own error, which a failing component must not
         # replace.

@@ -103,6 +103,9 @@ CLIENT_TOOL_LIST_REFRESH_STEPS = (
 
 def current_tool_name(name: str) -> str:
     """The name a tool answers to today, given any name it has had."""
+    from .instance_identifier import canonical_tool_name
+
+    name = canonical_tool_name(name)
     return RENAMED_TOOLS.get(name, name)
 
 

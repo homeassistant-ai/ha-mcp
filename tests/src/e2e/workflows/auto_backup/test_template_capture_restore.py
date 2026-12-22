@@ -100,7 +100,9 @@ async def _assert_template_degraded_scrub_refused(
     )
     assert (
         next(
-            row["options"] for row in helpers["helpers"] if row["entry_id"] == entry_id
+            row["options"]
+            for row in helpers["helpers"]
+            if row.get("entry_id") == entry_id
         )
         == expected_options
     )

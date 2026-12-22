@@ -5,11 +5,13 @@ from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.const import KEY_DATA_LOGGING
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
-from .supervisor_log import _prepare as read_journal
+from .component_command import ComponentCommand
+from .supervisor_log import read_journal
 
 _MAX_FILE_BYTES = 1_000_000
 
@@ -243,7 +245,7 @@ def _window(msg: dict[str, Any]) -> tuple[datetime, datetime] | None:
     return start.astimezone(UTC), end.astimezone(UTC)
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _log_time_window(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.components.system_log.llm import LOG_QUERY_READ_LINES
 
     if not (window := _window(msg)):
@@ -278,22 +280,20 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    return [
-        (
-            {
-                vol.Required("type"): "ha_mcp_tools/log_time_window",
-                vol.Required("sources"): vol.All(
-                    [vol.Match(r"^(?:app:)?[\w][\w.-]*\Z")], vol.Length(min=1, max=12)
-                ),
-                vol.Required("start_time"): str,
-                vol.Required("end_time"): str,
-                vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
-                vol.Optional("search", default=""): str,
-                vol.Optional("raw", default=False): bool,
-                vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
-            },
-            lambda hass, msg, **result: result,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="log_time_window",
+        schema={
+            vol.Required("sources"): vol.All(
+                [vol.Match(r"^(?:app:)?[\w][\w.-]*\Z")], vol.Length(min=1, max=12)
+            ),
+            vol.Required("start_time"): str,
+            vol.Required("end_time"): str,
+            vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
+            vol.Optional("search", default=""): str,
+            vol.Optional("raw", default=False): bool,
+            vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        },
+        handler=_log_time_window,
+    ),
+)

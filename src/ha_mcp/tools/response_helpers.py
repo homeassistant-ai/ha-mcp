@@ -309,7 +309,7 @@ async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
     additive ``info`` field — see ``ComponentCaps.timezone``), return it
     directly with NO REST call. Otherwise falls back to the legacy
     ``client.get_config()`` fetch exactly as before — the path taken when the
-    component is absent, predates the ``timezone`` field, or reports it empty.
+    component is absent or reports it empty.
 
     Staleness trade-off: the component route reads a cached probe, so an HA
     timezone change mid-session keeps serving the value from the last

@@ -45,10 +45,7 @@ from homeassistant.helpers import label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    ALL_SEARCH_TYPES,
-    WS_SEARCH,
-)
+from custom_components.ha_mcp_tools.websocket_api.constants import ALL_SEARCH_TYPES
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
@@ -294,7 +291,9 @@ async def test_every_public_search_type_but_dashboards_is_served_by_the_componen
     for search_type in sorted(valid - {"dashboard"}):
         with patch.object(ws, "send_command", wraps=ws.send_command) as send:
             await search(query="x", search_types=[search_type])
-        assert WS_SEARCH in [c.args[0] for c in send.call_args_list], search_type
+        assert "ha_mcp_tools/search" in [c.args[0] for c in send.call_args_list], (
+            search_type
+        )
 
 
 # --- entity records ----------------------------------------------------------------
@@ -506,7 +505,7 @@ async def test_the_component_normalizes_membership_like_the_server(
 
     result = await ws_result(
         component_ws,
-        WS_SEARCH,
+        "ha_mcp_tools/search",
         query="membership marker",
         search_types=["entity"],
         result_fields=["is_group", "member_entity_ids"],
@@ -549,7 +548,7 @@ async def test_a_group_withholds_members_it_may_not_show(
 
     result = await ws_result(
         component_ws,
-        WS_SEARCH,
+        "ha_mcp_tools/search",
         query="membership marker",
         search_types=["entity"],
         include_hidden=include_hidden,

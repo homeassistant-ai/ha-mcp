@@ -5,11 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from homeassistant.components.websocket_api import DOMAIN as WS_DOMAIN
 from homeassistant.core import HomeAssistant
-from homeassistant.loader import IntegrationNotLoaded, async_get_loaded_integration
+from homeassistant.loader import async_get_loaded_integration
 
-from ..helper_collections import collection_owner
+from ..helper_collections import collection_owner, storage_helper_domains
 from .constants import (
     ENTITY_COMPONENTS_KEY,
     FLOW_HELPER_DOMAINS,
@@ -218,22 +217,14 @@ def _entity_configs(hass: HomeAssistant, domains: Iterable[str]) -> dict[str, An
     return configs
 
 
-def _helper_collection_types(hass: HomeAssistant) -> frozenset[str]:
-    """The storage helpers Core runs right now: the loaded built-in integrations
-    whose manifest says ``helper`` and that register ``<type>/create``. A custom
-    one is left out: nothing here knows which of its fields hold credentials."""
-    types = set()
-    for command in hass.data.get(WS_DOMAIN) or {}:
-        helper_type, _, verb = command.rpartition("/")
-        if verb != "create":
-            continue
-        try:
-            integration = async_get_loaded_integration(hass, helper_type)
-        except IntegrationNotLoaded:
-            continue
-        if integration.is_built_in and integration.integration_type == "helper":
-            types.add(helper_type)
-    return frozenset(types)
+def _helper_collection_types(hass: HomeAssistant) -> set[str]:
+    """The built-in storage helpers Core runs right now. A custom one is left
+    out: nothing here knows which of its fields hold credentials."""
+    return {
+        domain
+        for domain in storage_helper_domains(hass)
+        if async_get_loaded_integration(hass, domain).is_built_in
+    }
 
 
 def _helper_bodies(

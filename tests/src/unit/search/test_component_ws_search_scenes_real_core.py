@@ -17,8 +17,6 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_SEARCH
-
 from .._component_core import ws_result
 from .._core_setup import set_up_domain as _set_up
 
@@ -31,7 +29,7 @@ async def core_llm_api(hass: HomeAssistant) -> None:
 
 
 async def _search(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return await ws_result(ws, WS_SEARCH, **params)
+    return await ws_result(ws, "ha_mcp_tools/search", **params)
 
 
 async def test_a_scene_matches_by_name_and_never_sends_a_body(

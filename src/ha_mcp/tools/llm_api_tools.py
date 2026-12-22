@@ -163,7 +163,7 @@ async def call_llm_tool(
             )
         )
     caps = await get_component_caps(client, strict=True)
-    if not component_supports(caps, "llm_tool_call"):
+    if not component_supports(caps):
         raise_component_unusable(caps, "an LLM API tool cannot be called")
     message: dict[str, Any] = {
         "type": _CALL,

@@ -2,8 +2,8 @@ edit_yaml_config:
   name: Edit YAML Config
   description: >-
     Add, replace, or remove a top-level key in configuration.yaml,
-    package files, or theme files. Validates YAML, creates backups, and restricts edits
-    to a whitelist of allowed keys.
+    package files, or theme files. Validates YAML and restricts edits to a
+    whitelist of allowed keys.
   fields:
     file:
       name: File
@@ -16,7 +16,9 @@ edit_yaml_config:
         text:
     action:
       name: Action
-      description: "Action to perform: add, replace, or remove."
+      description: >-
+        Action to perform: add, replace, or remove. A fourth, replace_file, is
+        internal: ha-mcp restores a file from its backup with it.
       required: true
       example: "add"
       selector:
@@ -44,13 +46,6 @@ edit_yaml_config:
       selector:
         text:
           multiline: true
-    backup:
-      name: Backup
-      description: Create a backup before editing. Default is true.
-      required: false
-      default: true
-      selector:
-        boolean:
 
 list_files:
   name: List Files

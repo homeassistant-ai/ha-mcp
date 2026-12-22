@@ -24,7 +24,7 @@ from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, dump_tool_metadata_cache
 from ha_mcp.utils.config_write_lock import get_config_write_lock
 
-from ._settings_http_cases import TOOLS, _tools
+from ._settings_http_cases import ADVANCED, TOOLS, _tools
 from ._settings_ui_app import app_server, settings_http, with_env
 from ._settings_ui_app import settings_world as settings_world
 
@@ -223,6 +223,25 @@ class TestEnvPinnedTools:
 
         assert body["env_pinned"] == {"ha_foo": "disabled"}
         assert body["states"]["ha_foo"] == "disabled"
+
+    async def test_a_prefixed_env_lock_survives_a_new_instance_identifier(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Saving identifier 3 must not unlock ha_call_service while
+        DISABLED_TOOLS still names the identifier-7 spelling."""
+        with_env(monkeypatch, DISABLED_TOOLS="ha7_call_service")
+        async with settings_http() as http:
+            saved = await http.post(ADVANCED, json={"instance_identifier": "7"})
+            assert saved.status_code == 200, saved.text
+            changed = await http.post(ADVANCED, json={"instance_identifier": "3"})
+            assert changed.status_code == 200, changed.text
+
+        body = await _tools()
+        refused = await _save({"states": {"ha_call_service": "enabled"}})
+
+        assert body["env_pinned"]["ha_call_service"] == "disabled"
+        assert refused.status_code == 409
+        assert "ha_call_service" in refused.text
 
 
 class TestLlmApiExposure:

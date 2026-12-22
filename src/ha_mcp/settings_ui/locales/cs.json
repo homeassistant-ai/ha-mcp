@@ -92,7 +92,6 @@
     "transfer.origin_denied": "Požadavek nepřišel z bočního panelu HA-MCP na této adrese Home Assistant. Otevřete panel z postranního panelu. Reverzní proxy musí předávat původní hlavičku Host.",
     "transfer.read_failed": "Nepodařilo se přečíst vybraný soubor. Vyberte soubor znovu.",
     "transfer.permissions_changed": "Oprávnění pro File & YAML Tools se během importu změnila, takže import se zastavil a zachoval je. Importujte soubor znovu.",
-    "transfer.component_outdated": "Aktualizujte HA-MCP v Marketplace a restartujte Home Assistant, poté importujte znovu: nainstalované File & YAML Tools nedokážou vrátit zpět neúspěšný import oprávnění.",
     "server.sidecar.disable": "Trvale zakázat server nastavení",
     "server.sidecar.disable_title": "Trvale zakáže uživatelské rozhraní nastavení: zastaví tento server A zapíše ~/.ha-mcp/settings_ui_disabled, aby se nespustil při budoucích spuštěních ha-mcp. Pro opětovné povolení tento soubor smažte.",
     "backups.loading": "Načítání stavu zálohy…",

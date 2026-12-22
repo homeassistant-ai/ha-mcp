@@ -168,7 +168,7 @@ async def test_component_edit_connect_failure_is_reported_by_its_type(
 async def test_component_edit_token_rejected_on_connect_is_an_auth_error(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The component's capabilities were read; the edit's own connect is refused."""
+    """The handshake answered; the edit's own connect is refused."""
     config_hash = await _dashboard(hass, component_core_client)
     caps = await get_component_caps(component_core_client)
     assert caps is not None

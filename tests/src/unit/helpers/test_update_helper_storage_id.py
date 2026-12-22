@@ -27,7 +27,7 @@ from ha_mcp.tools import component_helper_collections as chc
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
 from .._client_spies import sent_messages
-from .._tool_errors import error_body, error_of
+from .._tool_errors import error_of
 
 
 @pytest.fixture
@@ -142,20 +142,6 @@ async def test_only_an_entity_id_the_component_misses_is_read_by_its_entity(
     assert [c.kwargs.get("entity_id") for c in spy.await_args_list] == (
         [helper_id] if read_by_entity else []
     )
-
-
-async def test_a_component_without_the_collection_is_its_own_error(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> None:
-    """The component's refusal is the error, not a reason to read elsewhere."""
-    with pytest.raises(ToolError) as refused:
-        await chc.read_stored_helper_item(
-            component_core_client, "input_boolean", "input_boolean.x", "input_boolean.x"
-        )
-
-    body = error_body(refused)
-    assert body["ha_error_code"] == "unavailable"
-    assert body["error"]["message"].endswith("No input_boolean storage collection")
 
 
 def _spy_entity_reads(mp: pytest.MonkeyPatch) -> AsyncMock:

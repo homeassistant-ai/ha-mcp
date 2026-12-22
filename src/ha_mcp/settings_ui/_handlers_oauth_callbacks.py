@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 
 WS_OAUTH_CALLBACKS = "ha_mcp_tools/oauth_callbacks"
 WS_OAUTH_CALLBACKS_UPDATE = "ha_mcp_tools/oauth_callbacks_update"
-CAPABILITY = "oauth_callbacks"
 # Transport failures reaching the component; a command it ran and refused is
 # a HomeAssistantCommandError, answered separately.
 _REACH_ERRORS = (HomeAssistantError, OSError, TimeoutError)
@@ -42,7 +41,7 @@ async def _component_command(
 ) -> dict[str, Any]:
     """Run one allowlist command on the component and return its result.
 
-    The capability probe is strict: one that failed because Home Assistant was
+    The handshake probe is strict: one that failed because Home Assistant was
     unreachable surfaces as a reachability error to retry, not as a component
     that lacks the commands.
     """
@@ -58,7 +57,7 @@ async def _component_command(
     client = server.client
     try:
         caps = await get_component_caps(client, strict=True)
-        if not component_supports(caps, CAPABILITY):
+        if not component_supports(caps):
             raise _Unavailable("The callback editor is unavailable.")
     except ComponentDiscoveryError as exc:
         raise HomeAssistantError(str(exc)) from exc

@@ -45,7 +45,7 @@ async def _capture(hass: HomeAssistant, manager: bm.BackupManager) -> Path:
 
 
 @pytest.mark.parametrize("backend", ["container", "haos"])
-async def test_backup_fixture_overrides_existing_legacy_directory(
+async def test_backup_fixture_overrides_the_default_directory(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -59,7 +59,9 @@ async def test_backup_fixture_overrides_existing_legacy_directory(
     monkeypatch.setenv("HAMCP_BACKUP_DIR", "")
     config.reset_global_settings()
     before = config.get_global_settings()
-    assert bm.get_backup_manager(core_client, before).backup_dir == legacy
+    assert bm.get_backup_manager(core_client, before).backup_dir == (
+        tmp_path / "data" / "backups"
+    )
 
     fixture = contextmanager(inspect.unwrap(backup_fixtures.isolate_edit_backups))
     with fixture(monkeypatch, tmp_path, {"backend": backend}):

@@ -43,7 +43,7 @@ def normalised(hass: HomeAssistant) -> Normalise:
 
     async def run(*schemas: dict[str, Any]) -> list[dict[str, Any]]:
         tools = [
-            ServedTool(f"ha_tool_{i}", input_schema=_node(**schema), params=None)
+            ServedTool(f"ha_tool_{i}", input_schema=_node(**schema))
             for i, schema in enumerate(schemas)
         ]
         async with serve(tools) as srv:

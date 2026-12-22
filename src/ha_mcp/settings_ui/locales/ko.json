@@ -92,7 +92,6 @@
     "transfer.origin_denied": "이 요청은 이 Home Assistant 주소의 HA-MCP 사이드바 패널에서 온 것이 아닙니다. 사이드바에서 패널을 여세요. 리버스 프록시는 원래 Host 헤더를 전달해야 합니다.",
     "transfer.read_failed": "선택한 파일을 읽을 수 없습니다. 파일을 다시 선택하세요.",
     "transfer.permissions_changed": "가져오는 동안 File & YAML Tools 권한이 변경되어 가져오기가 중단되고 기존 권한이 유지되었습니다. 파일을 다시 가져오세요.",
-    "transfer.component_outdated": "마켓플레이스에서 HA-MCP를 업데이트하고 Home Assistant를 재시작한 후 다시 가져오세요. 설치된 File & YAML Tools는 실패한 권한 가져오기를 되돌릴 수 없습니다.",
     "server.sidecar.disable": "설정 서버 영구 비활성화",
     "server.sidecar.disable_title": "설정 UI를 영구히 비활성화합니다. 이 서버를 중지하고 ~/.ha-mcp/settings_ui_disabled 파일을 기록해 이후 ha-mcp 실행 시 다시 뜨지 않게 합니다. 다시 켜려면 그 파일을 삭제하세요.",
     "backups.loading": "백업 상태를 불러오는 중…",

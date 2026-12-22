@@ -95,7 +95,7 @@ class ErrorCode(StrEnum):
     COMPONENT_SETUP_FAILED = "COMPONENT_SETUP_FAILED"
     # Safe and recovery mode load no custom integration.
     COMPONENT_NOT_LOADED = "COMPONENT_NOT_LOADED"
-    # The component answers but lacks a capability the tool needs.
+    # The component answers but is not the server's version.
     COMPONENT_OUTDATED = "COMPONENT_OUTDATED"
 
     # Code-mode sandbox errors. The sandbox is a separate execution

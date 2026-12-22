@@ -43,9 +43,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_DASHBOARD_CARDS = "ha_mcp_tools/dashboard_cards"
-CAPABILITIES = ("dashboard_cards",)
-
 # The element registration, ``(0,x.EM)("hui-tile-card")``; never a createElement.
 _TAG_RE = re.compile(r'\)\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)')
 _EDITOR_REF_RE = re.compile(r'"(hui-[a-z0-9-]+-card-editor)"')

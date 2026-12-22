@@ -1,4 +1,4 @@
-"""The ``services_list`` and ``reference_data`` read commands."""
+"""The ``services_list`` read command."""
 
 from __future__ import annotations
 
@@ -6,17 +6,11 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
-from .overview import _overview_services
+from ..component_command import ComponentCommand
 from .registry import (
-    _all_area_entries,
-    _all_device_entries,
-    _all_floor_entries,
-    _all_label_entries,
-    _call_no_arg,
-    _iter_states,
-    _resolve_registries,
     _substrate_unavailable,
 )
 
@@ -59,7 +53,9 @@ def _do_services_list(
         )
         for service, described in services_map.items():
             if values := described.get("description_placeholders"):
-                services_map[service] = _fill_texts(described, values)
+                services_map[service] = _fill_texts(
+                    f"{domain}.{service}", described, values
+                )
                 placeholders[f"component.{domain}.services.{service}"] = values
         services.append({"domain": domain, "services": services_map})
 
@@ -75,19 +71,29 @@ def _do_services_list(
 
 
 def _fill_texts(
-    described: Mapping[str, Any], placeholders: Mapping[str, Any]
+    action_id: str, described: Mapping[str, Any], placeholders: Mapping[str, Any]
 ) -> dict[str, Any]:
     """A service's, section's or field's description with its texts filled."""
-    from homeassistant.helpers.llm import substitute_translation_placeholders
+    from homeassistant.components.homeassistant.llm import _describe_action
 
+    # Render each node separately. Core's action search otherwise flattens
+    # sections and drops field names. Translations are served separately.
+    texts = {k: v for k, v in described.items() if isinstance(v, str)}
+    rendered = _describe_action(
+        action_id, {**texts, "fields": {}, "description_placeholders": placeholders}, {}
+    )
     filled = {k: v for k, v in described.items() if k != "description_placeholders"}
-    for key in ("name", "description"):
-        if isinstance(text := filled.get(key), str):
-            filled[key] = substitute_translation_placeholders(text, placeholders)
+    filled.update(
+        {
+            key: value
+            for key, value in rendered.items()
+            if key != "action" and key in texts and isinstance(value, str)
+        }
+    )
     if isinstance(fields := filled.get("fields"), Mapping):
         filled["fields"] = {
             # Core accepts a section's field without a value.
-            name: _fill_texts(field, placeholders)
+            name: _fill_texts(action_id, field, placeholders)
             if isinstance(field, Mapping)
             else field
             for name, field in fields.items()
@@ -166,68 +172,18 @@ async def _fetch_service_translations(
     return {}
 
 
-# =============================================================================
-# ha_mcp_tools/reference_data
-# =============================================================================
-def _do_reference_data(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """The service index + entity-id universe older servers' validators read.
-
-    ``services`` is the REST ``/api/services`` list shape — reusing
-    :func:`_overview_services`, whose per-service bodies are EMPTY dicts (those
-    validators index only the names). ``entity_ids`` is every
-    ``hass.states.async_all()`` id. Pure, synchronous, no prep — both are
-    in-memory reads.
-
-    A drifted service registry (``hass.services.async_services()`` raised / renamed
-    → non-``Mapping``) or state machine (``hass.states.async_all`` absent / renamed)
-    RAISES ``HomeAssistantError`` rather than returning empty catalogs, which would
-    make EVERY reference emit a false "not found" warning. A genuinely-empty (but
-    present) substrate still returns its empty result.
-
-    ``include_targets`` adds ``device_ids`` / ``area_ids`` / ``floor_ids`` /
-    ``label_ids``, the ids a ``target`` may name, and ``match_sentinels``, the
-    values Core accepts there in place of an id; a missing registry raises for
-    the same reason.
-    """
-    include_states = params.get("include_states", True)
-    if not isinstance(
-        _call_no_arg(getattr(hass, "services", None), "async_services"), Mapping
-    ):
-        raise _substrate_unavailable("service registry")
-    entity_ids: list[str] = []
-    if include_states:
-        states_obj = getattr(hass, "states", None)
-        if not callable(getattr(states_obj, "async_all", None)):
-            raise _substrate_unavailable("state machine")
-        for state in _iter_states(hass):
-            entity_id = getattr(state, "entity_id", None)
-            if entity_id:
-                entity_ids.append(entity_id)
-    result: dict[str, Any] = {
-        "services": _overview_services(hass),
-        "entity_ids": entity_ids,
-    }
-    if params.get("include_targets"):
-        result |= _target_ids(hass)
-    return result
+async def _services_list(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_services_list(hass, msg, **await _services_list_prep(hass, msg))
 
 
-def _target_ids(hass: HomeAssistant) -> dict[str, list[str]]:
-    from homeassistant.const import ENTITY_MATCH_ALL, ENTITY_MATCH_NONE
-
-    view = _resolve_registries(hass)
-    for name in ("device", "area", "floor", "label"):
-        if getattr(view, name) is None:
-            raise _substrate_unavailable(f"{name} registry")
-    readers = {
-        "device_ids": (_all_device_entries, "id"),
-        "area_ids": (_all_area_entries, "id"),
-        "floor_ids": (_all_floor_entries, "floor_id"),
-        "label_ids": (_all_label_entries, "label_id"),
-    }
-    ids = {
-        key: [ident for entry in read(view) if (ident := getattr(entry, attr, None))]
-        for key, (read, attr) in readers.items()
-    }
-    ids["match_sentinels"] = [ENTITY_MATCH_NONE, ENTITY_MATCH_ALL]
-    return ids
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="services_list",
+        schema={
+            vol.Optional("domain"): vol.Any(str, None),
+            # Omission selects the instance language.
+            vol.Optional("language"): str,
+        },
+        handler=_services_list,
+    ),
+)

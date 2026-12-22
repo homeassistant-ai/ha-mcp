@@ -6,8 +6,7 @@ handful of entries: ``ha_list_floors_areas`` (two CONCURRENT but independent
 TOCTOU window where a registry change between the two reads can misclassify
 an area as orphaned/unassigned) and the auto-backup reads for label /
 category / area / floor (``backup_registry_items.py``: capture, restore and diff
-each read the registry). When the component advertises the ``registries``
-capability, all of that becomes ONE in-process read: ``ha_mcp_tools/registries``
+each read the registry). With the component, all of that becomes ONE in-process read: ``ha_mcp_tools/registries``
 returns exactly the requested registry kinds (``area`` / ``floor`` / ``label``
 / ``category``) as the rows Core's own ``config/<x>_registry/list`` sends (Core's serializers,
 so the consumers parse the same shape as the legacy WS list responses; see
@@ -97,7 +96,7 @@ async def fetch_registries_via_component(
     fallback), NOT ``{"categories": {}}``. Callers requesting ``category`` must
     pass scopes.
 
-    ``None`` on capability miss, downgrade (``unknown_command`` → invalidate
+    ``None`` for an absent or outdated component, a downgrade (``unknown_command`` → invalidate
     the cached caps), command error/timeout (logged), a connection-establishment
     failure (logged), or a malformed response — the outer ``result`` isn't a
     dict, or a requested slice isn't its expected list/dict shape (logged; see
@@ -113,7 +112,7 @@ async def fetch_registries_via_component(
     component-side fault must fall back rather than escape.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registries"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"registries": list(registries)}
     if category_scopes:
@@ -123,7 +122,7 @@ async def fetch_registries_via_component(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )

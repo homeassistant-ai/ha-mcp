@@ -20,6 +20,7 @@ from ..component_helper_collections import (
 )
 from ..config_write_helpers import apply_entity_category
 from ..helpers import raise_tool_error, ws_failure_code
+from ..no_component import no_component_only
 from ..ws_waiters import wait_for_entity_registered
 from .core_payload import merged_update
 from .icon_route import icon_targets, note_hidden_icon
@@ -32,6 +33,7 @@ from .schemas import (
 )
 
 
+@no_component_only
 async def stored_item(
     client: Any, helper_type: str, entity_id: str, unique_id: str
 ) -> dict[str, Any]:
@@ -61,6 +63,7 @@ async def stored_item(
     return existing
 
 
+@no_component_only
 async def _execute_legacy_update(
     client: Any,
     helper_type: str,
@@ -92,6 +95,7 @@ async def _execute_legacy_update(
     return result.get("result", {})  # type: ignore[no-any-return]
 
 
+@no_component_only
 async def _resolve_update_unique_id(
     client: Any,
     helper_type: str,

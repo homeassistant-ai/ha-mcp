@@ -1,26 +1,21 @@
-"""Routing of ``ha_search`` under the ``search_visibility`` capability.
+"""Routing of ``ha_search`` with an active entity-visibility filter.
 
-An active entity-visibility filter used to force the legacy path (a plain
-``search`` component filters nothing, so it would leak hidden entities). A
-component that advertises ``search_visibility`` takes the serialized hide config
-as its ``visibility`` param and excludes hidden entities itself:
+The component takes the serialized hide config as its ``visibility`` param and
+excludes hidden entities itself:
 
-- filter active + ``search_visibility``: the component, sent ``visibility`` with
-  the nine hide dimensions and nothing else (an older component's strict schema
-  rejects an unknown key);
-- filter active + ``search_visibility_allowlist_authorization``: ``visibility``
-  also carries ``allowlist_authorization: True``, on the capability alone;
-- filter active + only ``search``: the legacy path;
+- filter active: the component, sent ``visibility`` with the nine hide
+  dimensions and nothing else (the component's strict schema rejects an
+  unknown key);
 - filter inactive: the component, without the param;
 - an unloadable config: the component without the param, with the warning
   the legacy path gives (both fail open);
 - the component's search failing, unknown or unreachable: the legacy path, which
   applies the filter itself.
 
-The server's own client runs on a real ``hass`` with the component's commands;
-an older component is the current one with fewer capabilities. Core answers
-the component's search and the legacy reads. A spy on the pooled socket records
-the request the server sent; one on the REST state read records the legacy path.
+The server's own client runs on a real ``hass`` with the component's commands.
+Core answers the component's search and the legacy reads. A spy on the pooled
+socket records the request the server sent; one on the REST state read records
+the legacy path.
 """
 
 from __future__ import annotations
@@ -52,8 +47,6 @@ from .._deep_search_core import automation, load_automations
 from .._routing_core import invalidations, pooled_socket, sent_frames
 
 SEARCH = "ha_mcp_tools/search"
-ALLOWLIST_AUTH = "search_visibility_allowlist_authorization"
-ENFORCE = "search_visibility_enforce"
 # The nine hide dimensions of ``VisibilityConfig.to_wire``.
 _WIRE_KEYS = {
     "exclude_categories",
@@ -140,11 +133,10 @@ def _legacy_warning(response: dict[str, Any]) -> bool:
     return any("served via legacy path" in w for w in response.get("warnings", []))
 
 
-async def test_an_active_filter_rides_the_component_request_with_the_capability(
+async def test_an_active_filter_rides_the_component_request(
     tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Exactly the nine hide dimensions and ``allowlist_authorization``: no
-    ``enabled`` or ``version``."""
+    """Exactly the nine hide dimensions: no ``enabled`` or ``version``."""
     _deny_kitchen_light(tmp_path)
 
     searched = await _search(client)
@@ -153,7 +145,7 @@ async def test_an_active_filter_rides_the_component_request_with_the_capability(
     assert searched.legacy_reads == 0
     (frame,) = searched.frames
     visibility = frame["visibility"]
-    assert set(visibility) == _WIRE_KEYS | {"allowlist_authorization"}
+    assert set(visibility) == _WIRE_KEYS
     assert visibility["deny_entity_ids"] == ["light.kitchen"]
     assert visibility["exclude_categories"] == []
 
@@ -289,11 +281,9 @@ async def test_a_filter_that_does_not_enforce_sends_no_enforce_flag(
     assert "enforce" not in frame["visibility"]
 
 
-async def test_an_allowlist_rides_the_component_with_its_authorization_flag(
+async def test_an_allowlist_rides_the_component_request(
     tmp_path: Path, client: HomeAssistantClient
 ) -> None:
-    """The wire flag, not the capability alone, tells the component to apply
-    the revised precedence."""
     _allow_kitchen_temp(tmp_path)
 
     searched = await _search(client)
@@ -302,24 +292,6 @@ async def test_an_allowlist_rides_the_component_with_its_authorization_flag(
     assert searched.legacy_reads == 0
     (frame,) = searched.frames
     assert frame["visibility"]["allow_entity_ids"] == ["sensor.kitchen_temp"]
-    assert frame["visibility"]["allowlist_authorization"] is True
-
-
-async def test_a_deny_only_filter_still_sends_the_authorization_flag(
-    tmp_path: Path, client: HomeAssistantClient
-) -> None:
-    """The flag rides on the capability, not on an active allowlist, so the
-    wire shape does not vary with the config."""
-    _deny_kitchen_light(tmp_path)
-
-    searched = await _search(client)
-
-    assert searched.legacy_reads == 0
-    (frame,) = searched.frames
-    visibility = frame["visibility"]
-    assert set(visibility) == _WIRE_KEYS | {"allowlist_authorization"}
-    assert visibility["allowlist_authorization"] is True
-    assert visibility["deny_entity_ids"] == ["light.kitchen"]
 
 
 async def test_an_inactive_filter_sends_no_visibility_param(
@@ -384,7 +356,7 @@ async def test_an_unreachable_component_socket_falls_back_with_a_warning(
     tmp_path: Path, client: HomeAssistantClient
 ) -> None:
     """The legacy path reads REST states and the registry bridge, so it does
-    not fail the same way; the capability stays cached."""
+    not fail the same way; the handshake stays cached."""
     _deny_kitchen_light(tmp_path)
     assert await component_api.get_component_caps(client) is not None
 

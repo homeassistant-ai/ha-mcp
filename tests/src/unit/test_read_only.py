@@ -763,8 +763,8 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # snapshot delete confirmation flag — the dispatch blocks (snapshot,
         # delete) outright, so confirm has no mutation capability of its own.
         "confirm",
-        # ...edits create payload / list filters (list is an allowed read),
-        *("domain", "entity_id"),
+        # ...edits create payload / list filters and folder (list is a read),
+        *("domain", "entity_id", "from_previous_dir"),
         # ...edits view selector (read) / delete target (blocked),
         "backup_name",
         # ...edits delete filter (blocked), list pagination (read), and the

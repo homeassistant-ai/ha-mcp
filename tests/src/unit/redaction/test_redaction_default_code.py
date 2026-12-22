@@ -23,6 +23,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.redaction import REDACTED_SET
 
 from .._automation_core import entity_id_of, load_automations_file
+from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._config_writes import automation_tools
 from .._real_server import build_server
 from .._redaction_registry import clean_registry as clean_registry
@@ -127,6 +128,8 @@ async def test_the_code_is_shown_only_with_redaction_off(
     assert (REDACTED_SET in text) is redact
 
 
+# The helper listing runs the installed frontend's Helpers page code.
+@pytest.mark.usefixtures("fresh_card_state")
 @pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
 async def test_the_helper_list_shows_the_code_only_with_redaction_off(
     hass: HomeAssistant,

@@ -237,7 +237,7 @@ class TestFetchTraceLogbook:
         context = Context()
         trace = await _trace(hass, hass_ws_client, context=context)
         await _record(hass, [("light.matched", "on", context)])
-        # Cache the real capability answer before the one request loses its
+        # Cache the real handshake before the one request loses its
         # transport, so the failure is the logbook query itself.
         await get_component_caps(component_core_client)
         monkeypatch.setattr(

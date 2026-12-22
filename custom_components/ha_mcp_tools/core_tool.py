@@ -11,6 +11,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
 from .const import DOMAIN
 
 if TYPE_CHECKING:
@@ -18,15 +21,6 @@ if TYPE_CHECKING:
     from homeassistant.helpers import llm
 
 _LOGGER = logging.getLogger(__name__)
-# Each command runs one of Core's tools: ``ha_mcp_tools/<command>`` -> tool.
-_TOOL_COMMANDS = {
-    "integration_search": "config__search_integrations",
-    "name_search": "search__search",
-}
-CAPABILITIES = list(_TOOL_COMMANDS)
-WS_LLM_TOOL_CALL = "ha_mcp_tools/llm_tool_call"
-# Also: llm_tools takes ``api``, ``tool`` and ``build`` and returns ``api_prompt``.
-LLM_TOOL_CALL_CAPABILITY = "llm_tool_call"
 
 
 def llm_context(hass: HomeAssistant, context: Context) -> llm.LLMContext:
@@ -122,45 +116,33 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     return {"result": {"data": result.data, "error": result.error}}
 
 
-def _prepared_result(
-    hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-) -> dict[str, Any]:
-    return result
+def _core_search(name: str, tool: str) -> ComponentCommand:
+    """The command that runs one of Core's tools with ``search`` as its arguments."""
 
-
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers: one per
-    Core tool, each with ``search`` as the tool's arguments, and a tool of any
-    LLM API with ``args``."""
-
-    async def call_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await _call_llm_tool(hass, msg)}
-
-    return [
-        *(_command_spec(vol, name, tool) for name, tool in _TOOL_COMMANDS.items()),
-        (
-            {
-                vol.Required("type"): WS_LLM_TOOL_CALL,
-                vol.Required("api"): str,
-                vol.Required("tool"): str,
-                vol.Required("args"): dict,
-                vol.Optional("read_only", default=False): bool,
-            },
-            _prepared_result,
-            call_prep,
-        ),
-    ]
-
-
-def _command_spec(vol: Any, name: str, tool: str) -> tuple[dict[Any, Any], Any, Any]:
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    async def search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         ok, answer = await call_core_tool(
             hass, msg["ha_mcp_context"], tool, msg["search"]
         )
-        return {"result": {"ok": ok, "answer" if ok else "error": answer}}
+        return {"ok": ok, "answer" if ok else "error": answer}
 
-    return (
-        {vol.Required("type"): f"ha_mcp_tools/{name}", vol.Required("search"): dict},
-        _prepared_result,
-        prep,
+    return ComponentCommand(
+        name=name,
+        schema={vol.Required("search"): dict},
+        handler=search,
     )
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    _core_search("integration_search", "config__search_integrations"),
+    _core_search("name_search", "search__search"),
+    ComponentCommand(
+        name="llm_tool_call",
+        schema={
+            vol.Required("api"): str,
+            vol.Required("tool"): str,
+            vol.Required("args"): dict,
+            vol.Optional("read_only", default=False): bool,
+        },
+        handler=_call_llm_tool,
+    ),
+)

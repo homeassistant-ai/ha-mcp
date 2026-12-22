@@ -7,8 +7,6 @@ from typing import Any
 
 import attr
 import voluptuous as vol
-from homeassistant.components.homeassistant.scene import HomeAssistantScene
-from homeassistant.components.scene import DATA_COMPONENT as SCENE_COMPONENT
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.core import HomeAssistant, valid_entity_id
@@ -17,7 +15,7 @@ from homeassistant.helpers import llm
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.util import dt as dt_util
 
-from ..core_tool import call_core_tool_each
+from ..component_command import ComponentCommand
 from ..search_locations import (
     add_location_metadata,
     add_registry_failures,
@@ -55,6 +53,7 @@ from .registry import (
 from .search_bodies import EDITOR_FILES, editor_bodies
 from .search_config import _search_helpers, search_config_surface
 from .search_entries import entry_references
+from .search_scenes import scene_configs_from_core, scene_refusal_reasons
 from .search_score import _apply_hidden_penalty, _text_tier, _tokenize
 from .secrets import (
     SCRUB_DEGRADED_MATCH_WARNING,
@@ -117,7 +116,7 @@ def do_search(  # noqa: PLR0915
     membership_requested = bool(params.get("result_fields"))
     registry_fields = params.get("registry_fields") or ()
     disabled_by = params.get("disabled_by")
-    # Opt-in visibility filter (search_visibility capability). A non-empty dict of
+    # Opt-in visibility filter. A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
     visibility = params.get("visibility")
 
@@ -131,7 +130,7 @@ def do_search(  # noqa: PLR0915
     # hidden_entity_ids warnings).
     visibility_warnings: list[str] = []
     hidden: set[str] = set()
-    # The wire's ``enforce`` (search_visibility_enforce): also omit the config
+    # The wire's ``enforce``: also omit the config
     # records that reference a hidden entity, before counts/pagination.
     enforce = isinstance(visibility, Mapping) and bool(visibility.get("enforce"))
     if (
@@ -145,7 +144,7 @@ def do_search(  # noqa: PLR0915
         if enforce and hidden
         else None
     )
-    partial_reasons = _scene_refusal_reasons(
+    partial_reasons = scene_refusal_reasons(
         {
             entity_id: reason
             for entity_id, reason in (scene_refusals or {}).items()
@@ -439,7 +438,7 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
     for a helper search the :func:`_flow_helper_domains` keys, are handed to
     :func:`do_search`. For a scene search, Core's ``scene__get_config`` gives
     each configured scene's configuration, one tool call per scene, and the
-    scenes it refused (:func:`_scene_configs`).
+    scenes it refused (:func:`scene_configs_from_core`).
     """
     search_types = msg.get("search_types") or ALL_SEARCH_TYPES
     scrub_surfaces = (
@@ -451,7 +450,7 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         return {"secret_values": frozenset()}
     prep: dict[str, Any] = {}
     if SEARCH_TYPE_SCENE in search_types:
-        configs, refusals = await _scene_configs(hass, msg["ha_mcp_context"])
+        configs, refusals = await scene_configs_from_core(hass, msg["ha_mcp_context"])
         prep["scene_configs"] = configs
         prep["scene_refusals"] = refusals
     domains = [domain for domain in EDITOR_FILES if domain in search_types]
@@ -474,48 +473,6 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         **prep,
         **await _flow_helper_domains(hass),
     }
-
-
-def _scene_refusal_reasons(scene_refusals: Mapping[str, str]) -> list[str]:
-    """The partial reason naming the scenes whose configuration Core refused."""
-    if not scene_refusals:
-        return []
-    return [
-        "Core gave no configuration of these scenes, so they were matched "
-        "without it: "
-        + ", ".join(
-            f"{entity_id} ({reason})" for entity_id, reason in scene_refusals.items()
-        )
-    ]
-
-
-async def _scene_configs(
-    hass: HomeAssistant, context: Any
-) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-    """Each scene's configuration, as Core's ``scene__get_config`` tool returns
-    it (the state and attributes it sets on each entity), and each scene whose
-    configuration Core refused, with Core's reason. Only a scene Home Assistant
-    keeps a configuration of is asked for: one from an integration has none."""
-    component = hass.data.get(SCENE_COMPONENT)
-    entity_ids = [
-        entity.entity_id
-        for entity in (component.entities if component is not None else ())
-        if isinstance(entity, HomeAssistantScene)
-    ]
-    answers = await call_core_tool_each(
-        hass,
-        context,
-        "scene__get_config",
-        [{"entity_id": entity_id} for entity_id in entity_ids],
-    )
-    configs: dict[str, dict[str, Any]] = {}
-    refusals: dict[str, str] = {}
-    for entity_id, (ok, answer) in zip(entity_ids, answers, strict=True):
-        if ok:
-            configs[entity_id] = answer["config"]
-        else:
-            refusals[entity_id] = str(answer.get("error_text") or answer.get("error"))
-    return configs, refusals
 
 
 # --- Entity join + scoring ---------------------------------------------------
@@ -928,3 +885,81 @@ def _normalize_member_entity_ids(attributes: Any) -> list[str] | None:
         if valid:
             return sorted(members)
     return None
+
+
+async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_search(hass, msg, **await _search_prep(hass, msg))
+
+
+async def _hidden_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return do_hidden_entities(hass, msg)
+
+
+# test_component_search_visibility_contract.py pins these keys to the server's visibility wire format.
+_VISIBILITY_LIST_KEYS = (
+    "exclude_categories",
+    "deny_entity_ids",
+    "exclude_areas",
+    "exclude_labels",
+    "allow_entity_ids",
+    "allow_areas",
+    "allow_labels",
+)
+_VISIBILITY_BOOL_KEYS = (
+    "exclude_hidden",
+    "respect_assist_exposure",
+    "enforce",
+)
+
+
+def _visibility_param_schema() -> Any:
+    """Schema of ``visibility`` in ``search`` and ``hidden_entities``: exactly these keys.
+
+    The nine hide dimensions plus the ``enforce`` flag (with it the config
+    records referencing a hidden entity are omitted).
+    Enumerating the known keys (PREVENT_EXTRA is
+    voluptuous' default for a nested ``Schema``) makes an unknown key a loud
+    ``invalid_format`` command error rather than a silent drop, so a newer server
+    never gets a partly filtered answer.
+    """
+    schema: dict[Any, Any] = {vol.Optional(key): [str] for key in _VISIBILITY_LIST_KEYS}
+    schema.update({vol.Optional(key): bool for key in _VISIBILITY_BOOL_KEYS})
+    return vol.Schema(schema)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="search",
+        schema={
+            vol.Optional("query"): vol.Any(str, None),
+            vol.Optional("search_types"): [vol.In(ALL_SEARCH_TYPES)],
+            vol.Optional("domain_filter"): str,
+            vol.Optional("area_filter"): str,
+            vol.Optional("state_filter"): str,
+            vol.Optional("result_fields"): [vol.In(("is_group", "member_entity_ids"))],
+            vol.Optional("exact", default=True): bool,
+            vol.Optional("include_hidden", default=True): bool,
+            # Fields of Core's entity registry record, checked against it above.
+            vol.Optional("registry_fields"): [str],
+            vol.Optional("include_disabled", default=False): bool,
+            # Only disabled entities with this reason; implies include_disabled.
+            vol.Optional("disabled_by"): vol.In(
+                [disabler.value for disabler in er.RegistryEntryDisabler]
+            ),
+            vol.Optional("include_config", default=False): bool,
+            vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(
+                int, vol.Range(min=1)
+            ),
+            vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+            vol.Optional("visibility"): _visibility_param_schema(),
+        },
+        handler=_search,
+    ),
+    ComponentCommand(
+        name="hidden_entities",
+        schema={
+            vol.Required("visibility"): _visibility_param_schema(),
+        },
+        handler=_hidden_entities,
+    ),
+)

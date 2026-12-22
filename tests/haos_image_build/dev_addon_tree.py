@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING or __package__:
-    from .python_base import copy_addon_tree
+    from .python_base import copy_addon_tree, dev_app_server_version
 else:
-    from python_base import copy_addon_tree
+    from python_base import copy_addon_tree, dev_app_server_version
 
 # Files the dev addon's Dockerfile copies from the stable addon dir, staged at
 # the build-context root with their COPY lines rewritten to match.
@@ -74,7 +74,7 @@ def stage_dev_addon_tree(repo_root: Path, staging: Path) -> None:
                 f"stage_dev_addon_tree to match the new shape."
             )
         patched = patched.replace(line, f"COPY {name} /")
-    dockerfile.write_text(patched)
+    dockerfile.write_text(dev_app_server_version(patched, repo_root))
 
     # Strip the ``image:`` field from config.yaml. Production dev-addon
     # ships built images at ghcr.io/homeassistant-ai/ha-mcp-addon-dev-{arch};

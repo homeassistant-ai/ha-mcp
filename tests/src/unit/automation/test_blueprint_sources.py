@@ -333,7 +333,7 @@ async def socket(core_client: HomeAssistantClient) -> HomeAssistantWebSocketClie
 
 
 class TestComponentTier:
-    async def test_text_capability_serves_the_file_text_and_its_body(
+    async def test_the_component_serves_the_file_text_and_its_body(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         await _installed(hass, _FILE_YAML)
@@ -353,7 +353,7 @@ class TestComponentTier:
         socket: HomeAssistantWebSocketClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        older_component(monkeypatch, "blueprint_get")
+        older_component(monkeypatch)
         await _installed(hass, _FILE_YAML)
 
         with _calls(component_core_client, socket) as calls:
@@ -390,8 +390,8 @@ class TestComponentTier:
     ) -> None:
         """Only a downgrade invalidates. A command the component answered too
         late (or with an error other than ``unknown_command``, the same branch)
-        says nothing about whether the command still exists; dropping the caps
-        would re-probe a component that never stopped advertising it."""
+        says nothing about whether the command still exists; dropping the
+        handshake would re-probe a component that has not changed."""
         await _installed(hass, _FILE_YAML)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)
         monkeypatch.setattr(blueprint_sources, "invalidate_caps", invalidated)
@@ -413,7 +413,7 @@ class TestComponentTier:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The connection itself failing degrades, it does not raise, and keeps
-        the capability."""
+        the handshake."""
         await _installed(hass, _FILE_YAML)
         drop_connection_on(hass, _BLUEPRINT_GET, socket)
         invalidated = MagicMock(wraps=blueprint_sources.invalidate_caps)

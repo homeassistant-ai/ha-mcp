@@ -71,6 +71,20 @@ logger = logging.getLogger(__name__)
 
 async def fetch_entity(client: Any, entity_id: str) -> dict[str, Any] | None:
     """The registry fields of ``entity_id``; None when it has no registry entry."""
+    found = await _component_send(
+        client, {"type": _ENTRY_COMMAND, "entity_id": entity_id}
+    )
+    if found is _NOT_SERVED:
+        return await _core_snapshot(client, entity_id)
+    entry = _manager()._require_dict(found, _ENTRY_COMMAND)["entry"]
+    if entry is None:
+        return None
+    snapshot: dict[str, Any] = _manager()._require_dict(entry, _ENTRY_COMMAND)
+    return snapshot
+
+
+@no_component_only
+async def _core_snapshot(client: Any, entity_id: str) -> dict[str, Any] | None:
     try:
         entry = await _manager()._ws_send(
             client, {"type": "config/entity_registry/get", "entity_id": entity_id}
@@ -101,10 +115,10 @@ def _entry_id(entity_id: str, config: Any) -> str:
     return entry_id
 
 
-async def _component_send(client: Any, capability: str, message: dict[str, Any]) -> Any:
+async def _component_send(client: Any, message: dict[str, Any]) -> Any:
     """A component command's reply; ``_NOT_SERVED`` when the component does
     not serve it, so the caller uses Core's commands."""
-    if not component_supports(await get_component_caps(client), capability):
+    if not component_supports(await get_component_caps(client)):
         return _NOT_SERVED
     try:
         return await _manager()._ws_send(client, message)
@@ -121,7 +135,7 @@ async def _lookup(client: Any, entry_id: str) -> dict[str, Any]:
     ``"deleted"``: what Core still keeps of it, or None when it keeps nothing.
     Without the component the key is absent: nobody knows."""
     found = await _component_send(
-        client, "entity_entry", {"type": _ENTRY_COMMAND, "entry_id": entry_id}
+        client, {"type": _ENTRY_COMMAND, "entry_id": entry_id}
     )
     if found is not _NOT_SERVED:
         lookup: dict[str, Any] = _manager()._require_dict(found, _ENTRY_COMMAND)
@@ -355,18 +369,16 @@ async def _restore_in_process(
 ) -> dict[str, Any] | None:
     """The component's write; None when the component does not serve it.
 
-    disabled_by None is not sent: the enable goes through Core's update
-    command afterwards, for the disabler Core derives and its restart answer. An error
+    The component leaves derived disablers to Core's update command so
+    the result includes Core's reload or restart answer. An error
     once the write was sent reaches the restore as it is, which reports the
     outcome as unknown, and is never followed by a write through Core's
     commands.
     """
-    settings: dict[str, Any] = {field: config.get(field) for field in _RESTORED_FIELDS}
-    settings.update(
-        hidden_by=config.get("hidden_by"), categories=config.get("categories") or {}
-    )
-    if config.get("disabled_by") is not None:
-        settings["disabled_by"] = config["disabled_by"]
+    settings = config.copy()
+    del settings["id"]
+    target = settings.pop("entity_id")
+    settings.pop("options", None)
     message: dict[str, Any] = {
         "type": _RESTORE_COMMAND,
         "entry_id": entry_id,
@@ -374,20 +386,27 @@ async def _restore_in_process(
         "settings": settings,
         "options": _changed_options(current, config),
     }
-    target = config["entity_id"]
     if source != target:
         message["new_entity_id"] = target
-    reply = await _component_send(client, "entity_restore", message)
+    reply = await _component_send(client, message)
     if reply is _NOT_SERVED:
         return None
     reply = _manager()._require_dict(reply, _RESTORE_COMMAND)
     if reply.get("success") is not True:
         raise _refusal(entity_id, reply.get("error") or {})
     result: dict[str, Any] = {"entity_entry": reply.get("entity_entry")}
-    warnings = [_NOT_RESTORED, *(reply.get("warnings") or [])]
-    if config.get("disabled_by") is None and current.get("disabled_by") is not None:
+    warnings = [_NOT_RESTORED, *reply["warnings"]]
+    written = reply.get("entity_entry") or {}
+    if reply["derive_disabled_by"] and written.get("disabled_by") is not None:
         result = await _write_hider(
-            client, target, "disabled_by", config, current, result, warnings
+            client,
+            target,
+            "disabled_by",
+            {"disabled_by": None},
+            written,
+            result,
+            warnings,
+            snapshot=config,
         )
     return {**result, "warnings": warnings}
 
@@ -435,9 +454,13 @@ async def _write_hider(
     current: dict[str, Any],
     result: dict[str, Any],
     warnings: list[str],
+    *,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Send one hidden_by or disabled_by value; warn when Core refuses it or
-    keeps another one."""
+    keeps another one. With ``snapshot``, only a field the backup saved as
+    None is reported kept: a saved parent disabler Core derives again is the
+    backup's own value."""
     saved, now = config.get(field), current.get(field)
     try:
         updated = await _update(client, target, {field: saved})
@@ -448,7 +471,8 @@ async def _write_hider(
             f"{field} stays {now!r}: Home Assistant refused {saved!r}: {err}"
         )
         return result
-    if (kept := updated["entity_entry"][field]) != saved:
+    reported = snapshot is None or snapshot.get(field) is None
+    if (kept := updated["entity_entry"][field]) != saved and reported:
         # Asked for None, Core derives disabled_by again from a disabled
         # device or integration entry; it stores hidden_by as sent.
         warnings.append(

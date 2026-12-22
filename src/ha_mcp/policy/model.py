@@ -101,7 +101,11 @@ class Rule(BaseModel):
     def _validate_tool_name(cls, v: str) -> str:
         if not v:
             raise ValueError("tool_name must be non-empty (use '*' for wildcard)")
-        return v
+        # Rules are stored and matched on canonical ``ha_*`` names. An
+        # advertised ``ha<digit>_*`` spelling must not miss the gate.
+        from ..instance_identifier import canonical_config_tool_name
+
+        return canonical_config_tool_name(v)
 
 
 class Policy(BaseModel):

@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.components.trace.const import (
     DATA_TRACE,
@@ -28,22 +29,21 @@ from homeassistant.components.trace.util import async_restore_traces
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import ExtendedJSONEncoder
 
+from ..component_command import ComponentCommand
 from .seam import PreSerializedResult
-
-CAPABILITIES = ("trace_context",)
 
 _TRACE_RESTORE_LOCK = "ha_mcp_tools_trace_restore_lock"
 
 
-async def _trace_context_prep(
+async def _trace_context(
     hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
+) -> PreSerializedResult:
     """Restore saved traces, wait out an in-flight restore, and encode off-loop."""
     if DATA_TRACE not in hass.data or DATA_TRACE_STORE not in hass.data:
         payload = await hass.async_add_executor_job(
             _encode_result, msg["id"], _empty_result(scanned=0, available=False)
         )
-        return {"payload": payload}
+        return PreSerializedResult(payload=payload)
     # One restore at a time from this command; Core's own commands restore outside it.
     lock = hass.data.setdefault(_TRACE_RESTORE_LOCK, asyncio.Lock())
     async with lock:
@@ -54,7 +54,7 @@ async def _trace_context_prep(
             await store.async_load()
     result = _trace_context_payload(hass, msg)
     payload = await hass.async_add_executor_job(_encode_result, msg["id"], result)
-    return {"payload": payload}
+    return PreSerializedResult(payload=payload)
 
 
 def _trace_buckets(
@@ -160,16 +160,6 @@ def _trace_context_payload(
     return result
 
 
-def _do_trace_context(
-    hass: HomeAssistant,
-    msg: dict[str, Any],
-    *,
-    payload: bytes,
-) -> PreSerializedResult:
-    """Return the selected trace already encoded by the prep."""
-    return PreSerializedResult(payload=payload)
-
-
 def _encode_result(msg_id: int, result: dict[str, Any]) -> bytes:
     """Encode one result message; runs in the executor."""
     message = websocket_api.messages.result_message(msg_id, result)
@@ -209,3 +199,16 @@ def _empty_result(*, scanned: int, available: bool = True) -> dict[str, Any]:
         "trace": None,
         "scanned": scanned,
     }
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="trace_context",
+        schema={
+            vol.Required("context_id"): str,
+            vol.Optional("domain"): vol.In(TRACE_DOMAINS),
+            vol.Optional("item_id"): str,
+        },
+        handler=_trace_context,
+    ),
+)

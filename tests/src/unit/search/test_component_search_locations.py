@@ -27,7 +27,6 @@ from custom_components.ha_mcp_tools.search_locations import (
     SearchLocation,
     add_location_metadata,
 )
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_SEARCH
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_api import invalidate_caps
 
@@ -81,7 +80,11 @@ def home(
 
 async def _search(ws: MockHAClientWebSocket, area_filter: str, **params: Any) -> Any:
     return await ws_result(
-        ws, WS_SEARCH, search_types=["entity"], area_filter=area_filter, **params
+        ws,
+        "ha_mcp_tools/search",
+        search_types=["entity"],
+        area_filter=area_filter,
+        **params,
     )
 
 
@@ -316,7 +319,11 @@ async def test_the_search_window_has_no_500_ceiling(
         hass.states.async_set(f"light.fixture_{i:04d}", "on")
 
     result = await ws_result(
-        component_ws, WS_SEARCH, search_types=["entity"], limit=1001, offset=1
+        component_ws,
+        "ha_mcp_tools/search",
+        search_types=["entity"],
+        limit=1001,
+        offset=1,
     )
 
     assert len(result["entities"]) == 1001

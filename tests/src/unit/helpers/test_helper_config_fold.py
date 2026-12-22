@@ -15,13 +15,13 @@ from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+import ha_mcp.tools.config_helpers.schemas as hc_schemas
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_helper_collections import (
     collection_payload as client_payload,
 )
-from ha_mcp.tools.config_helpers import schemas as hc_schemas
 from ha_mcp.tools.config_helpers import update as hc_update
 from ha_mcp.tools.tools_config_helpers import (
     HelperConfigTools,
@@ -618,11 +618,11 @@ class TestCatalogTransform:
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         # The component describes a type only once its domain is loaded.
-        for helper_type in hc_schemas.SIMPLE_HELPER_TYPES:
-            assert await async_setup_component(hass, helper_type, {})
+        assert await async_setup_component(hass, "input_number", {})
         # The helper tools' registration installs the transform.
         _, tool = await _registered_tool(component_core_client)
         properties = tool.parameters["properties"]
+        assert properties["helper_type"]["type"] == "string"
         assert "wait" in properties  # flow helpers and fallback writes use it
         description = properties["config"]["description"]
         assert hc_schemas.SIMPLE_CONFIG_KEYS_DESCRIPTION not in description

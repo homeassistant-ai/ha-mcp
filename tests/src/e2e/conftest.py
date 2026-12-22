@@ -178,8 +178,7 @@ def in_process_data_dir(
     The container and HAOS external lanes run the server inside pytest, and
     without this every write tool adds an auto-backup snapshot, usage-log line
     and other files to the developer's ``~/.ha-mcp``. The backup dir is pinned
-    too because an existing ``~/.local/share/ha_mcp/backups`` wins over the data
-    dir. Remote and stdio lanes set their own environment.
+    with it. Remote and stdio lanes set their own environment.
     """
     from ha_mcp.config import reset_global_settings
     from ha_mcp.utils.data_paths import get_data_dir

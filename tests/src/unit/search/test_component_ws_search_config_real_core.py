@@ -20,8 +20,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools import helper_collections as hc
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_SEARCH
+from ha_mcp.storage_helper_types import SIMPLE_HELPER_TYPES
 
 from .._component_core import ws_result
 from .._core_setup import set_up_domain as _set_up
@@ -53,7 +52,7 @@ def _automation(
 
 
 async def _search(ws: MockHAClientWebSocket, **params: Any) -> Any:
-    return await ws_result(ws, WS_SEARCH, **params)
+    return await ws_result(ws, "ha_mcp_tools/search", **params)
 
 
 def _kind(result: dict[str, Any], kind: str) -> list[dict[str, Any]]:
@@ -943,15 +942,15 @@ async def test_the_helper_collections_searched_are_the_frontends_helper_domains(
 ) -> None:
     """Zone, person and tag have collections too, but their manifests do not
     say helper, so the helper search leaves them out."""
-    for helper_type in hc.SIMPLE_HELPER_TYPES:
+    for helper_type in SIMPLE_HELPER_TYPES:
         assert await async_setup_component(hass, helper_type, {})
         hass.states.async_set(f"{helper_type}.probe", "on", {"friendly_name": "Probe"})
 
     result = await _search(component_ws, query="probe", search_types=["helper"])
 
-    assert {hit["helper_type"] for hit in _kind(result, "collection")} == set(
-        hc.FRONTEND_HELPER_DOMAINS
-    )
+    assert {
+        hit["helper_type"] for hit in _kind(result, "collection")
+    } == SIMPLE_HELPER_TYPES - {"zone", "person", "tag"}
 
 
 @pytest.mark.parametrize("built_in", [True, False])
@@ -966,6 +965,7 @@ async def test_a_custom_helper_collection_is_left_out(
         MockModule("my_counter", partial_manifest={"integration_type": "helper"}),
         built_in=built_in,
     )
+    hass.config.components.add("my_counter")
     handlers = hass.data["websocket_api"]
     handlers["my_counter/create"] = handlers["counter/create"]
     hass.states.async_set("my_counter.probe", "1", {"friendly_name": "Probe"})

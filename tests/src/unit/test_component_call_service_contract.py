@@ -24,7 +24,6 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, TOOLS_ENTRY_TITLE
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_CALL_SERVICE
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
@@ -118,7 +117,7 @@ async def test_the_reserved_domain_is_refused_before_any_frame(
         await tools.ha_call_service(domain="ha_mcp_tools", service="get_caller_token")
 
     assert "ha_mcp_tools" in str(exc.value)
-    assert WS_CALL_SERVICE not in [c.args[0] for c in sent.await_args_list]
+    assert "ha_mcp_tools/call_service" not in [c.args[0] for c in sent.await_args_list]
     assert events == []
 
 
@@ -251,7 +250,7 @@ async def test_an_already_on_target_beside_a_missing_one_does_not_wait(
     start = time.monotonic()
     result = await ws_result(
         component_ws,
-        WS_CALL_SERVICE,
+        "ha_mcp_tools/call_service",
         domain="test",
         service="turn_on",
         entity_ids=["light.a", "light.missing"],
@@ -310,7 +309,10 @@ async def test_the_component_itself_refuses_its_own_domain(
     events = async_capture_events(hass, EVENT_CALL_SERVICE)
 
     reply = await ws_call(
-        component_ws, WS_CALL_SERVICE, domain=DOMAIN, service="get_caller_token"
+        component_ws,
+        "ha_mcp_tools/call_service",
+        domain=DOMAIN,
+        service="get_caller_token",
     )
 
     assert reply["success"] is False

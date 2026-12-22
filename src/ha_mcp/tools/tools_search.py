@@ -485,7 +485,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             )
 
         caps = await get_component_caps(self._client)
-        served = component_supports(caps, "search")
+        served = component_supports(caps)
         # With the component, a name ha_search does not know is a registry
         # field the component checks against Core's record; when entities
         # were searched and the component did not answer, the result is
@@ -517,7 +517,6 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         component_response: dict[str, Any] | None = None
         component_answered = False
-        editor_body_notes = _check_editor_body_support(req) if caps is None else []
         visibility_warnings: list[str] = []
         if served:
             (
@@ -546,12 +545,15 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         )
         notes = _composed_name_notes(
             name_served=component_answered,
-            component_installed=caps is not None,
+            caps=caps,
             name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
             nothing_found=bool(req.query_text)
             and not response.get("count")
             and not response.get("entity_total_matches")
             and not response.get("config_total_matches"),
+        )
+        editor_body_notes = (
+            [] if component_answered else _check_editor_body_support(req, caps)
         )
         # A legacy answer loaded the config again and warns for itself.
         if component_answered:

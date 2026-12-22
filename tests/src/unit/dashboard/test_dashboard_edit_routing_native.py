@@ -221,7 +221,7 @@ async def test_an_edit_cancelled_after_core_received_it_is_an_unknown_outcome(
 async def test_an_edit_cancelled_before_it_was_sent_stays_cancelled(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """Cancelled while the capabilities are still being read: nothing was sent."""
+    """Cancelled during the handshake: nothing was sent."""
     client = component_core_client
     await lovelace(hass, client)
 
@@ -290,14 +290,14 @@ async def test_a_component_without_the_command_is_dropped_and_core_saves_once(
     assert sent_types(spy).count(EDIT) == 1
 
 
-async def test_a_component_that_does_not_advertise_the_edit_is_refused(
+async def test_an_older_component_is_refused_unwritten(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An older component has other commands but not ``dashboard_edit``: it is
-    outdated, so nothing is written, neither by it nor by Core's save."""
-    older_component(monkeypatch, "dashboard_edit")
+    """A component of an older version is outdated, so nothing is written,
+    neither by it nor by Core's save."""
+    older_component(monkeypatch)
     await lovelace(hass, component_core_client)
 
     with received(hass, EDIT, SAVE) as seen:
@@ -427,7 +427,7 @@ async def test_a_user_no_longer_admin_is_refused_without_a_fallback_save(
     component_core_client: HomeAssistantClient,
     hass_admin_user: User,
 ) -> None:
-    """The capabilities were read as an admin; Core refuses the edit to the
+    """The handshake ran as an admin; Core refuses the edit to the
     demoted user before running it, so it is known unwritten."""
     client = component_core_client
     await lovelace(hass, client)
@@ -467,7 +467,7 @@ async def test_failed_discovery_refuses_the_edit_instead_of_saving_without_it(
     bypass it. Cache a refusal, but reconnect after a transport error so a
     call can recover as soon as Home Assistant is reachable."""
     await lovelace(hass, component_core_client)
-    # Core refuses the capability read of a user who is not an admin.
+    # Core refuses the handshake of a user who is not an admin.
     client = read_only_client if failure == "refused" else component_core_client
     fault = (
         nullcontext(None)

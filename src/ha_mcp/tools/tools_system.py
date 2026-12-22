@@ -853,9 +853,9 @@ class SystemTools:
         in-process read instead of separate ``config_entries/get`` and registry
         round-trips at different instants. Repairs are not read from it: Core's
         ``repairs/list_issues`` also drops the issues of a disabled config entry,
-        and an older component's slice does not.
+        and the component's slice does not.
 
-        A capability miss, command error/timeout, or malformed slice falls back
+        No component, a command error/timeout, or a malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
         connection error falls back too: the legacy fetch uses a dedicated
         health WS client, REST and the bridge, which fails loud on a dead
@@ -864,7 +864,7 @@ class SystemTools:
         component is the tool's error (``component_failed``).
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "system_snapshot"):
+        if not component_supports(caps):
             return None
         try:
             ws = await get_websocket_client(
@@ -874,7 +874,6 @@ class SystemTools:
             )
             raw = await ws.send_command(
                 WS_SYSTEM_SNAPSHOT,
-                include_issues=False,
                 include_config_entries=True,
                 include_entities=True,
                 include_states=True,

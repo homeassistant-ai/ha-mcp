@@ -14,7 +14,8 @@ from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import apply_hidden_penalty
 from ...visibility.resolver import load_hidden_set
 from ..coercion import parse_string_list_param
-from ..component_advice import COMPONENT_INSTALL_HINT
+from ..component_advice import component_unusable_warning
+from ..component_api import ComponentCaps
 from ..component_devices import device_areas, device_list_reply, entity_area
 from ..component_registries import registry_list_reply
 from ..helpers import (
@@ -63,10 +64,6 @@ _MEMBERSHIP_FIELDS: tuple[str, ...] = ("is_group", "member_entity_ids")
 # attribute). Only the component can ask Core for it, so a record carries it
 # on the component path alone.
 _COMPOSED_NAME_FIELD = "name"
-# A search without a current component sees less (an entity only by its id,
-# legacy friendly_name and aliases), so a search that finds nothing may be one
-# the component would have answered.
-_NO_COMPONENT_EMPTY_SEARCH_HINT = f"No ha_mcp_tools component detected, so this search saw less. {COMPONENT_INSTALL_HINT}"
 _COMPOSED_NAME_UNAVAILABLE = (
     "name was requested, but the ha_mcp_tools component did not serve this "
     "search and only it can ask Home Assistant for an entity's composed name; "
@@ -77,7 +74,7 @@ _COMPOSED_NAME_UNAVAILABLE = (
 def _composed_name_notes(
     *,
     name_served: bool,
-    component_installed: bool,
+    caps: ComponentCaps | None,
     name_requested: bool,
     nothing_found: bool,
 ) -> list[str]:
@@ -85,15 +82,16 @@ def _composed_name_notes(
 
     ``name_served`` is true when the component answered; nothing is missing
     then. Otherwise a requested ``name`` says only the component composes it,
-    and a search that found nothing without a component says to install it.
+    and a search that found nothing without a current component says to install or
+    update it: it saw an entity only by its id, legacy friendly_name and aliases.
     """
     if name_served:
         return []
     notes: list[str] = []
     if name_requested:
         notes.append(_COMPOSED_NAME_UNAVAILABLE)
-    if nothing_found and not component_installed:
-        notes.append(_NO_COMPONENT_EMPTY_SEARCH_HINT)
+    if nothing_found and (caps is None or caps.outdated):
+        notes.append(component_unusable_warning(caps, "this search saw less"))
     return notes
 
 
