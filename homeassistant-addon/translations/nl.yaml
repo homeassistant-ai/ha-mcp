@@ -106,10 +106,10 @@ configuration:
   legacy_component_fallback:
     name: Terugvalmechanisme voor verouderde componenten
     description: Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools
-      als een vereiste functie ontbreekt of een commando mislukt. Schakel dit in om
-      het vorige gedrag te behouden of zolang je niet kunt bijwerken. Tijdens het
-      opstarten vragen tools je nog steeds om het opnieuw te proberen. Standaard uitgeschakeld.
-      Is alleen van toepassing op externe servers.
+      als het component niet de versie van de server heeft of als een opdracht mislukt.
+      Schakel dit in om het eerdere gedrag te behouden of zolang je niet kunt updaten.
+      Tijdens het opstarten vragen tools nog steeds om het opnieuw te proberen. Standaard
+      uitgeschakeld. Is alleen van toepassing op externe servers.
   ipv6_allowed_networks:
     name: Extra toegestane IPv6-netwerken
     description: 'IPv6-clients bereiken de eigen poort van deze server alleen vanuit

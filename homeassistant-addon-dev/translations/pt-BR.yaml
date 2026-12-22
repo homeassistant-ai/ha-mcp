@@ -117,11 +117,11 @@ configuration:
       enquanto Ocultar Segredos estiver ativado. Vazio por padrão.
   legacy_component_fallback:
     name: Fallback de componente legado
-    description: Use os recursos limitados disponíveis sem ha_mcp_tools se faltar
-      um recurso necessário ou se um comando falhar. Ative isto para manter o comportamento
-      anterior ou enquanto não puder atualizar. Durante a inicialização, as ferramentas
-      ainda pedem para você tentar novamente. Desativado por padrão. Aplica-se apenas
-      a servidores externos.
+    description: Use os recursos limitados disponíveis sem ha_mcp_tools se o componente
+      não for a versão do servidor ou se um comando falhar. Ative isto para manter
+      o comportamento anterior ou enquanto não puder atualizar. Durante a inicialização,
+      as ferramentas ainda pedem para você tentar novamente. Desativado por padrão.
+      Aplica-se apenas a servidores externos.
   ipv6_allowed_networks:
     name: Redes IPv6 extras permitidas
     description: 'Clientes IPv6 alcançam a própria porta deste servidor apenas da

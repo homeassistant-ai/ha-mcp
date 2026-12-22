@@ -124,10 +124,11 @@ configuration:
   legacy_component_fallback:
     name: Solution de repli pour composant obsolète
     description: Utilisez les fonctionnalités limitées disponibles sans ha_mcp_tools
-      si une capacité requise est manquante ou si une commande échoue. Activez cette
-      option pour conserver le comportement précédent ou si vous ne pouvez pas effectuer
-      de mise à jour. Au démarrage, les outils vous demandent toujours de réessayer.
-      Désactivé par défaut. S'applique uniquement aux serveurs externes.
+      si le composant ne correspond pas à la version du serveur ou si une commande
+      échoue. Activez cette option pour conserver le comportement précédent ou si
+      vous ne pouvez pas effectuer de mise à jour. Au démarrage, les outils vous demandent
+      toujours de réessayer. Désactivé par défaut. S'applique uniquement aux serveurs
+      externes.
   ipv6_allowed_networks:
     name: Réseaux IPv6 supplémentaires autorisés
     description: 'Les clients IPv6 atteignent le port propre de ce serveur uniquement
