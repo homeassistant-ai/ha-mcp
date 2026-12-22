@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.core_config import ConfigSource
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
@@ -175,6 +176,25 @@ async def test_a_home_zone_write_is_backed_up_and_restored(
 
     after = (hass.config.latitude, hass.config.longitude, hass.config.radius)
     assert after == before != (48.1, before[1], 250)
+
+
+async def test_a_home_zone_restore_over_yaml_settings_says_it_may_not_last(
+    hass: HomeAssistant, core_client: HomeAssistantClient, zones: bm.BackupManager
+) -> None:
+    """Core loads the YAML values again at its next start."""
+    assert await async_setup_component(hass, "config", {})
+    before = hass.config.radius
+    await ZoneTools(core_client).ha_set_zone(
+        zone_id="zone.home", radius=250, wait=False
+    )
+    (row,) = zones.list_snapshots(domain="zone")
+    hass.config.config_source = ConfigSource.YAML
+
+    restored = await zones.restore_snapshot(row["name"])
+
+    assert hass.config.radius == before
+    (warning,) = restored["result"]["warnings"]
+    assert "YAML" in warning
 
 
 async def test_a_home_zone_restore_is_not_backed_up_as_a_stored_zone_named_home(

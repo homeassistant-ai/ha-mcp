@@ -39,7 +39,7 @@ async def _rows(client: Any, kind: str) -> list[Any]:
     # it answers (one in-process read of the registry) instead of dumping the
     # whole registry via WS. Lazy import to avoid the backup_manager → tools →
     # backup_manager cycle (same pattern as ``_fetch_device``). ``None`` from
-    # the helper means "component unavailable"; fall back to the full list.
+    # the helper means that no component answers; read the full list then.
     from .tools.component_registries import fetch_registries_via_component
 
     component_result = await fetch_registries_via_component(client, [kind])

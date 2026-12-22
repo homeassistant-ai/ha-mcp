@@ -37,8 +37,7 @@ def _do_registries(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any
     WebSocket list sends (``AreaEntry.json_fragment`` for an area, the config
     component's ``_entry_dict`` for the rest), so a field Core adds reaches the
     caller without a change here. Those ``_entry_dict`` functions are private to
-    Core: if a release drops one, the import error fails this command and the
-    server falls back to the WebSocket list.
+    Core: if a release drops one, the import error fails this command.
 
     ``category`` is scoped: ``category_scopes`` names which scopes to list (a
     ``{scope: [rows]}`` map) and is REQUIRED when ``category`` is requested — a

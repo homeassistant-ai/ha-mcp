@@ -19,6 +19,23 @@ HOME_ZONE = "zone.home"
 READBACK_TIMEOUT_S = 5.0
 
 
+async def yaml_settings_warning(client: Any) -> list[str]:
+    """The warning for a home zone write while Core reports YAML settings.
+
+    Core takes the update, stores it and loads the YAML values again at its next
+    start; it does not say which settings YAML holds. Read before the update,
+    which makes Core report ``storage``.
+    """
+    if (await client.get_config()).get("config_source") != "yaml":
+        return []
+    return [
+        (
+            "Home Assistant reports general settings configured in YAML: a location or "
+            "radius set there replaces this one at the next start."
+        )
+    ]
+
+
 def is_home_zone_id(zone_id: str) -> bool:
     return zone_id in ("home", HOME_ZONE)
 
@@ -70,4 +87,15 @@ async def set_home_zone(
                 "it yet when read back"
             )
         ]
+    return response
+
+
+async def write_home_zone(
+    client: Any, zone_id: str, given: dict[str, Any], *, wait: bool
+) -> dict[str, Any]:
+    """``set_home_zone``, with ``yaml_settings_warning``."""
+    warnings = await yaml_settings_warning(client)
+    response = await set_home_zone(client, zone_id, given, wait=wait)
+    if warnings:
+        response["warnings"] = warnings + response.get("warnings", [])
     return response

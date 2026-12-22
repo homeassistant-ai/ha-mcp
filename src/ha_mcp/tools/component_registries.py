@@ -13,12 +13,13 @@ so the consumers parse the same shape as the legacy WS list responses; see
 ``custom_components/ha_mcp_tools/websocket_api/registries.py::_do_registries``).
 
 This module owns the caps-gated fetch so the routing discipline — probe caps,
-send one frame, invalidate on ``unknown_command``, fall back to the legacy
-path on any component error — lives in one place instead of being duplicated
-per consumer, mirroring ``component_devices.fetch_device_via_component``.
-Returns ``None`` to mean "component unavailable — use the legacy path"; a
-component that answers authoritatively returns its payload (only the keys for
-the requested registry kinds present).
+send one frame, invalidate on ``unknown_command`` — lives in one place instead
+of being duplicated per consumer, mirroring
+``component_devices.fetch_device_via_component``. Returns ``None`` to mean "no
+component answers — use Core's own lists"; a component that answers returns its
+payload (only the keys for the requested registry kinds present), and one that
+is outdated or fails is the tool's error (``component_failed``) unless
+``legacy_component_fallback`` is on.
 """
 
 from __future__ import annotations
@@ -55,10 +56,8 @@ def _has_valid_shape(
     """True if every requested slice in ``result`` is its expected list/dict shape.
 
     Mirrors the legacy path's ``_require_list``-style guard
-    (``backup_manager.py``) but never raises — an unexpected shape here just
-    means "don't trust this component response", so the caller falls back to
-    the legacy WS list(s) instead of surfacing a malformed dump as a
-    confident tool result. A requested slice missing from ``result``
+    (``backup_manager.py``) but never raises; the caller reports an unexpected
+    shape as the component's failure. A requested slice missing from ``result``
     entirely counts as a mismatch too: the contract is that a requested kind
     is always present (empty list, never absent) when the component answers.
     """
@@ -91,25 +90,13 @@ async def fetch_registries_via_component(
     empty list, so a caller can't confuse "not asked for" with "asked for,
     empty"). ``category`` additionally consults ``category_scopes``: categories
     are scoped and the component REQUIRES a non-empty scope list for a category
-    request, so an omitted/empty list makes the component raise
-    ``HomeAssistantError`` — which this helper logs and maps to ``None`` (legacy
-    fallback), NOT ``{"categories": {}}``. Callers requesting ``category`` must
-    pass scopes.
+    request, so an omitted/empty list is refused. Callers requesting ``category``
+    must pass scopes.
 
-    ``None`` for an absent or outdated component, a downgrade (``unknown_command`` → invalidate
-    the cached caps), command error/timeout (logged), a connection-establishment
-    failure (logged), or a malformed response — the outer ``result`` isn't a
-    dict, or a requested slice isn't its expected list/dict shape (logged; see
-    ``_has_valid_shape``) — the caller falls back to its legacy WS list call(s)
-    in every case. A ``HomeAssistantConnectionError`` — a pooled-WS drop, or a
-    failed (re)connect — is caught here and mapped to ``None``: the auto-backup capture fetchers'
-    legacy ``_ws_send`` builds a DEDICATED one-shot WS client (which can succeed
-    while the pooled socket is wedged) under a best-effort contract that requires
-    warn-and-skip, never a blocked write; a tool's legacy list call rides
-    the ``send_websocket_message`` bridge, which is the SAME pooled connection
-    and raises on a dead transport (#1947) rather than degrading. Only the
-    capture path's dedicated socket survives a wedged pool, so a
-    component-side fault must fall back rather than escape.
+    ``None`` when no component answers. An outdated component, a refused or
+    unanswered command and a malformed response (see ``_has_valid_shape``) are
+    the tool's error (``component_failed``); only with
+    ``legacy_component_fallback`` on are they ``None`` too.
     """
     caps = await get_component_caps(client)
     if not component_supports(caps):
@@ -133,10 +120,6 @@ async def fetch_registries_via_component(
         component_failed(WS_REGISTRIES, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # HomeAssistantConnectionError: a pooled-WS drop or a failed
-        # (re)connect. The capture
-        # fetchers use a dedicated one-shot socket and forbid a blocked write, so
-        # this must fall back to legacy rather than escape into the write path.
         component_failed(WS_REGISTRIES, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")

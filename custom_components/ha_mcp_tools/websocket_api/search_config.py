@@ -187,8 +187,8 @@ def _stored_helpers(
 def _entity_configs(hass: HomeAssistant, domains: Iterable[str]) -> dict[str, Any]:
     """Map ``entity_id`` -> the ``_config`` its entity was built from.
 
-    For a helper outside the storage (a YAML zone, the home zone) this is the
-    config it was defined with. The domain's ``EntityComponent`` is in
+    For a helper outside the storage (a YAML helper) this is the config it was
+    defined with. The domain's ``EntityComponent`` is in
     ``hass.data['entity_components'][domain]``. All access is getattr-guarded.
     """
     configs: dict[str, Any] = {}

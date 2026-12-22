@@ -23,7 +23,7 @@ async def _set_up(hass: HomeAssistant, *domains: str) -> None:
 
 @pytest.mark.parametrize(
     ("helper_type", "in_item"),
-    [("zone", True), ("input_boolean", True), ("person", False), ("tag", False)],
+    [("counter", True), ("input_boolean", True), ("person", False), ("tag", False)],
 )
 @pytest.mark.parametrize("action", ["create", "update"])
 @pytest.mark.parametrize("icon", ["mdi:x", ""], ids=["set", "cleared"])
@@ -35,7 +35,7 @@ async def test_core_s_own_fields_route_the_icon(
     action: str,
     icon: str,
 ) -> None:
-    """A zone or input_boolean keeps its icon where its dialog writes it, and a
+    """A counter or input_boolean keeps its icon where its dialog writes it, and a
     stored or cleared icon never becomes a registry override, which would hide
     every later change made in those dialogs. A person or tag, which Core gives
     no icon field, keeps it in the entity registry."""
@@ -73,20 +73,6 @@ async def test_a_cleared_icon_of_unknown_fields_clears_both(
     assert await icon_targets(core_client, "input_boolean", "update", "") == ("", "")
 
 
-async def test_a_zone_icon_stays_in_the_zone_without_the_component(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """Without the component no schema can be read, and a registry override
-    would leave the Zones editor showing no icon (#3001). Core's zone fields
-    declare the icon (the first test), so the fallback follows Core."""
-    await _set_up(hass, "zone")
-
-    assert await icon_targets(core_client, "zone", "create", "mdi:home") == (
-        "mdi:home",
-        None,
-    )
-
-
 @pytest.mark.parametrize(("icon", "reads"), [(None, 0), ("mdi:x", 1)])
 async def test_no_icon_reads_and_writes_nothing(
     hass: HomeAssistant,
@@ -95,12 +81,12 @@ async def test_no_icon_reads_and_writes_nothing(
     reads: int,
 ) -> None:
     """No icon needs no field list; an icon does, so the read is counted."""
-    await _set_up(hass, "zone")
+    await _set_up(hass, "counter")
 
     with patch.object(
         icon_route, "fetch_helper_schemas", wraps=icon_route.fetch_helper_schemas
     ) as fetch:
-        targets = await icon_targets(component_core_client, "zone", "update", icon)
+        targets = await icon_targets(component_core_client, "counter", "update", icon)
 
     assert targets == (icon, None)
     assert fetch.await_count == reads

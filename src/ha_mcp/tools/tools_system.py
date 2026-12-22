@@ -106,10 +106,10 @@ def _build_system_snapshot_slices(
     result: dict[str, Any],
 ) -> _SystemSnapshotSlices | None:
     """Adapt the component's bare ``system_snapshot`` slices into the envelope
-    shape the section helpers unwrap. Returns ``None`` (⇒ every consuming
-    section falls back to its legacy fetch) when the payload isn't
-    trustworthy: not a dict, or any of the three slices read here
-    (``config_entries`` / ``entities`` / ``states``) missing or not a list.
+    shape the section helpers unwrap. Returns ``None`` (the component's
+    failure) when the payload isn't trustworthy: not a dict, or any of the three
+    slices read here (``config_entries`` / ``entities`` / ``states``) missing or
+    not a list.
     They are always present per the component's contract (a disabled section
     is an empty list, never a missing key), so a missing key here means the
     response is malformed, not merely disabled.

@@ -34,8 +34,7 @@ def _do_dashboards(
     Pure assembler over the plain dicts :func:`_dashboards_prep` loads off the
     event loop — every Store load (``async_load``) happens in the prep, so this
     function only shapes / walks already-materialized config. ``available`` is
-    ``False`` when the lovelace integration is not set up (no ``LOVELACE_DATA``);
-    the server falls back to its legacy ``lovelace/*`` path in that case.
+    ``False`` when the lovelace integration is not set up (no ``LOVELACE_DATA``).
 
     YAML-mode dashboard bodies are NEVER emitted (``get`` returns a ``yaml_excluded``
     status; ``search``/``docs`` skip them) — their config may carry resolved ``!secret``
@@ -102,7 +101,7 @@ async def _dashboards_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     loading a dashboard's config (``LovelaceConfig.async_load``) awaits a Store
     read, so every mode's loading lives here and :func:`_do_dashboards` gets plain
     dicts. Returns ``{"prepped": {...}}`` with ``available=False`` when lovelace is
-    not set up (the server falls back to legacy).
+    not set up.
     """
     mode = msg.get("mode", "list")
     dashboards_map = _lovelace_dashboards_map(hass)

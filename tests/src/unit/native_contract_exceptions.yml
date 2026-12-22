@@ -522,8 +522,8 @@ exceptions:
 - path: custom_components/ha_mcp_tools/helper_collections.py
   rule: core-value
   symbol: _managed_types
-  expr: '{''zone'', ''person'', ''tag''}'
-  reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. The helper types themselves are read from Core.'
+  expr: '{''person'', ''tag''}'
+  reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. Core has no mark for them: person is integration_type system, like zone and application_credentials.'
 - path: custom_components/ha_mcp_tools/helpers_page.py
   rule: string-list
   symbol: <module>
@@ -834,6 +834,11 @@ exceptions:
   symbol: <module>
   expr: _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
   reason: The HTTP safe methods (RFC 9110), not Home Assistant values.
+- path: src/ha_mcp/client/rest_client.py
+  rule: core-value
+  symbol: HomeAssistantClient._is_supervised_install
+  expr: '''hassio'' in components'
+  reason: Reads Core's own list of loaded integrations (/api/config) for the Supervisor integration, as the frontend does, to pick the log route.
 - path: src/ha_mcp/client/websocket_client.py
   rule: string-list
   symbol: <module>
@@ -1479,6 +1484,11 @@ exceptions:
   symbol: stored_helper_target
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {listed.get(''error'', ''Unknown error'')}", context={''helper_type'': helper_type, ''target'': target})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/component_helper_collections.py
+  rule: string-list
+  symbol: <module>
+  expr: _OWN_TOOLS = frozenset({'zone'})
+  reason: 'HA-MCP''s own tool split: the storage collections that have tools of their own, which the helper tools leave to them. The collections themselves are read from Core.'
 - path: src/ha_mcp/tools/component_todo.py
   rule: result-prose
   symbol: todo_call
@@ -1844,11 +1854,6 @@ exceptions:
   symbol: stored_item
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {list_result.get(''error'', ''Unknown'')}", context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: _note_kept_icon
-  expr: warnings.append(f"The icon was cleared, but Home Assistant's update reply still has {updated_data['icon']} for the {helper_type}.")
-  reason: Reports the icon the item Home Assistant's update returned still holds after the caller cleared it.
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _reject_flow_params_on_storage_helper
@@ -2400,11 +2405,6 @@ exceptions:
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{target} is not a {helper_type} helper: it belongs to the ''{platform}'' integration. Nothing was changed.", context={''target'': target, ''helper_type'': helper_type, ''platform'': platform}, suggestions=[retry])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_helper_lookup.py
-  rule: refusal
-  symbol: resolve_helper_entity
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was changed.", context={''target'': entity_id, ''platform'': platform}, suggestions=[''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: _raise_unexpected_registry_reply
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Reading the entity registry for {entity_id} returned no entry ({type(reply).__name__}). Nothing was changed.'', context={''entity_id'': entity_id})'
@@ -2434,6 +2434,11 @@ exceptions:
   symbol: raise_unregistered_entity_error
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be changed or removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*(hint or []), ''Change or remove it where it is defined, e.g. in its YAML file, and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be changed here.''])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
+- path: src/ha_mcp/tools/flow_helper_lookup.py
+  rule: refusal
+  symbol: resolve_helper_entity
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was changed.", context={''target'': entity_id, ''platform'': platform}, suggestions=[f''To remove it, use {removal_call(platform, entity_id)}.''] if own_tool else [''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_steps_rest.py
   rule: string-list
   symbol: <module>
@@ -2587,7 +2592,7 @@ exceptions:
 - path: src/ha_mcp/tools/helper_flows.py
   rule: refusal
   symbol: _raise_unknown_helper_type
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types))])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types)), ''Zones: ha_get_zone, ha_set_zone and ha_remove_zone''])'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/helpers.py
   rule: refusal
@@ -6107,11 +6112,6 @@ exceptions:
 - path: src/ha_mcp/tools/tools_zones.py
   rule: result-prose
   symbol: ZoneTools._resolve_zone
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Could not find zone {zone_id}: {listed.get(''error'', ''Failed to get zones'')}", context={''zone_id'': zone_id})'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools._resolve_zone
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Could not find zone {zone_id}: {registry_error}'', context={''zone_id'': zone_id})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/tools_zones.py
@@ -6119,21 +6119,6 @@ exceptions:
   symbol: ZoneTools._zone_state
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Could not read the state of {entity_id}'', context={''entity_id'': entity_id})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: 'create_error_response(ws_failure_code(result), f"Failed to remove zone {entity_id or storage_id}: {result.get(''error'', ''Unknown error'')}", context={''zone_id'': zone_id, ''entity_id'': entity_id}, suggestions=[''Use ha_get_zone() without zone_id to see all available zones''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: 'response[''warnings''] = [f''Deletion confirmed but removal verification failed: {e}'']'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: response['warnings'] = [f'Deletion confirmed but {entity_id} is still present after the wait window.']
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_zones.py
   rule: result-prose
   symbol: ZoneTools.ha_remove_zone
@@ -6174,6 +6159,11 @@ exceptions:
   symbol: ZoneTools._resolve_zone
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Zone {entity_id} is the home zone, not a stored zone, so ha_remove_zone cannot remove it; ha_set_zone(zone_id=''{entity_id}'') writes it with config/core/update.", context={''zone_id'': zone_id, ''entity_id'': entity_id})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_zones.py
+  rule: result-prose
+  symbol: _zone_write_response
+  expr: response['warnings'] = [f'No entity was found for zone {storage_id}{reason}']
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/trace_diagnostics.py
   rule: result-prose
   symbol: _gather_diagnostics

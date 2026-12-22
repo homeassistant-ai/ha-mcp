@@ -11,7 +11,6 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from ..component_command import ComponentCommand
-from ..helper_collections import storage_helper_domains
 from .constants import FLOW_HELPER_DOMAINS
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM, _flow_helper_domains
 from .registry import (
@@ -28,14 +27,12 @@ from .registry import (
     _iter_config_entries,
     _iter_states,
     _plainify,
-    _reg_entity,
     _reg_name,
     _RegistryView,
     _resolve_registries,
     _state_as_dict,
     _state_get,
 )
-from .search_config import _entity_configs, _stored_helpers
 from .secrets import _load_secret_scrub, _scrub_secret_values
 
 # All ws_* modules log through the websocket_api logger, so one logger
@@ -56,54 +53,43 @@ def do_helpers_list(
     custom_domains: frozenset[str] = frozenset(),
     helper_flows_degraded: bool = False,
 ) -> dict[str, Any]:
-    """List collection helpers (stored items) + flow helpers (config-entry options).
+    """List flow helpers from their config entries, for the server's backups.
 
-    Flow-helper ``options`` come straight from ``ConfigEntry.options`` (``None``
-    with ``options_withheld`` for a custom-only domain; see
+    ``options`` come straight from ``ConfigEntry.options`` (``None`` with
+    ``options_withheld`` for a custom-only domain; see
     :func:`_flow_helper_domains`) — no OptionsFlow start/abort dance, and NEVER
     ``entry.data`` (integration credentials). A failed loader read sets top-level
     ``helper_flows_degraded: true`` and leaves custom-only domains out. Every
-    record carries the CURRENT entity_id + display name from the entity registry
-    so a renamed helper shows current values (issue #1794), not the stale
-    storage-collection name.
+    record carries the CURRENT entity_id + display name from the entity registry.
 
-    Flow-helper ``options`` share the credential-bearing exposure class of
+    ``options`` share the credential-bearing exposure class of
     ``config_entries``'s ``options`` (a flow helper IS a config entry), so they pass
-    through the SAME best-effort resolved-``!secret`` scrub for uniformity — a
+    through the SAME best-effort resolved-``!secret`` scrub — a
     present-but-unreadable ``secrets.yaml`` degrades the scrub to a no-op and sets
-    ``secret_scrub_degraded: true`` (present ONLY when degraded). Collection-helper
-    bodies (stored items, or the config of a helper outside the storage) are not
-    scrubbed — they carry no YAML-resolved secret.
+    ``secret_scrub_degraded: true`` (present ONLY when degraded).
 
-    ``covered_types`` names exactly the helper_type values this command can
-    enumerate the way ``<type>/list`` does (the collection domains whose storage
-    resolves + the flow domains, minus the flow set when ``include_flow_helpers``
-    is false). It is the anti-silent-wrong signal: for a requested helper_type NOT
-    in ``covered_types`` (e.g. ``person`` or ``tag``), an empty ``helpers`` list
-    means "cannot enumerate", NOT "none exist" — the server must fall back to its
-    legacy ``<type>/list`` path rather than trust the emptiness.
+    ``covered_types`` names the flow domains read: for a requested helper_type
+    outside it, an empty ``helpers`` list means "cannot enumerate", NOT "none
+    exist".
     """
     requested = params.get("helper_types")
     type_filter = frozenset(requested) if requested else None
-    include_flow = params.get("include_flow_helpers", True)
-
-    view = _resolve_registries(hass)
-    helpers, covered = _collection_helpers_list(hass, view, type_filter)
-    if include_flow:
-        helpers.extend(
-            _flow_helpers_list(
-                hass, view, type_filter, secret_values, flow_domains, custom_domains
-            )
-        )
-        covered |= flow_domains
+    helpers = _flow_helpers_list(
+        hass,
+        _resolve_registries(hass),
+        type_filter,
+        secret_values,
+        flow_domains,
+        custom_domains,
+    )
     result: dict[str, Any] = {
         "helpers": helpers,
         "count": len(helpers),
-        "covered_types": sorted(covered),
+        "covered_types": sorted(flow_domains),
     }
-    if include_flow and secret_scrub_degraded:
+    if secret_scrub_degraded:
         result["secret_scrub_degraded"] = True
-    if include_flow and helper_flows_degraded:
+    if helper_flows_degraded:
         result["helper_flows_degraded"] = True
     return result
 
@@ -114,100 +100,16 @@ async def _helpers_list_prep(
     """Async pre-step for ``helpers_list``: load the secret-scrub set off the loop
     and ask Core which domains are helper flows (:func:`_flow_helper_domains`).
 
-    Only the flow-helper ``options`` are scrubbed, so the blocking ``secrets.yaml``
-    read is skipped entirely when ``include_flow_helpers`` is false (perf gate,
-    mirroring ``search``'s entity-only skip). The read runs in the executor via
+    The blocking ``secrets.yaml`` read runs in the executor via
     :meth:`hass.async_add_executor_job`, keeping :func:`do_helpers_list` a pure
     in-memory read. See :func:`_load_secret_scrub`.
     """
-    if not msg.get("include_flow_helpers", True):
-        return {"secret_values": frozenset(), "secret_scrub_degraded": False}
     values, degraded = await hass.async_add_executor_job(_load_secret_scrub, hass)
     return {
         "secret_values": values,
         "secret_scrub_degraded": degraded,
         **await _flow_helper_domains(hass),
     }
-
-
-def _collection_helpers_list(
-    hass: HomeAssistant, view: _RegistryView, type_filter: frozenset[str] | None
-) -> tuple[list[dict[str, Any]], set[str]]:
-    """Collection helpers (input_*, counter, timer, schedule, zone) and the types covered.
-
-    A stored helper's ``config`` is its item in Core's storage collection, what
-    ``<type>/list`` returns (see :func:`_stored_helpers`), and is listed with or
-    without a state. An entity of a covered type outside the storage (a YAML
-    helper, the home zone) follows with a null ``storage_id`` and the config it
-    was built from, else its state attributes. ``name`` is the CURRENT display
-    name (a rename updates the registry, not the stored item — issue #1794).
-    """
-    # Include zones for ha_get_zone. Core adds YAML persons and registry tag
-    # names to person/list and tag/list, so the server reads those directly.
-    # A stored helper the registry cannot place would be listed twice (again
-    # from its state); its type is left to the server's <type>/list.
-    stored = {
-        domain: rows
-        for domain, rows in _stored_helpers(
-            hass, view, storage_helper_domains(hass) | {"zone"}
-        ).items()
-        if all(entity_id for _item, _id, entity_id in rows)
-    }
-    wanted = [d for d in stored if type_filter is None or d in type_filter]
-    states: dict[str, Any] = {}
-    for state in _iter_states(hass):
-        if isinstance(state_id := getattr(state, "entity_id", None), str):
-            states[state_id] = state
-    out: list[dict[str, Any]] = []
-    listed: set[str] = set()
-    for domain in wanted:
-        for item, storage_id, entity_id in stored[domain]:
-            if entity_id:
-                listed.add(entity_id)
-            reg = _reg_entity(view, entity_id) if entity_id else None
-            state = states.get(entity_id) if entity_id else None
-            attrs = getattr(state, "attributes", None) or {}
-            current = attrs.get("friendly_name") if isinstance(attrs, Mapping) else None
-            out.append(
-                {
-                    "helper_type": domain,
-                    "kind": "collection",
-                    "entity_id": entity_id,
-                    "object_id": entity_id.split(".", 1)[1]
-                    if entity_id
-                    else storage_id,
-                    "name": str(
-                        current or _reg_name(reg) or item.get("name") or storage_id
-                    ),
-                    "storage_id": storage_id,
-                    "config": _plainify(item),
-                }
-            )
-    configs = _entity_configs(hass, wanted)
-    for unstored_id, state in states.items():
-        domain = unstored_id.split(".")[0] if "." in unstored_id else ""
-        if domain not in wanted or unstored_id in listed:
-            continue
-        attrs = getattr(state, "attributes", None) or {}
-        object_id = unstored_id.split(".", 1)[1]
-        current = attrs.get("friendly_name") if isinstance(attrs, Mapping) else None
-        body = configs.get(unstored_id)
-        if body is None:
-            body = dict(attrs) if isinstance(attrs, Mapping) else {}
-        out.append(
-            {
-                "helper_type": domain,
-                "kind": "collection",
-                "entity_id": unstored_id,
-                "object_id": object_id,
-                "name": str(
-                    current or _reg_name(_reg_entity(view, unstored_id)) or object_id
-                ),
-                "storage_id": None,
-                "config": _plainify(body),
-            }
-        )
-    return out, set(stored)
 
 
 def _flow_helpers_list(
@@ -502,7 +404,6 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="helpers_list",
         schema={
             vol.Optional("helper_types"): [str],
-            vol.Optional("include_flow_helpers", default=True): bool,
         },
         handler=_helpers_list,
     ),
