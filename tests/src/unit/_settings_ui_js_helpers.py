@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 
 from ._js_harness import HarnessResult
@@ -60,7 +61,7 @@ def probe(result: HarnessResult, attr: str) -> str | None:
     pulls the value back out without depending on attribute order.
     """
     m = re.search(rf'data-{attr}="([^"]*)"', result.dom)
-    return m.group(1) if m else None
+    return html.unescape(m.group(1)) if m else None
 
 
 def _footer_text(result: HarnessResult) -> str:
