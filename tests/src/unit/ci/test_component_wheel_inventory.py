@@ -96,6 +96,17 @@ def test_embedded_inventory_keeps_memory_store_without_cli_and_client_backends()
     }
 
 
+def _host_snapshot_at(monkeypatch, snapshot: Path) -> None:
+    """Point the fixed path Renovate's host writes the image facts to at ``snapshot``."""
+    monkeypatch.setattr(
+        bundle,
+        "Path",
+        lambda path: (
+            snapshot if path == "/opt/ha-mcp-image/stable.json" else Path(path)
+        ),
+    )
+
+
 def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     tmp_path, monkeypatch
 ):
@@ -106,11 +117,7 @@ def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     recorded = tmp_path / "component-image-pins.json"
     recorded.write_text(json.dumps({"core": core, "exact": installed}))
     monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
-    monkeypatch.setattr(
-        bundle,
-        "Path",
-        lambda path: host if path == "/opt/ha-mcp-image/stable.json" else Path(path),
-    )
+    _host_snapshot_at(monkeypatch, host)
 
     def docker(args, **kwargs):
         assert f"ghcr.io/home-assistant/home-assistant:{core}" in args
@@ -137,6 +144,7 @@ def test_a_core_bump_reads_the_image_without_being_asked_to(tmp_path, monkeypatc
     recorded = tmp_path / "component-image-pins.json"
     recorded.write_text(json.dumps({"core": "2026.12.1", "exact": installed}))
     monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
+    _host_snapshot_at(monkeypatch, tmp_path / "no-snapshot.json")
     image = {"core": "2026.12.2", "installed": installed, "exact": installed}
     monkeypatch.setattr(
         subprocess,
