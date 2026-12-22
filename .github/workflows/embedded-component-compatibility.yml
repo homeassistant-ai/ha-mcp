@@ -77,3 +77,7 @@ jobs:
           fi
           cd tests
           uv run --locked pytest src/e2e/workflows/embedded/test_embedded_no_stomp.py -v
+      # Fast Checks reads the image only when a pull request touches the pins.
+      - name: Compare the recorded image pins with the Core image
+        if: ${{ !cancelled() && matrix.component == 'master' && matrix.image == 'stable' }}
+        run: uv run --locked python scripts/bundle_component.py --check --inspect-image

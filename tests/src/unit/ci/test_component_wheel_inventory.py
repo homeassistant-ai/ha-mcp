@@ -130,6 +130,26 @@ def test_inspect_image_reads_docker_even_with_a_matching_host_snapshot(
     assert bundle.image_pins(core, check=True, inspect_image=True) == set(installed)
 
 
+def test_a_core_bump_reads_the_image_without_being_asked_to(tmp_path, monkeypatch):
+    """Without --inspect-image, a bump that leaves the pins behind must not pass
+    on the old version's record."""
+    installed = sorted(bundle.SHARED_BOUNDARIES)
+    recorded = tmp_path / "component-image-pins.json"
+    recorded.write_text(json.dumps({"core": "2026.12.1", "exact": installed}))
+    monkeypatch.setattr(bundle, "IMAGE_PINS", recorded)
+    image = {"core": "2026.12.2", "installed": installed, "exact": installed}
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda args, **_: subprocess.CompletedProcess(
+            args, 0, stdout=json.dumps(image).encode()
+        ),
+    )
+
+    with pytest.raises(SystemExit, match="Stale Core image pins"):
+        bundle.image_pins("2026.12.2", check=True, inspect_image=False)
+
+
 def test_sdist_only_dependency_identifies_package_and_architecture(
     tmp_path, monkeypatch
 ):

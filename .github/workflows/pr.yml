@@ -227,12 +227,12 @@ jobs:
   fast-checks:
     name: Fast Checks
     runs-on: ubuntu-latest
-    # 15 covers the serial worst case: two Docker image pulls (~1 min), one
-    # `uv sync --dev`, the HA-constraints fetch budget (3 x 10s + backoff,
-    # sized in tests/src/unit/ci/test_ha_constraint_alignment.py — the fetch must
-    # exit on its own code, never as an opaque runner kill), and the four
-    # linters. Observed full-lane time: ~1.5 min; the headroom is for cold
-    # caches and slow image pulls.
+    # 15 covers the worst case: the Docker image pulls (the Core image included
+    # when the bundle check reads it), one `uv sync --dev`, the HA-constraints
+    # fetch budget (3 x 10s + backoff, sized in
+    # tests/src/unit/ci/test_ha_constraint_alignment.py — the fetch must exit on
+    # its own code, never as an opaque runner kill), and the checks. The headroom
+    # is for cold caches and slow image pulls.
     timeout-minutes: 15
 
     steps:
@@ -338,16 +338,6 @@ jobs:
       if: success() || failure()
       run: uv sync --dev
 
-    - name: Check the Marketplace component bundle
-      if: success() || failure()
-      run: |
-        git submodule update --init -- src/ha_mcp/resources/skills-vendor
-        uv run --locked python scripts/bundle_component.py --check --inspect-image --archives build
-
-    - name: Run ruff check
-      if: success() || failure()
-      run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/
-
     # The commit the changes are compared with. A pull request is checked out
     # as the merge commit GitHub built for the event; its first parent is the
     # base that was merged. The branch tip can move on before a job or a
@@ -376,6 +366,30 @@ jobs:
         git fetch --depth=1 origin "$base_sha"
         echo "sha=$base_sha" >> "$GITHUB_OUTPUT"
 
+    - name: Check the Marketplace component bundle
+      if: success() || failure()
+      env:
+        BASE_SHA: ${{ steps.base.outputs.sha }}
+      # --inspect-image downloads the whole Core image to compare it with the
+      # recorded pins, so only a change to the pins or to the scripts that read
+      # them pays for it. A Core bump that leaves the pins behind still fails:
+      # the script reads the image when the recorded version is another one.
+      # embedded-component-compatibility.yml compares them every night, which
+      # catches an image re-published under the same version.
+      run: |
+        git submodule update --init -- src/ha_mcp/resources/skills-vendor
+        inspect=(--inspect-image)
+        if git diff --quiet "$BASE_SHA" -- \
+          scripts/bundle_component.py scripts/component_image.py scripts/component-image-pins.json; then
+          inspect=()
+          echo "::notice::image pins unchanged - not compared with the Core image unless the Core version changed"
+        fi
+        uv run --locked python scripts/bundle_component.py --check "${inspect[@]}" --archives build
+
+    - name: Run ruff check
+      if: success() || failure()
+      run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/
+
     - name: Run ruff format check on changed Python files
       if: success() || failure()
       env:
@@ -399,61 +413,65 @@ jobs:
         echo "$changed_py" | sed 's/^/  /'
         echo "$changed_py" | xargs uv run ruff format --check
 
-    - name: Check private names reached through strings
-      if: success() || failure()
-      run: uv run python scripts/private_test_access.py
+    # None of these writes to the checkout (the ratchets rewrite their baselines
+    # only without --base), so they can run at the same time. A step that writes
+    # to it must stay outside the group.
+    - parallel:
+        - name: Check private names reached through strings
+          if: success() || failure()
+          run: uv run python scripts/private_test_access.py
 
-    - name: Check stand-ins registered under a real integration's name
-      if: success() || failure()
-      run: uv run python scripts/integration_stand_ins.py
+        - name: Check stand-ins registered under a real integration's name
+          if: success() || failure()
+          run: uv run python scripts/integration_stand_ins.py
 
-    - name: Check decisions by the wording of an error
-      if: success() || failure()
-      run: uv run python scripts/error_wording.py
+        - name: Check decisions by the wording of an error
+          if: success() || failure()
+          run: uv run python scripts/error_wording.py
 
-    - name: Run ast-grep
-      if: success() || failure()
-      # --error: a rule without `severity: error` would only print help and pass.
-      run: uv run ast-grep scan --error
+        - name: Run ast-grep
+          if: success() || failure()
+          # --error: a rule without `severity: error` would only print help and pass.
+          run: uv run ast-grep scan --error
 
-    - name: Run mypy
-      if: success() || failure()
-      # Accumulate, don't abort: under the default `bash -e` the first failing
-      # invocation would hide the other trees' errors — the same failure mode
-      # the per-step `if:` guards exist to prevent, one level down.
-      run: |
-        status=0
-        uv run mypy src/ custom_components/ homeassistant-addon/ scripts/ || status=1
-        uv run mypy homeassistant-addon-webhook-proxy/ || status=1
-        uv run mypy homeassistant-addon-webhook-proxy-dev/ || status=1
-        # The unit and app tests, against Core's real types (tests/AGENTS.md).
-        uv run mypy tests/src/unit/ tests/addon/ || status=1
-        exit "$status"
+        - name: Run mypy
+          if: success() || failure()
+          # Accumulate, don't abort: under the default `bash -e` the first failing
+          # invocation would hide the other trees' errors — the same failure mode
+          # the per-step `if:` guards exist to prevent, one level down.
+          run: |
+            status=0
+            uv run mypy src/ custom_components/ homeassistant-addon/ scripts/ || status=1
+            uv run mypy homeassistant-addon-webhook-proxy/ || status=1
+            uv run mypy homeassistant-addon-webhook-proxy-dev/ || status=1
+            # The unit and app tests, against Core's real types (tests/AGENTS.md).
+            uv run mypy tests/src/unit/ tests/addon/ || status=1
+            exit "$status"
 
-    # The ratchet scripts only lower their baselines, but the baselines are
-    # plain files: a hand edit could raise an entry or list a new copy and
-    # every other check would pass. --base also checks the files against the
-    # baselines sync-ratchet-baselines.yml would write from the base, since a
-    # pull request does not lower them itself.
-    - name: Check the ratchet baselines and files against the base
-      if: success() || failure()
-      env:
-        BASE_SHA: ${{ steps.base.outputs.sha }}
-      run: |
-        if [ -z "$BASE_SHA" ]; then
-          echo "::error::no base commit to compare with"
-          exit 1
-        fi
-        status=0
-        uv run python scripts/module_size_ratchet.py --base "$BASE_SHA" || status=1
-        uv run python scripts/duplicate_code_ratchet.py --base "$BASE_SHA" || status=1
-        # No new or edited handwritten copy of a Home Assistant rule (#2632).
-        uv run python scripts/native_contract_ratchet.py --base "$BASE_SHA" || status=1
-        # No test is exempted from the real-Core checks (tests/AGENTS.md).
-        uv run python scripts/stand_in_lists_ratchet.py --base "$BASE_SHA" || status=1
-        # No public name exists only for the tests (tests/AGENTS.md).
-        uv run python scripts/test_only_public_names.py || status=1
-        exit "$status"
+        # The ratchet scripts only lower their baselines, but the baselines are
+        # plain files: a hand edit could raise an entry or list a new copy and
+        # every other check would pass. --base also checks the files against the
+        # baselines sync-ratchet-baselines.yml would write from the base, since a
+        # pull request does not lower them itself.
+        - name: Check the ratchet baselines and files against the base
+          if: success() || failure()
+          env:
+            BASE_SHA: ${{ steps.base.outputs.sha }}
+          run: |
+            if [ -z "$BASE_SHA" ]; then
+              echo "::error::no base commit to compare with"
+              exit 1
+            fi
+            status=0
+            uv run python scripts/module_size_ratchet.py --base "$BASE_SHA" || status=1
+            uv run python scripts/duplicate_code_ratchet.py --base "$BASE_SHA" || status=1
+            # No new or edited handwritten copy of a Home Assistant rule (#2632).
+            uv run python scripts/native_contract_ratchet.py --base "$BASE_SHA" || status=1
+            # No test is exempted from the real-Core checks (tests/AGENTS.md).
+            uv run python scripts/stand_in_lists_ratchet.py --base "$BASE_SHA" || status=1
+            # No public name exists only for the tests (tests/AGENTS.md).
+            uv run python scripts/test_only_public_names.py || status=1
+            exit "$status"
 
   # Anchors the docs-site accessibility work (#1574/#1595): astro check (types
   # + a11y diagnostics), eslint-plugin-astro + jsx-a11y, and an axe-core audit

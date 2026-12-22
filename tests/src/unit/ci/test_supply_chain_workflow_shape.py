@@ -12,6 +12,8 @@ import yaml
 
 from tests.haos_image_build import python_base
 
+from ._workflow_steps import job_steps
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
 
@@ -41,7 +43,7 @@ def _assert_checkout_credentials_are_not_persisted(
     data = _workflow(path)
     checked = 0
     for job in data["jobs"].values():
-        for step in job.get("steps", []):
+        for step in job_steps(job):
             if "actions/checkout" not in str(step.get("uses", "")):
                 continue
             checked += 1
@@ -97,12 +99,13 @@ def test_pr_checkout_guard_follows_reusable_workflows(tmp_path: Path) -> None:
     )
     assert _assert_checkout_credentials_are_not_persisted(caller, tmp_path) == 1
 
-    reusable.write_text(
-        "jobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n",
-        encoding="utf-8",
-    )
-    with pytest.raises(AssertionError, match=r"reusable\.yaml persists"):
-        _assert_checkout_credentials_are_not_persisted(caller, tmp_path)
+    for steps in (
+        "      - uses: actions/checkout@v4\n",
+        "      - parallel:\n          - uses: actions/checkout@v4\n",
+    ):
+        reusable.write_text(f"jobs:\n  build:\n    steps:\n{steps}", encoding="utf-8")
+        with pytest.raises(AssertionError, match=r"reusable\.yaml persists"):
+            _assert_checkout_credentials_are_not_persisted(caller, tmp_path)
 
 
 def test_renovate_token_can_read_vulnerability_alerts() -> None:
@@ -544,7 +547,7 @@ def test_buildx_image_builds_fall_back_from_the_mirror_for_the_python_base() -> 
     through_action: list[str] = []
     for path in sorted(_WORKFLOW_DIR.glob("*.yml")):
         for job in _workflow(path)["jobs"].values():
-            for step in job.get("steps", []):
+            for step in job_steps(job):
                 uses = step.get("uses", "")
                 if uses.startswith("docker/build-push-action@"):
                     direct.append(f"{path.name}: {step.get('name')}")

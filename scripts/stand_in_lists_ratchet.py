@@ -64,7 +64,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NamedTuple
@@ -384,6 +384,14 @@ def _mypy_state(text: str, test_paths: Sequence[str] = ()) -> _MypyState:
     return _MypyState(exempt, settings, excluded, untyped)
 
 
+def _job_steps(job: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """The job's steps, those inside a ``parallel`` group included."""
+    for step in job.get("steps") or []:
+        if isinstance(step, dict):
+            members = step.get("parallel", [step])
+            yield from (member for member in members if isinstance(member, dict))
+
+
 def _mypy_step_problem(workflow: Path) -> str | None:
     """Why Fast Checks does not fail on ``MYPY_ON_TESTS``'s errors, if it does not.
 
@@ -400,14 +408,16 @@ def _mypy_step_problem(workflow: Path) -> str | None:
     # one an edit can turn on.
     if not isinstance(job, dict) or {"if", "continue-on-error"} & job.keys():
         return f"the {FAST_CHECKS} job is gone or does not always run"
-    for step in job.get("steps") or []:
-        if not isinstance(step, dict):
-            continue
+    for step in _job_steps(job):
         lines = [line.strip() for line in str(step.get("run", "")).splitlines()]
         if f"{MYPY_ON_TESTS} || status=1" not in lines:
             continue
-        # Without ``if`` a step runs only after the earlier ones succeeded.
-        if step.get("if") != ALWAYS or "continue-on-error" in step:
+        # Without ``if`` a step runs only after the earlier ones succeeded. A
+        # later ``cancel`` drops a ``background`` step from the job's result.
+        if (
+            step.get("if") != ALWAYS
+            or {"continue-on-error", "background"} & step.keys()
+        ):
             return f"its `{MYPY_ON_TESTS}` step does not always run or fail"
         if [line for line in lines if line][-1] != 'exit "$status"':
             return f"its `{MYPY_ON_TESTS}` step does not exit on the status"

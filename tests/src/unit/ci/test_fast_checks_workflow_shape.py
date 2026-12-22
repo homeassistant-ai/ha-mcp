@@ -16,11 +16,17 @@ with no red check — the exact failure the pins exist to prevent.
 """
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
+
+from ._ratchet_repo import commit
+from ._workflow_steps import job_steps
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
@@ -38,13 +44,20 @@ _PRE_VALIDATOR_ALLOWLIST = {
 }
 
 
+_IMAGE_FILES = (
+    "scripts/bundle_component.py",
+    "scripts/component_image.py",
+    "scripts/component-image-pins.json",
+)
+
+
 def _fast_checks_job() -> dict[str, Any]:
     data = yaml.safe_load(_PR_YML.read_text(encoding="utf-8"))
     return data["jobs"]["fast-checks"]
 
 
 def _steps() -> list[dict[str, Any]]:
-    return _fast_checks_job()["steps"]
+    return job_steps(_fast_checks_job())
 
 
 def _step_name(step: dict[str, Any]) -> str:
@@ -142,6 +155,48 @@ def test_lane_timeout_matches_the_fetch_budget_docstring() -> None:
     assert _fast_checks_job()["timeout-minutes"] == 15
 
 
+@pytest.mark.parametrize(
+    ("changed", "base", "reads_image"),
+    [
+        ("README.md", "HEAD", False),
+        ("scripts/component-image-pins.json", "HEAD", True),
+        ("scripts/component_image.py", "HEAD", True),
+        ("scripts/bundle_component.py", "HEAD", True),
+        # The base step failed.
+        ("README.md", "", True),
+    ],
+)
+def test_an_edit_to_the_image_pins_is_compared_with_the_image(
+    tmp_path: Path, changed: str, base: str, reads_image: bool
+) -> None:
+    """Skipping the image download must not let hand-edited pins through."""
+    step = next(s for s in _steps() if "bundle_component.py" in str(s.get("run", "")))
+    for name in ("README.md", *_IMAGE_FILES):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("base\n")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=tmp_path, check=True)
+    commit(tmp_path)
+    (tmp_path / changed).write_text("edited\n")
+    # The step's own git reads the repository; its submodule call is skipped
+    # and its uv call recorded.
+    stubs = (
+        'git() { [ "$1" = submodule ] || command git "$@"; }\n'
+        'uv() { echo "$@" > command; }\n'
+    )
+
+    subprocess.run(
+        ["bash", "-e", "-c", stubs + step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "BASE_SHA": base},
+        check=True,
+    )
+
+    command = (tmp_path / "command").read_text().split()
+    assert ("--inspect-image" in command) is reads_image
+    assert "--check" in command
+
+
 def _setup_uv_sites() -> list[tuple[Path, dict[str, Any]]]:
     sites: list[tuple[Path, dict[str, Any]]] = []
     for path in sorted(_WORKFLOW_DIR.glob("*.yml")):
@@ -153,9 +208,8 @@ def _setup_uv_sites() -> list[tuple[Path, dict[str, Any]]]:
                 continue
             sites.extend(
                 (path, step)
-                for step in job.get("steps", [])
-                if isinstance(step, dict)
-                and str(step.get("uses", "")).startswith("astral-sh/setup-uv")
+                for step in job_steps(job)
+                if str(step.get("uses", "")).startswith("astral-sh/setup-uv")
             )
     return sites
 
