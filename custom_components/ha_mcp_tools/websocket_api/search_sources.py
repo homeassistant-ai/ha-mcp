@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.components.search import ItemType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
@@ -202,19 +203,16 @@ def core_matches(
 def _members(
     hass: HomeAssistant,
     view: _RegistryView,
-    query: str,
+    matched: Mapping[str, list[str]],
     entity_ids: Collection[str],
-    include_disabled: bool,
 ) -> list[str]:
-    """The entities of the devices, areas, floors and labels Core finds."""
-    devices, areas, floors, labels = (
-        set(core_matches(hass, query, item_type, include_disabled))
-        for item_type in ("device", "area", "floor", "label")
-    )
-    areas |= {
+    """The entities of the devices, areas, floors and labels Core found."""
+    devices = set(matched[ItemType.DEVICE])
+    labels = set(matched[ItemType.LABEL])
+    areas = set(matched[ItemType.AREA]) | {
         area.id
         for area in ar.async_get(hass).async_list_areas()
-        if area.floor_id in floors
+        if area.floor_id in matched[ItemType.FLOOR]
     }
     return [
         entity_id
@@ -249,8 +247,11 @@ async def find_entities(
             "Home Assistant's frontend search did not run, so close spellings "
             f"were not matched: {str(err) or 'it took too long'}"
         )
-    for item_type in ("entity", "automation", "script", "scene"):
-        found += core_matches(hass, query, item_type, include_disabled)
-    found += _members(hass, view, query, entity_ids, include_disabled)
+    from homeassistant.components.search.llm import _ITEMS
+
+    matched = {t: core_matches(hass, query, t, include_disabled) for t in _ITEMS}
+    # In Core's order; the device, area, floor and label IDs drop out below.
+    found += [item_id for ids in matched.values() for item_id in ids]
+    found += _members(hass, view, matched, entity_ids)
     allowed = set(entity_ids)
     return [i for i in dict.fromkeys(found) if i in allowed], reasons

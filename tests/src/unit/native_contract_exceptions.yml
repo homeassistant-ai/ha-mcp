@@ -754,6 +754,16 @@ exceptions:
   symbol: <module>
   expr: _VISIBILITY_BOOL_KEYS = ('exclude_hidden', 'respect_assist_exposure', 'enforce')
   reason: Keys of HA-MCP's own visibility settings.
+- path: custom_components/ha_mcp_tools/websocket_api/search_sources.py
+  rule: string-list
+  symbol: <module>
+  expr: _MARKERS = ('"ha-quick-bar"', '_getEntitiesMemoized', '_fuseIndexes')
+  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
+- path: custom_components/ha_mcp_tools/websocket_api/search_sources.py
+  rule: string-list
+  symbol: <module>
+  expr: _MEMBERS_MARKERS = ('group_entities', 'attributes.entity_id')
+  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: src/ha_mcp/auth/provider.py
   rule: core-value
   symbol: HomeAssistantOAuthProvider.__init__
