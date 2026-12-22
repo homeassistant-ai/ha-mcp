@@ -22,6 +22,9 @@ CodeRabbit reviews drafts. `.coderabbit.yaml` deliberately sets:
 - `reviews.pre_merge_checks.docstrings.mode: "off"`
   (the default 80% repository-wide coverage quota is disabled; ordinary
   guideline-based docstring review remains enabled)
+- `reviews.path_filters`, exclusions only, for the frozen Local stdio files
+  and the two manual stdio workflows (CodeRabbit neither reviews nor checks
+  out an excluded file)
 
 The second setting spends the per-developer hourly review allowance faster. A
 rate-limited push reports that state in a comment and does not block merging;
