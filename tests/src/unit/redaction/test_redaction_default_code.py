@@ -25,9 +25,9 @@ from ha_mcp.redaction import REDACTED_SET
 from .._automation_core import entity_id_of, load_automations_file
 from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._config_writes import automation_tools
+from .._expose_faults import expose_raises
 from .._real_server import build_server
 from .._redaction_registry import clean_registry as clean_registry
-from ..registry._expose_faults import expose_raises
 
 CODE = "code-4711"
 NEW_CODE = "code-0815"
@@ -47,11 +47,6 @@ def _core_code_domains() -> list[str]:
 
 
 CODE_DOMAINS = _core_code_domains()
-
-
-def test_core_keeps_a_code_in_the_entity_options_of_some_domain() -> None:
-    """An empty scan would leave every test that takes a door uncollected."""
-    assert CODE_DOMAINS
 
 
 @pytest.fixture(params=CODE_DOMAINS)

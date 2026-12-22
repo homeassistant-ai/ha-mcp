@@ -16,7 +16,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandNotSent,
 )
 
-from .._command_faults import dropped_on, pooled_socket
+from ._command_faults import dropped_on, pooled_socket
 
 _EXPOSE = "homeassistant/expose_entity"
 

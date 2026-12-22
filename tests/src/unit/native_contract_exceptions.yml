@@ -2390,11 +2390,6 @@ exceptions:
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f'{parameter} applies only with catalog=True.', suggestions=[f'Pass catalog=True, or drop {parameter}'])
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_catalog.py
-  rule: refusal
-  symbol: search_integrations
-  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, str(error.get(''error_text'') or error.get(''error'')), context={''core_error'': error})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
-- path: src/ha_mcp/tools/flow_catalog.py
   rule: result-prose
   symbol: _names
   expr: warnings.append("Home Assistant's translated names could not be read; those rows are named by their domain")

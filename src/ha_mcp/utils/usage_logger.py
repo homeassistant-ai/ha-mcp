@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+from ..errors import ErrorCode
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -365,6 +366,11 @@ def _is_sensitive_key(key: Any) -> bool:
     return lowered in _SENSITIVE_PARAM_KEYS or lowered.endswith(_SENSITIVE_KEY_SUFFIXES)
 
 
+def _is_error_code(key: Any, value: Any) -> bool:
+    """Whether this ``code`` is one of HA-MCP's own error codes, not a door code."""
+    return key == "code" and isinstance(value, str) and value in ErrorCode
+
+
 def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     """Return a copy of ``value`` with sensitive values masked by key name.
 
@@ -395,7 +401,7 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
         return {
             key: (
                 _REDACTED_VALUE
-                if _is_sensitive_key(key)
+                if _is_sensitive_key(key) and not _is_error_code(key, item)
                 else _redact_parameters(item, _depth + 1)
             )
             for key, item in value.items()
@@ -442,7 +448,8 @@ def _names_only(
 
 def _masked_error(message: str) -> str:
     """A structured error's text with the data beside its ``error`` object
-    masked as the parameters are; the ``error`` object keeps its code."""
+    masked as the parameters are; the ``error`` object, whose ``code`` is an
+    error code and not a door code, stays whole."""
     try:
         body = json.loads(message)
     except ValueError:

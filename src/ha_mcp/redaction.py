@@ -24,8 +24,8 @@ surfaces stop returning operator secrets verbatim:
    trigger's ``webhook_id``, the automatic-backup settings'
    ``create_backup.password`` and a ``default_code`` under any domain of an
    entity's options (a lock's or alarm panel's code), in the structured
-   content of any tool response. The config's own shape names the field, not
-   a schema; see :mod:`ha_mcp.redaction_configs`.
+   content of any tool response and in a tool error's JSON. The config's own
+   shape names the field, not a schema; see :mod:`ha_mcp.redaction_configs`.
 4. **Every other tool response**: the secret values seen while serving 1 and
    2, and the backup key of 3, are remembered in a process-local known-secrets set, and
    :class:`RedactSecretsMiddleware` (registered just outside the
@@ -34,8 +34,8 @@ surfaces stop returning operator secrets verbatim:
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. ``ha_manage_app``, the automation and script writes, the raw
-WebSocket routes and the config-entry flow writes reject
+value. ``ha_manage_app``, the automation and script writes, the
+``options`` of ``ha_set_entity``, the raw WebSocket routes and the config-entry flow writes reject
 submitted values that are (or contain) a sentinel, and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
