@@ -458,6 +458,11 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
 )
 
 
+# Core's ``config_source`` as it started. It turns to ``storage`` with the first
+# update, while a start loads the YAML values again.
+_START_CONFIG_SOURCE = f"{WS_API_PREFIX}_start_config_source"
+
+
 async def _info(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Report the component's version, which the server requires to equal its own."""
     return {
@@ -465,6 +470,7 @@ async def _info(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         "component_version": COMPONENT_VERSION,
         "limits": dict(LIMITS),
         "timezone": _config_time_zone(hass),
+        "start_config_source": hass.data[_START_CONFIG_SOURCE],
     }
 
 
@@ -522,6 +528,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(
             hass, _build_handler(schema, command.handler)
         )
+    hass.data.setdefault(_START_CONFIG_SOURCE, hass.config.config_source)
     loaded_config.async_follow_loads(hass)
     _LOGGER.debug(
         "Registered %s ha_mcp_tools WS commands: schema_version=%s",

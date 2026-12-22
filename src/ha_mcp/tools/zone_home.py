@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import HomeAssistantAPIError, HomeAssistantConnectionError
+from .component_api import get_component_caps
 from .helpers import raise_core_refusal
 from .ws_waiters import wait_for_state_attributes
 
@@ -23,10 +24,15 @@ async def yaml_settings_warning(client: Any) -> list[str]:
     """The warning for a home zone write while Core reports YAML settings.
 
     Core takes the update, stores it and loads the YAML values again at its next
-    start; it does not say which settings YAML holds. Read before the update,
-    which makes Core report ``storage``.
+    start; it does not say which settings YAML holds. Its first update makes it
+    report ``storage``, so the component keeps what it reported at its start;
+    without the component only the first write after a start warns.
     """
-    if (await client.get_config()).get("config_source") != "yaml":
+    caps = await get_component_caps(client)
+    source = caps and caps.start_config_source
+    if source is None:
+        source = (await client.get_config()).get("config_source")
+    if source != "yaml":
         return []
     return [
         (

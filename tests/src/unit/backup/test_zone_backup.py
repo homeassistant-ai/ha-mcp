@@ -36,6 +36,7 @@ from .._backup_target_identity_core import (
     move_entity,
     rename_item,
 )
+from .._core_setup import started_from_yaml
 from .._receipt_faults import on_receipt, revoke
 from .._zone_icon_core import icon_of
 
@@ -193,6 +194,25 @@ async def test_a_home_zone_restore_over_yaml_settings_says_it_may_not_last(
     restored = await zones.restore_snapshot(row["name"])
 
     assert hass.config.radius == before
+    (warning,) = restored["result"]["warnings"]
+    assert "YAML" in warning
+
+
+async def test_a_home_zone_restore_after_a_write_still_warns_about_yaml(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    zones: bm.BackupManager,
+) -> None:
+    """The write made Core report its settings as stored."""
+    assert await async_setup_component(hass, "config", {})
+    started_from_yaml(hass)
+    await ZoneTools(core_client).ha_set_zone(
+        zone_id="zone.home", radius=250, wait=False
+    )
+    (row,) = zones.list_snapshots(domain="zone")
+
+    restored = await zones.restore_snapshot(row["name"])
+
     (warning,) = restored["result"]["warnings"]
     assert "YAML" in warning
 

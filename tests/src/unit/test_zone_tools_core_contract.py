@@ -37,7 +37,7 @@ from ha_mcp.tools.tools_zones import ZoneTools
 from ._backup_target_identity_core import create_named
 from ._client_spies import sent_messages
 from ._command_faults import dropped_on, pooled_socket
-from ._core_setup import with_config_component
+from ._core_setup import started_from_yaml, with_config_component
 from ._receipt_faults import at_entity_wait, lose_state_reads, on_receipt
 from ._tool_errors import error_of
 
@@ -549,6 +549,21 @@ class TestHomeZone:
         assert hass.config.radius == 250
         (warning,) = result["warnings"]
         assert "YAML" in warning
+
+    async def test_every_home_zone_write_over_yaml_settings_warns(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Core reports its settings as stored from the first update on."""
+        assert await async_setup_component(hass, "zone", {})
+        await with_config_component(hass, core_client)
+        started_from_yaml(hass)
+        tools = ZoneTools(core_client)
+
+        for radius in (250, 260):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "YAML" in result["warnings"][0]
+
+        assert hass.config.config_source == ConfigSource.STORAGE
 
     async def test_a_lost_readback_does_not_report_the_write_as_failed(
         self,
