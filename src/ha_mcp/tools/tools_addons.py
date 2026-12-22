@@ -73,7 +73,7 @@ from .app_reads import (
     list_addons,
     list_available_addons,
     note_unstored_options,
-    post_checking_options,
+    reject_unused_filters,
 )
 from .app_supervisor_calls import (
     _raise_supervisor_write_outcome_unknown,
@@ -209,7 +209,7 @@ def _validate_addon_access(
     port: int | None,
     ingress_suggestions: list[str],
 ) -> None:
-    """Raise a structured error if the app (add-on) is stopped or lacks Ingress."""
+    """Raise a structured error if the app (add-on) has no address or lacks Ingress."""
     if not port and not addon.get("ingress"):
         raise_tool_error(
             create_error_response(
@@ -219,11 +219,13 @@ def _validate_addon_access(
                 context={"slug": slug},
             )
         )
-    if addon.get("state") != "started":
+    # Supervisor's address for an app without a container. A request to it would
+    # reach the sender's own host instead of the app.
+    if addon.get("ip_address") == "0.0.0.0":
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
-                f"App (add-on) '{addon_name}' is not running (state: {addon.get('state')})",
+                f"App (add-on) '{addon_name}' has no network address (state: {addon.get('state')})",
                 suggestions=[
                     f"Start the app (add-on) first with: ha_manage_app(slug='{slug}', action='start')",
                 ],
@@ -1240,6 +1242,7 @@ class AddOnTools:
         query: str | None,
         include: Sequence[str] | None = None,
     ) -> dict[str, Any]:
+        reject_unused_filters(source, slug, include_stats, repository, query)
         if slug:
             return await get_addon_details(self._client, slug, include or [])
         if include is not None:
@@ -1403,8 +1406,12 @@ class AddOnTools:
         if key in self._SELF_STOPPING_ACTIONS and is_running_in_addon():
             await self._reject_self_change_in_addon(slug, key)
         try:
-            await post_checking_options(
-                self._client, endpoint, action_options, timeout=timeout
+            await _supervisor_api_call(
+                self._client,
+                endpoint,
+                method="POST",
+                timeout=timeout,
+                data=action_options,
             )
         except ToolError as exc:
             # Supervisor refuses an app updating itself; its update entity
@@ -1898,8 +1905,8 @@ class AddOnTools:
         mode is saved by its own endpoint, as the Apps page does."""
         protected = config_data.pop("protected", None)
         if config_data:
-            await post_checking_options(
-                self._client, f"/addons/{slug}/options", config_data
+            await _supervisor_api_call(
+                self._client, f"/addons/{slug}/options", method="POST", data=config_data
             )
         if protected is not None:
             await self._save_protection(slug, protected, saved=list(config_data))
@@ -2587,8 +2594,9 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
         include_stats: Annotated[
             bool,
             Field(
-                description="Include each started app's CPU, memory, network and "
-                "disk statistics (only for source='installed')",
+                description="Include each app's CPU, memory, network and disk "
+                "statistics; warnings give Supervisor's reason for an app "
+                "without any (only for source='installed')",
                 default=False,
             ),
         ] = False,

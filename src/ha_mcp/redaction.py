@@ -11,7 +11,8 @@ surfaces stop returning operator secrets verbatim:
    entry are never touched, and option names are never guessed at. The only
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
-   The options Supervisor prints when it refuses them are replaced as a whole.
+   The options Supervisor prints when it refuses them are replaced as a whole,
+   in the response of any tool.
 2. **Integration options**: an integration's forms mark the password fields.
    ``ha_get_integration`` opens no flow (#2987) and reads the forms the
    integration declares; which values it also replaces when a form cannot be
@@ -64,7 +65,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
-from .error_wording import REFUSED_MAPPING
+from .error_wording import QUOTED_REFUSED_OPTIONS, REFUSED_MAPPING
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -286,7 +287,7 @@ def redact_addon_info(addon: dict[str, Any]) -> tuple[dict[str, Any], list[str]]
 
 
 def redact_refused_options(text: str) -> str:
-    """``text`` from Supervisor without the options it prints on refusing them.
+    """``text``, Supervisor's refusal of an app's options, without the options.
 
     The secret ones are among them, and the known-value scrub misses one that
     is short, not seen before or cut off by the message's length limit. The
@@ -295,6 +296,28 @@ def redact_refused_options(text: str) -> str:
     if not redaction_enabled():
         return text
     return REFUSED_MAPPING.sub(REDACTED_OPTIONS, text)
+
+
+def _hide_quoted_options(obj: Any) -> Any:
+    """``obj`` without the options in each refusal of them that it quotes.
+
+    Core passes such a refusal on, in a service error or its log, without
+    Supervisor's key. JSON text is parsed first: the options end with their
+    string, not with the line.
+    """
+    if isinstance(obj, dict):
+        return {key: _hide_quoted_options(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_hide_quoted_options(item) for item in obj]
+    if not isinstance(obj, str) or not QUOTED_REFUSED_OPTIONS.search(obj):
+        return obj
+    try:
+        parsed = json.loads(obj)
+    except ValueError:
+        return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", obj)
+    if isinstance(parsed, str):
+        return json.dumps(_hide_quoted_options(parsed))
+    return json.dumps(_hide_quoted_options(parsed), indent=2, ensure_ascii=False)
 
 
 def _redact_addon_options(
@@ -687,15 +710,19 @@ def scrub_obj(obj: Any, secrets: Sequence[str]) -> Any:
 
 
 def scrub_known_secrets(text: str) -> str:
-    """``text`` with every known secret value replaced, while the flag is on."""
+    """``text`` with every known secret value and every quoted refusal's options
+    replaced, while the flag is on."""
     if not redaction_enabled():
         return text
-    return scrub_text(text, with_serialized_variants(known_secret_values()))
+    return scrub_text(
+        _hide_quoted_options(text), with_serialized_variants(known_secret_values())
+    )
 
 
 class RedactSecretsMiddleware(Middleware):
     """Redact config credentials in every tool response, and scrub known
-    secret values from every tool response and tool error.
+    secret values and the app options a refusal of them quotes from every tool
+    response and tool error.
 
     Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
     response's structured content, and in a text block that holds JSON.
@@ -722,27 +749,30 @@ class RedactSecretsMiddleware(Middleware):
             # args preserves the exception type and traceback.
             if redaction_enabled():
                 secrets = with_serialized_variants(known_secret_values())
-                if secrets and getattr(exc, "args", None):
+                if getattr(exc, "args", None):
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
-                    exc.args = tuple(scrub_obj(arg, secrets) for arg in exc.args)
+                    exc.args = tuple(
+                        scrub_obj(_hide_quoted_options(arg), secrets)
+                        for arg in exc.args
+                    )
             raise
         if not redaction_enabled():
             return result
         await self._redact_config_credentials(result)
         secrets = with_serialized_variants(known_secret_values())
-        if not secrets:
-            return result
         for block in getattr(result, "content", None) or []:
             text = getattr(block, "text", None)
             if isinstance(text, str):
-                scrubbed = scrub_text(text, secrets)
+                scrubbed = scrub_text(_hide_quoted_options(text), secrets)
                 if scrubbed != text:
                     block.text = scrubbed
         structured = getattr(result, "structured_content", None)
         if structured is not None:
-            result.structured_content = scrub_obj(structured, secrets)
+            result.structured_content = scrub_obj(
+                _hide_quoted_options(structured), secrets
+            )
         return result
 
     async def _redact_config_credentials(self, result: Any) -> None:

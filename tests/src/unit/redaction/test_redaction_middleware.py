@@ -3,22 +3,35 @@
 The server is the real one, built with ``REDACT_SECRETS`` set as an operator
 sets it, and called over MCP as a client calls it. ``ha_get_state`` reads a
 real ``hass`` through the server's own client; the secret is one the server
-learned earlier (an app option or an options form it read).
+learned earlier (an app option or an options form it read). The options of an
+app that Supervisor quotes on refusing them need no such read.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.redaction import REDACTED_KNOWN, register_known_secret_values
+from ha_mcp.redaction import (
+    REDACTED_KNOWN,
+    REDACTED_OPTIONS,
+    register_known_secret_values,
+)
+from ha_mcp.utils.usage_logger import get_recent_logs
 
 from .._real_server import build_server
 from .._redaction_registry import clean_registry as clean_registry
+from .._tools_addons_core import options_refusal
+
+# As Core passes it on: without Supervisor's error key.
+REASON = "App core_mosquitto has invalid options: Unknown secret 'pw'"
+REFUSAL = options_refusal({"password": "q7w", "name": 'a "b"'}, REASON)
 
 
 async def _get_state(
@@ -30,13 +43,23 @@ async def _get_state(
 ) -> tuple[str, Any]:
     """``ha_get_state`` over MCP: the text the client reads, and the
     structured content."""
+    return await _call(
+        core_client, monkeypatch, "ha_get_state", {"entity_id": entity_id}, redact
+    )
+
+
+async def _call(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    redact: bool,
+) -> tuple[str, Any]:
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
-        result = await client.call_tool(
-            "ha_get_state", {"entity_id": entity_id}, raise_on_error=False
-        )
+        result = await client.call_tool(tool, arguments, raise_on_error=False)
     (block,) = result.content
     return block.text, result.structured_content
 
@@ -105,3 +128,48 @@ async def test_a_secret_inside_a_longer_one_leaves_no_fragment_in_the_answer(
 
     assert structured["data"]["attributes"] == {"token": REDACTED_KNOWN}
     assert f'"attributes":{{"token":"{REDACTED_KNOWN}"}}' in text
+
+
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+async def test_refused_app_options_in_an_answer_are_shown_only_with_redaction_off(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
+) -> None:
+    hass.states.async_set("sensor.log", "on", {"line": REFUSAL, "ok": "x"})
+
+    text, structured = await _get_state(
+        core_client, monkeypatch, "sensor.log", redact=redact
+    )
+
+    shown = f"{REASON}. Got {REDACTED_OPTIONS}" if redact else REFUSAL
+    assert structured["data"]["attributes"] == {"line": shown, "ok": "x"}
+    assert json.loads(text)["data"]["attributes"] == {"line": shown, "ok": "x"}
+
+
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+async def test_refused_app_options_in_a_tool_error_are_shown_only_with_redaction_off(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
+) -> None:
+    async def start(_call: ServiceCall) -> None:
+        raise HomeAssistantError(f"Failed to start app: {REFUSAL}")
+
+    hass.services.async_register("hassio", "app_start", start)
+
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        {"domain": "hassio", "service": "app_start"},
+        redact,
+    )
+
+    shown = f"{REASON}. Got {REDACTED_OPTIONS}" if redact else REFUSAL
+    assert shown in json.loads(text)["error"]["message"]
+    # ``ha_report_issue`` returns these entries.
+    [logged] = [e for e in get_recent_logs() if e["tool_name"] == "ha_call_service"]
+    assert ("q7w" in logged["error_message"]) is not redact

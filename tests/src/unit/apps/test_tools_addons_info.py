@@ -191,6 +191,35 @@ class TestListings:
 
         assert result["addons"] == store.to_dict()["addons"]
 
+    async def test_a_repository_filter_lists_only_its_apps(
+        self, core_route: Route
+    ) -> None:
+        wanted = replace(_store_app("abc_puppet", "1.0", None), repository="abc")
+        apps = [_store_app("core_mosquitto", "6.5.2", None), wanted]
+        store = StoreInfo(repositories=[], addons=apps)
+        core_route.supervisor.answer("GET", "/store", store.to_dict())
+
+        result = await read(core_route.client, source="available", repository="abc")
+
+        assert [app["slug"] for app in result["addons"]] == ["abc_puppet"]
+
+    @pytest.mark.parametrize(
+        ("names", "arguments"),
+        [
+            ("repository and query", {"repository": "core", "query": "mosquitto"}),
+            ("query", {"query": "mosquitto", "source": "available", "slug": SLUG}),
+            ("include_stats", {"include_stats": True, "source": "available"}),
+            ("include_stats", {"include_stats": True, "slug": SLUG}),
+        ],
+    )
+    async def test_an_argument_the_read_cannot_use_is_refused(
+        self, core_route: Route, names: str, arguments: dict[str, Any]
+    ) -> None:
+        body = await rejected_call_body(read(core_route.client, **arguments))
+
+        assert f"cannot use {names}: " in body["error"]["message"]
+        assert core_route.supervisor.requests == []
+
     async def test_an_app_that_failed_is_not_counted_as_stopped(
         self, core_route: Route
     ) -> None:
@@ -207,7 +236,7 @@ class TestListings:
 
         assert result["summary"]["states"] == {"error": 1, "stopped": 1}
 
-    async def test_statistics_are_whole_and_name_the_apps_without_any(
+    async def test_statistics_are_whole_and_a_refusal_is_supervisors(
         self, core_route: Route
     ) -> None:
         sup = core_route.supervisor
@@ -215,20 +244,21 @@ class TestListings:
             "GET",
             "/addons",
             _listing(
-                _installed("matter", AddonState.STARTED),
+                _installed("matter", AddonState.STARTUP),
                 _installed("parked", AddonState.STOPPED),
             ),
         )
         measured = _stats(cpu_percent=0.5, network_rx=7, blk_write=9)
         sup.answer("GET", "/addons/matter/stats", measured)
+        sup.refuse("GET", "/addons/parked/stats", "App parked is not running")
 
         result = await read(core_route.client, include_stats=True)
 
         stats = {entry["slug"]: entry["stats"] for entry in result["addons"]}
         assert stats == {"matter": measured, "parked": None}
         [warning] = result["warnings"]
-        assert "parked (stopped)" in warning
-        assert "matter" not in warning
+        assert warning.startswith("Statistics unavailable for app 'parked': ")
+        assert warning.endswith("App parked is not running")
 
     async def test_one_apps_failed_statistics_leave_the_others(
         self, core_route: Route
@@ -252,22 +282,6 @@ class TestListings:
         assert stats["music"]["memory_percent"] == 10.8
         [warning] = result["warnings"]
         assert warning.startswith("Statistics unavailable for app 'matter'")
-
-    async def test_a_running_app_without_a_valid_slug_is_never_asked_for_stats(
-        self, core_route: Route
-    ) -> None:
-        """A slug that is no path segment cannot become a stats request.
-
-        Supervisor's own slugs never look like this and the model types the
-        field as any string, so it is the one field changed on a real entry.
-        """
-        app = replace(_installed("x", AddonState.STARTED), slug="../supervisor")
-        core_route.supervisor.answer("GET", "/addons", _listing(app))
-
-        with pytest.raises(TypeError, match="running app without a valid slug"):
-            await read(core_route.client, include_stats=True)
-
-        assert core_route.supervisor.requests == [("GET", "/addons")]
 
     async def test_a_listing_without_statistics_carries_none(
         self, core_route: Route
@@ -391,16 +405,15 @@ class TestConfigMode:
         self, core_route: Route
     ) -> None:
         core_route.supervisor.running()
-        refusal = humanize_error(
-            {"boot": "sometimes"}, vol.Invalid("expected AppBoot", ["boot"])
-        )
+        setting = {"mqtt": {"host": "a"}}
+        refusal = humanize_error(setting, vol.Invalid("extra keys", ["mqtt"]))
         core_route.supervisor.refuse("POST", OPTIONS, refusal)
 
         body = await rejected_call_body(
-            manage(core_route.client, slug=SLUG, configuration={"boot": "sometimes"})
+            manage(core_route.client, slug=SLUG, configuration=setting)
         )
 
-        assert ". Got 'sometimes'" in body["error"]["message"]
+        assert ". Got {'host': 'a'}" in body["error"]["message"]
 
     async def test_reset_submits_native_null_without_validating_old_options(
         self, core_route: Route

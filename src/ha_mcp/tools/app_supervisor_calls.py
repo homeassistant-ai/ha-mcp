@@ -35,6 +35,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
+from ..redaction import redact_refused_options
 from .addon_connection_hints import (
     add_supervisor_error_suggestions,
 )
@@ -418,15 +419,14 @@ def _raise_supervisor_api_failure(
         raise_tool_error(
             create_error_response(ErrorCode.RESOURCE_ALREADY_EXISTS, error_text)
         )
-    if method == "POST" and (
-        options := re.fullmatch(r"/addons/([^/]+)/options", endpoint)
+    # A change of options, or a start with the saved ones. The bridge strips
+    # AppConfigurationInvalidError's key.
+    if key == "app_configuration_invalid_error" or (
+        _generic_supervisor_refusal(result) and supervisor_invalid_options(error_text)
     ):
-        # The bridge strips AppConfigurationInvalidError's key.
-        reason = error_text.removeprefix("Command failed: ")
-        if (status_code == 400 and key == "app_configuration_invalid_error") or (
-            _generic_supervisor_refusal(result)
-            and supervisor_invalid_options(reason, options[1])
-        ):
+        # Before anything logs it.
+        error_text = redact_refused_options(error_text)
+        if method == "POST" and re.fullmatch(r"/addons/[^/]+/options", endpoint):
             raise_tool_error(
                 create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
             )

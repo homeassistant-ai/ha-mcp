@@ -38,6 +38,8 @@ from .._tools_addons_core import target_app as target_app
 
 INFO = ("GET", f"/addons/{SLUG}/info")
 SESSION = ("POST", "/ingress/session")
+# Supervisor's ``ip_address`` for an app that has no container.
+NO_ADDRESS = "0.0.0.0"
 FRONT_DOOR = [{"name": "leave_front_door_open", "type": "bool", "optional": True}]
 
 
@@ -501,25 +503,39 @@ class TestBeforeTheRequest:
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert "does not support Ingress" in body["error"]["message"]
 
-    async def test_a_stopped_app_is_not_called(self, core_route: Route) -> None:
-        core_route.supervisor.running(state=AddonState.STOPPED)
+    async def test_an_app_that_is_starting_answers_for_itself(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(state=AddonState.STARTUP)
+
+        await manage(core_route.client, slug=SLUG, path="/settings")
+
+        [seen] = core_route.target.requests
+        assert seen.path == "/settings"
+
+    async def test_an_app_without_an_address_is_not_called(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(state=AddonState.STOPPED, ip_address=NO_ADDRESS)
 
         body = await rejected_call_body(manage(core_route.client, slug=SLUG, path="/x"))
 
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-        assert "is not running (state: stopped)" in body["error"]["message"]
+        assert "has no network address (state: stopped)" in body["error"]["message"]
         assert f"slug='{SLUG}', action='start'" in body["error"]["suggestion"]
 
-    async def test_a_port_does_not_excuse_a_stopped_app(
+    async def test_a_port_does_not_excuse_a_missing_address(
         self, core_route: Route
     ) -> None:
-        core_route.supervisor.running(ingress=False, state=AddonState.STOPPED)
+        core_route.supervisor.running(
+            ingress=False, state=AddonState.STOPPED, ip_address=NO_ADDRESS
+        )
 
         body = await rejected_call_body(
             manage(core_route.client, slug=SLUG, path="/ws", websocket=True, port=6052)
         )
 
-        assert "is not running" in body["error"]["message"]
+        assert "has no network address" in body["error"]["message"]
 
     async def test_an_app_without_an_ingress_entry_is_an_internal_error(
         self, core_route: Route

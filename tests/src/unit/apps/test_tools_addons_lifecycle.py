@@ -160,10 +160,11 @@ class TestLifecycleActions:
 
     @pytest.mark.usefixtures("redact_on", "fresh_secrets")
     async def test_a_start_refused_for_its_options_does_not_show_a_saved_secret(
-        self, route: Route
+        self, route: Route, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Supervisor checks the saved options at a start, and prints them all
-        when the app's schema refuses them."""
+        when the app's schema refuses them. The server's log, which another tool
+        can read, holds none of them either."""
         options = {"pw": "q7w", "num": "x"}
         route.supervisor.running(
             options=options,
@@ -182,6 +183,9 @@ class TestLifecycleActions:
         body = await rejected_call_body(manage(route.client, slug=SLUG, action="start"))
 
         assert "q7w" not in str(body)
+        logged = [r.getMessage() for r in caplog.records if r.name.startswith("ha_mcp")]
+        assert any("expected int" in line for line in logged)
+        assert not any("q7w" in line for line in logged)
         assert f"expected int. Got {REDACTED_OPTIONS}" in body["error"]["message"]
 
     async def test_inside_the_app_updating_itself_gets_supervisors_refusal_and_guidance(

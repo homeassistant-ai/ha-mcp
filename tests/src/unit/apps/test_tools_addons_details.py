@@ -73,18 +73,18 @@ async def test_a_store_apps_changelog_is_supervisors_answer(
     assert "warnings" not in result
 
 
-async def test_a_changelog_the_app_does_not_have_is_named_not_asked_for(
+async def test_a_missing_changelog_is_told_in_supervisors_words(
     component_route: Route,
 ) -> None:
     sup = component_route.supervisor
     sup.running(changelog=False)
+    missing = f"No changelog found for app {SLUG}!"
+    sup.reply("GET", CHANGELOG, text=missing)
 
     result = await read(component_route.client, slug=SLUG, include=["changelog"])
 
-    assert "changelog" not in result
-    assert ("GET", CHANGELOG) not in sup.requests
-    [warning] = result["warnings"]
-    assert "changelog" in warning
+    assert result["changelog"] == missing
+    assert "warnings" not in result
 
 
 async def test_a_long_changelog_is_cut(component_route: Route) -> None:
@@ -95,6 +95,7 @@ async def test_a_long_changelog_is_cut(component_route: Route) -> None:
     result = await read(component_route.client, slug=SLUG, include=["changelog"])
 
     assert TRUNCATED in result["changelog"]
+    assert result["changelog"].count("x") < TEXT_LIMIT
 
 
 async def test_an_app_that_cannot_be_installed_says_why(

@@ -994,11 +994,21 @@ exceptions:
   symbol: get_addon_details
   expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy()}")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
+- path: src/ha_mcp/tools/app_reads.py
+  rule: refusal
+  symbol: reject_unused_filters
+  expr: 'create_validation_error(f"This read cannot use {'' and ''.join(unused)}: include_stats needs source=''installed'', repository and query need source=''available'', and none of them goes with slug.", parameter=unused[0])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: refusal
   symbol: _raise_supervisor_api_failure
   expr: create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+- path: src/ha_mcp/tools/app_supervisor_calls.py
+  rule: refusal
+  symbol: _validate_supervisor_slug
+  expr: 'create_validation_error(f''{parameter!r} must be a valid Supervisor slug.'', parameter=parameter, details="Use only ASCII letters, numbers, hyphens, underscores, and periods; the complete value cannot be ''.'' or ''..''.")'
+  reason: 'HA-MCP security safeguard: no path traversal to another Supervisor endpoint.'
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: result-prose
   symbol: _raise_supervisor_api_failure
@@ -3987,7 +3997,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_addons.py
   rule: result-prose
   symbol: _validate_addon_access
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' is not running (state: {addon.get(''state'')})", suggestions=[f"Start the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''start'')"], context={''slug'': slug, ''state'': addon.get(''state'')})'
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' has no network address (state: {addon.get(''state'')})", suggestions=[f"Start the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''start'')"], context={''slug'': slug, ''state'': addon.get(''state'')})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: string-list

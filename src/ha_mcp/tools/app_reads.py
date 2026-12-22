@@ -1,7 +1,6 @@
-"""Supervisor reads behind ``ha_get_app``, and its refusals of an app's options."""
+"""Supervisor reads behind ``ha_get_app``."""
 
 import asyncio
-import logging
 from collections import Counter
 from collections.abc import Sequence
 from typing import Any
@@ -9,6 +8,7 @@ from typing import Any
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantClient
+from ..errors import create_validation_error
 from ..redaction import (
     redact_addon_info,
     redact_refused_options,
@@ -16,27 +16,17 @@ from ..redaction import (
 )
 from .app_supervisor_calls import (
     _bounded_supervisor_text,
-    _is_valid_supervisor_slug,
     _supervisor_api_call,
     _validate_supervisor_slug,
 )
 from .component_advice import component_remedy
 from .component_api import ask_component
-from .helpers import structured_error_body, tool_error_from_response
-
-logger = logging.getLogger(__name__)
+from .helpers import raise_tool_error, structured_error_body
 
 
 async def get_addon_info(client: HomeAssistantClient, slug: str) -> dict[str, Any]:
-    """Get detailed info for a specific app (add-on).
-
-    Args:
-        client: Home Assistant REST client
-        slug: App slug (e.g., "<prefix>_nodered")
-
-    Returns:
-        Supervisor's info on the app under ``addon``.
-    """
+    """Supervisor's info on one app under ``addon``. With ``redact_secrets`` on,
+    its secret options are replaced, and ``warnings`` can say what that missed."""
     return _info_result(await _read_info(client, slug))
 
 
@@ -58,27 +48,6 @@ def _info_result(addon: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-async def post_checking_options(
-    client: HomeAssistantClient,
-    endpoint: str,
-    data: dict[str, Any] | None,
-    timeout: int | None = None,
-) -> None:
-    """POST to an endpoint where Supervisor checks the app's options; its
-    refusal is raised without the options it prints when secrets are redacted."""
-    try:
-        await _supervisor_api_call(
-            client, endpoint, method="POST", data=data, timeout=timeout
-        )
-    except ToolError as exc:
-        payload = structured_error_body(exc)
-        if payload is None:
-            raise
-        error = payload["error"]
-        error["message"] = redact_refused_options(error["message"])
-        raise tool_error_from_response(payload) from exc
-
-
 async def get_addon_details(
     client: HomeAssistantClient, slug: str, include: Sequence[str]
 ) -> dict[str, Any]:
@@ -88,26 +57,11 @@ async def get_addon_details(
     result = _info_result(raw)
     if not include:
         return result
-    include = list(dict.fromkeys(include))
+    parts = list(dict.fromkeys(include))
     warnings: list[str] = result.setdefault("warnings", [])
-    addon = result["addon"]
-    # Supervisor answers a missing changelog or documentation with a 200 and
-    # its own "not found" text, so what ``info`` says is missing is not asked
-    # for. Its info on an app that is not installed has no ``changelog`` flag,
-    # so it is asked, and either text is the result.
-    parts = [part for part in include if addon.get(part) is not False]
-    warnings.extend(
-        f"Supervisor does not list a {part} for app {slug!r}"
-        for part in include
-        if part not in parts
-    )
-    reply = (
-        # Supervisor resolves ``self`` for the app that asks. The component asks
-        # from Core, so it needs the app's own slug.
-        await ask_component(client, "app_details", slug=raw["slug"], parts=parts)
-        if parts
-        else {}
-    )
+    # Supervisor resolves ``self`` for the app that asks. The component asks
+    # from Core, so it needs the app's own slug.
+    reply = await ask_component(client, "app_details", slug=raw["slug"], parts=parts)
     if reply is None:
         warnings.append(
             f"{', '.join(parts)} need the ha_mcp_tools component, which did not "
@@ -131,17 +85,32 @@ async def get_addon_details(
     return result
 
 
-def _running_addon_slugs(addons: list[dict[str, Any]]) -> list[str]:
-    """Return valid slugs for installed apps that Supervisor reports as started."""
-    running_slugs: list[str] = []
-    for addon in addons:
-        if addon.get("state") != "started":
-            continue
-        slug = addon.get("slug")
-        if not isinstance(slug, str) or not _is_valid_supervisor_slug(slug):
-            raise TypeError("Supervisor returned a running app without a valid slug")
-        running_slugs.append(slug)
-    return running_slugs
+def reject_unused_filters(
+    source: str | None,
+    slug: str | None,
+    include_stats: bool,
+    repository: str | None,
+    query: str | None,
+) -> None:
+    """Refuse the arguments the asked read would otherwise ignore."""
+    unused = [
+        name
+        for name, value, wanted in (
+            ("include_stats", include_stats, "installed"),
+            ("repository", repository, "available"),
+            ("query", query, "available"),
+        )
+        if value and (slug or (source or "installed") != wanted)
+    ]
+    if unused:
+        raise_tool_error(
+            create_validation_error(
+                f"This read cannot use {' and '.join(unused)}: include_stats needs "
+                "source='installed', repository and query need source='available', "
+                "and none of them goes with slug.",
+                parameter=unused[0],
+            )
+        )
 
 
 async def list_addons(
@@ -150,9 +119,9 @@ async def list_addons(
     """Supervisor's installed apps, each row as Supervisor lists it, with
     ``stats`` from ``/addons/<slug>/stats`` when asked.
 
-    Only started apps are asked, as on the Apps page: Supervisor refuses
-    statistics for an app that is not running, and Core, where the call goes
-    through it, logs each refusal as an error.
+    Every app is asked: which of them has statistics is Supervisor's to say. Its
+    refusal, such as for a stopped app, goes into ``warnings``; Core, where the
+    call goes through it, logs each one as an error.
     """
     response = await _supervisor_api_call(client, "/addons")
     addons: list[dict[str, Any]] = response["result"].get("addons", [])
@@ -160,32 +129,20 @@ async def list_addons(
     stats_warnings: list[str] = []
     if include_stats:
 
-        async def _fetch_stats(slug: str) -> tuple[str, dict[str, Any] | None]:
+        async def _with_stats(addon: dict[str, Any]) -> dict[str, Any]:
+            slug = addon["slug"]
             try:
                 reply = await _supervisor_api_call(client, f"/addons/{slug}/stats")
             except ToolError as exc:
-                warning = f"Statistics unavailable for app {slug!r}: {exc}"
-                logger.warning("%s", warning)
-                stats_warnings.append(warning)
-                return slug, None
-            return slug, reply["result"]
+                body = structured_error_body(exc)
+                reason = body["error"]["message"] if body else exc
+                stats_warnings.append(
+                    f"Statistics unavailable for app {slug!r}: {reason}"
+                )
+                return {**addon, "stats": None}
+            return {**addon, "stats": reply["result"]}
 
-        stats_by_slug = dict(
-            await asyncio.gather(
-                *[_fetch_stats(slug) for slug in _running_addon_slugs(addons)]
-            )
-        )
-        addons = [
-            {**addon, "stats": stats_by_slug.get(addon["slug"])} for addon in addons
-        ]
-        if skipped := [
-            f"{addon['slug']} ({addon['state']})"
-            for addon in addons
-            if addon["slug"] not in stats_by_slug
-        ]:
-            stats_warnings.append(
-                f"No statistics for apps that are not started: {', '.join(skipped)}"
-            )
+        addons = await asyncio.gather(*map(_with_stats, addons))
 
     states = Counter(str(addon.get("state")) for addon in addons)
     result: dict[str, Any] = {
