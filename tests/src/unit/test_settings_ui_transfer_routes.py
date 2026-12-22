@@ -336,9 +336,6 @@ class TestInsideTheApp:
         """The export also names every other app option, unchanged."""
         options = {"enable_tool_search": True, "enable_tool_security_policies": False}
         app.answer(*SELF_INFO, app_info(options=options))
-        # The import sets this variable itself; monkeypatch restores it.
-        monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "false")
-        reset_global_settings()
         app.answer(*SELF_OPTIONS)
         bundle = await _export(monkeypatch, core_client)
         bundle["server_settings"]["features"]["enable_tool_security_policies"] = True
@@ -346,6 +343,26 @@ class TestInsideTheApp:
         response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
 
         assert response.json()["restart_required"] is False
+
+    async def test_an_import_applies_a_policy_switch_saved_elsewhere(
+        self,
+        supervisor: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """The file and the saved option agree; only the running app is behind."""
+        in_app(monkeypatch, supervisor)
+        supervisor.answer(
+            *SELF_INFO, app_info(options={"enable_tool_security_policies": True})
+        )
+        bundle = await _export(monkeypatch, core_client)
+        monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "false")
+        reset_global_settings()
+
+        response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
+
+        assert response.json()["restart_required"] is False
+        assert get_global_settings().enable_tool_security_policies is True
 
     async def test_a_flag_this_app_has_no_option_for_still_asks_for_the_restart(
         self,

@@ -326,6 +326,8 @@ async def _apply_app_options(
     if not is_running_in_addon() or server is None:
         return False, ()
     live = await _app_options(server, "restore_failed")
+    # A switch saved on the Configuration page may not have reached this process.
+    _supervisor._apply_live_fields(live)
     # Only values the file states: an app export states every app option,
     # and another installation's file states only its overrides.
     changes = {

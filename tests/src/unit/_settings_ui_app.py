@@ -12,6 +12,7 @@ the stand-in Supervisor of ``_tools_addons_core``.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -87,6 +88,11 @@ def in_app(monkeypatch: pytest.MonkeyPatch, supervisor: Supervisor) -> None:
     """Run as the app does: with its token, asking ``supervisor`` directly."""
     monkeypatch.setenv("SUPERVISOR_TOKEN", APP_TOKEN)
     monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor.url}")
+    # start.py sets it from the saved option, and a save or an import updates it.
+    monkeypatch.setenv(
+        "ENABLE_TOOL_SECURITY_POLICIES",
+        os.environ.get("ENABLE_TOOL_SECURITY_POLICIES", "false"),
+    )
     reset_global_settings()
 
 
