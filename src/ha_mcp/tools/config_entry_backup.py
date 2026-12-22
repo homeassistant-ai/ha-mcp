@@ -11,7 +11,6 @@ from typing import Any
 from ..backup_flow_helpers import (
     _FlowHelperBackupSkip,
     _FlowHelperReadError,
-    _is_flow_helper_domain,
 )
 from ..errors import ErrorCode, create_error_response
 from .helper_flows import helper_flow_types, listed_helper_flows
@@ -28,6 +27,21 @@ def helper_backup_id(kwargs: dict[str, Any]) -> str:
         entry_id, subentry_id = kwargs.get("entry_id"), kwargs.get("subentry_id")
         return f"{entry_id}/{subentry_id}" if entry_id and subentry_id else ""
     return str(kwargs.get("helper_id") or kwargs.get("entry_id") or "")
+
+
+async def flow_helper_entry_target(client: Any, domain: str, helper_id: str) -> str:
+    """The config entry a flow helper's entity_id names, so a write by any of
+    its entities takes the entry's write guard and snapshot, as one by entry
+    id does."""
+    from ..backup_flow_helpers import _is_flow_helper_domain  # import cycle
+    from .flow_helper_lookup import get_entry_id_for_flow_helper
+
+    if "." not in helper_id or not await _is_flow_helper_domain(client, domain):
+        return helper_id
+    entry_id, _ = await get_entry_id_for_flow_helper(
+        client, domain.removeprefix("helper_"), helper_id
+    )
+    return entry_id or helper_id
 
 
 def removal_helper_type(kwargs: dict[str, Any]) -> str | None:
@@ -71,10 +85,6 @@ def removal_backup_id(kwargs: dict[str, Any]) -> str:
 
 def flow_helper_backup_domain(kwargs: dict[str, Any]) -> str:
     return f"helper_{kwargs.get('helper_type')}"
-
-
-def skip_unless_flow_helper(kwargs: dict[str, Any]) -> bool:
-    return not _is_flow_helper_domain(flow_helper_backup_domain(kwargs))
 
 
 async def uncovered_flow_helper_error(

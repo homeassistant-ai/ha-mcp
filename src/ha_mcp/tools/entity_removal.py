@@ -16,8 +16,8 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from .component_helper_collections import storage_helper_types
 from .config_helpers.listing import listed_items
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
@@ -49,7 +49,7 @@ async def _stored_helper_note(client: Any, entity_id: str) -> list[str]:
             return _unread(entity_id, entry.get("error", "registry read failed"))
         result = entry.get("result") or {}
         platform, storage_id = result.get("platform"), result.get("unique_id")
-        if platform not in SIMPLE_HELPER_TYPES or not storage_id:
+        if not storage_id or platform not in await storage_helper_types(client):
             return []
         listed = await client.send_websocket_message({"type": f"{platform}/list"})
     except HomeAssistantError as err:

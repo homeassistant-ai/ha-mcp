@@ -329,6 +329,7 @@ def with_auto_backup(
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]]
     | None = None,
     precheck: Callable[[Any, str, dict[str, Any]], Awaitable[None]] | None = None,
+    id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
 ) -> Callable[..., Any]:
     """Decorate a write/destructive tool with pre-write auto-backup capture.
 
@@ -434,11 +435,15 @@ def with_auto_backup(
                 id_param=id_param,
                 id_fn=id_fn,
             )
+            target_id = entity_id
+            if id_resolver is not None and backup_client is not None and entity_id:
+                # An alias is guarded and snapshotted as the item it names.
+                target_id = await id_resolver(backup_client, snap_domain, entity_id)
             async with _template_write_context(
                 backup_client,
                 settings,
                 snap_domain,
-                entity_id,
+                target_id,
             ):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)
                 skipped = None
@@ -455,6 +460,7 @@ def with_auto_backup(
                         id_fn=id_fn,
                         mandatory=mandatory,
                         domain_resolver=domain_resolver,
+                        target_id=target_id,
                     )
                 result = await func(*args, **kwargs)
                 if skipped and isinstance(result, dict):
@@ -492,10 +498,12 @@ async def _template_write_context(
     """
     # Both options-update tools take stable config-entry IDs. Alias-based helper
     # removal and dotted subentry targets have separate resolution paths.
-    is_entry_write = (
-        _is_flow_helper_domain(domain) or domain == "integration"
-    ) and "." not in entity_id
-    if is_entry_write and entity_id and client is not None:
+    if (
+        entity_id
+        and client is not None
+        and "." not in entity_id
+        and (domain == "integration" or await _is_flow_helper_domain(client, domain))
+    ):
         manager = get_backup_manager(client, settings)
         async with manager.config_entry_write_guard(entity_id):
             yield
@@ -568,6 +576,7 @@ async def _capture_pre_write_snapshot(
     id_fn: Callable[[dict[str, Any]], str] | None,
     mandatory: bool,
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]] | None,
+    target_id: str | None = None,
 ) -> str | None:
     """Resolve the snapshot target and capture a pre-write backup.
 
@@ -581,6 +590,7 @@ async def _capture_pre_write_snapshot(
     snap_domain, entity_id = _resolve_snapshot_target(
         kwargs, domain=domain, domain_fn=domain_fn, id_param=id_param, id_fn=id_fn
     )
+    entity_id = target_id or entity_id
     skipped: list[str] = []
     if entity_id:
         try:

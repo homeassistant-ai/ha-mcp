@@ -361,10 +361,10 @@ async def test_full_definition_hop_matches_the_compact_hit(
 
 
 @pytest.mark.asyncio
-async def test_real_helper_tool_lists_its_helper_types_inline(
+async def test_helper_search_leaves_the_type_open_for_live_discovery(
     toolsearch_server: server_module.HomeAssistantSmartMCPServer,
 ) -> None:
     hits, _full = await _hits_and_full(toolsearch_server, "create helper")
     params = next(h for h in hits if h["name"] == "ha_config_set_helper")["params"]
     helper_type = next(p for p in params.split("; ") if p.startswith("helper_type ("))
-    assert "input_boolean|" in helper_type
+    assert helper_type == "helper_type (string, required)"

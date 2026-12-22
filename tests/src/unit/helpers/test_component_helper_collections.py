@@ -9,11 +9,11 @@ tools do.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.bootstrap import DEFAULT_INTEGRATIONS
 from homeassistant.components import websocket_api as core_websocket_api
 from homeassistant.components.input_select import STORAGE_FIELDS as SELECT_FIELDS
 from homeassistant.core import HomeAssistant
@@ -22,19 +22,20 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
-from homeassistant.loader import async_get_integrations
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools import helper_collections as hc
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandNotSent
-from ha_mcp.storage_helper_types import SIMPLE_HELPER_TYPES
 from ha_mcp.tools import component_helper_collections as client_mod
 from ha_mcp.tools.component_api import invalidate_caps
+from ha_mcp.tools.tools_config_helpers import HelperConfigTools
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._component_core import ws_call, ws_result
 from .._component_frames import pooled
+from .._routing_core import setup_every_simple_type
 
 
 async def _write(ws: MockHAClientWebSocket, **msg: Any) -> Any:
@@ -107,21 +108,38 @@ async def test_unknown_or_unloaded_helpers_are_refused(
     assert "helper_type" in reply["error"]["message"]
 
 
-async def test_neither_side_refuses_a_helper_type_the_other_describes(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+async def test_storage_helper_lifecycle_uses_the_component_collections(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    integrations = await async_get_integrations(hass, DEFAULT_INTEGRATIONS)
-    for domain, integration in integrations.items():
-        assert not isinstance(integration, Exception)
-        if integration.integration_type == "helper" or domain in {
-            "zone",
-            "person",
-            "tag",
-        }:
-            assert await async_setup_component(hass, domain, {})
+    await setup_every_simple_type(hass)
+    assert await async_setup_component(hass, "config", {})
+    tools = HelperConfigTools(component_core_client)
+    name = f"Probe {uuid.uuid4().hex[:8]}"
+    created = await tools.ha_config_set_helper(helper_type="counter", name=name)
+    item_id = created["data"]["id"]
+    read = await tools.ha_config_list_helpers(
+        "counter", describe=True, helper_id=item_id
+    )
+    assert read["stored"]["id"] == item_id
+    listed = await tools.ha_config_list_helpers("all")
+    assert any(row.get("id") == item_id for row in listed["helpers"])
+    await IntegrationTools(component_core_client).ha_remove_helpers_integrations(
+        target=created["entity_id"], confirm=True
+    )
+    assert not (await tools.ha_config_list_helpers("counter"))["helpers"]
 
-    result = await ws_result(component_ws, "ha_mcp_tools/helper_schemas")
-    assert set(result["types"]) == SIMPLE_HELPER_TYPES
+
+async def test_catalog_excludes_storage_types_core_has_not_loaded(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, numbers: None
+) -> None:
+    assert await async_setup_component(hass, "config", {})
+    catalog = await HelperConfigTools(component_core_client).ha_config_list_helpers(
+        "all", catalog=True
+    )
+    storage = {
+        row["helper_type"] for row in catalog["catalog"] if not row["config_flow"]
+    }
+    assert storage == {"input_number"}
 
 
 async def test_schemas_only_describe_set_up_helpers(
@@ -508,6 +526,17 @@ async def test_a_rejected_write_carries_the_callers_error_context(
         )
 
     assert "Failed to create input_number" in str(err.value)
+
+
+async def test_a_new_component_handshake_discards_the_old_storage_inventory(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    client = component_core_client
+    assert not await client_mod.storage_helper_types(client)
+    assert await async_setup_component(hass, "counter", {})
+    invalidate_caps(client)
+
+    assert "counter" in await client_mod.storage_helper_types(client)
 
 
 async def test_the_schemas_are_read_once_and_cached(

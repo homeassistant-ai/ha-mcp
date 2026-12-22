@@ -26,6 +26,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_groups import GroupTools
 from ha_mcp.tools.tools_resources import ResourceTools
 
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._client_spies import sent_commands
 from ._routing_core import (
     list_helpers,
@@ -34,6 +35,9 @@ from ._routing_core import (
     setup_every_simple_type,
     setup_storage_booleans,
 )
+
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 _PAGINATION_KEYS = {
     "total_count",

@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from .backup_entity_ids import _manager
+from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 
 # Keys of Core's stored dashboard item that lovelace/dashboards/update does not
@@ -174,7 +175,7 @@ async def _recreate(client: Any, row: dict[str, Any], body: Any) -> Any:
     # Rows captured by an older component carry ``icon: None`` for an unset
     # icon, which Core's create schema rejects; an omitted field takes Core's
     # default.
-    fields = bm._strip_readonly(row, "id", "mode")
+    fields = _without(row, "id", "mode")
     create = {
         "type": "lovelace/dashboards/create",
         **{key: value for key, value in fields.items() if value is not None},

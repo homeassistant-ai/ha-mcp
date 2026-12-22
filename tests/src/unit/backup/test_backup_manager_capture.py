@@ -513,7 +513,7 @@ async def test_mandatory_capture_of_a_new_entity_is_a_skip_not_a_failure(
 async def test_supported_domains_are_sorted_with_flow_helpers_last(
     snapshot_manager: bm.BackupManager,
 ) -> None:
-    domains = snapshot_manager.supported_domains()
+    domains = await snapshot_manager.supported_domains()
 
     assert domains[-1] == "helper_<flow helper type>"
     assert domains[:-1] == sorted(domains[:-1])
@@ -525,7 +525,7 @@ async def test_a_manager_without_handlers_supports_only_the_ones_built_on_use(
 ) -> None:
     empty = bm.BackupManager(backup_settings, core_client)
 
-    assert empty.supported_domains() == [
+    assert await empty.supported_domains() == [
         "blueprint_<domain>",
         "helper_<flow helper type>",
     ]
@@ -542,7 +542,7 @@ async def test_the_manager_is_cached_on_its_client(
 async def test_default_handlers_cover_every_write_tool_domain(
     snapshot_manager: bm.BackupManager,
 ) -> None:
-    covered = set(snapshot_manager.supported_domains())
+    covered = set(await snapshot_manager.supported_domains())
 
     assert covered >= {
         "automation",

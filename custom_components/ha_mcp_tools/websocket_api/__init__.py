@@ -26,16 +26,13 @@ feature flags. The handshake itself needs no capability.
   notifications, repairs issues) in one call, so the server builds its existing
   overview envelope with no extra HA round-trips.
 * ``ha_mcp_tools/helpers_list`` — collection helpers (the stored items
-  ``<type>/list`` returns) AND flow helpers (``ConfigEntry.options``/``title``/``entry_id`` —
-  never ``entry.data``), each with the CURRENT entity_id + display name from the
-  registry (renamed helpers show current values — issue #1794), closing the
-  documented "flow helpers cannot be listed" gap with no OptionsFlow dance. The
-  response's ``covered_types`` names which helper_type values were authoritatively
-  enumerated, so the server falls back to its legacy ``<type>/list`` path for an
-  uncovered type (``person`` and ``tag``, whose lists add more than the stored
-  items) instead of trusting an
-  empty result. A custom-only helper integration is listed with ``options: None``
-  and ``options_withheld`` (see ``flow_domains._flow_helper_domains``).
+  ``<type>/list`` returns) and flow helpers (``ConfigEntry.options``/``title``/``entry_id``,
+  never ``entry.data``), each with its current entity_id and name from the
+  registry, for the server's flow-helper backups and ``ha_get_zone``.
+  ``covered_types`` names the types it enumerated; ``person`` and ``tag`` are
+  not, since their lists add more than the stored items. A custom-only helper
+  integration is listed with ``options: None`` and ``options_withheld`` (see
+  ``flow_domains._flow_helper_domains``).
 * ``ha_mcp_tools/states`` — a bulk state read: ``State.as_dict()`` for each
   requested entity_id (a pure ``hass.states.get`` in-memory read) plus the list
   of ids with no state, so the server's ``ha_get_state`` serves a 100-entity
@@ -396,6 +393,7 @@ from .. import (
     flow_outline,
     flow_step,
     helper_collections,
+    helpers_page,
     history_page,
     loaded_config,
     log_time_window,
@@ -458,6 +456,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     flow_outline,
     flow_step,
     helper_collections,
+    helpers_page,
     history_page,
     loaded_config,
     log_time_window,
