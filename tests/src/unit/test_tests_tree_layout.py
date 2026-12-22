@@ -7,6 +7,8 @@ up. Anywhere else, CI names single files or does not look at all. Inside
 """
 
 import ast
+import hashlib
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -35,7 +37,7 @@ ELSEWHERE = {
     "tests/js",
     "tests/renovate",
     "tests/src",
-    "tests/src/manual_stdio",  # frozen, see FROZEN_STDIO_TESTS
+    "tests/src/manual_stdio",  # frozen, see FROZEN_STDIO_FILES
     "tests/test-env",
     "tests/test-env/src",
     "tests/test-env/src/hamcp_test_env",
@@ -94,68 +96,28 @@ def test_no_new_directory_is_outside_what_ci_runs() -> None:
     assert outside - ELSEWHERE == set()
 
 
-# The Local stdio tests as they stood when Local stdio was deprecated, kept for
-# reference: no PR job runs them and the real-Core checks do not scan them.
+# Local stdio is deprecated and its own files are frozen (CONTRIBUTING.md,
+# "Local stdio support"): each file's SHA-256 as it stood at the freeze.
 FROZEN_STDIO_DIR = "tests/src/manual_stdio"
-FROZEN_STDIO_TESTS = {
-    "__init__.py": 0,
-    "_graceful_shutdown_core.py": 0,
-    "_stdio_sidecar_core.py": 0,
-    "conftest.py": 0,
-    "test_astro_setup_js_behavior.py": 3,
-    "test_astro_setup_wizard_platforms.py": 4,
-    "test_auto_backup_e2e_isolation.py": 2,
-    "test_bug_report_templates.py": 2,
-    "test_docker_build.py": 1,
-    "test_graceful_shutdown.py": 11,
-    "test_mcp_client_host.py": 14,
-    "test_overview_system_info.py": 3,
-    "test_report_issue_environment.py": 1,
-    "test_schema_handlers.py": 2,
-    "test_settings_ui_advanced.py": 1,
-    "test_settings_ui_app_options.py": 1,
-    "test_settings_ui_fs_custom_paths.py": 1,
-    "test_settings_ui_handler_selection.py": 2,
-    "test_settings_ui_js_behavior.py": 2,
-    "test_settings_ui_routes.py": 1,
-    "test_settings_ui_sidecar_policy.py": 5,
-    "test_settings_ui_tools_api.py": 1,
-    "test_settings_ui_transfer_routes.py": 1,
-    "test_sidecar_pin_port.py": 6,
-    "test_stdio_shutdown_abort.py": 5,
-    "test_stdio_sidecar_disable.py": 3,
-    "test_stdio_sidecar_replace.py": 22,
-    "test_stdio_sidecar_serve.py": 28,
-    "test_stdio_sidecar_settings_handlers.py": 10,
-    "test_stdio_sidecar_spawn.py": 22,
-}
+FROZEN_STDIO_FILES = Path(__file__).parent / "local_stdio_frozen.json"
 
 
-def _test_function_count(path: Path) -> int:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    return sum(
-        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
-        and node.name.startswith("test")
-        for node in ast.walk(tree)
-    )
+def test_no_frozen_local_stdio_file_is_changed() -> None:
+    """A change to a frozen Local stdio file is work on an unsupported mode.
 
-
-def test_no_test_is_added_to_the_frozen_local_stdio_folder() -> None:
-    """A test added to the frozen Local stdio folder is never run or checked.
-
-    Put a new test in ``src/unit`` instead. Removing a file or a test from the
-    folder is fine; lower its entry or drop it here in the same change.
+    No pull-request job runs the tests in the frozen folder, so a test added
+    there is never run; put it in ``src/unit``. A frozen file changes only
+    when a change to supported code would break it otherwise (a renamed
+    import, a new lint or type rule): put its new hash in the list in the
+    same change. Deleting a file with its entry is fine.
     """
+    pinned = json.loads(FROZEN_STDIO_FILES.read_text(encoding="utf-8"))
     found = {
-        Path(path).name: _test_function_count(REPOSITORY / path)
-        for path in _tracked_files(FROZEN_STDIO_DIR)
-        if path.endswith(".py")
+        path: hashlib.sha256((REPOSITORY / path).read_bytes()).hexdigest()
+        for path in {*pinned, *_tracked_files(FROZEN_STDIO_DIR)}
+        if (REPOSITORY / path).is_file()
     }
-    assert set(found) <= set(FROZEN_STDIO_TESTS), "new file in the frozen folder"
-    grown = {
-        name: count for name, count in found.items() if count > FROZEN_STDIO_TESTS[name]
-    }
-    assert grown == {}, "new test in the frozen folder"
+    assert found == pinned
 
 
 UNIT_DIR = "tests/src/unit"

@@ -328,8 +328,8 @@ def _changed_option_nodes(shown: Any, safe: Any) -> Iterator[tuple[Any, Any]]:
         for key in shown.keys() & safe.keys():
             yield from _changed_option_nodes(shown[key], safe[key])
     elif isinstance(shown, list) and isinstance(safe, list) and len(shown) == len(safe):
-        for item, copy in zip(shown, safe, strict=True):
-            yield from _changed_option_nodes(item, copy)
+        for item, safe_item in zip(shown, safe, strict=True):
+            yield from _changed_option_nodes(item, safe_item)
 
 
 def _redact_addon_options(

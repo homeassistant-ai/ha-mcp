@@ -1041,10 +1041,7 @@ def _server_503_body() -> str:
     """The exact 503 body the server sends, not a copy of it.
 
     A hand-written fixture drifts, and drifts in the direction that keeps its
-    own assertion passing: the first two copies of this paragraph in this file
-    both dropped the sentence naming the three causes and wrote ``addon log``
-    where the server writes ``app (add-on) log``, so an assertion on
-    ``addon log`` passed only because the fixture was wrong.
+    own assertion passing.
     """
     from ha_mcp.settings_ui import POLICY_UNAVAILABLE_MESSAGE
 
@@ -1960,10 +1957,9 @@ class TestPolicyTabFlow:
     def test_pending_list_shows_server_message_when_feature_on_but_503(
         self, settings_script: str
     ) -> None:
-        """Feature is on but the queue is unreachable (sidecar mode or
-        ImportError at startup). The server's 503 message should
-        propagate verbatim — it names which cause applied — instead of
-        the generic "feature off" text."""
+        """Feature is on but the queue is unreachable (sidecar mode). The
+        server's 503 message should propagate verbatim instead of the generic
+        "feature off" text."""
         fetches = {
             **DEFAULT_FETCHES,
             "/api/settings/features": {
@@ -2140,9 +2136,10 @@ class TestAmbiguousSaveAcrossToggles:
 
         Reverting here would contradict the server, and the message that
         goes with a revert ("still has the previous value") would be false.
-        The restart banner must also be armed: these flags gate tool
-        registration at startup, and the success toast auto-dismisses.
+        A flag that gates tool registration at startup also needs the restart
+        banner; the policy switch applies right away and needs none.
         """
+        live = flag == "enable_tool_security_policies"
         result = run_script(
             settings_script,
             initial_html=_policy_panel_dom(),
@@ -2173,13 +2170,13 @@ class TestAmbiguousSaveAcrossToggles:
             f"[{case}/{flag}] must not claim the server kept the previous "
             f"value when it did not: {tag}"
         )
-        assert 'data-restart="true"' in tag, (
-            f"[{case}/{flag}] a landed write needs the restart banner — the "
-            f"toast alone auto-dismisses in 4s: {tag}"
+        assert f'data-restart="{str(not live).lower()}"' in tag, (
+            f"[{case}/{flag}] a landed write shows the banner if it needs one: {tag}"
         )
         # Positive, not just the absence of the wrong message: this branch
         # exists to say the save landed, and nothing else pins that it does.
-        assert "Saved. Restart required." in tag, (
+        saved = "Saved." if live else "Saved. Restart required."
+        assert f'data-msg="{saved}"' in tag, (
             f"[{case}/{flag}] a landed write must say so: {tag}"
         )
 
@@ -2307,8 +2304,8 @@ class TestAmbiguousSaveAcrossToggles:
             f"[{flag}] a refusal leaves the server's value KNOWN, so the "
             f"switch stays editable rather than going unknown: {tag}"
         )
-        assert "did not save" in tag, (
-            f"[{flag}] the revert must say the server kept the previous value: {tag}"
+        assert 'data-msg="Save failed: nope"' in tag, (
+            f"[{flag}] the revert must give the server's reason: {tag}"
         )
 
 

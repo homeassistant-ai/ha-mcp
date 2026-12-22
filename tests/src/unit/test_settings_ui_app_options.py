@@ -205,6 +205,65 @@ class TestFeatureFlagSave:
         assert _written(app) == {**STORED, "enable_tool_search": True}
         assert ha_mcp_tasks() - tasks_before == set()
 
+    @pytest.mark.parametrize("switched_on", [True, False])
+    async def test_the_policy_switch_reaches_the_running_app(
+        self,
+        app: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+        switched_on: bool,
+    ) -> None:
+        """The app reads its options only at start, so without this the switch
+        would read as saved while the running app kept the old value."""
+        app.answer(*SELF_OPTIONS)
+        with_env(monkeypatch, ENABLE_TOOL_SECURITY_POLICIES=str(not switched_on))
+
+        response = await post_settings(
+            monkeypatch,
+            core_client,
+            FEATURES,
+            {"flags": {"enable_tool_security_policies": switched_on}},
+        )
+
+        assert response.json()["restart_required"] is False
+        assert _written(app)["enable_tool_security_policies"] is switched_on
+        assert get_global_settings().enable_tool_security_policies is switched_on
+
+    async def test_a_policy_switch_supervisor_refuses_stays_as_it_was(
+        self,
+        app: Supervisor,
+        monkeypatch: pytest.MonkeyPatch,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        app.refuse(*SELF_OPTIONS, "unknown option")
+        with_env(monkeypatch, ENABLE_TOOL_SECURITY_POLICIES="true")
+
+        await post_settings(
+            monkeypatch,
+            core_client,
+            FEATURES,
+            {"flags": {"enable_tool_security_policies": False}},
+        )
+
+        assert get_global_settings().enable_tool_security_policies is True
+
+    async def test_a_switch_saved_elsewhere_reaches_the_running_app(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        supervisor: Supervisor,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """The page shows the saved option, from the Configuration page or a
+        save whose answer was lost, so the running app has to follow it."""
+        _saved(
+            monkeypatch, supervisor, {**STORED, "enable_tool_security_policies": True}
+        )
+        with_env(monkeypatch, ENABLE_TOOL_SECURITY_POLICIES="false")
+
+        await _get(monkeypatch, core_client, FEATURES)
+
+        assert get_global_settings().enable_tool_security_policies is True
+
     async def test_supervisor_refusing_the_flag_is_a_validation_failure(
         self,
         app: Supervisor,

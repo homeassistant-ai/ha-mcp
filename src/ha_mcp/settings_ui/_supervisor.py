@@ -20,12 +20,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import httpx
 
 from .._version import is_running_in_addon
 from ..client.supervisor_client import make_supervisor_httpx_client
+from ..config import get_global_settings, reset_global_settings
+from ..config_registry import FEATURE_FLAG_FIELDS, LIVE_FEATURE_FIELDS
 
 if TYPE_CHECKING:
     from ..server import HomeAssistantSmartMCPServer
@@ -177,7 +180,28 @@ async def _supervisor_merge_and_post_options(
             f"Supervisor rejected options update ({resp.status_code}): {resp.text}",
             resp.status_code,
         )
+    _apply_live_fields(field_changes)
     return True, None
+
+
+def _apply_live_fields(saved: dict[str, Any]) -> None:
+    """Bring the running app in line with saved options that need no restart.
+
+    Called after a save and when the settings page reads the options, which also
+    covers a save whose answer was lost and an edit on the Configuration page.
+    ``start.py`` hands the options to the server as environment variables.
+    """
+    running = get_global_settings()
+    changed = [
+        flag
+        for flag in FEATURE_FLAG_FIELDS
+        if flag.field in LIVE_FEATURE_FIELDS & set(saved)
+        and saved[flag.field] != getattr(running, flag.field)
+    ]
+    for flag in changed:
+        os.environ[flag.env] = str(saved[flag.field]).lower()
+    if changed:
+        reset_global_settings()
 
 
 # Strong references to in-flight self-restart tasks, kept here so the
@@ -263,7 +287,8 @@ def _schedule_supervisor_self_restart(
 async def _live_addon_options(
     server: HomeAssistantSmartMCPServer | None,
 ) -> tuple[dict[str, Any], list[str]]:
-    """Best-effort fetch of the add-on's current ``/data/options.json``.
+    """Best-effort fetch of the add-on's current ``/data/options.json``, whose
+    live options it also applies to the running app.
 
     Read-consistency with the add-on Configuration tab: the settings GET
     handlers otherwise display boot-time env values. Returns no options
@@ -281,6 +306,7 @@ async def _live_addon_options(
     except Exception as exc:  # noqa: BLE001  # pragma: no cover - defensive belt-and-braces
         options, problem = {}, str(exc)
     if problem is None:
+        _apply_live_fields(options)
         return options, []
     logger.warning("Showing the app options from the last start: %s", problem)
     warning = (

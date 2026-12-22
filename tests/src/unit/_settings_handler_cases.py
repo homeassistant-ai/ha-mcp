@@ -41,8 +41,6 @@ def _server(
 ) -> HomeAssistantSmartMCPServer | None:
     if setup == "no_server":
         return None
-    policies = "false" if setup == "no_queue" else "true"
-    monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", policies)
     return build_server(monkeypatch, core_client)
 
 

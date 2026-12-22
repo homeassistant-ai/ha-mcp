@@ -78,6 +78,9 @@ class Setting:
     # server's settings page and settings tool leave it out.
     external_only: bool = False
     restart_required: bool = False
+    # Feature flags only: a save takes full effect at once. A flag the running
+    # server reads on use but that also shapes start-up still needs a restart.
+    applies_live: bool = False
     # Inclusive bounds. ``off_value`` is a value outside them that means off.
     range: tuple[float, float] | None = None
     off_value: int | None = None

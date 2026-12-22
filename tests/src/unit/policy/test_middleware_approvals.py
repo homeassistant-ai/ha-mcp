@@ -6,6 +6,7 @@ context and decides the real approval queue the way the settings UI does.
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
@@ -13,7 +14,9 @@ import anyio
 import pytest
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.policy import middleware
 from ha_mcp.policy.approval_queue import ApprovalQueue, compute_args_hash
+from ha_mcp.policy.middleware import PolicyMiddleware
 from ha_mcp.policy.model import Policy, Rule
 
 from ._middleware_core import (
@@ -38,7 +41,7 @@ async def test_an_approval_releases_the_blocked_call_at_once(
 ) -> None:
     """The click wakes the waiting call, which then runs the real tool.
 
-    The wait also polls every 15 s; a call that only noticed the approval on
+    The wait also polls every 5 s; a call that only noticed the approval on
     that tick would still pass a looser check, so the bound sits below it.
     """
     queue = ApprovalQueue()
@@ -50,7 +53,7 @@ async def test_an_approval_releases_the_blocked_call_at_once(
         (entry,) = await watch.until(1)
         queue.approve(entry.token)
 
-    with anyio.fail_after(5):
+    with anyio.fail_after(3):
         async with anyio.create_task_group() as tg:
             tg.start_soon(approve)
             result = await mw.on_call_tool(
@@ -58,6 +61,39 @@ async def test_an_approval_releases_the_blocked_call_at_once(
             )
 
     assert result == "real_result"
+
+
+async def test_switching_policies_off_releases_the_blocked_call(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """It used to wait out its window and then ask for an approval nobody needs."""
+    monkeypatch.setattr(middleware, "SWITCH_CHECK_SECONDS", 0.01)
+    caplog.set_level(logging.INFO, logger="ha_mcp.policy.middleware")
+    queue = ApprovalQueue()
+    watch = QueueWatch(queue, monkeypatch)
+    switch = [True]
+    mw = PolicyMiddleware(
+        policy_provider=lambda: GATED,
+        queue=queue,
+        is_enabled=lambda: switch[0],
+        wait_seconds=30,
+    )
+    call_next = AsyncMock(return_value="real_result")
+
+    async def switch_off() -> None:
+        await watch.until(1)
+        switch[0] = False
+
+    with anyio.fail_after(3):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(switch_off)
+            result = await mw.on_call_tool(
+                tool_call("ha_call_service", LOCK), call_next
+            )
+
+    assert result == "real_result"
+    assert queue.list_pending() == []
+    assert "Tool Security Policies are now switched off" in caplog.text
 
 
 async def test_block_then_deny_raises_denied(monkeypatch: pytest.MonkeyPatch) -> None:

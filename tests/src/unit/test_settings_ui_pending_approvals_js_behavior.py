@@ -898,3 +898,40 @@ def test_page_ships_a_polite_region_and_the_centered_empty_list() -> None:
     assert 'aria-live="polite"' in region.group(0)
     assert empty_list is not None
     assert 'class="backup-empty"' in empty_list.group(0)
+
+
+def test_an_empty_queue_says_when_policies_are_off(settings_script: str) -> None:
+    """The server answers with its empty queue while the switch is off, and
+    "No pending approvals" would read as if calls were being checked."""
+    result = _run(
+        settings_script,
+        _fetches(_QUEUE_DRAINED, enabled=False),
+        "await window.policyLoadPending(); list.dataset.offText = list.textContent;",
+    )
+
+    assert probe(result, "off-text") == _DISABLED
+
+
+@pytest.mark.parametrize("restart_required", [False, True])
+def test_only_a_flag_that_needs_a_restart_asks_for_one(
+    settings_script: str, restart_required: bool
+) -> None:
+    fetches = _fetches(_QUEUE_DRAINED)
+    fetches["/api/settings/features"] = {
+        "byMethod": {
+            "GET": fetches["/api/settings/features"],
+            "POST": {"status": 200, "json": {"restart_required": restart_required}},
+        }
+    }
+    result = _run(
+        settings_script,
+        fetches,
+        """
+          await window.saveFeatureFlag('enable_tool_security_policies', true);
+          list.dataset.noticeShown = String(
+            document.getElementById('restartNotice').classList.contains('show')
+          );
+        """,
+    )
+
+    assert probe(result, "notice-shown") == str(restart_required).lower()

@@ -89,9 +89,16 @@ class TestAccessibility:
             assert 'role="status"' in tag
             assert 'aria-live="polite"' in tag
 
-    def test_unknown_server_settings_interrupt_a_screen_reader(self, page: str) -> None:
-        """A failed features read disables the switches the notice describes."""
-        for notice_id in ("roUnknownNotice", "policyUnknownNotice"):
+    def test_a_switch_that_cannot_be_trusted_interrupts_a_screen_reader(
+        self, page: str
+    ) -> None:
+        """A failed features read disables the switches the notice describes, and
+        with an unreadable settings file the user's settings are not in use."""
+        for notice_id in (
+            "roUnknownNotice",
+            "policyUnknownNotice",
+            "settingsFileNotice",
+        ):
             tag = _tag_at(page, notice_id)
             assert 'role="alert"' in tag
             assert 'aria-live="assertive"' in tag

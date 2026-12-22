@@ -1,7 +1,9 @@
 """Feature-flag and advanced-setting overrides read from ``feature_flags.json``."""
 
+import json
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from ha_mcp._version import is_running_in_addon
@@ -105,8 +107,41 @@ def get_feature_flag_origin(env_name: str) -> str:
     return "default"
 
 
+# What a file that cannot be read counts as. It may hold a switch the user turned
+# on to restrict the AI, so those are on until the file is fixed.
+_UNREADABLE: dict[str, object] = {
+    "enable_tool_security_policies": True,
+    "read_only_mode": True,
+}
+_UNREADABLE_EFFECT = (
+    "until it is fixed or deleted, Read Only Mode and Tool Security Policies are "
+    "on unless an environment variable or app option turns them off, and every "
+    "other setting in it has its default"
+)
+
+
+def settings_file_error() -> str | None:
+    """Why the feature-flag override file cannot be read; None when it can."""
+    from .utils.data_paths import get_data_dir
+
+    try:
+        _parse_override_file(get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as err:
+        return str(err)
+    return None
+
+
+def _parse_override_file(path: Path) -> dict[str, object]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"a JSON {type(data).__name__}, not an object")
+    return data
+
+
 def _read_feature_flag_override_file() -> dict[str, object]:
-    """Return the contents of the feature-flag override file, or ``{}``.
+    """Return the contents of the feature-flag override file.
 
     Best-effort: a corrupt file MUST NOT break Settings loading. But
     the failure modes split into two categories that need different
@@ -116,11 +151,12 @@ def _read_feature_flag_override_file() -> dict[str, object]:
       a missing file is the normal "user has never edited" state and
       should not log.
     * **Loud (WARNING)**: file exists but is unreadable
-      (``PermissionError``, broken filesystem) or unparseable
-      (``JSONDecodeError``). The user toggled something, the UI said
-      "Saved", and the value is silently being ignored. Without a log
-      line they have no diagnostic; with one, the sidecar/server log
-      tells them exactly what to fix.
+      (``PermissionError``, broken filesystem) or not a JSON object in
+      UTF-8. The user toggled something, the UI said "Saved", and the
+      value is being ignored. Without a log line they have no
+      diagnostic; with one, the server log tells them exactly what to
+      fix. ``_UNREADABLE`` stands in for the contents, and for a value
+      in it that is not a bool.
 
     Data-dir resolution itself can raise (``RuntimeError`` when
     ``Path.home()`` cannot determine a home directory — typical of
@@ -129,47 +165,36 @@ def _read_feature_flag_override_file() -> dict[str, object]:
     is treated as silent: the user could not have created an override
     file in a directory we cannot resolve.
     """
-    import json
-    from pathlib import Path
-
     try:
         from .utils.data_paths import get_data_dir
 
-        path: Path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
+        path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
     except RuntimeError, OSError:
         # Couldn't resolve the data dir at all — user has no override
         # file by definition. Silent.
         return {}
     try:
-        raw = path.read_text()
+        data = _parse_override_file(path)
     except FileNotFoundError:
         return {}
-    except OSError:
+    except (OSError, ValueError) as err:
         logger.warning(
-            "Feature-flag override file at %s exists but is unreadable; "
-            "falling back to defaults. Check filesystem permissions.",
+            "Feature-flag override file at %s cannot be read (%s); %s.",
             path,
-            exc_info=True,
+            err,
+            _UNREADABLE_EFFECT,
         )
-        return {}
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        logger.warning(
-            "Feature-flag override file at %s is not valid JSON; "
-            "falling back to defaults. Delete or fix the file to "
-            "re-enable persisted toggles.",
-            path,
-        )
-        return {}
-    if not isinstance(data, dict):
-        logger.warning(
-            "Feature-flag override file at %s is not a JSON object "
-            "(got %s); falling back to defaults.",
-            path,
-            type(data).__name__,
-        )
-        return {}
+        return dict(_UNREADABLE)
+    for name, restricted in _UNREADABLE.items():
+        if name in data and not coerce_feature_flag_bool(data[name])[0]:
+            logger.warning(
+                "Feature-flag override file at %s has %r as %s, not true or false; "
+                "it counts as on.",
+                path,
+                name,
+                type(data[name]).__name__,
+            )
+            data[name] = restricted
     return data
 
 

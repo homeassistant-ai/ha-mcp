@@ -174,10 +174,8 @@ class LlmExposureMiddleware(Middleware):
     def __init__(self, policy_live: Callable[[], bool] | None = None) -> None:
         """Initialize the short-lived settings cache.
 
-        ``policy_live`` reports whether the gating middleware/queue are
-        actually wired on this server (they only wire at startup); the
-        stamp carries it so "configured but not enforcing until restart"
-        is visible on the wire.
+        ``policy_live`` reports whether the policies gate calls on this
+        server; the stamp carries it beside the saved switch.
         """
         self._cache: tuple[float, dict[str, bool], set[str]] | None = None
         self._policy_live = policy_live

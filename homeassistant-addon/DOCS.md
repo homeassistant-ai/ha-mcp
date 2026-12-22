@@ -426,7 +426,7 @@ Gates high-stakes tool calls (lock/alarm control, automation writes, etc.) behin
 - Single-user setups where you're comfortable with the LLM acting autonomously
 - You haven't configured any policy rules yet (with no rules, the toggle has no effect — but the runtime cost is small either way)
 
-Off by default. Requires app restart to take effect.
+Off by default. Switching it in the web UI takes effect right away; changing it on the app's Configuration page takes effect when the app restarts or its web UI is next opened.
 
 **Example Configuration:**
 

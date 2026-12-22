@@ -47,6 +47,45 @@ def _on_disk(tmp_path: Path) -> dict[str, Any]:
     return saved
 
 
+class TestPolicySwitch:
+    async def test_the_save_asks_for_no_restart(self) -> None:
+        """The running server reads the switch on every call."""
+        response = await _save({"enable_tool_security_policies": True})
+
+        assert response.json()["restart_required"] is False
+        assert get_global_settings().enable_tool_security_policies is True
+
+    async def test_a_flag_saved_with_it_still_asks_for_the_restart(self) -> None:
+        response = await _save(
+            {"enable_tool_security_policies": True, "enable_tool_search": True}
+        )
+
+        assert response.json()["restart_required"] is True
+
+    @pytest.mark.parametrize("contents", [b"{broken", b"[]", b"\xff\xfe{}"])
+    async def test_a_save_refuses_a_settings_file_it_cannot_read(
+        self, tmp_path: Path, contents: bytes
+    ) -> None:
+        """Overwriting it would switch off the policies it may hold."""
+        (tmp_path / "feature_flags.json").write_bytes(contents)
+        reset_global_settings()
+
+        async with settings_http() as http:
+            assert (await http.get(FEATURES)).json()["settings_file_error"]
+        response = await _save({"redact_secrets": False})
+
+        assert response.status_code == 409
+        assert (tmp_path / "feature_flags.json").read_bytes() == contents
+        assert get_global_settings().enable_tool_security_policies is True
+        assert get_global_settings().read_only_mode is True
+
+    async def test_a_readable_settings_file_reports_no_error(self) -> None:
+        async with settings_http() as http:
+            features = (await http.get(FEATURES)).json()
+
+        assert features["settings_file_error"] is None
+
+
 class TestSave:
     async def test_the_save_answers_like_every_other_save(self) -> None:
         """The page shows its restart banner from ``restart_required``."""
