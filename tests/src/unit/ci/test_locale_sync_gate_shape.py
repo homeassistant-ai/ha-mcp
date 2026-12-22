@@ -24,6 +24,8 @@ from typing import Any
 
 import yaml
 
+from ._workflow_steps import job_steps
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW = _REPO_ROOT / ".github" / "workflows" / "locale-sync.yml"
 _GATED_TEST_FILES = (
@@ -395,7 +397,7 @@ def test_the_translate_checkout_persists_no_credential() -> None:
     header states outright — the job that executes the resolved dependency
     tree holds no ambient credential at all beyond the Gemini key.
     """
-    steps = _workflow()["jobs"]["translate"]["steps"]
+    steps = job_steps(_workflow()["jobs"]["translate"])
     checkouts = [
         step for step in steps if "actions/checkout" in str(step.get("uses", ""))
     ]

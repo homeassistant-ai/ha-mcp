@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from .._shards import in_shard
+from ._workflow_steps import job_steps
 
 _PR_YML = Path(__file__).resolve().parents[4] / ".github" / "workflows" / "pr.yml"
 # The check name branch protection requires (the Master ruleset).
@@ -54,7 +55,7 @@ def test_each_runner_is_told_its_own_shard(job: str) -> None:
     """Without the variable every runner would run the whole suite."""
     (run,) = [
         step
-        for step in _jobs()[job]["steps"]
+        for step in job_steps(_jobs()[job])
         if "pytest tests/src/unit/" in step.get("run", "")
     ]
     assert run["env"]["UNIT_TEST_SHARD"] == "${{ matrix.shard }}"
@@ -70,7 +71,7 @@ def test_the_app_tests_run_on_one_runner_only(job: str) -> None:
     """They are not split by shard, so every other runner would repeat them."""
     (run,) = [
         step
-        for step in _jobs()[job]["steps"]
+        for step in job_steps(_jobs()[job])
         if "pytest tests/addon/" in step.get("run", "")
     ]
     assert f"matrix.shard == '{_shards()[0]}'" in run["if"]

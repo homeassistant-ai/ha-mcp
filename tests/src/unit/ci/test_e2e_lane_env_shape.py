@@ -307,9 +307,7 @@ def _pytest_step(workflow: str, job_id: str) -> dict[str, Any]:
     """
     job = _job(workflow, job_id)
     steps = [
-        step
-        for step in job.get("steps", [])
-        if isinstance(step, dict) and "uv run pytest" in str(step.get("run", ""))
+        step for step in job_steps(job) if "uv run pytest" in str(step.get("run", ""))
     ]
     assert len(steps) == 1, (
         f"{workflow}::{job_id} must have exactly one pytest step, found "
@@ -341,9 +339,8 @@ def _job_pytest_run(workflow: str, job_id: str) -> str:
     """
     return "\n".join(
         _uncommented(str(step.get("run", "")))
-        for step in _job(workflow, job_id).get("steps", [])
-        if isinstance(step, dict)
-        and "uv run pytest" in _uncommented(str(step.get("run", "")))
+        for step in job_steps(_job(workflow, job_id))
+        if "uv run pytest" in _uncommented(str(step.get("run", "")))
     )
 
 
@@ -396,9 +393,7 @@ def test_ordinary_lane_does_not_carry_the_no_tools_env(
     job = _job(workflow, job_id)
     job_env = job.get("env") or {}
     assert "E2E_NO_TOOLS_ENTRY" not in job_env, f"{workflow}::{job_id} job env"
-    for step in job.get("steps", []):
-        if not isinstance(step, dict):
-            continue
+    for step in job_steps(job):
         assert "E2E_NO_TOOLS_ENTRY" not in _step_env(step), (
             f"{workflow}::{job_id} step {step.get('name')!r} drops the "
             "component entry, so the lane no longer covers the ordinary "

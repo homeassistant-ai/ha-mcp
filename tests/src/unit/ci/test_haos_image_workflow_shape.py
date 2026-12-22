@@ -11,6 +11,8 @@ from typing import Any
 import pytest
 import yaml
 
+from ._workflow_steps import job_steps
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
 # Stable and beta HAOS lanes each live in one consolidated workflow file
@@ -44,14 +46,10 @@ def _workflow(path: Path) -> dict[Any, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
-def _job_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
-    return [step for step in job.get("steps", []) if isinstance(step, dict)]
-
-
 def _cache_key_steps(job: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         step
-        for step in _job_steps(job)
+        for step in job_steps(job)
         if _CACHE_KEY_OUTPUT_MARKER in str(step.get("run", ""))
     ]
 
@@ -60,7 +58,7 @@ def _uses_haos_image_cache(job: dict[str, Any]) -> bool:
     return any(
         str(step.get("uses", "")).partition("@")[0] in _CACHE_ACTIONS
         and _HAOS_IMAGE_CACHE_PATH in _cache_paths(step)
-        for step in _job_steps(job)
+        for step in job_steps(job)
     )
 
 
@@ -103,7 +101,7 @@ def _cache_paths(step: dict[str, Any]) -> list[str]:
 def _image_cache_steps(job: dict[str, Any], action: str) -> list[dict[str, Any]]:
     return [
         step
-        for step in _job_steps(job)
+        for step in job_steps(job)
         if str(step.get("uses", "")).partition("@")[0] == action
         and _HAOS_IMAGE_CACHE_PATH in _cache_paths(step)
     ]
@@ -149,9 +147,7 @@ def _run_two_phase_step(
     arguments and answers with the next code in ``exits`` (0 once they run out)."""
     job = _workflow(_WORKFLOW_DIR / workflow)["jobs"][job_id]
     step = next(
-        step
-        for step in _job_steps(job)
-        if "not addon_disruptive" in step.get("run", "")
+        step for step in job_steps(job) if "not addon_disruptive" in step.get("run", "")
     )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -297,7 +293,7 @@ def _beta_lane_jobs(
                 continue
             beta_signal = False
             mode: str | None = None
-            for step in _job_steps(job):
+            for step in job_steps(job):
                 env = step.get("env", {})
                 run = str(step.get("run", ""))
                 step_text = str(step)
@@ -446,7 +442,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
     assert resolver["outputs"] == {
         "superfluous": "${{ steps.compare.outputs.superfluous }}"
     }
-    compare = next(step for step in _job_steps(resolver) if step.get("id") == "compare")
+    compare = next(step for step in job_steps(resolver) if step.get("id") == "compare")
     assert "version.home-assistant.io/beta.json" in compare["run"]
     assert "version.home-assistant.io/stable.json" in compare["run"]
     assert '["supervisor"]' in compare["run"]
@@ -477,7 +473,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
                 "not after a superseding run cancels the workflow, and never "
                 "when the compare job failed or found beta equal to stable"
             )
-        steps = _job_steps(job)
+        steps = job_steps(job)
 
         resolve = next(
             step
@@ -556,7 +552,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
             assert "targets+=(/tmp/haos-beta-test-image.qcow2)" in diagnostics_script
 
         stable = _workflow(_WORKFLOW_DIR / _STABLE_WORKFLOW)
-        stable_steps = _job_steps(stable["jobs"][stable_job_id])
+        stable_steps = job_steps(stable["jobs"][stable_job_id])
         stable_build = next(
             step
             for step in stable_steps
@@ -603,7 +599,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
     resolver = workflow["jobs"]["resolve-beta"]
     resolve = next(
         step
-        for step in _job_steps(resolver)
+        for step in job_steps(resolver)
         if "version.home-assistant.io/beta.json" in str(step.get("run", ""))
     )
     assert '["homeassistant"]["default"]' in resolve["run"], (
@@ -646,7 +642,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
         assert workflow_pins == pins, (
             f"{pinned_workflow} pins {workflow_pins} but the fixtures run {pins}"
         )
-    checkout = _job_steps(resolver)[0]
+    checkout = job_steps(resolver)[0]
     assert str(checkout.get("uses", "")).startswith("actions/checkout@")
     assert checkout["with"]["sparse-checkout"] == "tests/test_constants.py"
     # A single-file pattern needs non-cone mode; actions/checkout defaults
@@ -678,7 +674,7 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
         )
         assert not any(
             "version.home-assistant.io/beta.json" in str(step.get("run", ""))
-            for step in _job_steps(job)
+            for step in job_steps(job)
         ), f"{job_id} must not resolve the beta version a second time"
 
 
@@ -699,7 +695,7 @@ def test_container_beta_resolver_across_stable_promotion(
     full lanes skip only the image the stable lanes already run, through the
     weeks a stable release spends in the beta channel."""
     workflow = _workflow(_WORKFLOW_DIR / _CONTAINER_BETA_WORKFLOW)
-    steps = _job_steps(workflow["jobs"]["resolve-beta"])
+    steps = job_steps(workflow["jobs"]["resolve-beta"])
     resolver = next(step["run"] for step in steps if step.get("id") == "versions")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/test_constants.py").write_text(
@@ -819,7 +815,7 @@ def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     again while reporting a beta run.
     """
     job = _workflow(_WORKFLOW_DIR / "pr.yml")["jobs"]["unit-tests-beta"]
-    steps = _job_steps(job)
+    steps = job_steps(job)
     resolve = next(step for step in steps if step.get("id") == "beta")
     assert "version.home-assistant.io/beta.json" in resolve["run"]
     assert "pyproject.toml" in resolve["run"], (

@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ._workflow_steps import job_steps
+
 ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -59,7 +61,7 @@ def test_gate_workflow_never_checks_out_pull_request_code() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/fork-ci-gate.yml").read_text())
     assert "pull_request_target" in workflow.get("on", workflow.get(True))
     for job in workflow["jobs"].values():
-        for step in job["steps"]:
+        for step in job_steps(job):
             if "actions/checkout" in step.get("uses", ""):
                 assert (
                     step["with"]["ref"]
