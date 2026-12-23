@@ -25,6 +25,7 @@ runtime test rather than relying on memory.
 
 ```bash
 uv sync --group dev
+uv run playwright install chromium  # Browser for the viewport tests, skipped without it
 cp .env.example .env
 uv run ha-mcp-web
 ```

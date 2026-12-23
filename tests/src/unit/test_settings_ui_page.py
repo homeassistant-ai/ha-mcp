@@ -2,7 +2,7 @@
 
 The script and stylesheet ship as files beside the page and are injected
 inline; these tests compare the served page with the shipped files.
-The viewport tests drive real Chromium and skip without it.
+The viewport tests drive real Chromium; without it they skip, in CI they fail.
 """
 
 from __future__ import annotations
