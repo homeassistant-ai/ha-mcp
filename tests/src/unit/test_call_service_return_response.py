@@ -115,7 +115,10 @@ async def test_the_component_returns_a_confirmed_calls_response_once(
     assert response["context_id"]
     assert response["context"] == {"id": response["context_id"]}
     assert response["verified_state"] == "on"
-    assert "result" not in response
+    (record,) = response["result"]
+    assert (record["entity_id"], record["state"]) == (TARGET, "on")
+    assert "context" not in record
+    assert "last_changed" not in record
     assert _occurrences(response, "stdout") == 1, response
     assert "warnings" not in response, response
 
@@ -146,9 +149,9 @@ async def test_a_target_reported_again_after_its_write_still_confirms(
         domain="test", service="turn_on", entity_id=TARGET, return_response=True
     )
 
+    assert [record["entity_id"] for record in response["result"]] == [TARGET]
     assert response["verified_state"] == "on"
     assert response["service_response"] == SHELL_RESPONSE
-    assert "result" not in response
     assert _occurrences(response, "stdout") == 1, response
 
 
@@ -178,9 +181,10 @@ async def test_verbose_on_the_component_route_keeps_the_response_once(
         verbose=True,
     )
 
+    levels = [r["attributes"]["brightness"] for r in response["result"]]
+    assert levels == [10, 200]
     assert response["verified_state"] == "on"
     assert response["service_response"] == SHELL_RESPONSE
-    assert "result" not in response
     assert _occurrences(response, "stdout") == 1, response
 
 
@@ -198,7 +202,10 @@ async def test_the_component_returns_an_unconfirmed_calls_response_once(
 
     assert response["service_response"] == SHELL_RESPONSE
     assert response["context_id"]
-    assert "result" not in response
+    assert sorted(r["entity_id"] for r in response["result"]) == [
+        "light.x",
+        "light.y",
+    ]
     assert _occurrences(response, "stdout") == 1, response
     assert "warnings" not in response, response
 

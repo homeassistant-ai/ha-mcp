@@ -65,9 +65,6 @@ async def call_core_tool(
         )
     except (HomeAssistantError, probatio.Invalid) as err:
         return False, _raised(err)
-    except Exception as err:
-        _LOGGER.warning("Core tool %s raised", tool, exc_info=True)
-        return False, _raised(err)
     return not (result.error or "error" in result.data), dict(result.data)
 
 
@@ -113,8 +110,25 @@ async def _integration_search(
     return {"ok": ok, "answer" if ok else "error": answer}
 
 
+def _target_entity_ids(msg: dict[str, Any]) -> list[str]:
+    """The entity ids the call names, for the target-state fallback."""
+    target = msg.get("target")
+    raw = target.get("entity_id") if isinstance(target, dict) else None
+    if raw is None:
+        data = msg.get("data")
+        raw = data.get("entity_id") if isinstance(data, dict) else None
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if isinstance(raw, list):
+        return [item.strip() for item in raw if isinstance(item, str) and item.strip()]
+    return []
+
+
 async def _call_action(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Call Core's ``homeassistant__call_action`` tool as the command's user."""
+    from homeassistant.const import EVENT_STATE_CHANGED
+    from homeassistant.core import callback
+
     from .websocket_api.call_service import _refuse_reserved_domain
 
     domain, _, _ = msg["action"].partition(".")
@@ -124,8 +138,34 @@ async def _call_action(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         if key in msg:
             args[key] = msg[key]
     context = msg["ha_mcp_context"]
-    ok, answer = await call_core_tool(hass, context, "homeassistant__call_action", args)
-    return {"ok": ok, "answer": answer, "context_id": context.id}
+    changed: list[Any] = []
+
+    @callback
+    def _record(event: Any) -> None:
+        if event.context == context and (state := event.data["new_state"]):
+            changed.append(state)
+
+    unsub = hass.bus.async_listen(EVENT_STATE_CHANGED, _record)
+    try:
+        ok, answer = await call_core_tool(
+            hass, context, "homeassistant__call_action", args
+        )
+    finally:
+        unsub()
+    states = list(changed)
+    for entity_id in _target_entity_ids(msg):
+        post = hass.states.get(entity_id)
+        if post is not None and not any(post is state for state in states):
+            states.append(post)
+    changed_states = [
+        state.as_dict() for state in states if callable(getattr(state, "as_dict", None))
+    ]
+    return {
+        "ok": ok,
+        "answer": answer,
+        "context_id": context.id,
+        "changed_states": changed_states,
+    }
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

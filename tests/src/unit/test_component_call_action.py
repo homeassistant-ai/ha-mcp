@@ -43,7 +43,9 @@ async def test_call_action_dispatches_through_core_and_returns_context(
     assert result["context_id"]
     assert devices.targets() == ["light.kitchen"]
     assert devices.calls[0].data == {"brightness": 120}
-    assert any(event.context.id == result["context_id"] for event in events), [(e.context.as_dict(), result["context_id"]) for e in events]
+    assert any(event.context.id == result["context_id"] for event in events), [
+        (e.context.as_dict(), result["context_id"]) for e in events
+    ]
 
 
 @pytest.mark.usefixtures("core_apis")

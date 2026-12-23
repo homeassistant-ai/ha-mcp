@@ -37,7 +37,7 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     websocket_manager,
 )
-from ha_mcp.tools import tools_service
+from ha_mcp.tools import action_call, tools_service
 from ha_mcp.tools.component_api import INFO_COMMAND, get_component_caps, invalidate_caps
 from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_service import ServiceTools
@@ -120,7 +120,8 @@ async def test_a_confirmable_call_is_one_frame_and_confirms_the_target(
     assert (resp["success"], resp["verified_state"]) == (True, "on")
     assert "partial" not in resp
     assert "service_response" not in resp
-    assert "result" not in resp
+    (record,) = resp["result"]
+    assert (record["entity_id"], record["state"]) == ("light.a", "on")
     assert resp["entity_id"] == "light.a"
     assert resp["target"] == {"entity_id": "light.a"}
     assert resp["context_id"]
@@ -176,7 +177,7 @@ async def test_a_scene_call_is_dispatched_and_not_waited_on(
     assert resp["success"] is True
     assert "verified_state" not in resp
     assert "partial" not in resp
-    assert "result" not in resp
+    assert isinstance(resp["result"], list)
     lamp = hass.states.get("light.a")
     assert lamp is not None and lamp.state == "on"
     post.assert_not_awaited()
@@ -212,7 +213,7 @@ async def test_verbose_and_comma_targets_reach_the_component_without_a_wait(
         assert resp["verified_state"] == "on"
     else:
         assert "verified_state" not in resp
-    assert "result" not in resp
+    assert isinstance(resp["result"], list)
     post.assert_not_awaited()
     frames = seen[CALL_ACTION]
     assert [frame["action"] for frame in frames] == ["light.turn_on"]
@@ -370,7 +371,7 @@ async def test_a_missing_command_invalidates_the_probe(
     monkeypatch.delitem(hass.data["websocket_api"], CALL_ACTION)
 
     with (
-        patch.object(tools_service, "invalidate_caps", wraps=invalidate_caps) as drop,
+        patch.object(action_call, "invalidate_caps", wraps=invalidate_caps) as drop,
         _rest(component_core_client) as (post, _),
     ):
         resp = await _outcome(component_core_client)
