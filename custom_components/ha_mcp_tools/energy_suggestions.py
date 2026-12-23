@@ -22,7 +22,6 @@ from homeassistant.components.energy.data import EnergyManager, async_get_manage
 from homeassistant.components.frontend.storage import async_user_store
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import list_statistic_ids
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
@@ -34,39 +33,36 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-# The suggestion objects the function builds and the metadata field it filters
-# on; the module that holds both is energy_suggestions.ts.
-_MARKERS = ('tab:"electricity"', ".has_sum")
+_SOURCE = "src/data/energy_suggestions.ts"
 _USER_DATA_KEY = "energy"
 # The suggestion panel subscribes to the states of the statistics this filter
-# keeps; other energy panels set the same field.
-_PANEL_MARKERS = ("this._statisticIds=", "dismissed_suggestions")
+# keeps.
+_PANEL_SOURCE = "src/panels/config/energy/components/ha-energy-suggestions.ts"
 _PANEL_FILTER_RE = re.compile(r"this\._statisticIds=[\w$]+\.filter\(")
 _NOT_FOUND = "The installed frontend's energy meter suggestions were not found"
 
 
 def _exports(build: FrontendBuild) -> tuple[str, str, str] | None:
     """The module, its compute export and its slot map export."""
-    module_id = build.module_containing(*_MARKERS)
+    module_id = build.module_at(_SOURCE)
     if module_id is None:
         return None
     exported = build.module_exports(module_id)
-    compute = [n for n, d in exported.items() if all(m in d for m in _MARKERS)]
+    compute = [n for n, d in exported.items() if ".has_sum" in d]
     editors = [n for n, d in exported.items() if d.startswith("{") and "kind:" in d]
     if len(compute) != 1 or len(editors) != 1:
-        # The frontend changed its layout; a component update reads it.
-        raise HomeAssistantError(_NOT_FOUND)
+        return None
     return module_id, compute[0], editors[0]
 
 
-def _panel_states(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
+def _panel_states(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any] | None:
     """The states Settings > Energy hands the function: those of the statistics
-    its panel keeps, chosen by the panel's own filter."""
-    module_id = build.module_containing(*_PANEL_MARKERS)
+    its panel keeps, chosen by the panel's own filter; None without that filter."""
+    module_id = build.module_at(_PANEL_SOURCE)
     body = build.module_body(module_id) if module_id else ""
     found = _PANEL_FILTER_RE.search(body)
     if module_id is None or found is None:
-        raise HomeAssistantError(_NOT_FOUND)
+        return None
     keep = body[found.end() : _balanced_end(body, found.end() - 1) - 1]
     kept = build.run_expression(module_id, f"s=>s.filter({keep})", data["statistics"])
     ids = {meta["statistic_id"] for meta in kept}
@@ -75,13 +71,14 @@ def _panel_states(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
 
 def _suggest(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
     located = _exports(build)
-    if located is None:
+    states = _panel_states(build, data)
+    if located is None or states is None:
         return {
             "status": "unavailable",
             "reason": _NOT_FOUND,
         }
     module_id, compute, editors = located
-    data = {**data, "states": _panel_states(build, data)}
+    data = {**data, "states": states}
     # The panel computes every eligible meter, then lists those its user
     # dismissed apart; a stored id it no longer suggests (now configured, or
     # gone) is listed nowhere.
@@ -124,11 +121,7 @@ async def _energy_suggestions(
 ) -> dict[str, Any]:
     user_id = msg["ha_mcp_context"].user_id
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_get_definitions(hass, timeout=15)
-        if build is None:
-            raise HomeAssistantError(
-                "The installed frontend's code could not be loaded"
-            )
+        build = await cd.async_frontend_build(hass)
         data = await _inputs(hass, user_id)
         result: dict[str, Any] = await hass.async_add_executor_job(
             _suggest, build, data

@@ -538,7 +538,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Filter to specific domains (e.g. 'light,sensor' or "
-                    "['light','sensor']). None = all domains."
+                    "['light','sensor']). None = all domains. "
+                    "Does not narrow home_summaries, the system_summary totals "
+                    "or service_availability."
                 ),
             ),
         ] = None,
@@ -565,7 +567,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             int | None,
             Field(
                 default=None,
-                description="Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states.",
+                description="Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states. Also caps each home_summaries entry's entity_ids; its count stays complete.",
             ),
         ] = None,
         include_state: Annotated[
@@ -609,15 +611,20 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "Return only the specified top-level response keys to reduce response "
                     'size (e.g. ["system_info", "domain_stats"]). None = full response. '
                     "Available keys: success, system_summary, domain_stats, area_analysis, "
-                    "ai_insights, pagination, partial, warnings, device_types, "
+                    "ai_insights, home_summaries, pagination, partial, warnings, device_types, "
                     "service_availability, system_info, notification_count, notifications, "
                     "repair_count, dismissed_repair_count, repairs, repairs_error, "
                     "tool_discovery, settings_url, settings_url_hint, read_only_mode, "
                     "read_only_mode_hint, ha_mcp_update, mcp_client. Note: ``settings_url`` (stdio "
                     "mode), ``settings_url_hint`` (standalone HTTP/Docker mode), the "
                     "``read_only_mode`` / ``read_only_mode_hint`` pair (only while Read "
-                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies)"
+                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies),"
+                    " ``repairs_error`` (when the repairs read failed and a repairs"
+                    " key is asked for)"
                     " and ``mcp_client`` are emitted regardless of ``fields=`` projection."
+                    " ``dismissed_repair_count`` is only returned without the HA-MCP "
+                    "component; with it, dismissed repairs are not counted and are "
+                    "listed only with include_dismissed_repairs=True."
                 ),
             ),
         ] = None,
@@ -627,9 +634,25 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         Returns comprehensive system information at the requested detail level,
         including Home Assistant base_url, version, location, timezone, entity overview,
-        and active persistent notifications (if any).
-        Use 'minimal' (default) for most queries. Domain counts and states_summary
-        are always complete regardless of entity pagination.
+        and active persistent notifications (if any). With the HA-MCP component,
+        system_info also names the internal and external URL Home Assistant uses
+        (internal_url_in_use, external_url_in_use), ai_insights names the domains
+        the frontend can toggle and its sensor domains, home_summaries gives,
+        for each Home dashboard summary that has entity filters, the count and
+        entity_ids of the entities the dashboard selects, whatever their state
+        (the summary card counts only some states), and a statistics repair
+        carries statistics_issue, the frontend's strings, each an ICU message
+        ("text") with the "values" for its placeholders, if any, and its fixes,
+        each an ha_manage_logs call.
+
+        Do not use this tool to inspect a known entity or a narrow set of entities.
+        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
+        ha_search with a domain or area filter. An unprojected overview collects
+        system-wide state, service, and registry data and can be expensive on large
+        Home Assistant installations.
+
+        Use it for a first picture of the whole home. Domain counts and
+        states_summary do not depend on entity pagination.
 
         Entities are listed by friendly_name, the legacy state attribute. A row
         also carries name where Home Assistant shows a different one, composed
@@ -637,14 +660,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         ha_mcp_tools component).
 
         Requests whose fields= are composed only of system_info, notification,
-        repair, or server metadata fields skip the unrelated state, service, and
-        registry reads.
-
-        Do not use this tool to inspect a known entity or a narrow set of entities.
-        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
-        ha_search with a domain or area filter. An unprojected overview collects
-        system-wide state, service, and registry data and can be expensive on large
-        Home Assistant installations.
+        repair, ai_insights, home_summaries or server metadata fields skip the
+        unrelated state, service, and registry reads.
 
         When the ha-mcp settings-UI sidecar is running (stdio mode, e.g. Claude
         Desktop / Claude Code) the response carries ``settings_url``, the local
@@ -699,6 +716,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             result = await self._collect_independent_overview(
                 requested_fields=recognized_fields,
                 detail_level=detail_level,
+                max_entities_per_domain=max_entities_per_domain,
+                domains_filter=parsed_domains,
                 include_notifications=include_notifications_bool,
                 include_dismissed_repairs=include_dismissed_repairs_bool,
             )
@@ -714,6 +733,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     offset=offset,
                     include_notifications=include_notifications_bool,
                     include_dismissed_repairs=include_dismissed_repairs_bool,
+                    requested_fields=(
+                        frozenset(requested_fields)
+                        if parsed_fields is not None
+                        else None
+                    ),
                 )
             )
 
@@ -751,6 +775,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         projected = project_fields(
             result,
             parsed_fields,
+            # A failed repairs read must not pass for "none pending".
+            extra_always_keep=frozenset({"repairs_error"}),
             available_fields=OVERVIEW_AVAILABLE_FIELDS,
         )
         sidecar_url = live_sidecar_url()

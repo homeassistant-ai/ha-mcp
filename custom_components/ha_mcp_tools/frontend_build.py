@@ -10,7 +10,10 @@ frontend code runs; Home Assistant data reaches the engine as JSON.
 
 from __future__ import annotations
 
+import json
 import re
+from bisect import bisect_right
+from collections.abc import Callable, Iterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -254,12 +257,44 @@ def _balanced_end(s: str, i: int) -> int:
 def _string_end(s: str, i: int) -> int:
     quote, j = s[i], i + 1
     while j < len(s) and s[j] != quote:
+        if quote == "`" and s.startswith("${", j):
+            end = _balanced_end(s, j + 1)
+            if end < 0:
+                return len(s)
+            j = end
+            continue
         j += 2 if s[j] == "\\" else 1
     return j + 1
 
 
+def _without_text(s: str) -> str:
+    """``s`` with each string emptied and each template literal reduced to the
+    code of its ``${}`` parts, so markup and prose are not read as names."""
+    out: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] not in "\"'`":
+            out.append(s[i])
+            i += 1
+            continue
+        end = _string_end(s, i)
+        out.append('""')
+        if s[i] == "`":
+            j = i + 1
+            while j < end - 1:
+                if s.startswith("${", j):
+                    close = _balanced_end(s, j + 1)
+                    out.append(f"+({_without_text(s[j + 2 : close - 1])})")
+                    j = close
+                else:
+                    j += 2 if s[j] == "\\" else 1
+        i = end
+    return "".join(out)
+
+
 def _expr_end(s: str, i: int) -> int:
-    """End of the expression at ``i``: the next top-level ``,`` or ``;``."""
+    """End of the expression at ``i``: the next top-level ``,`` or ``;``, or the
+    bracket that closes what holds it."""
     j = i
     while j < len(s):
         c = s[j]
@@ -271,7 +306,7 @@ def _expr_end(s: str, i: int) -> int:
         if c in "\"'`":
             j = _string_end(s, j)
             continue
-        if c in ",;":
+        if c in ",;)]}":
             return j
         j += 1
     return j
@@ -315,25 +350,34 @@ def _local_definition(body: str, name: str) -> str | None:
     return _ASYNC_DEPENDENCY_RE.sub(r"\1", body[m.end() : _expr_end(body, m.end())])
 
 
-_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 # Names the expression binds itself: parameters of its arrows (a default value
-# included, ``(t,r={})=>``) and its own declarations.
-_BOUND_RE = re.compile(
-    r"(?<![\w$.])([\w$]+)=>|(?:const|let|var)\s+([\w$]+)|\(([^()]*)\)=>"
-)
+# included, ``(t,r={})=>``) and its own declarations, ``const a=1,b=2``.
+_BOUND_RE = re.compile(r"(?<![\w$.])([\w$]+)=>|\(([^()]*)\)=>")
+_DECLARATION_RE = re.compile(r"(?<![\w$.])(?:const|let|var)\s+")
+_DECLARED_RE = re.compile(r"([\w$]+)(=(?![=>]))?")
 
 
 def _bound_names(code: str) -> set[str]:
     names: set[str] = set()
-    for single, declared, params in _BOUND_RE.findall(code):
-        names.update(n for n in (single, declared) if n)
+    for single, params in _BOUND_RE.findall(code):
+        names.add(single)
         names.update(part.split("=")[0].strip() for part in params.split(","))
+    for keyword in _DECLARATION_RE.finditer(code):
+        at = keyword.end()
+        while declared := _DECLARED_RE.match(code, at):
+            names.add(declared.group(1))
+            end = (
+                _expr_end(code, declared.end()) if declared.group(2) else declared.end()
+            )
+            if code[end : end + 1] != ",":
+                break
+            at = end + 1
     return names - {""}
 
 
 def _closure_locals(expr: str) -> list[str]:
     """Free names in a function expression, minus the names it binds and keys."""
-    code = _STRING_RE.sub('""', expr)
+    code = _without_text(expr)
     skip = _bound_names(code)
     names = []
     for m in re.finditer(r"(?<![\w$.])[A-Za-z_$][\w$]*", code):
@@ -354,6 +398,60 @@ def _closure_prelude(body: str, expr: str, aliases: dict[str, str]) -> list[str]
     ]
 
 
+_VLQ = {
+    char: value
+    for value, char in enumerate(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    )
+}
+
+
+def _source_path(name: str) -> str:
+    """A source map's name of a frontend file, from its ``src/`` on."""
+    return name[name.find("/src/") + 1 :].partition("?")[0]
+
+
+def _segments(mappings: str) -> Iterator[tuple[tuple[int, int], int]]:
+    """Each segment of a source map's ``mappings``: its (line, column) in the
+    built file and the index of the source it comes from."""
+    source = 0
+    for line, segments in enumerate(mappings.split(";")):
+        column = 0
+        for segment in filter(None, segments.split(",")):
+            fields: list[int] = []
+            value = shift = 0
+            for char in segment:
+                digit = _VLQ[char]
+                value |= (digit & 31) << shift
+                shift += 5
+                if not digit & 32:
+                    fields.append(-(value >> 1) if value & 1 else value >> 1)
+                    value = shift = 0
+            column += fields[0]
+            if len(fields) > 1:
+                source += fields[1]
+                yield (line, column), source
+
+
+def _module_starts(text: str) -> tuple[list[tuple[int, int]], list[str]]:
+    """The (line, column) of each module of a built file, and its id. A source
+    map counts columns in UTF-16 units."""
+    at: list[tuple[int, int]] = []
+    ids: list[str] = []
+    line = column = done = 0
+    for m in _MOD_RE.finditer(text):
+        passed = text[done : m.start()]
+        if newlines := passed.count("\n"):
+            line += newlines
+            column = 0
+            passed = passed[passed.rfind("\n") + 1 :]
+        column += len(passed.encode("utf-16-le")) // 2
+        done = m.start()
+        at.append((line, column))
+        ids.append(_module_id(m.group(1)))
+    return at, ids
+
+
 class FrontendBuild:
     """The webpack modules of one installed frontend build and an engine to run them."""
 
@@ -366,6 +464,8 @@ class FrontendBuild:
         self._modules: set[str] = set()
         self._expressions: set[str] = set()
         self._found: dict[tuple[str, ...], str | None] = {}
+        self._source_files: dict[str, list[tuple[Path, int]]] | None = None
+        self._located: dict[str, str | None] = {}
         self._index()
         self._engine = quickjs.Function("engine", _ENGINE_JS, own_executor=True)
         self._engine._threadpool.submit(
@@ -410,6 +510,42 @@ class FrontendBuild:
 
         It runs inside ``__init__``: a subclass sets the fields it fills here
         before calling ``super().__init__()``."""
+
+    def module_at(self, source: str) -> str | None:
+        """The id of the module built from the frontend's source file
+        ``source`` (``src/common/const.ts``), read from the build's source maps;
+        None when this build has no such file or spreads it over modules."""
+        if source not in self._located:
+            found = {
+                module_id
+                for path, index in self._files_with(source)
+                for module_id in self._modules_from(path, index)
+            }
+            self._located[source] = found.pop() if len(found) == 1 else None
+        return self._located[source]
+
+    def _files_with(self, source: str) -> list[tuple[Path, int]]:
+        if self._source_files is None:
+            files: dict[str, list[tuple[Path, int]]] = {}
+            for path in sorted(set(self._module_file.values())):
+                for i, name in enumerate(self._source_map(path).get("sources", [])):
+                    files.setdefault(_source_path(name), []).append((path, i))
+            # Set once complete: reads run at the same time on several threads.
+            self._source_files = files
+        return self._source_files.get(source, [])
+
+    def _source_map(self, path: Path) -> dict[str, Any]:
+        file = path.with_name(f"{path.name}.map")
+        # A few chunks ship without a map.
+        return json.loads(file.read_text("utf-8")) if file.is_file() else {}
+
+    def _modules_from(self, path: Path, source: int) -> set[str]:
+        at, ids = _module_starts(path.read_text(encoding="utf-8"))
+        return {
+            ids[index]
+            for position, i in _segments(self._source_map(path)["mappings"])
+            if i == source and (index := bisect_right(at, position) - 1) >= 0
+        }
 
     def module_containing(self, *markers: str) -> str | None:
         """The id of the first module whose source holds every marker."""
@@ -485,6 +621,12 @@ class FrontendBuild:
             definition = _local_definition(body, local.group(1)) if local else None
             out[name] = definition or value
         return out
+
+    def export_where(self, module_id: str, test: Callable[[str], bool]) -> str | None:
+        """The one export of the module whose code passes ``test``; None when
+        none or several do: the frontend changed its layout."""
+        names = [n for n, d in self.export_definitions(module_id).items() if test(d)]
+        return names[0] if len(names) == 1 else None
 
     def run_fetch(self, module_id: str, name: str, reply: Any) -> Any:
         """Await the frontend's fetch helper ``name`` of ``module_id`` on the
@@ -567,16 +709,18 @@ class FrontendBuild:
         aliases = _aliases(body)
         if depth > 10:
             raise ValueError("export dependency depth exceeded")
-        # Functions retain their import bindings even when invoked later by a
-        # different module. Only imports mentioned in this expression are needed.
-        bindings = {
-            name: module
-            for name, module in aliases.items()
-            if re.search(r"(?<![\w$.])" + re.escape(name) + r"\.", expr)
-        }
         # An exported function reads module locals only when called, after
         # this source is gone, so bind them now.
         prelude = _closure_prelude(body, expr, aliases) if op == "export" else []
+        # Functions retain their import bindings even when invoked later by a
+        # different module. Only imports this expression or the locals it
+        # pulls in mention are needed.
+        code = "".join(prelude) + expr
+        bindings = {
+            name: module
+            for name, module in aliases.items()
+            if re.search(r"(?<![\w$.])" + re.escape(name) + r"\.", code)
+        }
         for _ in range(40):
             src = "".join(prelude) + "return (" + expr + ")"
             out = self._js(op, {"src": src, "bindings": bindings, "key": key})

@@ -52,7 +52,6 @@ from .system_health_sections import (
     add_database_usage,
     add_health_labels,
     add_repair_data,
-    add_repair_texts,
     add_version_notices,
     parse_includes,
     read_integration_startup,
@@ -67,7 +66,7 @@ from .system_health_sections import (
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import filter_active_repairs, router_without_credentials
+from .util_helpers import core_repairs, frozen_repairs, router_without_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +87,7 @@ WS_SYSTEM_SNAPSHOT = "ha_mcp_tools/system_snapshot"
 @dataclass(frozen=True)
 class _SystemSnapshotSlices:
     """The component's ``system_snapshot`` slices, re-wrapped for the section
-    helpers that already unwrap the legacy ``{success, result}`` WS envelope
-    (mirrors ``ha_get_overview``'s ``_OverviewSlices`` in ``search/overview.py``).
+    helpers that already unwrap the legacy ``{success, result}`` WS envelope.
 
     ``config_entries`` / ``registry`` are wrapped in the ``{success, result}``
     envelope ``_fetch_dead_entities`` (via ``_ws_result_list``) already unwraps;
@@ -447,8 +445,10 @@ class SystemTools:
             Field(
                 description=(
                     "Comma-separated extra sections: 'repairs' (Repair items with "
-                    "the title, description and data the Repairs page shows, "
-                    "active only unless include_dismissed_repairs=True); "
+                    "the data the Repairs page reads and, with the HA-MCP component, "
+                    "Core's title and description, and a statistics repair's "
+                    "statistics_issue: its text (ICU messages with any values) "
+                    "and fixes; active only unless include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
                     "complete device records); "
@@ -851,9 +851,7 @@ class SystemTools:
 
         The entities, states and config entries come from one consistent
         in-process read instead of separate ``config_entries/get`` and registry
-        round-trips at different instants. Repairs are not read from it: Core's
-        ``repairs/list_issues`` also drops the issues of a disabled config entry,
-        and the component's slice does not.
+        round-trips at different instants. ``_fetch_repairs`` reads the repairs.
 
         No component, a command error/timeout, or a malformed slice falls back
         to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
@@ -894,31 +892,33 @@ class SystemTools:
     async def _fetch_repairs(
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
-        """Fetch repair issues from Home Assistant's ``repairs/list_issues``.
-
-        Core's own serialization and filter: active issues, without those of a
-        disabled config entry. User-dismissed ("ignored") repairs are left out by
-        default, as on the HA Repairs page, and ``dismissed_count`` counts them
-        when there are any; ``include_dismissed=True`` also returns them. Each
-        issue gets the title and description the Repairs page shows.
+        """Fetch Home Assistant's repair issues with the ``data`` the Repairs
+        page reads: with the component ``core_repairs`` (Core's texts, a
+        statistics repair's ``statistics_issue``); without it ``frozen_repairs``,
+        ``dismissed_count`` counting the dismissed. Both omit dismissed ones
+        unless ``include_dismissed``. Core's raise is the section's ``error``,
+        a failed component command the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:
-            repairs_result = await ws_client.send_command("repairs/list_issues")
-            all_issues = (repairs_result.get("result") or {}).get("issues", [])
-            visible_issues = filter_active_repairs(
-                all_issues, include_dismissed=include_dismissed
-            )
-            repairs = {
-                "issues": visible_issues,
-                "count": len(visible_issues),
-            }
-            if dismissed_count := len(all_issues) - len(visible_issues):
+            reply = await core_repairs(self._client, include_ignored=include_dismissed)
+            if reply is None:
+                repairs_result = await ws_client.send_command("repairs/list_issues")
+                issues, dismissed_count, issue_warnings = await frozen_repairs(
+                    self._client,
+                    (repairs_result.get("result") or {}).get("issues", []),
+                    include_dismissed=include_dismissed,
+                )
+            elif "error" in reply:
+                raise HomeAssistantError(reply["error"])
+            else:
+                issues, issue_warnings = reply["issues"], reply["warnings"]
+                dismissed_count = 0
+            repairs = {"issues": issues, "count": len(issues)}
+            if dismissed_count:
                 repairs["dismissed_count"] = dismissed_count
-            if issue_warnings := [
-                *await add_repair_texts(self._client, visible_issues),
-                *await add_repair_data(ws_client, visible_issues),
-            ]:
+            issue_warnings += await add_repair_data(ws_client, issues)
+            if issue_warnings:
                 repairs["_warnings"] = issue_warnings
         except Exception as e:  # noqa: BLE001
             reraise_if_fatal(e)

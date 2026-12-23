@@ -211,24 +211,6 @@ def _call_no_arg(obj: Any, method: str) -> Any:
         return None
 
 
-def _iso(value: Any) -> Any:
-    """Serialize a datetime-ish value to an ISO string; pass through otherwise.
-
-    HA registry/state timestamps are ``datetime`` objects. The WS layer can
-    encode them, but the REST shapes the overview consumer mirrors carry ISO
-    strings, so normalize here for a stable wire contract.
-    """
-    if value is None:
-        return None
-    iso = getattr(value, "isoformat", None)
-    if callable(iso):
-        try:
-            return iso()
-        except Exception:  # pragma: no cover - defensive  # noqa: BLE001
-            return None
-    return value if isinstance(value, (str, int, float, bool)) else str(value)
-
-
 def _enum_value(value: Any) -> Any:
     """Unwrap a StrEnum-ish registry field (``entity_category``/``hidden_by``/…).
 

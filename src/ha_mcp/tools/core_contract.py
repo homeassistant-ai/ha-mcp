@@ -7,8 +7,10 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from ..visibility.model import VisibilityWire
 from .component_advice import component_unusable_warning, failed_component_remedies
 from .component_api import (
+    _fallback_allowed,
     component_failed,
     component_probe_auth_kind,
     component_supports,
@@ -98,6 +100,33 @@ async def energy_suggestions(client: Any) -> dict[str, Any]:
     )
 
 
+async def overview_insights(
+    client: Any, visibility: VisibilityWire | None
+) -> dict[str, Any]:
+    """The overview's ai_insights and Home summaries, from the installed
+    frontend, without the entities the ``visibility`` wire hides."""
+    return await _contract_bridge(
+        client,
+        "overview_insights",
+        {"visibility": visibility} if visibility else {},
+        "the frontend's answer for ai_insights and home_summaries",
+        absent_note="",
+    )
+
+
+async def statistics_issues(client: Any, issue_ids: list[str]) -> dict[str, Any]:
+    """For Core's sensor statistics repairs among ``issue_ids``, the Statistics
+    tab's issue text and the title, text and fixes of the frontend's statistics
+    dialog."""
+    return await _contract_bridge(
+        client,
+        "statistics_issues",
+        {"issue_ids": issue_ids},
+        "the frontend's text and fixes for statistics repairs",
+        absent_note="",
+    )
+
+
 async def _contract_bridge(
     client: Any,
     command: str,
@@ -137,6 +166,10 @@ async def _contract_bridge(
         if is_unknown_command(exc):
             invalidate_caps(client)
             component_failed(f"ha_mcp_tools/{command}", str(exc), exc)
+            return unavailable
+        if unavailable["reason"] and _fallback_allowed():
+            component_failed(f"ha_mcp_tools/{command}", str(exc), exc)
+            unavailable["reason"] = f"{feature} failed: {exc}. {absent_note}".rstrip()
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
         advice = (

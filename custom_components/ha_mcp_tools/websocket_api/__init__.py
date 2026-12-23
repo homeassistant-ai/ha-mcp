@@ -18,10 +18,9 @@ server uses them only when the component's version equals its own.
 * ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
   Core's assistants and stored exposure settings, and the checks of Core's own
   settings tool on a sensor's options. See ``entity_settings.py``.
-* ``ha_mcp_tools/overview`` — the raw in-process reads the server's
-  ``get_system_overview`` + ``ha_get_overview`` wrapper consume (states,
-  services, entity/device/area registries, ``hass.config``) in one call; the
-  server reads notifications and repairs from Core's own commands.
+* ``ha_mcp_tools/overview`` — returns in one call the in-process reads
+  ``ha_get_overview`` assembles: Core's states, the service names, and the entity and
+  area registry rows, each entity with the name and area Core resolves.
 * ``ha_mcp_tools/helpers_list`` — flow helpers
   (``ConfigEntry.options``/``title``/``entry_id``, never ``entry.data``), each
   with its current entity_id and name from the registry, for the server's
@@ -162,6 +161,15 @@ server uses them only when the component's version equals its own.
   function on Core's statistics, preferences and states and the connected
   user's dismissals, with its map of the field each slot fills. Read only. See
   ``energy_suggestions.py``.
+* ``ha_mcp_tools/overview_insights`` — the overview's controllable and
+  sensor domains and the Home dashboard's summaries, from the installed
+  frontend's own rules on Core's states, services and registries, without the
+  entities an optional ``visibility`` wire hides. Read only. See
+  ``overview_insights.py``.
+* ``ha_mcp_tools/statistics_issues`` — for Core's sensor statistics repairs,
+  the Statistics tab's issue text and the title, text and fixes of the
+  statistics dialog the Repairs page opens, from the installed build. Read
+  only. See ``statistics_issues.py``.
 * ``ha_mcp_tools/config_entry_health`` — each config entry's health as the
   integration health dialog rates it, computed by the installed frontend's own
   function on the entry, its registry rows and states and the Repairs, system
@@ -379,9 +387,11 @@ from .. import (
     history_page,
     loaded_config,
     log_time_window,
+    overview_insights,
     recorder_status,
     registry_name_search,
     scene_editor,
+    statistics_issues,
     supervisor_log,
     system_log_entries,
     todo_items,
@@ -447,12 +457,14 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     lookups,
     oauth_callbacks,
     overview,
+    overview_insights,
     recorder_status,
     registries,
     registry_name_search,
     scene_editor,
     search,
     services,
+    statistics_issues,
     supervisor_log,
     system,
     system_log_entries,

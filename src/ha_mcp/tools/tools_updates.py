@@ -685,7 +685,9 @@ class UpdateTools:
                 "(Supervisor's release channel), 'ignore_repair' (dismiss "
                 "Repairs issues, as the Repairs UI's Ignore does), "
                 "'unignore_repair' (show them again), or 'fix_repair' (run a "
-                "Repairs issue's fix flow, one step per call).",
+                "Repairs issue's fix flow, one step per call; a statistics "
+                "repair has none: with the HA-MCP component, run a fix from its "
+                "statistics_issue with ha_manage_logs).",
                 default="list",
             ),
         ] = "list",

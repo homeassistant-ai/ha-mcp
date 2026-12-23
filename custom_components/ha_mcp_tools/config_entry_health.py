@@ -31,9 +31,8 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-# The module that holds the health function: its attention sources and its
-# entry state ratings. The function is the export that reads Repairs issues.
-_MARKERS = ('["reauth","reconfigure"]', 'migration_error:"error"')
+# The file of the health function, which is its export that reads Repairs issues.
+_SOURCE = "src/data/config_entry_health.ts"
 # The dialog's inputs that Core's WebSocket API serves, each read through the
 # frontend's own fetch helper for that command (it lowercases log levels, for
 # one), as the dialog reads them.
@@ -48,15 +47,11 @@ _NOT_FOUND = "The installed frontend's config entry health was not found"
 
 def _export_with(build: FrontendBuild, module_id: str | None, marker: str) -> str:
     """The one export of ``module_id`` whose code holds ``marker``."""
-    names = (
-        [n for n, d in build.export_definitions(module_id).items() if marker in d]
-        if module_id
-        else []
-    )
-    if len(names) != 1:
+    name = build.export_where(module_id, lambda d: marker in d) if module_id else None
+    if name is None:
         # The frontend changed its layout; a component update reads it.
         raise HomeAssistantError(_NOT_FOUND)
-    return names[0]
+    return name
 
 
 def _fetched(build: FrontendBuild, replies: dict[str, Any]) -> dict[str, Any]:
@@ -73,7 +68,7 @@ def _fetched(build: FrontendBuild, replies: dict[str, Any]) -> dict[str, Any]:
 def _rate(
     build: FrontendBuild, entries: list[dict[str, Any]], replies: dict[str, Any]
 ) -> dict[str, Any]:
-    module_id = build.module_containing(*_MARKERS)
+    module_id = build.module_at(_SOURCE)
     if module_id is None:
         return {
             "status": "unavailable",
@@ -136,11 +131,7 @@ async def _config_entry_health(
     else:
         entries = hass.config_entries.async_entries()
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_get_definitions(hass, timeout=15)
-        if build is None:
-            raise HomeAssistantError(
-                "The installed frontend's code could not be loaded"
-            )
+        build = await cd.async_frontend_build(hass)
         inputs = [await _entry_inputs(hass, entry) for entry in entries]
         replies = {key: msg[key] for key in _FETCHED}
         result: dict[str, Any] = await hass.async_add_executor_job(
