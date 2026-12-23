@@ -92,10 +92,6 @@
     z-index: 10;
     box-shadow: var(--header-shadow);
     flex-shrink: 0;
-    /* The title and the two header selects are nowrap by nature; without a
-       shrinkable floor the row keeps its intrinsic width and pushes the page
-       wider than the viewport on a phone. */
-    min-width: 0;
   }
   .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
@@ -278,12 +274,12 @@
     margin-bottom: 12px; display: none;
     background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
-  .restart-notice.show { display: flex; align-items: center; gap: 12px; }
+  .restart-notice.show { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .restart-notice::before {
     background-color: var(--warning);
     -webkit-mask-image: var(--icon-warning); mask-image: var(--icon-warning);
   }
-  .restart-notice-text { flex: 1; }
+  .restart-notice-text { flex: 1 1 180px; min-width: 0; }
 
   /* ── BUTTONS ─────────────────────────────────────────────────────────── */
   /* HA's ha-button (webawesome): pill radius, sentence case (NOT uppercase),
@@ -292,7 +288,7 @@
     padding: 0 20px; height: 40px; border-radius: 9999px; border: none;
     background: var(--accent); color: #fff;
     font-family: inherit; font-weight: 500; font-size: 0.875rem;
-    cursor: pointer; flex-shrink: 0; transition: background 0.15s;
+    cursor: pointer; flex-shrink: 1; min-width: 0; max-width: 100%; transition: background 0.15s;
   }
   .restart-btn:hover { background: var(--accent-hover); }
   .restart-btn:disabled { opacity: 0.38; cursor: not-allowed; }
@@ -880,17 +876,17 @@
 
   /* ── THEME CONTROL (in header) ───────────────────────────────────────── */
   .theme-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-  .theme-control-label { font-size: 0.75rem; color: var(--header-text); opacity: 0.7; white-space: nowrap; }
+  .theme-control-label {
+    font-size: 0.75rem; color: var(--header-text); opacity: 0.7; white-space: nowrap;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  }
   .theme-toggle {
     background: color-mix(in srgb, var(--header-text) 12%, transparent);
     color: var(--header-text);
     border: 1px solid color-mix(in srgb, var(--header-text) 25%, transparent);
     border-radius: 4px;
     padding: 4px 8px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
-    /* A <select> defaults to the widest option it holds, which is what put the
-       header past the viewport edge; let it shrink and clip its own text. */
     min-width: 0;
-    max-width: 100%;
     text-overflow: ellipsis;
   }
   /* The closed control sits on the header and uses the header text colour, so
@@ -1018,36 +1014,26 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     The layout was desktop-only (label left, control right on one line). On a
-     phone the label + help + control were crammed into a sliver. Below 640px,
-     stack each setting row so the control sits on its own line under the help,
-     make text fields fill the width, tighten the page gutters, and drop the
-     decorative header icon. Nothing here changes hooks or semantics. */
+     Stack each setting row and tighten the page gutters. The toolbar keeps
+     Home Assistant's single 56px row: the title and selects may shrink, and
+     the two captions stay available to accessibility APIs without taking
+     space in the row. */
   @media (max-width: 640px) {
     main { padding: 0 12px 40px; }
-    .header { padding: 0 12px; }
+    .header { padding: 0 12px; gap: 8px; }
     .header-icon { display: none; }
     .header h1 { font-size: 1.0625rem; }
+    .header-actions { flex: 0 1 auto; gap: 8px; }
+    .theme-control { flex: 0 1 auto; }
+    .theme-control-label {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
+    .theme-toggle { flex: 0 1 auto; }
     .panel { padding-top: 20px; }
     .policy-pending-args { max-height: 30vh; }
 
-    /* Toolbar: the title and the two selects cannot share one 360px line. Let
-       the row wrap onto two lines and cap each selector at half the width so
-       a long label (Hebrew, German) cannot set the header's width again. */
-    .header {
-      height: auto;
-      flex-wrap: wrap;
-      gap: 8px;
-      padding: 8px 12px;
-    }
-    .header h1 { white-space: normal; }
-    .header-actions { flex-wrap: wrap; gap: 8px; width: 100%; }
-    .theme-control { flex: 1 1 0; }
-    .theme-toggle { flex: 1 1 auto; }
-
-    /* The tab strip uses negative page margins so its scroll edge runs from
-       screen edge to screen edge. On a phone the 12px gutter above is
-       narrower than that -16px, which alone pushed the page 4px wide. */
     .tabs { margin: 0 -12px; padding: 0 12px; }
 
     /* One control per line, aligned under its label + help. */
