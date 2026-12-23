@@ -12,7 +12,7 @@ are a real ``hass``'s.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -88,20 +88,20 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     redact: bool,
 ) -> None:
     """A redacted read saved back would store the placeholder over the value."""
-    call_service = AsyncMock(wraps=core_client.call_service)
-    monkeypatch.setattr(core_client, "call_service", call_service)
-
-    text, _ = await _call(
-        core_client,
-        monkeypatch,
-        "ha_call_service",
-        {
-            "domain": "persistent_notification",
-            "service": "create",
-            "data": {"message": REDACTED_SET},
-        },
-        redact=redact,
-    )
+    with patch.object(
+        core_client, "call_service", AsyncMock(wraps=core_client.call_service)
+    ) as call_service:
+        text, _ = await _call(
+            core_client,
+            monkeypatch,
+            "ha_call_service",
+            {
+                "domain": "persistent_notification",
+                "service": "create",
+                "data": {"message": REDACTED_SET},
+            },
+            redact=redact,
+        )
 
     assert "redaction placeholders at: data.message" in text
     call_service.assert_not_called()
