@@ -71,6 +71,7 @@ from .error_wording import (
     REFUSED_MAPPING,
     quotes_refused_options,
 )
+from .errors import ErrorCode, create_error_response
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -793,6 +794,37 @@ def _redact_listed_fields_of(result: Any) -> None:
             block.text = default_serializer(redacted)
 
 
+async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
+    """Refuse a write whose arguments carry a redaction placeholder, flag on or off.
+
+    A redacted read can come back as a write's arguments, and Home Assistant
+    would store the placeholder over the value it stands for. Read tools pass:
+    ``ha_report_issue`` quotes tool responses.
+    """
+    paths = sentinel_option_keys(context.message.arguments or {})
+    if not paths:
+        return
+    # Local imports: both modules import this one's package first.
+    from .read_only import is_read_safe
+    from .tools.helpers import raise_tool_error
+
+    ctx = getattr(context, "fastmcp_context", None)
+    tool = await ctx.fastmcp.get_tool(context.message.name) if ctx else None
+    if tool is not None and is_read_safe(tool):
+        return
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"arguments carry redaction placeholders at: {', '.join(paths)}. "
+            "Home Assistant would store them over the real values.",
+            suggestions=[
+                "Send the real values, or change only the other fields with the "
+                "tool's partial update (python_transform, patch or edits)."
+            ],
+        )
+    )
+
+
 class RedactSecretsMiddleware(Middleware):
     """Redact config credentials in every tool response, and scrub known
     secret values and the app options a refusal of them quotes from every tool
@@ -814,6 +846,7 @@ class RedactSecretsMiddleware(Middleware):
     async def on_call_tool(
         self, context: MiddlewareContext, call_next: CallNext
     ) -> Any:
+        await _refuse_redacted_arguments(context)
         try:
             result = await call_next(context)
         except Exception as exc:
