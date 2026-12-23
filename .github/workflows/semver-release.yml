@@ -36,21 +36,40 @@ env:
   PYTHON_VERSION: "3.14"
 
 jobs:
+  # The branch head once the run holds the lock, not the commit that started
+  # it: a run can queue behind another master writer, and semantic-release
+  # refuses to push from a commit master has left. Every job uses this one
+  # revision, so the release is the commit the checks saw.
+  resolve:
+    name: Resolve the revision to release
+    # Releases of this repository only; every other job depends on this one.
+    if: github.repository == 'homeassistant-ai/ha-mcp'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - name: Read the branch head
+        id: head
+        run: |
+          sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)
+          if [ -z "$sha" ]; then
+            echo "::error::Could not read the head of $GITHUB_REF."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Releasing $GITHUB_REF at $sha"
+
   # Check for changes since last release (skip if no changes)
   check-changes:
     name: Check for releasable changes
-    # Releases of this repository only; the release jobs depend on this one.
-    if: github.repository == 'homeassistant-ai/ha-mcp'
+    needs: resolve
     runs-on: ubuntu-latest
     outputs:
       has_changes: ${{ steps.check.outputs.has_changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The branch head when the job starts, not the commit that started
-          # the run. A run can queue behind another master writer, and
-          # semantic-release refuses to push from a commit master has left.
-          ref: ${{ github.ref }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
 
@@ -93,14 +112,12 @@ jobs:
   # Validate Docker build before committing to a release
   validate-docker:
     name: Validate Docker Build
-    # Releases of this repository only, like check-changes.
-    if: github.repository == 'homeassistant-ai/ha-mcp'
+    needs: resolve
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The branch head, as in check-changes.
-          ref: ${{ github.ref }}
+          ref: ${{ needs.resolve.outputs.sha }}
           persist-credentials: false
           submodules: true
 
@@ -117,7 +134,7 @@ jobs:
 
   # Semantic versioning and release creation
   semantic-release:
-    needs: [check-changes, validate-docker]
+    needs: [resolve, check-changes, validate-docker]
     if: needs.check-changes.outputs.has_changes == 'true'
     # This display name is load-bearing: sync-integration-mirror.yml's gate
     # matches the triggering run's jobs by this exact name to decide whether a
@@ -147,12 +164,23 @@ jobs:
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        # The branch head, as in check-changes.
+        # The branch, not the resolved commit: semantic-release pushes from
+        # a branch. The next step checks that it is still that commit.
         ref: ${{ github.ref }}
         fetch-depth: 0
         submodules: true
         # Priority: GitHub App token > RELEASE_TOKEN (PAT) > GITHUB_TOKEN
         token: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+    - name: Stop if the branch moved after the checks
+      env:
+        CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+      run: |
+        head=$(git rev-parse HEAD)
+        if [ "$head" != "$CHECKED_SHA" ]; then
+          echo "::error::The branch moved from $CHECKED_SHA to $head after the checks ran; run the release again."
+          exit 1
+        fi
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:

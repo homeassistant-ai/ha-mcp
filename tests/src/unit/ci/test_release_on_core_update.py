@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 import yaml
 
+from ._ratchet_repo import commit
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
 _CONSTANTS = _REPO_ROOT / "tests" / "test_constants.py"
@@ -92,21 +94,79 @@ def test_only_a_new_monthly_core_starts_a_stable_release(
         assert _job()["permissions"]["actions"] == "write"
 
 
-def test_the_release_runs_on_the_branch_head_not_the_dispatch_commit() -> None:
+def _release_job_steps() -> dict[str, list[dict[str, Any]]]:
+    jobs = _workflow("semver-release.yml")["jobs"]
+    return {job_id: job.get("steps", []) for job_id, job in jobs.items()}
+
+
+def _checkout_refs() -> dict[str, str | None]:
+    """The ``ref`` of each release job's checkout, by job."""
+    return {
+        job_id: step.get("with", {}).get("ref")
+        for job_id, steps in _release_job_steps().items()
+        for step in steps
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    }
+
+
+def _moved_branch_guard() -> dict[str, Any]:
+    (guard,) = (
+        step
+        for step in _release_job_steps()["semantic-release"]
+        if "CHECKED_SHA" in step.get("env", {})
+    )
+    return guard
+
+
+def test_the_release_never_runs_on_the_commit_that_started_the_run() -> None:
     """The push that moves the pin also starts the dev app publish, which
     holds the master-write lock first and then moves master. A checkout
     without ``ref`` would release the commit before that, and semantic-release
     refuses to push from it."""
-    checkouts = [
-        step
-        for job in _workflow("semver-release.yml")["jobs"].values()
-        for step in job.get("steps", [])
-        if str(step.get("uses", "")).startswith("actions/checkout@")
-    ]
+    refs = _checkout_refs()
 
-    assert checkouts
-    for step in checkouts:
-        assert step["with"].get("ref") == "${{ github.ref }}"
+    assert all(refs.values())
+    # semantic-release pushes from a branch; a commit checkout is detached.
+    assert refs["semantic-release"] == "${{ github.ref }}"
+
+
+def test_the_release_is_the_revision_the_checks_saw() -> None:
+    """A pull request merged between the checks and the release must not be
+    released on checks that never saw it: a forced patch would cover a
+    breaking change."""
+    refs = _checkout_refs()
+    checked = {ref for job_id, ref in refs.items() if job_id != "semantic-release"}
+
+    assert len(checked) == 1
+    assert _moved_branch_guard()["env"]["CHECKED_SHA"] in checked
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_a_branch_that_moved_after_the_checks_stops_the_release(
+    tmp_path: Path, moved: bool
+) -> None:
+    """The release job checks out the branch, which may be ahead of the checks."""
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    for name in ("checked", "merged")[: 2 if moved else 1]:
+        (tmp_path / name).write_text(name, encoding="utf-8")
+        subprocess.run(["git", "add", name], cwd=tmp_path, check=True)
+        commit(tmp_path)
+    first = subprocess.run(
+        ["git", "rev-list", "--max-parents=0", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", _moved_branch_guard()["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "CHECKED_SHA": first},
+        check=False,
+    )
+
+    assert (result.returncode != 0) is moved
 
 
 def test_an_unreadable_core_pin_fails_the_run(tmp_path: Path) -> None:
