@@ -2,23 +2,29 @@
 
 The script and stylesheet ship as files beside the page and are injected
 inline; these tests compare the served page with the shipped files.
-The viewport regression drives real Chromium; install it once before the
-local run with ``uv run playwright install chromium``.
+The viewport tests drive real Chromium and skip without it.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from importlib.resources import files
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from playwright.sync_api import sync_playwright
+from starlette.requests import Request
 
 from ha_mcp.settings_ui import MANDATORY_TOOLS, render_settings_html
 from ha_mcp.transforms import DEFAULT_PINNED_TOOLS
 
+from ._js_harness import missing_dep
 from ._settings_ui_app import settings_world as settings_world
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Page
 
 _SHIPPED = files("ha_mcp.settings_ui")
 _PANELS = (
@@ -218,35 +224,78 @@ class TestNarrowLayout:
         end = declarations.get(f"{prop}-inline-end", end)
         return float(start.removesuffix("px")), float(end.removesuffix("px"))
 
-    def test_header_controls_stay_inside_a_phone_viewport(self, page: str) -> None:
-        """The title and selects must not push the page sideways on a phone."""
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(args=["--no-sandbox"])
-            try:
-                document = browser.new_page(viewport={"width": 320, "height": 800})
-                document.set_content(
-                    re.sub(r"<script>.*?</script>", "", page, flags=re.S)
-                )
-                layout = document.evaluate("""() => {
-                    const controls = [...document.querySelectorAll('.header select')];
-                    return {
-                        viewport: document.documentElement.clientWidth,
-                        page: document.documentElement.scrollWidth,
-                        controls: controls.map((control) => {
-                            const rect = control.getBoundingClientRect();
-                            return {left: rect.left, right: rect.right};
-                        }),
-                    };
-                }""")
-            finally:
-                browser.close()
+    @pytest.fixture
+    def phone(self) -> Iterator[Page]:
+        """The served page, script included, in Chromium at a 320px viewport.
 
-        assert layout["page"] <= layout["viewport"]
-        assert layout["controls"]
-        assert all(
-            0 <= control["left"] <= control["right"] <= layout["viewport"]
-            for control in layout["controls"]
+        In German: its longer theme option widens the page as soon as
+        ``.header-actions`` cannot shrink, which the English one does not.
+        """
+        page = render_settings_html(
+            Request({"type": "http", "headers": [], "query_string": b"ha_lang=de"})
         )
+        url = "http://settings.test/mcp/settings"
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            missing_dep("playwright not installed — run `uv sync --group dev`")
+        with sync_playwright() as playwright:
+            if not Path(playwright.chromium.executable_path).is_file():
+                missing_dep(
+                    "Chromium not installed — run `uv run playwright install "
+                    "chromium` to enable the viewport tests"
+                )
+            with playwright.chromium.launch(args=["--no-sandbox"]) as browser:
+                document = browser.new_page(viewport={"width": 320, "height": 800})
+                document.route(
+                    "**/*",
+                    lambda route: (
+                        route.fulfill(body=page, content_type="text/html")
+                        if route.request.url == url
+                        else route.abort()
+                    ),
+                )
+                document.goto(url)
+                yield document
+
+    @staticmethod
+    def _overflow(document: Page) -> int:
+        return int(
+            document.evaluate(
+                "() => document.documentElement.scrollWidth"
+                " - document.documentElement.clientWidth"
+            )
+        )
+
+    def test_header_controls_stay_inside_a_phone_viewport(self, phone: Page) -> None:
+        """The title and selects must not push the page sideways on a phone."""
+        # The page's script fills the language select; empty, it is narrow
+        # enough to fit whatever the stylesheet says.
+        assert phone.locator("#languageToggle option").count() > 1
+
+        assert self._overflow(phone) <= 0
+        for control in phone.locator(".header select").all():
+            box = control.bounding_box()
+            assert box is not None
+            assert box["x"] >= 0
+            assert box["x"] + box["width"] <= 320
+
+    def test_a_failed_restart_message_stays_inside_its_button(
+        self, phone: Page
+    ) -> None:
+        """The restart banner fits a phone, and its button grows with its text."""
+        text_overflow = phone.evaluate("""() => {
+            document.getElementById('restartNotice').classList.add('show');
+            const button = document.getElementById('restartBtn');
+            button.style.display = '';
+            button.textContent = t('errors.server_not_back');
+            const text = document.createRange();
+            text.selectNodeContents(button);
+            return text.getBoundingClientRect().height - button.clientHeight;
+        }""")
+
+        assert text_overflow <= 0
+        assert self._overflow(phone) <= 0
 
     @pytest.mark.parametrize("width", ["desktop", "phone"])
     def test_the_tab_strip_uses_the_page_gutter(self, width: str) -> None:
