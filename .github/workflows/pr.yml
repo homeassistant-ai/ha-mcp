@@ -559,6 +559,11 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Install Chromium for viewport regression tests
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: "0"
+      run: uv run playwright install --with-deps chromium
+
     - name: Install JS test dependencies (jsdom, esbuild)
       # `npm ci` enforces package-lock.json — same reproducibility
       # discipline as uv.lock on the Python side. setup-node caches npm's

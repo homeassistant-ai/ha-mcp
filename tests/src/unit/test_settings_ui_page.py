@@ -11,6 +11,7 @@ import re
 from importlib.resources import files
 
 import pytest
+from playwright.sync_api import sync_playwright
 
 from ha_mcp.settings_ui import MANDATORY_TOOLS, render_settings_html
 from ha_mcp.transforms import DEFAULT_PINNED_TOOLS
@@ -189,8 +190,8 @@ class TestPolicyScopeNotice:
         assert "ha_call_service" in notice
 
 
-class TestTabStripGutters:
-    """#3472: the strip's negative margin must cancel the page gutter."""
+class TestNarrowLayout:
+    """#3472: the toolbar and tab strip must stay within the viewport."""
 
     @staticmethod
     def _declarations(css: str, selector: str) -> dict[str, str]:
@@ -206,6 +207,48 @@ class TestTabStripGutters:
                     merged[prop.strip()] = value.strip()
         return merged
 
+    @staticmethod
+    def _inline_lengths(declarations: dict[str, str], prop: str) -> tuple[float, float]:
+        values = declarations.get(f"{prop}-inline", declarations[prop]).split()
+        start = values[1] if len(values) > 1 else values[0]
+        end = values[3] if len(values) > 3 else start
+        start = declarations.get(f"{prop}-inline-start", start)
+        end = declarations.get(f"{prop}-inline-end", end)
+        return float(start.removesuffix("px")), float(end.removesuffix("px"))
+
+    def test_header_controls_stay_inside_a_phone_viewport(
+        self, page: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The title and selects must not push the page sideways on a phone."""
+        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", "0")
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(args=["--no-sandbox"])
+            try:
+                document = browser.new_page(viewport={"width": 320, "height": 800})
+                document.set_content(
+                    re.sub(r"<script>.*?</script>", "", page, flags=re.S)
+                )
+                layout = document.evaluate("""() => {
+                    const controls = [...document.querySelectorAll('.header select')];
+                    return {
+                        viewport: document.documentElement.clientWidth,
+                        page: document.documentElement.scrollWidth,
+                        controls: controls.map((control) => {
+                            const rect = control.getBoundingClientRect();
+                            return {left: rect.left, right: rect.right};
+                        }),
+                    };
+                }""")
+            finally:
+                browser.close()
+
+        assert layout["page"] <= layout["viewport"]
+        assert layout["controls"]
+        assert all(
+            0 <= control["left"] <= control["right"] <= layout["viewport"]
+            for control in layout["controls"]
+        )
+
     @pytest.mark.parametrize("width", ["desktop", "phone"])
     def test_the_tab_strip_uses_the_page_gutter(self, width: str) -> None:
         css = _shipped_stylesheet()
@@ -218,7 +261,9 @@ class TestTabStripGutters:
         main = self._declarations(css, "main")
         tabs = self._declarations(css, ".tabs")
 
-        gutter = re.search(r"0 (\d+px)", main["padding"])
-        assert gutter is not None
-        assert tabs["margin"] == f"0 -{gutter[1]}"
-        assert tabs["padding"] == f"0 {gutter[1]}"
+        assert self._inline_lengths(tabs, "margin") == tuple(
+            -gutter for gutter in self._inline_lengths(main, "padding")
+        )
+        assert self._inline_lengths(tabs, "padding") == self._inline_lengths(
+            main, "padding"
+        )
