@@ -1,6 +1,7 @@
 name: SemVer Release
 
-# Stable releases twice a month + manual urgent releases from master
+# Stable releases twice a month, on a new monthly Home Assistant Core
+# (dispatched by release-on-core-update.yml), and manual urgent releases from master
 # Normal commits to master only create dev releases (via publish-dev.yml)
 on:
   schedule:

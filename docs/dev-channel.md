@@ -14,7 +14,7 @@ The dev channel gives early access to features, bug fixes, and improvements as s
 | Channel | When Updated | Package/Tag |
 |---------|--------------|-------------|
 | **Dev** | Every push to master | `ha-mcp-dev` / `:dev` |
-| **Stable** | 1st and 15th of each month (10:00 UTC) | `ha-mcp` / `:latest` |
+| **Stable** | 1st and 15th of each month (10:00 UTC), and after each monthly Home Assistant release | `ha-mcp` / `:latest` |
 
 **Docker tags at a glance** (image `ghcr.io/homeassistant-ai/ha-mcp`):
 
@@ -167,7 +167,7 @@ The dev channel is available as a **separate app (add-on)** in the Home Assistan
 | **Name** | Home Assistant MCP Server | Home Assistant MCP Server (Dev) |
 | **Slug** | `ha_mcp` | `ha_mcp_dev` |
 | **Stage** | Stable | Experimental |
-| **Updates** | 1st and 15th of each month | Every master push |
+| **Updates** | 1st and 15th of each month, and after each monthly Home Assistant release | Every master push |
 
 **Can I run both?** Yes. You can install both apps at the same time. They use different slugs and configuration.
 
