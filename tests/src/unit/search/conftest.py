@@ -3,6 +3,8 @@ installed frontend's own code, and indexing it for every test takes seconds."""
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
 
 from .._card_definitions_core import cd, real_definitions
@@ -18,4 +20,6 @@ def search_definitions() -> cd.CardDefinitions:
 def _shared_frontend_build(
     search_definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cd, "_definitions", search_definitions)
+    monkeypatch.setattr(
+        cd, "async_get_definitions", AsyncMock(return_value=search_definitions)
+    )

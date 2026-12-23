@@ -391,7 +391,7 @@ async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
         raise error("out of memory")
 
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(search_definitions, "_js", fail)
+    monkeypatch.setattr(search_definitions, "run_expression", fail)
 
     result = await search(query="lamp", result_fields=["entity_id", "is_group"])
 
@@ -413,12 +413,14 @@ async def test_a_frontend_that_does_not_load_leaves_cores_answer_and_says_so(
 
 
 async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant,
+    search: Search,
+    search_definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A frontend update can move or rename what the search looks for."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(search_sources, "_MARKERS", ("no such code",))
-    monkeypatch.setattr(search_sources, "_MEMBERS_MARKERS", ("no such code",))
+    monkeypatch.setattr(search_definitions, "module_containing", lambda *_: None)
 
     result = await search(query="lamp", result_fields=["entity_id", "is_group"])
 
@@ -541,11 +543,11 @@ async def test_one_search_gives_the_frontend_one_deadline(
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     deadlines: list[float] = []
 
-    async def late(_hass: Any, deadline: float, *_: Any) -> None:
-        deadlines.append(deadline)
+    def late(when: float) -> None:
+        deadlines.append(when)
         raise TimeoutError
 
-    monkeypatch.setattr(search_sources, "_in_frontend", late)
+    monkeypatch.setattr(search_sources.asyncio, "timeout_at", late)
 
     result = await search(query="lamp", result_fields=["entity_id", "is_group"])
 

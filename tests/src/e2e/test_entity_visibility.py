@@ -276,14 +276,15 @@ async def test_visibility_allowlist_keeps_allowed_visible_and_deny_wins(
     allowlisted entity stays visible while an unlisted one is hidden, and deny
     wins over an allow match (so a restrict-mode-hides-everything regression could
     not pass this)."""
-    allowed_id = "input_boolean.zzvis_allowlisted_e2e"
-    allowed_query = "zzvis_allowlisted_e2e"
+    # Unlike names: the search also finds close spellings.
+    allowed_id = "input_boolean.kwolbat_permitted"
+    allowed_query = "kwolbat_permitted"
     unlisted_id = "input_boolean.zzvis_unlisted_e2e"
     unlisted_query = "zzvis_unlisted_e2e"
 
     r1 = await mcp_client.call_tool(
         "ha_config_set_helper",
-        {"helper_type": "input_boolean", "name": "Zzvis Allowlisted E2E"},
+        {"helper_type": "input_boolean", "name": "Kwolbat Permitted"},
     )
     assert_mcp_success(r1, "Create allowlisted probe")
     r2 = await mcp_client.call_tool(
