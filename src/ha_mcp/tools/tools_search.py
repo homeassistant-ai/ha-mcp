@@ -26,7 +26,7 @@ from .helpers import (
     register_tool_methods,
 )
 from .response_helpers import project_fields
-from .search.arguments import _SEARCH_TIMEOUT, _reply_wait, _search_list
+from .search.arguments import _reply_wait, _search_list
 from .search.component import ComponentSearchMixin
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
@@ -343,7 +343,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 le=300,
                 description="Seconds the component gives Home Assistant's frontend code for matching names and applying filters. A run stopped there answers `partial: True`: a name search keeps what Home Assistant's core found, unapplied filters list no entity.",
             ),
-        ] = _SEARCH_TIMEOUT,
+        ] = 20,
         reply_timeout: Annotated[
             int | None,
             Field(

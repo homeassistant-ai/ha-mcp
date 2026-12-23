@@ -5,8 +5,7 @@ from ...errors import create_validation_error
 from ..coercion import parse_string_list_param
 from ..helpers import raise_tool_error
 
-# Seconds; the margin is for the component's work besides the frontend's code.
-_SEARCH_TIMEOUT = 20
+# Seconds, for the component's work besides the frontend's code.
 _REPLY_MARGIN = 10
 
 
