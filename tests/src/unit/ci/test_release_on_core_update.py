@@ -267,41 +267,69 @@ def test_a_run_whose_commit_another_run_released_does_not_release_again(
     assert steps["check"]["if"] == "steps.superseded.outputs.tag == ''"
 
 
+# ``gh api`` answers for the attempts of run 1 of owner/repo that have a file,
+# and fails for any other repository, run or attempt.
+_ATTEMPTS_STUB = """gh() {
+  for last; do :; done
+  case "$2" in
+    repos/owner/repo/actions/runs/1/attempts/*) ;;
+    *) return 1 ;;
+  esac
+  attempt=${2#*/attempts/}
+  jq -r "$last" "attempt-${attempt%%/*}.json"
+}
+"""
+
+
 @pytest.mark.parametrize(
-    ("earlier_attempt", "fails"), [("success", True), ("skipped", False)]
+    ("earlier_attempts", "fails"),
+    [
+        (["success"], True),
+        # The job pushes the tag before its later steps can fail.
+        (["failure"], True),
+        (["skipped"], False),
+        # The attempt before the last one is not the only one that counts.
+        (["success", "skipped"], True),
+    ],
 )
 def test_a_full_rerun_fails_only_when_this_run_released(
-    tmp_path: Path, earlier_attempt: str, fails: bool
+    tmp_path: Path, earlier_attempts: list[str], fails: bool
 ) -> None:
     """Rerunning every job of a run that released would skip the release, the
     app build and the publish and still end green, so that rerun fails; a
     rerun of only the failed jobs keeps the release job's result. A rerun of
-    a run that never released, whose commit another run released since, has
-    nothing to do and still skips."""
+    a run that never ran its release job, whose commit another run released
+    since, has nothing to do and still skips."""
     started, head = _commits(tmp_path, 2)
     _git(tmp_path, "tag", "v1.0.0", head)
-    jobs = [{"name": "Semantic Release", "conclusion": earlier_attempt}]
-    (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    for number, conclusion in enumerate(earlier_attempts, start=1):
+        jobs = {"jobs": [{"name": "Semantic Release", "conclusion": conclusion}]}
+        (tmp_path / f"attempt-{number}.json").write_text(
+            json.dumps(jobs), encoding="utf-8"
+        )
     steps = {step.get("id"): step for step in _release_job_steps()["check-changes"]}
     output = tmp_path.with_suffix(".output")
     output.touch()
-    stub = 'gh() { for last; do :; done; jq -r "$last" jobs.json; }\n'
 
     result = subprocess.run(
-        ["bash", "-e", "-c", stub + steps["superseded"]["run"]],
+        ["bash", "-e", "-c", _ATTEMPTS_STUB + steps["superseded"]["run"]],
         cwd=tmp_path,
         env={
             **os.environ,
             "GITHUB_SHA": started,
             "GITHUB_REPOSITORY": "owner/repo",
             "GITHUB_RUN_ID": "1",
-            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_RUN_ATTEMPT": str(len(earlier_attempts) + 1),
             "GITHUB_OUTPUT": str(output),
         },
+        capture_output=True,
+        text=True,
         check=False,
     )
 
-    assert (result.returncode != 0) is fails
+    assert (result.returncode != 0) is fails, result.stderr
+    # A failure is the guard's own, not the stub refusing a wrong endpoint.
+    assert ("::error::" in result.stdout) is fails
     outputs = output.read_text(encoding="utf-8").split()
     assert outputs == ([] if fails else ["tag=v1.0.0"])
 

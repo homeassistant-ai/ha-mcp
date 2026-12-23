@@ -154,8 +154,10 @@ jobs:
             for attempt in $(seq 1 $((GITHUB_RUN_ATTEMPT - 1))); do
               released=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt/jobs?per_page=100" \
                 --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
-              if [ "$released" = success ]; then
-                echo "::error::Attempt $attempt of this run released $tag, and a rerun of all jobs cannot finish that release. Publish what is still missing by dispatching its workflow: addon-publish.yml and _update-addon-config.yml with the version, release-publish.yml, deploy.yml."
+              # The job pushes the tag before its later steps, so a failed
+              # release job may have released as well.
+              if [ -n "$released" ] && [ "$released" != skipped ]; then
+                echo "::error::The release job of attempt $attempt of this run ended with $released, and $tag holds this run's commit. A rerun of all jobs cannot finish that release. Publish what is still missing by dispatching its workflow: addon-publish.yml and _update-addon-config.yml with the version, release-publish.yml, deploy.yml."
                 exit 1
               fi
             done
