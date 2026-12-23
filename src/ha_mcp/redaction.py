@@ -213,6 +213,31 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     )
 
 
+def _listed_field_names() -> frozenset[str]:
+    """The names listed without a scope, which also name a field of any response."""
+    return frozenset(name for scope, name in _listed_entries() if not scope)
+
+
+def redact_listed_fields(obj: Any, names: frozenset[str]) -> tuple[Any, bool]:
+    """Copy of ``obj`` with the value under every key in ``names`` replaced by a
+    sentinel, and whether any was. The value itself is not looked for elsewhere."""
+    if isinstance(obj, list):
+        items = [redact_listed_fields(item, names) for item in obj]
+        return [item for item, _ in items], any(hit for _, hit in items)
+    if not isinstance(obj, dict):
+        return obj, False
+    out: dict[Any, Any] = {}
+    changed = False
+    for key, value in obj.items():
+        if key in names:
+            out[key] = sentinel_replacement(value)
+            changed = changed or out[key] != value
+        else:
+            out[key], hit = redact_listed_fields(value, names)
+            changed = changed or hit
+    return out, changed
+
+
 def _schema_names(schema: Any) -> set[str]:
     names: set[str] = set()
     for entry in _iter_schema_entries(schema):
@@ -722,6 +747,28 @@ def scrub_known_secrets(text: str) -> str:
     return scrub_text(text, with_serialized_variants(known_secret_values()))
 
 
+def _redact_listed_fields_of(result: Any) -> None:
+    """Redact the listed fields in a tool result's structured content and in
+    each text block that holds JSON."""
+    names = _listed_field_names()
+    if not names:
+        return
+    structured = getattr(result, "structured_content", None)
+    if structured is not None:
+        result.structured_content, _ = redact_listed_fields(structured, names)
+    for block in getattr(result, "content", None) or []:
+        text = getattr(block, "text", None)
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            continue
+        redacted, changed = redact_listed_fields(parsed, names)
+        if changed:
+            block.text = default_serializer(redacted)
+
+
 class RedactSecretsMiddleware(Middleware):
     """Redact config credentials in every tool response, and scrub known
     secret values and the app options a refusal of them quotes from every tool
@@ -761,6 +808,7 @@ class RedactSecretsMiddleware(Middleware):
         if not redaction_enabled():
             return result
         await self._redact_config_credentials(result)
+        _redact_listed_fields_of(result)
         secrets = with_serialized_variants(known_secret_values())
         for block in getattr(result, "content", None) or []:
             text = getattr(block, "text", None)
