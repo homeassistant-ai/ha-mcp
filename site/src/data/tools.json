@@ -2,12 +2,12 @@
   {
     "name": "ha_get_app",
     "title": "Get Apps (add-ons)",
-    "description": "Get installed or available Home Assistant apps (add-ons), or details for one.\n\nDo not use this tool to change app state or configuration; use\n``ha_manage_app``. Use ``slug`` for details, ``source=\"installed\"`` for an\ninventory, ``source=\"available\"`` for store discovery, or\n``source=\"registries\"`` for the container registry logins.\n\nRequires Home Assistant OS or Supervised.",
+    "description": "Get installed or available Home Assistant apps (add-ons), or details for one.\n\nDo not use this tool to change app state or configuration; use\n``ha_manage_app``. Use ``slug`` for details, ``source=\"installed\"`` for an\ninventory, ``source=\"available\"`` for store discovery, or\n``source=\"registries\"`` for the container registry logins.\n\nRows are Supervisor's own: ``version`` is the installed version (null for\na store app that is not installed), ``version_latest`` the one an install\nor update brings.\n\nRequires Home Assistant OS or Supervised.",
     "inputSchema": {
       "properties": {
         "source": {
           "type": "Literal['installed', 'available', 'registries'] | None",
-          "description": "App (add-on) source. 'registries' lists the container registries Supervisor holds a login for (hostname and username). Rows are Supervisor's own: 'version' is the installed version (null for a store app that is not installed) and 'version_latest' the one an install or update brings.",
+          "description": "App (add-on) source. 'registries' lists the container registries Supervisor holds a login for (hostname and username). Ignored with slug.",
           "default": null
         },
         "slug": {
@@ -17,22 +17,22 @@
         },
         "include_stats": {
           "type": "bool",
-          "description": "Include CPU/memory usage statistics (only for source='installed')",
+          "description": "Include each app's CPU, memory, network and disk statistics; warnings give Supervisor's reason for an app without any (only for source='installed', not with slug)",
           "default": false
         },
         "repository": {
           "type": "str | None",
-          "description": "Filter by repository slug, e.g., 'core', 'community' (only for source='available')",
+          "description": "Filter by repository slug, as the result's 'repositories' lists them (only for source='available', not with slug)",
           "default": null
         },
         "query": {
           "type": "str | None",
-          "description": "App (add-on) name/description filter (only for source='available')",
+          "description": "App (add-on) name/description filter (only for source='available', not with slug)",
           "default": null
         },
         "include": {
           "type": "list[Literal['changelog', 'documentation', 'availability', 'options_check']] | None",
-          "description": "Only with slug: more of Supervisor's data on the app. 'changelog' and 'documentation' are the app's own Markdown; 'availability' says whether it can be installed on this system and Supervisor's reason when not; 'options_check' is Supervisor's check of the saved options. Needs the ha_mcp_tools component.",
+          "description": "Only with slug: more of Supervisor's data on the app. 'changelog' and 'documentation' are the app's own Markdown, or Supervisor's text that it found none; 'availability' says whether it can be installed on this system and Supervisor's reason when not; 'options_check' is Supervisor's check of the saved options. Needs the ha_mcp_tools component.",
           "default": null
         }
       }
