@@ -1,12 +1,22 @@
 name: SemVer Release
 
-# Stable releases twice a month, on a new monthly Home Assistant Core
-# (dispatched by release-on-core-update.yml), and manual urgent releases from master
+# Stable releases twice a month, on a new monthly Home Assistant Core, and
+# manual urgent releases from master
 # Normal commits to master only create dev releases (via publish-dev.yml)
 on:
   schedule:
     # The 1st and 15th of each month at 10:00 UTC
     - cron: '0 10 1,15 * *'
+  # A push that changes the pinned Core; the resolve job releases only for a
+  # new monthly Core (2026.11 -> 2026.12, 2026.12 -> 2027.1), not for a patch.
+  # The pin moves only after CI passes on that Core, so master then holds the
+  # fixes it needed. A push run starts release-publish.yml, the mirror sync
+  # and the site deploy when it completes; a run dispatched with the workflow
+  # token would not.
+  push:
+    branches: [master]
+    paths:
+      - tests/test_constants.py
   workflow_dispatch:
     inputs:
       force:
@@ -48,7 +58,43 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.head.outputs.sha }}
+      # 'false' for a push that is not a new monthly Core; empty otherwise.
+      release: ${{ steps.core.outputs.release }}
     steps:
+      - name: Release a pushed Core pin only for a new monthly Core
+        id: core
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # The pinned Core's year.month at a commit, e.g. 2026.12
+          core_month() {
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$REPO/contents/tests/test_constants.py?ref=$1" \
+              | sed -n 's/^_DEFAULT_HA_TEST_IMAGE = ".*:\([0-9]\{4\}\.[0-9]\{1,2\}\)\.[0-9][^"]*"$/\1/p'
+          }
+
+          old=$(core_month "$BEFORE")
+          new=$(core_month "$AFTER")
+          if [ -z "$old" ] || [ -z "$new" ]; then
+            echo "::error::Could not read the Core pin (before: '$old', after: '$new')."
+            exit 1
+          fi
+
+          newest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)
+          if [ "$old" = "$new" ] || [ "$newest" != "$new" ]; then
+            echo "Core pin went from $old to $new: not a new monthly release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Core pin moved from $old to $new; releasing."
+
       - name: Read the branch head
         id: head
         run: |
@@ -58,12 +104,13 @@ jobs:
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Releasing $GITHUB_REF at $sha"
+          echo "Head of $GITHUB_REF: $sha"
 
   # Check for changes since last release (skip if no changes)
   check-changes:
     name: Check for releasable changes
     needs: resolve
+    if: needs.resolve.outputs.release != 'false'
     runs-on: ubuntu-latest
     outputs:
       has_changes: ${{ steps.check.outputs.has_changes }}
@@ -139,6 +186,7 @@ jobs:
   validate-docker:
     name: Validate Docker Build
     needs: resolve
+    if: needs.resolve.outputs.release != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
