@@ -55,13 +55,12 @@ configuration:
       2–10.
   enable_tool_security_policies:
     name: Ativar Políticas de Segurança de Ferramentas (avançado)
-    description: Protege chamadas de ferramentas de alto risco (controle de bloqueio/alarme,
-      escritas de automação, etc.) por trás da aprovação do usuário. Quando uma ferramenta
-      protegida é chamada, o agente informa ao usuário para abrir a aba Políticas
-      de Segurança de Ferramentas na interface web e clicar em Aprovar antes que a
-      chamada prossiga. Regras por ferramenta com condições de argumento opcionais
-      são configuradas na aba Políticas de Segurança de Ferramentas. Desativado por
-      padrão. Requer reinício para ter efeito.
+    description: Proteja chamadas de ferramentas de alto risco (controle de fechadura/alarme,
+      gravações de automação, etc.) exigindo a aprovação do usuário. Quando uma ferramenta
+      protegida é chamada, o agente diz ao usuário para abrir a aba Políticas de Segurança
+      de Ferramentas na interface web e clicar em Approve antes que a chamada prossiga.
+      As regras por ferramenta com condições de argumentos opcionais são configuradas
+      na aba Políticas de Segurança de Ferramentas. Desativado por padrão.
   enable_security_policy_tool:
     name: Permitir que agentes de IA editem políticas de segurança de ferramentas
     description: 'Registra a ferramenta ha_manage_security_policy, que permite que
@@ -83,22 +82,25 @@ configuration:
       Desativado por padrão. Requer reinício para ter efeito.
   redact_secrets:
     name: Ocultar Segredos
-    description: 'Oculta segredos nas respostas das ferramentas antes que cheguem
-      ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios
-      (para que "esta credencial está configurada?" continue respondendo): opções
-      de app (add-on) e campos de integração marcados como senhas, chaves privadas
-      em opções de app, os nomes de opções de app listados abaixo, IDs de webhook
-      e a chave de criptografia de backup do Home Assistant. Nenhum outro segredo
-      é detectado. Opções de integração que não são segredos também podem ser substituídas,
-      com um aviso na resposta, quando o formulário que marca os campos de senha não
-      puder ser lido com antecedência. Uma senha ou chave ocultada dessa forma também
-      é removida de todas as respostas de ferramentas posteriores (valores com menos
-      de 6 caracteres são ignorados, pois substituir pequenos fragmentos corromperia
-      saídas não relacionadas). Ferramentas de acesso direto a arquivos podem não
-      respeitar a opção "Ocultar Segredos" ou a visibilidade de entidades de forma
-      consistente, pois são consideradas ferramentas estilo válvula de escape. A leitura
-      de arquivos retorna o texto do arquivo como armazenado, incluindo IDs de webhook,
-      menos as senhas e chaves que o servidor já ocultou. Desativado por padrão.'
+    description: 'Oculta segredos das respostas de ferramentas antes que cheguem ao
+      assistente de IA. Eles são substituídos por um marcador de definidos/vazios
+      (para que "esta credencial está configurada?" continue respondível): opções
+      do aplicativo (add-on) e campos de integração marcados como senhas, chaves privadas
+      em opções do aplicativo, os nomes de opções do aplicativo listados abaixo, IDs
+      de webhook e a chave de criptografia de backup do Home Assistant. Quando o Supervisor
+      recusa as opções de um aplicativo, a mensagem dele cita todas elas; elas são
+      substituídas por inteiro, incluindo as opções que não são segredo. Nenhum outro
+      segredo é detectado. Opções de integração que não são segredos também podem
+      ser substituídas, com um aviso na resposta, quando o formulário que marca os
+      campos de senha não puder ser lido com antecedência. Uma senha ou chave ocultada
+      dessa forma também é removida de todas as respostas de ferramentas posteriores
+      (valores com menos de 6 caracteres são ignorados, pois substituir fragmentos
+      minúsculos corromperia saídas não relacionadas). Ferramentas de acesso direto
+      a arquivos podem não respeitar "Ocultar Segredos" ou a visibilidade de entidades
+      de forma consistente, pois são consideradas ferramentas no estilo de válvula
+      de escape. Uma leitura de arquivo retorna o texto do arquivo conforme armazenado,
+      incluindo IDs de webhook, menos as senhas e chaves que o servidor já ocultou.
+      Desativado por padrão.'
   redact_app_option_keys:
     name: Chaves de opção de aplicativo extras para ocultar
     description: Nomes de opções de aplicativo (add-on) para ocultar, como campos

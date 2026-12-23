@@ -62,13 +62,13 @@ configuration:
       aber relevante Tools verfehlen. Erfordert Neustart. Bereich 2–10.
   enable_tool_security_policies:
     name: Tool-Sicherheitsrichtlinien aktivieren (erweitert)
-    description: Gating kritischer Tool-Aufrufe (Schloss-/Alarmsteuerung, Automatisierungsschreibvorgänge
-      usw.) hinter Benutzergenehmigung. Wenn ein geschütztes Tool aufgerufen wird,
-      weist der Agent den Benutzer an, den Tab Tool-Sicherheitsrichtlinien in der
-      Web-UI zu öffnen und auf Genehmigen zu klicken, bevor der Aufruf fortgesetzt
-      wird. Tool-bezogene Regeln mit optionalen Argumentbedingungen werden im Tab
-      Tool-Sicherheitsrichtlinien konfiguriert. Standardmäßig ausgeschaltet. Erfordert
-      Neustart, um wirksam zu werden.
+    description: Sichere risikoreiche Werkzeugaufrufe (Schloss-/Alarmsteuerung, das
+      Schreiben von Automatisierungen usw.) durch eine Benutzergenehmigung ab. Wenn
+      ein geschütztes Werkzeug aufgerufen wird, weist der Agent den Benutzer an, den
+      Tab Tool-Sicherheitsrichtlinien in der Web-UI zu öffnen und auf Genehmigen zu
+      klicken, bevor der Aufruf fortgesetzt wird. Werkzeugspezifische Regeln mit optionalen
+      Argumentbedingungen werden im Tab Tool-Sicherheitsrichtlinien konfiguriert.
+      Standardmäßig aus.
   enable_security_policy_tool:
     name: KI-Agenten erlauben, Tool-Sicherheitsrichtlinien zu bearbeiten
     description: 'Registriert das Tool ha_manage_security_policy, das verbundenen
@@ -92,22 +92,24 @@ configuration:
     name: Geheimnisse schwärzen
     description: 'Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
       erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
-      „Sind diese Zugangsdaten konfiguriert?“ beantwortbar bleibt): Add-on-Optionen
-      und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
-      in Add-on-Optionen, die unten aufgeführten Namen von Add-on-Optionen, Webhook-IDs
-      und der Verschlüsselungsschlüssel für Home Assistant-Backups. Es werden keine
-      anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse sind,
-      können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn das
-      Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden kann.
-      Ein auf diese Weise anonymisiertes Passwort oder ein solcher Schlüssel wird
-      auch aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer als 6 Zeichen
-      sind, werden übersprungen, da das Ersetzen kleiner Fragmente andere Ausgaben
-      beschädigen würde). Werkzeuge für den direkten Dateizugriff berücksichtigen
-      möglicherweise „Geheimnisse schwärzen“ oder die Sichtbarkeit von Entitäten nicht
-      konsistent, da sie als Werkzeuge im Notfallstil gelten. Ein Dateilesevorgang
-      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich der Webhook-IDs,
-      abzüglich der Passwörter und Schlüssel, die der Server bereits entfernt hat.
-      Standardmäßig deaktiviert.'
+      „Ist diese Anmeldeinformation konfiguriert?“ beantwortet bleiben kann): App-Optionen
+      (Add-on-Optionen) und Integrationsfelder, die als Passwörter markiert sind,
+      private Schlüssel in App-Optionen, die unten aufgeführten App-Optionen, Webhook-IDs
+      und der Verschlüsselungsschlüssel für Home-Assistant-Backups. Wenn der Supervisor
+      die Optionen einer App ablehnt, zitiert seine Nachricht alle davon; sie werden
+      als Ganzes ersetzt, einschließlich Optionen, die kein Geheimnis sind. Es werden
+      keine anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse
+      sind, können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn
+      das Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden
+      kann. Ein auf diese Weise bereinigtes Passwort oder ein bereinigter Schlüssel
+      wird ebenfalls aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer
+      als 6 Zeichen sind, werden übersprungen, da das Ersetzen winziger Fragmente
+      eine nicht zusammenhängende Ausgabe beschädigen würde). Direkte Dateizugriffswerkzeuge
+      respektieren "Geheimnisse schwärzen" oder die Entitätssichtbarkeit möglicherweise
+      nicht konsistent, da sie als Werkzeuge im Ausbruchs-Stil gelten. Ein Dateilesevorgang
+      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich Webhook-IDs,
+      abzüglich der Passwörter und Schlüssel, die der Server bereits bereinigt hat.
+      Standardmäßig aus.'
   redact_app_option_keys:
     name: Zusätzliche App-Optionsschlüssel zum Schwärzen
     description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,

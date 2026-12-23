@@ -1476,6 +1476,7 @@ dependencies = [
     { name = "certifi" },
     { name = "cryptography" },
     { name = "cyclopts" },
+    { name = "email-validator" },
     { name = "exceptiongroup" },
     { name = "griffelib" },
     { name = "httpx", extra = ["socks"] },
@@ -1490,7 +1491,7 @@ dependencies = [
     { name = "platformdirs" },
     { name = "psutil" },
     { name = "py-key-value-aio", extra = ["filetree", "keyring", "memory"] },
-    { name = "pydantic", extra = ["email"] },
+    { name = "pydantic" },
     { name = "pydantic-monty" },
     { name = "pydantic-settings" },
     { name = "pyjwt", extra = ["crypto"] },
@@ -1578,6 +1579,7 @@ requires-dist = [
     { name = "certifi", specifier = ">=2026.10.19" },
     { name = "cryptography", specifier = ">=48.0.0" },
     { name = "cyclopts", specifier = ">=4.0.0" },
+    { name = "email-validator", specifier = ">=2.0.0" },
     { name = "exceptiongroup", specifier = ">=1.2.2" },
     { name = "griffelib", specifier = ">=2.0.0" },
     { name = "httpx", extras = ["socks"], specifier = ">=0.28.1" },
@@ -1592,7 +1594,7 @@ requires-dist = [
     { name = "platformdirs", specifier = ">=4.0.0" },
     { name = "psutil", specifier = ">=7.0.0" },
     { name = "py-key-value-aio", extras = ["filetree", "keyring", "memory"], specifier = ">=0.4.6,<0.6.0" },
-    { name = "pydantic", extras = ["email"], specifier = ">=2.13.4" },
+    { name = "pydantic", specifier = ">=2.13.4" },
     { name = "pydantic-monty", specifier = "==0.0.18" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.10.1" },
@@ -2963,11 +2965,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/8e/25/3ec212432a6031b65f043eaca9c820ddf87c0d0aa330023e64f79fcb5db6/pydantic-2.14.4.tar.gz", hash = "sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba", size = 927354, upload-time = "2026-11-19T12:57:39.767Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8a/8c/824a686c4ba815ddb0722f9e66272088bccd4e1ae1d2f7015375e4a4fc7f/pydantic-2.14.4-py3-none-any.whl", hash = "sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc", size = 494865, upload-time = "2026-11-19T12:57:37.688Z" },
-]
-
-[package.optional-dependencies]
-email = [
-    { name = "email-validator" },
 ]
 
 [[package]]

@@ -19,6 +19,7 @@ from ..client.rest_client import (
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .helpers import core_error_message
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -379,6 +380,87 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
     )
 
 
+async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] | None:
+    """Core's own ``repairs__get_issues`` answer, called in process through the
+    component's ``llm_tool_call``: ``{"issues": [...], "warnings": [...]}`` with
+    the title and description Core translates and, for a statistics repair,
+    ``statistics_issue`` (``add_statistics_issues``), or ``{"error": text}`` for
+    what Core's tool raised. ``None`` when no component answers, as for
+    ``ask_component``; any other reply is ``component_failed``, which raises
+    unless the legacy fallback is on, and then this is ``None`` too.
+    """
+    from .component_api import ask_component, component_failed
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool="repairs__get_issues",
+        args={"include_ignored": include_ignored},
+    )
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": {"issues": list() as issues}, "error": False}}:
+            return {
+                "issues": issues,
+                "warnings": await add_statistics_issues(client, issues),
+            }
+        case {"raised": {"error": kind, **rest}}:
+            return {"error": str(rest.get("error_text", kind))}
+    component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's repairs")
+    return None
+
+
+async def core_config(client: Any) -> dict[str, Any] | None:
+    """Core's own ``config__get_core_config`` answer, called in process through
+    the component's ``llm_tool_call``: the core config with the internal and
+    external URL Home Assistant uses, or ``{"error": text}`` for what Core's
+    tool raised. ``None`` when no component answers, as for ``core_repairs``;
+    any other reply is ``component_failed``.
+    """
+    from .component_api import ask_component, component_failed
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool="config__get_core_config",
+        args={},
+    )
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": {"result": dict() as config}, "error": False}}:
+            return config
+        case {"raised": {"error": kind, **rest}}:
+            return {"error": str(rest.get("error_text", kind))}
+    component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's config")
+    return None
+
+
+async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
+    """Give each of Core's statistics repairs ``statistics_issue``: the
+    frontend's title, text, description and fixes for it, read through the
+    component, which knows Core's pattern for them, when any repair is listed.
+    Each fix is the ``ha_manage_logs`` call that sends the dialog's command.
+    Returns the warning of a frontend that lacks the dialogs; a component that
+    fails is the tool's error.
+    """
+    from .core_contract import statistics_issues
+
+    if not issues:
+        return []
+    listing = await statistics_issues(client, [i["issue_id"] for i in issues])
+    if listing["status"] != "available":
+        return [listing["reason"]]
+    for issue in issues:
+        if found := listing["issues"].get(issue["issue_id"]):
+            fixes = [{"tool": "ha_manage_logs", **fix} for fix in found["fixes"]]
+            issue["statistics_issue"] = found | {"fixes": fixes}
+    return []
+
+
 def filter_active_repairs(
     issues: list[dict[str, Any]], *, include_dismissed: bool = False
 ) -> list[dict[str, Any]]:
@@ -392,6 +474,27 @@ def filter_active_repairs(
     if include_dismissed:
         return list(issues)
     return [r for r in issues if not r.get("ignored")]
+
+
+@no_component_only
+async def frozen_repairs(
+    client: Any, all_issues: list[dict[str, Any]], *, include_dismissed: bool
+) -> tuple[list[dict[str, Any]], int, list[str]]:
+    """The frozen no-component route's repairs: Core's ``repairs/list_issues``
+    rows through ``filter_active_repairs``, how many of them it left out, and,
+    when any are left, the warning that they carry no title or description.
+    """
+    from .component_advice import component_unusable_warning
+    from .component_api import get_component_caps
+
+    issues = filter_active_repairs(all_issues, include_dismissed=include_dismissed)
+    warnings = []
+    if issues:
+        caps = await get_component_caps(client)
+        warnings.append(
+            component_unusable_warning(caps, "repairs carry no title or description")
+        )
+    return issues, len(all_issues) - len(issues), warnings
 
 
 def normalize_log_level(level: Any) -> str | None:

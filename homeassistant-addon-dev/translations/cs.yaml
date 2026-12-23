@@ -60,13 +60,12 @@ configuration:
       Vyžaduje restart. Rozsah 2–10.
   enable_tool_security_policies:
     name: Povolit zásady zabezpečení nástrojů (pokročilé)
-    description: Podmiňuje vysoce rizikové volání nástrojů (ovládání zámků/alarmů,
-      zápisy automatizací atd.) schválením uživatelem. Když je volán chráněný nástroj,
-      agent řekne uživateli, aby otevřel záložku Zásady zabezpečení nástrojů ve webovém
-      rozhraní a klikl na Schválit, než volání pokračuje. Pravidla pro jednotlivé
-      nástroje s volitelnými podmínkami argumentů se konfigurují na záložce Zásady
-      zabezpečení nástrojů. Ve výchozím nastavení vypnuto. Vyžaduje restart, aby se
-      projevilo.
+    description: Zabezpečte kritická volání nástrojů (ovládání zámků/alarmů, zápis
+      automatizací atd.) vyžadováním schválení uživatelem. Když je volán zabezpečený
+      nástroj, agent vyzve uživatele, aby otevřel kartu Zásady zabezpečení nástrojů
+      ve webovém rozhraní a kliknul na Schválit, než volání pokračuje. Pravidla pro
+      jednotlivé nástroje s volitelnými podmínkami argumentů se konfigurují na kartě
+      Zásady zabezpečení nástrojů. Ve výchozím nastavení vypnuto.
   enable_security_policy_tool:
     name: Povolit agentům AI upravovat bezpečnostní zásady nástrojů
     description: 'Registruje nástroj ha_manage_security_policy, který umožňuje připojeným
@@ -87,21 +86,22 @@ configuration:
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: 'Skrývá citlivé údaje (secrets) z odpovědí nástrojů předtím, než
-      se dostanou k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno
-      (takže na otázku „je tento údaj nastaven?“ lze nadále odpovědět): možnosti doplňků
-      (add-ons) a pole integrací označená jako hesla, soukromé klíče v možnostech
-      doplňků, názvy možností doplňků uvedené níže, ID webhooků a šifrovací klíč zálohy
-      Home Assistant. Žádné jiné citlivé údaje nejsou detekovány. Možnosti integrací,
-      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
-      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
-      takto skryté jsou rovněž odstraněny ze všech pozdějších odpovědí nástrojů (hodnoty
-      kratší než 6 znaků se přeskakují, protože nahrazování drobných fragmentů by
-      poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí
-      konzistentně dodržovat skrývání citlivých údajů ("Redigovat tajemství") ani
-      viditelnost entit, protože jsou považovány za nástroje typu únikového východu
-      (escape-hatch). Čtení souborů vrací text souboru v uloženém stavu, včetně ID
-      webhooků, mínus hesla a klíče, které již server skryl. Ve výchozím nastavení
+    description: 'Odstraňuje citlivé údaje (secrets) z odpovědí nástrojů dříve, než
+      se dostanou k asistentovi AI. Tyto údaje jsou nahrazeny zástupným znakem pro
+      nastaveno/prázdno (aby bylo možné odpovídat na otázku „je toto pověření nakonfigurováno?“):
+      volby aplikace (doplňku) a pole integrací označená jako hesla, soukromé klíče
+      ve volbách aplikace, níže uvedené názvy voleb aplikace, ID webhooků a šifrovací
+      klíč zálohy Home Assistant. Když Supervisor odmítne volby aplikace, jeho zpráva
+      cituje všechny z nich; jsou nahrazeny jako celek, včetně voleb, které nejsou
+      tajné. Žádné jiné tajemství není detekováno. Možnosti integrace, které nejsou
+      tajné, lze nahradit také, s varováním v odpovědi, pokud nelze předem přečíst
+      formulář, který označuje pole pro hesla. Heslo nebo klíč takto skrytý je rovněž
+      odstraněn z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se
+      přeskočí, protože nahrazování malých fragmentů by poškodilo nesouvisející výstup).
+      Nástroje pro přímý přístup k souborům nemusí důsledně respektovat možnost "Redigovat
+      tajemství" nebo viditelnost entit, protože jsou považovány za nástroje typu
+      nouzového východu. Čtení souborů vrací text souboru tak, jak je uložen, včetně
+      ID webhooků, mínus hesla a klíče, které server již skryl. Ve výchozím nastavení
       vypnuto.'
   redact_app_option_keys:
     name: Další klíče možností aplikace k utajení

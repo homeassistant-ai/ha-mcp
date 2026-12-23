@@ -18,8 +18,11 @@ def search_definitions() -> cd.CardDefinitions:
 
 @pytest.fixture(autouse=True)
 def _shared_frontend_build(
-    search_definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+    request: pytest.FixtureRequest,
+    search_definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        cd, "async_get_definitions", AsyncMock(return_value=search_definitions)
-    )
+    if "card_index" not in request.fixturenames:  # that test brings its own build
+        monkeypatch.setattr(
+            cd, "async_get_definitions", AsyncMock(return_value=search_definitions)
+        )

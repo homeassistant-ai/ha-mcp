@@ -299,11 +299,6 @@ exceptions:
   symbol: <module>
   expr: _SANDBOX_ERRORS = frozenset({'ReferenceError', 'RangeError', 'SyntaxError', 'InternalError'})
   reason: JavaScript engine error classes of the card sandbox, not Home Assistant values.
-- path: custom_components/ha_mcp_tools/config_entry_health.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('["reauth","reconfigure"]', 'migration_error:"error"')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/config_file_items.py
   rule: core-value
   symbol: <module>
@@ -439,16 +434,6 @@ exceptions:
   symbol: async_edit_dashboard
   expr: '{''warnings'': [''Dashboard save completed, but its current config could not be verified. Read the dashboard before editing it again.'', *await async_card_warnings(hass, fallback)]}'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: custom_components/ha_mcp_tools/energy_suggestions.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('tab:"electricity"', '.has_sum')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/energy_suggestions.py
-  rule: string-list
-  symbol: <module>
-  expr: _PANEL_MARKERS = ('this._statisticIds=', 'dismissed_suggestions')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/file_ops.py
   rule: result-prose
   symbol: build_edit_file_handler.handle_edit_file
@@ -524,11 +509,6 @@ exceptions:
   symbol: _managed_types
   expr: '{''person'', ''tag''}'
   reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. Core has no mark for them: person is integration_type system, like zone and application_credentials.'
-- path: custom_components/ha_mcp_tools/helpers_page.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('_helperEntityIds', '_fetchEntitySources', 'attributes.restored')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/llm_api.py
   rule: result-prose
   symbol: _unknown_tool
@@ -759,16 +739,6 @@ exceptions:
   symbol: <module>
   expr: _VISIBILITY_BOOL_KEYS = ('exclude_hidden', 'respect_assist_exposure', 'enforce')
   reason: Keys of HA-MCP's own visibility settings.
-- path: custom_components/ha_mcp_tools/websocket_api/search_sources.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('"ha-quick-bar"', '_getEntitiesMemoized', '_fuseIndexes')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/websocket_api/search_sources.py
-  rule: string-list
-  symbol: <module>
-  expr: _MEMBERS_MARKERS = ('group_entities', 'attributes.entity_id')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: src/ha_mcp/auth/provider.py
   rule: core-value
   symbol: HomeAssistantOAuthProvider.__init__
@@ -3342,12 +3312,12 @@ exceptions:
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>
-  expr: OVERVIEW_ENTITY_FIELDS = frozenset({'system_summary', 'domain_stats', 'area_analysis', 'ai_insights', 'pagination', 'partial', 'warnings', 'device_types', 'service_availability'})
+  expr: OVERVIEW_ENTITY_FIELDS = frozenset({'system_summary', 'domain_stats', 'area_analysis', 'pagination', 'partial', 'warnings', 'device_types', 'service_availability'})
   reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>
-  expr: OVERVIEW_INDEPENDENT_FIELDS = frozenset({'success', 'system_info', 'notification_count', 'notifications', 'repair_count', 'dismissed_repair_count', 'repairs', 'repairs_error', 'tool_discovery', 'settings_url', 'settings_url_hint', 'read_only_mode', 'read_only_mode_hint', 'ha_mcp_update', 'mcp_client'})
+  expr: OVERVIEW_INDEPENDENT_FIELDS = frozenset({'success', 'system_info', 'notification_count', 'notifications', 'repair_count', 'dismissed_repair_count', 'repairs', 'repairs_error', 'ai_insights', 'home_summaries', 'tool_discovery', 'settings_url', 'settings_url_hint', 'read_only_mode', 'read_only_mode_hint', 'ha_mcp_update', 'mcp_client'})
   reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
@@ -3357,12 +3327,12 @@ exceptions:
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>
-  expr: _OVERVIEW_REPAIR_FIELDS = frozenset({'repair_count', 'dismissed_repair_count', 'repairs', 'repairs_error'})
+  expr: _OVERVIEW_INSIGHT_FIELDS = frozenset({'ai_insights', 'home_summaries'})
   reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>
-  expr: _REQUIRED_OVERVIEW_LIST_SLICES = ('states', 'services', 'area_registry', 'entity_registry', 'device_registry')
+  expr: _OVERVIEW_REPAIR_FIELDS = frozenset({'repair_count', 'dismissed_repair_count', 'repairs', 'repairs_error'})
   reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/registry_names.py
   rule: core-value
@@ -3539,11 +3509,6 @@ exceptions:
   symbol: add_health_labels
   expr: warnings.append("Home Assistant's system health labels could not be read, so the health info carries raw keys only")
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/system_health_sections.py
-  rule: result-prose
-  symbol: add_repair_texts
-  expr: 'warnings.append(''Home Assistant has no repair strings for these repairs, so they carry no title: '' + '', ''.join(untitled))'
-  reason: Discloses the repairs Home Assistant's translations give no title.
 - path: src/ha_mcp/tools/system_health_sections.py
   rule: result-prose
   symbol: read_integration_startup

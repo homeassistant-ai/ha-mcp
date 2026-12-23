@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-_MARKERS = ("_helperEntityIds", "_fetchEntitySources", "attributes.restored")
+_SOURCE = "src/panels/config/helpers/ha-config-helpers.ts"
 _NOT_FOUND = "The installed frontend's Helpers page was not found"
 
 # _fetchEntitySources keeps the helper manifests and the entity sources of
@@ -53,7 +53,7 @@ def _expression(build: FrontendBuild) -> tuple[str, str]:
     """The page module and one expression that runs its rule on Core's data:
     ``(sources, manifests, registry, entries, states)`` to the page's helper
     rows, each ``[entity_id, has_config_entry, editable, type]``."""
-    module_id = build.module_containing(*_MARKERS)
+    module_id = build.module_at(_SOURCE)
     if module_id is None:
         raise HomeAssistantError(_NOT_FOUND)
     body = build.module_body(module_id)
@@ -164,11 +164,7 @@ async def _inputs(hass: HomeAssistant) -> dict[str, Any]:
 
 async def _helper_page_rows(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_get_definitions(hass, timeout=15)
-        if build is None:
-            raise HomeAssistantError(
-                "The installed frontend's code could not be loaded"
-            )
+        build = await cd.async_frontend_build(hass)
         data = await _inputs(hass)
         rows = await hass.async_add_executor_job(_rows, build, data)
     return {"rows": rows}

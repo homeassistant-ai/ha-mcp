@@ -1,8 +1,8 @@
 """Home Assistant's own system health and repair data for ``ha_get_system_health``.
 
 The baseline is Core's ``system_health/info`` stream in the shape Core serves
-it, labelled with Core's ``system_health`` strings; the repair texts are Core's
-own ``issues`` strings. The other sections read what the System information
+it, labelled with Core's ``system_health`` strings; each repair gets Core's
+``repairs/get_issue_data``. The other sections read what the System information
 dialog, the Integration startup dialog and the Matter and ZHA panels read.
 ``read_system_health`` also serves ``ha_report_issue``.
 """
@@ -137,48 +137,6 @@ def _health_result(data: dict[str, Any]) -> dict[str, Any]:
             + ", ".join(pending)
         ]
     return result
-
-
-async def add_repair_texts(client: Any, issues: list[dict[str, Any]]) -> list[str]:
-    """Give each issue the ``title`` and ``description`` the Repairs page shows.
-
-    The strings are Core's ``issues`` translations in the configured language,
-    at ``component.<domain>.issues.<translation_key or issue_id>``, with the
-    issue's placeholders filled. Returns the warnings for strings that could not
-    be read.
-    """
-    if not issues:
-        return []
-    language, warning = await configured_language(
-        client, "repair titles and descriptions"
-    )
-    warnings = [warning] if warning else []
-    domains = sorted({issue["domain"] for issue in issues})
-    strings = await fetch_flow_strings(client, domains, "issues", language=language)
-    if strings is None:
-        return [
-            *warnings,
-            (
-                "Home Assistant's repair strings could not be read, so the repairs "
-                "carry no title or description"
-            ),
-        ]
-    untitled = []
-    for issue in issues:
-        key = f"issues.{issue.get('translation_key') or issue['issue_id']}"
-        placeholders = issue.get("translation_placeholders")
-        for field in ("title", "description"):
-            text = flow_text(strings, issue["domain"], f"{key}.{field}", placeholders)
-            if text is not None:
-                issue[field] = text
-        if "title" not in issue:
-            untitled.append(f"{issue['domain']}.{issue['issue_id']}")
-    if untitled:
-        warnings.append(
-            "Home Assistant has no repair strings for these repairs, so they "
-            "carry no title: " + ", ".join(untitled)
-        )
-    return warnings
 
 
 async def add_repair_data(ws_client: Any, issues: list[dict[str, Any]]) -> list[str]:

@@ -1,6 +1,6 @@
 """System overview collection for ``ha_get_overview``.
 
-Input and slice containers, the field partitions and the collection methods.
+The input container, the field partitions and the collection methods.
 """
 
 import logging
@@ -13,6 +13,9 @@ from ...client.rest_client import (
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
+from ...visibility.gate import component_visibility_state
+from ...visibility.resolver import VISIBILITY_UNLOADED_WARNING
+from ..component_advice import component_unusable_warning
 from ..component_api import (
     component_failed,
     component_supports,
@@ -20,8 +23,15 @@ from ..component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from ..core_contract import overview_insights
+from ..helpers import core_error_message, read_or_warn
 from ..no_component import no_component_only
-from ..util_helpers import filter_active_repairs
+from ..util_helpers import (
+    core_config,
+    core_repairs,
+    frozen_repairs,
+    merge_visibility_warnings,
+)
 from .base import SearchToolsBase
 
 __all__ = [
@@ -52,21 +62,8 @@ class _OverviewInputs:
     offset: int
     include_notifications: bool
     include_dismissed_repairs: bool
-
-
-@dataclass(frozen=True)
-class _OverviewSlices:
-    """The component's raw overview slices, adapted to the assembly's shapes.
-
-    ``registry_slices`` bundles the five ``get_system_overview`` inputs — bare
-    ``states`` / ``services`` lists plus the three registries re-wrapped in the
-    ``{success, result}`` envelope ``_extract_registry_list`` / ``load_hidden_set``
-    unwrap. ``config`` is the bare ``get_config()`` dict. Notifications and
-    repairs are read from Core itself, as Core's own commands send them.
-    """
-
-    registry_slices: dict[str, Any]
-    config: dict[str, Any]
+    # The fields= keys; None when the whole overview is asked for.
+    requested_fields: frozenset[str] | None = None
 
 
 # These disjoint sets partition every key documented by ha_get_overview's
@@ -82,6 +79,8 @@ OVERVIEW_INDEPENDENT_FIELDS = frozenset(
         "dismissed_repair_count",
         "repairs",
         "repairs_error",
+        "ai_insights",
+        "home_summaries",
         "tool_discovery",
         "settings_url",
         "settings_url_hint",
@@ -94,6 +93,9 @@ OVERVIEW_INDEPENDENT_FIELDS = frozenset(
 
 
 _OVERVIEW_NOTIFICATION_FIELDS = frozenset({"notification_count", "notifications"})
+
+
+_OVERVIEW_INSIGHT_FIELDS = frozenset({"ai_insights", "home_summaries"})
 
 
 _OVERVIEW_REPAIR_FIELDS = frozenset(
@@ -111,7 +113,6 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
         "system_summary",
         "domain_stats",
         "area_analysis",
-        "ai_insights",
         "pagination",
         "partial",
         "warnings",
@@ -124,63 +125,19 @@ OVERVIEW_ENTITY_FIELDS = frozenset(
 OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
-def _wrap_registry(slice_value: Any) -> dict[str, Any]:
-    """Wrap a bare registry list in the ``{success, result}`` envelope the assembly expects."""
-    return {
-        "success": True,
-        "result": slice_value if isinstance(slice_value, list) else [],
-    }
+def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
+    """The component's slices in the shapes ``get_system_overview`` reads.
 
-
-# The overview slices the component always returns. Each must be a list;
-# ``config`` (a dict) is checked separately. A missing/malformed member means the
-# component couldn't assemble a trustworthy snapshot, so the reply is refused as
-# malformed rather than served as a silently-degraded overview.
-_REQUIRED_OVERVIEW_LIST_SLICES = (
-    "states",
-    "services",
-    "area_registry",
-    "entity_registry",
-    "device_registry",
-)
-
-
-def _build_overview_slices(component_result: dict[str, Any]) -> _OverviewSlices | None:
-    """Adapt the component's BARE overview slices into the assembly's shapes.
-
-    The component returns bare in-process data (no ``{success, result}`` WS
-    wrapper — design § ha_mcp_tools/overview); the server's ``get_system_overview``
-    was written against the wrapped REST/WS payloads, so the three registries are
-    re-wrapped here at the seam. ``states`` / ``services`` / ``config`` already match their bare
-    ``get_states()`` / ``get_services()`` / ``get_config()`` shapes.
-
-    Returns ``None`` (⇒ a malformed reply) when the snapshot can't be trusted: any
-    required slice missing/malformed (see ``_REQUIRED_OVERVIEW_LIST_SLICES`` plus
-    ``config``), or the component reported a non-empty ``slice_errors`` list (a
-    per-slice read failure it surfaced instead of silently emptying).
+    ``states`` and ``services`` stay bare lists; the two registries get the
+    ``{success, result}`` envelope ``_extract_registry_list`` and
+    ``load_hidden_set`` unwrap.
     """
-    result = component_result if isinstance(component_result, dict) else {}
-
-    slice_errors = result.get("slice_errors")
-    if isinstance(slice_errors, list) and slice_errors:
-        return None
-    for key in _REQUIRED_OVERVIEW_LIST_SLICES:
-        if not isinstance(result.get(key), list):
-            return None
-    config = result.get("config")
-    if not isinstance(config, dict):
-        return None
-
-    return _OverviewSlices(
-        registry_slices={
-            "states": result["states"],
-            "services": result["services"],
-            "area_registry": _wrap_registry(result["area_registry"]),
-            "entity_registry": _wrap_registry(result["entity_registry"]),
-            "device_registry": _wrap_registry(result["device_registry"]),
-        },
-        config=config,
-    )
+    return {
+        "states": result["states"],
+        "services": result["services"],
+        "area_registry": {"success": True, "result": result["area_registry"]},
+        "entity_registry": {"success": True, "result": result["entity_registry"]},
+    }
 
 
 class OverviewMixin(SearchToolsBase):
@@ -191,73 +148,64 @@ class OverviewMixin(SearchToolsBase):
         *,
         requested_fields: set[str],
         detail_level: str,
+        max_entities_per_domain: int | None,
+        domains_filter: list[str] | None,
         include_notifications: bool,
         include_dismissed_repairs: bool,
     ) -> dict[str, Any]:
         """Collect requested independent sections with full-path error semantics."""
         result: dict[str, Any] = {"success": True}
         if "system_info" in requested_fields:
-            await self._fetch_system_info(result, detail_level)
+            await self._fetch_system_info(result, detail_level, with_core_config=True)
         if requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
-            if include_notifications:
-                await self._fetch_notifications(result)
-            else:
-                result.setdefault("warnings", []).append(
-                    "notifications omitted: include_notifications=False"
-                )
+            await self._fetch_notifications(result, include_notifications)
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
-            await self._fetch_repairs(
-                result,
-                include_dismissed_repairs,
+            await self._fetch_repairs(result, include_dismissed_repairs)
+        if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
+            await self._fetch_insights(
+                result, detail_level, max_entities_per_domain, domains_filter
             )
         return result
 
     async def _fetch_system_info(
-        self,
-        result: dict[str, Any],
-        detail_level: str,
-        *,
-        prefetched_config: dict[str, Any] | None = None,
+        self, result: dict[str, Any], detail_level: str, *, with_core_config: bool
     ) -> None:
-        """Populate result['system_info'] from HA config, warning on failure.
+        """Populate result['system_info'] from Core's ``get_config``, warning on failure.
 
-        ``prefetched_config`` (the component's ``config`` slice, already the bare
-        ``get_config()`` dict) is used verbatim when given, skipping the fetch.
+        Core's fields pass through; ``components`` is the list only at
+        ``detail_level="full"`` and ``components_loaded`` counts it at every level.
+        ``with_core_config`` adds, through the component, what Core's own
+        ``config__get_core_config`` answers beside them: the internal and
+        external URL Home Assistant uses; without a component a warning says
+        they are missing. A failed ``core_config`` call is the
+        tool's error, as for the repairs, so it stays outside the error handling.
         """
-        try:
-            config = (
-                prefetched_config
-                if prefetched_config is not None
-                else await self._client.get_config()
-            )
-            system_info: dict[str, Any] = {
-                "base_url": self._client.base_url,
-                "version": config.get("version"),
-                "location_name": config.get("location_name"),
-                "time_zone": config.get("time_zone"),
-                "language": config.get("language"),
-                "state": config.get("state"),
-            }
-            if detail_level == "full":
-                system_info.update(
-                    {
-                        "country": config.get("country"),
-                        "currency": config.get("currency"),
-                        "unit_system": config.get("unit_system", {}),
-                        "latitude": config.get("latitude"),
-                        "longitude": config.get("longitude"),
-                        "elevation": config.get("elevation"),
-                        "components_loaded": len(config.get("components", [])),
-                        "safe_mode": config.get("safe_mode", False),
-                        "internal_url": config.get("internal_url"),
-                        "external_url": config.get("external_url"),
-                        # No default: distinguish HA-not-exposing-the-key (None)
-                        # from empty-allowlist ([]) — security-relevant for agents.
-                        "allowlist_external_dirs": config.get(
-                            "allowlist_external_dirs"
-                        ),
-                    }
+        core: dict[str, Any] = {}
+        if with_core_config:
+            answer = await core_config(self._client)
+            if answer is None:
+                result.setdefault("warnings", []).append(
+                    component_unusable_warning(
+                        await get_component_caps(self._client),
+                        "system_info does not name the URLs Home Assistant uses",
+                    )
                 )
+            elif "error" in answer:
+                result.setdefault("warnings", []).append(
+                    "system_info does not name the URLs Home Assistant uses: "
+                    f"Core's config__get_core_config raised: {answer['error']}"
+                )
+            else:
+                core = answer
+        try:
+            config = await self._client.get_config()
+            system_info: dict[str, Any] = {"base_url": self._client.base_url, **config}
+            components = system_info.pop("components", None) or []
+            system_info["components_loaded"] = len(components)
+            if detail_level == "full":
+                system_info["components"] = components
+            for key, value in core.items():
+                system_info.setdefault(key, value)
             result["system_info"] = system_info
             if floor_warning := core_floor_warning(config.get("version")):
                 result.setdefault("warnings", []).append(floor_warning)
@@ -271,32 +219,67 @@ class OverviewMixin(SearchToolsBase):
             if "system_summary" in result:
                 result["system_summary"].setdefault("version", "unknown")
 
-    async def _fetch_notifications(
+    async def _fetch_insights(
         self,
         result: dict[str, Any],
+        detail_level: str,
+        max_entities_per_domain: int | None,
+        domains_filter: list[str] | None,
     ) -> None:
-        """Attach Core's active persistent notifications, warning on failure."""
+        """Attach ``ai_insights`` and ``home_summaries``, the installed frontend's
+        own rules run by the component on the entities the visibility filter
+        leaves. Without a component, or with a frontend that lacks the rules, a
+        warning says so; a component that fails is the tool's error. Each
+        summary's ``entity_ids`` stop at the overview's per-domain entity cap;
+        ``count`` counts them all. ``domains_filter`` narrows ``ai_insights``
+        only: a summary can span several domains. A warning the overview already
+        gave is not repeated."""
+        warnings: list[str] = []
+        active, visibility, _ = await component_visibility_state()
+        if active and visibility is None:
+            warnings.append(VISIBILITY_UNLOADED_WARNING)
+        listing = await overview_insights(self._client, visibility if active else None)
+        warnings.extend(listing.get("warnings", []))
+        if listing["status"] == "available":
+            cap = self._smart_tools._resolve_overview_display_opts(
+                detail_level, max_entities_per_domain, None, None
+            )[0]
+            wanted = {d.strip().lower() for d in domains_filter or []}
+            result["ai_insights"] = {
+                key: [d for d in domains if not wanted or d in wanted]
+                for key, domains in listing["ai_insights"].items()
+            }
+            result["home_summaries"] = {
+                summary: {"count": len(ids), "entity_ids": ids[:cap] if cap else ids}
+                for summary, ids in listing["home_summaries"].items()
+            }
+        else:
+            warnings.append(listing["reason"])
+        given = result.get("warnings", [])
+        merge_visibility_warnings(result, [w for w in warnings if w not in given])
+
+    async def _fetch_notifications(self, result: dict[str, Any], include: bool) -> None:
+        """Attach Core's ``persistent_notification/get`` rows, warning on failure
+        and when ``include_notifications=False`` leaves out what was asked for."""
+        if not include:
+            result.setdefault("warnings", []).append(
+                "notifications omitted: include_notifications=False"
+            )
+            return
         result["notification_count"] = 0
         result["notifications"] = []
+        refused: list[str] = []
         try:
-            ws_result = await self._client.send_websocket_message(
-                {"type": "persistent_notification/get"}
+            # A refusal warns with Core's code: the pre-seeded zero alone would
+            # report "none pending" for a section that never ran.
+            notifications = await read_or_warn(
+                self._client.run_ws_command({"type": "persistent_notification/get"}),
+                [],
+                refused,
+                "notifications",
             )
-            if ws_result.get("success"):
-                notifications = ws_result.get("result", [])
-                result["notification_count"] = len(notifications)
-                result["notifications"] = notifications
-            else:
-                # HA answered and rejected. The pre-seeded zero would otherwise
-                # report "none pending" for a section that never ran, the same
-                # false negative the transport path already reports.
-                err = ws_result.get("error")
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else err
-                ) or "unknown error"
-                result.setdefault("warnings", []).append(
-                    f"notifications unavailable: {err_msg}"
-                )
+            result["notification_count"] = len(notifications)
+            result["notifications"] = notifications
         except Exception as e:
             logger.warning(
                 "Failed to fetch notifications for overview: %s", e, exc_info=True
@@ -304,45 +287,56 @@ class OverviewMixin(SearchToolsBase):
             # Leaving the keys off entirely reads as "no notifications", which
             # is a different answer from "could not ask" (#1947).
             result.setdefault("warnings", []).append(f"notifications unavailable: {e}")
+        if refused:
+            result.setdefault("warnings", []).extend(refused)
 
     async def _fetch_repairs(
-        self,
-        result: dict[str, Any],
-        include_dismissed_repairs_bool: bool,
+        self, result: dict[str, Any], include_dismissed: bool
     ) -> None:
-        """Attach active repairs issues, recording failures in repairs_error."""
+        """Attach Core's repairs, recording a failed read in repairs_error.
+
+        With the component they are Core's own ``repairs__get_issues`` answer,
+        whole: Core leaves the dismissed ("ignored") ones out unless asked for
+        and translates each title and description; a statistics repair also gets
+        the frontend's ``statistics_issue``. Without it, a frozen route,
+        they are Core's ``repairs/list_issues`` rows without the texts and a
+        warning says so; the dismissed ones are left out unless asked for, as
+        on the Repairs page, and ``dismissed_repair_count`` counts them. A
+        failed ``core_repairs`` call is the tool's error instead, as for the
+        whole overview, so it stays outside the error handling.
+        """
         result["repair_count"] = 0
         result["repairs"] = []
-        try:
-            repairs_result = await self._client.send_websocket_message(
-                {"type": "repairs/list_issues"}
-            )
-            if repairs_result.get("success"):
-                all_issues = repairs_result.get("result", {}).get("issues", [])
-                visible_issues = filter_active_repairs(
-                    all_issues,
-                    include_dismissed=include_dismissed_repairs_bool,
-                )
-                result["repair_count"] = len(visible_issues)
-                if not include_dismissed_repairs_bool:
-                    # Baseline excludes inactive registry stubs so they are
-                    # not miscounted as dismissed.
-                    dismissed_count = len(
-                        filter_active_repairs(all_issues, include_dismissed=True)
-                    ) - len(visible_issues)
-                    if dismissed_count:
-                        result["dismissed_repair_count"] = dismissed_count
-                # Core's own repair rows, as repairs/list_issues sends them.
-                result["repairs"] = visible_issues
+        reply = await core_repairs(self._client, include_ignored=include_dismissed)
+        if reply is not None:
+            if "error" in reply:
+                logger.warning("Core's repairs__get_issues raised: %s", reply["error"])
+                result["repairs_error"] = f"Could not fetch repairs: {reply['error']}"
             else:
-                err = repairs_result.get("error") or {}
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else str(err)
-                ) or "unknown error"
-                logger.warning(
-                    "repairs/list_issues returned success=false: %s", err_msg
-                )
-                result["repairs_error"] = f"Could not fetch repairs: {err_msg}"
+                result["repairs"] = reply["issues"]
+                result["repair_count"] = len(result["repairs"])
+                if reply["warnings"]:
+                    result.setdefault("warnings", []).extend(reply["warnings"])
+            return
+        try:
+            listed = await self._client.run_ws_command({"type": "repairs/list_issues"})
+            issues, dismissed_count, warnings = await frozen_repairs(
+                self._client,
+                listed.get("issues", []),
+                include_dismissed=include_dismissed,
+            )
+            result["repair_count"] = len(issues)
+            if dismissed_count:
+                result["dismissed_repair_count"] = dismissed_count
+            result["repairs"] = issues
+            if warnings:
+                result.setdefault("warnings", []).extend(warnings)
+        except HomeAssistantCommandError as e:
+            logger.warning("Core refused repairs/list_issues: %s", e)
+            result["repairs_error"] = (
+                f"Could not fetch repairs: {core_error_message(e)} "
+                f"(Core code: {e.code or 'none'})"
+            )
         except Exception as e:
             logger.warning("Failed to fetch repairs for overview: %s", e, exc_info=True)
             result["repairs_error"] = f"Could not fetch repairs: {e}"
@@ -350,22 +344,12 @@ class OverviewMixin(SearchToolsBase):
     async def _collect_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:
         """Assemble the HA-sourced overview, preferring the in-process component.
 
-        The component's ``ha_mcp_tools/overview`` returns six raw reads (states +
-        services + the three registries + config) in one WebSocket round-trip; the
-        server feeds those slices into the assembly the legacy path uses
-        (``get_system_overview`` + ``system_info``) and reads notifications and
-        repairs from Core's own commands on either path, so the two are
-        byte-identical by construction. Routed
-        all-or-nothing per the ``ha_search`` precedent, gated solely on the
-        component handshake. Unlike ``ha_search``, an active
-        entity-visibility filter does NOT force the legacy path here:
-        ``get_system_overview`` calls ``load_hidden_set`` unconditionally, which
-        asks the component for the hidden set, and drops those entities from the
-        component's slices, so the output stays byte-identical to legacy.
-        The server-side-only fields (``tool_discovery``, ``settings_url``,
-        ``read_only_mode``, ``ha_mcp_update``, ``mcp_client``) and the
-        ``fields=`` projection are applied by ``ha_get_overview`` after this,
-        identically on both paths.
+        The component's ``ha_mcp_tools/overview`` returns states, service names
+        and the entity and area registries in one WebSocket round-trip, its
+        entity rows carrying the area Core resolves. Without the component the
+        same assembly runs over Core's own reads. Entity visibility is applied in
+        ``get_system_overview`` on both routes. The server-side-only fields and
+        the ``fields=`` projection are applied by ``ha_get_overview`` after this.
         """
         caps = await get_component_caps(self._client)
         if component_supports(caps):
@@ -384,8 +368,7 @@ class OverviewMixin(SearchToolsBase):
     ) -> dict[str, Any] | None:
         """Serve the overview from the component's slices.
 
-        A command error, a timeout, a lost connection and a malformed reply
-        (``_build_overview_slices`` returns ``None``) are the tool's error
+        A command error, a timeout and a lost connection are the tool's error
         (``component_failed``). Only with ``legacy_component_fallback`` on does the
         legacy overview answer instead, with a ``warnings[]`` entry and a log line.
         ``unknown_command`` (the component changed mid-session) also drops the
@@ -416,18 +399,9 @@ class OverviewMixin(SearchToolsBase):
                 "ha_mcp_tools/overview connection error; fell back to legacy: %r", exc
             )
             return legacy
-        slices = _build_overview_slices(raw.get("result") or {})
-        if slices is None:
-            component_failed("ha_mcp_tools/overview", "malformed slices")
-            legacy = await self._legacy_overview(inputs)
-            legacy.setdefault("warnings", []).append(
-                "component overview returned malformed slices; served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/overview returned malformed slices; fell back to legacy"
-            )
-            return legacy
-        return await self._assemble_overview(inputs, slices)
+        return await self._assemble_overview(
+            inputs, _build_overview_slices(raw["result"])
+        )
 
     async def _send_component_overview(self) -> dict[str, Any]:
         """Send one ``ha_mcp_tools/overview`` command over the per-client WebSocket."""
@@ -439,18 +413,24 @@ class OverviewMixin(SearchToolsBase):
         return await ws.send_command("ha_mcp_tools/overview")
 
     async def _assemble_overview(
-        self, inputs: _OverviewInputs, prefetched: _OverviewSlices | None
+        self, inputs: _OverviewInputs, prefetched: dict[str, Any] | None
     ) -> dict[str, Any]:
-        """Assemble the overview from slices — prefetched or legacy-fetched.
+        """Assemble the overview from the component's slices or Core's own reads.
 
-        Identical assembly either way: ``get_system_overview``'s join plus the
-        wrapper's ``system_info`` / ``notifications`` / ``repairs``, with the
-        entity-visibility filter applied server-side over the (prefetched or
-        fetched) registry + states. ``prefetched`` carries the component's raw
-        slices adapted to the shapes the assembly consumes; ``None`` runs the
-        original per-read REST/WS fetches. Byte-parity between the two is by
-        construction — same code, only the data source differs.
+        ``prefetched`` is the component's slices (``_build_overview_slices``);
+        ``None`` fetches the entity data from Core. System info (REST
+        ``/api/config``, also the summary's version) and notifications are read
+        from Core either way, the repairs through ``core_repairs``. The URLs in
+        use (``core_config``), the repairs' ``statistics_issue``
+        (``statistics_issues``), ``ai_insights`` and ``home_summaries``
+        (``overview_insights``) need the component. Each is read only when
+        ``fields=`` asks for its keys.
         """
+        wanted = inputs.requested_fields
+
+        def asked(keys: frozenset[str]) -> bool:
+            return wanted is None or not wanted.isdisjoint(keys)
+
         result = await self._smart_tools.get_system_overview(
             inputs.detail_level,
             inputs.max_entities_per_domain,
@@ -459,18 +439,28 @@ class OverviewMixin(SearchToolsBase):
             domains_filter=inputs.domains_filter,
             limit=inputs.limit,
             offset=inputs.offset,
-            prefetched_slices=prefetched.registry_slices if prefetched else None,
+            prefetched_slices=prefetched,
         )
         result = cast(dict[str, Any], result)
-
-        await self._fetch_system_info(
-            result,
-            inputs.detail_level,
-            prefetched_config=prefetched.config if prefetched else None,
-        )
-
-        if inputs.include_notifications:
-            await self._fetch_notifications(result)
-
-        await self._fetch_repairs(result, inputs.include_dismissed_repairs)
+        # Core's config is system_info whole and the summary's version.
+        if asked(frozenset({"system_info", "system_summary"})):
+            await self._fetch_system_info(
+                result,
+                inputs.detail_level,
+                with_core_config=asked(frozenset({"system_info"})),
+            )
+        # Warn of omitted notifications only when fields= names them.
+        if asked(_OVERVIEW_NOTIFICATION_FIELDS) and (
+            inputs.include_notifications or wanted is not None
+        ):
+            await self._fetch_notifications(result, inputs.include_notifications)
+        if asked(_OVERVIEW_REPAIR_FIELDS):
+            await self._fetch_repairs(result, inputs.include_dismissed_repairs)
+        if asked(_OVERVIEW_INSIGHT_FIELDS):
+            await self._fetch_insights(
+                result,
+                inputs.detail_level,
+                inputs.max_entities_per_domain,
+                inputs.domains_filter,
+            )
         return result

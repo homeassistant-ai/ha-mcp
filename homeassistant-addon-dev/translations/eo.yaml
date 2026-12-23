@@ -60,12 +60,12 @@ configuration:
       Intervalo 2–10.
   enable_tool_security_policies:
     name: Ebligi Ilo-Sekurecajn Politikojn (altnivela)
-    description: Gardu alt-riskajn ilo-vokojn (seruro/alarmo-kontrolo, aŭtomatigo-skriboj,
-      ktp.) malantaŭ uzant-aprobo. Kiam gardita ilo estas vokita, la agento diras
-      al la uzanto malfermi la langeton Sekurecaj Politikoj de Iloj en la TTT-UI kaj
-      klaki Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
-      kondiĉoj estas agorditaj en la langeto Sekurecaj Politikoj de Iloj. Malŝaltita
-      defaŭlte. Postulas restartigon por ekvalidi.
+    description: Pordigu alt-interesajn ilvokojn (ŝlosil-/alarm-kontrolon, aŭtomatigajn
+      skribojn, ktp.) malantaŭ uzanta aprobo. Kiam gardita ilo estas vokata, la agento
+      diras al la uzanto malfermi la langeton Sekurecaj Politikoj de Iloj en la reta
+      fasado kaj alklaki Aprobi antaŭ ol la voko pluiras. Reguloj por-ilaj kun laŭvolaj
+      argumentaj kondiĉoj estas agordataj en la langeto Sekurecaj Politikoj de Iloj.
+      Malŝaltita defaŭlte.
   enable_security_policy_tool:
     name: Permesi al AI-agentoj redakti ilajn sekurecajn politikojn
     description: 'Registras la ilon ha_manage_security_policy, kiu permesas al konektitaj
@@ -85,21 +85,23 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Ĉi tiuj estas anstataŭigitaj per agordita/malplena indikilo (do "ĉu ĉi tiu akreditaĵo
-      estas agordita?" restas respondebaj): opcioj de app (aldonaĵo) kaj integriĝaj
-      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en app-opcioj, la nomoj de
-      app-opcioj listigitaj sube, webhook-identigiloj kaj la ĉifra ŝlosilo de la Home
-      Assistant-sekurkopio. Neniu alia sekreto estas detektita. Integriĝaj opcioj,
-      kiuj ne estas sekretoj, povas esti anstataŭigitaj same, kun averto en la respondo,
-      kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe.
-      Pasvorto aŭ ŝlosilo kaŝita tiamaniere estas ankaŭ forigita el ĉiu posta ilo-respondo
-      (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn
-      fragmentojn difektus nerilatan eligon). Iloj por rekta dosieralireso eble ne
-      konsekvence observas la agordon "Redakti Sekretojn" aŭ videblecon de entoj,
-      ĉar ili estas konsiderataj kiel eskapvojaj iloj. Dosierlegaĵo resendas la dosieran
-      tekston kiel stokitan, inkluzive de webhook-identigiloj, minus la pasvortoj
-      kaj ŝlosiloj kiujn la servilo jam kaŝis. Malŝaltita defaŭlte.'
+    description: 'Cenzuras sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per aro-/malplena markilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondecbla): opcioj de la aplikaĵo (aldonaĵo) kaj
+      integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en aplikaĵaj opcioj,
+      la aplikaĵaj opciaj nomoj listigitaj sube, retkodaj identigiloj (webhook ids)
+      kaj la Home Assistant sekurkopia ĉifra ŝlosilo. Kiam Supervisor rifuzas la opciojn
+      de aplikaĵo, ties mesaĝo citas ĉiujn el ili; ili estas anstataŭigitaj kiel tuto,
+      inkluzive de opcioj kiuj ne estas sekretaj. Neniu alia sekreto estas detektita.
+      Integriĝaj opcioj kiuj ne estas sekretoj povas esti anstataŭigitaj same, kun
+      averto en la respondo, kiam la formularo kiu markas la pasvortajn kampojn ne
+      povas esti legata antaŭtempe. Pasvorto aŭ ŝlosilo cenzurita tiel ankaŭ estas
+      forigita el ĉiu posta il-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj,
+      ĉar anstataŭigi etajn fragmentojn koruptus nerilatan eliron). Zono-aliraj iloj
+      eble ne respektas "Redakti Sekretojn" aŭ entan videblecon konsekvence, ĉar ili
+      estas konsiderataj kiel iloj de eskapa pordo. Dosiera lego revenigas dosieran
+      tekston kiel konservite, retkodaj identigiloj inkluzivitaj, minus la pasvortoj
+      kaj ŝlosiloj kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
     description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,

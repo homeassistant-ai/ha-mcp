@@ -2,30 +2,26 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from ..component_command import ComponentCommand
 from .constants import FLOW_HELPER_DOMAINS
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM, _flow_helper_domains
+from .registries import _area_row
 from .registry import (
     _all_area_entries,
-    _all_device_entries,
     _all_entity_entries,
     _call_no_arg,
     _composed_entity_name,
     _current_friendly_name,
-    _device_dict_repr,
     _entities_by_config_entry,
-    _enum_value,
-    _iso,
+    _entity_partial_dict,
     _iter_config_entries,
-    _iter_states,
     _plainify,
     _reg_name,
     _RegistryView,
@@ -34,10 +30,7 @@ from .registry import (
     _state_get,
 )
 from .secrets import _load_secret_scrub, _scrub_secret_values
-
-# All ws_* modules log through the websocket_api logger, so one logger
-# setting covers the whole command surface.
-_LOGGER = logging.getLogger(__package__)
+from .system import _snapshot_states
 
 
 # =============================================================================
@@ -169,72 +162,26 @@ def _flow_helpers_list(
 # ha_mcp_tools/overview
 # =============================================================================
 def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
-    """Return the raw in-process reads the server's overview path consumes.
+    """Return the in-process reads the server's overview assembles.
 
-    NOT the assembled overview envelope — the RAW slices the server's
-    ``get_system_overview`` + ``ha_get_overview`` wrapper fetch today (states,
-    services, entity/device/area registries, ``hass.config``). The server runs
-    its existing overview logic over these, so detail_level / domains /
-    pagination stay server-side and no logic is duplicated (or drifts) in the
-    component. Registries are BARE lists (not the ``{success, result}`` WS
-    wrapper); the server adapts. One in-process call replaces a round-trip each.
-
-    ``slice_errors`` names any slice whose accessor RAISED (empty list when
-    clean). A missing/None registry degrades to an empty slice WITHOUT an entry —
-    that is "nothing here", not "failed". A genuine raise is caught per slice,
-    logged, and named here so the server can tell "empty" from "failed" and fall
-    back to its legacy REST read for just that slice instead of trusting the
-    empty value.
+    ``states`` are Core's ``State.as_dict()`` with the live ``last_reported``,
+    ``entity_registry`` rows are Core's ``as_partial_dict`` plus the name Core
+    composes (``full_name``) and the area Core resolves (``effective_area_id``),
+    ``area_registry`` rows are Core's ``AreaEntry.json_fragment``. ``services``
+    names each domain's services only. The server reads the rest of the overview
+    apart: config (REST ``/api/config``) and notifications from Core itself, the
+    URLs in use and the repairs from Core's ``config__get_core_config`` and
+    ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``), the repairs'
+    ``statistics_issue`` from ``ha_mcp_tools/statistics_issues``, and
+    ``ai_insights`` and ``home_summaries`` from ``ha_mcp_tools/overview_insights``.
     """
     view = _resolve_registries(hass)
-    slice_errors: list[str] = []
-
-    def _slice(name: str, fn: Any, default: Any) -> Any:
-        try:
-            return fn()
-        except Exception:
-            _LOGGER.warning("overview slice %r degraded", name, exc_info=True)
-            slice_errors.append(name)
-            return default
-
-    result: dict[str, Any] = {
-        "states": _slice("states", lambda: _overview_states(hass), []),
-        "services": _slice("services", lambda: _overview_services(hass), []),
-        "entity_registry": _slice(
-            "entity_registry", lambda: _overview_entity_registry(view), []
-        ),
-        "device_registry": _slice(
-            "device_registry", lambda: _overview_device_registry(view), []
-        ),
-        "area_registry": _slice(
-            "area_registry", lambda: _overview_area_registry(view), []
-        ),
-        "config": _slice("config", lambda: _overview_config(hass), {}),
+    return {
+        "states": _snapshot_states(hass),
+        "services": _overview_services(hass),
+        "entity_registry": _overview_entity_registry(view),
+        "area_registry": [_area_row(a) for a in _all_area_entries(view)],
     }
-    result["slice_errors"] = slice_errors
-    return result
-
-
-def _overview_states(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """States in the ``client.get_states()`` shape the overview consumer reads."""
-    out: list[dict[str, Any]] = []
-    for state in _iter_states(hass):
-        entity_id = getattr(state, "entity_id", None)
-        if not entity_id:
-            continue
-        attrs = getattr(state, "attributes", None) or {}
-        out.append(
-            {
-                "entity_id": entity_id,
-                "state": getattr(state, "state", "unknown"),
-                "attributes": _plainify(dict(attrs))
-                if isinstance(attrs, Mapping)
-                else {},
-                "last_changed": _iso(getattr(state, "last_changed", None)),
-                "last_updated": _iso(getattr(state, "last_updated", None)),
-            }
-        )
-    return out
 
 
 def _overview_services(hass: HomeAssistant) -> list[dict[str, Any]]:
@@ -255,97 +202,20 @@ def _overview_services(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 def _overview_entity_registry(view: _RegistryView) -> list[dict[str, Any]]:
-    """Entity registry as a bare list, with the fields the overview + visibility
-    consumers read (area/device/labels/entity_category/hidden_by/options/…)."""
+    """Core's entity registry rows with the composed name and effective area."""
     out: list[dict[str, Any]] = []
     for entry in _all_entity_entries(view):
-        entity_id = getattr(entry, "entity_id", None)
-        if not entity_id:
+        row = _entity_partial_dict(entry)
+        if row is None:
             continue
         out.append(
             {
-                "entity_id": entity_id,
-                "area_id": getattr(entry, "area_id", None),
-                "device_id": getattr(entry, "device_id", None),
-                "labels": sorted(
-                    str(x) for x in (getattr(entry, "labels", None) or [])
-                ),
-                "entity_category": _enum_value(getattr(entry, "entity_category", None)),
-                "hidden_by": _enum_value(getattr(entry, "hidden_by", None)),
-                "categories": _plainify(getattr(entry, "categories", None) or {}),
-                "options": _plainify(getattr(entry, "options", None) or {}),
-                "name": getattr(entry, "name", None),
-                "original_name": getattr(entry, "original_name", None),
+                **row,
                 "full_name": _composed_entity_name(view, entry),
-                "platform": getattr(entry, "platform", None),
-                "unique_id": getattr(entry, "unique_id", None),
-                "disabled_by": _enum_value(getattr(entry, "disabled_by", None)),
+                "effective_area_id": er.async_get_effective_area_id(view.hass, entry),
             }
         )
     return out
-
-
-def _overview_device_registry(view: _RegistryView) -> list[dict[str, Any]]:
-    """Device registry as a bare list (id, effective area, labels, names, model)."""
-    out: list[dict[str, Any]] = []
-    for dev in _all_device_entries(view):
-        dev_row = _device_dict_repr(dev)
-        if dev_row is None:
-            continue
-        dev_id = dev_row.get("id")
-        if not dev_id:
-            continue
-        out.append(
-            {
-                "id": dev_id,
-                "effective_area_id": dr.async_get_effective_area_id(view.hass, dev),
-                "labels": sorted(str(x) for x in (dev_row.get("labels") or [])),
-                "name": dev_row.get("name"),
-                "name_by_user": dev_row.get("name_by_user"),
-                "manufacturer": dev_row.get("manufacturer"),
-                "model": dev_row.get("model"),
-            }
-        )
-    return out
-
-
-def _overview_area_registry(view: _RegistryView) -> list[dict[str, Any]]:
-    """Area registry as a bare list (area_id + name + floor_id)."""
-    return [
-        {"area_id": area.id, "name": area.name, "floor_id": area.floor_id}
-        for area in _all_area_entries(view)
-    ]
-
-
-def _overview_config(hass: HomeAssistant) -> dict[str, Any]:
-    """The ``hass.config`` fields the wrapper's ``_fetch_system_info`` reads.
-
-    ``base_url`` is intentionally omitted — the server supplies it from its own
-    client; only HA-core config values are the component's to provide.
-    """
-    config = getattr(hass, "config", None)
-    raw = _call_no_arg(config, "as_dict")
-    if not isinstance(raw, Mapping):
-        return {}
-    keys = (
-        "version",
-        "location_name",
-        "time_zone",
-        "language",
-        "state",
-        "country",
-        "currency",
-        "unit_system",
-        "latitude",
-        "longitude",
-        "elevation",
-        "components",
-        "safe_mode",
-        "internal_url",
-        "external_url",
-        "allowlist_external_dirs",
-    )
-    return {k: _plainify(raw[k]) for k in keys if k in raw}
 
 
 # =============================================================================

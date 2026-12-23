@@ -58,16 +58,13 @@ class SystemOverviewMixin(_SearchBase):
                 Defaults to None (no limit) for minimal, 200 for standard/full.
                 Domain counts and states_summary are always complete regardless.
             offset: Number of entities to skip for pagination (default: 0)
-            prefetched_slices: The five overview reads (``states``, ``services``,
-                ``area_registry``, ``entity_registry``, ``device_registry``)
-                already fetched by a caller — the ``ha_mcp_tools/overview``
-                component collapses them into one round-trip. When given, the
-                parallel gather is skipped and these are used verbatim (bare
-                ``states``/``services`` lists; the three registries in the
-                ``{success, result}`` envelope ``_extract_registry_list`` /
-                ``load_hidden_set`` unwrap). ``None`` (default) fetches them
-                itself, mirroring the ``prefetched_states``/``prefetched_registry``
-                threading used by the search paths.
+            prefetched_slices: The ``ha_mcp_tools/overview`` component's reads
+                (``states``, ``services``, ``area_registry``, ``entity_registry``)
+                in one round-trip: bare ``states``/``services`` lists, the two
+                registries in the ``{success, result}`` envelope. Its entity rows
+                carry the area Core resolves (``effective_area_id``), so no
+                device registry is read. ``None`` (default) fetches Core's own
+                reads, the device registry included.
 
         Returns:
             System overview optimized for AI understanding at requested detail level
@@ -75,15 +72,12 @@ class SystemOverviewMixin(_SearchBase):
         try:
             if prefetched_slices is not None:
                 # Component raw-slice path: the reads were already returned in
-                # one WS round-trip, so use them instead of fetching. Downstream
-                # unwrapping is unchanged — states/services are bare lists and the
-                # registries carry the {success, result} envelope.
+                # one WS round-trip, so use them instead of fetching.
                 results: list[Any] = [
                     prefetched_slices["states"],
                     prefetched_slices["services"],
                     prefetched_slices["area_registry"],
                     prefetched_slices["entity_registry"],
-                    prefetched_slices["device_registry"],
                 ]
             else:
                 # Fetch mandatory states first, then read optional slices in
@@ -130,12 +124,19 @@ class SystemOverviewMixin(_SearchBase):
             entity_registry = self._extract_registry_list(
                 results[3], "entity registry", partial_warnings
             )
-            device_registry = self._extract_registry_list(
-                results[4], "device registry", partial_warnings
-            )
-            entity_area_map = self._build_entity_area_map(
-                entity_registry, device_registry
-            )
+            if prefetched_slices is not None:
+                entity_area_map = {
+                    e["entity_id"]: e.get("effective_area_id")
+                    for e in entity_registry
+                    if e.get("entity_id")
+                }
+            else:
+                entity_area_map = self._build_entity_area_map(
+                    entity_registry,
+                    self._extract_registry_list(
+                        results[4], "device registry", partial_warnings
+                    ),
+                )
             entity_names = self._build_entity_name_map(entity_registry)
 
             (
@@ -171,7 +172,6 @@ class SystemOverviewMixin(_SearchBase):
                 domain_stats.items(), key=lambda x: x[1]["count"], reverse=True
             )
             service_stats, total_services = self._build_service_stats(services)
-            ai_insights = self._build_ai_insights(domain_stats, sorted_domains)
             formatted_domain_stats = self._format_domain_stats(
                 sorted_domains, max_entities_per_domain, detail_level, uncap_all
             )
@@ -194,7 +194,6 @@ class SystemOverviewMixin(_SearchBase):
                 system_summary=system_summary,
                 formatted_domain_stats=formatted_domain_stats,
                 area_stats=area_stats,
-                ai_insights=ai_insights,
                 detail_level=detail_level,
                 pagination_metadata=pagination_metadata,
                 partial_warnings=partial_warnings,
@@ -215,7 +214,6 @@ class SystemOverviewMixin(_SearchBase):
                 context={
                     "total_entities": 0,
                     "entity_summary": {},
-                    "controllable_devices": {},
                 },
             )
             # ``exception_to_structured_error`` always raises (NoReturn); the
@@ -377,28 +375,6 @@ class SystemOverviewMixin(_SearchBase):
         return service_stats, total_services
 
     @staticmethod
-    def _build_ai_insights(
-        domain_stats: dict[str, dict[str, Any]],
-        sorted_domains: list[tuple[str, dict[str, Any]]],
-    ) -> dict[str, Any]:
-        """Derive coarse AI-facing hints (common/controllable/monitoring domains)."""
-        return {
-            "most_common_domains": [domain for domain, _ in sorted_domains[:5]],
-            "controllable_devices": [
-                domain
-                for domain in domain_stats
-                if domain in ["light", "switch", "climate", "media_player", "cover"]
-            ],
-            "monitoring_sensors": [
-                domain
-                for domain in domain_stats
-                if domain in ["sensor", "binary_sensor", "camera"]
-            ],
-            "automation_ready": "automation" in domain_stats
-            and domain_stats["automation"]["count"] > 0,
-        }
-
-    @staticmethod
     def _format_domain_stats(
         sorted_domains: list[tuple[str, dict[str, Any]]],
         max_entities_per_domain: int | None,
@@ -511,7 +487,6 @@ class SystemOverviewMixin(_SearchBase):
         system_summary: dict[str, Any],
         formatted_domain_stats: dict[str, dict[str, Any]],
         area_stats: dict[str, dict[str, Any]],
-        ai_insights: dict[str, Any],
         detail_level: str,
         pagination_metadata: dict[str, Any] | None,
         partial_warnings: list[str],
@@ -529,7 +504,6 @@ class SystemOverviewMixin(_SearchBase):
                 if detail_level == "minimal"
                 else area_stats
             ),
-            "ai_insights": ai_insights,
         }
 
         if pagination_metadata:

@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from pathlib import Path
+from contextlib import ExitStack
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.auth.models import User
 from homeassistant.components import persistent_notification
+from homeassistant.components.config.llm import GetCoreConfigTool
 from homeassistant.const import __version__
 from homeassistant.core import HomeAssistant
-from homeassistant.core_config import async_process_ha_core_config
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import settings_ui, update_check
@@ -29,6 +31,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import reset_global_settings
 from ha_mcp.tool_catalog import CatalogMode, catalog_endpoint
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools, register_search_tools
 
@@ -36,6 +39,7 @@ from ._overview_search import _no_sidecar
 from ._overview_search import smart as smart
 from ._overview_search import tools as tools
 from ._real_server import build_server
+from ._repairs_tool_core import cores_tool
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 
@@ -49,11 +53,120 @@ async def answering(hass: HomeAssistant, core_client: HomeAssistantClient) -> No
 
 
 @pytest.fixture
+async def answering_llm(answering: None, hass: HomeAssistant) -> None:
+    """``answering`` plus ``llm``, which serves Core's own tools to the
+    component's ``llm_tool_call``."""
+    assert await async_setup_component(hass, "llm", {})
+
+
+@pytest.fixture
+def component_tools(component_core_client: HomeAssistantClient) -> SearchTools:
+    client = component_core_client
+    return SearchTools(client, SmartSearchTools(client=client))
+
+
+@pytest.fixture
+def core_config_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core's own ``config__get_core_config`` raises."""
+    monkeypatch.setattr(
+        GetCoreConfigTool,
+        "async_call",
+        AsyncMock(side_effect=HomeAssistantError("config unreadable")),
+    )
+
+
+@pytest.mark.parametrize(
+    "fields", [None, ["system_info"]], ids=["whole-overview", "system-info-only"]
+)
+async def test_with_the_component_system_info_has_the_urls_core_uses(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    component_core_client: HomeAssistantClient,
+    component_tools: SearchTools,
+    answering_llm: None,
+    fields: list[str] | None,
+) -> None:
+    """Beside Core's config, the component adds what Core's own
+    ``config__get_core_config`` answers and ``/api/config`` lacks: the
+    internal and external URL Home Assistant uses. ``base_url`` stays the
+    server's own address."""
+    await hass.config.async_update(internal_url="http://192.0.2.10:8123")
+
+    info = (await component_tools.ha_get_overview(fields=fields))["system_info"]
+
+    core = (await cores_tool(hass, hass_admin_user, "config__get_core_config", {}))[
+        "result"
+    ]
+    assert info["internal_url_in_use"] == core["internal_url_in_use"]
+    assert info["internal_url_in_use"] == "http://192.0.2.10:8123"
+    assert info["external_url_in_use"] == core["external_url_in_use"]
+    assert info["base_url"] == component_core_client.base_url
+
+
+async def test_a_raise_of_cores_config_tool_warns_and_keeps_system_info(
+    component_tools: SearchTools, answering_llm: None, core_config_raises: None
+) -> None:
+    """What Core's ``config__get_core_config`` raised is a warning; the config
+    from ``/api/config`` is still served."""
+    result = await component_tools.ha_get_overview(fields=["system_info"])
+
+    assert result["system_info"]["version"] == __version__
+    assert "internal_url_in_use" not in result["system_info"]
+    assert any("config unreadable" in w for w in result["warnings"])
+
+
+async def test_cores_config_raise_is_warned_when_the_config_read_fails_too(
+    component_core_client: HomeAssistantClient,
+    component_tools: SearchTools,
+    answering_llm: None,
+    core_config_raises: None,
+) -> None:
+    """Core's own raise is still a warning when ``/api/config`` gets no answer."""
+    with patch.object(
+        component_core_client,
+        "get_config",
+        side_effect=HomeAssistantConnectionError("config unavailable"),
+    ):
+        result = await component_tools.ha_get_overview(fields=["system_info"])
+
+    assert "system_info" not in result
+    assert any("config unreadable" in w for w in result["warnings"])
+    assert any("config unavailable" in w for w in result["warnings"])
+
+
+async def test_without_the_component_system_info_is_cores_config_alone(
+    tools: SearchTools, answering: None
+) -> None:
+    """Without the component nothing is added to Core's ``/api/config``."""
+    info = (await tools.ha_get_overview(fields=["system_info"]))["system_info"]
+
+    assert "internal_url_in_use" not in info
+    assert "external_url_in_use" not in info
+
+
+@pytest.fixture
 def full_collection(smart: SmartSearchTools) -> Iterator[AsyncMock]:
     """A spy on the entity-wide collection; it still runs."""
     with patch.object(
         smart, "get_system_overview", wraps=smart.get_system_overview
     ) as spy:
+        yield spy
+
+
+@pytest.fixture
+def sent(core_client: HomeAssistantClient) -> Iterator[AsyncMock]:
+    """A spy on every WebSocket command ``core_client`` sends, through
+    ``run_ws_command`` or the older bridge; Core still answers each."""
+    spy = AsyncMock()
+    with ExitStack() as stack:
+        for name in ("run_ws_command", "send_websocket_message"):
+            original = getattr(core_client, name)
+
+            async def call(message: Any, *args: Any, _send: Any = original, **kw: Any):
+                await spy(message)
+                return await _send(message, *args, **kw)
+
+            stack.enter_context(patch.object(core_client, name, side_effect=call))
         yield spy
 
 
@@ -83,32 +196,23 @@ def _http_mounted(monkeypatch: pytest.MonkeyPatch, prefix: str | None) -> None:
 # system_info
 
 
-async def test_full_detail_reports_the_configured_allowlist(
-    hass: HomeAssistant, tools: SearchTools, tmp_path: Path
+async def test_system_info_is_cores_config_with_the_components_counted(
+    core_client: HomeAssistantClient, tools: SearchTools
 ) -> None:
-    """An agent reasoning about which paths it may touch sees the external
-    directories Home Assistant is configured to allow."""
-    await async_process_ha_core_config(
-        hass, {"allowlist_external_dirs": [str(tmp_path)]}
-    )
+    """Core's ``get_config`` passes through at every level; only ``full``
+    lists the loaded components, every level counts them."""
+    config = await core_client.get_config()
+    components = config.pop("components")
 
-    result = await tools.ha_get_overview(detail_level="full", fields=["system_info"])
+    brief = (await tools.ha_get_overview(fields=["system_info"]))["system_info"]
+    full = (await tools.ha_get_overview(detail_level="full", fields=["system_info"]))[
+        "system_info"
+    ]
 
-    allowlist = result["system_info"]["allowlist_external_dirs"]
-    assert str(tmp_path) in allowlist
-    assert set(allowlist) == hass.config.allowlist_external_dirs
-
-
-async def test_minimal_detail_leaves_out_the_allowlist(
-    hass: HomeAssistant, tools: SearchTools, tmp_path: Path
-) -> None:
-    await async_process_ha_core_config(
-        hass, {"allowlist_external_dirs": [str(tmp_path)]}
-    )
-
-    result = await tools.ha_get_overview(fields=["system_info"])
-
-    assert "allowlist_external_dirs" not in result["system_info"]
+    assert brief.items() >= config.items()
+    assert "components" not in brief
+    assert brief["components_loaded"] == full["components_loaded"] == len(components)
+    assert sorted(full["components"]) == sorted(components)
 
 
 # fields= projection
@@ -171,6 +275,7 @@ async def test_system_info_projection_reads_only_the_config(
 
 async def test_independent_sections_read_only_their_own_commands(
     hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     tools: SearchTools,
     answering: None,
     config_read: AsyncMock,
@@ -182,10 +287,10 @@ async def test_independent_sections_read_only_their_own_commands(
     )
 
     result = await tools.ha_get_overview(
-        fields=["system_info", "notifications", "repair_count"]
+        fields=["system_info", "notifications", "notification_count", "repair_count"]
     )
 
-    assert [n["notification_id"] for n in result["notifications"]] == ["test"]
+    assert result["notification_count"] == 1
     assert result["repair_count"] == 0
     assert "system_info" in result
     config_read.assert_awaited_once()
@@ -194,6 +299,9 @@ async def test_independent_sections_read_only_their_own_commands(
         "repairs/list_issues",
     ]
     full_collection.assert_not_awaited()
+    assert result["notifications"] == await core_client.run_ws_command(
+        {"type": "persistent_notification/get"}
+    )
 
 
 async def test_entity_field_projection_runs_the_full_collection(
@@ -238,6 +346,23 @@ async def test_domains_field_warns_and_skips_the_full_collection(
     full_collection.assert_not_awaited()
 
 
+async def test_requested_notifications_warn_when_disabled_beside_entity_keys(
+    tools: SearchTools,
+) -> None:
+    """An entity key in ``fields`` takes the other route, which says so too; the
+    whole overview, where nobody named the notifications, does not."""
+    omitted = "notifications omitted: include_notifications=False"
+
+    result = await tools.ha_get_overview(
+        fields=["system_summary", "notification_count"], include_notifications=False
+    )
+    whole = await tools.ha_get_overview(include_notifications=False)
+
+    assert "notification_count" not in result
+    assert omitted in result["warnings"]
+    assert omitted not in whole.get("warnings", [])
+
+
 async def test_requested_notifications_warn_when_disabled(
     tools: SearchTools, sent: AsyncMock, full_collection: AsyncMock
 ) -> None:
@@ -279,7 +404,9 @@ async def test_unanswered_config_read_degrades_system_info_with_warning(
 
     assert result["success"] is True
     assert "system_info" not in result
-    assert result["warnings"] == ["system info unavailable: config unavailable"]
+    url_hint, config_warning = result["warnings"]
+    assert COMPONENT_INSTALL_HINT in url_hint
+    assert config_warning == "system info unavailable: config unavailable"
     full_collection.assert_not_awaited()
 
 
@@ -294,7 +421,9 @@ async def test_repairs_still_read_after_system_info_failure(
 
     assert result["success"] is True
     assert result["repair_count"] == 0
-    assert result["warnings"] == ["system info unavailable: config unavailable"]
+    url_hint, config_warning = result["warnings"]
+    assert COMPONENT_INSTALL_HINT in url_hint
+    assert config_warning == "system info unavailable: config unavailable"
     sent.assert_awaited_once_with({"type": "repairs/list_issues"})
     full_collection.assert_not_awaited()
 
@@ -309,8 +438,9 @@ async def test_rejected_notifications_read_warns_instead_of_reporting_none(
     assert result["success"] is True
     assert result["notifications"] == []
     [warning] = result["warnings"]
-    assert warning.startswith("notifications unavailable: ")
+    assert "notifications" in warning
     assert "Unknown command" in warning
+    assert "unknown_command" in warning
     full_collection.assert_not_awaited()
 
 
@@ -324,8 +454,22 @@ async def test_rejected_repairs_read_is_returned_by_repairs_error_projection(
     assert result["success"] is True
     assert result["repairs_error"].startswith("Could not fetch repairs: ")
     assert "Unknown command" in result["repairs_error"]
+    assert result["repairs_error"].endswith("(Core code: unknown_command)")
     assert "warnings" not in result
     full_collection.assert_not_awaited()
+
+
+async def test_rejected_repairs_read_survives_a_repair_count_projection(
+    hass: HomeAssistant, tools: SearchTools, full_collection: AsyncMock
+) -> None:
+    """``repair_count`` alone would read 0, "none pending"; the error says the
+    read never ran."""
+    assert await async_setup_component(hass, "config", {})
+
+    result = await tools.ha_get_overview(fields=["repair_count"])
+
+    assert result["repair_count"] == 0
+    assert result["repairs_error"].endswith("(Core code: unknown_command)")
 
 
 async def test_non_list_fields_is_rejected_as_validation_failure(

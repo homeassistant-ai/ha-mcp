@@ -54,13 +54,12 @@ configuration:
       mogą pominąć powiązane narzędzia. Wymaga ponownego uruchomienia. Zakres 2–10.
   enable_tool_security_policies:
     name: Włącz zasady bezpieczeństwa narzędzi (zaawansowane)
-    description: Zabezpiecz wywołania narzędzi wysokiego ryzyka (kontrola zamków/alarmów,
-      zapisy automatyzacji itp.) za zgodą użytkownika. Gdy wywoływane jest zabezpieczone
-      narzędzie, agent informuje użytkownika, aby otworzył zakładkę „Zasady bezpieczeństwa
-      narzędzi” w interfejsie sieciowym i kliknął „Zatwierdź”, zanim wywołanie zostanie
-      wykonane. Reguły dla poszczególnych narzędzi z opcjonalnymi warunkami argumentów
-      są konfigurowane w zakładce „Zasady bezpieczeństwa narzędzi”. Domyślnie wyłączone.
-      Wymaga ponownego uruchomienia, aby zmiany weszły w życie.
+    description: Zabezpiecz wywołania narzędzi o wysokim ryzyku (sterowanie zamkami/alarmami,
+      zapis automatyzacji itp.) wymogiem zatwierdzenia przez użytkownika. Gdy wywoływane
+      jest chronione narzędzie, agent informuje użytkownika, aby otworzył kartę Zasady
+      bezpieczeństwa narzędzi w interfejsie sieciowym i kliknął Zatwierdź przed kontynuowaniem
+      wywołania. Reguły dla poszczególnych narzędzi z opcjonalnymi warunkami argumentów
+      są konfigurowane na karcie Zasady bezpieczeństwa narzędzi. Domyślnie wyłączone.
   enable_security_policy_tool:
     name: Zezwól agentom AI na edycję zasad bezpieczeństwa narzędzi
     description: 'Rejestruje narzędzie ha_manage_security_policy, które pozwala połączonym
@@ -82,22 +81,23 @@ configuration:
       zacząć obowiązywać.
   redact_secrets:
     name: Redaguj sekrety
-    description: 'Usuwa dane poufne z odpowiedzi narzędzi, zanim dotrą one do asystentów
+    description: 'Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą one do asystenta
       AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu
-      pytanie „czy ten poświadczenie jest skonfigurowane?” pozostaje aktualne): opcje
-      aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne
+      pytanie „czy ten poświadczony element jest skonfigurowany?” pozostaje aktualne):
+      opcje aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne
       w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory
-      webhooków oraz klucz szyfrowania kopii zapasowych Home Assistant. Żadne inne
-      dane poufne nie są wykrywane. Opcje integracji, które nie są poufnymi danymi,
-      mogą być również zastępowane (z ostrzeżeniem w odpowiedzi), gdy formularz oznaczający
-      pola haseł nie może zostać odczytany z góry. Hasło lub klucz ukryte w ten sposób
-      są również usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze
-      niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić
-      powiązane dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie
-      uwzględniać konsekwentnie ustawienia „Redaguj sekrety” lub widoczności encji,
-      ponieważ są uważane za narzędzia typu awaryjnego. Odczyt pliku zwraca jego treść
-      w zapisanej formie, uwzględniając identyfikatory webhooków, z pominięciem haseł
-      i kluczy, które serwer już ukrył. Domyślnie wyłączone.'
+      webhooków oraz klucz szyfrowania kopii zapasowej Home Assistant. Gdy Supervisor
+      odrzuca opcje aplikacji, jego komunikat cytuje wszystkie z nich; są one zastępowane
+      w całości, w tym opcje, które nie są poufne. Żadne inne dane poufne nie są wykrywane.
+      Opcje integracji, które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem
+      w odpowiedzi, jeśli formularz oznaczający pola haseł nie może zostać odczytany
+      z góry. Hasło lub klucz ukryte w ten sposób są również usuwane z każdej późniejszej
+      odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie
+      malutkich fragmentów uszkodziłoby niepowiązane dane wyjściowe). Narzędzia bezpośredniego
+      dostępu do plików mogą nie uwzględniać spójnie opcji „Redaguj sekrety” ani widoczności
+      encji, ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku
+      zwraca tekst pliku w postaci, w jakiej jest zapisany, w tym identyfikatory webhooków,
+      pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie wyłączone.'
   redact_app_option_keys:
     name: Dodatkowe klucze opcji aplikacji do ukrycia
     description: Nazwy opcji aplikacji (dodatku) do ukrycia, tak jak pola haseł, dla

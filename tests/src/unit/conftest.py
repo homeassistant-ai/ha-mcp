@@ -221,7 +221,8 @@ def _no_threads_left_by_the_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     """Stop what a test started on its own, before Core's plugin checks threads.
 
     That is a replacement JS harness worker (when the test killed the shared
-    one), quickjs engines created with ``own_executor`` (card definitions) and
+    one), quickjs engines created with ``own_executor`` (card definitions, whose
+    cached build is dropped with them) and
     the usage-log writer. Stopping the writer also keeps the next test's usage
     log in its own config directory. AnyIO stops its worker threads when the
     test's task ends, but does not wait for them to exit; they are joined here.
@@ -248,6 +249,12 @@ def _no_threads_left_by_the_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     finally:
         for pool in pools:
             pool.shutdown(wait=True)
+        if pools:
+            # A cached frontend build runs on the pool just shut down; the
+            # next test builds its own.
+            from custom_components.ha_mcp_tools import card_definitions
+
+            card_definitions.reset_card_definitions_state()
         if _js_harness.current_worker() is not worker:
             _js_harness.stop_worker()
         from ha_mcp.utils.usage_logger import shutdown_usage_logger

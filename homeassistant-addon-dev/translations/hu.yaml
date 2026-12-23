@@ -64,12 +64,12 @@ configuration:
   enable_tool_security_policies:
     name: Eszközbiztonsági házirendek engedélyezése (speciális)
     description: A kockázatos eszközhívások (zár-/riasztásvezérlés, automatizálás
-      írása stb.) korlátozása felhasználói jóváhagyás mögé. Egy védett eszköz hívásakor
-      az ügynök felszólítja a felhasználót, hogy nyissa meg a(z) „Eszközbiztonsági
-      házirendek” lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt
-      a hívás folytatódna. Az opcionális argumentumfeltételekkel rendelkező eszközönkénti
-      szabályok a(z) „Eszközbiztonsági házirendek” lapon konfigurálhatók. Alapértelmezés
-      szerint ki van kapcsolva. Az érvénybelépéshez újraindítás szükséges.
+      írása stb.) korlátozása felhasználói jóváhagyáshoz. Egy védett eszköz hívásakor
+      az ügynök felszólítja a felhasználót, hogy nyissa meg a Eszközbiztonsági házirendek
+      lapot a webes felületen, és kattintson a Jóváhagyás gombra, mielőtt a hívás
+      folytatódna. Az eszközenkénti szabályok opcionális argumentum-feltételekkel
+      a Eszközbiztonsági házirendek lapon konfigurálhatók. Alapértelmezés szerint
+      ki van kapcsolva.
   enable_security_policy_tool:
     name: AI-ügynökök engedélyezése az eszközök biztonsági házirendjeinek szerkesztéséhez
     description: 'Regisztrálja a ha_manage_security_policy eszközt, amely lehetővé
@@ -93,23 +93,24 @@ configuration:
       szükséges.
   redact_secrets:
     name: Titkok elrejtése
-    description: 'Eltávolítja a titkos adatokat az eszközök válaszaiból, mielőtt azok
-      elérnék az AI-asszisztenst. Ezeket egy beállítva/üres jelölő váltja fel (így
-      a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az
-      alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
-      az alkalmazás beállításaiban lévő privát kulcsok, az alább felsorolt alkalmazás-beállítási
-      nevek, a webhook azonosítók és a Home Assistant biztonsági mentés titkosítási
-      kulcsa. Egyéb titkos adat nem kerül felismerésre. A nem titkos integrációs beállítások
-      is cserélhetők (a válaszban szereplő figyelmeztetéssel), ha a jelszómezőket
-      jelölő űrlap nem olvasható előre. Az így elrejtett jelszavak vagy kulcsok minden
-      későbbi eszközválaszból is eltávolításra kerülnek (a 6 karakternél rövidebb
-      értékek kihagyásra kerülnek, mivel az apró töredékek cseréje megváltoztatná
-      a nem kapcsolódó kimenetet). A közvetlen fájlelérési eszközök esetében előfordulhat,
-      hogy nem veszik figyelembe következetesen a „Titkok elrejtése” vagy az entitás
-      láthatóság beállításokat, mivel ezek menekülőútvonal jellegű eszközöknek számítanak.
-      A fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook
-      azonosítókat is, miközben levonja a szerver által már elrejtett jelszavakat
-      és kulcsokat. Alapértelmezés szerint ki van kapcsolva.'
+    description: 'Eltávolítja a titkos kulcsokat az eszközközlések válaszaiból, mielőtt
+      azok elérnék az AI-asszisztenst. Ezeket egy beállított/üres jelölő váltja fel
+      (így a „be van állítva ez a hitelesítő adat?” kérdésre továbbra is válaszolni
+      lehet): a jelszóként megjelölt alkalmazás- (bővítmény-) opciók és integrációs
+      mezők, az alkalmazás opcióiban szereplő titkos kulcsok, az alább felsorolt alkalmazás-opciónevek,
+      a webhook-azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa.
+      Amikor a Supervisor elutasítja egy alkalmazás opcióit, az üzenete idézi az összeset;
+      ezeket egyben cserélik ki, beleértve a nem titkos opciókat is. Más titkos kulcs
+      nem kerül felismerésre. A nem titkos integrációs opciók szintén cserélhetők
+      a válaszban egy figyelmeztetéssel, ha a jelszómezőket jelölő űrlap előre nem
+      olvasható. Az így elrejtett jelszó vagy kulcs minden későbbi eszközközlés válaszából
+      is eltávolításra kerül (a 6 karakternél rövidebb értékek kihagyásra kerülnek,
+      mivel az apró töredékek cseréje megváltoztatná a nem kapcsolódó kimenetet).
+      A közvetlen fájlelérési eszközök előfordulhatnak, hogy nem veszik figyelembe
+      következetesen a „Titkok elrejtése” lehetőséget vagy az entitások láthatóságát,
+      mivel ezeket kiskapu jellegű eszközöknek tekintik. A fájlolvasás a tárolt fájlszöveget
+      adja vissza, beleértve a webhook-azonosítókat is, mínusz a jelszavak és kulcsok,
+      amelyeket a szerver már elrejtett. Alapértelmezés szerint ki van kapcsolva.'
   redact_app_option_keys:
     name: További elrejtendő alkalmazásbeállítási kulcsok
     description: Alkalmazásbővítmény (add-on) beállításnevek, amelyeket jelszómezőkként

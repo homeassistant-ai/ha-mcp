@@ -400,7 +400,7 @@ async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
     assert result["partial_reason"].count("out of memory") == 2
 
 
-async def test_a_frontend_that_does_not_load_leaves_cores_answer_and_says_so(
+async def test_a_frontend_still_indexed_leaves_cores_answer_and_says_so(
     hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
@@ -409,7 +409,7 @@ async def test_a_frontend_that_does_not_load_leaves_cores_answer_and_says_so(
     result = await search(query="lamp", result_fields=["entity_id", "is_group"])
 
     assert result["entities"] == [{"entity_id": "light.lamp"}]
-    assert result["partial_reason"].count("could not be loaded") == 2
+    assert result["partial_reason"].count("still being indexed") == 2
 
 
 async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so(
@@ -420,7 +420,7 @@ async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so
 ) -> None:
     """A frontend update can move or rename what the search looks for."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(search_definitions, "module_containing", lambda *_: None)
+    monkeypatch.setattr(search_definitions, "module_at", lambda _: None)
 
     result = await search(query="lamp", result_fields=["entity_id", "is_group"])
 

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from ..frontend_build import FrontendBuild
 
-_MARKERS = ('"ha-quick-bar"', "_getEntitiesMemoized", "_fuseIndexes")
+_QUICK_BAR = "src/dialogs/quick-bar/ha-quick-bar.ts"
 _NAME = r"([\w$]+\.[\w$]+)"
 # The quick bar's entity list, its search keys, its index and its search.
 _LIST_RE = re.compile(
@@ -55,7 +55,7 @@ _FIND_RE = re.compile(
     + r"\)\("
 )
 
-_MEMBERS_MARKERS = ("group_entities", "attributes.entity_id")
+_GROUP = "src/data/group.ts"
 # The frontend's group rule: its registry entry's or its attributes' members.
 _MEMBERS_RE = re.compile(
     r"([\w$]+)=\([\w$]+,[\w$]+\)=>\{const [\w$]+="
@@ -66,7 +66,7 @@ _MEMBERS_RE = re.compile(
 def _expression(build: FrontendBuild) -> tuple[str, str]:
     """The quick bar's module and one expression that runs its entity search:
     ``(data, query)`` to the found entity IDs, best first."""
-    module_id = build.module_containing(*_MARKERS)
+    module_id = build.module_at(_QUICK_BAR)
     body = build.module_body(module_id) if module_id is not None else ""
     found = [r.search(body) for r in (_LIST_RE, _KEYS_RE, _INDEX_RE, _FIND_RE)]
     names = [match.group(1) for match in found if match]
@@ -94,7 +94,7 @@ def _run(build: FrontendBuild, data: dict[str, Any], query: str) -> list[str]:
 
 
 def _run_members(build: FrontendBuild, items: list[Any]) -> list[list[str] | None]:
-    module_id = build.module_containing(*_MEMBERS_MARKERS)
+    module_id = build.module_at(_GROUP)
     rule = _MEMBERS_RE.search(build.module_body(module_id)) if module_id else None
     if module_id is None or rule is None:
         raise HomeAssistantError(
@@ -159,13 +159,7 @@ async def _in_frontend[T](
     """``run`` with the installed frontend's code. Raises HomeAssistantError,
     TimeoutError or ValueError when it cannot; callers report a partial answer."""
     async with asyncio.timeout_at(deadline):
-        build = await cd.async_get_definitions(hass, timeout=15)
-        if build is None:
-            raise HomeAssistantError(
-                "the installed frontend's code is still loading; retry shortly"
-                if cd.index_building()
-                else "the installed frontend's code could not be loaded"
-            )
+        build = await cd.async_frontend_build(hass)
         import quickjs  # installed at runtime, with the build
 
         try:

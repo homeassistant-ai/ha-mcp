@@ -22,6 +22,10 @@ from .persistence import load_visibility_config
 
 logger = logging.getLogger(__name__)
 
+VISIBILITY_UNLOADED_WARNING = (
+    "Entity visibility config could not be loaded; the filter is disabled."
+)
+
 # HA's EntityCategory enum has exactly these two values (homeassistant.const).
 # Unknown categories are dropped with a warning rather than hard-rejected, so a
 # future HA category can never turn a config into a load failure that fails the
@@ -712,9 +716,7 @@ async def load_hidden_set(
         logger.warning(
             "entity visibility config load failed; filter disabled", exc_info=True
         )
-        return set(), [
-            "Entity visibility config could not be loaded; the filter is disabled."
-        ]
+        return set(), [VISIBILITY_UNLOADED_WARNING]
     if not config.enabled:
         return set(), []
     if client is not None:
