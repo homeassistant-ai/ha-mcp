@@ -36,7 +36,8 @@ surfaces stop returning operator secrets verbatim:
 5. **Fields the operator lists** (#3498): a name in
    ``redact_app_option_keys`` without a scope also names a field of any tool
    response, and ``<entity_id>:<name>`` a field of that entity's record. Only
-   that field's value is replaced; the value is not looked for elsewhere.
+   that field's value is replaced; the value is not looked for elsewhere,
+   and a field inside text (a YAML file's content) is not matched.
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
@@ -802,6 +803,21 @@ def _redact_listed_fields_of(result: Any) -> None:
             block.text = default_serializer(redacted)
 
 
+def _redact_listed_error(arg: Any, listed: _ListedFields) -> Any:
+    """An exception argument with its listed fields redacted; a tool error is
+    JSON text."""
+    if not listed:
+        return arg
+    if not isinstance(arg, str):
+        return listed.redact(arg)[0]
+    try:
+        parsed = json.loads(arg)
+    except ValueError:
+        return arg
+    redacted, changed = listed.redact(parsed)
+    return json.dumps(redacted, indent=2) if changed else arg
+
+
 async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
     """Refuse a write whose arguments carry a redaction placeholder, while the
     operator lists a response field, flag on or off.
@@ -809,18 +825,23 @@ async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
     A listed field can be redacted in any tool's read, also of a tool without a
     guard of its own, and Home Assistant would store the placeholder that comes
     back over the value it stands for. With no field listed nothing changes.
-    Read tools pass: ``ha_report_issue`` quotes tool responses.
+    Read tools and the read actions of the mixed tools pass:
+    ``ha_report_issue`` quotes tool responses.
     """
-    paths = sentinel_option_keys(context.message.arguments or {})
+    arguments = context.message.arguments or {}
+    paths = sentinel_option_keys(arguments)
     if not paths or not _ListedFields():
         return
     # Local imports: both modules import this one's package first.
-    from .read_only import is_read_safe
+    from .read_only import READ_ONLY_EXEMPT_TOOLS, is_read_safe
     from .tools.helpers import raise_tool_error
 
     ctx = getattr(context, "fastmcp_context", None)
     tool = await ctx.fastmcp.get_tool(context.message.name) if ctx else None
     if tool is not None and is_read_safe(tool):
+        return
+    exemption = READ_ONLY_EXEMPT_TOOLS.get(context.message.name)
+    if exemption is not None and exemption.blocked_write(arguments) is None:
         return
     raise_tool_error(
         create_error_response(
@@ -867,12 +888,16 @@ class RedactSecretsMiddleware(Middleware):
             # ValueError carrying a credential would leak through. Mutating
             # args preserves the exception type and traceback.
             if redaction_enabled():
+                listed = _ListedFields()
                 secrets = with_serialized_variants(known_secret_values())
                 if getattr(exc, "args", None):
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
-                    exc.args = tuple(scrub_obj(arg, secrets) for arg in exc.args)
+                    exc.args = tuple(
+                        scrub_obj(_redact_listed_error(arg, listed), secrets)
+                        for arg in exc.args
+                    )
             raise
         if not redaction_enabled():
             return result

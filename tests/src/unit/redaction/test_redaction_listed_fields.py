@@ -11,11 +11,13 @@ are a real ``hass``'s.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -32,8 +34,9 @@ async def _call(
     *,
     keys: str = "",
     redact: bool = True,
-) -> tuple[str, Any]:
-    """The text the client reads, and the structured content."""
+) -> tuple[str, Any, bool]:
+    """The text the client reads, the structured content, and whether the
+    call failed as an MCP error."""
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("REDACT_APP_OPTION_KEYS", keys)
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
@@ -41,7 +44,7 @@ async def _call(
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)
     (block,) = result.content
-    return block.text, result.structured_content
+    return block.text, result.structured_content, result.is_error
 
 
 @pytest.mark.parametrize(
@@ -67,7 +70,7 @@ async def test_a_listed_field_is_hidden_where_its_entry_applies(
         hass.states.async_set(entity_id, "on", {"access_token": token, "ok": "x"})
 
     for entity_id, token in tokens.items():
-        text, structured = await _call(
+        text, structured, _ = await _call(
             core_client,
             monkeypatch,
             "ha_get_state",
@@ -87,6 +90,7 @@ async def test_a_listed_field_is_hidden_where_its_entry_applies(
     ids=["a field listed", "redaction off again", "no field listed"],
 )
 async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     keys: str,
@@ -95,10 +99,11 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
 ) -> None:
     """A redacted read saved back would store the placeholder over the value.
     With no field listed the write is sent as before."""
+    assert await async_setup_component(hass, "persistent_notification", {})
     with patch.object(
         core_client, "call_service", AsyncMock(wraps=core_client.call_service)
     ) as call_service:
-        text, _ = await _call(
+        text, _, is_error = await _call(
             core_client,
             monkeypatch,
             "ha_call_service",
@@ -111,21 +116,43 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
             redact=redact,
         )
 
+    assert is_error is refused, text
     assert ("redaction placeholders at: data.message" in text) is refused
     assert call_service.called is not refused
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("ha_get_state", {"entity_id": f"sensor.{REDACTED_SET}"}),
+        ("ha_manage_theme", {"action": "list", "theme_name": REDACTED_SET}),
+    ],
+    ids=["a read tool", "the read action of a mixed tool"],
+)
 async def test_a_read_may_quote_a_redaction_placeholder(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
 ) -> None:
-    """``ha_report_issue`` quotes redacted answers, so read tools are not refused."""
-    text, _ = await _call(
-        core_client,
-        monkeypatch,
-        "ha_get_state",
-        {"entity_id": f"sensor.{REDACTED_SET}"},
-        keys="access_token",
+    """``ha_report_issue`` quotes redacted answers, so a read is not refused."""
+    text, _, _ = await _call(
+        core_client, monkeypatch, tool, arguments, keys="access_token"
     )
 
-    assert "not found" in text
     assert "redaction placeholders" not in text
+
+
+async def test_a_listed_field_is_hidden_in_a_tool_error_too(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text, _, is_error = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_automation_traces",
+        {"entity_id": "sensor.front"},
+        keys="entity_id",
+    )
+
+    assert is_error
+    assert json.loads(text)["entity_id"] == REDACTED_SET

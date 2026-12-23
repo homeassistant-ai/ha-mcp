@@ -98,11 +98,13 @@ configuration:
       own record, and a response that holds it in another shape keeps it. Only the
       listed field is replaced: the same value in another field, such as the token
       in a camera''s entity_picture, stays readable unless that field is listed too.
-      While the list names a field, a write that sends a redaction marker back is
-      refused, so a redacted value is never saved over the real one; take the field
-      off the list to write it. Naming an option group covers every option in it.
-      This list only adds to the built-in redactions, which cannot be turned off here.
-      Used only while Redact Secrets is on. Empty by default.'
+      A field inside text, such as a YAML file''s content, is not matched. While the
+      list names a field, a write that sends a redaction marker back is refused, so
+      a redacted value is never saved over the real one; to write the field, take
+      it off the list and read it again. Naming an option group covers every option
+      in it. This list only adds to the built-in redactions, which cannot be turned
+      off here. Redacts only while Redact Secrets is on; the refusal of such a write
+      applies whenever a field is listed. Empty by default.'
   legacy_component_fallback:
     name: Legacy component fallback
     description: Use the limited features available without ha_mcp_tools if the component
