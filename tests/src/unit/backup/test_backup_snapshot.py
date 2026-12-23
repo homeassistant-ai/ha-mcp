@@ -37,6 +37,7 @@ from .._backup_snapshot_core import (
     agent_backup,
 )
 from .._backup_snapshot_core import backup_install as backup_install
+from .._backup_snapshot_core import either_client as either_client
 from .._backup_snapshot_core import tool_sockets as tool_sockets
 
 
@@ -111,20 +112,22 @@ class TestFullBackup:
     )
     async def test_without_automatic_agents_it_goes_to_the_default_agent(
         self,
-        core_client: HomeAssistantClient,
+        either_client: HomeAssistantClient,
         backup_install: BackupInstall,
         mounts: tuple[str, ...] | None,
         default_mount: str | None,
         expected: str,
     ) -> None:
-        """Core rejects the automatic command without agents and raises a repair issue."""
+        """Core rejects the automatic command without agents and raises a repair
+        issue. The component reads the default agent from Core; without it the
+        server asks Supervisor."""
         if mounts is None:
             await backup_install.core()
         else:
             await backup_install.supervisor(mounts=mounts, default_mount=default_mount)
         await backup_install.configure(password=PASSWORD)
 
-        result = await create_backup(core_client)
+        result = await create_backup(either_client)
 
         assert result["with_automatic_settings"] is False
         assert list(result["agents"]) == [expected]

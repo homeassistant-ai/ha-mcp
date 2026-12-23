@@ -26,7 +26,7 @@ from ..client.rest_client import (
 from ..client.websocket_client import HomeAssistantWebSocketClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
-from .component_api import UNKNOWN_COMMAND_CODE
+from .component_api import UNKNOWN_COMMAND_CODE, ask_component, component_failed
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
@@ -35,6 +35,7 @@ from .helpers import (
     raise_tool_error,
     safe_progress,
 )
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -194,12 +195,35 @@ def _backup_contents(
     return contents
 
 
-async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> str:
-    """Home Assistant's default backup agent (``_default_agent`` in hassio/backup.py).
+async def _component_agent(
+    client: HomeAssistantClient, command: str, **params: Any
+) -> str | None:
+    """The backup agent the component's ``command`` answers with; None when no
+    component answers."""
+    reply = await ask_component(client, command, **params)
+    if reply is None:
+        return None
+    agent_id = reply.get("agent_id")
+    if isinstance(agent_id, str):
+        return agent_id
+    component_failed(f"ha_mcp_tools/{command}", "answered without an agent_id")
+    return None
 
-    Supervisor's default backup mount, else local storage; a Core install
-    always has the backup integration's local agent.
-    """
+
+async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> str:
+    """Home Assistant's default backup agent, read from Core by the component."""
+    agent_id = await _component_agent(client, "backup_default_agent")
+    if agent_id is not None:
+        return agent_id
+    return await _default_agent_without_component(client, is_supervised)
+
+
+@no_component_only
+async def _default_agent_without_component(
+    client: HomeAssistantClient, is_supervised: bool
+) -> str:
+    """Supervisor's default backup mount, else local storage; a Core install
+    always has the backup integration's local agent."""
     if not is_supervised:
         return "backup.local"
     from .app_supervisor_calls import _supervisor_api_call

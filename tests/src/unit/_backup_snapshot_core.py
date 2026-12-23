@@ -73,9 +73,11 @@ from pytest_homeassistant.test_util.aiohttp import (
 from pytest_homeassistant.typing import WebSocketGenerator
 from yarl import URL
 
+from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
@@ -639,6 +641,20 @@ def backup_install(
 ) -> BackupInstall:
     """Core's backup integration, set up by the test as ``core()`` or ``supervisor()``."""
     return BackupInstall(hass, hass_ws_client, aioclient_mock, monkeypatch)
+
+
+@pytest.fixture(params=[False, True], ids=["no-component", "component"])
+def either_client(
+    request: pytest.FixtureRequest,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+) -> HomeAssistantClient:
+    """The server's client on an install without the component, then on one
+    whose component answers ``ha_mcp_tools/*``: the snapshot tools ask it for
+    the backup location Home Assistant picks."""
+    if request.param:
+        component_commands.async_register_commands(hass)
+    return core_client
 
 
 @pytest.fixture
