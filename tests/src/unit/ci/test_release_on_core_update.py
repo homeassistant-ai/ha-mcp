@@ -309,7 +309,8 @@ def test_a_run_that_released_nothing_publishes_nothing(
     (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
     output = tmp_path / "output"
     output.touch()
-    stub = 'gh() { for last; do :; done; jq -r "$last" jobs.json; }\n'
+    # ``gh api`` records the path it is asked for and answers from the file.
+    stub = 'gh() { echo "$2" > path; for last; do :; done; jq -r "$last" jobs.json; }\n'
 
     subprocess.run(
         ["bash", "-e", "-c", stub + _released_step()["run"]],
@@ -317,12 +318,18 @@ def test_a_run_that_released_nothing_publishes_nothing(
         env={
             **os.environ,
             "RUN_ID": "1",
+            "RUN_ATTEMPT": "3",
             "GITHUB_REPOSITORY": "owner/repo",
             "GITHUB_OUTPUT": str(output),
             "GITHUB_STEP_SUMMARY": os.devnull,
         },
         check=True,
     )
+
+    # A rerun of a run that released skips the release job; the run's own
+    # attempt is the one that says whether it released.
+    path = (tmp_path / "path").read_text(encoding="utf-8")
+    assert "/actions/runs/1/attempts/3/jobs" in path
 
     outputs = output.read_text(encoding="utf-8").split()
     assert outputs == ([] if publishes else ["skip=true"])
@@ -335,7 +342,16 @@ def test_an_unreadable_job_list_fails_the_publish_run(tmp_path: Path) -> None:
         subprocess.run(
             ["bash", "-e", "-c", "gh() { return 1; }\n" + _released_step()["run"]],
             cwd=tmp_path,
-            env={**os.environ, "RUN_ID": "1", "GITHUB_REPOSITORY": "owner/repo"},
+            env={
+                **os.environ,
+                "RUN_ID": "1",
+                "RUN_ATTEMPT": "1",
+                "GITHUB_REPOSITORY": "owner/repo",
+                # Writable, so that a swallowed API failure ends the step with
+                # success instead of failing on the write.
+                "GITHUB_OUTPUT": str(tmp_path / "output"),
+                "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+            },
             check=True,
         )
 

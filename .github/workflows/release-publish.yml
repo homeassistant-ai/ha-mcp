@@ -41,10 +41,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+          # The attempt that completed, not the latest: a rerun of a run that
+          # released skips the release job.
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
             --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
-          echo "'Semantic Release' in run $RUN_ID: ${conclusion:-absent}"
+          echo "'Semantic Release' in run $RUN_ID attempt $RUN_ATTEMPT: ${conclusion:-absent}"
           if [ "$conclusion" != success ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "## Release Publish skipped" >> "$GITHUB_STEP_SUMMARY"
