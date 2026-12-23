@@ -182,8 +182,10 @@ async def test_only_helpers_with_registered_storage_collections_are_discovered(
         "timer",
         "schedule",
     }
-    extra = {"zone", "person", "tag"}
-    for domain in sorted(helpers | extra):
+    extra = {"person", "tag"}
+    # Storage collections too, but no helpers.
+    others = {"zone", "application_credentials"}
+    for domain in sorted(helpers | extra | others):
         assert await async_setup_component(hass, domain, {})
 
     assert await async_setup_component(
@@ -196,6 +198,14 @@ async def test_only_helpers_with_registered_storage_collections_are_discovered(
     assert hc.storage_helper_domains(hass) == helpers
     result = await ws_result(component_ws, "ha_mcp_tools/helper_schemas")
     assert result["types"].keys() == helpers | extra
+    for helper_type in others:
+        refused = await ws_call(
+            component_ws,
+            "ha_mcp_tools/helper_item",
+            helper_type=helper_type,
+            item_id="x",
+        )
+        assert refused["error"]["code"] == "invalid_format"
 
 
 async def test_duplicate_names_include_storage_helpers_loaded_after_registration(
@@ -374,10 +384,10 @@ async def test_the_commands_are_registered(
     ("command", "extra"),
     [
         ("ha_mcp_tools/helper_schemas", {}),
-        ("ha_mcp_tools/helper_item", {"helper_type": "zone", "item_id": "home"}),
+        ("ha_mcp_tools/helper_item", {"helper_type": "person", "item_id": "home"}),
         (
             "ha_mcp_tools/helper_write",
-            {"helper_type": "zone", "action": "create", "data": {}},
+            {"helper_type": "person", "action": "create", "data": {}},
         ),
     ],
 )
@@ -418,7 +428,7 @@ async def test_a_write_falls_back_when_a_managed_collection_is_unavailable(
 ) -> None:
     assert (
         await client_mod.write_helper_item(
-            component_core_client, "zone", "create", {"name": "Guest"}
+            component_core_client, "person", "create", {"name": "Guest"}
         )
         is None
     )

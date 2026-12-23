@@ -490,9 +490,10 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     one a reload is re-adding. Scans the entity registry for every
     entry whose ``unique_id`` equals the requested one, optionally narrowed by
     ``domain`` (the entity's own domain, from its entity_id) and ``platform``
-    (the owning integration); ``config_scene`` sets both, to the scenes of the
-    ``homeassistant`` platform (the scene editor's, and any YAML scene with an
-    ``id``). Multiple matches across platforms are all returned
+    (the owning integration); ``config_item`` sets the platform to the one whose
+    entities Core's config API for ``domain`` stores: for scenes ``homeassistant``
+    (the scene editor's, and any YAML scene with an ``id``), else the domain
+    itself. Multiple matches across platforms are all returned
     — the server picks. ``categories`` mirrors ``as_partial_dict``'s
     ``dict(entry.categories)``; ``disabled_by`` / ``hidden_by`` are unwrapped to
     their wire strings. In-process, so the read is authoritative immediately (no
@@ -506,9 +507,9 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     unique_id = params.get("unique_id")
     domain = params.get("domain")
     platform = params.get("platform")
-    if params.get("config_scene"):
+    if params.get("config_item"):
         # As Core's scene config view looks a scene up by its key.
-        domain, platform = SCENE_DOMAIN, HA_DOMAIN
+        platform = HA_DOMAIN if domain == SCENE_DOMAIN else domain
     view = _resolve_registries(hass)
     if view.entity is None:
         raise _substrate_unavailable("entity registry")
@@ -631,7 +632,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("unique_id"): str,
             vol.Optional("domain"): vol.Any(str, None),
             vol.Optional("platform"): vol.Any(str, None),
-            vol.Optional("config_scene"): bool,
+            vol.Optional("config_item"): bool,
         },
         handler=_entity_lookup,
     ),

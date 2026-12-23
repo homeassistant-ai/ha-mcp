@@ -35,6 +35,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
+from ..redaction import redact_refused_options
 from .addon_connection_hints import (
     add_supervisor_error_suggestions,
 )
@@ -67,17 +68,9 @@ JOB_COLLISION_RETRY_MAX_DELAY = 5.0
 _SUPERVISOR_SLUG_PATTERN = re.compile(r"[-_.A-Za-z0-9]+\Z")
 
 
-def _is_valid_supervisor_slug(value: str) -> bool:
-    """Return whether a value is safe as one Supervisor path segment."""
-    return (
-        value not in {".", ".."}
-        and _SUPERVISOR_SLUG_PATTERN.fullmatch(value) is not None
-    )
-
-
 def _validate_supervisor_slug(value: str, parameter: str = "slug") -> None:
     """Reject values that could escape a Supervisor path segment."""
-    if _is_valid_supervisor_slug(value):
+    if value not in {".", ".."} and _SUPERVISOR_SLUG_PATTERN.fullmatch(value):
         return
     raise_tool_error(
         create_validation_error(
@@ -264,6 +257,7 @@ async def _supervisor_api_call_via_core(
     method: str,
     wait_timeout: float,
     websocket_kwargs: dict[str, Any],
+    refusal_expected: bool,
 ) -> dict[str, Any]:
     """Call Supervisor through Core and preserve ambiguous write outcomes."""
     verb = method.upper()
@@ -273,7 +267,11 @@ async def _supervisor_api_call_via_core(
                 "type": "supervisor/api",
                 "_wait_timeout": wait_timeout,
                 **websocket_kwargs,
-            }
+            },
+            # Core's one code for whatever Supervisor refused or left unanswered.
+            expected_error_codes=frozenset(
+                {"unknown_error"} if refusal_expected else ()
+            ),
         )
     except HomeAssistantCommandNotSent:
         # Nothing was sent (no client obtained, or the socket was not ready).
@@ -316,11 +314,17 @@ async def _supervisor_api_call_once(
     data: dict[str, Any] | None,
     wait_timeout: float,
     websocket_kwargs: dict[str, Any],
+    refusal_expected: bool,
 ) -> dict[str, Any]:
     """Call Supervisor through the transport allowed for this install mode."""
     if not is_running_in_addon():
         return await _supervisor_api_call_via_core(
-            client, endpoint, method, wait_timeout, websocket_kwargs
+            client,
+            endpoint,
+            method,
+            wait_timeout,
+            websocket_kwargs,
+            refusal_expected,
         )
 
     request_kwargs: dict[str, Any] = {}
@@ -418,15 +422,14 @@ def _raise_supervisor_api_failure(
         raise_tool_error(
             create_error_response(ErrorCode.RESOURCE_ALREADY_EXISTS, error_text)
         )
-    if method == "POST" and (
-        options := re.fullmatch(r"/addons/([^/]+)/options", endpoint)
+    # A change of options, or a start with the saved ones. The bridge strips
+    # AppConfigurationInvalidError's key.
+    if key == "app_configuration_invalid_error" or (
+        _generic_supervisor_refusal(result) and supervisor_invalid_options(error_text)
     ):
-        # The bridge strips AppConfigurationInvalidError's key.
-        reason = error_text.removeprefix("Command failed: ")
-        if (status_code == 400 and key == "app_configuration_invalid_error") or (
-            _generic_supervisor_refusal(result)
-            and supervisor_invalid_options(reason, options[1])
-        ):
+        # Before anything logs it.
+        error_text = redact_refused_options(error_text)
+        if method == "POST" and re.fullmatch(r"/addons/[^/]+/options", endpoint):
             raise_tool_error(
                 create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
             )
@@ -508,6 +511,7 @@ async def _supervisor_api_call(
     method: str = "GET",
     data: dict[str, Any] | None = None,
     timeout: int | None = None,
+    refusal_expected: bool = False,
 ) -> dict[str, Any]:
     """Make a Supervisor API call through the supported install-mode transport.
 
@@ -521,6 +525,8 @@ async def _supervisor_api_call(
         method: HTTP method (default "GET")
         data: Optional request body data
         timeout: Optional timeout override
+        refusal_expected: Log Supervisor's refusal at DEBUG, for a caller to
+            whom it is an answer; a call that gets none is still an error.
 
     A transient Supervisor job-group collision is retried while the
     ``_JOB_COLLISION_RETRY_WINDOW`` deadline remains. Individual transport
@@ -571,6 +577,7 @@ async def _supervisor_api_call(
                 data,
                 wait_timeout,
                 kwargs,
+                refusal_expected,
             )
 
             if result.get("success"):
@@ -644,7 +651,14 @@ async def _supervisor_api_call(
     except ToolError:
         raise
     except Exception as e:  # noqa: BLE001
-        logger.error(f"Error calling Supervisor API {endpoint}: {e}")
+        # Core relays a request Supervisor did not answer as a blank refusal.
+        refused = isinstance(
+            e, HomeAssistantCommandError | HomeAssistantAPIError
+        ) and not getattr(e, "empty_error_message", False)
+        logger.log(
+            logging.DEBUG if refused and refusal_expected else logging.ERROR,
+            f"Error calling Supervisor API {endpoint}: {e}",
+        )
         error_response = exception_to_structured_error(
             e,
             context={

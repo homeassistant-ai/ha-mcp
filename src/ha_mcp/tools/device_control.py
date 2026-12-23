@@ -877,9 +877,9 @@ class DeviceControlTools:
             # Route through the component's bulk_call_service command
             # (D5a): one register-before-fire batch frame; HA confirms ops
             # inline (no operation-id polling) and each op's result says whether it
-            # did. A None return means nothing dispatched (no component /
-            # unresolvable op / pre-send failure), so the legacy path below is a safe
-            # first fire (D9 at-most-once).
+            # did. None means nothing dispatched (no component, an unresolvable op,
+            # or a pre-send failure with ``legacy_component_fallback`` on), so the
+            # legacy path below is a safe first fire (D9 at-most-once).
             component_response = await self._bulk_via_component(
                 operations, valid_operations, skipped_operations, parallel
             )
@@ -1173,13 +1173,12 @@ class DeviceControlTools:
         * ``None`` (nothing dispatched → safe legacy first fire): no component,
           an op that could not be resolved server-side, an empty batch, a batch whose
           entity_ids are not all distinct (the component's per-entity waiter cannot
-          confirm a repeated entity), an ``unknown_command`` (caps invalidated), a
-          connection-ESTABLISHMENT failure, a ``HomeAssistantCommandNotSent`` (the
-          frame provably never left the process — a readiness guard or no socket),
-          or a command-ERROR response. A command error is pre-dispatch because the
-          batch's all-guards-first pass (D1 / ServiceNotFound) raises before ANY
-          ``async_call`` AND the component's post-dispatch assembly is TOTAL (never
-          raises — I1), so no landed write can surface as a command error.
+          confirm a repeated entity). Only with ``legacy_component_fallback`` on:
+          an ``unknown_command``, a connection-ESTABLISHMENT failure or a
+          ``HomeAssistantCommandNotSent``, which are otherwise the tool's error.
+        * A command-ERROR response is raised. It is pre-dispatch: the batch's
+          all-guards-first pass (D1 / ServiceNotFound) raises before ANY
+          ``async_call`` and the post-dispatch assembly never raises (I1).
         * A returned result means the batch dispatched: each op's own ``dispatched``
           flag is authoritative and NOTHING is re-dispatched, even the ops that failed.
         * A response-wait TIMEOUT, a post-send transport drop, OR a malformed/unusable
@@ -1206,8 +1205,8 @@ class DeviceControlTools:
             return None
 
         # PRE-SEND: an establishment failure means the batch frame provably never
-        # reached the component → legacy is a safe first fire. Split from the send
-        # below so a POST-SEND failure is never misclassified as pre-send.
+        # reached the component, so ``legacy_component_fallback`` may fire it again.
+        # Split from the send so a POST-SEND failure is never taken for pre-send.
         try:
             ws = await get_websocket_client(
                 url=self.client.base_url,
@@ -1239,8 +1238,7 @@ class DeviceControlTools:
                 _wait_timeout=frame_timeout + 20.0,
             )
         except HomeAssistantCommandNotSent as exc:
-            # PRE-SEND: the batch frame provably never left the process. Nothing
-            # dispatched, so legacy is a safe first fire.
+            # PRE-SEND: the batch frame provably never left the process.
             component_failed(WS_BULK_CALL_SERVICE, f"not sent: {exc!r}", exc)
             return None
         except HomeAssistantCommandError as exc:

@@ -215,6 +215,7 @@ async def test_an_unknown_helper_type_is_refused_naming_the_known_ones(
     suggestions = " | ".join(error["suggestions"])
     assert "Storage helpers: counter" in suggestions
     assert "Helper flows on this instance: " in suggestions
+    assert "ha_set_zone" in suggestions  # a zone was a helper_type once
     assert "template" in suggestions
 
 

@@ -1286,8 +1286,8 @@ class IntegrationTools:
         when an entity_id comes without one.
 
         WHEN NOT TO USE:
-        - Removing only an entity (without deleting its underlying helper or
-          config entry) — use `ha_remove_entity` instead.
+        - Only an entity, not its helper or config entry: `ha_remove_entity`.
+        - A zone: `ha_remove_zone`.
         - YAML-configured helpers — they have no storage backend. Edit the
           YAML file and reload the relevant integration.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
@@ -1829,8 +1829,8 @@ class IntegrationTools:
         equally subject to that lag, but a bare id is resolved by its storage
         id before this read, and a stale/missing resolve is classified, never
         turned into a delete by a guessed id.
-        Without the component, or on its error, the legacy retry loop runs
-        unchanged. ``component_used`` records which path served the read so the
+        Without the component, or with ``legacy_component_fallback`` on its error,
+        the legacy retry loop runs. ``component_used`` records which path served the read so the
         exhausted-fallback detail can word the "3 attempts" text accurately.
         """
         client = self._client

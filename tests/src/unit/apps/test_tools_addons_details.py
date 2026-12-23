@@ -11,15 +11,23 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-import voluptuous as vol
-from aiohasupervisor.models.addons import AddonsConfigValidate, StoreAddonComplete
-from voluptuous.humanize import humanize_error
+from aiohasupervisor.models.addons import AddonsConfigValidate
 
 from ha_mcp.config import get_global_settings
+from ha_mcp.redaction import REDACTED_OPTIONS, REDACTED_SET
 
 from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import rejected_call_body
-from .._tools_addons_core import SLUG, Route, app_info, read
+from .._tools_addons_core import (
+    SLUG,
+    TEXT_LIMIT,
+    TRUNCATED,
+    Route,
+    app_info,
+    options_refusal,
+    read,
+)
+from .._tools_addons_core import bridge_route as bridge_route
 from .._tools_addons_core import component_route as component_route
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
@@ -49,21 +57,44 @@ async def test_the_changelog_and_documentation_come_as_supervisor_serves_them(
     assert "warnings" not in result
 
 
-async def test_a_store_app_supervisor_says_nothing_about_gets_no_changelog(
+async def test_a_store_apps_changelog_is_supervisors_answer(
     component_route: Route,
 ) -> None:
     """Supervisor's info on an app that is not installed has no ``changelog``
-    flag, and its store answers a missing changelog with a 200 and its own
-    "not found" text."""
+    flag, so only its answer says whether there is one."""
     sup = component_route.supervisor
-    info = StoreAddonComplete.from_dict(app_info(SLUG) | {"installed": False})
-    sup.answer("GET", f"/addons/{SLUG}/info", info.to_dict())
+    sup.not_installed()
+    sup.reply("GET", CHANGELOG, text="## 2.0\n- New broker")
 
     result = await read(component_route.client, slug=SLUG, include=["changelog"])
 
-    assert "changelog" not in result
-    assert ("GET", CHANGELOG) not in sup.requests
-    assert result["warnings"]
+    assert result["changelog"] == "## 2.0\n- New broker"
+    assert "warnings" not in result
+
+
+async def test_a_missing_changelog_is_told_in_supervisors_words(
+    component_route: Route,
+) -> None:
+    sup = component_route.supervisor
+    sup.running(changelog=False)
+    missing = f"No changelog found for app {SLUG}!"
+    sup.reply("GET", CHANGELOG, text=missing)
+
+    result = await read(component_route.client, slug=SLUG, include=["changelog"])
+
+    assert result["changelog"] == missing
+    assert "warnings" not in result
+
+
+async def test_a_long_changelog_is_cut(component_route: Route) -> None:
+    sup = component_route.supervisor
+    sup.running(changelog=True)
+    sup.reply("GET", CHANGELOG, text="x" * (TEXT_LIMIT + 1))
+
+    result = await read(component_route.client, slug=SLUG, include=["changelog"])
+
+    assert TRUNCATED in result["changelog"]
+    assert len(result["changelog"]) <= TEXT_LIMIT
 
 
 async def test_an_app_that_cannot_be_installed_says_why(
@@ -93,7 +124,9 @@ async def test_the_options_check_is_supervisors_verdict_on_the_saved_options(
     sup = component_route.supervisor
     sup.running()
     verdict = AddonsConfigValidate(
-        valid=False, message="Missing option 'port'", pwned=False
+        valid=False,
+        message=options_refusal({"name": "x"}, "Missing option 'port'"),
+        pwned=False,
     )
     sup.answer("POST", VALIDATE, verdict.to_dict())
 
@@ -104,33 +137,22 @@ async def test_the_options_check_is_supervisors_verdict_on_the_saved_options(
     assert sup.sent("POST", VALIDATE) == [{}]
 
 
-@pytest.mark.usefixtures("clean_registry")
-@pytest.mark.parametrize(
-    "password",
-    [
-        pytest.param("x7q", id="too-short-for-the-known-value-scrub"),
-        pytest.param("k9" * 300, id="long-enough-to-be-cut-in-the-message"),
-    ],
-)
-async def test_a_saved_password_does_not_leak_through_the_options_check(
-    component_route: Route, monkeypatch: pytest.MonkeyPatch, password: str
+@pytest.mark.usefixtures("redact_on")
+async def test_a_saved_secret_does_not_leak_through_the_options_check(
+    component_route: Route,
 ) -> None:
-    """Supervisor's verdict quotes the value that fails the schema, whole or
-    cut to a prefix; neither may reach the agent."""
-    monkeypatch.setattr(get_global_settings(), "redact_secrets", True)
-    saved = {"pin": password}
+    """The message cuts this one off, so no whole value is left to search for."""
+    options = {"port": 1883, "pin": "k9" * 300}
+    problem = f"Missing option 'host' in root in Target ({SLUG})"
     sup = component_route.supervisor
     sup.running(
-        options=saved,
+        options=options,
         schema=[
-            {"name": "pin", "required": True, "type": "string", "format": "password"}
+            {"name": "port", "required": True, "type": "integer"},
+            {"name": "pin", "required": True, "type": "string", "format": "password"},
         ],
     )
-    # The message Supervisor builds for a saved value its schema refuses.
-    try:
-        vol.Schema({"pin": vol.All(str, vol.Length(min=8, max=20))})(saved)
-    except vol.Invalid as exc:
-        message = humanize_error(saved, exc)
+    message = options_refusal(options, problem)
     sup.answer(
         "POST",
         VALIDATE,
@@ -140,9 +162,23 @@ async def test_a_saved_password_does_not_leak_through_the_options_check(
     result = await read(component_route.client, slug=SLUG, include=["options_check"])
 
     shown = result["options_check"]["message"]
-    assert result["options_check"]["valid"] is False
-    assert password[:3] not in shown
-    assert "pin" in shown
+    assert shown == f"{problem}. Got {REDACTED_OPTIONS}"
+
+
+@pytest.mark.usefixtures("redact_on")
+async def test_a_refused_options_check_is_only_supervisors_refusal(
+    component_route: Route,
+) -> None:
+    sup = component_route.supervisor
+    sup.running()
+    sup.refuse("POST", VALIDATE, "App is not installed")
+
+    result = await read(component_route.client, slug=SLUG, include=["options_check"])
+
+    assert result["options_check"] == {
+        "error": "App is not installed",
+        "error_key": None,
+    }
 
 
 async def test_parts_are_read_side_by_side(component_route: Route) -> None:
@@ -171,17 +207,35 @@ async def test_an_empty_include_without_a_slug_is_refused(core_route: Route) -> 
 
 
 async def test_details_of_self_are_read_for_the_app_itself(
-    component_route: Route,
+    bridge_route: Route,
 ) -> None:
-    """``slug="self"`` names the calling app to Supervisor's ``/addons`` API;
-    its store routes know the app only by its own slug."""
-    sup = component_route.supervisor
-    sup.answer("GET", "/addons/self/info", app_info(SLUG, changelog=True))
-    sup.reply("GET", CHANGELOG, text="## 2.0")
+    """``self`` names the app HA-MCP runs in only to a request that app makes;
+    the component asks from Core, for which no Supervisor route knows it."""
+    sup = bridge_route.supervisor
+    sup.answer("GET", "/addons/self/info", app_info(SLUG))
+    verdict = AddonsConfigValidate(valid=True, message="", pwned=False).to_dict()
+    sup.answer("POST", VALIDATE, verdict)
 
-    result = await read(component_route.client, slug="self", include=["changelog"])
+    result = await read(bridge_route.client, slug="self", include=["options_check"])
 
-    assert result["changelog"] == "## 2.0"
+    assert result["options_check"] == verdict
+
+
+async def test_a_secret_listed_for_one_app_is_hidden_when_read_as_self(
+    bridge_route: Route, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "redact_secrets", True)
+    monkeypatch.setattr(settings, "redact_app_option_keys", f"{SLUG}:secret_path")
+    options = {"secret_path": "/private_path"}
+    sup = bridge_route.supervisor
+    schema = [{"name": "secret_path", "optional": True, "type": "string"}]
+    info = app_info(SLUG, options=options, schema=schema)
+    sup.answer("GET", "/addons/self/info", info)
+
+    result = await read(bridge_route.client, slug="self")
+
+    assert result["addon"]["options"] == {"secret_path": REDACTED_SET}
 
 
 async def test_a_repeated_part_is_read_once(component_route: Route) -> None:
@@ -194,6 +248,7 @@ async def test_a_repeated_part_is_read_once(component_route: Route) -> None:
     )
 
     assert result["changelog"] == "## 2.0"
+    assert sup.requests.count(("GET", CHANGELOG)) == 1
 
 
 async def test_a_refused_part_keeps_supervisors_error_key(
@@ -208,7 +263,8 @@ async def test_a_refused_part_keeps_supervisors_error_key(
     result = await read(component_route.client, slug=SLUG, include=["changelog"])
 
     assert result["changelog"]["error_key"] == "system_not_ready_error"
-    assert result["warnings"]
+    [warning] = result["warnings"]
+    assert "System is not ready" in warning
 
 
 async def test_without_the_component_the_details_say_what_needs_it(

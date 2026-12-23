@@ -99,7 +99,8 @@ def _validate_edit_result(
 def _handle_command_failure(
     exc: BaseException, client: Any, url_path: str | None, action: str
 ) -> None:
-    """Only a missing command allows fallback; other failures terminate the edit."""
+    """Return for a missing command, which the caller hands to
+    ``component_failed``; every other failure ends the edit here."""
     if isinstance(exc, HomeAssistantCommandNotSent):
         raise_dashboard_edit_error(url_path, "write_not_sent", str(exc), False, action)
     if isinstance(exc, Exception) and is_unknown_command(exc):
@@ -131,11 +132,11 @@ async def edit_dashboard_via_component(
     config: dict[str, Any] | None = None,
     patch: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
-    """Return an authoritative edit result, or None for an unavailable command.
+    """Return an authoritative edit result, or None when no component answers.
 
-    Legacy fallback requires an absent or outdated component, or HA's
-    definitive unknown_command. Never use the REST client's retrying
-    WebSocket bridge for a native write.
+    An outdated component or HA's definitive unknown_command is the tool's error
+    (``component_failed``), and None only with ``legacy_component_fallback`` on.
+    Never use the REST client's retrying WebSocket bridge for a native write.
     ``action`` labels local error responses only; it is not a command argument.
     """
     # Clients without connection credentials cannot probe the component.

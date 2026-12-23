@@ -110,7 +110,7 @@ SEARCH_KEYWORDS: dict[str, str] = {
     "ha_config_set_helper": (
         "create update new add helper "
         "input_boolean input_button input_number input_text input_datetime "
-        "input_select counter timer schedule zone person tag "
+        "input_select counter timer schedule person tag "
         "template group utility_meter derivative min_max threshold "
         "integration statistics trend random filter tod "
         "generic_thermostat switch_as_x generic_hygrostat "

@@ -176,6 +176,7 @@ def _raise_unknown_helper_type(
             suggestions=[
                 "Storage helpers: " + ", ".join(sorted(storage_types)),
                 "Helper flows on this instance: " + ", ".join(sorted(flow_types)),
+                "Zones: ha_get_zone, ha_set_zone and ha_remove_zone",
             ],
         )
     )

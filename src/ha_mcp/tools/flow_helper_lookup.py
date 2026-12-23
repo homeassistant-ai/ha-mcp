@@ -3,7 +3,11 @@
 from typing import Any, Literal, NoReturn
 
 from ..errors import ErrorCode, create_error_response
-from .component_helper_collections import storage_helper_types
+from .component_helper_collections import (
+    removal_call,
+    storage_helper_types,
+    stored_collection_types,
+)
 from .helper_flows import helper_flow_types, listed_helper_flows
 from .helpers import get_entity_state_or_none, raise_tool_error, ws_failure_code
 
@@ -361,11 +365,12 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
     entry, reason = await _read_registry_entry(client, entity_id)
     if entry is None:
         raise_flow_helper_lookup_error(reason, None, entity_id)
-    platform = entry.get("platform")
+    platform = str(entry.get("platform"))
     if platform in await storage_helper_types(
         client
-    ) or platform in await listed_helper_flows(client, str(platform)):
+    ) or platform in await listed_helper_flows(client, platform):
         return platform, entity_id
+    own_tool = platform in await stored_collection_types(client)
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -374,7 +379,9 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
                 "is not a helper. Nothing was changed."
             ),
             context={"target": entity_id, "platform": platform},
-            suggestions=[
+            suggestions=[f"To remove it, use {removal_call(platform, entity_id)}."]
+            if own_tool
+            else [
                 "To remove only this entity, use ha_remove_entity().",
                 (
                     "To delete the integration's config entry, pass its "

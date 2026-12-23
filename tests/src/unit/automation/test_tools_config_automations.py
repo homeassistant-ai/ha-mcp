@@ -354,6 +354,25 @@ class TestFullConfigSetAutomationIdKey:
             w.startswith(NOT_VERIFIED_WARNING_PREFIX) for w in result["warnings"]
         )
 
+    async def test_a_lost_entity_check_is_not_blamed_on_the_config(
+        self,
+        hass: HomeAssistant,
+        tools: AutomationConfigTools,
+        core_client: HomeAssistantClient,
+    ) -> None:
+        """Core stored and loaded the automation; only the connection the check
+        listens on dropped, which no file name or config explains."""
+        socket = await pooled_socket(core_client)
+
+        with dropped_on(hass, "subscribe_events", socket):
+            result = await _set(tools, config=_config(alias="Lost Check"))
+        await hass.async_block_till_done()  # Core reloads after it answers
+
+        assert entity_id_of(hass, result["unique_id"]) == "automation.lost_check"
+        (warning,) = result["warnings"]
+        assert "closed" in warning
+        assert "filename mismatch" not in warning
+
     async def test_an_entity_found_by_the_second_wait_clears_the_not_verified_warning(
         self,
         hass: HomeAssistant,

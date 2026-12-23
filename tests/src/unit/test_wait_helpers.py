@@ -1,10 +1,9 @@
 """The waits a write or service call runs before its tool returns (#381, #1152, #1395).
 
-Each wait watches Core's events over the WebSocket and samples REST, or polls
-REST alone when Core serves no WebSocket. Core answers every sample and sends
-every event: a test changes Core's state once Core has answered a given sample
-(``answered``), so what each sample saw is fixed, and no test waits on a clock
-beyond a shortened timeout.
+Each wait watches Core's events over the WebSocket and samples REST; without the
+WebSocket it raises. Core answers every sample and sends every event: a test
+changes Core's state once Core has answered a given sample (``answered``), so what
+each sample saw is fixed, and no test waits on a clock beyond a shortened timeout.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import httpx
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client import websocket_client
@@ -36,7 +36,13 @@ from ha_mcp.tools.ws_waiters import (
     wait_for_state_change,
 )
 
-from ._command_faults import dropped_on, pooled_socket, received, unanswered
+from ._command_faults import (
+    before_handling,
+    dropped_on,
+    pooled_socket,
+    received,
+    unanswered,
+)
 from ._ws_transport import abort_transport, answers_unread
 
 ENTITY = "light.test"
@@ -160,7 +166,7 @@ async def api_less_client(
     socket_enabled: None,
 ) -> AsyncIterator[HomeAssistantClient]:
     """The server's client on a Home Assistant answering 404 to every API call."""
-    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "websocket_api", {})
     async with _served_client(hass, aiohttp_client, hass_access_token) as client:
         yield client
 
@@ -177,222 +183,165 @@ def fast_backstop(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ws_waiters, "POLLING_BACKSTOP_INTERVAL", POLL_S)
 
 
-# --- REST polling, when Core serves no WebSocket ---------------------------
+# --- Without a working connection --------------------------------------------
 
 
-async def test_rest_registered_entity_found_on_first_poll(
+async def test_a_core_without_the_websocket_is_an_error(
     hass: HomeAssistant, rest_only_client: HomeAssistantClient
 ) -> None:
-    """A created entity that already has its state is confirmed at once."""
+    """A wait that cannot watch Core says so, for its caller's warning."""
     hass.states.async_set(ENTITY, "on")
-    with answered(rest_only_client) as statuses:
-        assert await wait_for_entity_registered(rest_only_client, ENTITY) is True
-    assert statuses == [200]
+    with pytest.raises(HomeAssistantConnectionError):
+        await wait_for_entity_registered(rest_only_client, ENTITY)
 
 
-async def test_rest_registered_keeps_polling_past_404(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_a_drop_while_subscribing_is_an_error(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """An entity whose state appears only after a few polls is still confirmed,
-    instead of the write being reported as not queryable."""
-    create = {2: lambda: hass.states.async_set(ENTITY, "off")}
-    with answered(rest_only_client, create) as statuses:
-        result = await wait_for_entity_registered(
-            rest_only_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is True
-    assert statuses == [404, 404, 200]
+    """The connection drops after the waiter's first subscription landed."""
+    socket = await pooled_socket(core_client)
+    with (
+        dropped_on_second_subscribe(hass, socket),
+        pytest.raises(HomeAssistantConnectionError),
+    ):
+        await wait_for_entity_registered(core_client, ENTITY, timeout=SETTLES_S)
 
 
-async def test_rest_registered_never_appearing_times_out(
-    rest_only_client: HomeAssistantClient,
+async def test_a_subscription_core_refuses_is_an_error(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """An entity that never appears is reported as not registered."""
-    result = await wait_for_entity_registered(
-        rest_only_client, ENTITY, timeout=QUIET_S, poll_interval=POLL_S
-    )
-    assert result is False
+    """Callers turn a connection error into a warning beside their write."""
+
+    def refuse(msg: dict[str, Any]) -> None:
+        raise HomeAssistantError("not now")
+
+    with (
+        before_handling(hass, "subscribe_events", refuse),
+        pytest.raises(HomeAssistantConnectionError, match="not now"),
+    ):
+        await wait_for_entity_registered(core_client, ENTITY, timeout=SETTLES_S)
 
 
-async def test_rest_registered_unreachable_core_raises(
+@pytest.mark.usefixtures("fast_backstop")
+@pytest.mark.parametrize("sample", [1, 2], ids=["before_waiting", "while_waiting"])
+async def test_a_drop_while_waiting_ends_the_wait_at_once(
+    core_client: HomeAssistantClient, sample: int
+) -> None:
+    """No event can arrive any more, so the wait does not sit out its timeout."""
+    socket = await pooled_socket(core_client)
+    async with asyncio.timeout(SETTLES_S):
+        with (
+            answered(core_client, {sample: socket.disconnect}),
+            pytest.raises(HomeAssistantConnectionError),
+        ):
+            await wait_for_entity_registered(core_client, ENTITY, timeout=NEVER_S)
+
+
+async def test_registered_unreachable_core_raises(
     unreachable_client: HomeAssistantClient,
 ) -> None:
     """An unreachable Home Assistant is an error, not a slow registration."""
     with pytest.raises(HomeAssistantConnectionError):
-        await wait_for_entity_registered(
-            unreachable_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
+        await wait_for_entity_registered(unreachable_client, ENTITY, timeout=SETTLES_S)
 
 
-async def test_rest_removed_entity_already_gone(
-    rest_only_client: HomeAssistantClient,
+# --- WebSocket events, sampled over REST ------------------------------------
+
+
+async def test_removed_entity_already_gone(
+    core_client: HomeAssistantClient,
 ) -> None:
     """A deleted entity Core no longer knows is confirmed removed at once."""
-    with answered(rest_only_client) as statuses:
-        assert await wait_for_entity_removed(rest_only_client, ENTITY) is True
+    with answered(core_client) as statuses:
+        assert await wait_for_entity_removed(core_client, ENTITY) is True
     assert statuses == [404]
 
 
-async def test_rest_removed_keeps_polling_until_gone(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
-) -> None:
-    """An entity that lingers for a few polls after its delete is still
-    confirmed removed once Core drops it."""
-    remove = {2: lambda: hass.states.async_remove(ENTITY)}
-    hass.states.async_set(ENTITY, "on")
-    with answered(rest_only_client, remove) as statuses:
-        result = await wait_for_entity_removed(
-            rest_only_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is True
-    assert statuses == [200, 200, 404]
-
-
-async def test_rest_removed_lingering_entity_times_out(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_removed_lingering_entity_times_out(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """An entity still present after the wait is reported as not removed."""
     hass.states.async_set(ENTITY, "on")
-    result = await wait_for_entity_removed(
-        rest_only_client, ENTITY, timeout=QUIET_S, poll_interval=POLL_S
-    )
+    result = await wait_for_entity_removed(core_client, ENTITY, timeout=QUIET_S)
     assert result is False
 
 
-async def test_rest_removed_unreachable_core_raises(
+async def test_removed_unreachable_core_raises(
     unreachable_client: HomeAssistantClient,
 ) -> None:
     """An unreachable Home Assistant is an error, never a confirmed deletion."""
     with pytest.raises(HomeAssistantConnectionError):
-        await wait_for_entity_removed(
-            unreachable_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
+        await wait_for_entity_removed(unreachable_client, ENTITY, timeout=SETTLES_S)
 
 
-async def test_rest_state_change_reaches_expected_state(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
-) -> None:
-    """A service call's expected state is reported once Core reaches it."""
-    hass.states.async_set(ENTITY, "off")
-    turn_on = {2: lambda: hass.states.async_set(ENTITY, "on")}
-    with answered(rest_only_client, turn_on):
-        result = await wait_for_state_change(
-            rest_only_client,
-            ENTITY,
-            expected_state="on",
-            timeout=SETTLES_S,
-            poll_interval=POLL_S,
-        )
-    assert result is not None
-    assert result["state"] == "on"
-
-
-async def test_rest_state_change_any_change_is_reported(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_state_change_any_change_is_reported(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """With no expected state, any change from the state before the call is reported."""
     hass.states.async_set(ENTITY, "off")
     turn_on = {2: lambda: hass.states.async_set(ENTITY, "on")}
-    with answered(rest_only_client, turn_on):
-        result = await wait_for_state_change(
-            rest_only_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
+    with answered(core_client, turn_on):
+        result = await wait_for_state_change(core_client, ENTITY, timeout=SETTLES_S)
     assert result is not None
     assert result["state"] == "on"
 
 
-async def test_rest_state_change_unchanged_times_out(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
-) -> None:
-    """A state that never reaches the expected value is reported as no change."""
-    hass.states.async_set(ENTITY, "off")
-    result = await wait_for_state_change(
-        rest_only_client,
-        ENTITY,
-        expected_state="on",
-        timeout=QUIET_S,
-        poll_interval=POLL_S,
-    )
-    assert result is None
-
-
-async def test_rest_state_change_compares_with_given_initial_state(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_state_change_compares_with_given_initial_state(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """The state the caller saw before its call is the baseline: a change that
     already happened is reported, without fetching a new baseline."""
     hass.states.async_set(ENTITY, "on")
-    with answered(rest_only_client) as statuses:
+    with answered(core_client) as statuses:
         result = await wait_for_state_change(
-            rest_only_client,
+            core_client,
             ENTITY,
             initial_state="off",
             timeout=SETTLES_S,
-            poll_interval=POLL_S,
         )
     assert result is not None
     assert result["state"] == "on"
     assert statuses == [200]
 
 
-async def test_rest_state_change_expected_state_already_reached(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_state_change_expected_state_already_reached(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """An entity already in the expected state is reported at once."""
     hass.states.async_set(ENTITY, "on")
     result = await wait_for_state_change(
-        rest_only_client,
+        core_client,
         ENTITY,
         expected_state="on",
         timeout=SETTLES_S,
-        poll_interval=POLL_S,
     )
     assert result is not None
     assert result["state"] == "on"
 
 
-async def test_rest_state_change_adopts_first_seen_state_as_baseline(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_state_change_survives_a_404_mid_wait(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """When the entity is missing before the call, the first state seen is the
-    baseline, not a change: only the change after it is reported."""
-    steps = {
-        1: lambda: hass.states.async_set(ENTITY, "off"),
-        2: lambda: hass.states.async_set(ENTITY, "on"),
-    }
-    with answered(rest_only_client, steps) as statuses:
-        result = await wait_for_state_change(
-            rest_only_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is not None
-    assert result["state"] == "on"
-    assert statuses == [404, 200, 200]
-
-
-async def test_rest_state_change_survives_a_404_mid_wait(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
-) -> None:
-    """An error answer while polling (the entity briefly gone) does not end
+    """An error answer while waiting (the entity briefly gone) does not end
     the wait: the later expected state is still reported."""
     hass.states.async_set(ENTITY, "off")
     steps = {
         1: lambda: hass.states.async_remove(ENTITY),
         2: lambda: hass.states.async_set(ENTITY, "on"),
     }
-    with answered(rest_only_client, steps) as statuses:
+    with answered(core_client, steps) as statuses:
         result = await wait_for_state_change(
-            rest_only_client,
+            core_client,
             ENTITY,
             expected_state="on",
             timeout=SETTLES_S,
-            poll_interval=POLL_S,
         )
     assert result is not None
     assert result["state"] == "on"
     assert statuses == [200, 404, 200]
 
 
-async def test_rest_state_change_unreachable_on_initial_fetch_raises(
+async def test_state_change_unreachable_on_initial_fetch_raises(
     unreachable_client: HomeAssistantClient,
 ) -> None:
     """An unreachable Home Assistant while reading the baseline is an error."""
@@ -402,11 +351,10 @@ async def test_rest_state_change_unreachable_on_initial_fetch_raises(
             ENTITY,
             expected_state="on",
             timeout=SETTLES_S,
-            poll_interval=POLL_S,
         )
 
 
-async def test_rest_state_change_unreachable_while_polling_raises(
+async def test_state_change_unreachable_while_polling_raises(
     unreachable_client: HomeAssistantClient,
 ) -> None:
     """An unreachable Home Assistant while polling is an error, not "no change"."""
@@ -416,12 +364,8 @@ async def test_rest_state_change_unreachable_while_polling_raises(
             ENTITY,
             expected_state="on",
             timeout=SETTLES_S,
-            poll_interval=POLL_S,
             initial_state="off",
         )
-
-
-# --- WebSocket events, sampled over REST ------------------------------------
 
 
 async def test_ws_registered_existing_entity_resolves_on_first_sample(
@@ -474,21 +418,6 @@ async def test_ws_registered_other_entity_event_does_not_wake_wait(
     assert result is False
     # The first sample and the last one at the timeout; none for the event.
     assert statuses == [404, 404]
-
-
-async def test_ws_registered_dropped_subscribe_falls_back_to_rest(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A connection that drops while the waiter subscribes (after its first
-    subscription landed) still confirms the entity over REST."""
-    hass.states.async_set(ENTITY, "on")
-    socket = await pooled_socket(core_client)
-    with dropped_on_second_subscribe(hass, socket):
-        result = await wait_for_entity_registered(
-            core_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is True
-    assert socket.is_connected is False
 
 
 @pytest.mark.usefixtures("events_only")
@@ -563,47 +492,6 @@ async def test_ws_state_change_adopts_first_seen_state_as_baseline(
 
 
 @pytest.mark.usefixtures("fast_backstop")
-async def test_ws_connection_drop_while_waiting_completes_over_rest(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A connection that drops while the waiter waits does not lose the
-    entity: the wait completes over REST."""
-    socket = await pooled_socket(core_client)
-
-    async def drop_then_create() -> None:
-        await socket.disconnect()
-        hass.states.async_set(ENTITY, "on")
-
-    with answered(core_client, {2: drop_then_create}) as statuses:
-        result = await wait_for_entity_registered(
-            core_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is True
-    assert statuses[:2] == [404, 404]
-    assert statuses[-1] == 200
-
-
-@pytest.mark.usefixtures("events_only")
-async def test_ws_connection_drop_before_waiting_polls_rest_at_once(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A connection that drops right after the first sample switches to REST
-    polling at once instead of waiting on a subscription that is gone."""
-    socket = await pooled_socket(core_client)
-
-    async def drop_then_create() -> None:
-        await socket.disconnect()
-        hass.states.async_set(ENTITY, "on")
-
-    with answered(core_client, {1: drop_then_create}) as statuses:
-        result = await wait_for_entity_registered(
-            core_client, ENTITY, timeout=SETTLES_S, poll_interval=POLL_S
-        )
-    assert result is True
-    assert statuses == [404, 200]
-
-
-@pytest.mark.usefixtures("fast_backstop")
 async def test_ws_backstop_resolves_when_events_stop_arriving(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -660,48 +548,37 @@ async def test_ws_unanswered_unsubscribe_keeps_result(
 # --- Automation entity discovery by unique_id -------------------------------
 
 
-async def test_rest_discovery_finds_published_automation(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
-) -> None:
-    """A created automation's entity_id is found from its unique_id."""
-    hass.states.async_set("automation.target", "on", {"id": "uid_42"})
-    result = await wait_for_automation_entity_by_unique_id(
-        rest_only_client, "uid_42", timeout=SETTLES_S
-    )
-    assert result == "automation.target"
-
-
-async def test_rest_discovery_skips_other_domains_with_same_id(
-    hass: HomeAssistant, rest_only_client: HomeAssistantClient
+async def test_discovery_skips_other_domains_with_same_id(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """A script carrying the same id is never taken for the automation."""
     hass.states.async_set("script.distractor", "off", {"id": "uid_42"})
     hass.states.async_set("automation.real", "on", {"id": "uid_42"})
     result = await wait_for_automation_entity_by_unique_id(
-        rest_only_client, "uid_42", timeout=SETTLES_S
+        core_client, "uid_42", timeout=SETTLES_S
     )
     assert result == "automation.real"
 
 
-async def test_rest_discovery_unpublished_automation_times_out(
-    rest_only_client: HomeAssistantClient,
+async def test_discovery_unpublished_automation_times_out(
+    core_client: HomeAssistantClient,
 ) -> None:
     """An automation that never appears is reported as not found."""
     result = await wait_for_automation_entity_by_unique_id(
-        rest_only_client, "uid_missing", timeout=QUIET_S, poll_interval=POLL_S
+        core_client, "uid_missing", timeout=QUIET_S
     )
     assert result is None
 
 
-async def test_rest_discovery_failing_rest_names_the_last_error(
+async def test_discovery_failing_rest_names_the_last_error(
     api_less_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """When every sample gets an error answer, the wait keeps polling to its
-    timeout and the log names the last error, so "REST is down" is not
+    """When every sample gets an error answer, the wait keeps sampling to
+    its timeout and the log names the last error, so "REST is down" is not
     mistaken for "the automation was never published"."""
     with caplog.at_level(logging.WARNING, logger=ws_waiters.__name__):
         result = await wait_for_automation_entity_by_unique_id(
-            api_less_client, "uid_wedged", timeout=QUIET_S, poll_interval=POLL_S
+            api_less_client, "uid_wedged", timeout=QUIET_S
         )
     assert result is None
     wedged = [

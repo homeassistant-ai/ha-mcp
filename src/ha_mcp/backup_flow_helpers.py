@@ -49,11 +49,13 @@ def _is_helper_domain(domain: str) -> bool:
 
 
 async def _is_flow_helper_domain(client: Any, domain: str) -> bool:
-    from .tools.component_helper_collections import storage_helper_types
+    from .tools.component_helper_collections import stored_collection_types
 
+    # Not storage_helper_types: a helper_zone snapshot, from when
+    # ha_config_set_helper wrote zones, holds a stored item.
     if not _is_helper_domain(domain):
         return False
-    return _flow_type(domain) not in await storage_helper_types(client)
+    return _flow_type(domain) not in await stored_collection_types(client)
 
 
 async def _is_flow_snapshot_domain(client: Any, domain: str) -> bool:
@@ -137,7 +139,6 @@ async def _fetch_flow_helper(client: Any, entity_id: str, helper_type: str) -> A
             {
                 "type": "ha_mcp_tools/helpers_list",
                 "helper_types": [helper_type],
-                "include_flow_helpers": True,
             },
         ),
         "ha_mcp_tools/helpers_list",

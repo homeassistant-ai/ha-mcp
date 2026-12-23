@@ -13,7 +13,7 @@ async def icon_targets(
 
     The item takes the icon when Core's ``action`` schema for the type
     declares an ``icon`` field (person and tag declare none), and then the
-    registry does not: the helper and zone dialogs write the icon only to the
+    registry does not: the helper dialogs write the icon only to the
     item, and a registry override would hide every later change made there
     (#3001). A type without the field keeps its icon in the registry.
 
@@ -21,8 +21,7 @@ async def icon_targets(
     not list the type or action, nothing is guessed: the icon goes to the
     registry, as the entity settings set it, and a cleared icon ('') clears
     both, since clearing only the registry would bring an older stored icon
-    back. A zone keeps its icon in the item even then: its schema has always
-    declared one, and the Zones editor shows only the stored icon.
+    back.
     """
     if icon is None:
         return None, None
@@ -32,8 +31,6 @@ async def icon_targets(
         if any(isinstance(f, dict) and f.get("name") == "icon" for f in fields):
             return icon, None
         return None, icon
-    if helper_type == "zone":
-        return icon, None
     return (icon, icon) if icon == "" else (None, icon)
 
 

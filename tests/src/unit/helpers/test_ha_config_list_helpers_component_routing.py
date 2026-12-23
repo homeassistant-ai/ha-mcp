@@ -5,7 +5,7 @@ the entity-registry row Core keys by the item's id beside it as ``entity``
 (read through the component's ``registry_lookup``). A flow type is Core's
 config-entry rows (the component's ``config_entries``) with the registry rows
 of each entry beside as ``entities``. ``helper_type="all"`` takes its storage
-types from Core's ``integration/descriptions`` plus person, tag and zone, and
+types from Core's ``integration/descriptions`` plus person and tag, and
 needs the component, like a flow type. Without the component a storage type is
 Core's list as served, with a warning.
 
@@ -151,37 +151,6 @@ async def test_a_storage_item_is_cores_item_with_its_registry_row_beside(
     assert types.count("input_boolean/list") == 1
     assert HELPERS_LIST not in types
     assert "warnings" not in resp
-
-
-async def test_a_renamed_zone_keeps_its_storage_id_beside_its_new_entity_id(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> None:
-    """The registry row is found by Core's own key, the storage id, so an
-    entity_id changed since creation still joins."""
-    assert await async_setup_component(hass, "zone", {})
-    created = await client.send_websocket_message(
-        {
-            "type": "zone/create",
-            "name": f"Office {uuid.uuid4().hex[:8]}",
-            "latitude": 52.0,
-            "longitude": 4.0,
-            "radius": 100,
-        }
-    )
-    storage_id = created["result"]["id"]
-    registry = er.async_get(hass)
-    entity_id = registry.async_get_entity_id("zone", "zone", storage_id)
-    assert entity_id is not None
-    registry.async_update_entity(
-        entity_id, new_entity_id=f"zone.workplace_{storage_id}"
-    )
-    await hass.async_block_till_done()
-
-    resp = await list_helpers(client, helper_type="zone")
-
-    (record,) = resp["helpers"]
-    assert record["id"] == storage_id
-    assert record["entity"]["entity_id"] == f"zone.workplace_{storage_id}"
 
 
 async def test_persons_are_listed_from_both_groups_of_cores_answer(
@@ -704,8 +673,8 @@ async def test_all_types_lists_every_helper_with_its_type(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     """Storage types are the collections the component reads from Core, with
-    person, tag and zone; ``manual``, a helper without a collection, is not
-    asked for a list."""
+    person and tag; ``manual``, a helper without a collection, and ``zone``,
+    a collection that is no helper, are not asked for a list."""
     await setup_every_simple_type(hass)
     assert await async_setup_component(hass, "zone", {})
     renamed = await _renamed_boolean(hass, client)
@@ -713,27 +682,23 @@ async def test_all_types_lists_every_helper_with_its_type(
     MockConfigEntry(domain="met", title="Weather").add_to_hass(hass)
     await client.send_websocket_message({"type": "person/create", "name": "Alice"})
     await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
-    zone = await core_result(
-        client, type="zone/create", name="Office", latitude=52.0, longitude=4.0
-    )
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent:
         resp = await list_helpers(client, helper_type="all")
 
     by_type = {h["helper_type"]: h for h in resp["helpers"]}
-    assert set(by_type) == {"input_boolean", "template", "person", "tag", "zone"}
+    assert set(by_type) == {"input_boolean", "template", "person", "tag"}
     assert by_type["input_boolean"]["id"] == renamed.storage_id
     assert by_type["input_boolean"]["entity"]["entity_id"] == renamed.entity_id
     assert by_type["template"]["entry_id"] == entry.entry_id
     assert by_type["template"]["options"] == {"state": "{{ 1 + 1 }}"}
     assert by_type["person"]["source"] == "storage"
     assert by_type["tag"]["id"] == "tag-42"
-    assert by_type["zone"]["id"] == zone["id"]
-    assert (resp["helper_type"], resp["count"]) == ("all", 5)
+    assert (resp["helper_type"], resp["count"]) == ("all", 4)
     assert "warnings" not in resp
     types = sent_types(sent)
-    assert "manual/list" not in types
+    assert not {"manual/list", "zone/list"} & set(types)
     assert HELPERS_LIST not in types
 
 

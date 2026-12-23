@@ -1311,20 +1311,13 @@ class HomeAssistantClient:
                 "POST", self.config_path("automation", unique_id), json=config
             )
 
-            actual_entity_id = None
-            entity_not_verified = False
-            if wait_for_entity:
-                actual_entity_id = await self._poll_for_automation_entity(unique_id)
-                if not actual_entity_id:
-                    entity_not_verified = True
-
             result: dict[str, Any] = {
                 "unique_id": unique_id,
-                "entity_id": actual_entity_id,
+                "entity_id": None,
                 "result": response.get("result", "ok"),
             }
-            if entity_not_verified:
-                result["entity_not_verified"] = True
+            if wait_for_entity:
+                result.update(await self._poll_for_automation_entity(unique_id))
             return result
         except HomeAssistantAPIError as e:
             if e.status_code == 400:
@@ -1335,25 +1328,19 @@ class HomeAssistantClient:
                 ) from e
             raise
 
-    # Upper-bound budget for the WS-driven discovery wait (and its REST
-    # fallback). Preserves the 6s ceiling PR #1384 tuned for the legacy
-    # cadence loop; the WS path resolves in <1s on the happy path because
-    # ``state_changed`` fires as soon as HA hydrates the new entity. The
-    # cadence tuple itself is gone — uniform polling at ``poll_interval``
-    # is fine when the WS happy path is the primary route. #1389's
-    # cadence-measurement instrumentation also retired with the loop;
-    # the WS waiter logs `time.monotonic()` elapsed via its own debug
-    # line at ``ws_waiters._ws_wait_for_condition``.
+    # Upper bound of the discovery wait, the 6s PR #1384 tuned; it normally
+    # resolves in <1s, because ``state_changed`` fires as soon as Core has the
+    # new entity.
     POLL_BUDGET_S: float = 6.0
 
-    async def _poll_for_automation_entity(self, unique_id: str) -> str | None:
-        """Discover the entity_id assigned to a newly created automation.
+    async def _poll_for_automation_entity(self, unique_id: str) -> dict[str, Any]:
+        """What the wait for a newly stored automation's entity found, as fields
+        of the write's result: its ``entity_id``; or none, with
+        ``entity_not_verified``, and ``entity_check_error`` when the wait got no
+        answer. It never raises for that: the automation is stored.
 
-        Delegates to ``wait_for_automation_entity_by_unique_id`` which uses
-        a ``state_changed`` WebSocket subscription filtered on
-        ``new_state.attributes.id == unique_id`` and falls back to REST
-        polling of ``get_states()`` when the WebSocket is unavailable.
-        See #1152 / #1395 for context.
+        ``wait_for_automation_entity_by_unique_id`` watches ``state_changed``
+        events for ``new_state.attributes.id == unique_id``. See #1152 / #1395.
         """
         # Local import: ``ws_waiters`` imports from ``rest_client`` for
         # the typed-error classes, so a module-level import here would be
@@ -1366,20 +1353,15 @@ class HomeAssistantClient:
             )
         except HomeAssistantError as e:
             # Narrow catch: programming bugs (TypeError/KeyError/etc.) propagate.
-            # Mirrors test-side _POLLING_TRANSIENT_ERRORS in
-            # tests/src/e2e/utilities/wait_helpers.py and styleguide §
-            # "Exception Handling in Test Polling Loops".
             logger.warning(
                 f"Failed to discover entity_id for unique_id {unique_id}: {e}",
                 exc_info=True,
             )
-            return None
-
-        if entity_id is not None:
-            logger.debug(
-                f"Found actual entity_id for unique_id {unique_id}: {entity_id}"
-            )
-        return entity_id
+            return {"entity_not_verified": True, "entity_check_error": str(e)}
+        if entity_id is None:
+            return {"entity_not_verified": True}
+        logger.debug(f"Found actual entity_id for unique_id {unique_id}: {entity_id}")
+        return {"entity_id": entity_id}
 
     async def delete_automation_config(self, identifier: str) -> dict[str, Any]:
         """

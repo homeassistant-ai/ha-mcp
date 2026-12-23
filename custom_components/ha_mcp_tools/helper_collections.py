@@ -1,7 +1,7 @@
 """Read, write and describe simple helpers through Core's own storage collections.
 
 Collection helpers (input_*, counter, timer, schedule) keep their
-``StorageCollection`` setup-local; zone, person and tag store theirs under
+``StorageCollection`` setup-local; person and tag store theirs under
 domain-specific ``hass.data`` keys. For every managed type, Core registers a
 ``<type>/create`` WebSocket handler that wraps a bound method of
 the ``StorageCollectionWebsocket`` that owns the collection and the exact
@@ -59,8 +59,9 @@ def storage_helper_domains(hass: HomeAssistant) -> set[str]:
 
 
 def _managed_types(hass: HomeAssistant) -> set[str]:
-    # The helper tools also manage these collections with separate frontend pages.
-    return storage_helper_domains(hass) | {"zone", "person", "tag"}
+    # Named, not every collection Core serves: that would make helpers of
+    # uploaded images and application credentials, which Core marks no differently.
+    return storage_helper_domains(hass) | {"person", "tag"}
 
 
 def _validate_helper_type(hass: HomeAssistant, helper_type: str) -> None:
@@ -164,9 +165,9 @@ def helpers_named(
         ):
             ids.append(item_id)
     # Core numbers the new helper after anything that holds this id, and not
-    # all of it is a stored helper: a helper defined in YAML is not, nor is
-    # the home zone Core makes itself. The entity id is taken by an entity,
-    # and the storage id is reserved in the manager Core generates ids with.
+    # all of it is a stored helper: a helper defined in YAML is not. The entity
+    # id is taken by an entity, and the storage id is reserved in the manager
+    # Core generates ids with.
     not_stored: list[str] = []
     taken = f"{domain}.{slug}"
     if not ids and (

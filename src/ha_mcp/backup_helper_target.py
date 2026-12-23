@@ -107,13 +107,9 @@ async def safety_target(
             ) from err
     platform = domain.removeprefix("helper_")
     stored = config.get("id") if isinstance(config, dict) else None
-    from .tools.component_helper_collections import storage_helper_types
+    from .tools.component_helper_collections import stored_collection_types
 
-    if (
-        not stored
-        or not (domain.startswith("helper_") or domain == "zone")
-        or platform not in await storage_helper_types(client)
-    ):
+    if not stored or platform not in await stored_collection_types(client):
         return HOME_ZONE if _holds_home_zone(domain, config) else entity_id
     try:
         rows = await bm._entity_registry_rows(client)

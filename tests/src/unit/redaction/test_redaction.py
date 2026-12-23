@@ -16,6 +16,7 @@ import pytest
 from ha_mcp.redaction import (
     REDACTED_EMPTY,
     REDACTED_KNOWN,
+    REDACTED_OPTIONS,
     REDACTED_SET,
     collect_addon_secret_values,
     is_sentinel,
@@ -227,11 +228,12 @@ def test_a_redacted_value_still_says_whether_it_is_configured(
         (REDACTED_SET, True),
         (REDACTED_EMPTY, True),
         (REDACTED_KNOWN, True),
+        (REDACTED_OPTIONS, True),
         ("plain", False),
         (None, False),
     ],
 )
-def test_only_the_three_markers_are_sentinels(value: Any, sentinel: bool) -> None:
+def test_only_the_markers_are_sentinels(value: Any, sentinel: bool) -> None:
     assert is_sentinel(value) is sentinel
 
 

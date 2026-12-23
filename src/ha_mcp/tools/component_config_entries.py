@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 WS_CONFIG_ENTRIES = "ha_mcp_tools/config_entries"
 
 
-# Worded like the component's and ha_config_list_helpers' degraded-scrub warnings.
+# Counterpart of the component's own SCRUB_DEGRADED_WARNING (websocket_api/secrets.py).
 SCRUB_DEGRADED_WARNING = (
     "secrets.yaml could not be read, so config entry options in this response "
     "were not scrubbed of resolved !secret values."

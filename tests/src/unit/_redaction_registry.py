@@ -21,5 +21,7 @@ def clean_registry() -> Iterator[None]:
 
 def redacted_options(options: Any, schema: Any, slug: str) -> Any:
     """The options the app tools show for an app with ``options`` and ``schema``."""
-    addon, _warnings = redact_addon_info({"options": options, "schema": schema}, slug)
+    addon, _warnings = redact_addon_info(
+        {"slug": slug, "options": options, "schema": schema}
+    )
     return addon["options"]

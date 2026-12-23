@@ -163,9 +163,28 @@ def config_key_malformed(text: str) -> bool:
 _JOB_COLLISION = re.compile(r"Another job is running for job group \S+", re.IGNORECASE)
 
 
-def supervisor_invalid_options(reason: str, slug: str) -> bool:
-    """AppConfigurationInvalidError after Core's bridge dropped its key."""
-    return reason.startswith(f"App {slug} has invalid options: ")
+# AppConfigurationInvalidError, after Core dropped its key.
+_INVALID_OPTIONS = r"App \S+ has invalid options: "
+
+
+def supervisor_invalid_options(text: str) -> bool:
+    return re.match(_INVALID_OPTIONS, text.removeprefix(COMMAND_FAILED)) is not None
+
+
+# Where the options begin in a refusal of them: Supervisor's ``humanize_error``
+# ends in the refused value's ``repr``, and options fail without a path, so it is
+# all of them. Only for a text already known to refuse an app's options.
+REFUSED_MAPPING = re.compile(r"(?<=\. Got )\{.*")
+# The same inside any text, such as a service error or a log. The reason can hold a
+# line break, since Supervisor quotes the name of a missing secret as saved. It
+# reaches neither past options already replaced nor into the next refusal.
+QUOTED_REFUSED_OPTIONS = re.compile(
+    rf"({_INVALID_OPTIONS}(?s:(?!Got <redacted: |{_INVALID_OPTIONS}).)*?\. Got )\{{.*"
+)
+
+
+def quotes_refused_options(text: str) -> bool:
+    return QUOTED_REFUSED_OPTIONS.search(text) is not None
 
 
 def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:

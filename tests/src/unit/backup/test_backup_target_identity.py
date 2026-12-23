@@ -59,6 +59,10 @@ from ._backup_restore_helpers import run_restore
 _ITEMS = [
     pytest.param("helper_input_boolean", "input_boolean", {}, id="input_boolean"),
     pytest.param("zone", "zone", {"latitude": 1.0, "longitude": 2.0}, id="zone"),
+    # A zone's snapshot from when ha_config_set_helper wrote zones.
+    pytest.param(
+        "helper_zone", "zone", {"latitude": 1.0, "longitude": 2.0}, id="helper_zone"
+    ),
 ]
 
 
