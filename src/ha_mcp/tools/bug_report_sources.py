@@ -22,6 +22,7 @@ from ..client.supervisor_client import make_supervisor_httpx_client
 from ..client.websocket_client import get_websocket_client
 from ..config import get_global_settings
 from ..error_wording import COMMAND_FAILED
+from ..redaction import scrub_known_secrets
 from .bug_report_redaction import KnownIdentifiers, sanitize_log_text
 from .bug_report_templates import format_facts
 from .coercion import ANSI_ESCAPE_RE
@@ -58,7 +59,7 @@ def _sanitized_tail(text: str, max_chars: int) -> str:
 
     Sanitized before it is cut, so a secret straddling the cut cannot leak.
     """
-    sanitized = sanitize_log_text(ANSI_ESCAPE_RE.sub("", text))
+    sanitized = sanitize_log_text(scrub_known_secrets(ANSI_ESCAPE_RE.sub("", text)))
     if len(sanitized) <= max_chars:
         return sanitized
     return (

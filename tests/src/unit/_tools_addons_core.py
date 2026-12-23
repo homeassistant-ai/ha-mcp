@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import pytest_socket
+import voluptuous as vol
 from aiohasupervisor.models import (
     AddonBoot,
     AddonStage,
@@ -46,6 +47,7 @@ from aiohasupervisor.models.addons import (
     AppArmor,
     CpuArch,
     InstalledAddon,
+    StoreAddonComplete,
     SupervisorRole,
 )
 from aiohasupervisor.models.ingress import Session
@@ -56,6 +58,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.async_ import get_scheduled_timer_handles
 from multidict import CIMultiDict
 from pytest_homeassistant.common import async_fire_time_changed
+from voluptuous.humanize import humanize_error
 
 from ha_mcp import redaction
 from ha_mcp._vendor.fastmcp import Client, FastMCP
@@ -168,6 +171,8 @@ class TargetApp:
     frames: list[str | bytes] = field(default_factory=list)
     hold: asyncio.Event | None = None
     stay_open: bool = False
+    # It reads an HTTP request and closes the connection unanswered.
+    closes: bool = False
     ws_status: int | None = None
     # Seconds it takes to answer the WebSocket handshake.
     ws_delay: float = 0
@@ -193,6 +198,10 @@ class TargetApp:
         self.arrived.set()
         if self.hang:
             await _forever()
+        if self.closes:
+            assert request.transport is not None
+            request.transport.close()
+            return web.Response()
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._websocket(request)
         if self.chunks is not None:
@@ -368,6 +377,14 @@ class Supervisor:
             AddonsConfigValidate(valid=True, message="", pwned=False).to_dict(),
         )
 
+    def not_installed(self, slug: str = SLUG, **options: Any) -> None:
+        """Answer ``slug``'s info as an app the store has but nobody installed:
+        the store's entry, to which Supervisor's ``/addons/<slug>/info`` adds
+        the state "unknown" and the app's default ``options``."""
+        entry = StoreAddonComplete.from_dict(app_info(slug) | {"installed": False})
+        info = entry.to_dict() | {"state": AddonState.UNKNOWN, "options": options}
+        self.answer("GET", f"/addons/{slug}/info", info)
+
     def _next_answer(self, method: str, path: str) -> _Answer | None:
         if queue := self._answers.get((method, path)):
             return queue.pop(0) if len(queue) > 1 else queue[0]
@@ -408,6 +425,15 @@ class Supervisor:
         _, _, token, rest = path.split("/", 3)
         assert token == INGRESS_TOKEN
         return await self.target.handle(request, "/" + rest)
+
+
+def options_refusal(options: dict[str, Any], problem: str) -> str:
+    """What Supervisor says of ``options`` an app's schema refuses.
+
+    Its ``AppOptions`` raises without a path, so ``humanize_error`` prints all
+    the options after the problem, cut past 500 characters.
+    """
+    return str(humanize_error(options, vol.Invalid(problem)))
 
 
 def app_info(slug: str = SLUG, **changes: Any) -> dict[str, Any]:
