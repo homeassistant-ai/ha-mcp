@@ -21,7 +21,6 @@ from homeassistant.components.automation import config as automation_core_config
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, trigger
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -400,13 +399,16 @@ async def test_issue_of_an_automation_whose_id_extends_this_one_is_ignored(
     assert got["validation"] is None
 
 
-@pytest.mark.parametrize("load_registries", [False])
 async def test_stored_issue_from_an_earlier_run_is_ignored(
-    hass: HomeAssistant, hass_storage: dict[str, Any]
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    component_ws: MockHAClientWebSocket,
+    issue_registry: ir.IssueRegistry,
 ) -> None:
     """Core keeps a non-persistent issue across a restart only as an inactive
     record; reading it as current reported an automation fixed since then as
     still failing."""
+    issue_id = f"{MORNING}_validation_failed_actions"
     # The record Core saved for the issue before the restart.
     hass_storage[ir.STORAGE_KEY] = {
         "version": ir.STORAGE_VERSION_MAJOR,
@@ -420,28 +422,18 @@ async def test_stored_issue_from_an_earlier_run_is_ignored(
                     "dismissed_version": None,
                     "domain": "automation",
                     "is_persistent": False,
-                    "issue_id": f"{MORNING}_validation_failed_actions",
+                    "issue_id": issue_id,
                 }
             ]
         },
     }
     await ir.async_load(hass)
-    dr.async_setup(hass)
-    await dr.async_load(hass)
-    await er.async_load(hass)
-    er.async_get(hass).async_get_or_create(
-        "automation", "automation", "1700", suggested_object_id="morning"
-    )
-    stored = ir.async_get(hass).async_get_issue(
-        "automation", f"{MORNING}_validation_failed_actions"
-    )
-    assert stored is not None
+    await _load(hass, _MORNING)
+    assert issue_registry.async_get_issue("automation", issue_id) is not None
 
-    got = await automation_config.async_automation_config(
-        hass, {"action": "lookup", "entity_id": MORNING}
-    )
+    got = await _command(component_ws, action="lookup", entity_id=MORNING)
 
-    assert got["found"] is True
+    assert got["loaded"] is True
     assert got["validation"] is None
 
 
