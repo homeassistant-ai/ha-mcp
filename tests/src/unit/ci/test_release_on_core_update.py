@@ -254,12 +254,42 @@ def test_a_run_whose_commit_another_run_released_does_not_release_again(
     subprocess.run(
         ["bash", "-e", "-c", steps["superseded"]["run"]],
         cwd=tmp_path,
-        env={**os.environ, "GITHUB_SHA": started, "GITHUB_OUTPUT": str(output)},
+        env={
+            **os.environ,
+            "GITHUB_SHA": started,
+            "GITHUB_RUN_ATTEMPT": "1",
+            "GITHUB_OUTPUT": str(output),
+        },
         check=True,
     )
 
     assert output.read_text(encoding="utf-8").split() == ["tag=v1.0.0"] * superseded
     assert steps["check"]["if"] == "steps.superseded.outputs.tag == ''"
+
+
+def test_a_full_rerun_of_a_run_that_released_fails(tmp_path: Path) -> None:
+    """Rerunning every job of a run that released would skip the release, the
+    app build and the publish and still end green. The run fails instead; a
+    rerun of only the failed jobs keeps the release job's result."""
+    started, head = _commits(tmp_path, 2)
+    _git(tmp_path, "tag", "v1.0.0", head)
+    steps = {step.get("id"): step for step in _release_job_steps()["check-changes"]}
+    output = tmp_path.with_suffix(".output")
+    output.touch()
+
+    with pytest.raises(subprocess.CalledProcessError):
+        subprocess.run(
+            ["bash", "-e", "-c", steps["superseded"]["run"]],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "GITHUB_SHA": started,
+                "GITHUB_RUN_ATTEMPT": "2",
+                "GITHUB_OUTPUT": str(output),
+            },
+            check=True,
+        )
+    assert output.read_text(encoding="utf-8") == ""
 
 
 @pytest.mark.parametrize("moved", [False, True])

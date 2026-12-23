@@ -141,6 +141,12 @@ jobs:
         run: |
           tags=$(git tag -l 'v[0-9]*' --contains "$GITHUB_SHA")
           tag=$(echo "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n 1)
+          if [ -n "$tag" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            # A full rerun of a run that released would end green with the
+            # release, app build and publish jobs all skipped.
+            echo "::error::$tag already holds the commit that started this run, and a rerun cannot release it again. To finish a release this run started, use 'Re-run failed jobs'."
+            exit 1
+          fi
           if [ -n "$tag" ]; then
             echo "::warning::$tag already holds the commit that started this run; not releasing again."
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
