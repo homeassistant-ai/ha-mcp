@@ -40,8 +40,11 @@ surfaces stop returning operator secrets verbatim:
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. The middleware refuses a write tool's arguments that are (or
-contain) a sentinel, and the flow writes also
+value. ``ha_manage_app``, the automation and script writes, the raw
+WebSocket routes and the config-entry flow writes reject
+submitted values that are (or contain) a sentinel, the middleware refuses
+them in any write tool's arguments while a response field is listed (5),
+and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
 into a live config (add-on writes still merge from the real, unredacted
@@ -800,14 +803,16 @@ def _redact_listed_fields_of(result: Any) -> None:
 
 
 async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
-    """Refuse a write whose arguments carry a redaction placeholder, flag on or off.
+    """Refuse a write whose arguments carry a redaction placeholder, while the
+    operator lists a response field, flag on or off.
 
-    A redacted read can come back as a write's arguments, and Home Assistant
-    would store the placeholder over the value it stands for. Read tools pass:
-    ``ha_report_issue`` quotes tool responses.
+    A listed field can be redacted in any tool's read, also of a tool without a
+    guard of its own, and Home Assistant would store the placeholder that comes
+    back over the value it stands for. With no field listed nothing changes.
+    Read tools pass: ``ha_report_issue`` quotes tool responses.
     """
     paths = sentinel_option_keys(context.message.arguments or {})
-    if not paths:
+    if not paths or not _ListedFields():
         return
     # Local imports: both modules import this one's package first.
     from .read_only import is_read_safe

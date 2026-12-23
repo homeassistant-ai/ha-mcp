@@ -86,9 +86,7 @@ configuration:
       corrupt unrelated output). Direct file access tools may not honor "Redact Secrets"
       or entity visibility consistently, as they are considered escape-hatch style
       tools. A file read returns file text as stored, webhook ids included, minus
-      the passwords and keys the server has already redacted. A write that sends a
-      redaction marker back is refused, so a redacted value is never saved over the
-      real one; turn this setting off to write such a field. Off by default.'
+      the passwords and keys the server has already redacted. Off by default.'
   redact_app_option_keys:
     name: Extra names to redact
     description: 'Names to redact, separated by commas or new lines. A name is an
@@ -100,9 +98,11 @@ configuration:
       own record, and a response that holds it in another shape keeps it. Only the
       listed field is replaced: the same value in another field, such as the token
       in a camera''s entity_picture, stays readable unless that field is listed too.
-      Naming an option group covers every option in it. This list only adds to the
-      built-in redactions, which cannot be turned off here. Used only while Redact
-      Secrets is on. Empty by default.'
+      While the list names a field, a write that sends a redaction marker back is
+      refused, so a redacted value is never saved over the real one; take the field
+      off the list to write it. Naming an option group covers every option in it.
+      This list only adds to the built-in redactions, which cannot be turned off here.
+      Used only while Redact Secrets is on. Empty by default.'
   legacy_component_fallback:
     name: Legacy component fallback
     description: Use the limited features available without ha_mcp_tools if the component

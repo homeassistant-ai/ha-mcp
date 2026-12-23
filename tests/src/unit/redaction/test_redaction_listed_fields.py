@@ -81,13 +81,20 @@ async def test_a_listed_field_is_hidden_where_its_entry_applies(
         assert (token in text) is (entity_id not in hidden)
 
 
-@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+@pytest.mark.parametrize(
+    ("keys", "redact", "refused"),
+    [("access_token", True, True), ("access_token", False, True), ("", True, False)],
+    ids=["a field listed", "redaction off again", "no field listed"],
+)
 async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
+    keys: str,
     redact: bool,
+    refused: bool,
 ) -> None:
-    """A redacted read saved back would store the placeholder over the value."""
+    """A redacted read saved back would store the placeholder over the value.
+    With no field listed the write is sent as before."""
     with patch.object(
         core_client, "call_service", AsyncMock(wraps=core_client.call_service)
     ) as call_service:
@@ -100,11 +107,12 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
                 "service": "create",
                 "data": {"message": REDACTED_SET},
             },
+            keys=keys,
             redact=redact,
         )
 
-    assert "redaction placeholders at: data.message" in text
-    call_service.assert_not_called()
+    assert ("redaction placeholders at: data.message" in text) is refused
+    assert call_service.called is not refused
 
 
 async def test_a_read_may_quote_a_redaction_placeholder(
@@ -116,6 +124,7 @@ async def test_a_read_may_quote_a_redaction_placeholder(
         monkeypatch,
         "ha_get_state",
         {"entity_id": f"sensor.{REDACTED_SET}"},
+        keys="access_token",
     )
 
     assert "not found" in text
