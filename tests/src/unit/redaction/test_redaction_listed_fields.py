@@ -34,12 +34,13 @@ async def _call(
     *,
     keys: str = "",
     redact: bool = True,
+    tool_search: bool = False,
 ) -> tuple[str, Any, bool]:
     """The text the client reads, the structured content, and whether the
     call failed as an MCP error."""
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("REDACT_APP_OPTION_KEYS", keys)
-    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true" if tool_search else "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)
@@ -141,6 +142,41 @@ async def test_a_read_may_quote_a_redaction_placeholder(
     )
 
     assert "redaction placeholders" not in text
+
+
+@pytest.mark.parametrize(
+    ("inner", "arguments", "refused"),
+    [
+        ("ha_manage_theme", {"action": "list", "theme_name": REDACTED_SET}, False),
+        (
+            "ha_call_service",
+            {
+                "domain": "persistent_notification",
+                "service": "create",
+                "data": {"message": REDACTED_SET},
+            },
+            True,
+        ),
+    ],
+    ids=["a read action", "a write"],
+)
+async def test_a_call_through_the_write_proxy_is_judged_by_the_tool_inside(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    inner: str,
+    arguments: dict[str, Any],
+    refused: bool,
+) -> None:
+    text, _, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_write_tool",
+        {"name": inner, "arguments": arguments},
+        keys="access_token",
+        tool_search=True,
+    )
+
+    assert ("redaction placeholders" in text) is refused
 
 
 async def test_a_listed_field_is_hidden_in_a_tool_error_too(

@@ -834,8 +834,12 @@ async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
         return
     # Local imports: both modules import this one's package first.
     from .read_only import READ_ONLY_EXEMPT_TOOLS, is_read_safe
+    from .tool_dispatch import CALL_PROXY_META_TOOLS
     from .tools.helpers import raise_tool_error
 
+    if context.message.name in CALL_PROXY_META_TOOLS:
+        # The proxy sends the inner call through this middleware again.
+        return
     ctx = getattr(context, "fastmcp_context", None)
     tool = await ctx.fastmcp.get_tool(context.message.name) if ctx else None
     if tool is not None and is_read_safe(tool):
