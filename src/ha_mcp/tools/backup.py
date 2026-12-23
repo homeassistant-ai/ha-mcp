@@ -111,6 +111,8 @@ def register_backup_tools(
 - `scope="edits"`: ha-mcp's own per-entity YAML backups of automations, scripts, scenes, dashboards and helpers. Use them to undo a recent edit by the agent. Lightweight, fast, no restart.
 - `scope="snapshot"`: Home Assistant's own backups — a full backup (`create` without `include_*`), or a custom backup of some parts, such as one or more apps (`include_addons`). Restore one only for system-wide recovery (mass config corruption, a broken app update with that app in `restore_addons`, etc.).
 
+**Downloading or uploading a snapshot's file** is done by the user in the Home Assistant UI (Settings > System > Backups); this tool has no action for either.
+
 **A snapshot backup is the user's call:** before a change that cannot be undone, you may ask the user whether they want one first; make it only when they say so. A full backup is large, and an unrequested one can push an older backup out of retention.
 
 **`(snapshot, delete)` is off by default and layered even when enabled:** a human must
