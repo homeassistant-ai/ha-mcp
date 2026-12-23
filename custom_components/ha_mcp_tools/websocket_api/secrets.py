@@ -152,6 +152,16 @@ def _load_secret_values(hass: HomeAssistant) -> frozenset[str]:
     return values
 
 
+def _is_secret(value: Any, secret_values: frozenset[str]) -> bool:
+    """Whether a leaf's text equals a known secret. A bool never is one: its
+    ``"True"``/``"False"`` form would over-redact."""
+    return (
+        isinstance(value, (str, int, float))
+        and not isinstance(value, bool)
+        and str(value) in secret_values
+    )
+
+
 def _scrub_secret_values(value: Any, secret_values: frozenset[str]) -> Any:
     """Recursively replace any leaf equal to a known secret with ``"**redacted**"``.
 
@@ -160,8 +170,7 @@ def _scrub_secret_values(value: Any, secret_values: frozenset[str]) -> Any:
     (``str(leaf)``) exactly equals a ``secrets.yaml`` value is redacted, so a
     resolved ``!secret`` never leaves the component whether an integration persists
     it as a string OR as the original scalar (an int ``alarm_code`` leaves as an int
-    leaf). ``bool`` leaves are never secrets and pass through unchanged (their
-    ``"True"``/``"False"`` form would over-redact). An empty ``secret_values`` is a
+    leaf). ``bool`` leaves pass through unchanged. An empty ``secret_values`` is a
     no-op (fast path). Handles ``Mapping``/``tuple`` directly so it is correct even
     if applied to a structure that skipped :func:`_plainify`.
     """
@@ -171,8 +180,4 @@ def _scrub_secret_values(value: Any, secret_values: frozenset[str]) -> Any:
         return {k: _scrub_secret_values(v, secret_values) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [_scrub_secret_values(v, secret_values) for v in value]
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (str, int, float)) and str(value) in secret_values:
-        return REDACTED
-    return value
+    return REDACTED if _is_secret(value, secret_values) else value

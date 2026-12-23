@@ -16,17 +16,20 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.search import ItemType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import llm
 from homeassistant.helpers.target import (
     TargetSelection,
+    async_extract_excluded_entity_ids,
     async_extract_referenced_entity_ids,
 )
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
-from .registry import _all_device_entries, _all_entity_entries, _RegistryView
+from .registry import _all_device_entries, _RegistryView
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
@@ -215,37 +218,35 @@ def core_matches(
     return [item_id for _rank, _name, item_id in sorted(ranked)]
 
 
-def _members(
-    hass: HomeAssistant, view: _RegistryView, matched: Mapping[str, list[str]]
-) -> set[str]:
+def _members(hass: HomeAssistant, matched: Mapping[str, list[str]]) -> set[str]:
     """The entities Core reaches from the devices, areas, floors and labels it
-    found, and the hidden and disabled ones its target lookup leaves out."""
-    devices, labels = set(matched[ItemType.DEVICE]), set(matched[ItemType.LABEL])
-    selected = async_extract_referenced_entity_ids(
-        hass,
-        TargetSelection(
-            {
-                "device_id": list(devices),
-                "area_id": matched[ItemType.AREA],
-                "floor_id": matched[ItemType.FLOOR],
-                "label_id": list(labels),
-            }
-        ),
-        primary_entities_only=False,
+    found, as its target exclusion resolves them: hidden ones included. The
+    disabled ones of a device, which it leaves out, are added."""
+    target = {
+        "device_id": matched[ItemType.DEVICE]
+        + [
+            device.id
+            for label_id in matched[ItemType.LABEL]
+            for device in dr.async_entries_for_label(dr.async_get(hass), label_id)
+        ],
+        "area_id": matched[ItemType.AREA],
+        "floor_id": matched[ItemType.FLOOR],
+        "label_id": matched[ItemType.LABEL],
+    }
+    # An area's devices count only for entities without an area of their own.
+    direct, reached = (
+        async_extract_referenced_entity_ids(
+            hass, TargetSelection(config)
+        ).referenced_devices
+        for config in ({"device_id": target["device_id"]}, target)
     )
-    return selected.indirectly_referenced | {
+    return async_extract_excluded_entity_ids(
+        hass, TargetSelection({"exclude": target})
+    ) | {
         entry.entity_id
-        for entry in _all_entity_entries(view)
-        if (entry.hidden_by or entry.disabled_by)
-        and (
-            entry.device_id in devices
-            or labels & entry.labels
-            or (
-                entry.area_id in selected.referenced_areas
-                if entry.area_id
-                else entry.device_id in selected.referenced_devices
-            )
-        )
+        for device_id in reached
+        for entry in er.async_entries_for_device(er.async_get(hass), device_id, True)
+        if entry.disabled_by and (device_id in direct or not entry.area_id)
     }
 
 
@@ -282,7 +283,6 @@ async def find_entities(
     matched = {t: core_matches(hass, query, t, include_disabled) for t in _ITEMS}
     # In Core's order; the device, area, floor and label IDs drop out below.
     found += [item_id for ids in matched.values() for item_id in ids]
-    members = _members(hass, view, matched)
-    found += [entity_id for entity_id in entity_ids if entity_id in members]
+    found += sorted(_members(hass, matched))
     allowed = set(entity_ids)
     return [i for i in dict.fromkeys(found) if i in allowed], reasons

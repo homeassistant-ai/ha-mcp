@@ -22,7 +22,7 @@ from .registry import (
     _RegistryView,
 )
 from .search_sources import core_matches
-from .secrets import _scrub_secret_values
+from .secrets import _is_secret, _scrub_secret_values
 
 
 def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool:
@@ -39,7 +39,7 @@ def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool
         )
     if isinstance(data, (list, tuple)):
         return any(contains(item, query_lower, secret_values) for item in data)
-    if data is None or (not isinstance(data, bool) and str(data) in secret_values):
+    if data is None or _is_secret(data, secret_values):
         return False
     return query_lower in str(data).lower()
 

@@ -43,8 +43,6 @@ _ENTITY_RECORD_KEYS = (
     "score",
     "match_type",
 )
-# The component's records: Home Assistant's own searches give an order, no score.
-_COMPONENT_RECORD_KEYS = _ENTITY_RECORD_KEYS[:4]
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
@@ -106,9 +104,10 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
-# With the component every other name is a field of Core's registry record.
+# With the component every other name is a field of Core's registry record. Home
+# Assistant's own searches give an order, so no score or match_type.
 _COMPONENT_RESULT_FIELDS = frozenset(
-    {*_COMPONENT_RECORD_KEYS, _COMPOSED_NAME_FIELD, *_MEMBERSHIP_FIELDS}
+    {*_ENTITY_RECORD_KEYS[:4], _COMPOSED_NAME_FIELD, *_MEMBERSHIP_FIELDS}
 )
 
 

@@ -386,7 +386,7 @@ def _component_listing_metadata(
     req: _ResolvedSearch, payload: dict[str, Any], component_result: dict[str, Any]
 ) -> None:
     """Echo the domain and area filter, name the matched areas, and say when they
-    hold nothing or the filter names no area."""
+    hold nothing."""
     domain = _normalized_domain_filter(req.domain_filter)
     if domain:
         payload["domain_filter"] = domain
@@ -394,10 +394,7 @@ def _component_listing_metadata(
     if area:
         payload["area_filter"] = area
         payload["area_names"] = component_result.get("area_names", [])
-        # A floor without areas and an unreadable registry have a warning of their own.
-        if not payload["area_names"] and not component_result.get("warnings"):
-            payload["message"] = f"No area or floor has this ID, name or alias: {area}"
-        elif not payload["total_matches"]:
+        if not payload["total_matches"]:
             qualifier = f"{domain} " if domain else ""
             payload["message"] = f"No {qualifier}entities found in area: {area}"
 

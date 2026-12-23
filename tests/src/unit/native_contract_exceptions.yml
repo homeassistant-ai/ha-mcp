@@ -679,6 +679,11 @@ exceptions:
   symbol: resolve_search_location
   expr: 'warnings.append(f"''{query}'' is a floor, not an area — expanded to {len(area_ids)} area(s) on the matched floor(s) ({names}).")'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: custom_components/ha_mcp_tools/search_locations.py
+  rule: result-prose
+  symbol: resolve_search_location
+  expr: 'warnings.append(f"No area or floor has this ID, name or alias: ''{query}''.")'
+  reason: HA-MCP's own message about its area_filter; Core's find_areas and find_floors return nothing for an unknown name and say no more.
 - path: custom_components/ha_mcp_tools/server_pin.py
   rule: string-list
   symbol: <module>
@@ -3254,11 +3259,6 @@ exceptions:
   symbol: <module>
   expr: _PAYLOAD_KEYS = frozenset({'data', 'data_template', 'event_data', 'event_data_template', 'variables', 'for_each'})
   reason: 'HA-MCP safety guard for run_sequence (ha_call_service''s policy): the action-name walk skips these data positions and descends into every other key, so a new Core key can only add a refusal; Core has no marker for them.'
-- path: src/ha_mcp/tools/search/component.py
-  rule: result-prose
-  symbol: _component_listing_metadata
-  expr: 'payload[''message''] = f''No area or floor has this ID, name or alias: {area}'''
-  reason: HA-MCP's own message about its area_filter; Core's find_areas and find_floors return nothing for an unknown name and say no more.
 - path: src/ha_mcp/tools/search/component.py
   rule: result-prose
   symbol: _component_listing_metadata

@@ -754,14 +754,12 @@ class RedactSecretsMiddleware(Middleware):
             # args preserves the exception type and traceback.
             if redaction_enabled():
                 # A tool error's text is its error response as JSON.
-                exc.args = tuple(
-                    [await self._redact_error_arg(arg) for arg in exc.args]
-                )
+                args = [await self._redact_error_arg(arg) for arg in exc.args]
                 secrets = with_serialized_variants(known_secret_values())
                 # scrub_obj covers non-string args too (dicts/lists a
                 # library packed into the exception); non-JSON-shaped
                 # args pass through unchanged.
-                exc.args = tuple(scrub_obj(arg, secrets) for arg in exc.args)
+                exc.args = tuple(scrub_obj(arg, secrets) for arg in args)
             raise
         if not redaction_enabled():
             return result

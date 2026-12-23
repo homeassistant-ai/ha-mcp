@@ -97,6 +97,8 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
             f"'{query}' is a floor, not an area — expanded to "
             f"{len(area_ids)} area(s) on the matched floor(s) ({names})."
         )
+    elif not found_areas and areas_available and floors_available:
+        warnings.append(f"No area or floor has this ID, name or alias: '{query}'.")
     location = SearchLocation(
         area_ids=area_ids,
         area_names=sorted(areas[area_id].name or area_id for area_id in area_ids),

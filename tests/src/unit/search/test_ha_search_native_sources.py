@@ -340,12 +340,19 @@ async def test_a_label_finds_the_entities_core_reaches_through_it(
         name="Outlet",
         parent_device_id=strip.id,
     )
-    for name, device_id in (("lamp", None), ("spare", None), ("outlet", outlet.id)):
+    for name, device_id in (
+        ("lamp", None),
+        ("spare", None),
+        ("outlet", outlet.id),
+        ("relay", strip.id),
+        ("meter", outlet.id),
+    ):
         entity_registry.async_get_or_create(
             "switch",
             "test",
             name,
             suggested_object_id=name,
+            original_name=name,
             device_id=device_id,
             config_entry=config_entry,
         )
@@ -354,10 +361,24 @@ async def test_a_label_finds_the_entities_core_reaches_through_it(
     entity_registry.async_update_entity(
         "switch.spare", area_id=attic.id, hidden_by=er.RegistryEntryHider.USER
     )
+    # An area of its own does not take an entity off the labelled device.
+    cellar = area_registry.async_create("Cellar")
+    entity_registry.async_update_entity(
+        "switch.relay", area_id=cellar.id, hidden_by=er.RegistryEntryHider.USER
+    )
+    entity_registry.async_update_entity(
+        "switch.meter", area_id=cellar.id, disabled_by=_USER
+    )
 
-    result = await search(query="quasarzone")
+    result = await search(query="quasarzone", include_disabled=True)
 
-    assert sorted(_ids(result)) == ["switch.lamp", "switch.outlet", "switch.spare"]
+    assert sorted(_ids(result)) == [
+        "switch.lamp",
+        "switch.meter",
+        "switch.outlet",
+        "switch.relay",
+        "switch.spare",
+    ]
 
 
 async def test_equal_matches_come_in_cores_order(
@@ -428,5 +449,10 @@ async def test_an_area_filter_that_names_nothing_says_so(
 ) -> None:
     area_registry.async_create("Kitchen")
 
-    assert "No area or floor" in (await search(area_filter="Kichen"))["message"]
-    assert "No entities found" in (await search(area_filter="Kitchen"))["message"]
+    unknown = await search(area_filter="Kichen")
+    assert unknown["warnings"] == [
+        "No area or floor has this ID, name or alias: 'Kichen'."
+    ]
+    known = await search(area_filter="Kitchen")
+    assert "warnings" not in known
+    assert known["message"] == "No entities found in area: Kitchen"
