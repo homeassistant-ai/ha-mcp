@@ -142,7 +142,56 @@ def test_the_release_is_the_revision_the_checks_saw() -> None:
 
     assert len(guards) > 1
     assert all(_is_moved_branch_guard(guard) for guard in guards)
-    assert len({(guard["env"]["CHECKED_SHA"], guard["run"]) for guard in guards}) == 1
+    assert len({guard["run"] for guard in guards}) == 1
+    # The revision the resolve job read, not one each job could read anew.
+    assert {guard["env"]["CHECKED_SHA"] for guard in guards} == {
+        "${{ needs.resolve.outputs.sha }}"
+    }
+
+
+def _commits(repo: Path, count: int) -> list[str]:
+    """Make ``repo`` a repository with ``count`` commits; return them oldest first."""
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    for index in range(count):
+        (repo / f"file{index}").write_text("content", encoding="utf-8")
+        subprocess.run(["git", "add", f"file{index}"], cwd=repo, check=True)
+        commit(repo)
+    return _git(repo, "rev-list", "--reverse", "HEAD").split()
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ["git", *arguments], cwd=repo, check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+def test_the_run_resolves_the_branch_head_not_the_commit_that_started_it(
+    tmp_path: Path,
+) -> None:
+    """A run that queued behind another master writer starts on a commit the
+    branch has left; the release must be the branch head."""
+    started, head = _commits(tmp_path, 2)
+    resolve = _workflow("semver-release.yml")["jobs"]["resolve"]
+    (step,) = resolve["steps"]
+    output = tmp_path.with_suffix(".output")
+
+    subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_SERVER_URL": str(tmp_path.parent),
+            "GITHUB_REPOSITORY": tmp_path.name,
+            "GITHUB_REF": _git(tmp_path, "symbolic-ref", "HEAD"),
+            "GITHUB_SHA": started,
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=True,
+    )
+
+    assert output.read_text(encoding="utf-8").split() == [f"sha={head}"]
+    assert resolve["outputs"]["sha"] == f"${{{{ steps.{step['id']}.outputs.sha }}}}"
 
 
 @pytest.mark.parametrize("moved", [False, True])
@@ -150,18 +199,7 @@ def test_a_branch_that_moved_since_the_run_started_stops_the_release(
     tmp_path: Path, moved: bool
 ) -> None:
     """A job checks out the branch, which may be ahead of the resolved commit."""
-    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
-    for name in ("checked", "merged")[: 2 if moved else 1]:
-        (tmp_path / name).write_text(name, encoding="utf-8")
-        subprocess.run(["git", "add", name], cwd=tmp_path, check=True)
-        commit(tmp_path)
-    first = subprocess.run(
-        ["git", "rev-list", "--max-parents=0", "HEAD"],
-        cwd=tmp_path,
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
+    first = _commits(tmp_path, 2 if moved else 1)[0]
 
     result = subprocess.run(
         ["bash", "-e", "-c", _moved_branch_guard()["run"]],
