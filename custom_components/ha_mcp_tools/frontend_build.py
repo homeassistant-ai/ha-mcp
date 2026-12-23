@@ -463,7 +463,6 @@ class FrontendBuild:
         self._bodies: dict[str, str] = {}  # module id -> source
         self._modules: set[str] = set()
         self._expressions: set[str] = set()
-        self._found: dict[tuple[str, ...], str | None] = {}
         self._source_files: dict[str, list[tuple[Path, int]]] | None = None
         self._located: dict[str, str | None] = {}
         self._index()
@@ -546,26 +545,6 @@ class FrontendBuild:
             for position, i in _segments(self._source_map(path)["mappings"])
             if i == source and (index := bisect_right(at, position) - 1) >= 0
         }
-
-    def module_containing(self, *markers: str) -> str | None:
-        """The id of the first module whose source holds every marker."""
-        if markers not in self._found:
-            self._found[markers] = self._find_module(markers)
-        return self._found[markers]
-
-    def _find_module(self, markers: tuple[str, ...]) -> str | None:
-        for path in sorted(set(self._module_file.values())):
-            text = path.read_text(encoding="utf-8")
-            at = text.find(markers[0])
-            while at >= 0:
-                starts = list(_MOD_RE.finditer(text, 0, at))
-                if starts:
-                    module_id = _module_id(starts[-1].group(1))
-                    body = self._module_body(module_id)
-                    if all(marker in body for marker in markers):
-                        return module_id
-                at = text.find(markers[0], at + 1)
-        return None
 
     def module_exports(self, module_id: str) -> dict[str, str]:
         """A module's exports: each exported name with the local definition it binds."""

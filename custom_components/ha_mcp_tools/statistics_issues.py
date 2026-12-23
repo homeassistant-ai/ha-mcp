@@ -8,8 +8,9 @@ This runs that dialog's code from the installed build, on a stand-in element:
 
 * ``title`` and ``text``: the strings the dialog's ``render()`` asks for, each
   as ``{"text"}``, the string as the frontend ships it (an ICU message), with
-  ``values`` when the dialog hands its formatter any; the formatter does not
-  run here;
+  ``values`` when the dialog hands its formatter any. The message is passed
+  on unformatted: the frontend's formatter runs on the page of
+  ``card_page.py``, which this read does not build;
 * ``description``: the Statistics tab's issue text,
   ``ui.panel.config.tools.tabs.statistics.issues.<type>``, with the issue's data
   as its values, as that tab passes them;

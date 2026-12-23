@@ -104,9 +104,14 @@ Run it **from your fork only**. The job refuses to run in
    To run BAT scenarios or stories against the environment, pass the
    decrypted file to the BAT runners' `--dev-env` option
    ([`tests/uat/README.md`](../tests/uat/README.md#dev-environment)).
-   Do the setup and the checks with the tools as well. Creating or verifying
-   state through `HA:`'s REST API routes around the tools under test, so a
-   gap in them goes unnoticed.
+   For a change to the tools, do its setup and its checks with the tools as
+   well: creating or verifying state through `HA:`'s REST API routes around
+   the tools under test, so a gap in them goes unnoticed. That says what
+   counts as a test of the tools; it does not limit how you reach the
+   instance. Read or change anything else directly: log in to `HA:` as
+   `mcp` / `mcp` in a headless browser to see what a page or dialog shows
+   and compare it with a tool's answer, call `HA:`'s REST or WebSocket API
+   with `TEST_TOKEN`, or, on HAOS, use the Advanced SSH app's terminal.
 5. The run starts on `track_ref`'s commit. For a **standalone or embedded
    server**, push the next commit to the run's switch ref on your fork.
    Only push code you trust to run on the runner.
