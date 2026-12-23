@@ -2,6 +2,8 @@
 
 The script and stylesheet ship as files beside the page and are injected
 inline; these tests compare the served page with the shipped files.
+The viewport regression drives real Chromium; install it once before the
+local run with ``uv run playwright install chromium``.
 """
 
 from __future__ import annotations
@@ -216,11 +218,8 @@ class TestNarrowLayout:
         end = declarations.get(f"{prop}-inline-end", end)
         return float(start.removesuffix("px")), float(end.removesuffix("px"))
 
-    def test_header_controls_stay_inside_a_phone_viewport(
-        self, page: str, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_header_controls_stay_inside_a_phone_viewport(self, page: str) -> None:
         """The title and selects must not push the page sideways on a phone."""
-        monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", "0")
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(args=["--no-sandbox"])
             try:
