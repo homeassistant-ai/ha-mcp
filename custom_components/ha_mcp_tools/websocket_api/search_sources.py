@@ -75,11 +75,13 @@ def _expression(build: FrontendBuild) -> tuple[str, str]:
             "the installed frontend's quick bar search was not found"
         )
     entities, keys, fuse, find = names
+    # Own names start with "__": the build's short ones differ per copy of a module.
     return module_id, (
-        "(h,q)=>{const localize=k=>h.titles[k]||'';"
-        f"const items=(0,{entities})({{...h,localize,idPrefix:''}});"
-        f"return (0,{find})(items,q,e=>e.id,{fuse}.createIndex({keys},items))"
-        ".map(e=>e.id)}"
+        "(__data,__query)=>{const __localize=__key=>__data.titles[__key]||'';"
+        f"const __items=(0,{entities})"
+        "({...__data,localize:__localize,idPrefix:''});"
+        f"return (0,{find})(__items,__query,__item=>__item.id,"
+        f"{fuse}.createIndex({keys},__items)).map(__item=>__item.id)}}"
     )
 
 
@@ -99,7 +101,9 @@ def _run_members(build: FrontendBuild, items: list[Any]) -> list[list[str] | Non
             "the installed frontend's group member rule was not found"
         )
     members: list[list[str] | None] = build.run_expression(
-        module_id, f"i=>i.map(p=>{rule.group(1)}(p[0],p[1])??null)", items
+        module_id,
+        f"__items=>__items.map(__item=>{rule.group(1)}(__item[0],__item[1])??null)",
+        items,
     )
     return members
 

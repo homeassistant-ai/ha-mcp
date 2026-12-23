@@ -30,7 +30,7 @@ from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
-from .._card_definitions_core import cd
+from .._card_definitions_core import cd, real_definitions
 from .._core_setup import add_test_entry
 from .._core_setup import set_up_domain as _set_up
 from .._search_tool import search_tools_on
@@ -427,6 +427,25 @@ async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so
     assert result["entities"] == [{"entity_id": "light.lamp"}]
     assert "quick bar search was not found" in result["partial_reason"]
     assert "group member rule was not found" in result["partial_reason"]
+
+
+async def test_a_described_card_leaves_the_group_members_readable(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The build holds the group rule in several files, each copy with its own
+    short names, and the file loaded first decides the copy: after a tile card's
+    editor it is one whose rule is called ``i``."""
+    members = ["light.a", "light.b"]
+    hass.states.async_set("group.lamps", "on", {"entity_id": members})
+    build = real_definitions()
+    build.describe("tile")
+    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
+
+    result = await search(
+        query="group.lamps", result_fields=["is_group", "member_entity_ids"]
+    )
+
+    assert result["entities"] == [{"is_group": True, "member_entity_ids": members}]
 
 
 async def test_a_label_finds_the_entities_core_reaches_through_it(
