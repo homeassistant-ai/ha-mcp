@@ -30,8 +30,8 @@ from ha_mcp.tools import entity_registry_reads
 from ha_mcp.tools.tools_entities import EntityTools
 
 from .._entity_registry_core import assert_default_suggestions
+from .._expose_faults import expose_fault, expose_raises
 from .._tool_errors import error_of
-from ._expose_faults import expose_fault, expose_raises
 
 _LIST = "homeassistant/expose_entity/list"
 _FLAG_GET = "homeassistant/expose_new_entities/get"

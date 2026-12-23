@@ -172,36 +172,47 @@ class TestComponentPath:
         assert request["result_fields"] == ["is_group", "member_entity_ids"]
         spies.states.assert_not_called()
 
-    async def test_component_path_retains_requested_enrichment(
-        self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
+    async def test_component_path_serves_the_registry_records_own_fields(
+        self,
+        hass: HomeAssistant,
+        client: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """Requested enrichment keys survive the projection, with no legacy
-        enrichment fetch."""
+        """Area, labels and aliases come as Core's registry record holds them,
+        with no legacy enrichment fetch."""
         with routes(client, socket) as spies:
             resp = await _search(
                 client,
                 query="kitchen",
                 domain_filter="light",
-                result_fields=["entity_id", "area", "floor"],
+                result_fields=["entity_id", "area_id", "labels", "aliases"],
             )
 
+        entry = er.async_get(hass).async_get("light.kitchen")
+        assert entry is not None
         assert resp["entities"][0] == {
-            "entity_id": "light.kitchen",
-            "area": "Kitchen",
-            "floor": "Main",
+            key: json.loads(json.dumps(entry.extended_dict[key]))
+            for key in ("entity_id", "area_id", "labels", "aliases")
         }
+        assert resp["entities"][0]["area_id"]
         spies.bridge.assert_not_called()
 
-    async def test_unknown_result_field_rejected(
-        self, client: HomeAssistantClient, socket: HomeAssistantWebSocketClient
+    @pytest.mark.parametrize("unknown", ["frobnicate", "area"])
+    async def test_unknown_result_field_is_refused_against_cores_record(
+        self,
+        client: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
+        unknown: str,
     ) -> None:
-        """An unknown result_fields name is a hard validation error, rejected
-        before any backend was consulted."""
+        """A name ha_search does not know is a field of Core's entity registry
+        record to the component, and Home Assistant refuses one the record
+        lacks in its own words."""
         with routes(client, socket) as spies, pytest.raises(ToolError) as excinfo:
-            await _search(client, query="kitchen", result_fields=["frobnicate"])
+            await _search(client, query="kitchen", result_fields=[unknown])
 
-        assert "Unknown result_fields" in str(excinfo.value)
-        spies.component.assert_not_called()
+        refusal = str(excinfo.value)
+        assert "value must be one of" in refusal
+        assert f"Got '{unknown}'" in refusal
         spies.states.assert_not_called()
 
     async def test_component_supported_search_types_still_route_component(
@@ -259,13 +270,17 @@ class TestFallbacks:
         ``unknown_command`` takes the same branch."""
         async with held(hass, SEARCH, monkeypatch, client=client):
             with routes(client, socket) as spies:
-                resp = await _outcome(client, query="kitchen")
+                resp = await _outcome(
+                    client, query="kitchen", search_timeout=1, reply_timeout=2
+                )
 
         if fallback:
             spies.states.assert_awaited_once()
             assert fell_back(resp)
         else:
             assert resp["component_path"] == SEARCH
+            assert resp["operation"] == "ha_search (reply_timeout)"
+            assert resp["timeout_seconds"] == 2
             spies.states.assert_not_called()
 
     @BOTH_SETTINGS

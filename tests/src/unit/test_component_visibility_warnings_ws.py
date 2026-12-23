@@ -296,7 +296,9 @@ async def test_failing_exposure_read_hides_nothing(
     def _fail(*_args: Any) -> Any:
         raise RuntimeError("exposure store unreadable")
 
-    monkeypatch.setattr(exposed_entities, "async_get_entity_settings", _fail)
+    monkeypatch.setattr(
+        exposed_entities.ExposedEntities, "async_get_should_expose", _fail
+    )
 
     result = await _search(component_ws, {"respect_assist_exposure": True})
 

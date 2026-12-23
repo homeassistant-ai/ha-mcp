@@ -199,7 +199,7 @@ async def test_search_matches_custom_only_helpers_on_title_only(
     by_option = await _helper_search(component_ws, _MARKER)
 
     (record,) = _flow(by_title)
-    assert (record["helper_type"], record["options"]) == (_CUSTOM, None)
+    assert (record["helper_type"], record["config"]) == (_CUSTOM, None)
     assert record["options_withheld"] == "custom_integration"
     assert _MARKER not in json.dumps(by_title)
     assert _flow(by_option) == []
@@ -218,7 +218,7 @@ async def test_search_scrubs_resolved_secrets_from_flow_helper_options(
 
     res = await _helper_search(component_ws, "sun helper")
 
-    assert _flow(res)[0]["options"] == {
+    assert _flow(res)[0]["config"] == {
         "state": "{{ 1 }}",
         "nested": {"url": "**redacted**"},
     }

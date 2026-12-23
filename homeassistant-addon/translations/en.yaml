@@ -74,13 +74,14 @@ configuration:
     description: 'Redacts secrets from tool responses before they reach the AI assistant.
       These are replaced with a set/empty marker (so "is this credential configured?"
       stays answerable): app (add-on) options and integration fields marked as passwords,
-      private keys in app options, the app option names listed below, webhook ids
-      and the Home Assistant backup encryption key. When Supervisor refuses an app''s
-      options, its message quotes all of them; they are replaced as a whole, options
-      that are not secret included. No other secret is detected. Integration options
-      that are no secrets can be replaced as well, with a warning in the response,
-      when the form that marks the password fields cannot be read in advance. A password
-      or key redacted this way is also removed from every later tool response (values
+      private keys in app options, the app option names listed below, webhook ids,
+      the Home Assistant backup encryption key and the default code of a lock or alarm
+      panel. When Supervisor refuses an app''s options, its message quotes all of
+      them; they are replaced as a whole, options that are not secret included. No
+      other secret is detected. Integration options that are no secrets can be replaced
+      as well, with a warning in the response, when the form that marks the password
+      fields cannot be read in advance. A password or key redacted this way, though
+      not a webhook id or a code, is also removed from every later tool response (values
       shorter than 6 characters are skipped, since replacing tiny fragments would
       corrupt unrelated output). Direct file access tools may not honor "Redact Secrets"
       or entity visibility consistently, as they are considered escape-hatch style

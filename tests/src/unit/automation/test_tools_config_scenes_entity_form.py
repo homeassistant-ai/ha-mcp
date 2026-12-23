@@ -4,6 +4,8 @@ A scene's entity_id comes from its name, so ``scene.<id>`` and the scene
 stored under key ``<id>`` can be two scenes, or the first can be no entity.
 """
 
+import json
+
 import pytest
 from homeassistant.core import HomeAssistant
 
@@ -14,6 +16,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
+from ha_mcp.utils.usage_logger import get_recent_logs
 
 from .._tool_errors import error_of, rejected_call_body
 from .._tools_config_scenes_core import (
@@ -112,6 +115,9 @@ class TestEntityIdForm:
 
         assert [p["code"] for p in body["problems"]] == ["VALIDATION_FAILED"] * 2
         assert await stored_scenes(hass) == before
+        # The usage log masks a door code under "code", not these.
+        logged = json.loads(get_recent_logs(1)[0]["error_message"])
+        assert logged["problems"] == body["problems"]
 
     async def test_a_scene_created_by_key_refuses_the_entity_form_of_the_key(
         self, hass: HomeAssistant, orphaned_key: ConfigSceneTools

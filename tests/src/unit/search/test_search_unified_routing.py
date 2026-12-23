@@ -17,6 +17,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
@@ -98,6 +99,53 @@ async def test_unified_component_serves_listings_and_locations(
     if "area_filter" in arguments:
         assert response["area_filter"] == arguments["area_filter"].strip()
         assert response["area_names"] == ["Kitchen"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "command", "expected"),
+    [
+        ({}, "search", (20, 30)),
+        ({"search_timeout": 60}, "search", (60, 70)),
+        ({"search_timeout": 60, "reply_timeout": 61}, "search", (60, 61)),
+        ({"registry_type": "area", "reply_timeout": 45}, "name_search", (None, 45)),
+    ],
+)
+async def test_the_server_waits_longer_than_the_search_may_take(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    arguments: dict[str, Any],
+    command: str,
+    expected: tuple[int | None, int],
+) -> None:
+    """Otherwise a stopped search loses what Core found, too."""
+    _setup_visibility_disabled(tmp_path, monkeypatch)
+    for domain in ("llm", "search"):
+        assert await async_setup_component(hass, domain, {})
+    socket = await websocket_manager.get_client(
+        url=component_core_client.base_url,
+        token=component_core_client.token,
+        verify_ssl=False,
+    )
+    with _routes(component_core_client, socket) as (_states, _legacy, component):
+        await _build_ha_search(component_core_client)(query="light", **arguments)
+
+    (sent,) = [
+        call.kwargs
+        for call in component.call_args_list
+        if call.args[0] == f"ha_mcp_tools/{command}"
+    ]
+    assert (sent.get("search_timeout"), sent["_wait_timeout"]) == expected
+
+
+async def test_a_wait_shorter_than_the_search_is_refused(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    with pytest.raises(ToolError, match="longer than search_timeout"):
+        await _build_ha_search(component_core_client)(
+            query="light", search_timeout=30, reply_timeout=30
+        )
 
 
 async def test_explicit_config_pin_explains_skipped_entities(

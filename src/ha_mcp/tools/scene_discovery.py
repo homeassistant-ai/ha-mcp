@@ -1,4 +1,8 @@
-"""Bounded scene discovery with verified storage keys and optional body search."""
+"""Bounded scene discovery with verified storage keys and optional body search.
+
+With the component, a query is answered by its scene search, the one
+``ha_search`` uses; without it, by the scan here.
+"""
 
 from __future__ import annotations
 
@@ -32,8 +36,10 @@ CONFIG_SCAN_CONCURRENCY = 4
 REGISTRY_CHUNK_SIZE = 500
 
 
-async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
-    """Enumerate scenes through the component's search command."""
+async def _component_scenes(
+    client: Any, bucket: str, **search: Any
+) -> list[dict[str, Any]] | None:
+    """The scenes in ``bucket`` of the component's ``search``, every page."""
     try:
         caps = await get_component_caps(client)
         if not component_supports(caps):
@@ -46,7 +52,7 @@ async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
                 token=client.token,
                 verify_ssl=getattr(client, "verify_ssl", None),
             )
-            pages = await _component_inventory_pages(ws, limit)
+            pages = await _component_scene_pages(ws, limit, bucket, search)
     except ToolError:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -60,29 +66,29 @@ async def _component_inventory(client: Any) -> list[dict[str, Any]] | None:
     return pages
 
 
-async def _component_inventory_pages(
-    ws: Any, limit: int
+async def _component_scene_pages(
+    ws: Any, limit: int, bucket: str, search: dict[str, Any]
 ) -> list[dict[str, Any]] | None:
-    """Read every inventory page; discard incomplete or malformed snapshots."""
+    """Read every page; discard incomplete or malformed snapshots."""
+    more = "entity_has_more" if bucket == "entities" else "config_has_more"
     rows: dict[str, dict[str, Any]] = {}
     offset = 0
     while True:
         raw = await ws.send_command(
             "ha_mcp_tools/search",
-            search_types=["entity"],
-            domain_filter="scene",
             include_hidden=True,
             limit=limit,
             offset=offset,
+            **search,
         )
         result = raw.get("result")
-        if not isinstance(result, dict) or not isinstance(result.get("entities"), list):
+        if not isinstance(result, dict) or not isinstance(result.get(bucket), list):
             return None
-        if not isinstance(result.get("entity_has_more"), bool):
+        if not isinstance(result.get(more), bool):
             return None
         if result.get("partial") or result.get("diagnostics"):
             return None
-        page = result["entities"]
+        page = result[bucket]
         if not all(
             isinstance(row, dict) and str(row.get("entity_id", "")).startswith("scene.")
             for row in page
@@ -90,7 +96,7 @@ async def _component_inventory_pages(
             return None
         previous_count = len(rows)
         rows.update((row["entity_id"], row) for row in page)
-        if not result.get("entity_has_more"):
+        if not result[more]:
             return list(rows.values())
         if len(rows) == previous_count:
             return None
@@ -147,7 +153,9 @@ async def _component_attributes(
 
 async def _inventory(client: Any) -> list[dict[str, Any]]:
     """Join names and owning platforms; the storage key is Core's ``id`` attribute."""
-    states = await _component_inventory(client)
+    states = await _component_scenes(
+        client, "entities", search_types=["entity"], domain_filter="scene"
+    )
     attributes = (
         None
         if states is None
@@ -180,12 +188,28 @@ async def _inventory(client: Any) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row["entity_id"])
 
 
-def _matches_identity(row: dict[str, Any], query: str) -> bool:
-    """Match scene names, entity IDs, and homeassistant storage-key candidates."""
-    return any(
-        query in str(row.get(key) or "").casefold()
-        for key in ("entity_id", "name", "_storage_id")
+async def _mark_matches(client: Any, rows: list[dict[str, Any]], query: str) -> bool:
+    """Set each row's match flags; whether the component's search answered.
+
+    Without it, ``match_in_config`` is left to :func:`_scan_configs`. The storage
+    key is what ha_config_get_scene itself takes, so it is matched on both routes.
+    """
+    found = (
+        await _component_scenes(client, "scenes", search_types=["scene"], query=query)
+        if query
+        else None
     )
+    fields = (
+        ("_storage_id",) if found is not None else ("entity_id", "name", "_storage_id")
+    )
+    hits = {row["entity_id"]: row for row in found or ()}
+    for row in rows:
+        hit = hits.get(row["entity_id"], {})
+        row["match_in_name"] = bool(hit.get("match_in_name")) or any(
+            query in str(row[key] or "").casefold() for key in fields
+        )
+        row["match_in_config"] = bool(hit.get("match_in_config"))
+    return found is not None
 
 
 async def _read_config(client: Any, row: dict[str, Any], query: str) -> None:
@@ -229,9 +253,10 @@ async def _read_config(client: Any, row: dict[str, Any], query: str) -> None:
         )
         return
     try:
-        match_in_config = bool(
-            query and query in json.dumps(config, ensure_ascii=False).casefold()
-        )
+        if query:
+            row["match_in_config"] = (
+                query in json.dumps(config, ensure_ascii=False).casefold()
+            )
     except (TypeError, ValueError) as exc:
         row["config_status"] = "failed"
         logger.debug(
@@ -244,7 +269,6 @@ async def _read_config(client: Any, row: dict[str, Any], query: str) -> None:
         scene_id=envelope.get("scene_id") or config.get("id") or resolution.storage_key,
         config_available=True,
         config_status="available",
-        match_in_config=match_in_config,
     )
 
 
@@ -283,15 +307,18 @@ async def _scan_configs(
 async def discover_scenes(
     client: Any, *, query: str | None, search_in_config: bool, limit: int, offset: int
 ) -> dict[str, Any]:
-    """List compact scene metadata, optionally matching full storage attribute values."""
+    """List compact scene metadata, optionally matching their configuration."""
     rows = await _inventory(client)
     query_text = (query or "").strip().casefold()
-    content_search = bool(query_text and search_in_config)
-    for row in rows:
-        row["match_in_name"] = _matches_identity(row, query_text)
-        row["match_in_config"] = False
+    searched = await _mark_matches(client, rows, query_text)
+    # The component's search has read the bodies already.
+    content_search = bool(query_text and search_in_config and not searched)
     if not content_search:
-        rows = [row for row in rows if row["match_in_name"]]
+        rows = [
+            row
+            for row in rows
+            if row["match_in_name"] or (search_in_config and row["match_in_config"])
+        ]
     scan = await _scan_configs(
         client,
         rows if content_search else rows[offset : offset + limit],

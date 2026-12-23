@@ -39,6 +39,7 @@ from .frontend_build import (
     _local_definition,
     _module_id,
 )
+from .search_page import FrontendSearch
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -141,6 +142,7 @@ class CardDefinitions(FrontendBuild):
         self._card_types: set[str] = set()
         self._struct_keys: dict[str, list[str] | None] = {}
         super().__init__(root)
+        self.search = FrontendSearch(self)
         for tag in self._tag_module:
             if not tag.endswith("-card-editor"):
                 self._card_types.add(tag[len("hui-") : -len("-card")])
@@ -640,6 +642,8 @@ def _cards(
 _definitions: CardDefinitions | None = None
 _build_task: asyncio.Task[CardDefinitions | None] | None = None
 _build_failed_at: float | None = None
+# How long a command waits for the frontend index that is being built.
+INDEX_WAIT_SECONDS = 15
 BUILD_RETRY_SECONDS = 600
 
 
@@ -696,10 +700,12 @@ async def async_get_definitions(
     return _definitions
 
 
-async def async_frontend_build(hass: HomeAssistant) -> CardDefinitions:
+async def async_frontend_build(
+    hass: HomeAssistant, timeout: float = INDEX_WAIT_SECONDS
+) -> CardDefinitions:
     """The shared frontend index for a command that runs the frontend's own
     code, or the command's error saying why there is none."""
-    definitions = await async_get_definitions(hass, timeout=15)
+    definitions = await async_get_definitions(hass, timeout=timeout)
     if definitions is not None:
         return definitions
     if _build_task is not None and _build_task.done():
@@ -739,7 +745,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
     deadline = time.monotonic() + CARD_WORK_SECONDS
     try:
         async with asyncio.timeout(CARD_WORK_SECONDS):
-            definitions = await async_get_definitions(hass, timeout=15)
+            definitions = await async_get_definitions(hass, timeout=INDEX_WAIT_SECONDS)
             if definitions is None:
                 status = custom_load_status(None)
                 if _starting(status):

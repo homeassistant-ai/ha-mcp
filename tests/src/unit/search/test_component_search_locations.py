@@ -92,57 +92,34 @@ def _ids(result: dict[str, Any]) -> list[str]:
     return [item["entity_id"] for item in result.get("entities", [])]
 
 
-@pytest.mark.parametrize(
-    "location", ["<floor id>", "Ground floor", "DOWNSTAIRS", "Ground flor"]
-)
+@pytest.mark.parametrize("location", ["<floor id>", "Ground floor", "DOWNSTAIRS"])
 @pytest.mark.parametrize("query", [None, "light"])
-@pytest.mark.parametrize("exact", [True, False])
 async def test_floor_expansion_before_state_and_pagination(
     component_ws: MockHAClientWebSocket,
     home: _Home,
     location: str,
     query: str | None,
-    exact: bool,
 ) -> None:
     area_filter = home.ground.floor_id if location == "<floor id>" else location
 
     result = await _search(
-        component_ws, area_filter, state_filter="ON", limit=1, query=query, exact=exact
+        component_ws, area_filter, state_filter="ON", limit=1, query=query
     )
 
     assert _ids(result) == ["light.kitchen"]
     assert result["entity_total_matches"] == 1
     assert result["entity_has_more"] is False
     assert result["area_names"] == ["Kitchen", "Study"]
-    assert "matched floor(s) (Ground floor)" in " ".join(result["warnings"])
+    assert "warnings" not in result
 
 
-@pytest.mark.parametrize(
-    "location", [" Cooking ", "Kitchenn", " KITCHENN ", "Cookingg"]
-)
-async def test_area_alias_and_close_spelling(
-    component_ws: MockHAClientWebSocket, home: _Home, location: str
+async def test_an_area_alias_names_its_area(
+    component_ws: MockHAClientWebSocket, home: _Home
 ) -> None:
-    result = await _search(component_ws, location)
+    result = await _search(component_ws, " Cooking ")
 
     assert _ids(result) == ["light.kitchen"]
     assert result["area_names"] == ["Kitchen"]
-
-
-@pytest.mark.parametrize("location", ["bedrom", "Attic Rom", "Loft Spce"])
-async def test_a_close_spelling_of_a_renamed_areas_id_name_or_alias(
-    component_ws: MockHAClientWebSocket,
-    home: _Home,
-    area_registry: ar.AreaRegistry,
-    location: str,
-) -> None:
-    area_registry.async_update(
-        home.bedroom.id, name="ATTIC ROOM", aliases={"LOFT SPACE"}
-    )
-
-    result = await _search(component_ws, location)
-
-    assert _ids(result) == ["light.bedroom"]
 
 
 async def test_an_exact_area_wins_over_a_floor_alias(
@@ -185,21 +162,7 @@ async def test_a_floor_search_finds_a_child_device_by_its_parents_area(
 
     result = await _search(component_ws, "Ground floor")
 
-    assert result["entity_total_matches"] == 1
-    assert result["entities"][0]["area"] == "Study"
-
-
-async def test_an_ambiguous_close_floor_selects_none(
-    component_ws: MockHAClientWebSocket,
-    home: _Home,
-    floor_registry: fr.FloorRegistry,
-) -> None:
-    floor_registry.async_update(home.upper.floor_id, name="Ground floar")
-
-    result = await _search(component_ws, "Ground flor")
-
-    assert result["entities"] == []
-    assert "multiple floors: Ground floar, Ground floor." in result["warnings"][0]
+    assert _ids(result) == ["light.child"]
 
 
 async def test_a_failed_floor_enumeration_is_reported(
@@ -233,19 +196,15 @@ async def test_an_area_and_a_floor_with_empty_ids_are_found_like_any_other(
     area_registry.async_update(garage.id, name="Garage")
     _light_in(hass, entity_registry, "garage", garage.id, "on")
 
-    [light] = (await _search(component_ws, "Garage"))["entities"]
-    assert (light["area"], light["floor"]) == ("Garage", "Attic")
-
     found = {
         location: _ids(await _search(component_ws, location))
-        for location in ("Garage", "Attic", "Kitchen", "Kitchenn", "Ground floor")
+        for location in ("Garage", "Attic", "Kitchen", "Ground floor")
     }
 
     assert found == {
         "Garage": ["light.garage"],
         "Attic": ["light.garage"],
         "Kitchen": ["light.kitchen"],
-        "Kitchenn": ["light.kitchen"],
         "Ground floor": ["light.kitchen", "light.study"],
     }
 
@@ -278,7 +237,6 @@ async def test_an_id_in_any_case_means_that_area_alone(
     area_registry: ar.AreaRegistry,
     location: str,
 ) -> None:
-    """The dining room's id is close enough for the close spellings."""
     for name in ("Living Room", "Dining Room"):
         area = area_registry.async_create(name)
         _light_in(hass, entity_registry, area.id, area.id, "on")
@@ -289,13 +247,12 @@ async def test_an_id_in_any_case_means_that_area_alone(
 
 
 @pytest.mark.parametrize("location", ["ground_floor", "GROUND_FLOOR"])
-async def test_a_floor_id_in_any_case_is_no_close_spelling(
+async def test_a_floor_id_in_any_case_means_that_floor(
     component_ws: MockHAClientWebSocket, home: _Home, location: str
 ) -> None:
     result = await _search(component_ws, location)
 
     assert _ids(result) == ["light.kitchen", "light.study"]
-    assert "close spelling" not in " ".join(result["warnings"])
 
 
 @pytest.mark.parametrize(
@@ -336,8 +293,6 @@ _LEGACY_QUERIES = [
     "kitchen",
     "COOKING",
     " Downstairs ",
-    "Ground flor",
-    "Kitchenn",
     "Missing",
     "Study",
 ]
@@ -388,7 +343,7 @@ async def test_location_resolution_follows_live_registry_changes(
 
 def test_location_metadata_preserves_existing_warnings() -> None:
     location = SearchLocation(
-        area_ids={"kitchen"},
+        entity_ids={"light.kitchen"},
         area_names=["Kitchen"],
         warnings=["Location registry incomplete"],
         unavailable=["floor"],

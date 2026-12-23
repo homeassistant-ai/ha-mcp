@@ -34,15 +34,23 @@ from ha_mcp.transforms import (
 
 from .._component_frames import older_component
 
-_HIDDEN = {"search_types", "include_config", "config_time_budget"}
+_HIDDEN = {"search_types", "include_config", "config_time_budget", "exact_match"}
 _RETAINED = {
     "query",
     "domain_filter",
     "area_filter",
     "state_filter",
-    "exact_match",
     "include_hidden",
     "include_disabled",
+    "disabled_by",
+    "device_filter",
+    "device_class_filter",
+    "integration_filter",
+    "label_filter",
+    "voice_assistant_filter",
+    "status_filter",
+    "search_timeout",
+    "reply_timeout",
     "registry_type",
     "limit",
     "offset",
