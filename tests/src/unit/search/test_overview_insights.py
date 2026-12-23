@@ -1,8 +1,9 @@
-"""The overview's ai_insights and Home summaries are the installed frontend's own rules.
+"""The overview's ai_insights and Home summaries, from the installed frontend.
 
 Core holds the states, services and registries; the installed frontend's
 ``canToggleDomain``, ``SENSOR_ENTITIES``, ``HOME_SUMMARIES_FILTERS``,
-``findFilteredEntities`` and ``filterGroupsWithListedMembers`` decide. Nothing of the frontend is written here.
+``findFilteredEntities`` and ``filterGroupsWithListedMembers`` decide. Nothing of
+the frontend is written here.
 """
 
 from __future__ import annotations
@@ -320,6 +321,29 @@ async def test_a_frontend_without_the_rules_says_so(
 ) -> None:
     """A build that lacks the modules answers that it lacks them."""
     monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
+
+    result = await _overview(component_core_client, ["ai_insights", "warnings"])
+
+    assert "ai_insights" not in result
+    assert result["warnings"] == [overview_insights.NOT_FOUND]
+
+
+async def test_rules_that_several_exports_match_are_not_guessed(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which of two exports is the rule cannot be told, so none is run."""
+    installed = FrontendBuild.export_definitions
+    monkeypatch.setattr(
+        FrontendBuild,
+        "export_definitions",
+        lambda self, module: {
+            name + suffix: code
+            for name, code in installed(self, module).items()
+            for suffix in ("", "2")
+        },
+    )
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
 

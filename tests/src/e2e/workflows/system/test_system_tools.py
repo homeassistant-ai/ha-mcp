@@ -313,6 +313,7 @@ class TestSystemTools:
         logger.info("Reload all test completed successfully")
 
     @pytest.mark.asyncio
+    @pytest.mark.component_topology
     async def test_get_system_overview(self, mcp_client):
         """
         Test: Get Home Assistant system overview (replaces ha_get_system_info).
@@ -374,6 +375,9 @@ class TestSystemTools:
             lights = data["home_summaries"]["light"]
             assert lights["count"] >= len(lights["entity_ids"]) > 0
             assert all(e.startswith("light.") for e in lights["entity_ids"])
+        else:
+            assert not {"ai_insights", "home_summaries"} & set(data)
+            assert any("ai_insights" in warning for warning in data["warnings"])
 
         logger.info("Get system overview test completed successfully")
 

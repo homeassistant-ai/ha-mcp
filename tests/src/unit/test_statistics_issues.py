@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock
 import hass_frontend
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -256,6 +257,48 @@ async def test_the_name_is_the_one_the_frontend_composes(
     assert shown["text"][0]["values"]["name"] == "Washer Load"
 
 
+async def test_the_name_includes_the_parent_device(
+    hass: HomeAssistant,
+    repairs: None,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """An entity of a child device, in an area of its own."""
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    panel = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "panel")},
+        name="Panel",
+    )
+    meter = device_registry.async_get_or_create_child(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "meter")},
+        name="Meter",
+        parent_device_id=panel.id,
+    )
+    entity_registry.async_get_or_create(
+        "sensor",
+        "test",
+        "power",
+        suggested_object_id="power",
+        device_id=meter.id,
+        has_entity_name=True,
+        original_name="Load",
+    )
+    entity_registry.async_update_entity(
+        POWER, area_id=area_registry.async_create("Garage").id
+    )
+    issue_id = await _units_changed(hass, component_core_client)
+
+    result, _ = await _health(component_core_client)
+
+    shown = _rows(result["repairs"]["issues"])[issue_id]["statistics_issue"]
+    assert shown["text"][0]["values"]["name"] == "Panel Meter Load"
+
+
 async def test_the_text_is_in_the_language_home_assistant_uses(
     hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
 ) -> None:
@@ -317,20 +360,24 @@ async def test_the_shared_dialog_offers_its_one_fix(
 async def test_a_sensor_repair_of_another_kind_gets_no_statistics_issue(
     hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
 ) -> None:
-    """Only the repairs Core's statistics pattern names get one."""
-    ir.async_create_issue(
-        hass,
-        "sensor",
-        "other",
-        is_fixable=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key="other",
-    )
+    """Only the sensor repairs Core's statistics pattern names get one."""
+    foreign = f"units_changed_{POWER}"
+    for domain, issue_id in (("sensor", "other"), ("other", foreign)):
+        ir.async_create_issue(
+            hass,
+            domain,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="other",
+        )
 
     result, sent = await _health(component_core_client)
 
     assert "ha_mcp_tools/statistics_issues" in sent
-    assert "statistics_issue" not in _rows(result["repairs"]["issues"])["other"]
+    rows = _rows(result["repairs"]["issues"])
+    assert set(rows) == {"other", foreign}
+    assert not any("statistics_issue" in row for row in rows.values())
 
 
 async def test_without_a_repair_the_component_is_not_asked(
@@ -372,6 +419,39 @@ async def test_a_frontend_without_the_dialogs_says_so(
     assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
 
 
+@pytest.mark.parametrize(
+    ("method", "changed"),
+    [
+        ("module_body", lambda body: body.replace("render(){", "draw(){")),
+        (
+            "module_body",
+            lambda body: body.replace("async _fixIssue(){", "async _fix(){"),
+        ),
+        ("export_definitions", lambda definitions: {}),
+    ],
+    ids=["render", "fix", "entity-name"],
+)
+async def test_a_dialog_with_another_layout_leaves_the_repairs(
+    hass: HomeAssistant,
+    repairs: None,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    changed: Any,
+) -> None:
+    """A frontend that renamed what the read looks for is a warning, no error."""
+    installed = getattr(FrontendBuild, method)
+    monkeypatch.setattr(
+        FrontendBuild, method, lambda self, module: changed(installed(self, module))
+    )
+    issue_id = await _units_changed(hass, component_core_client)
+
+    result = await _health_repairs(component_core_client)
+
+    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
+    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
+
+
 async def test_a_dialog_that_sends_nothing_leaves_the_repairs(
     hass: HomeAssistant,
     repairs: None,
@@ -379,7 +459,14 @@ async def test_a_dialog_that_sends_nothing_leaves_the_repairs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A dialog the stand-in no longer runs is a warning, not fixes-less text."""
-    monkeypatch.setattr(statistics_issues, "_fixes", lambda *a: [])
+    installed = FrontendBuild.run_expression
+    monkeypatch.setattr(
+        FrontendBuild,
+        "run_expression",
+        lambda self, module, expr, *args: (
+            [] if "callWS" in expr else installed(self, module, expr, *args)
+        ),
+    )
     issue_id = await _units_changed(hass, component_core_client)
 
     result = await _health_repairs(component_core_client)

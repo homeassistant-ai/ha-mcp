@@ -421,7 +421,8 @@ class OverviewMixin(SearchToolsBase):
         ``None`` fetches the entity data from Core. System info (REST
         ``/api/config``, also the summary's version) and notifications are read
         from Core either way, the repairs through ``core_repairs``. The URLs in
-        use (``core_config``), ``ai_insights`` and ``home_summaries``
+        use (``core_config``), the repairs' ``statistics_issue``
+        (``statistics_issues``), ``ai_insights`` and ``home_summaries``
         (``overview_insights``) need the component. Each is read only when
         ``fields=`` asks for its keys.
         """
