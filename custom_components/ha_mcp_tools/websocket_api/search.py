@@ -8,15 +8,15 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components.search import ItemType, Searcher
 from homeassistant.core import HomeAssistant, valid_entity_id
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 
-from ..card_definitions import CARD_WORK_SECONDS
 from ..component_command import ComponentCommand
 from ..search_locations import (
+    SearchLocation,
     add_location_metadata,
     add_registry_failures,
+    related,
     resolve_search_location,
 )
 from .assist import _assist_exposure_available, _assist_should_expose
@@ -45,9 +45,9 @@ from .registry import (
 from .search_bodies import EDITOR_FILES, configs_from_core, editor_bodies
 from .search_config import _search_helpers, search_config_surface
 from .search_entries import entry_references
+from .search_filters import PAGE_FILTERS, unknown_value_warnings, wants_disabled
 from .search_filters import SCHEMA as ENTITY_FILTER_SCHEMA
-from .search_filters import entity_filters, entity_test, wants_disabled
-from .search_sources import find_entities, group_members
+from .search_sources import filter_entities, find_entities, group_members, stopped
 from .secrets import (
     SCRUB_DEGRADED_MATCH_WARNING,
     SCRUB_DEGRADED_WARNING,
@@ -59,6 +59,9 @@ from .visibility import (
     _visibility_inventory,
     _visibility_warnings,
 )
+
+# How long a search waits for the frontend's part; ha_search passes its own.
+SEARCH_SECONDS = 20.0
 
 
 async def do_search(  # noqa: PLR0915
@@ -96,13 +99,9 @@ async def do_search(  # noqa: PLR0915
     limit = params.get("limit", DEFAULT_LIMIT)
     offset = params.get("offset", 0)
     search_types = params.get("search_types") or ALL_SEARCH_TYPES
-    domain_filter = params.get("domain_filter")
     area_filter = params.get("area_filter")
-    state_filter = params.get("state_filter")
     membership_requested = bool(params.get("result_fields"))
     registry_fields = params.get("registry_fields") or ()
-    filters = entity_filters(params)
-    include_disabled = params.get("include_disabled", False) or wants_disabled(filters)
     # Opt-in visibility filter. A non-empty dict of
     # the server's raw VisibilityConfig fields; applied as a hard entity exclude.
     visibility = params.get("visibility")
@@ -133,7 +132,7 @@ async def do_search(  # noqa: PLR0915
     )
     partial_reasons: list[str] = []
     location = (
-        resolve_search_location(view, area_filter)
+        resolve_search_location(hass, view, area_filter)
         if area_filter and SEARCH_TYPE_ENTITY in search_types
         else None
     )
@@ -149,24 +148,21 @@ async def do_search(  # noqa: PLR0915
     entities: list[dict[str, Any]] = []
     entity_total = 0
     entity_has_more = False
+    filter_warnings: list[str] = []
     if SEARCH_TYPE_ENTITY in search_types:
-        found = search_entities(
+        # One deadline for every run of the frontend's code.
+        deadline = hass.loop.time() + params.get("search_timeout", SEARCH_SECONDS)
+        filter_warnings = await unknown_value_warnings(hass, view, params)
+        candidates = await _entities_passing_filters(
+            hass, view, params, location, hidden, deadline, partial_reasons
+        )
+        order, reasons = await find_entities(
             hass,
             view,
-            include_hidden=include_hidden,
-            domain_filter=domain_filter,
-            area_filter=location.area_ids if location else None,
-            state_filter=state_filter,
-            include_disabled=include_disabled,
-            filters=filters,
-        )
-        # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
-        # independent of ``include_hidden``. See :func:`_visibility_hidden_set`.
-        candidates = {s.entity_id: s for s in found if s.entity_id not in hidden}
-        # One deadline for both runs of the frontend's code: the server waits 30 s.
-        deadline = hass.loop.time() + CARD_WORK_SECONDS
-        order, reasons = await find_entities(
-            hass, view, query_lower, sorted(candidates), include_disabled, deadline
+            query_lower,
+            sorted(candidates),
+            _include_disabled(params),
+            deadline,
         )
         partial_reasons.extend(reasons)
         entity_total = len(order)
@@ -175,7 +171,7 @@ async def do_search(  # noqa: PLR0915
             for entity_id in order[offset : offset + limit]
         ]
         entity_has_more = offset + len(entities) < entity_total
-        if membership_requested:
+        if membership_requested and entities:
             partial_reasons.extend(
                 await _add_membership(
                     hass, view, entities, hidden, include_hidden, deadline
@@ -187,7 +183,7 @@ async def do_search(  # noqa: PLR0915
     combined: list[tuple[str, dict[str, Any]]] = []
     # What Core's Related dialog lists for the entity. Skipped for a query that
     # is a secret or names a hidden entity, which the text scan withholds too.
-    related = (
+    referencing = (
         Searcher(hass, entity_sources(hass)).async_search(ItemType.ENTITY, query_lower)
         if valid_entity_id(query_lower)
         and query_lower not in secret_values
@@ -206,7 +202,7 @@ async def do_search(  # noqa: PLR0915
                     match_all=match_all,
                     partial_reasons=partial_reasons,
                     diagnostics=diagnostics,
-                    references=related.get(domain, set()),
+                    references=referencing.get(domain, set()),
                     secret_values=secret_values,
                     include_config=include_config,
                     saved_bodies=(saved_bodies or {}).get(domain, {})
@@ -225,8 +221,8 @@ async def do_search(  # noqa: PLR0915
                 query_lower,
                 match_all=match_all,
                 include_config=include_config,
-                references=related.get(ItemType.GROUP, set())
-                | related.get(ItemType.PERSON, set()),
+                references=referencing.get(ItemType.GROUP, set())
+                | referencing.get(ItemType.PERSON, set()),
                 secret_values=secret_values,
                 flow_domains=flow_domains,
                 custom_domains=custom_domains,
@@ -291,13 +287,58 @@ async def do_search(  # noqa: PLR0915
         result,
         diagnostics,
         visibility_warnings,
-        _degradation_warnings(
+        filter_warnings
+        + _degradation_warnings(
             scrub_degraded=secret_scrub_degraded,
             include_config=include_config,
             flows_degraded=helper_flows_degraded,
         ),
     )
     return add_location_metadata(result, location)
+
+
+async def _entities_passing_filters(
+    hass: HomeAssistant,
+    view: _RegistryView,
+    params: Mapping[str, Any],
+    location: SearchLocation | None,
+    hidden: set[str],
+    deadline: float,
+    partial_reasons: list[str],
+) -> dict[str, Any]:
+    """The states of the entities that pass every filter, by entity ID."""
+    members = [location.entity_ids] if location else []
+    if devices := params.get("device_filter"):
+        in_devices = related(hass, [(ItemType.DEVICE, i) for i in devices])
+        members.append(in_devices.get(ItemType.ENTITY, set()))
+    found = search_entities(
+        hass,
+        view,
+        include_hidden=params.get("include_hidden", True),
+        domain_filter=params.get("domain_filter"),
+        members=members,
+        state_filter=params.get("state_filter"),
+        include_disabled=_include_disabled(params),
+        disabled_by=params.get("disabled_by"),
+    )
+    # Opt-in visibility filter: a hard exclude applied BEFORE counts/pagination,
+    # independent of ``include_hidden``. See :func:`_visibility_hidden_set`.
+    candidates = {s.entity_id: s for s in found if s.entity_id not in hidden}
+    filters = {name: params[name] for name in PAGE_FILTERS if params.get(name)}
+    if not filters:
+        return candidates
+    try:
+        kept = await filter_entities(hass, view, candidates, filters, deadline)
+    except TimeoutError:
+        kept = []
+        partial_reasons.append(
+            stopped("the filters were not applied and no entity is listed")
+        )
+    return {entity_id: candidates[entity_id] for entity_id in kept}
+
+
+def _include_disabled(params: Mapping[str, Any]) -> bool:
+    return params.get("include_disabled", False) or wants_disabled(params)
 
 
 def _search_hidden(
@@ -370,13 +411,13 @@ def _add_optional_keys(
     result: dict[str, Any],
     diagnostics: dict[str, int],
     visibility_warnings: list[str],
-    degradation_warnings: list[str],
+    warnings: list[str],
 ) -> None:
     """Set the keys a search response carries only when they have content."""
     if diagnostics:
         result["diagnostics"] = diagnostics
-    if degradation_warnings:
-        result.setdefault("warnings", []).extend(degradation_warnings)
+    if warnings:
+        result["warnings"] = warnings
     # Additive (present only when non-empty, no schema_version bump): the server's
     # ha_search consumer merges these into the response's top-level warnings.
     if visibility_warnings:
@@ -492,24 +533,23 @@ def search_entities(
     *,
     include_hidden: bool,
     domain_filter: str | None,
-    area_filter: set[str] | None,
+    members: Sequence[set[str]],
     state_filter: str | None,
     include_disabled: bool,
-    filters: Mapping[str, str],
+    disabled_by: str | None,
 ) -> list[Any]:
     """Every state, and with ``include_disabled`` every disabled registry entry
-    without a state, that passes the filters."""
+    without a state, that passes the filters and is in each of ``members``."""
     results: list[Any] = []
     # Lower the state filter once; the entity state is lowered per entity so the
     # compare is case-insensitive (e.g. an input_select holding "Vacation"
     # matches state_filter="vacation").
     state_filter_lower = state_filter.lower() if state_filter is not None else None
-    passes = entity_test(hass, filters)
     for state in _entity_candidates(
         hass, view, include_disabled, domain_filter or None
     ):
         entry = _reg_entity(view, state.entity_id)
-        if not passes(state.entity_id, entry):
+        if disabled_by and not (entry and entry.disabled_by == disabled_by):
             continue
         if entry and entry.hidden_by and not include_hidden:
             continue
@@ -518,10 +558,7 @@ def search_entities(
             and (getattr(state, "state", None) or "").lower() != state_filter_lower
         ):
             continue
-        if area_filter is not None and (
-            entry is None
-            or er.async_get_effective_area_id(hass, entry) not in area_filter
-        ):
+        if any(state.entity_id not in ids for ids in members):
             continue
         results.append(state)
     return results
@@ -570,8 +607,8 @@ async def _add_membership(
         members = await group_members(
             hass, view, [r["entity_id"] for r in records], deadline
         )
-    except (HomeAssistantError, TimeoutError, ValueError) as err:
-        return [f"Group members were not determined: {str(err) or 'it took too long'}"]
+    except TimeoutError:
+        return [stopped("group members were not determined")]
     for record in records:
         ids = members[record["entity_id"]]
         record["is_group"] = ids is not None
@@ -640,6 +677,9 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("registry_fields"): [str],
             vol.Optional("include_disabled", default=False): bool,
             **ENTITY_FILTER_SCHEMA,
+            vol.Optional("search_timeout"): vol.All(
+                vol.Coerce(float), vol.Range(min=1)
+            ),
             vol.Optional("include_config", default=False): bool,
             vol.Optional("limit", default=DEFAULT_LIMIT): vol.All(
                 int, vol.Range(min=1)

@@ -1,13 +1,13 @@
-"""The filters of Settings > Entities, on an entity's state and registry entry.
+"""The filters of Settings > Entities in the search command.
 
-The frontend applies them inside that page's own class, so there is no function
-of it to run; each rule here is the page's. Its area and floor filter is
-``area_filter``, its domain filter ``domain_filter``.
+The page's own code applies those in ``PAGE_FILTERS`` (``search_page``); here are
+their schema and what the page reads. The page resolves its device filter with
+Core's related search, as ``device_filter`` is; ``disabled_by`` is Core's reason.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -15,104 +15,99 @@ from homeassistant.components.homeassistant.exposed_entities import (
     KNOWN_ASSISTANTS,
     async_get_entity_settings,
 )
-from homeassistant.components.search import ItemType, Searcher
-from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_RESTORED, STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant, State, split_entity_id
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import entity_sources
+from homeassistant.loader import Integration, async_get_integrations
+from homeassistant.util.json import json_loads
 
-type _Entry = er.RegistryEntry | None
+from ..search_locations import warn_unknown
+from .registry import _all_entity_entries, _reg_entity, _RegistryView
 
-_STATUS: dict[str, Callable[[State | None, _Entry], bool]] = {
-    "available": lambda state, _: bool(state and state.state != STATE_UNAVAILABLE),
-    "unavailable": lambda state, _: bool(state and state.state == STATE_UNAVAILABLE),
-    "enabled": lambda _, entry: not (entry and entry.disabled_by),
-    "disabled": lambda _, entry: bool(entry and entry.disabled_by),
-    "visible": lambda _, entry: not (entry and entry.hidden_by),
-    "hidden": lambda _, entry: bool(entry and entry.hidden_by),
-    "readonly": lambda _, entry: entry is None,
-    "restored": lambda state, _: bool(state and state.attributes.get(ATTR_RESTORED)),
+# Each filter with the page's own key for it.
+PAGE_FILTERS = {
+    "status_filter": "ha-filter-states",
+    "device_class_filter": "ha-filter-device-classes",
+    "integration_filter": "ha-filter-integrations",
+    "label_filter": "ha-filter-labels",
+    "voice_assistant_filter": "ha-filter-voice-assistants",
 }
-
-
-def _of_integration(
-    hass: HomeAssistant, entity_id: str, entry: _Entry, domain: str
-) -> bool:
-    source = entity_sources(hass).get(entity_id)
-    if source and source["domain"] == domain:
-        return True
-    if entry is None:
-        return source is None and split_entity_id(entity_id)[0] == domain
-    config_entry = entry.config_entry_id and hass.config_entries.async_get_entry(
-        entry.config_entry_id
-    )
-    return entry.platform == domain or bool(
-        config_entry and config_entry.domain == domain
-    )
-
-
-def _exposed(hass: HomeAssistant, entity_id: str, assistant: str) -> bool:
-    try:
-        settings = async_get_entity_settings(hass, entity_id)
-    except HomeAssistantError:
-        # Core knows no exposure setting of an entity it never stored one for.
-        return False
-    return bool(settings.get(assistant, {}).get("should_expose"))
-
 
 SCHEMA: dict[Any, Any] = {
     # The registry's reason; includes disabled entities, as status "disabled" does.
     vol.Optional("disabled_by"): vol.In([d.value for d in er.RegistryEntryDisabler]),
-    vol.Optional("status_filter"): vol.In(list(_STATUS)),
-    vol.Optional("device_filter"): str,
-    vol.Optional("device_class_filter"): str,
-    vol.Optional("integration_filter"): str,
-    vol.Optional("label_filter"): str,
-    vol.Optional("voice_assistant_filter"): vol.In(KNOWN_ASSISTANTS),
+    vol.Optional("device_filter"): [str],
+    **{vol.Optional(name): [str] for name in PAGE_FILTERS},
+    vol.Optional("voice_assistant_filter"): [vol.In(KNOWN_ASSISTANTS)],
 }
-_NAMES = tuple(str(key) for key in SCHEMA)
 
 
-def entity_filters(params: dict[str, Any]) -> dict[str, str]:
-    """The filters of this module that the command sets."""
-    return {name: params[name] for name in _NAMES if params.get(name)}
-
-
-def wants_disabled(filters: Mapping[str, str]) -> bool:
-    return "disabled_by" in filters or filters.get("status_filter") == "disabled"
-
-
-def entity_test(
-    hass: HomeAssistant, filters: Mapping[str, str]
-) -> Callable[[str, _Entry], bool]:
-    """Whether an entity is in every filter."""
-    device: set[str] = set()
-    if device_id := filters.get("device_filter"):
-        found = Searcher(
-            hass, entity_sources(hass), include_disabled_entities=True
-        ).async_search(ItemType.DEVICE, device_id)
-        device = found.get(ItemType.ENTITY, set())
-    tests: dict[str, Callable[[str, _Entry, str], bool]] = {
-        "disabled_by": lambda _, entry, value: bool(
-            entry and entry.disabled_by == value
-        ),
-        "status_filter": lambda entity_id, entry, value: _STATUS[value](
-            hass.states.get(entity_id), entry
-        ),
-        "device_filter": lambda entity_id, _entry, _value: entity_id in device,
-        "device_class_filter": lambda entity_id, _, value: bool(
-            (state := hass.states.get(entity_id))
-            and state.attributes.get(ATTR_DEVICE_CLASS) == value
-        ),
-        "integration_filter": lambda entity_id, entry, value: _of_integration(
-            hass, entity_id, entry, value
-        ),
-        "label_filter": lambda _, entry, value: bool(entry and value in entry.labels),
-        "voice_assistant_filter": lambda entity_id, _, value: _exposed(
-            hass, entity_id, value
-        ),
-    }
-    return lambda entity_id, entry: all(
-        tests[name](entity_id, entry, value) for name, value in filters.items()
+def wants_disabled(params: Mapping[str, Any]) -> bool:
+    return bool(params.get("disabled_by")) or "disabled" in params.get(
+        "status_filter", ()
     )
+
+
+async def unknown_value_warnings(
+    hass: HomeAssistant, view: _RegistryView, params: Mapping[str, Any]
+) -> list[str]:
+    """A warning for each device, label and integration Core does not know."""
+    # An entity can outlive its integration, and name one no loader knows.
+    used = {entry.platform for entry in _all_entity_entries(view)} | {
+        source["domain"] for source in entity_sources(hass).values()
+    }
+    domains = [d for d in params.get("integration_filter", ()) if d not in used]
+    loaded = await async_get_integrations(hass, domains)
+    warnings: list[str] = []
+    for device_id in params.get("device_filter", ()):
+        if view.device is not None and view.device.async_get(device_id) is None:
+            warn_unknown(warnings, "device has this ID", device_id)
+    for label_id in params.get("label_filter", ()):
+        if lr.async_get(hass).async_get_label(label_id) is None:
+            warn_unknown(warnings, "label has this ID", label_id)
+    for domain in domains:
+        if not isinstance(loaded[domain], Integration):
+            warn_unknown(warnings, "integration has this domain", domain)
+    return warnings
+
+
+def _exposed_to(hass: HomeAssistant, entity_id: str) -> dict[str, bool]:
+    """The assistants an entity is exposed to, as Core's
+    ``homeassistant/expose_entity/list`` gives them to the page."""
+    try:
+        settings = async_get_entity_settings(hass, entity_id)
+    except HomeAssistantError:
+        # Core knows no exposure setting of an entity it never stored one for.
+        return {}
+    return {a: True for a, s in settings.items() if s.get("should_expose")}
+
+
+def page_data(
+    hass: HomeAssistant,
+    view: _RegistryView,
+    entity_ids: Collection[str],
+    filters: Mapping[str, list[str]],
+) -> dict[str, Any]:
+    """What Core sends the Entities page, for these entities, but their states."""
+    entries = [entry for i in entity_ids if (entry := _reg_entity(view, i))]
+    return {
+        "entities": [
+            json_loads(entry.partial_json_repr)
+            for entry in entries
+            if entry.partial_json_repr is not None
+        ],
+        "sources": {
+            entity_id: {"domain": source["domain"]}
+            for entity_id, source in entity_sources(hass).items()
+        },
+        "exposed": {i: _exposed_to(hass, i) for i in entity_ids}
+        if "voice_assistant_filter" in filters
+        else {},
+        "entries": [
+            {"entry_id": entry.entry_id, "domain": entry.domain}
+            for entry in hass.config_entries.async_entries()
+        ],
+        "filters": {PAGE_FILTERS[name]: values for name, values in filters.items()},
+    }

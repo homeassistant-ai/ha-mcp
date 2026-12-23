@@ -65,16 +65,16 @@ def search_config_surface(
     omit: Callable[[Any], bool] | None,
 ) -> list[dict[str, Any]]:
     """One config domain's loaded entities that the query finds: by name as
-    Core's name search finds them, or by text in ``configs``, the
-    configurations Core returns (searched, not emitted).
+    Core's name search finds them, or by text in its configuration: the one
+    Core returns (``configs``) or the running one (both searched, not emitted).
 
     An entity in ``references`` (Core's Related set) is listed even when its
     text does not match.
 
     ``omit`` is the enforcing search's test for a record that names a hidden
     entity (``hidden_reference._hidden_reference_test``); such a record is left
-    out. It also reads the running configuration, which holds the entities a
-    blueprint names itself; Core returns only the blueprint's inputs.
+    out. Both also read the running configuration, which holds what a blueprint
+    says itself; Core's tool returns only the blueprint's inputs.
     """
     component = hass.data.get(domain) if getattr(hass, "data", None) else None
     entities = getattr(component, "entities", None)
@@ -90,7 +90,10 @@ def search_config_surface(
         entity_id = entity.entity_id
         config = configs.get(entity_id)
         match_in_name = entity_id in named
-        match_in_config = not match_all and contains(config, query_lower, secret_values)
+        running = getattr(entity, "raw_config", None)
+        match_in_config = not match_all and contains(
+            (config, running), query_lower, secret_values
+        )
         if not (
             match_all or match_in_name or match_in_config or entity_id in references
         ):
@@ -101,7 +104,6 @@ def search_config_surface(
         # Return the editor's saved definition by ID; Core can normalize action
         # syntax during loading.
         body = saved_bodies.get(str(item_id)) if saved_bodies and item_id else None
-        running = getattr(entity, "raw_config", None)
         if omit is not None and omit((entity_id, name, config, running, body)):
             continue
 

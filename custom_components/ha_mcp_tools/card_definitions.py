@@ -39,6 +39,7 @@ from .frontend_build import (
     _local_definition,
     _module_id,
 )
+from .search_page import FrontendSearch
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -141,6 +142,7 @@ class CardDefinitions(FrontendBuild):
         self._card_types: set[str] = set()
         self._struct_keys: dict[str, list[str] | None] = {}
         super().__init__(root)
+        self.search = FrontendSearch(self)
         for tag in self._tag_module:
             if not tag.endswith("-card-editor"):
                 self._card_types.add(tag[len("hui-") : -len("-card")])

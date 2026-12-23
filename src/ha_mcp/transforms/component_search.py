@@ -33,7 +33,7 @@ _DESCRIPTION = (
     "by Home Assistant's own searches, close spellings included. Search for a complete entity ID "
     "to find integrations whose stored settings reference it. Each match identifies "
     "the entry by domain, entry ID and title. An automation or script made from a "
-    "blueprint is searched by its inputs, not by the blueprint's own text.\n\n"
+    "blueprint is searched by its inputs and by what the blueprint runs.\n\n"
     "Results are paginated; partial results are incomplete, not proof that "
     "no matches exist. Inspect warnings and partial_reason. Read full "
     "configurations with the corresponding get tool and current entity state "

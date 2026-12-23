@@ -7,6 +7,7 @@ from ..component_api import ComponentCaps
 from ..no_component import no_component_only
 from ..smart_search.graph import is_entity_id_shaped
 from .component import _component_body_search_types
+from .entities import _composed_name_notes
 from .response import _merge_partial_reason, _ResolvedSearch
 
 
@@ -82,3 +83,35 @@ def _describe_helper_search(
                 caps, "only input_* helpers and helper config entries were searched"
             )
         )
+
+
+def _add_search_notes(
+    response: dict[str, Any],
+    req: _ResolvedSearch,
+    caps: ComponentCaps | None,
+    *,
+    component_answered: bool,
+    name_requested: bool,
+    disabled_requested: bool,
+) -> None:
+    """Say in the finished answer what was not searched, and why."""
+    notes = _composed_name_notes(
+        name_served=component_answered,
+        caps=caps,
+        name_requested=name_requested,
+        nothing_found=bool(req.query_text)
+        and not response.get("count")
+        and not response.get("entity_total_matches")
+        and not response.get("config_total_matches"),
+    )
+    if not component_answered:
+        notes = _check_editor_body_support(req, caps) + notes
+    response.setdefault("warnings", []).extend(notes)
+    _describe_entry_search(response, req, caps, component_answered)
+    _describe_helper_search(response, req, caps, component_answered)
+    if (
+        req.registry_eligible
+        and disabled_requested
+        and not (component_answered and req.include_disabled)
+    ):
+        _mark_unsearched(response, caps, "disabled registry entries were not searched")

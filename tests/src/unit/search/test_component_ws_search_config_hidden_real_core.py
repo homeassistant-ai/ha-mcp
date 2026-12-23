@@ -14,8 +14,8 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from .._config_search import config_search, write_blueprint, yaml_automation
 from .._core_setup import set_up_domain as _set_up
+from ._config_search import config_search, write_blueprint, yaml_automation
 
 _HIDING = {"deny_entity_ids": ["sensor.hidden"]}
 

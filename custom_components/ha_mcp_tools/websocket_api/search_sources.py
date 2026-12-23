@@ -13,47 +13,26 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.components.search import ItemType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import llm
-from homeassistant.helpers.target import (
-    TargetSelection,
-    async_extract_excluded_entity_ids,
-    async_extract_referenced_entity_ids,
-)
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
+from ..search_locations import related
 from .registry import _all_device_entries, _RegistryView
+from .search_filters import page_data
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
 
+    from ..card_definitions import CardDefinitions
     from ..frontend_build import FrontendBuild
-
-_QUICK_BAR = "src/dialogs/quick-bar/ha-quick-bar.ts"
-_NAME = r"([\w$]+\.[\w$]+)"
-# The quick bar's entity list, its search keys, its index and its search.
-_LIST_RE = re.compile(
-    r"_getEntitiesMemoized=\(0,[\w$]+\.[\w$]+\)\([\w$]+=>\(0," + _NAME + r"\)\("
-)
-_KEYS_RE = re.compile(
-    r"_fuseIndexes=\{entity:\(0,[\w$]+\.[\w$]+\)\([\w$]+=>"
-    r"this\._createFuseIndex\([\w$]+," + _NAME + r"\)"
-)
-_INDEX_RE = re.compile(
-    r"_createFuseIndex=\([\w$]+,[\w$]+\)=>" + _NAME + r"\.createIndex"
-)
-_FIND_RE = re.compile(
-    r"_filterGroup\([^)]*\)\{const [\w$]+=this\._fuseIndexes.*?return\(0,"
-    + _NAME
-    + r"\)\("
-)
 
 _GROUP = "src/data/group.ts"
 # The frontend's group rule: its registry entry's or its attributes' members.
@@ -63,34 +42,13 @@ _MEMBERS_RE = re.compile(
 )
 
 
-def _expression(build: FrontendBuild) -> tuple[str, str]:
-    """The quick bar's module and one expression that runs its entity search:
-    ``(data, query)`` to the found entity IDs, best first."""
-    module_id = build.module_at(_QUICK_BAR)
-    body = build.module_body(module_id) if module_id is not None else ""
-    found = [r.search(body) for r in (_LIST_RE, _KEYS_RE, _INDEX_RE, _FIND_RE)]
-    names = [match.group(1) for match in found if match]
-    if module_id is None or len(names) != len(found):
-        raise HomeAssistantError(
-            "the installed frontend's quick bar search was not found"
-        )
-    entities, keys, fuse, find = names
-    # Own names start with "__": the build's short ones differ per copy of a module.
-    return module_id, (
-        "(__data,__query)=>{const __localize=__key=>__data.titles[__key]||'';"
-        f"const __items=(0,{entities})"
-        "({...__data,localize:__localize,idPrefix:''});"
-        f"return (0,{find})(__items,__query,__item=>__item.id,"
-        f"{fuse}.createIndex({keys},__items)).map(__item=>__item.id)}}"
+def stopped(missing: str) -> str:
+    """Why an answer is partial after the frontend's part was stopped."""
+    return (
+        f"Home Assistant's frontend code did not finish within search_timeout, so "
+        f"{missing}. Raise search_timeout and reply_timeout, or narrow the search "
+        "with a filter."
     )
-
-
-def _run(build: FrontendBuild, data: dict[str, Any], query: str) -> list[str]:
-    module_id, expr = _expression(build)
-    found: list[str] = build.run_expression(module_id, expr, data, query)
-    if any(entity_id not in data["states"] for entity_id in found):
-        raise HomeAssistantError("its search returned something that is not an entity")
-    return found
 
 
 def _run_members(build: FrontendBuild, items: list[Any]) -> list[list[str] | None]:
@@ -120,11 +78,14 @@ def _state_json(states: Collection[State]) -> dict[str, Any]:
 
 async def _inputs(
     hass: HomeAssistant, view: _RegistryView, entity_ids: Collection[str]
-) -> dict[str, Any]:
-    """What Core sends the quick bar, for these entities."""
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """What Core sends the quick bar, for these entities, and its domain titles."""
     states = [state for i in entity_ids if (state := hass.states.get(i))]
     entries = [entry for s in states if (entry := view.entity.async_get(s.entity_id))]
     language = hass.config.language
+    titles = await async_get_translations(
+        hass, language, "title", {state.domain for state in states}
+    )
     return {
         "states": _state_json(states),
         "entities": {
@@ -147,26 +108,24 @@ async def _inputs(
         },
         "language": language,
         "translationMetadata": {"translations": {}},
-        "titles": await async_get_translations(
-            hass, language, "title", {state.domain for state in states}
-        ),
-    }
+    }, titles
 
 
 async def _in_frontend[T](
-    hass: HomeAssistant, deadline: float, run: Callable[..., T], *args: Any
+    hass: HomeAssistant, deadline: float, run: Callable[[CardDefinitions], T]
 ) -> T:
-    """``run`` with the installed frontend's code. Raises HomeAssistantError,
-    TimeoutError or ValueError when it cannot; callers report a partial answer."""
+    """``run`` with the installed frontend's code; its error is the command's.
+    Raises TimeoutError at ``deadline`` (``loop.time``, which is
+    ``time.monotonic``)."""
     async with asyncio.timeout_at(deadline):
         build = await cd.async_frontend_build(hass)
         import quickjs  # installed at runtime, with the build
 
         try:
-            return await hass.async_add_executor_job(run, build, *args)
-        except (quickjs.JSException, RuntimeError) as err:
+            return await hass.async_add_executor_job(run, build)
+        except (quickjs.JSException, RuntimeError, ValueError) as err:
             raise HomeAssistantError(
-                f"the installed frontend's code failed: {err}"
+                f"The installed frontend's code failed: {err}"
             ) from err
 
 
@@ -192,7 +151,9 @@ async def group_members(
     return dict(
         zip(
             entity_ids,
-            await _in_frontend(hass, deadline, _run_members, items),
+            await _in_frontend(
+                hass, deadline, lambda build: _run_members(build, items)
+            ),
             strict=True,
         )
     )
@@ -217,35 +178,47 @@ def core_matches(
 
 
 def _members(hass: HomeAssistant, matched: Mapping[str, list[str]]) -> set[str]:
-    """The entities Core reaches from the devices, areas, floors and labels it
-    found, as its target exclusion resolves them: hidden ones included. The
-    disabled ones of a device, which it leaves out, are added."""
-    target = {
-        "device_id": matched[ItemType.DEVICE]
-        + [
-            device.id
-            for label_id in matched[ItemType.LABEL]
-            for device in dr.async_entries_for_label(dr.async_get(hass), label_id)
-        ],
-        "area_id": matched[ItemType.AREA],
-        "floor_id": matched[ItemType.FLOOR],
-        "label_id": matched[ItemType.LABEL],
-    }
-    # An area's devices count only for entities without an area of their own.
-    direct, reached = (
-        async_extract_referenced_entity_ids(
-            hass, TargetSelection(config)
-        ).referenced_devices
-        for config in ({"device_id": target["device_id"]}, target)
+    """The entities of the devices, areas, floors and labels Core found."""
+    areas, devices = ar.async_get(hass), dr.async_get(hass)
+    items = [
+        (kind, item_id)
+        for kind in (ItemType.DEVICE, ItemType.AREA, ItemType.FLOOR, ItemType.LABEL)
+        for item_id in matched[kind]
+    ]
+    for label_id in matched[ItemType.LABEL]:
+        # A label's own search also names the area above a labelled device.
+        items += [
+            (ItemType.AREA, area.id)
+            for area in ar.async_entries_for_label(areas, label_id)
+        ]
+        items += [
+            (ItemType.DEVICE, device.id)
+            for device in dr.async_entries_for_label(devices, label_id)
+        ]
+    return related(hass, items).get(ItemType.ENTITY, set())
+
+
+async def filter_entities(
+    hass: HomeAssistant,
+    view: _RegistryView,
+    entity_ids: Collection[str],
+    filters: Mapping[str, list[str]],
+    deadline: float,
+) -> list[str]:
+    """Those of ``entity_ids`` that Settings > Entities shows with ``filters``."""
+    states = [state for i in entity_ids if (state := hass.states.get(i))]
+    data = page_data(hass, view, entity_ids, filters) | {"states": _state_json(states)}
+    statuses, kept = await _in_frontend(
+        hass,
+        deadline,
+        lambda build: build.search.use(
+            deadline, lambda page: (page.statuses, page.filter(data, deadline))
+        ),
     )
-    return async_extract_excluded_entity_ids(
-        hass, TargetSelection({"exclude": target})
-    ) | {
-        entry.entity_id
-        for device_id in reached
-        for entry in er.async_entries_for_device(er.async_get(hass), device_id, True)
-        if entry.disabled_by and (device_id in direct or not entry.area_id)
-    }
+    vol.Schema(
+        {vol.Optional("status_filter"): [vol.In(statuses)]}, extra=vol.ALLOW_EXTRA
+    )(dict(filters))
+    return kept
 
 
 async def find_entities(
@@ -257,7 +230,7 @@ async def find_entities(
     deadline: float,
 ) -> tuple[list[str], list[str]]:
     """Those of ``entity_ids`` the query finds, best first (all, in their order,
-    without a query), and why the frontend's search is missing, if it is.
+    without a query), and why close spellings are missing, if they are.
 
     An exact entity ID skips the frontend's search: it takes longest for one, and
     adds only entities with a similar ID.
@@ -266,15 +239,22 @@ async def find_entities(
         return list(entity_ids), []
     found: list[str] = []
     reasons: list[str] = []
-    if query not in entity_ids:
+    if entity_ids and query not in entity_ids:
+        data, titles = await _inputs(hass, view, entity_ids)
         try:
-            data = await _inputs(hass, view, entity_ids)
-            found = await _in_frontend(hass, deadline, _run, data, query)
-        except (HomeAssistantError, TimeoutError, ValueError) as err:
+            found = await _in_frontend(
+                hass,
+                deadline,
+                lambda build: build.search.use(
+                    deadline, lambda page: page.find(data, titles, query, deadline)
+                ),
+            )
+        except TimeoutError:
             reasons.append(
-                "Home Assistant's frontend search gave no result, so close "
-                "spellings and words spread over name, device and area were not "
-                f"matched: {str(err) or 'it took too long'}"
+                stopped(
+                    "close spellings and words spread over name, device and area "
+                    "were not matched"
+                )
             )
     from homeassistant.components.search.llm import _ITEMS
 

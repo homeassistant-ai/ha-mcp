@@ -110,7 +110,7 @@ async def test_floor_expansion_before_state_and_pagination(
     assert result["entity_total_matches"] == 1
     assert result["entity_has_more"] is False
     assert result["area_names"] == ["Kitchen", "Study"]
-    assert "matched floor(s) (Ground floor)" in " ".join(result["warnings"])
+    assert "warnings" not in result
 
 
 async def test_an_area_alias_names_its_area(
@@ -343,7 +343,7 @@ async def test_location_resolution_follows_live_registry_changes(
 
 def test_location_metadata_preserves_existing_warnings() -> None:
     location = SearchLocation(
-        area_ids={"kitchen"},
+        entity_ids={"light.kitchen"},
         area_names=["Kitchen"],
         warnings=["Location registry incomplete"],
         unavailable=["floor"],

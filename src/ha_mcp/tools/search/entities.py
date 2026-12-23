@@ -46,9 +46,10 @@ _ENTITY_RECORD_KEYS = (
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
-# (issue #1813 C1). Emitted per entity ONLY when named in result_fields. Only the route without
-# the component has them, joined from the registries on demand
-# (SearchTools._fetch_entity_enrichment). Ordered so a projected record lists them
+# (issue #1813 C1). Emitted per entity ONLY when named in result_fields. The route
+# without the component joins them from the registries on demand
+# (SearchTools._fetch_entity_enrichment); the component returns labels and aliases as
+# the entity registry holds them. Ordered so a projected record lists them
 # consistently regardless of the caller's result_fields order.
 _ENRICHMENT_FIELDS: tuple[str, ...] = ("area", "floor", "labels", "aliases")
 

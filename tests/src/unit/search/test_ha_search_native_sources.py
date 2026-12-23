@@ -8,15 +8,15 @@ matched area.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-import quickjs
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -24,8 +24,9 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
+from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
+from custom_components.ha_mcp_tools.search_page import SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -205,20 +206,6 @@ async def test_an_area_lists_its_diagnostic_and_disabled_entities(
     assert sorted(_ids(result)) == ["sensor.battery", "sensor.spare"]
 
 
-async def test_a_scene_is_found_by_the_name_home_assistant_shows(
-    hass: HomeAssistant, search: Search, entity_registry: er.EntityRegistry
-) -> None:
-    await _set_up(
-        hass, "scene", [{"id": "scn-1", "name": "Movie Night", "entities": {}}]
-    )
-    entity_registry.async_update_entity("scene.movie_night", name="Cinema Zed")
-    await hass.async_block_till_done()
-
-    result = await search(query="cinema zed", search_types=["scene"])
-
-    assert [hit["entity_id"] for hit in result["scenes"]] == ["scene.movie_night"]
-
-
 async def test_disabled_by_skips_the_configuration_search_and_says_so(
     hass: HomeAssistant, search: Search
 ) -> None:
@@ -273,7 +260,11 @@ async def entities_page(
     add("gone")
     hass.states.async_set("sensor.gone", "unavailable", {"restored": True})
     hass.states.async_set("sensor.loose", "1")
-    return {"device": device.id, "label": label.label_id}
+    return {
+        "device": device.id,
+        "label": label.label_id,
+        "other_label": other_label.label_id,
+    }
 
 
 _LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose", "damp"}
@@ -299,16 +290,25 @@ _REGISTERED = {"boxed", "labelled", "warm", "spoken", "off", "concealed", "gone"
         ({"status_filter": "hidden"}, {"concealed"}),
         ({"status_filter": "readonly"}, {"loose", "damp"}),
         ({"status_filter": "available", "integration_filter": "test"}, {"boxed"}),
+        ({"status_filter": ["hidden", "disabled"]}, {"concealed", "off"}),
+        ({"device_class_filter": ["temperature", "humidity"]}, {"warm", "damp"}),
+        ({"label_filter": ["label", "other_label"]}, {"labelled", "warm"}),
+        ({"integration_filter": ["test", "sensor"]}, {"boxed", "loose", "damp"}),
     ],
 )
 async def test_the_filters_of_the_entities_page(
     search: Search,
     entities_page: dict[str, str],
-    filters: dict[str, str],
+    filters: dict[str, str | list[str]],
     expected: set[str],
 ) -> None:
     """Each works without a query and counts only what it keeps."""
-    given = {name: entities_page.get(value, value) for name, value in filters.items()}
+    given = {
+        name: [entities_page.get(v, v) for v in value]
+        if isinstance(value, list)
+        else entities_page.get(value, value)
+        for name, value in filters.items()
+    }
 
     result = await search(domain_filter="sensor", include_disabled=True, **given)
     alone = await search(**given, limit=1)
@@ -316,6 +316,8 @@ async def test_the_filters_of_the_entities_page(
     assert set(_ids(result)) == {f"sensor.{name}" for name in expected}
     assert result["entity_total_matches"] == len(expected)
     assert len(alone["entities"]) == min(1, len(expected))
+    if "status_filter" not in filters:
+        assert alone["search_type"] == "filter_listing"
 
 
 @pytest.mark.parametrize(
@@ -377,56 +379,6 @@ async def test_the_filters_take_the_pages_own_reading(
     assert _ids(device_class) == ["sensor.on"]
     assert _ids(integration) == ["light.loose"]
     assert _ids(source) == ["light.sourced"]
-
-
-@pytest.mark.parametrize("error", [quickjs.JSException, RuntimeError, ValueError])
-async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
-    hass: HomeAssistant,
-    search: Search,
-    search_definitions: cd.CardDefinitions,
-    monkeypatch: pytest.MonkeyPatch,
-    error: type[Exception],
-) -> None:
-    def fail(*_: Any, **__: Any) -> None:
-        raise error("out of memory")
-
-    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(search_definitions, "run_expression", fail)
-
-    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
-
-    assert result["entities"] == [{"entity_id": "light.lamp"}]
-    assert result["partial"] is True
-    assert result["partial_reason"].count("out of memory") == 2
-
-
-async def test_a_frontend_still_indexed_leaves_cores_answer_and_says_so(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
-
-    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
-
-    assert result["entities"] == [{"entity_id": "light.lamp"}]
-    assert result["partial_reason"].count("still being indexed") == 2
-
-
-async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so(
-    hass: HomeAssistant,
-    search: Search,
-    search_definitions: cd.CardDefinitions,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A frontend update can move or rename what the search looks for."""
-    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    monkeypatch.setattr(search_definitions, "module_at", lambda _: None)
-
-    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
-
-    assert result["entities"] == [{"entity_id": "light.lamp"}]
-    assert "quick bar search was not found" in result["partial_reason"]
-    assert "group member rule was not found" in result["partial_reason"]
 
 
 async def test_a_described_card_leaves_the_group_members_readable(
@@ -541,24 +493,33 @@ async def test_an_exact_entity_id_needs_no_close_spellings(
     assert _ids(result) == ["sensor.kitchen_temperature_1"]
 
 
-async def test_a_changed_frontend_answer_is_reported(
+async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
     hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A frontend whose search wraps its hits gives no IDs, not no matches."""
-    monkeypatch.setattr(FrontendBuild, "run_expression", lambda *_: [None])
-    hass.states.async_set("light.bed_light", "on", {"friendly_name": "Bed Light"})
+    """A frontend update can move or rename what the search looks for."""
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    build = real_definitions()
+    monkeypatch.setattr(build, "module_at", lambda _: None)
+    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
 
-    result = await search(query="bed ligt")
-
-    assert result["entities"] == []
-    assert "not an entity" in result["partial_reason"]
-    assert "words spread over" in result["partial_reason"]
+    with pytest.raises(ToolError, match="has no entities page, intl, localize"):
+        await search(query="lamp")
 
 
-async def test_one_search_gives_the_frontend_one_deadline(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("filters", "listed"),
+    [({}, ["light.lamp"]), ({"status_filter": "available"}, [])],
+    ids=["search", "filter"],
+)
+async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
+    hass: HomeAssistant,
+    search: Search,
+    monkeypatch: pytest.MonkeyPatch,
+    filters: dict[str, str],
+    listed: list[str],
 ) -> None:
-    """Two deadlines in a row outlast the server's wait and lose Core's hits."""
+    """One deadline for all: two in a row outlast the server's wait and lose
+    Core's hits. An entity no filter saw is not listed."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     deadlines: list[float] = []
 
@@ -567,23 +528,145 @@ async def test_one_search_gives_the_frontend_one_deadline(
         raise TimeoutError
 
     monkeypatch.setattr(search_sources.asyncio, "timeout_at", late)
+    before = hass.loop.time()
 
-    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
+    result = await search(
+        query="lamp",
+        result_fields=["entity_id", "is_group"],
+        search_timeout=100,
+        **filters,
+    )
 
-    assert result["entities"] == [{"entity_id": "light.lamp"}]
-    assert len(deadlines) == 2
-    assert deadlines[0] == deadlines[1]
+    assert _ids(result) == listed
+    assert result["partial"] is True
+    assert "Raise search_timeout and reply_timeout" in result["partial_reason"]
+    assert len(set(deadlines)) == 1
+    assert len(deadlines) == len(listed) + 1
+    assert deadlines[0] - before == pytest.approx(100, abs=5)
 
 
-async def test_an_area_filter_that_names_nothing_says_so(
-    search: Search, area_registry: ar.AreaRegistry
+async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
+    hass: HomeAssistant, search_definitions: cd.CardDefinitions
 ) -> None:
-    area_registry.async_create("Kitchen")
+    for number in range(5000):
+        name = f"Lamp {number}"
+        hass.states.async_set(f"light.lamp_{number}", "on", {"friendly_name": name})
 
-    unknown = await search(area_filter="Kichen")
-    assert unknown["warnings"] == [
-        "No area or floor has this ID, name or alias: 'Kichen'."
-    ]
-    known = await search(area_filter="Kitchen")
-    assert "warnings" not in known
-    assert known["message"] == "No entities found in area: Kitchen"
+    def find(states: list[State], seconds: float) -> list[str]:
+        home = {
+            "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
+            "entities": {},
+            "devices": {},
+            "areas": {},
+            "floors": {},
+            "language": "en",
+            "translationMetadata": {"translations": {}},
+        }
+        deadline = time.monotonic() + seconds
+        return search_definitions.search.use(
+            deadline, lambda page: page.find(home, {}, "lamp", deadline)
+        )
+
+    with pytest.raises(TimeoutError):
+        find(hass.states.async_all(), 0.5)
+
+    assert find(hass.states.async_all()[:1], 30) == ["light.lamp_0"]
+
+
+def test_a_filter_the_entities_page_does_not_have_is_an_error(
+    search_definitions: cd.CardDefinitions,
+) -> None:
+    """The page passes over it and would keep every entity."""
+    data: dict[str, Any] = {
+        "states": {},
+        "entities": [],
+        "sources": {},
+        "exposed": {},
+        "entries": [],
+    }
+    deadline = time.monotonic() + 30
+
+    def refused(page: SearchPage) -> None:
+        # Caught here: an error that leaves ``use`` closes the shared page.
+        with pytest.raises(ValueError, match="the Entities page has no ha-filter-gone"):
+            page.filter(data | {"filters": {"ha-filter-gone": []}}, deadline)
+
+    search_definitions.search.use(deadline, refused)
+
+
+async def test_a_label_does_not_bring_the_area_of_a_labelled_device(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    label_registry: lr.LabelRegistry,
+) -> None:
+    label = label_registry.async_create("Quasarzone").label_id
+    attic = area_registry.async_create("Attic")
+    config_entry = add_test_entry(hass)
+    strip = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "s")}, name="Strip"
+    )
+    device_registry.async_update_device(strip.id, labels={label}, area_id=attic.id)
+    for name, device_id in (("outlet", strip.id), ("neighbour", None)):
+        entity_registry.async_get_or_create(
+            "switch",
+            "test",
+            name,
+            suggested_object_id=name,
+            device_id=device_id,
+            config_entry=config_entry,
+        )
+        hass.states.async_set(f"switch.{name}", "on")
+    entity_registry.async_update_entity("switch.neighbour", area_id=attic.id)
+
+    assert _ids(await search(query="quasarzone")) == ["switch.outlet"]
+
+
+@pytest.mark.parametrize(
+    ("name", "value", "known", "warning"),
+    [
+        (
+            "area_filter",
+            "Kichen",
+            "Kitchen",
+            "No area or floor has this ID, name or alias: 'Kichen'.",
+        ),
+        ("device_filter", "Hub", None, "No device has this ID: 'Hub'."),
+        ("label_filter", "Zqtag", "zqtag", "No label has this ID: 'Zqtag'."),
+        (
+            "integration_filter",
+            "no_such",
+            "demo",
+            "No integration has this domain: 'no_such'.",
+        ),
+        (
+            "integration_filter",
+            "no.such",
+            "gone_custom",
+            "No integration has this domain: 'no.such'.",
+        ),
+    ],
+)
+async def test_a_filter_value_that_names_nothing_says_so(
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    label_registry: lr.LabelRegistry,
+    entity_registry: er.EntityRegistry,
+    name: str,
+    value: str,
+    known: str | None,
+    warning: str,
+) -> None:
+    """An entity can outlive the integration it came from."""
+    area_registry.async_create("Kitchen")
+    label_registry.async_create("Zqtag")
+    entity_registry.async_get_or_create("sensor", "gone_custom", "x")
+
+    unknown = await search(**{name: value})
+
+    assert unknown["entities"] == []
+    assert unknown["warnings"] == [warning]
+    if known is not None:
+        assert "warnings" not in await search(**{name: known})

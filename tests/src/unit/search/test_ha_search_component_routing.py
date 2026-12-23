@@ -270,7 +270,9 @@ class TestFallbacks:
         ``unknown_command`` takes the same branch."""
         async with held(hass, SEARCH, monkeypatch, client=client):
             with routes(client, socket) as spies:
-                resp = await _outcome(client, query="kitchen")
+                resp = await _outcome(
+                    client, query="kitchen", search_timeout=1, reply_timeout=2
+                )
 
         if fallback:
             spies.states.assert_awaited_once()

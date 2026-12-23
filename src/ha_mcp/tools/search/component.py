@@ -105,6 +105,7 @@ def _build_component_search_request(
         "include_config": req.include_config,
         "limit": (req.offset + req.limit) if dashboard_split else req.limit,
         "offset": 0 if dashboard_split else req.offset,
+        "search_timeout": req.search_timeout,
     }
     if req.registry_eligible:
         # Entity projections: a search of configurations alone asks for none.
@@ -120,6 +121,7 @@ def _build_component_search_request(
         "area_filter": (req.area_filter or "").strip(),
         "state_filter": (req.state_filter or "").strip(),
         "include_disabled": req.include_disabled,
+        "disabled_by": req.disabled_by,
         **req.entity_filters,
     }
     request.update({key: value for key, value in optional.items() if value})
@@ -374,7 +376,9 @@ def _component_entity_search_mode(req: _ResolvedSearch) -> str:
         return "area_filtered_query" if req.query_text else "area_only"
     if req.query_text:
         return "name_search"
-    return "domain_listing" if (req.domain_filter or "").strip() else "state_listing"
+    if (req.domain_filter or "").strip():
+        return "domain_listing"
+    return "state_listing" if (req.state_filter or "").strip() else "filter_listing"
 
 
 def _component_listing_metadata(
@@ -757,4 +761,6 @@ class ComponentSearchMixin(LegacySearchMixin):
         request = _build_component_search_request(req, dashboard_split=dashboard_split)
         if visibility is not None:
             request["visibility"] = visibility
-        return await ws.send_command("ha_mcp_tools/search", **request)
+        return await ws.send_command(
+            "ha_mcp_tools/search", _wait_timeout=req.reply_timeout, **request
+        )

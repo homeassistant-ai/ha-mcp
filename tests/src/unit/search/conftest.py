@@ -3,6 +3,7 @@ installed frontend's own code, and indexing it for every test takes seconds."""
 
 from __future__ import annotations
 
+import time
 from unittest.mock import AsyncMock
 
 import pytest
@@ -12,8 +13,11 @@ from .._card_definitions_core import cd, real_definitions
 
 @pytest.fixture(scope="session")
 def search_definitions() -> cd.CardDefinitions:
-    """Made before the test starts, so its engine's thread outlives the test."""
-    return real_definitions()
+    """Made before the test starts, with its search page, so their engines'
+    threads outlive the test."""
+    definitions = real_definitions()
+    definitions.search.use(time.monotonic() + 60, lambda _page: None)
+    return definitions
 
 
 @pytest.fixture(autouse=True)

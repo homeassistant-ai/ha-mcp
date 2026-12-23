@@ -1,19 +1,24 @@
 """Resolve search locations from live registries without a server dependency.
 
-Core's intent helpers decide which area or floor a name means.
+Core's intent helpers decide which area or floor a name means, and its related
+search which entities are in it.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.components.search import ItemType, Searcher
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.intent import find_areas, find_floors
 
 
 @dataclass
 class SearchLocation:
-    """Resolved areas and the evidence needed to interpret incomplete matches."""
+    """A location's entities and the evidence needed to interpret incomplete matches."""
 
-    area_ids: set[str]
+    entity_ids: set[str]
     area_names: list[str]
     warnings: list[str]
     unavailable: list[str]
@@ -69,12 +74,31 @@ def add_registry_failures(
         diagnostics["entity_registries_unavailable"] = len(names)
 
 
-def resolve_search_location(view: Any, query: str) -> SearchLocation:
+def related(
+    hass: HomeAssistant, items: Iterable[tuple[ItemType, str]]
+) -> dict[str, set[str]]:
+    """What Core's ``search/related`` gives for all ``items`` together, disabled
+    entities included, as Settings > Entities asks for it."""
+    searcher = Searcher(hass, entity_sources(hass), include_disabled_entities=True)
+    found: dict[str, set[str]] = {}
+    for kind, item_id in items:
+        found = searcher.async_search(kind, item_id)
+    return found
+
+
+def warn_unknown(warnings: list[str], what: str, value: str) -> None:
+    """Say that a filter value names nothing Home Assistant knows."""
+    warnings.append(f"No {what}: '{value}'.")
+
+
+def resolve_search_location(
+    hass: HomeAssistant, view: Any, query: str
+) -> SearchLocation:
     """Resolve an area or floor once for the entire search result window."""
     # Core's lookup ignores case in a name but not in an id.
     normalized = query.strip().lower()
     areas, found_areas, areas_available = _entries(view.area, "area", normalized)
-    floors, found_floors, floors_available = _entries(view.floor, "floor", normalized)
+    _floors, found_floors, floors_available = _entries(view.floor, "floor", normalized)
     unavailable = [
         name
         for name, available in (
@@ -85,22 +109,24 @@ def resolve_search_location(view: Any, query: str) -> SearchLocation:
         )
         if not available
     ]
-    area_ids, warnings = found_areas, []
+    warnings: list[str] = []
     if found_areas and found_floors:
         warnings = [
             f"'{query}' matches both an area and a floor; the exact area match was used."
         ]
-    elif found_floors:
-        area_ids = {key for key, area in areas.items() if area.floor_id in found_floors}
-        names = ", ".join(floors[key].name or key for key in sorted(found_floors))
-        warnings.append(
-            f"'{query}' is a floor, not an area — expanded to "
-            f"{len(area_ids)} area(s) on the matched floor(s) ({names})."
+    elif not (found_areas or found_floors) and areas_available and floors_available:
+        warn_unknown(warnings, "area or floor has this ID, name or alias", query)
+    found: dict[str, set[str]] = {}
+    # Core's search reads these three itself.
+    if areas_available and view.entity is not None and view.device is not None:
+        found = related(
+            hass,
+            [(ItemType.AREA, area_id) for area_id in found_areas]
+            or [(ItemType.FLOOR, floor_id) for floor_id in found_floors],
         )
-    elif not found_areas and areas_available and floors_available:
-        warnings.append(f"No area or floor has this ID, name or alias: '{query}'.")
+    area_ids = found_areas or found.get(ItemType.AREA, set())
     location = SearchLocation(
-        area_ids=area_ids,
+        entity_ids=found.get(ItemType.ENTITY, set()),
         area_names=sorted(areas[area_id].name or area_id for area_id in area_ids),
         warnings=warnings,
         unavailable=[],

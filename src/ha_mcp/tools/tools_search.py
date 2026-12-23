@@ -26,20 +26,13 @@ from .helpers import (
     register_tool_methods,
 )
 from .response_helpers import project_fields
-from .search.component import (
-    ComponentSearchMixin,
-)
+from .search.arguments import _SEARCH_TIMEOUT, _reply_wait, _search_list
+from .search.component import ComponentSearchMixin
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
-    _composed_name_notes,
     _validate_result_field_names,
 )
-from .search.notes import (
-    _check_editor_body_support,
-    _describe_entry_search,
-    _describe_helper_search,
-    _mark_unsearched,
-)
+from .search.notes import _add_search_notes
 from .search.overview import (
     OVERVIEW_AVAILABLE_FIELDS,
     OVERVIEW_ENTITY_FIELDS,
@@ -58,18 +51,6 @@ from .search.state import StateMixin
 from .tool_hints import read_only_hints
 
 _DEFAULT_LIMIT = 10
-
-
-def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
-    """Parse a list parameter (CSV accepted except for ``search_types``) and
-    attach validation errors to it."""
-    try:
-        parsed = parse_string_list_param(
-            value, parameter, allow_csv=parameter != "search_types"
-        )
-    except ValueError as exc:
-        raise_tool_error(create_validation_error(str(exc), parameter=parameter))
-    return parsed
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -124,8 +105,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Narrow entity-registry results to an area (id, name, or alias), "
-                    "or a floor (id, name, or alias), which expands to all areas "
-                    "on that floor. Without the ha_mcp_tools component also a "
+                    "or a floor (id, name, or alias), with all its areas. "
+                    "Without the ha_mcp_tools component also a "
                     "close spelling, which can match several areas; area_names "
                     "lists them."
                 ),
@@ -197,30 +178,39 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             ),
         ] = None,
         device_filter: Annotated[
-            str | None,
+            str | list[str] | None,
+            JSON_STRING_COERCION,
             Field(
-                description="Only entities of this device ID. This and the filters below are those of Settings > Entities; they work like disabled_by, alone or combined, and require the component."
+                description="Only entities of these device IDs. This and the filters below are those of Settings > Entities: each takes one value or a list, any of which may match. They work like disabled_by, alone or combined, and require the component."
             ),
         ] = None,
         device_class_filter: Annotated[
-            str | None, Field(description="Only this device class.")
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only these device classes."),
         ] = None,
         integration_filter: Annotated[
-            str | None, Field(description="Only entities of this integration's domain.")
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only entities of these integrations, by domain."),
         ] = None,
         label_filter: Annotated[
-            str | None, Field(description="Only entities with this label ID.")
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only entities with one of these label IDs."),
         ] = None,
         voice_assistant_filter: Annotated[
-            str | None,
+            str | list[str] | None,
+            JSON_STRING_COERCION,
             Field(
-                description="Only entities exposed to this assistant, e.g. conversation; an unknown one is refused with the list."
+                description="Only entities exposed to one of these assistants, e.g. conversation; an unknown one is refused with the list."
             ),
         ] = None,
         status_filter: Annotated[
-            str | None,
+            str | list[str] | None,
+            JSON_STRING_COERCION,
             Field(
-                description="Only this status: available, unavailable, enabled, disabled, visible, hidden, readonly (not in the registry) or restored (no longer provided by its integration)."
+                description="Only entities with one of these statuses, e.g. unavailable or disabled; an unknown one is refused with the list."
             ),
         ] = None,
         registry_type: Annotated[
@@ -346,6 +336,22 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 ),
             ),
         ] = None,
+        search_timeout: Annotated[
+            int,
+            Field(
+                ge=1,
+                le=300,
+                description="Seconds the component gives Home Assistant's frontend code for matching names and applying filters. A run stopped there answers `partial: True`: a name search keeps what Home Assistant's core found, unapplied filters list no entity.",
+            ),
+        ] = _SEARCH_TIMEOUT,
+        reply_timeout: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=600,
+                description="Seconds to wait for the component's whole answer; must exceed search_timeout. Default 30, or search_timeout + 10 when that is longer.",
+            ),
+        ] = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         """Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
@@ -360,8 +366,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             queried entity ID. Driven by `query`; narrow with `search_types`.
 
         `registry_type` switches to a third mode: Home Assistant's own name
-        search, grouped by type. It takes only `query`, `offset` and
-        `include_disabled`.
+        search, grouped by type. It takes only `query`, `offset`,
+        `include_disabled` and the timeouts.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for
@@ -410,10 +416,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             - All unavailable entities: ha_search(state_filter="unavailable")
             - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
+        wait = _reply_wait(search_timeout, reply_timeout)
         entity_filters = {
-            name: value
+            name: parsed
             for name, value in {
-                "disabled_by": disabled_by,
                 "device_filter": device_filter,
                 "device_class_filter": device_class_filter,
                 "integration_filter": integration_filter,
@@ -421,7 +427,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 "voice_assistant_filter": voice_assistant_filter,
                 "status_filter": status_filter,
             }.items()
-            if value
+            if (parsed := _search_list(value, name))
         }
         if registry_type is not None:
             if not query or not query.strip():
@@ -437,6 +443,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
+                or disabled_by
                 or entity_filters
                 or include_config
                 or group_by_domain
@@ -448,12 +455,17 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             ):
                 raise_tool_error(
                     create_validation_error(
-                        "Registry name search accepts query, offset and include_disabled.",
+                        "Registry name search accepts query, offset, include_disabled and the timeouts.",
                         parameter="registry_type",
                     )
                 )
             return await search_registry_names(
-                self._client, query.strip(), registry_type, offset, include_disabled
+                self._client,
+                query.strip(),
+                registry_type,
+                offset,
+                include_disabled,
+                wait,
             )
         parsed_search_types = _search_list(search_types, "search_types")
         _validate_search_types(parsed_search_types)
@@ -478,7 +490,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 area_filter_text=area_filter_text,
                 state_filter_text=state_filter_text,
                 explicit_config_only=explicit_config_only,
-                entity_filters=bool(entity_filters),
+                entity_filters=bool(disabled_by or entity_filters),
             )
         )
 
@@ -521,6 +533,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             include_disabled=include_disabled and served,
             # Without entities to filter, a filter is neither applied nor refused.
             entity_filters=entity_filters if registry_eligible else {},
+            disabled_by=disabled_by if registry_eligible else None,
+            search_timeout=search_timeout,
+            reply_timeout=wait,
         )
 
         component_response: dict[str, Any] | None = None
@@ -537,41 +552,27 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
 
         # Without the entity search there is nothing for these to filter.
-        if req.entity_filters and not component_answered:
+        unapplied = [*(["disabled_by"] if req.disabled_by else []), *req.entity_filters]
+        if unapplied and not component_answered:
             raise_component_unusable(
-                caps, f"these filters were not applied: {', '.join(req.entity_filters)}"
+                caps, f"these filters were not applied: {', '.join(unapplied)}"
             )
         response = (
             component_response
             if component_response is not None
             else await self._legacy_ha_search(req, ctx)
         )
-        notes = _composed_name_notes(
-            name_served=component_answered,
-            caps=caps,
-            name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
-            nothing_found=bool(req.query_text)
-            and not response.get("count")
-            and not response.get("entity_total_matches")
-            and not response.get("config_total_matches"),
-        )
-        editor_body_notes = (
-            [] if component_answered else _check_editor_body_support(req, caps)
-        )
         # A legacy answer loaded the config again and warns for itself.
         if component_answered:
             response.setdefault("warnings", []).extend(visibility_warnings)
-        response.setdefault("warnings", []).extend(editor_body_notes + notes)
-        _describe_entry_search(response, req, caps, component_answered)
-        _describe_helper_search(response, req, caps, component_answered)
-        if (
-            registry_eligible
-            and include_disabled
-            and not (component_answered and req.include_disabled)
-        ):
-            _mark_unsearched(
-                response, caps, "disabled registry entries were not searched"
-            )
+        _add_search_notes(
+            response,
+            req,
+            caps,
+            component_answered=component_answered,
+            name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
+            disabled_requested=include_disabled,
+        )
         return _omit_empty_warnings(response)
 
     @tool(

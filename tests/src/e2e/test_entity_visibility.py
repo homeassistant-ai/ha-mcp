@@ -23,6 +23,7 @@ is backend-identical, so the container run covers it.
 """
 
 import json
+import uuid
 
 import pytest
 
@@ -277,14 +278,15 @@ async def test_visibility_allowlist_keeps_allowed_visible_and_deny_wins(
     wins over an allow match (so a restrict-mode-hides-everything regression could
     not pass this)."""
     # Unlike names: the search also finds close spellings.
-    allowed_id = "input_boolean.kwolbat_permitted"
-    allowed_query = "kwolbat_permitted"
+    suffix = uuid.uuid4().hex[:8]
+    allowed_query = f"kwolbat_{suffix}"
+    allowed_id = f"input_boolean.{allowed_query}"
     unlisted_id = "input_boolean.zzvis_unlisted_e2e"
     unlisted_query = "zzvis_unlisted_e2e"
 
     r1 = await mcp_client.call_tool(
         "ha_config_set_helper",
-        {"helper_type": "input_boolean", "name": "Kwolbat Permitted"},
+        {"helper_type": "input_boolean", "name": f"Kwolbat {suffix}"},
     )
     assert_mcp_success(r1, "Create allowlisted probe")
     r2 = await mcp_client.call_tool(

@@ -404,6 +404,7 @@ async def test_search_entities_response_structure_issue_214(mcp_client):
         "exact_match",
         "domain_listing",
         "state_listing",
+        "filter_listing",
         "area_only",
         "area_filtered_query",
     ]

@@ -12,7 +12,12 @@ from ..helpers import exception_to_structured_error, raise_tool_error
 
 
 async def search_registry_names(
-    client: Any, query: str, registry_type: str, offset: int, include_disabled: bool
+    client: Any,
+    query: str,
+    registry_type: str,
+    offset: int,
+    include_disabled: bool,
+    wait: float,
 ) -> dict[str, Any]:
     """Core's name search answer, or explain why there is none."""
     visibility_active, _, _ = await component_visibility_state()
@@ -31,7 +36,9 @@ async def search_registry_names(
     if registry_type != "all":
         search["type"] = registry_type
     try:
-        reply = await ask_component(client, "name_search", search=search)
+        reply = await ask_component(
+            client, "name_search", search=search, _wait_timeout=wait
+        )
         if reply is None:
             caps = await get_component_caps(client)
             raise_component_unusable(caps, "registry names were not searched")

@@ -150,7 +150,7 @@ _ALWAYS_KEEP_PROJECTION: frozenset[str] = frozenset(
         # Entity-branch internal mode label ("name_search" with the
         # component, "exact_match" or "fuzzy_search" without it,
         # "area_only", "area_filtered_query", "domain_listing",
-        # "state_listing"). E2E tests
+        # "state_listing", "filter_listing" for the other filters). E2E tests
         # pin its presence at 17+ assertion sites — callers verifiably
         # rely on it to disambiguate which entity-search path produced
         # the result, so retained at the envelope top instead of stripped.
@@ -653,9 +653,13 @@ class _ResolvedSearch:
     registry_eligible: bool
     body_eligible: bool
     body_skipped_by_intent_gate: bool
+    # Seconds for the frontend's part of a component search, and for its answer.
+    search_timeout: int
+    reply_timeout: float
     entry_references: bool = False
     include_disabled: bool = False
-    entity_filters: dict[str, str] = field(default_factory=dict)
+    entity_filters: dict[str, list[str]] = field(default_factory=dict)
+    disabled_by: str | None = None
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

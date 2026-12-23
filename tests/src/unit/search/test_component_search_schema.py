@@ -49,6 +49,8 @@ _RETAINED = {
     "label_filter",
     "voice_assistant_filter",
     "status_filter",
+    "search_timeout",
+    "reply_timeout",
     "registry_type",
     "limit",
     "offset",

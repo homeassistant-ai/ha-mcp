@@ -16,6 +16,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util.yaml import Input
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
@@ -23,10 +24,10 @@ from custom_components.ha_mcp_tools.websocket_api import search_config
 from ha_mcp.storage_helper_types import SIMPLE_HELPER_TYPES
 
 from .._component_core import ws_result
-from .._config_search import config_search, write_blueprint, yaml_automation
 from .._core_setup import set_up_domain as _set_up
 from .._core_setup import write_secrets
 from .._executor_spy import executor_jobs, jobs_from
+from ._config_search import config_search, write_blueprint, yaml_automation
 
 _SECRET = "s3cr3tprobevaluexyz"
 
@@ -112,7 +113,40 @@ async def test_a_blueprint_script_core_relates_is_listed_as_a_reference(
 
     (script,) = result["scripts"]
     assert script["match_in_references"] is True
-    assert (script["match_in_name"], script["match_in_config"]) == (False, False)
+    assert (script["match_in_name"], script["match_in_config"]) == (False, True)
+
+
+@pytest.mark.parametrize("query", ["light.turn_on", "wait_for_trigger", "light.porch"])
+async def test_a_blueprint_automation_is_found_by_its_actions_and_its_inputs(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, query: str
+) -> None:
+    """Core's tool gives the inputs alone, the automation runs the blueprint."""
+    trigger = {"trigger": "event", "event_type": "probe"}
+    await write_blueprint(
+        hass,
+        "automation",
+        {
+            "triggers": [trigger],
+            "actions": [
+                {
+                    "action": "light.turn_on",
+                    "target": {"entity_id": Input("lamp")},
+                },
+                {"wait_for_trigger": [trigger]},
+            ],
+        },
+        inputs={"lamp": {"name": "Lamp"}},
+    )
+    use = {"path": "probe.yaml", "input": {"lamp": "light.porch"}}
+    await _set_up(
+        hass, "automation", [{"id": "b1", "alias": "Evening", "use_blueprint": use}]
+    )
+
+    result = await config_search(component_ws, query=query, search_types=["automation"])
+
+    (automation,) = result["automations"]
+    assert automation["match_in_config"] is True
+    assert result["partial"] is False
 
 
 @pytest.mark.parametrize(
