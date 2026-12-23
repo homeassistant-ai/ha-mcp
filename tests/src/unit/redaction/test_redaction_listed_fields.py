@@ -125,23 +125,26 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
-        ("ha_get_state", {"entity_id": f"sensor.{REDACTED_SET}"}),
+        ("ha_search", {"query": REDACTED_SET}),
         ("ha_manage_theme", {"action": "list", "theme_name": REDACTED_SET}),
     ],
     ids=["a read tool", "the read action of a mixed tool"],
 )
 async def test_a_read_may_quote_a_redaction_placeholder(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     tool: str,
     arguments: dict[str, Any],
 ) -> None:
     """``ha_report_issue`` quotes redacted answers, so a read is not refused."""
-    text, _, _ = await _call(
+    assert await async_setup_component(hass, "frontend", {})
+
+    text, _, is_error = await _call(
         core_client, monkeypatch, tool, arguments, keys="access_token"
     )
 
-    assert "redaction placeholders" not in text
+    assert not is_error, text
 
 
 @pytest.mark.parametrize(
@@ -161,13 +164,16 @@ async def test_a_read_may_quote_a_redaction_placeholder(
     ids=["a read action", "a write"],
 )
 async def test_a_call_through_the_write_proxy_is_judged_by_the_tool_inside(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     inner: str,
     arguments: dict[str, Any],
     refused: bool,
 ) -> None:
-    text, _, _ = await _call(
+    assert await async_setup_component(hass, "frontend", {})
+
+    text, _, is_error = await _call(
         core_client,
         monkeypatch,
         "ha_call_write_tool",
@@ -176,6 +182,7 @@ async def test_a_call_through_the_write_proxy_is_judged_by_the_tool_inside(
         tool_search=True,
     )
 
+    assert is_error is refused, text
     assert ("redaction placeholders" in text) is refused
 
 
