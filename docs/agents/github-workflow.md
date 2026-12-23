@@ -275,7 +275,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `publish-dev.yml` | Push to `master`, or manual; this repository only | Publish `ha-mcp-dev` and a Marketplace pre-release whose component ZIP is built from the same source. The `dev-version` artifact names that build for the mirror. |
 | `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Publish the stable Marketplace snapshot after semantic-release. It can reach the mirror before the standalone package reaches PyPI. Dev snapshots wait for the matching pre-release, whose ZIP the mirror's release copies. |
 | `notify-dev-channel.yml` | Push to `master` touching `src/` | Development-testing notices. |
-| `semver-release.yml` | Biweekly or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
+| `semver-release.yml` | 1st and 15th of each month, or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
 | `release-publish.yml` | `workflow_run` after SemVer Release, or manual | Stable container images and MCP registry. |
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
@@ -457,7 +457,7 @@ scope when a change to shipped files should still stay out of user release
 notes, for example:
 `feat(internal): Log package version on startup`.
 Every `master` commit updates the development channel; stable releases are
-normally cut biweekly on Wednesday at 10:00 UTC.
+normally cut on the 1st and 15th of each month at 10:00 UTC.
 
 For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use

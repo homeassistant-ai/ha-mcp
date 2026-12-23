@@ -30,9 +30,9 @@ jobs:
           ref: master
           fetch-depth: 0
 
-      # Guard against the workflow_run trigger firing on odd-week SemVer Release
-      # runs that were correctly gated out. A SemVer Release whose biweekly-gate
-      # / check-changes / semantic-release jobs all skipped still ends with
+      # Guard against the workflow_run trigger firing on SemVer Release runs
+      # that cut no release. A SemVer Release whose semantic-release job was
+      # skipped or released nothing still ends with
       # conclusion=success (skipped != failed), which would otherwise republish
       # the existing stable version from master HEAD with whatever post-tag
       # commits have accumulated — same :stable / :latest label, different bits.
@@ -80,7 +80,7 @@ jobs:
           TAG_SHA=$(git rev-list -n 1 "$LATEST_TAG")
           HEAD_SHA=$(git rev-parse HEAD)
 
-          # Normal release weeks: semver-release tags the release commit, then
+          # Normal releases: semver-release tags the release commit, then
           # pushes follow-up housekeeping commits to master (changelog sync,
           # addon version bump — all `[skip ci]`). HEAD != tag in that case,
           # but the release IS current. Mirror semver-release.yml's check-changes
@@ -101,7 +101,7 @@ jobs:
               echo "should_publish=false" >> "$GITHUB_OUTPUT"
               echo "## Release Publish skipped" >> "$GITHUB_STEP_SUMMARY"
               echo "master has releasable commits since the latest stable tag \`$LATEST_TAG\` but no new tag was cut, so republishing \`$LATEST_TAG\` would be misleading." >> "$GITHUB_STEP_SUMMARY"
-              echo "This is expected on biweekly-gate odd weeks; the re-triggered \`workflow_run\` is being correctly ignored." >> "$GITHUB_STEP_SUMMARY"
+              echo "This is expected when a SemVer Release run cuts no release; the re-triggered \`workflow_run\` is being correctly ignored." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
