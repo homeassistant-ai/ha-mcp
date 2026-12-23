@@ -61,6 +61,17 @@ jobs:
       # 'false' for a push that is not a new monthly Core; empty otherwise.
       release: ${{ steps.core.outputs.release }}
     steps:
+      - name: Read the branch head
+        id: head
+        run: |
+          sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)
+          if [ -z "$sha" ]; then
+            echo "::error::Could not read the head of $GITHUB_REF."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Head of $GITHUB_REF: $sha"
+
       - name: Release a pushed Core pin only for a new monthly Core
         id: core
         if: github.event_name == 'push'
@@ -68,7 +79,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
+          # The head this run releases, which a later push may have moved.
+          AFTER: ${{ steps.head.outputs.sha }}
         run: |
           set -euo pipefail
 
@@ -94,17 +106,6 @@ jobs:
           fi
 
           echo "Core pin moved from $old to $new; releasing."
-
-      - name: Read the branch head
-        id: head
-        run: |
-          sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)
-          if [ -z "$sha" ]; then
-            echo "::error::Could not read the head of $GITHUB_REF."
-            exit 1
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Head of $GITHUB_REF: $sha"
 
   # Check for changes since last release (skip if no changes)
   check-changes:
@@ -221,8 +222,8 @@ jobs:
     needs: [resolve, check-changes, validate-docker]
     if: needs.check-changes.outputs.has_changes == 'true'
     # This display name is load-bearing: sync-integration-mirror.yml's gate
-    # matches the triggering run's jobs by this exact name to decide whether a
-    # release happened. Rename it together with that gate's matcher.
+    # and release-publish.yml match the triggering run's jobs by this exact
+    # name to decide whether a release happened. Rename it together with both.
     name: Semantic Release
     runs-on: ubuntu-latest
     outputs:

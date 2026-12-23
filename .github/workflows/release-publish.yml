@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read  # the triggering run's jobs
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -30,6 +31,26 @@ jobs:
           ref: master
           fetch-depth: 0
 
+      # A SemVer Release run that released nothing (a pushed Core pin that is
+      # not a new monthly Core, a schedule with nothing to release) still
+      # completes with success. Publishing after it would rebuild the existing
+      # version's image and move :stable and :latest to the new build.
+      - name: Check that the triggering run released
+        id: released
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
+          echo "'Semantic Release' in run $RUN_ID: ${conclusion:-absent}"
+          if [ "$conclusion" != success ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "## Release Publish skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "SemVer Release run $RUN_ID released nothing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Guard against the workflow_run trigger firing on SemVer Release runs
       # that cut no release. A SemVer Release whose semantic-release job was
       # skipped or released nothing still ends with
@@ -39,6 +60,7 @@ jobs:
       # Publish only when master HEAD is at the latest stable tag's commit.
       - name: Verify master is at the latest stable tag
         id: version
+        if: steps.released.outputs.skip != 'true'
         run: |
           set -euo pipefail
 

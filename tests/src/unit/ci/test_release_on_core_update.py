@@ -6,6 +6,7 @@ pin, or on a dispatch, so a pull request cannot run it.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -110,6 +111,17 @@ def test_a_push_that_is_not_a_new_monthly_core_starts_no_release_job() -> None:
     for path in workflow[True]["push"]["paths"]:
         assert (_REPO_ROOT / path) == _CONSTANTS
         assert path in step["run"]
+
+
+def test_a_pushed_pin_is_read_at_the_head_the_run_releases() -> None:
+    """A run can wait behind another master writer while a later push reverts
+    the pin; the run releases the branch head, so that is where the month
+    has to be new."""
+    steps = _workflow("semver-release.yml")["jobs"]["resolve"]["steps"]
+    ids = [step.get("id") for step in steps]
+
+    assert ids.index("head") < ids.index("core")
+    assert _resolve_step("core")["env"]["AFTER"] == "${{ steps.head.outputs.sha }}"
 
 
 def test_a_scheduled_or_manual_run_does_not_read_the_pin() -> None:
@@ -271,3 +283,72 @@ def test_an_unreadable_core_pin_fails_the_run(tmp_path: Path) -> None:
     """A renamed pin would otherwise end every later push run green with no release."""
     with pytest.raises(subprocess.CalledProcessError):
         _run_core_step(tmp_path, "", _constants_with_core("2026.12.0"))
+
+
+def _released_step() -> dict[str, Any]:
+    steps = _workflow("release-publish.yml")["jobs"]["prepare"]["steps"]
+    (step,) = (step for step in steps if step.get("id") == "released")
+    return step
+
+
+@pytest.mark.parametrize(
+    ("jobs", "publishes"),
+    [
+        ([{"name": "Semantic Release", "conclusion": "success"}], True),
+        # A pushed Core patch, or a schedule with nothing to release.
+        ([{"name": "Semantic Release", "conclusion": "skipped"}], False),
+        ([{"name": "Resolve the revision to release", "conclusion": "success"}], False),
+    ],
+)
+def test_a_run_that_released_nothing_publishes_nothing(
+    tmp_path: Path, jobs: list[dict[str, str]], publishes: bool
+) -> None:
+    """Every push that changes the constants file completes a SemVer Release
+    run with success. Publishing after one that released nothing rebuilds the
+    existing version's image and moves ``:stable`` and ``:latest`` to it."""
+    (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    output = tmp_path / "output"
+    output.touch()
+    stub = 'gh() { for last; do :; done; jq -r "$last" jobs.json; }\n'
+
+    subprocess.run(
+        ["bash", "-e", "-c", stub + _released_step()["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "RUN_ID": "1",
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": os.devnull,
+        },
+        check=True,
+    )
+
+    outputs = output.read_text(encoding="utf-8").split()
+    assert outputs == ([] if publishes else ["skip=true"])
+
+
+def test_an_unreadable_job_list_fails_the_publish_run(tmp_path: Path) -> None:
+    """Neither publishing nor skipping in silence is safe when the run's jobs
+    cannot be read; a failed run is seen and can be dispatched again."""
+    with pytest.raises(subprocess.CalledProcessError):
+        subprocess.run(
+            ["bash", "-e", "-c", "gh() { return 1; }\n" + _released_step()["run"]],
+            cwd=tmp_path,
+            env={**os.environ, "RUN_ID": "1", "GITHUB_REPOSITORY": "owner/repo"},
+            check=True,
+        )
+
+
+def test_the_publish_gate_follows_the_job_that_releases() -> None:
+    """The gate finds the release job by its display name; a rename on one
+    side would stop every stable release from reaching PyPI and Docker."""
+    prepare = _workflow("release-publish.yml")["jobs"]["prepare"]
+    version = next(step for step in prepare["steps"] if step.get("id") == "version")
+    (name,) = re.findall(r'\.name == "([^"]+)"', _released_step()["run"])
+    release_jobs = _workflow("semver-release.yml")["jobs"]
+
+    assert name == release_jobs["semantic-release"]["name"]
+    assert version["if"] == "steps.released.outputs.skip != 'true'"
+    # A manual dispatch has no triggering run and still publishes.
+    assert _released_step()["if"] == "github.event_name == 'workflow_run'"
