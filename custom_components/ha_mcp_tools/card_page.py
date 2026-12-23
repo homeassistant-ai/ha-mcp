@@ -105,6 +105,12 @@ function __watch(c) {
     c.getConfigElement.__watched = true;
   }
 }
+function __computeLocalize(module, language, strings) {
+  var exported = req(String(module));
+  var compute = Object.keys(exported).map(function (k) { return exported[k]; }).filter(
+    function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
+  return compute(document.createElement('div'), language, { [language]: strings });
+}
 function __errorCard(el, thrown, defined) {
   return { message: el._config ? String(el._config.message) : '',
     exception: thrown ? String(thrown.name) : null, defined: defined };
@@ -172,10 +178,7 @@ function page(op, p) {
     if (op === 'editors') {
       // The frontend's card editor, and its localize over its own English strings.
       req(String(p.editor));
-      var strings = req(String(p.localize));
-      var compute = Object.keys(strings).map(function (k) { return strings[k]; }).filter(
-        function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
-      compute(document.createElement('div'), 'en', { en: JSON.parse(__static(p.strings)) }).then(
+      __computeLocalize(p.localize, 'en', JSON.parse(__static(p.strings))).then(
         function (localize) { __hass = { localize: localize, language: 'en', locale: { language: 'en' },
           states: {} }; });
       return {};

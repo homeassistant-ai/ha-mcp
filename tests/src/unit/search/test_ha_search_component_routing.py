@@ -279,6 +279,8 @@ class TestFallbacks:
             assert fell_back(resp)
         else:
             assert resp["component_path"] == SEARCH
+            assert resp["operation"] == "ha_search (reply_timeout)"
+            assert resp["timeout_seconds"] == 2
             spies.states.assert_not_called()
 
     @BOTH_SETTINGS

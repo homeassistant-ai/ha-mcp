@@ -658,8 +658,7 @@ class _ResolvedSearch:
     reply_timeout: float
     entry_references: bool = False
     include_disabled: bool = False
-    entity_filters: dict[str, list[str]] = field(default_factory=dict)
-    disabled_by: str | None = None
+    entity_filters: dict[str, str | list[str]] = field(default_factory=dict)
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

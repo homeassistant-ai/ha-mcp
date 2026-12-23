@@ -8,8 +8,6 @@ the devices, areas, floors and labels whose entities belong to the answer.
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import re
 from collections.abc import Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -25,21 +23,16 @@ from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
 from ..search_locations import related
-from .registry import _all_device_entries, _RegistryView
+from .registry import _all_device_entries, _RegistryView, _state_json
 from .search_filters import page_data
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, State
+    from homeassistant.core import HomeAssistant
 
     from ..card_definitions import CardDefinitions
     from ..frontend_build import FrontendBuild
 
 _GROUP = "src/data/group.ts"
-# The frontend's group rule: its registry entry's or its attributes' members.
-_MEMBERS_RE = re.compile(
-    r"([\w$]+)=\([\w$]+,[\w$]+\)=>\{const [\w$]+="
-    r"[\w$]+\?\.capabilities\?\.group_entities"
-)
 
 
 def stopped(missing: str) -> str:
@@ -53,27 +46,25 @@ def stopped(missing: str) -> str:
 
 def _run_members(build: FrontendBuild, items: list[Any]) -> list[list[str] | None]:
     module_id = build.module_at(_GROUP)
-    rule = _MEMBERS_RE.search(build.module_body(module_id)) if module_id else None
-    if module_id is None or rule is None:
+    # The rule reads the members of the registry entry, or of the attributes.
+    name = (
+        build.export_where(
+            module_id, lambda code: "?.capabilities?.group_entities" in code
+        )
+        if module_id
+        else None
+    )
+    if module_id is None or name is None:
         raise HomeAssistantError(
             "the installed frontend's group member rule was not found"
         )
+    rule = build.export_definitions(module_id)[name]
     members: list[list[str] | None] = build.run_expression(
         module_id,
-        f"__items=>__items.map(__item=>{rule.group(1)}(__item[0],__item[1])??null)",
+        f"__items=>__items.map(__item=>({rule})(__item[0],__item[1])??null)",
         items,
     )
     return members
-
-
-def _state_json(states: Collection[State]) -> dict[str, Any]:
-    """The states as the frontend gets them: Core's get_states leaves out one
-    that has no JSON form."""
-    sent: dict[str, Any] = {}
-    for state in states:
-        with contextlib.suppress(ValueError, TypeError):
-            sent[state.entity_id] = json_loads(state.as_dict_json)
-    return sent
 
 
 async def _inputs(
@@ -117,8 +108,11 @@ async def _in_frontend[T](
     """``run`` with the installed frontend's code; its error is the command's.
     Raises TimeoutError at ``deadline`` (``loop.time``, which is
     ``time.monotonic``)."""
+    # A frontend still being indexed is an error too, not a stopped run.
+    build = await cd.async_frontend_build(
+        hass, min(cd.INDEX_WAIT_SECONDS, deadline - hass.loop.time())
+    )
     async with asyncio.timeout_at(deadline):
-        build = await cd.async_frontend_build(hass)
         import quickjs  # installed at runtime, with the build
 
         try:
@@ -177,7 +171,9 @@ def core_matches(
     return [item_id for _rank, _name, item_id in sorted(ranked)]
 
 
-def _members(hass: HomeAssistant, matched: Mapping[str, list[str]]) -> set[str]:
+async def matched_entities(
+    hass: HomeAssistant, matched: Mapping[str, list[str]]
+) -> set[str]:
     """The entities of the devices, areas, floors and labels Core found."""
     areas, devices = ar.async_get(hass), dr.async_get(hass)
     items = [
@@ -195,7 +191,13 @@ def _members(hass: HomeAssistant, matched: Mapping[str, list[str]]) -> set[str]:
             (ItemType.DEVICE, device.id)
             for device in dr.async_entries_for_label(devices, label_id)
         ]
-    return related(hass, items).get(ItemType.ENTITY, set())
+    found: set[str] = set()
+    for item in dict.fromkeys(items):
+        found |= related(hass, [item]).get(ItemType.ENTITY, set())
+        # Core's search reads every automation, too: a word that names hundreds
+        # of devices would hold up Home Assistant.
+        await asyncio.sleep(0)
+    return found
 
 
 async def filter_entities(
@@ -206,8 +208,7 @@ async def filter_entities(
     deadline: float,
 ) -> list[str]:
     """Those of ``entity_ids`` that Settings > Entities shows with ``filters``."""
-    states = [state for i in entity_ids if (state := hass.states.get(i))]
-    data = page_data(hass, view, entity_ids, filters) | {"states": _state_json(states)}
+    data = page_data(hass, view, entity_ids, filters)
     statuses, kept = await _in_frontend(
         hass,
         deadline,
@@ -261,6 +262,6 @@ async def find_entities(
     matched = {t: core_matches(hass, query, t, include_disabled) for t in _ITEMS}
     # In Core's order; the device, area, floor and label IDs drop out below.
     found += [item_id for ids in matched.values() for item_id in ids]
-    found += sorted(_members(hass, matched))
+    found += sorted(await matched_entities(hass, matched))
     allowed = set(entity_ids)
     return [i for i in dict.fromkeys(found) if i in allowed], reasons

@@ -24,7 +24,7 @@ from homeassistant.loader import Integration, async_get_integrations
 from homeassistant.util.json import json_loads
 
 from ..search_locations import warn_unknown
-from .registry import _all_entity_entries, _reg_entity, _RegistryView
+from .registry import _all_entity_entries, _reg_entity, _RegistryView, _state_json
 
 # Each filter with the page's own key for it.
 PAGE_FILTERS = {
@@ -54,12 +54,6 @@ async def unknown_value_warnings(
     hass: HomeAssistant, view: _RegistryView, params: Mapping[str, Any]
 ) -> list[str]:
     """A warning for each device, label and integration Core does not know."""
-    # An entity can outlive its integration, and name one no loader knows.
-    used = {entry.platform for entry in _all_entity_entries(view)} | {
-        source["domain"] for source in entity_sources(hass).values()
-    }
-    domains = [d for d in params.get("integration_filter", ()) if d not in used]
-    loaded = await async_get_integrations(hass, domains)
     warnings: list[str] = []
     for device_id in params.get("device_filter", ()):
         if view.device is not None and view.device.async_get(device_id) is None:
@@ -67,9 +61,16 @@ async def unknown_value_warnings(
     for label_id in params.get("label_filter", ()):
         if lr.async_get(hass).async_get_label(label_id) is None:
             warn_unknown(warnings, "label has this ID", label_id)
-    for domain in domains:
-        if not isinstance(loaded[domain], Integration):
-            warn_unknown(warnings, "integration has this domain", domain)
+    if wanted := params.get("integration_filter"):
+        # An entity can outlive its integration, and name one no loader knows.
+        used = {entry.platform for entry in _all_entity_entries(view)} | {
+            source["domain"] for source in entity_sources(hass).values()
+        }
+        domains = [domain for domain in wanted if domain not in used]
+        loaded = await async_get_integrations(hass, domains)
+        for domain in domains:
+            if not isinstance(loaded[domain], Integration):
+                warn_unknown(warnings, "integration has this domain", domain)
     return warnings
 
 
@@ -90,17 +91,20 @@ def page_data(
     entity_ids: Collection[str],
     filters: Mapping[str, list[str]],
 ) -> dict[str, Any]:
-    """What Core sends the Entities page, for these entities, but their states."""
+    """What Core sends the Entities page, for these entities."""
+    sources = entity_sources(hass)
     entries = [entry for i in entity_ids if (entry := _reg_entity(view, i))]
     return {
+        "states": _state_json([s for i in entity_ids if (s := hass.states.get(i))]),
         "entities": [
             json_loads(entry.partial_json_repr)
             for entry in entries
             if entry.partial_json_repr is not None
         ],
         "sources": {
-            entity_id: {"domain": source["domain"]}
-            for entity_id, source in entity_sources(hass).items()
+            entity_id: {"domain": sources[entity_id]["domain"]}
+            for entity_id in entity_ids
+            if entity_id in sources
         },
         "exposed": {i: _exposed_to(hass, i) for i in entity_ids}
         if "voice_assistant_filter" in filters

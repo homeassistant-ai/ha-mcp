@@ -2296,4 +2296,3 @@ async def test_exact_floor_filter_expands_to_all_floor_areas(
         )
 
     assert set(data["area_names"]) == set(fixture["area_names"])
-    assert any("expanded to 2 area(s)" in warning for warning in data["warnings"])

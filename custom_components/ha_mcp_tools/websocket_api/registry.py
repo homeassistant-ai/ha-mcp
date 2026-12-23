@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.util.json import json_loads
 
 # All ws_* modules log through the websocket_api logger, so one logger
 # setting covers the whole command surface.
@@ -287,6 +289,16 @@ def _state_get(hass: HomeAssistant, entity_id: str) -> Any:
         return getter(entity_id)
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001
         return None
+
+
+def _state_json(states: Collection[State]) -> dict[str, Any]:
+    """The states as the frontend gets them: Core's get_states leaves out one
+    that has no JSON form."""
+    sent: dict[str, Any] = {}
+    for state in states:
+        with contextlib.suppress(ValueError, TypeError):
+            sent[state.entity_id] = json_loads(state.as_dict_json)
+    return sent
 
 
 def _state_as_dict(state: Any) -> Any:

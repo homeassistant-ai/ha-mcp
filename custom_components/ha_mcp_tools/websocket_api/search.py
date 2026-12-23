@@ -152,10 +152,12 @@ async def do_search(  # noqa: PLR0915
     if SEARCH_TYPE_ENTITY in search_types:
         # One deadline for every run of the frontend's code.
         deadline = hass.loop.time() + params.get("search_timeout", SEARCH_SECONDS)
-        filter_warnings = await unknown_value_warnings(hass, view, params)
         candidates = await _entities_passing_filters(
             hass, view, params, location, hidden, deadline, partial_reasons
         )
+        # Not before the filters: this can wait for Home Assistant, and ``hidden``
+        # would then be older than the states they read.
+        filter_warnings = await unknown_value_warnings(hass, view, params)
         order, reasons = await find_entities(
             hass,
             view,

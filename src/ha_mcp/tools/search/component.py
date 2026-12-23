@@ -121,7 +121,6 @@ def _build_component_search_request(
         "area_filter": (req.area_filter or "").strip(),
         "state_filter": (req.state_filter or "").strip(),
         "include_disabled": req.include_disabled,
-        "disabled_by": req.disabled_by,
         **req.entity_filters,
     }
     request.update({key: value for key, value in optional.items() if value})
@@ -597,7 +596,17 @@ class ComponentSearchMixin(LegacySearchMixin):
                 invalidate_caps(self._client)
                 component_failed("ha_mcp_tools/search", repr(exc), exc)
                 return None
-            component_failed("ha_mcp_tools/search", f"refused: {exc!r}", exc)
+            waited = {
+                "operation": "ha_search (reply_timeout)",
+                "timeout_seconds": req.reply_timeout,
+            }
+            timed_out = isinstance(exc, HomeAssistantCommandTimeout)
+            component_failed(
+                "ha_mcp_tools/search",
+                f"refused: {exc!r}",
+                exc,
+                context=waited if timed_out else None,
+            )
             warning = f"component search path failed ({exc}); served via legacy path"
             log_message = "ha_mcp_tools/search failed; fell back to legacy: %r"
         else:

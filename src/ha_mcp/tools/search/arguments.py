@@ -10,13 +10,19 @@ _SEARCH_TIMEOUT = 20
 _REPLY_MARGIN = 10
 
 
-def _search_list(value: str | list[str] | None, parameter: str) -> list[str] | None:
+def _search_list(
+    value: str | list[str] | None, parameter: str, *, is_filter: bool = False
+) -> list[str] | None:
     """Parse a list parameter (CSV accepted except for ``search_types``) and
     attach validation errors to it."""
     try:
         parsed = parse_string_list_param(
             value, parameter, allow_csv=parameter != "search_types"
         )
+        # An empty string is no filter. An empty list is a filter that names
+        # nothing: passed over, the search would answer as if it were not there.
+        if is_filter and parsed == [] and value != "":
+            raise ValueError(f"{parameter} must name at least one value")
     except ValueError as exc:
         raise_tool_error(create_validation_error(str(exc), parameter=parameter))
     return parsed

@@ -116,7 +116,9 @@ async def test_a_blueprint_script_core_relates_is_listed_as_a_reference(
     assert (script["match_in_name"], script["match_in_config"]) == (False, True)
 
 
-@pytest.mark.parametrize("query", ["light.turn_on", "wait_for_trigger", "light.porch"])
+@pytest.mark.parametrize(
+    "query", ["light.turn_on", "wait_for_trigger", "light.porch", "probe.yaml"]
+)
 async def test_a_blueprint_automation_is_found_by_its_actions_and_its_inputs(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, query: str
 ) -> None:

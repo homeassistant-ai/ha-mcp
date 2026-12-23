@@ -2,12 +2,13 @@
 a real ``hass`` with the component.
 
 The frontend's entity search gives typo matches, Core's ``search__search`` the
-names, aliases and disabled entities, and Core's registries the entities of a
-matched area.
+names, aliases and disabled entities, and Core's related search the entities of
+a matched area.
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -26,7 +27,8 @@ from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools.search_page import SearchPage
+from custom_components.ha_mcp_tools.card_definitions import async_get_definitions
+from custom_components.ha_mcp_tools.search_page import FrontendSearch, SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -179,7 +181,6 @@ async def test_an_area_lists_its_diagnostic_and_disabled_entities(
     entity_registry: er.EntityRegistry,
     by: str,
 ) -> None:
-    """Core's target lookup leaves both out by default."""
     area = area_registry.async_create("Conservatory")
     config_entry = add_test_entry(hass)
     device = device_registry.async_get_or_create(
@@ -275,6 +276,8 @@ _REGISTERED = {"boxed", "labelled", "warm", "spoken", "off", "concealed", "gone"
     ("filters", "expected"),
     [
         ({"device_filter": "device"}, {"boxed"}),
+        ({"status_filter": "hidden,disabled"}, {"concealed", "off"}),
+        ({"status_filter": '["hidden", "disabled"]'}, {"concealed", "off"}),
         ({"label_filter": "label"}, {"labelled"}),
         ({"device_class_filter": "temperature"}, {"warm"}),
         ({"integration_filter": "test"}, {"boxed"}),
@@ -316,8 +319,7 @@ async def test_the_filters_of_the_entities_page(
     assert set(_ids(result)) == {f"sensor.{name}" for name in expected}
     assert result["entity_total_matches"] == len(expected)
     assert len(alone["entities"]) == min(1, len(expected))
-    if "status_filter" not in filters:
-        assert alone["search_type"] == "filter_listing"
+    assert alone["search_type"] == "filter_listing"
 
 
 @pytest.mark.parametrize(
@@ -330,8 +332,28 @@ async def test_the_filters_of_the_entities_page(
 async def test_an_unknown_choice_is_refused_with_the_list(
     search: Search, filters: dict[str, str], listed: str
 ) -> None:
-    with pytest.raises(ToolError, match=listed):
+    with pytest.raises(ToolError, match=listed) as refused:
         await search(**filters)
+    assert "timeout_seconds" not in str(refused.value)
+
+
+@pytest.mark.parametrize("empty", [[], "[]", ","])
+async def test_a_filter_without_a_value_is_refused(
+    search: Search, empty: str | list[str]
+) -> None:
+    """Passed over, the search would list every light."""
+    with pytest.raises(ToolError, match="device_filter must name at least one value"):
+        await search(domain_filter="light", device_filter=empty)
+
+
+async def test_an_empty_string_is_no_filter(
+    hass: HomeAssistant, search: Search
+) -> None:
+    hass.states.async_set("light.lamp", "on")
+
+    result = await search(domain_filter="light", device_filter="")
+
+    assert _ids(result) == ["light.lamp"]
 
 
 async def test_the_filters_take_the_pages_own_reading(
@@ -408,8 +430,8 @@ async def test_a_label_finds_the_entities_core_reaches_through_it(
     entity_registry: er.EntityRegistry,
     label_registry: lr.LabelRegistry,
 ) -> None:
-    """Core follows a label on an area, and on a device to its child devices. It
-    leaves out hidden and disabled entities, which the search still lists."""
+    """Core follows a label on an area, and on a device to its child devices.
+    Hidden entities are listed, too, and disabled ones when asked for."""
     label = label_registry.async_create("Quasarzone").label_id
     attic = area_registry.async_create("Attic", labels={label})
     config_entry = add_test_entry(hass)
@@ -494,7 +516,10 @@ async def test_an_exact_entity_id_needs_no_close_spellings(
 
 
 async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant,
+    search: Search,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A frontend update can move or rename what the search looks for."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
@@ -504,6 +529,21 @@ async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
 
     with pytest.raises(ToolError, match="has no entities page, intl, localize"):
         await search(query="lamp")
+    # The search may have been answered before its page failed.
+    assert "The search page did not load" in caplog.text
+
+
+async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
+    hass: HomeAssistant,
+    search: Search,
+    search_definitions: cd.CardDefinitions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hass.states.async_set("light.lamp", "on")
+    monkeypatch.setattr(search_definitions, "export_where", lambda *_: None)
+
+    with pytest.raises(ToolError, match="group member rule was not found"):
+        await search(query="light.lamp", result_fields=["is_group"])
 
 
 @pytest.mark.parametrize(
@@ -567,10 +607,125 @@ async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
             deadline, lambda page: page.find(home, {}, "lamp", deadline)
         )
 
+    def current() -> SearchPage:
+        return search_definitions.search.use(time.monotonic() + 30, lambda page: page)
+
+    before = current()
     with pytest.raises(TimeoutError):
         find(hass.states.async_all(), 0.5)
 
     assert find(hass.states.async_all()[:1], 30) == ["light.lamp_0"]
+    assert current() is before
+
+
+def test_a_search_waits_for_the_page_only_until_its_deadline(
+    search_definitions: cd.CardDefinitions,
+) -> None:
+    search = search_definitions.search
+
+    def second(_page: SearchPage) -> None:
+        with pytest.raises(TimeoutError):
+            search.use(time.monotonic() + 0.2, lambda _: None)
+
+    search.use(time.monotonic() + 30, second)
+
+
+def test_a_page_that_failed_is_not_used_again() -> None:
+    search = FrontendSearch(real_definitions())
+    pages: list[SearchPage] = []
+
+    def fail(page: SearchPage) -> None:
+        pages.append(page)
+        raise ValueError("probe")
+
+    with pytest.raises(ValueError, match="probe"):
+        search.use(time.monotonic() + 60, fail)
+    search.use(time.monotonic() + 60, pages.append)
+    pages[1].close()
+
+    assert pages[0] is not pages[1]
+
+
+async def test_a_frontend_still_being_indexed_is_an_error_at_any_timeout(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No search ran, so the advice to raise the timeouts would be wrong."""
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    task = hass.async_create_background_task(asyncio.Event().wait(), "indexing")
+    monkeypatch.setattr(cd, "async_get_definitions", async_get_definitions)
+    monkeypatch.setattr(cd, "_definitions", None)
+    monkeypatch.setattr(cd, "_build_task", task)
+
+    with pytest.raises(ToolError, match="still being indexed"):
+        # The wait for the index ends with search_timeout, not after its own 15 s.
+        await search(query="lamp", search_timeout=1, reply_timeout=5)
+
+
+async def test_a_word_that_names_many_devices_does_not_hold_up_home_assistant(
+    hass: HomeAssistant, device_registry: dr.DeviceRegistry
+) -> None:
+    """Core's related search reads every automation for each of them."""
+    entry = add_test_entry(hass)
+    devices = [
+        device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("test", str(number))}
+        ).id
+        for number in range(5)
+    ]
+    turns = 0
+
+    async def others() -> None:
+        nonlocal turns
+        while True:
+            turns += 1
+            await asyncio.sleep(0)
+
+    task = hass.async_create_background_task(others(), "others")
+    matched = {"device": devices, "area": [], "floor": [], "label": []}
+    await search_sources.matched_entities(hass, matched)
+    task.cancel()
+
+    assert turns >= len(devices)
+
+
+async def test_a_device_and_an_area_filter_list_what_is_in_both(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    porch, cellar = (area_registry.async_create(n).id for n in ("Porch", "Cellar"))
+    entry = add_test_entry(hass)
+    first, second = (
+        device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("test", name)}
+        ).id
+        for name in ("first", "second")
+    )
+    for name, device_id, area_id in (
+        ("both", first, porch),
+        ("elsewhere", first, cellar),
+        ("other", second, porch),
+        ("loose", None, porch),
+    ):
+        entity_registry.async_get_or_create(
+            "light",
+            "test",
+            name,
+            suggested_object_id=name,
+            original_name=name,
+            device_id=device_id,
+            config_entry=entry,
+        )
+        entity_registry.async_update_entity(f"light.{name}", area_id=area_id)
+        hass.states.async_set(f"light.{name}", "on")
+
+    one = await search(device_filter=first, area_filter="Porch")
+    two = await search(device_filter=[first, second], area_filter="Porch")
+
+    assert _ids(one) == ["light.both"]
+    assert _ids(two) == ["light.both", "light.other"]
 
 
 def test_a_filter_the_entities_page_does_not_have_is_an_error(

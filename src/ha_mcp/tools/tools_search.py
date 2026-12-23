@@ -417,7 +417,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
         wait = _reply_wait(search_timeout, reply_timeout)
-        entity_filters = {
+        entity_filters: dict[str, str | list[str]] = (
+            {"disabled_by": disabled_by} if disabled_by else {}
+        )
+        entity_filters |= {
             name: parsed
             for name, value in {
                 "device_filter": device_filter,
@@ -427,7 +430,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 "voice_assistant_filter": voice_assistant_filter,
                 "status_filter": status_filter,
             }.items()
-            if (parsed := _search_list(value, name))
+            if (parsed := _search_list(value, name, is_filter=True))
         }
         if registry_type is not None:
             if not query or not query.strip():
@@ -443,7 +446,6 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 or search_types is not None
                 or fields is not None
                 or result_fields is not None
-                or disabled_by
                 or entity_filters
                 or include_config
                 or group_by_domain
@@ -490,7 +492,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 area_filter_text=area_filter_text,
                 state_filter_text=state_filter_text,
                 explicit_config_only=explicit_config_only,
-                entity_filters=bool(disabled_by or entity_filters),
+                entity_filters=bool(entity_filters),
             )
         )
 
@@ -533,7 +535,6 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             include_disabled=include_disabled and served,
             # Without entities to filter, a filter is neither applied nor refused.
             entity_filters=entity_filters if registry_eligible else {},
-            disabled_by=disabled_by if registry_eligible else None,
             search_timeout=search_timeout,
             reply_timeout=wait,
         )
@@ -552,10 +553,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
 
         # Without the entity search there is nothing for these to filter.
-        unapplied = [*(["disabled_by"] if req.disabled_by else []), *req.entity_filters]
-        if unapplied and not component_answered:
+        if req.entity_filters and not component_answered:
             raise_component_unusable(
-                caps, f"these filters were not applied: {', '.join(unapplied)}"
+                caps, f"these filters were not applied: {', '.join(req.entity_filters)}"
             )
         response = (
             component_response

@@ -6,6 +6,7 @@ their search and filter with what Core sends a browser.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections.abc import Callable
@@ -13,9 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 from . import page_scripts
 from .card_page import LOCALIZE, FrontendPage
+from .error_wording import stopped_at_time_limit
 
 if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
+
+_LOGGER = logging.getLogger(__name__)
 
 # A find over 16,000 entities needs more than the dashboard page's 128 MB.
 _MEMORY = 256 * 1024 * 1024
@@ -28,13 +32,11 @@ _SEARCH_JS = r"""
 var __localize = null;
 function __setLocalize(p) {
   __localize = null;
-  var strings = req(p.module);
-  var compute = Object.keys(strings).map(function (k) { return strings[k]; }).filter(
-    function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
-  compute(document.createElement('div'), p.language, { [p.language]: p.titles }).then(
+  __computeLocalize(p.module, p.language, p.titles).then(
     function (localize) { __localize = localize; });
 }
 function __find(p) {
+  if (!__localize) throw new Error('the localize function did not load');
   var bar = document.createElement('ha-quick-bar');
   var hass = Object.assign({ localize: __localize, locale: { language: p.data.language } }, p.data);
   bar.hass = hass;
@@ -98,7 +100,7 @@ class SearchPage(FrontendPage):
         try:
             return self._call(name, argument)
         except quickjs.JSException as err:
-            if "interrupted" in str(err):
+            if stopped_at_time_limit(err):
                 raise TimeoutError from err
             raise
         finally:
@@ -155,7 +157,12 @@ class FrontendSearch:
             raise TimeoutError
         try:
             if self._page is None:
-                self._page = SearchPage(self._build, page_scripts.read_bundled())
+                try:
+                    self._page = SearchPage(self._build, page_scripts.read_bundled())
+                except Exception:
+                    # A search that has already been answered cannot say it.
+                    _LOGGER.warning("The search page did not load", exc_info=True)
+                    raise
             try:
                 return run(self._page)
             except TimeoutError:
