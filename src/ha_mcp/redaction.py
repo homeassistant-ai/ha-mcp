@@ -217,9 +217,9 @@ class ListedFields:
     """The listed names that also name a field of a tool response.
 
     A name without a scope applies to every response. ``<entity_id>:<name>``
-    applies inside a record that names the entity (its ``entity_id`` key) and
-    under a key that is the entity id; a response that holds the field in
-    another shape keeps it.
+    applies to everything inside a record that names the entity (its
+    ``entity_id`` key) or under a key that is the entity id; a response that
+    holds the field in another shape keeps it.
     """
 
     def __init__(self) -> None:
@@ -237,7 +237,7 @@ class ListedFields:
     def _names_for(self, entity_id: Any, inherited: frozenset[str]) -> frozenset[str]:
         if not isinstance(entity_id, str):
             return inherited
-        return self.everywhere | self.by_entity.get(entity_id, frozenset())
+        return inherited | self.by_entity.get(entity_id, frozenset())
 
     def redact(self, obj: Any, names: frozenset[str] | None = None) -> tuple[Any, bool]:
         """Copy of ``obj`` with each listed field's value replaced by a sentinel,
