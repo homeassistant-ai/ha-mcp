@@ -11,7 +11,6 @@ import json
 import re
 from collections.abc import Iterator
 from importlib.resources import files
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -236,16 +235,18 @@ class TestNarrowLayout:
         )
         url = "http://settings.test/mcp/settings"
         try:
-            from playwright.sync_api import sync_playwright
+            from playwright.sync_api import Error, sync_playwright
         except ImportError:
             missing_dep("playwright not installed — run `uv sync --group dev`")
         with sync_playwright() as playwright:
-            if not Path(playwright.chromium.executable_path).is_file():
+            try:
+                browser = playwright.chromium.launch(args=["--no-sandbox"])
+            except Error as error:
                 missing_dep(
-                    "Chromium not installed — run `uv run playwright install "
-                    "chromium` to enable the viewport tests"
+                    f"Chromium did not start ({str(error).splitlines()[0]}) — run "
+                    "`uv run playwright install chromium` to enable the viewport tests"
                 )
-            with playwright.chromium.launch(args=["--no-sandbox"]) as browser:
+            with browser:
                 document = browser.new_page(viewport={"width": 320, "height": 800})
                 document.route(
                     "**/*",
