@@ -213,29 +213,53 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     )
 
 
-def _listed_field_names() -> frozenset[str]:
-    """The names listed without a scope, which also name a field of any response."""
-    return frozenset(name for scope, name in _listed_entries() if not scope)
+class ListedFields:
+    """The listed names that also name a field of a tool response.
 
+    A name without a scope applies to every response. ``<entity_id>:<name>``
+    applies inside a record that names the entity (its ``entity_id`` key) and
+    under a key that is the entity id; a response that holds the field in
+    another shape keeps it.
+    """
 
-def redact_listed_fields(obj: Any, names: frozenset[str]) -> tuple[Any, bool]:
-    """Copy of ``obj`` with the value under every key in ``names`` replaced by a
-    sentinel, and whether any was. The value itself is not looked for elsewhere."""
-    if isinstance(obj, list):
-        items = [redact_listed_fields(item, names) for item in obj]
-        return [item for item, _ in items], any(hit for _, hit in items)
-    if not isinstance(obj, dict):
-        return obj, False
-    out: dict[Any, Any] = {}
-    changed = False
-    for key, value in obj.items():
-        if key in names:
-            out[key] = sentinel_replacement(value)
-            changed = changed or out[key] != value
-        else:
-            out[key], hit = redact_listed_fields(value, names)
-            changed = changed or hit
-    return out, changed
+    def __init__(self) -> None:
+        self.everywhere: frozenset[str] = frozenset()
+        self.by_entity: dict[str, frozenset[str]] = {}
+        for scope, name in _listed_entries():
+            if not scope:
+                self.everywhere |= {name}
+            elif "." in scope:
+                self.by_entity[scope] = self.by_entity.get(scope, frozenset()) | {name}
+
+    def __bool__(self) -> bool:
+        return bool(self.everywhere or self.by_entity)
+
+    def _names_for(self, entity_id: Any, inherited: frozenset[str]) -> frozenset[str]:
+        if not isinstance(entity_id, str):
+            return inherited
+        return self.everywhere | self.by_entity.get(entity_id, frozenset())
+
+    def redact(self, obj: Any, names: frozenset[str] | None = None) -> tuple[Any, bool]:
+        """Copy of ``obj`` with each listed field's value replaced by a sentinel,
+        and whether any was. The value itself is not looked for elsewhere."""
+        names = self.everywhere if names is None else names
+        if isinstance(obj, list):
+            items = [self.redact(item, names) for item in obj]
+            return [item for item, _ in items], any(hit for _, hit in items)
+        if not isinstance(obj, dict):
+            return obj, False
+        names = self._names_for(obj.get("entity_id"), names)
+        out: dict[Any, Any] = {}
+        changed = False
+        for key, value in obj.items():
+            if key in names:
+                out[key] = sentinel_replacement(value)
+                changed = changed or out[key] != value
+            else:
+                inner = self._names_for(key if key in self.by_entity else None, names)
+                out[key], hit = self.redact(value, inner)
+                changed = changed or hit
+        return out, changed
 
 
 def _schema_names(schema: Any) -> set[str]:
@@ -750,12 +774,12 @@ def scrub_known_secrets(text: str) -> str:
 def _redact_listed_fields_of(result: Any) -> None:
     """Redact the listed fields in a tool result's structured content and in
     each text block that holds JSON."""
-    names = _listed_field_names()
-    if not names:
+    listed = ListedFields()
+    if not listed:
         return
     structured = getattr(result, "structured_content", None)
     if structured is not None:
-        result.structured_content, _ = redact_listed_fields(structured, names)
+        result.structured_content, _ = listed.redact(structured)
     for block in getattr(result, "content", None) or []:
         text = getattr(block, "text", None)
         if not isinstance(text, str):
@@ -764,7 +788,7 @@ def _redact_listed_fields_of(result: Any) -> None:
             parsed = json.loads(text)
         except ValueError:
             continue
-        redacted, changed = redact_listed_fields(parsed, names)
+        redacted, changed = listed.redact(parsed)
         if changed:
             block.text = default_serializer(redacted)
 
