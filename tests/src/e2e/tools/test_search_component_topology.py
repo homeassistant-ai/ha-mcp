@@ -8,6 +8,7 @@ import pytest
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 
 from ..utilities.assertions import MCPAssertions
+from ..utilities.cleanup import CleanupSteps
 from ..utilities.scene_fragments import is_structural_scene_fragment, is_yaml_scene_gap
 from ..utilities.topology import component_surface_available
 
@@ -121,7 +122,7 @@ async def test_an_entity_id_search_covers_integration_settings_or_says_it_did_no
 @pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_registry_searches_answer_with_the_component_and_are_refused_without(
-    mcp_client, cleanup_tracker
+    mcp_client,
 ):
     """#3354: the reason an entity is disabled, the entities page's filters, a
     registry field and Home Assistant's own name search, on a disabled helper."""
@@ -131,44 +132,54 @@ async def test_registry_searches_answer_with_the_component_and_are_refused_witho
             "ha_config_set_helper", {"helper_type": "input_boolean", "name": name}
         )
         entity_id = created["entity_id"]
-        cleanup_tracker.track("input_boolean", entity_id)
-        await mcp.call_tool_success(
-            "ha_set_entity", {"entity_id": entity_id, "enabled": False}
-        )
+        try:
+            await mcp.call_tool_success(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": False}
+            )
 
-        searches = [
-            {"disabled_by": "user"},
-            {"query": name, "disabled_by": "user"},
-            {"status_filter": "disabled", "integration_filter": "input_boolean"},
-            {
-                "query": name,
-                "include_disabled": True,
-                "result_fields": ["entity_id", "platform", "disabled_by"],
-            },
-            {"query": name, "registry_type": "entity", "include_disabled": True},
-        ]
-        if not component_surface_available():
-            for search in searches:
-                await mcp.call_tool_failure(
-                    "ha_search", search, "ha_mcp_tools component"
+            searches = [
+                {"disabled_by": "user"},
+                {"query": name, "disabled_by": "user"},
+                {"status_filter": "disabled", "integration_filter": "input_boolean"},
+                {
+                    "query": name,
+                    "include_disabled": True,
+                    "result_fields": ["entity_id", "platform", "disabled_by"],
+                },
+                {"query": name, "registry_type": "entity", "include_disabled": True},
+            ]
+            if not component_surface_available():
+                for search in searches:
+                    await mcp.call_tool_failure(
+                        "ha_search", search, "ha_mcp_tools component"
+                    )
+                return
+
+            *listings, by_field, names = [
+                await mcp.call_tool_success("ha_search", {**search, "limit": 200})
+                if "registry_type" not in search
+                else await mcp.call_tool_success("ha_search", search)
+                for search in searches
+            ]
+
+            for unknown in (
+                {"disabled_by": "nobody"},
+                {"status_filter": "asleep"},
+                {"query": name, "registry_type": "nothing"},
+                {"query": "zone.home", "result_fields": ["entity_id", "no_such_field"]},
+            ):
+                refused = await mcp.call_tool_failure("ha_search", unknown)
+                assert refused["error"]["code"].startswith("VALIDATION_"), refused
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                await mcp.call_tool_success(
+                    "ha_remove_helpers_integrations",
+                    {
+                        "target": entity_id,
+                        "helper_type": "input_boolean",
+                        "confirm": True,
+                    },
                 )
-            return
-
-        *listings, by_field, names = [
-            await mcp.call_tool_success("ha_search", {**search, "limit": 200})
-            if "registry_type" not in search
-            else await mcp.call_tool_success("ha_search", search)
-            for search in searches
-        ]
-
-        for unknown in (
-            {"disabled_by": "nobody"},
-            {"status_filter": "asleep"},
-            {"query": name, "registry_type": "nothing"},
-            {"query": "zone.home", "result_fields": ["entity_id", "no_such_field"]},
-        ):
-            refused = await mcp.call_tool_failure("ha_search", unknown)
-            assert refused["error"]["code"].startswith("VALIDATION_"), refused
 
     for listing in listings:
         assert entity_id in {hit["entity_id"] for hit in listing["entities"]}, listing

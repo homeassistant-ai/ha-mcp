@@ -8,15 +8,12 @@ as child devices, whose sensors carry a composed name that differs from their
 friendly_name on a fresh install.
 """
 
-import logging
 import uuid
 
 import pytest
 
-from ..utilities.assertions import MCPAssertions, assert_mcp_success
+from ..utilities.assertions import MCPAssertions, assert_mcp_success, safe_call_tool
 from ..utilities.topology import component_surface_available
-
-logger = logging.getLogger(__name__)
 
 
 @pytest.mark.asyncio
@@ -60,15 +57,17 @@ async def helper_with_alias(mcp_client):
     )
     helper_data = assert_mcp_success(helper_res, "Create alias-target helper")
     eid = helper_data.get("entity_id") or f"input_boolean.{helper_data['data']['id']}"
-    await mcp_client.call_tool("ha_set_entity", {"entity_id": eid, "aliases": [alias]})
-    yield {"entity_id": eid, "alias": alias}
     try:
         await mcp_client.call_tool(
+            "ha_set_entity", {"entity_id": eid, "aliases": [alias]}
+        )
+        yield {"entity_id": eid, "alias": alias}
+    finally:
+        await safe_call_tool(
+            mcp_client,
             "ha_remove_helpers_integrations",
             {"target": eid, "helper_type": "input_boolean", "confirm": True},
         )
-    except Exception as exc:  # pragma: no cover  # noqa: BLE001
-        logger.warning(f"Cleanup of {eid} failed: {exc}")
 
 
 @pytest.mark.asyncio
