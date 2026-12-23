@@ -805,6 +805,21 @@ def _redact_listed_fields_of(result: Any) -> None:
             block.text = default_serializer(redacted)
 
 
+def _json_text_parsed(arguments: dict[str, Any]) -> dict[str, Any]:
+    """``arguments`` with each value that is JSON text parsed, as the tools read
+    it: a placeholder a client escaped (``\\u003c``) only shows once decoded."""
+    parsed = dict(arguments)
+    for key, value in arguments.items():
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(decoded, (dict, list)):
+                parsed[key] = decoded
+    return parsed
+
+
 async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
     """Refuse a write whose arguments carry a redaction placeholder, while the
     operator lists a response field, flag on or off.
@@ -816,8 +831,12 @@ async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
     ``ha_report_issue`` quotes tool responses.
     """
     arguments = context.message.arguments or {}
-    paths = sentinel_option_keys(arguments)
-    if not paths or not _ListedFields():
+    if not _ListedFields():
+        return
+    paths = sentinel_option_keys(arguments) or sentinel_option_keys(
+        _json_text_parsed(arguments)
+    )
+    if not paths:
         return
     # Local imports: both modules import this one's package first.
     from .read_only import READ_ONLY_EXEMPT_TOOLS, is_read_safe

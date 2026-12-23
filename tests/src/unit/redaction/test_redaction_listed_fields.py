@@ -122,6 +122,25 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     assert call_service.called is not refused
 
 
+async def test_a_placeholder_escaped_inside_json_text_is_refused_too(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A client may send an object as JSON text, and escape ``<`` and ``>`` in it."""
+    data = json.dumps({"message": REDACTED_SET})
+    data = data.replace("<", "\\u003c").replace(">", "\\u003e")
+
+    text, _, is_error = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        {"domain": "persistent_notification", "service": "create", "data": data},
+        keys="access_token",
+    )
+
+    assert is_error
+    assert "redaction placeholders at: data.message" in text
+
+
 @pytest.mark.parametrize(
     ("tool", "arguments"),
     [
