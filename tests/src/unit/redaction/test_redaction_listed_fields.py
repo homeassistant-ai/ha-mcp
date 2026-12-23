@@ -1,0 +1,121 @@
+"""A name the operator lists is redacted as a field of any tool answer (#3498).
+
+``redact_app_option_keys`` names app options; a name listed without a scope
+also names a field of every tool answer, and ``<entity_id>:<name>`` a field of
+that entity's record. A write that sends a redaction placeholder back is
+refused, since such a read can now come from any tool.
+
+The server is the real one, called over MCP as a client calls it; the states
+are a real ``hass``'s.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+from homeassistant.core import HomeAssistant
+
+from ha_mcp._vendor.fastmcp import Client
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.redaction import REDACTED_SET
+
+from .._real_server import build_server
+
+
+async def _call(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+    *,
+    keys: str = "",
+    redact: bool = True,
+) -> tuple[str, Any]:
+    """The text the client reads, and the structured content."""
+    monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
+    monkeypatch.setenv("REDACT_APP_OPTION_KEYS", keys)
+    monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+    server = build_server(monkeypatch, core_client)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool(tool, arguments, raise_on_error=False)
+    (block,) = result.content
+    return block.text, result.structured_content
+
+
+@pytest.mark.parametrize(
+    ("keys", "redact", "hidden"),
+    [
+        ("access_token", True, {"sensor.front", "sensor.back"}),
+        ("sensor.front:access_token", True, {"sensor.front"}),
+        ("access_token", False, set()),
+    ],
+    ids=["every answer", "one entity", "redaction off"],
+)
+async def test_a_listed_field_is_hidden_where_its_entry_applies(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    keys: str,
+    redact: bool,
+    hidden: set[str],
+) -> None:
+    tokens = {"sensor.front": "token-front", "sensor.back": "token-back"}
+    for entity_id, token in tokens.items():
+        hass.states.async_set(entity_id, "on", {"access_token": token, "ok": "x"})
+
+    for entity_id, token in tokens.items():
+        text, structured = await _call(
+            core_client,
+            monkeypatch,
+            "ha_get_state",
+            {"entity_id": entity_id},
+            keys=keys,
+            redact=redact,
+        )
+
+        shown = REDACTED_SET if entity_id in hidden else token
+        assert structured["data"]["attributes"] == {"access_token": shown, "ok": "x"}
+        assert (token in text) is (entity_id not in hidden)
+
+
+@pytest.mark.parametrize("redact", [True, False], ids=["on", "off"])
+async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    redact: bool,
+) -> None:
+    """A redacted read saved back would store the placeholder over the value."""
+    call_service = AsyncMock(wraps=core_client.call_service)
+    monkeypatch.setattr(core_client, "call_service", call_service)
+
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_call_service",
+        {
+            "domain": "persistent_notification",
+            "service": "create",
+            "data": {"message": REDACTED_SET},
+        },
+        redact=redact,
+    )
+
+    assert "redaction placeholders at: data.message" in text
+    call_service.assert_not_called()
+
+
+async def test_a_read_may_quote_a_redaction_placeholder(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``ha_report_issue`` quotes redacted answers, so read tools are not refused."""
+    text, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_state",
+        {"entity_id": f"sensor.{REDACTED_SET}"},
+    )
+
+    assert "not found" in text
+    assert "redaction placeholders" not in text

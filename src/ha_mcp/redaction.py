@@ -33,12 +33,15 @@ surfaces stop returning operator secrets verbatim:
    :class:`RedactSecretsMiddleware` (registered just outside the
    entity-visibility outbound scan, which stays innermost) scrubs any
    occurrence in any tool response or tool error to ``<redacted>``.
+5. **Fields the operator lists** (#3498): a name in
+   ``redact_app_option_keys`` without a scope also names a field of any tool
+   response, and ``<entity_id>:<name>`` a field of that entity's record. Only
+   that field's value is replaced; the value is not looked for elsewhere.
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
-value. ``ha_manage_app``, the automation and script writes, the raw
-WebSocket routes and the config-entry flow writes reject
-submitted values that are (or contain) a sentinel, and the flow writes also
+value. The middleware refuses a write tool's arguments that are (or
+contain) a sentinel, and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
 into a live config (add-on writes still merge from the real, unredacted
@@ -188,8 +191,10 @@ def _iter_schema_entries(schema: Any) -> Iterable[dict[str, Any]]:
 def _listed_entries() -> list[tuple[str, str]]:
     """``(scope, name)`` pairs from ``redact_app_option_keys`` (#2843).
 
-    Entries are separated by commas or newlines. ``name`` applies to every
-    app (scope ``""``); ``<slug>:<name>`` to one app.
+    Entries are separated by commas or newlines. ``name`` (scope ``""``)
+    applies to every app and to any tool response, ``app:<name>`` to every app
+    only, ``<slug>:<name>`` to one app, and ``<entity_id>:<name>`` to that
+    entity's record (:class:`_ListedFields`).
     """
     entries: list[tuple[str, str]] = []
     for entry in re.split(r"[,\n]", get_global_settings().redact_app_option_keys):
@@ -210,11 +215,11 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     return frozenset(
         name
         for scope, name in _listed_entries()
-        if not scope or _scope_matches(scope, slug)
+        if scope in ("", "app") or _scope_matches(scope, slug)
     )
 
 
-class ListedFields:
+class _ListedFields:
     """The listed names that also name a field of a tool response.
 
     A name without a scope applies to every response. ``<entity_id>:<name>``
@@ -775,7 +780,7 @@ def scrub_known_secrets(text: str) -> str:
 def _redact_listed_fields_of(result: Any) -> None:
     """Redact the listed fields in a tool result's structured content and in
     each text block that holds JSON."""
-    listed = ListedFields()
+    listed = _ListedFields()
     if not listed:
         return
     structured = getattr(result, "structured_content", None)
@@ -818,8 +823,10 @@ async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
             f"arguments carry redaction placeholders at: {', '.join(paths)}. "
             "Home Assistant would store them over the real values.",
             suggestions=[
-                "Send the real values, or change only the other fields with the "
-                "tool's partial update (python_transform, patch or edits)."
+                (
+                    "Send the real values, or change only the other fields with "
+                    "the tool's partial update (python_transform, patch or edits)."
+                )
             ],
         )
     )
