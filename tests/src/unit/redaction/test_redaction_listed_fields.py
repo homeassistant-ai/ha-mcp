@@ -49,9 +49,10 @@ async def _call(
     [
         ("access_token", True, {"sensor.front", "sensor.back"}),
         ("sensor.front:access_token", True, {"sensor.front"}),
+        ("app:access_token", True, set()),
         ("access_token", False, set()),
     ],
-    ids=["every answer", "one entity", "redaction off"],
+    ids=["every answer", "one entity", "app options only", "redaction off"],
 )
 async def test_a_listed_field_is_hidden_where_its_entry_applies(
     hass: HomeAssistant,
