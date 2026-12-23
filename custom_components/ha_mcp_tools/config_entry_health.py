@@ -35,12 +35,12 @@ if TYPE_CHECKING:
 _SOURCE = "src/data/config_entry_health.ts"
 # The dialog's inputs that Core's WebSocket API serves, each read through the
 # frontend's own fetch helper for that command (it lowercases log levels, for
-# one), as the dialog reads them.
+# one), as the dialog reads them: the helper's source file and its command.
 _FETCHED = {
-    "issues": "repairs/list_issues",
-    "log": "system_log/list",
-    "flows": "config_entries/flow/progress",
-    "setups": "integration/setup_info",
+    "issues": ("src/data/repairs.ts", "repairs/list_issues"),
+    "log": ("src/data/system_log.ts", "system_log/list"),
+    "flows": ("src/data/config_flow.ts", "config_entries/flow/progress"),
+    "setups": ("src/data/integration.ts", "integration/setup_info"),
 }
 _NOT_FOUND = "The installed frontend's config entry health was not found"
 
@@ -56,10 +56,9 @@ def _export_with(build: FrontendBuild, module_id: str | None, marker: str) -> st
 
 def _fetched(build: FrontendBuild, replies: dict[str, Any]) -> dict[str, Any]:
     out = {}
-    for key, command in _FETCHED.items():
-        marker = f'type:"{command}"'
-        module_id = build.module_containing(marker)
-        helper = _export_with(build, module_id, marker)
+    for key, (source, command) in _FETCHED.items():
+        module_id = build.module_at(source)
+        helper = _export_with(build, module_id, f'type:"{command}"')
         out[key] = build.run_fetch(str(module_id), helper, replies[key])
     out["issues"] = out["issues"]["issues"]
     return out

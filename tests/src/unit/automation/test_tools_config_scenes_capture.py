@@ -8,7 +8,6 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
-import hass_frontend
 import pytest
 from homeassistant.core import HomeAssistant, StateMachine
 from homeassistant.exceptions import HomeAssistantError
@@ -17,12 +16,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools import scene_editor
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import scene_capture
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
+from .._component_core import ws_call
 from .._component_frames import older_component
 from .._tools_config_scenes_core import (
     TV_ON,
@@ -617,19 +616,13 @@ class TestDeviceCapture:
         assert await stored_scenes(hass) == before
 
 
-def test_the_installed_frontend_names_the_editors_ignored_domains() -> None:
-    """The component reads them from every build file that holds the scene
-    config API's delete call (src/data/scene.ts), and all agree."""
-    build = hass_frontend.where() / "frontend_latest"
-    holders = [
-        p
-        for p in build.glob("*.js")
-        if 'callApi("DELETE",`config/scene/config/' in p.read_text(encoding="utf-8")
-    ]
+async def test_the_installed_frontend_names_the_editors_ignored_domains(
+    component_ws: Any,
+) -> None:
+    """The component reads the one list the module of the frontend's
+    src/data/scene.ts exports."""
+    reply = await ws_call(component_ws, "ha_mcp_tools/scene_ignored_domains")
 
-    domains = scene_editor.read_ignored_domains(build)
-
-    assert domains is not None
+    domains = reply["result"]["domains"]
     assert {"scene", "sensor"} <= set(domains)
     assert "light" not in domains
-    assert len(holders) > 1

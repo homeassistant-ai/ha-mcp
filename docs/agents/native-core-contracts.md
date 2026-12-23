@@ -231,7 +231,10 @@ module by the path of its source file in the frontend repository
 factory so its exports keep their closures, and call the export on Core's data.
 The module's imports are resolved one export at a time, so browser-only
 dependencies never start. A build that lacks the module (an older frontend)
-answers that it lacks it.
+answers that it lacks it. Frontend code that needs a DOM or `Intl` (a custom
+element, the message formatter `computeLocalize`) does not run in that engine
+but does run in the component: on the page `card_page.py` builds, which
+installs the frontend's own polyfills.
 
 ## Frontend and custom-card semantics
 

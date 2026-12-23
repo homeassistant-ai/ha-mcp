@@ -84,7 +84,9 @@ adequate author testing solely to satisfy this requirement.
 2. Exercise the PR revision's affected behavior, relevant failure cases, and
    deployment modes. Test HA behavior with an LLM agent through MCP, including
    setup and verification through the tools where they are the subject of the
-   change. Test other executable behavior in its actual runtime, such as a
+   change. Whatever the tools do not show (a frontend page, a log, the
+   instance itself) is read directly; the dev environment guide names the
+   routes. Test other executable behavior in its actual runtime, such as a
    GitHub runner for workflow changes or a browser for website interactions.
    An actual run of a changed workflow can be live evidence; an unrelated
    passing CI suite cannot. Follow changed executable documentation in the
