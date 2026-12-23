@@ -2459,14 +2459,13 @@ class DashboardConfigTools:
         force_replace: ForceReplaceParam = False,
         title: Annotated[
             str | None,
-            Field(description="Sidebar name; required when creating a dashboard"),
+            Field(description="Sidebar name"),
         ] = None,
         icon: Annotated[
             str | None,
             Field(
                 description="MDI icon name (e.g., 'mdi:home', 'mdi:cellphone'). "
-                "Omit to store none (the sidebar then shows mdi:view-dashboard); "
-                "'' clears a stored icon."
+                "Omitted, a stored icon stays; '' clears it."
             ),
         ] = None,
         require_admin: Annotated[
@@ -2556,9 +2555,9 @@ class DashboardConfigTools:
 
         This tool manages storage-mode dashboards only. YAML-mode dashboards (a
         .yaml file registered under ``lovelace: dashboards:`` in
-        configuration.yaml) and dashboards inlined under ``lovelace:`` are
-        edited in their .yaml file; ``ha_config_set_yaml`` can update the
-        ``lovelace:`` registration but not the dashboard body.
+        configuration.yaml) are edited in their .yaml file;
+        ``ha_config_set_yaml`` can update the ``lovelace:`` registration but
+        not the dashboard body.
         """
         action = (
             "patch"
