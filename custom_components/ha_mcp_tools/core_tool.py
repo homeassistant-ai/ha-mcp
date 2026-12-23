@@ -150,6 +150,11 @@ async def _call_action(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         ok, answer = await call_core_tool(
             hass, context, "homeassistant__call_action", args
         )
+    except Exception as err:
+        # The service raised something Core's tool did not catch: report it as
+        # the call's error, the way Call Service reports a failed handler.
+        _LOGGER.warning("Core call_action raised", exc_info=True)
+        ok, answer = False, _raised(err)
     finally:
         unsub()
     states = list(changed)

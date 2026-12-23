@@ -123,7 +123,8 @@ async def test_target_entity_id_reaches_core_and_returns_context(
     assert result["target"] == {"entity_id": "light.kitchen"}
     assert result["context_id"]
     assert result["context"] == {"id": result["context_id"]}
-    assert "result" not in result
+    assert [record["entity_id"] for record in result["result"]] == ["light.kitchen"]
+    assert result["result"][0]["state"] == "off"
     assert devices.targets() == ["light.kitchen"]
     assert _state(hass, "light.kitchen").state == "off"
 
