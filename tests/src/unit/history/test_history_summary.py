@@ -14,6 +14,8 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any, Self
 from unittest.mock import AsyncMock, patch
+from zipfile import ZipFile
+from zipimport import zipimporter
 
 import pytest
 from homeassistant.components.recorder import Recorder
@@ -51,15 +53,7 @@ async def test_component_summary_without_a_public_server(
     result = await ws_result(
         component_ws,
         "ha_mcp_tools/history_page",
-        query={
-            "entity_ids": ["switch.pump"],
-            "start_time": _iso(0),
-            "end_time": _iso(10),
-            "minimal_response": True,
-            "no_attributes": True,
-            "significant_changes_only": True,
-            "include_start_time_state": True,
-        },
+        query=_pump_query(),
         summary_until=_START + 10,
         limit=2,
         offset=0,
@@ -95,15 +89,7 @@ async def test_missing_history_wheel_reports_a_repair_and_keeps_ordinary_pages(
     importlib.reload(history_page)
     monkeypatch.setattr(history_page, "BUNDLE", tmp_path)
     request = {
-        "query": {
-            "entity_ids": ["switch.pump"],
-            "start_time": _iso(0),
-            "end_time": _iso(10),
-            "minimal_response": True,
-            "no_attributes": True,
-            "significant_changes_only": True,
-            "include_start_time_state": True,
-        },
+        "query": _pump_query(),
         "limit": 2,
         "offset": 0,
         "order": "asc",
@@ -119,6 +105,48 @@ async def test_missing_history_wheel_reports_a_repair_and_keeps_ordinary_pages(
     assert "server.whl" in issue.translation_placeholders["detail"]
     page = await ws_result(component_ws, command, **request)
     assert page["entities"]["switch.pump"]["total_count"] == 2
+
+
+@pytest.mark.usefixtures("recorder")
+async def test_summary_after_an_update_replaced_the_wheel_before_the_restart(
+    hass: HomeAssistant,
+    component_ws: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """An intact updated wheel must not fail the summary or ask for a redownload."""
+    from custom_components.ha_mcp_tools import history_page
+
+    await _record(hass, "switch.pump", ("off", _BEFORE), ("on", 5))
+    importlib.reload(history_page)
+    helper = zipimporter(str(history_page.BUNDLE / "server.whl" / "ha_mcp")).get_source(
+        "history_summary"
+    )
+    assert helper is not None
+    monkeypatch.setattr(history_page, "BUNDLE", tmp_path)
+    wheel = tmp_path / "server.whl"
+    with ZipFile(wheel, "w") as installed:
+        installed.writestr("ha_mcp/dropped_by_the_update.py", "")
+        installed.writestr("ha_mcp/history_summary.py", helper)
+    # Starting the embedded server reads this wheel, which caches its directory.
+    zipimporter(str(wheel / "ha_mcp"))
+    with ZipFile(wheel, "w") as update:
+        update.writestr("ha_mcp/history_summary.py", helper)
+
+    result = await ws_result(
+        component_ws,
+        "ha_mcp_tools/history_page",
+        query=_pump_query(),
+        summary_until=_START + 10,
+        limit=2,
+        offset=0,
+        order="asc",
+    )
+
+    assert result["entities"]["switch.pump"]["summary"]["states"] == {
+        "off": {"periods": 1, "duration_s": 5.0},
+        "on": {"periods": 1, "duration_s": 5.0},
+    }
 
 
 @pytest.fixture(params=["component", "core"])
@@ -162,6 +190,19 @@ async def _record(
 
 def _iso(offset: float) -> str:
     return datetime.fromtimestamp(_START + offset, UTC).isoformat()
+
+
+def _pump_query() -> dict[str, Any]:
+    """The Core query for ten seconds of ``switch.pump``."""
+    return {
+        "entity_ids": ["switch.pump"],
+        "start_time": _iso(0),
+        "end_time": _iso(10),
+        "minimal_response": True,
+        "no_attributes": True,
+        "significant_changes_only": True,
+        "include_start_time_state": True,
+    }
 
 
 async def _query(

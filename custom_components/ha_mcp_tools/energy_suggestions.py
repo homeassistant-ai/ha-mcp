@@ -64,7 +64,9 @@ def _panel_states(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any] 
     if module_id is None or found is None:
         return None
     keep = body[found.end() : _balanced_end(body, found.end() - 1) - 1]
-    kept = build.run_expression(module_id, f"s=>s.filter({keep})", data["statistics"])
+    kept = build.run_expression(
+        module_id, f"__stats=>__stats.filter({keep})", data["statistics"]
+    )
     ids = {meta["statistic_id"] for meta in kept}
     return {k: v for k, v in data["states"].items() if k in ids}
 

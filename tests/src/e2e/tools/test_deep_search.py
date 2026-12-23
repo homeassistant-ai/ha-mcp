@@ -538,7 +538,6 @@ async def test_deep_search_all_types(mcp_client):
     for auto in automations:
         assert "entity_id" in auto, "Automation should have entity_id"
         assert "friendly_name" in auto, "Automation should have friendly_name"
-        assert "score" in auto, "Automation should have score"
         assert "match_in_name" in auto, "Automation should have match_in_name flag"
         assert "match_in_config" in auto, "Automation should have match_in_config flag"
 

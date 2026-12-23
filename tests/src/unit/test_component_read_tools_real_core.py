@@ -127,18 +127,17 @@ async def test_overview_counts_the_entities_of_an_area_created_without_a_name(
     assert overview["area_analysis"][area_id]["count"] == 1
 
 
-async def test_search_names_a_child_device_entitys_inherited_area_and_floor(
+async def test_search_finds_a_child_device_entity_by_its_inherited_area_and_floor(
     hass: HomeAssistant, search_tools: SearchTools
 ) -> None:
     area_id, floor_id = _office_upstairs(hass)
     entity_id = _child_device_sensor(hass, area_id)
-    area, floor = _names(hass, area_id, floor_id)
 
-    found = await search_tools.ha_search(
-        query="child sensor", result_fields=["entity_id", "area", "floor"]
-    )
-
-    assert found["entities"] == [{"entity_id": entity_id, "area": area, "floor": floor}]
+    for location in _names(hass, area_id, floor_id):
+        found = await search_tools.ha_search(
+            area_filter=location, result_fields=["entity_id"]
+        )
+        assert found["entities"] == [{"entity_id": entity_id}]
 
 
 # --- helpers ---------------------------------------------------------------------

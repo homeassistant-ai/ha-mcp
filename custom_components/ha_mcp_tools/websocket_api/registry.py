@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.util.json import json_loads
 
 # All ws_* modules log through the websocket_api logger, so one logger
 # setting covers the whole command surface.
@@ -119,7 +121,14 @@ def _iter_config_entries(hass: HomeAssistant) -> list[Any]:
 
 
 def _reg_entity(view: _RegistryView, entity_id: str) -> Any:
-    return _call_lookup(view, "entity", "async_get", entity_id)
+    getter = getattr(view.entity, "async_get", None)
+    if getter is None:
+        return None
+    try:
+        return getter(entity_id)
+    except Exception:  # noqa: BLE001
+        view._access_failures.add("entity")
+        return None
 
 
 def _reg_entity_id(view: _RegistryView, platform: str, unique_id: str) -> str | None:
@@ -153,49 +162,6 @@ def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
     if view.device is None or not device_id:
         return None
     return view.device.async_get(device_id, include_composite_devices=False)
-
-
-def _area_name(view: _RegistryView, area_id: str | None) -> str | None:
-    if area_id is None:
-        return None
-    area = _call_lookup(view, "area", "async_get_area", area_id)
-    name = getattr(area, "name", None) if area is not None else None
-    return str(name) if name else None
-
-
-def _floor_name_for_area(view: _RegistryView, area_id: str | None) -> str | None:
-    if area_id is None:
-        return None
-    area = _call_lookup(view, "area", "async_get_area", area_id)
-    floor_id = getattr(area, "floor_id", None) if area is not None else None
-    if floor_id is None:
-        return None
-    floor = _call_lookup(view, "floor", "async_get_floor", floor_id)
-    name = getattr(floor, "name", None) if floor is not None else None
-    return str(name) if name else None
-
-
-def _label_names(view: _RegistryView, label_ids: Any) -> list[str]:
-    names: list[str] = []
-    for label_id in sorted(label_ids or []):
-        label = _call_lookup(view, "label", "async_get_label", label_id)
-        name = getattr(label, "name", None) if label is not None else None
-        names.append(str(name) if name else str(label_id))
-    return names
-
-
-def _call_lookup(view: _RegistryView, registry_name: str, method: str, key: str) -> Any:
-    registry = getattr(view, registry_name)
-    if registry is None:
-        return None
-    getter = getattr(registry, method, None)
-    if getter is None:
-        return None
-    try:
-        return getter(key)
-    except Exception:  # noqa: BLE001
-        view._access_failures.add(registry_name)
-        return None
 
 
 def _call_no_arg(obj: Any, method: str) -> Any:
@@ -323,6 +289,16 @@ def _state_get(hass: HomeAssistant, entity_id: str) -> Any:
         return getter(entity_id)
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001
         return None
+
+
+def _state_json(states: Collection[State]) -> dict[str, Any]:
+    """The states as the frontend gets them: Core's get_states leaves out one
+    that has no JSON form."""
+    sent: dict[str, Any] = {}
+    for state in states:
+        with contextlib.suppress(ValueError, TypeError):
+            sent[state.entity_id] = json_loads(state.as_dict_json)
+    return sent
 
 
 def _state_as_dict(state: Any) -> Any:

@@ -122,14 +122,9 @@ def _visibility_hidden_set(
     area/label excludes win; an allowlist match authorizes past the broad category,
     Home Assistant hidden-state, and Assist filters. The
     Assist dimension delegates to the injectable ``should_expose_fn(entity_id) ->
-    bool`` (:func:`_assist_should_expose` in production — a READ-ONLY reconstruction
-    of core's ``async_should_expose`` from the explicit exposure map + expose_new +
-    Core's domain defaults, matching the resolver; a fake in tests), the
-    injection point the cross-seam contract test aligns with the server's own
-    Assist result. The
-    production seam is read-only by design: core's own ``async_should_expose`` writes
-    computed defaults back, which this fast path must not do (see
-    :func:`_assist_should_expose`).
+    bool`` (:func:`_assist_should_expose` in production, core's read-only
+    ``async_get_should_expose``; a fake in tests), the injection point the
+    cross-seam contract test aligns with the server's own Assist result.
 
     ``should_expose_fn`` is consulted only when ``respect_assist_exposure`` is set,
     no AUTHORIZING allowlist is active, and ``assist_available`` is True. When the config

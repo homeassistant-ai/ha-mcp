@@ -108,6 +108,7 @@ function build(src, bindings) {
     if (b === 'any') return ANY;
     try { return req(b); } catch (e) {
       return new Proxy({}, { get: function (t, k) {
+        if (MODS[b] && k in MODS[b]) return MODS[b][k];
         var key = b + ':' + String(k);
         if (Object.prototype.hasOwnProperty.call(PURE, key)) return PURE[key];
         var needed = new Error('export-needed ' + key);
@@ -124,6 +125,7 @@ function build(src, bindings) {
 function lazy(id) {
   return new Proxy({}, { get: function (t, k) {
     if (typeof k !== 'string' || k === 'then' || k === '__esModule') return undefined;
+    if (MODS[id] && k in MODS[id]) return MODS[id][k];
     var key = id + ':' + k;
     if (Object.prototype.hasOwnProperty.call(PURE, key)) return PURE[key];
     var needed = new Error('export-needed ' + key);
@@ -560,15 +562,37 @@ class FrontendBuild:
 
     def run_expression(self, module_id: str, expr: str, *args: Any) -> Any:
         """Call a pure function expression written in ``module_id``'s source,
-        its imports and module locals bound, with JSON arguments."""
+        its imports and module locals bound, with JSON arguments. An import
+        read while it runs is taken from its own module (:meth:`_import`)."""
         key = f"{module_id}:{expr}"
         if key not in self._expressions:
             self._evaluate("export", self._module_body(module_id), expr, key)
             self._expressions.add(key)
-        out = self._js("apply", {"key": key, "args": [*args]})
-        if "error" in out:
-            raise ValueError(out["error"])
-        return out["value"]
+        for _ in range(40):
+            out = self._js("apply", {"key": key, "args": [*args]})
+            if "error" not in out:
+                return out["value"]
+            needed = out.get("export_needed")
+            if not needed:
+                raise ValueError(out["error"])
+            self._import(*needed)
+        raise ValueError("unresolved references")
+
+    def _import(
+        self, module_id: str, exported: str, importing: tuple[str, ...] = ()
+    ) -> None:
+        """Make ``exported`` readable by running its module's own factory, so it
+        keeps its closure. A module that cannot run, or that imports one of
+        ``importing``, gives only that export, evaluated on its own."""
+        for _ in range(40):
+            out = self._js("module", {"id": module_id})
+            if "error" not in out:
+                return
+            needed = out.get("export_needed")
+            if not needed or needed[0] in importing:
+                break
+            self._import(needed[0], needed[1], (*importing, module_id))
+        self._resolve_export(module_id, exported, {}, 0, inert_ok=False)
 
     def run_export(self, module_id: str, name: str, *args: Any) -> Any:
         """Call the export ``name`` of ``module_id`` with JSON arguments, or read

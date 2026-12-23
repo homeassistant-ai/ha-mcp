@@ -555,17 +555,18 @@ class Settings(BaseSettings):
         Field(False, alias="READ_ONLY_MODE")
     )
 
-    # Redact Secrets — opt-in secret redaction (issue #2157). When on,
-    # add-on option values whose schema entry carries ``format: password``
-    # and integration option fields marked secret or with a password selector are
-    # replaced with set/empty sentinels, as are webhook trigger ids and the
-    # backup encryption key (redaction_configs.py), and any tool response is
-    # scrubbed of secret values already seen while serving those surfaces (see
-    # redaction.py). Off by default; no redaction runs while off, with one
-    # deliberate exception: the sentinel write guards are unconditional, so
-    # a submitted value that is or contains a redaction marker is rejected
-    # even with the flag off — a marker captured while it was on must never
-    # overwrite a live credential.
+    # Redact Secrets — opt-in secret redaction (issue #2157). When on, add-on
+    # option values whose schema entry carries ``format: password`` and
+    # integration option fields marked secret or with a password selector are
+    # replaced with set/empty sentinels, as are webhook trigger ids, the backup
+    # encryption key and a default_code under any domain of an entity's
+    # options (redaction_configs.py), and any tool response is scrubbed of the option
+    # secrets and the backup key already seen while serving those surfaces, not
+    # of webhook ids or codes (see redaction.py). Off by default; no redaction
+    # runs while off, with one deliberate exception: the sentinel write guards
+    # are unconditional, so a submitted value that is or contains a redaction
+    # marker is rejected even with the flag off — a marker captured while it
+    # was on must never overwrite a live credential.
     redact_secrets: Annotated[bool, Setting(surface="feature", app=_ALL_FLAVORS)] = (
         Field(False, alias="REDACT_SECRETS")
     )

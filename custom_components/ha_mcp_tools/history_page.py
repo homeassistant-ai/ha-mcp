@@ -30,6 +30,9 @@ class _HistoryBundleError(ImportError):
 def _summarize_states() -> Callable[..., dict[str, Any]]:
     """Read the stdlib-only helper without unpacking the embedded server."""
     loader = zipimporter(str(BUNDLE / "server.whl" / "ha_mcp"))
+    # An update replaces the wheel before the restart; zipimport still holds the
+    # old wheel's directory if anything read it in this process.
+    loader.invalidate_caches()
     spec = loader.find_spec(f"{__package__}._bundled.ha_mcp.history_summary")
     if spec is None:
         raise ImportError("The bundled server wheel is missing history_summary.py")

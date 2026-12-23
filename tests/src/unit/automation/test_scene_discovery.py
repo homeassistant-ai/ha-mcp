@@ -14,9 +14,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import floor_registry as fr
 
 from custom_components.ha_mcp_tools.websocket_api import constants
 from ha_mcp._vendor.fastmcp import Client, FastMCP
@@ -27,6 +25,7 @@ from ha_mcp.tools.helpers import register_tool_methods
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._config_dir_yaml import setup_scenes
+from .._core_setup import set_up_domain
 
 _MOVIE = {
     "id": "17000001",
@@ -224,9 +223,11 @@ async def test_invalid_discovery_parameters_are_refused_before_reading(
 
 @pytest.mark.usefixtures("stored")
 async def test_component_inventory_pages_without_rest_states(
+    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """The component's page size is honoured page by page."""
+    """The component's page size is honoured page by page, for scenes alone."""
+    hass.states.async_set("light.lamp", "on")
     ws = await get_websocket_client(
         url=component_core_client.base_url,
         token=component_core_client.token,
@@ -253,6 +254,62 @@ async def test_component_inventory_pages_without_rest_states(
     assert [search["offset"] for search in searches] == [0, 1]
     assert all(search["limit"] == 1 for search in searches)
     assert all(search["search_types"] == ["entity"] for search in searches)
+
+
+@pytest.mark.parametrize(
+    "scenes", [{"stored": [_MOVIE]}, {"stored": [], "yaml_only": [_MOVIE]}]
+)
+async def test_the_component_searches_the_bodies_core_returns(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    scenes: dict[str, Any],
+) -> None:
+    """A query is ha_search's scene search, which also reads the body of a
+    scene in ``configuration.yaml``, so its total is exact."""
+    await setup_scenes(hass, **scenes)
+    _hue_scene(hass, entity_registry)
+    await set_up_domain(hass, "llm", {})
+    tools = ConfigSceneTools(component_core_client)
+
+    shallow = await tools.ha_config_get_scene(query="northern lights")
+    deep = await tools.ha_config_get_scene(
+        query="northern lights", search_in_config=True
+    )
+    named = await tools.ha_config_get_scene(query="movie", search_in_config=True)
+    by_key = await tools.ha_config_get_scene(query="17000001")
+
+    assert shallow["scenes"] == []
+    (row,) = deep["scenes"]
+    assert (row["entity_id"], row["match_in_config"]) == ("scene.movie", True)
+    assert deep["total_is_exact"] is True
+    assert [row["entity_id"] for row in named["scenes"]] == ["scene.movie"]
+    assert [row["entity_id"] for row in by_key["scenes"]] == ["scene.movie"]
+
+
+@pytest.mark.parametrize("query", ["Straße", "strasse"])
+@pytest.mark.parametrize(
+    "entities",
+    [
+        {"light.desk": {"state": "on", "effect": "Straße"}},
+        {"light.strasse_lampe": "on"},
+    ],
+)
+async def test_the_component_searches_sharp_s_and_ss_alike(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entities: dict[str, Any],
+    query: str,
+) -> None:
+    """Core turns the name ``Straße Lampe`` into the entity ID ``strasse_lampe``."""
+    await setup_scenes(hass, [{**_MOVIE, "entities": entities}])
+    await set_up_domain(hass, "llm", {})
+
+    found = await ConfigSceneTools(component_core_client).ha_config_get_scene(
+        query=query, search_in_config=True
+    )
+
+    assert [row["entity_id"] for row in found["scenes"]] == ["scene.movie"]
 
 
 @pytest.mark.usefixtures("stored")
@@ -286,23 +343,16 @@ async def test_without_the_component_the_inventory_comes_from_rest(
 @pytest.mark.usefixtures("stored")
 @pytest.mark.legacy_component_fallback
 async def test_partial_component_inventory_falls_back_to_rest(
-    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
-    area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
 ) -> None:
     """A registry the component cannot read makes its search partial; the
     tool must not take that page as the whole inventory."""
-    floor = floor_registry.async_create("Ground")
-    area = area_registry.async_create("Living", floor_id=floor.floor_id)
-    entity_registry.async_update_entity("scene.movie", area_id=area.id)
-
     with (
         patch.object(
-            fr.FloorRegistry,
-            "async_get_floor",
-            side_effect=RuntimeError("floor registry unavailable"),
+            entity_registry,
+            "async_get",
+            side_effect=RuntimeError("entity registry unavailable"),
         ),
         _spy(component_core_client, "get_states") as states,
     ):

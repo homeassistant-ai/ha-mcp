@@ -138,6 +138,7 @@ async def test_a_non_admin_is_refused_every_command(
         ("ha_mcp_tools/registry_fields", {"registry": "area", "item_id": "x"}),
         ("ha_mcp_tools/call_event", {"event_type": "probe_event"}),
         ("ha_mcp_tools/integration_search", {"search": {"query": "hue"}}),
+        ("ha_mcp_tools/name_search", {"search": {"query": "kitchen", "type": "area"}}),
         ("ha_mcp_tools/llm_tool_call", {"api": "assist", "tool": "x", "args": {}}),
         ("ha_mcp_tools/hidden_entities", {"visibility": {}}),
         ("ha_mcp_tools/exposure_settings", {}),
@@ -167,7 +168,6 @@ async def test_an_admin_can_read_component_results(
             "ha_mcp_tools/search",
             {"query": "kitchen"},
             {
-                "exact": True,
                 "include_hidden": True,
                 "include_config": False,
                 "limit": DEFAULT_LIMIT,

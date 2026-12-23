@@ -545,6 +545,7 @@ class TestParameterRedaction:
         secrets = {
             "token": "tok-1",
             "password": "pw-2",
+            "code": "VALIDATION_FAILED",  # readable only in an error
             "secret": "sec-3",
             "api_key": "key-4",
         }

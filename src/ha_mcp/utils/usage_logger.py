@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+from ..errors import ErrorCode
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -325,6 +326,8 @@ def preserve_startup_collector() -> Iterator[None]:
 _SENSITIVE_PARAM_KEYS = frozenset(
     {
         "code",
+        # A lock's or alarm panel's code in its entity options.
+        "default_code",
         "pin",
         "password",
         "passwd",
@@ -363,7 +366,14 @@ def _is_sensitive_key(key: Any) -> bool:
     return lowered in _SENSITIVE_PARAM_KEYS or lowered.endswith(_SENSITIVE_KEY_SUFFIXES)
 
 
-def _redact_parameters(value: Any, _depth: int = 0) -> Any:
+def _is_error_code(key: Any, value: Any) -> bool:
+    """Whether this ``code`` is one of HA-MCP's own error codes, not a door code."""
+    return key == "code" and isinstance(value, str) and value in ErrorCode
+
+
+def _redact_parameters(
+    value: Any, _depth: int = 0, *, error_codes: bool = False
+) -> Any:
     """Return a copy of ``value`` with sensitive values masked by key name.
 
     Never mutates the input: it is the live tool ``kwargs`` dict, still
@@ -377,13 +387,17 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     the container it encodes. Any other text that names a sensitive key as a
     JSON member, such as a truncated or otherwise malformed object, is left
     out whole, because its value cannot be told apart from the rest.
+
+    ``error_codes`` keeps HA-MCP's own error codes readable, for an error's data.
     """
     if _depth > _MAX_REDACT_DEPTH:
         return _REDACTED_VALUE
     if isinstance(value, str):
         if _JSON_CONTAINER_START.match(value):
             try:
-                return _redact_parameters(json.loads(value), _depth + 1)
+                return _redact_parameters(
+                    json.loads(value), _depth + 1, error_codes=error_codes
+                )
             except ValueError, RecursionError:
                 pass
         if any(_is_sensitive_key(name) for name in _QUOTED_MEMBER_NAME.findall(value)):
@@ -394,12 +408,16 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
             key: (
                 _REDACTED_VALUE
                 if _is_sensitive_key(key)
-                else _redact_parameters(item, _depth + 1)
+                and not (error_codes and _is_error_code(key, item))
+                else _redact_parameters(item, _depth + 1, error_codes=error_codes)
             )
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return [_redact_parameters(item, _depth + 1) for item in value]
+        return [
+            _redact_parameters(item, _depth + 1, error_codes=error_codes)
+            for item in value
+        ]
     if value is None or isinstance(value, (int, float, bool)):
         return value
     # Entries are dumped as JSON (log file, ha_report_issue); keep odd objects
@@ -436,6 +454,23 @@ def _names_only(
         else _REDACTED_VALUE
         for name, value in parameters.items()
     }
+
+
+def _masked_error(message: str) -> str:
+    """A structured error's text with the data beside its ``error`` object
+    masked as the parameters are, except that HA-MCP's own error codes stay
+    readable; the ``error`` object stays whole."""
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return message
+    if not isinstance(body, dict):
+        return message
+    masked = {
+        key: value if key == "error" else _redact_parameters(value, error_codes=True)
+        for key, value in body.items()
+    }
+    return message if masked == body else json.dumps(masked, indent=2, default=str)
 
 
 def _error_codes(message: str) -> str:
@@ -621,6 +656,7 @@ class UsageLogger:
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
             redacted_parameters = _redact_parameters(parameters)
+            error_message = error_message and _masked_error(error_message)
             if shown := _NAMES_ONLY_TOOLS.get(tool_name):
                 # After the masking, which parses an object sent as a JSON string.
                 redacted_parameters = _names_only(redacted_parameters, shown)

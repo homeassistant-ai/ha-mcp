@@ -52,6 +52,14 @@ async def call_core_tool(
     hass: HomeAssistant, context: Context, tool: str, args: dict[str, Any]
 ) -> tuple[bool, dict[str, Any]]:
     """Core's tool answer: ``(True, answer)`` or ``(False, error data)``."""
+    (answer,) = await call_core_tool_each(hass, context, tool, [args])
+    return answer
+
+
+async def call_core_tool_each(
+    hass: HomeAssistant, context: Context, tool: str, args_list: list[dict[str, Any]]
+) -> list[tuple[bool, dict[str, Any]]]:
+    """Core's answer to each call of one tool, all from one instance of Core's API."""
     import probatio
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import llm
@@ -60,12 +68,19 @@ async def call_core_tool(
         api = await llm.async_get_api(
             hass, llm.LLM_API_HOME_ASSISTANT, llm_context(hass, context)
         )
-        result = await api.async_call_tool(
-            llm.ToolInput(tool_name=tool, tool_args=args)
-        )
     except (HomeAssistantError, probatio.Invalid) as err:
-        return False, _raised(err)
-    return not (result.error or "error" in result.data), dict(result.data)
+        return [(False, _raised(err))] * len(args_list)
+
+    async def answer(args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+        try:
+            result = await api.async_call_tool(
+                llm.ToolInput(tool_name=tool, tool_args=args)
+            )
+        except (HomeAssistantError, probatio.Invalid) as err:
+            return False, _raised(err)
+        return not (result.error or "error" in result.data), dict(result.data)
+
+    return [await answer(args) for args in args_list]
 
 
 async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -101,23 +116,25 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     return {"result": {"data": result.data, "error": result.error}}
 
 
-async def _integration_search(
-    hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
-    ok, answer = await call_core_tool(
-        hass, msg["ha_mcp_context"], "config__search_integrations", msg["search"]
+def _core_search(name: str, tool: str) -> ComponentCommand:
+    """The command that runs one of Core's tools with ``search`` as its arguments."""
+
+    async def search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+        ok, answer = await call_core_tool(
+            hass, msg["ha_mcp_context"], tool, msg["search"]
+        )
+        return {"ok": ok, "answer" if ok else "error": answer}
+
+    return ComponentCommand(
+        name=name,
+        schema={vol.Required("search"): dict},
+        handler=search,
     )
-    return {"ok": ok, "answer" if ok else "error": answer}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
-    ComponentCommand(
-        name="integration_search",
-        schema={
-            vol.Required("search"): dict,
-        },
-        handler=_integration_search,
-    ),
+    _core_search("integration_search", "config__search_integrations"),
+    _core_search("name_search", "search__search"),
     ComponentCommand(
         name="llm_tool_call",
         schema={

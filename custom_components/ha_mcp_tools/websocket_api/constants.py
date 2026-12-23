@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 from homeassistant.generated.config_flows import FLOWS
 
 from ..oauth_redirect_allowlist import MAX_OAUTH_CALLBACK_LENGTH, MAX_OAUTH_CALLBACKS
@@ -16,8 +14,6 @@ __all__ = [
     "DEFAULT_LIMIT",
     "ENTITY_COMPONENTS_KEY",
     "FLOW_HELPER_DOMAINS",
-    "FUZZY_THRESHOLD",
-    "HIDDEN_SCORE_PENALTY",
     "LIMITS",
     "MAX_OAUTH_CALLBACK_LENGTH",
     "MAX_OAUTH_CALLBACKS",
@@ -31,7 +27,6 @@ __all__ = [
     "SEARCH_TYPE_SCENE",
     "SEARCH_TYPE_SCRIPT",
     "WS_API_PREFIX",
-    "_SPLIT_RE",
 ]
 
 # --- Wire contract -----------------------------------------------------------
@@ -65,11 +60,6 @@ CALL_SERVICE_DEFAULT_TIMEOUT = 10.0
 CALL_SERVICE_MAX_TIMEOUT = 60.0
 
 
-# Fuzzy floor + hidden penalty, mirrored from the server so the two scorers do
-# not drift (guarded by the golden parity test).
-FUZZY_THRESHOLD = 70
-HIDDEN_SCORE_PENALTY = 20
-
 # --- Search surfaces ---------------------------------------------------------
 SEARCH_TYPE_ENTITY = "entity"
 SEARCH_TYPE_AUTOMATION = "automation"
@@ -85,7 +75,7 @@ ALL_SEARCH_TYPES = [
     SEARCH_TYPE_HELPER,
     SEARCH_TYPE_CONFIG_ENTRY,
 ]
-# raw_config surfaces reached via each domain's EntityComponent in hass.data.
+# Searched in the configurations Core's own tools return.
 CONFIG_SEARCH_TYPES = (
     SEARCH_TYPE_AUTOMATION,
     SEARCH_TYPE_SCRIPT,
@@ -102,5 +92,3 @@ FLOW_HELPER_DOMAINS = frozenset(FLOWS["helper"])
 # ``entity_component.DATA_INSTANCES``), so this is how each entity's ``_config``
 # is reached for a helper outside the storage. See :func:`_entity_configs`.
 ENTITY_COMPONENTS_KEY = "entity_components"
-
-_SPLIT_RE = re.compile(r"[._\-\s]+")

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, NamedTuple, NoReturn
 
 from ..errors import ErrorCode, create_error_response
-from .component_api import ask_component, component_absent
+from .component_api import ask_component, component_absent, core_tool_answer
 from .component_helper_collections import storage_helper_types
 from .flow_translations import configured_language, fetch_flow_strings
 from .helper_flows import integration_descriptions
@@ -145,16 +145,7 @@ async def search_integrations(client: Any, **search: Any) -> dict[str, Any]:
                 f"through the ha_mcp_tools custom component, which {state}.",
             )
         )
-    if not reply["ok"]:
-        error = reply["error"]
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_FAILED,
-                str(error.get("error_text") or error.get("error")),
-                context={"core_error": error},
-            )
-        )
-    return {"success": True, **reply["answer"]}
+    return {"success": True, **core_tool_answer(reply)}
 
 
 def refuse_without_catalog(parameter: str) -> NoReturn:

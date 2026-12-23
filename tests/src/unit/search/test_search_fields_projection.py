@@ -531,9 +531,11 @@ async def test_result_fields_narrows_each_record_only(
 
 @pytest.mark.usefixtures("config", "home")
 async def test_unknown_result_fields_key_is_rejected(search: Any) -> None:
-    """An unknown key is refused instead of projecting every record to ``{}``."""
-    with pytest.raises(ToolError, match="Unknown result_fields"):
+    """An unknown key is refused instead of projecting every record to ``{}``,
+    naming the component a registry field would need."""
+    with pytest.raises(ToolError, match="Unknown result_fields") as excinfo:
         await search(query="light", result_fields=["nonexistent_key"])
+    assert "need a current ha_mcp_tools component" in str(excinfo.value)
 
 
 @pytest.mark.usefixtures("config", "home")
