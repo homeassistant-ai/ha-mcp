@@ -70,34 +70,19 @@ def _sync_after_master_moved(tmp_path: Path, moved: str) -> tuple[str, Path]:
     # A push into a checked-out branch is refused.
     _git(remote, "checkout", "-q", "--detach")
 
-    def render(text: str) -> str:
-        return text.replace("${{ github.repository }}", "o/r").replace(
-            "${{ needs.compute.outputs.base }}", base
-        )
-
     steps = _DATA["jobs"]["push"]["steps"]
     (checkout,) = [s for s in steps if s.get("uses", "").startswith("actions/checkout")]
     (push,) = [s for s in steps if s.get("name") == "Verify, apply, commit, push"]
     clone = tmp_path / "clone"
-    clone.mkdir()
-    _git(clone, "init", "-q")
+    url = remote.as_uri()
+    instead_of = f"url.{url}.insteadOf=https://x-access-token:t@github.com/o/r.git"
+    ref = checkout["with"]["ref"]
     _git(
-        clone,
-        "fetch",
-        "-q",
-        "--depth=1",
-        remote.as_uri(),
-        render(checkout["with"]["ref"]),
+        tmp_path, "clone", "-q", "--depth=1", "-b", ref, "-c", instead_of, url, "clone"
     )
-    _git(clone, "checkout", "-q", "FETCH_HEAD")
-    _git(
-        clone,
-        "config",
-        f"url.{remote.as_uri()}.insteadOf",
-        "https://x-access-token:t@github.com/o/r.git",
-    )
+    script = push["run"].replace("${{ github.repository }}", "o/r")
     result = subprocess.run(
-        ["bash", "--noprofile", "--norc", "-e", "-c", render(push["run"])],
+        ["bash", "--noprofile", "--norc", "-e", "-c", script],
         cwd=clone,
         check=False,
         env={

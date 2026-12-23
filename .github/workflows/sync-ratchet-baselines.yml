@@ -47,7 +47,6 @@ jobs:
     timeout-minutes: 15
     outputs:
       have_patch: ${{ steps.export.outputs.have_patch }}
-      base: ${{ steps.export.outputs.base }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -77,7 +76,6 @@ jobs:
     - name: Export the baselines as a patch
       id: export
       run: |
-        echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
         git add tests/src/unit/module_size_baseline.json tests/src/unit/duplicate_code_baseline.json tests/src/unit/native_contract_baseline.json
         if git diff --staged --quiet; then
           echo "No baseline changes to sync."
@@ -137,11 +135,12 @@ jobs:
           exit 1
         fi
 
-    # The commit the compute job read, so the patch applies to exactly the
-    # files it was computed from.
+    # master as it is now, not the commit that started this run: the dev app
+    # publish of the same merge usually holds the group first and commits its
+    # version (#3501).
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        ref: ${{ needs.compute.outputs.base }}
+        ref: master
         persist-credentials: false
 
     - name: Download patch
@@ -152,12 +151,27 @@ jobs:
 
     - name: Verify, apply, commit, push
       # Runs only git and coreutils on a fresh clone: no project code, no
-      # hooks. Values computed from an older tree must never land on a newer
-      # one (a file there can be larger than an entry lowered here), so a
-      # moved master is not rebased onto: the next sync on master redoes it.
+      # hooks. Values computed from an older tree must never land on newer
+      # inputs (a file there can be larger than an entry lowered here), so
+      # nothing is pushed once one changed: the next sync on master redoes it.
       env:
         PUSH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN }}
       run: |
+        remote="https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
+        # GITHUB_SHA is the commit the compute job checked out. The paths are
+        # this workflow's trigger filter plus the baselines themselves.
+        git fetch --depth=1 "$remote" "$GITHUB_SHA"
+        changed=$(git diff --name-only "$GITHUB_SHA" HEAD -- \
+          '*.py' '*.js' '*.mjs' '*.ts' '*.astro' pyproject.toml uv.lock \
+          tests/src/unit/native_contract_exceptions.yml \
+          tests/src/unit/module_size_baseline.json \
+          tests/src/unit/duplicate_code_baseline.json \
+          tests/src/unit/native_contract_baseline.json)
+        if [ -n "$changed" ]; then
+          echo "$changed"
+          echo "::warning::The files above changed on master after the baselines were computed; the next sync on master lowers them from its own files."
+          exit 0
+        fi
         patch="$RUNNER_TEMP/ratchet-baselines.patch"
         # Patch forms that hide a path from every listing: rename/copy
         # records name only their destination, and a headerless rename has
@@ -167,14 +181,14 @@ jobs:
           echo "::error::patch contains rename/copy records; refusing."
           exit 1
         fi
-        if grep '^diff --git ' "$patch" | grep -qvE '^diff --git a/(.+) b/\1$'; then
+        if grep '^diff --git ' "$patch" | grep -qv '^diff --git a/\(..*\) b/\1$'; then
           echo "::error::patch has a diff header whose a/ and b/ sides differ (disguised rename); refusing."
           exit 1
         fi
         git apply --index "$patch"
         # The authoritative allowlist runs after apply, where git has resolved
         # both sides of every change.
-        git diff --staged --name-only --no-renames > /tmp/staged-files
+        git diff --staged --name-only --no-renames > "$RUNNER_TEMP/staged-files"
         while IFS= read -r f; do
           case "$f" in
             tests/src/unit/module_size_baseline.json) ;;
@@ -185,12 +199,11 @@ jobs:
               exit 1
               ;;
           esac
-        done < /tmp/staged-files
+        done < "$RUNNER_TEMP/staged-files"
         git diff --staged --raw --no-renames | awk '$2 != "100644" && $2 != "000000" {bad=1} END {exit bad}'
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         git commit -m "chore(internal): sync ratchet baselines after merge [skip ci]"
-        remote="https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
         if out=$(git push "$remote" HEAD:master 2>&1); then
           echo "$out"
           echo "Synced ratchet baselines."
@@ -198,7 +211,7 @@ jobs:
         fi
         echo "$out" >&2
         if grep -qE 'non-fast-forward|fetch first' <<<"$out"; then
-          echo "::warning::master moved after the baselines were computed; the next sync on master lowers them from its own files."
+          echo "::warning::master moved during the push; the next sync on master lowers them from its own files."
           exit 0
         fi
         echo "::error::Push failed for a reason other than master moving."
