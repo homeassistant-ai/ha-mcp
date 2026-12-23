@@ -447,8 +447,8 @@ class SystemTools:
                     "Comma-separated extra sections: 'repairs' (Repair items with "
                     "the data the Repairs page reads and, with the HA-MCP component, "
                     "Core's title and description, and a statistics repair's "
-                    "statistics_issue: its text and ha_manage_logs fixes; active "
-                    "only unless include_dismissed_repairs=True); "
+                    "statistics_issue: its text (ICU messages with any values) "
+                    "and fixes; active only unless include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
                     "complete device records); "
@@ -897,7 +897,7 @@ class SystemTools:
         statistics repair's ``statistics_issue``); without it ``frozen_repairs``,
         ``dismissed_count`` counting the dismissed. Both omit dismissed ones
         unless ``include_dismissed``. Core's raise is the section's ``error``,
-        a failed ``core_repairs`` call the tool's, a failed statistics read a warning.
+        a failed component command the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:

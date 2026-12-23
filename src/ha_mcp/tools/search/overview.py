@@ -7,7 +7,6 @@ import logging
 from dataclasses import dataclass
 from typing import Any, cast
 
-from ..._vendor.fastmcp.exceptions import ToolError
 from ...client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
@@ -25,7 +24,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..core_contract import overview_insights
-from ..helpers import core_error_message, extract_tool_error_message, read_or_warn
+from ..helpers import core_error_message, read_or_warn
 from ..no_component import no_component_only
 from ..util_helpers import (
     core_config,
@@ -159,12 +158,7 @@ class OverviewMixin(SearchToolsBase):
         if "system_info" in requested_fields:
             await self._fetch_system_info(result, detail_level, with_core_config=True)
         if requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
-            if include_notifications:
-                await self._fetch_notifications(result)
-            else:
-                result.setdefault("warnings", []).append(
-                    "notifications omitted: include_notifications=False"
-                )
+            await self._fetch_notifications(result, include_notifications)
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
             await self._fetch_repairs(result, include_dismissed_repairs)
         if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
@@ -234,26 +228,17 @@ class OverviewMixin(SearchToolsBase):
     ) -> None:
         """Attach ``ai_insights`` and ``home_summaries``, the installed frontend's
         own rules run by the component on the entities the visibility filter
-        leaves; when they cannot be read, a warning says why and the rest of the
-        overview stands, as ``include_energy_suggestions`` keeps the energy
-        preferences. Each summary's ``entity_ids`` stop at the overview's
-        per-domain entity cap; ``count`` counts them all. ``domains_filter``
-        narrows ``ai_insights`` only: a summary can span several domains. A
-        warning the overview already gave is not repeated."""
+        leaves. Without a component, or with a frontend that lacks the rules, a
+        warning says so; a component that fails is the tool's error. Each
+        summary's ``entity_ids`` stop at the overview's per-domain entity cap;
+        ``count`` counts them all. ``domains_filter`` narrows ``ai_insights``
+        only: a summary can span several domains. A warning the overview already
+        gave is not repeated."""
         warnings: list[str] = []
         active, visibility, _ = await component_visibility_state()
         if active and visibility is None:
             warnings.append(VISIBILITY_UNLOADED_WARNING)
-        try:
-            listing = await overview_insights(
-                self._client, visibility if active else None
-            )
-        except ToolError as err:
-            logger.warning("Overview insights failed", exc_info=True)
-            listing = {
-                "status": "unavailable",
-                "reason": extract_tool_error_message(err),
-            }
+        listing = await overview_insights(self._client, visibility if active else None)
         warnings.extend(listing.get("warnings", []))
         if listing["status"] == "available":
             cap = self._smart_tools._resolve_overview_display_opts(
@@ -273,8 +258,14 @@ class OverviewMixin(SearchToolsBase):
         given = result.get("warnings", [])
         merge_visibility_warnings(result, [w for w in warnings if w not in given])
 
-    async def _fetch_notifications(self, result: dict[str, Any]) -> None:
-        """Attach Core's ``persistent_notification/get`` rows, warning on failure."""
+    async def _fetch_notifications(self, result: dict[str, Any], include: bool) -> None:
+        """Attach Core's ``persistent_notification/get`` rows, warning on failure
+        and when ``include_notifications=False`` leaves out what was asked for."""
+        if not include:
+            result.setdefault("warnings", []).append(
+                "notifications omitted: include_notifications=False"
+            )
+            return
         result["notification_count"] = 0
         result["notifications"] = []
         refused: list[str] = []
@@ -306,7 +297,8 @@ class OverviewMixin(SearchToolsBase):
 
         With the component they are Core's own ``repairs__get_issues`` answer,
         whole: Core leaves the dismissed ("ignored") ones out unless asked for
-        and translates each title and description. Without it, a frozen route,
+        and translates each title and description; a statistics repair also gets
+        the frontend's ``statistics_issue``. Without it, a frozen route,
         they are Core's ``repairs/list_issues`` rows without the texts and a
         warning says so; the dismissed ones are left out unless asked for, as
         on the Repairs page, and ``dismissed_repair_count`` counts them. A
@@ -428,8 +420,10 @@ class OverviewMixin(SearchToolsBase):
         ``prefetched`` is the component's slices (``_build_overview_slices``);
         ``None`` fetches the entity data from Core. System info (REST
         ``/api/config``, also the summary's version) and notifications are read
-        from Core either way, the repairs through ``core_repairs``, each only
-        when ``fields=`` asks for its keys.
+        from Core either way, the repairs through ``core_repairs``. The URLs in
+        use (``core_config``), ``ai_insights`` and ``home_summaries``
+        (``overview_insights``) need the component. Each is read only when
+        ``fields=`` asks for its keys.
         """
         wanted = inputs.requested_fields
 
@@ -454,8 +448,11 @@ class OverviewMixin(SearchToolsBase):
                 inputs.detail_level,
                 with_core_config=asked(frozenset({"system_info"})),
             )
-        if inputs.include_notifications and asked(_OVERVIEW_NOTIFICATION_FIELDS):
-            await self._fetch_notifications(result)
+        # Warn of omitted notifications only when fields= names them.
+        if asked(_OVERVIEW_NOTIFICATION_FIELDS) and (
+            inputs.include_notifications or wanted is not None
+        ):
+            await self._fetch_notifications(result, inputs.include_notifications)
         if asked(_OVERVIEW_REPAIR_FIELDS):
             await self._fetch_repairs(result, inputs.include_dismissed_repairs)
         if asked(_OVERVIEW_INSIGHT_FIELDS):

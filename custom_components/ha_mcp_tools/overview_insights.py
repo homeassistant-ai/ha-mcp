@@ -10,7 +10,9 @@ rules, run from the installed build on Core's data:
   (``src/common/const.ts``);
 * ``home_summaries``: for each summary of the Home dashboard with entity
   filters (``HOME_SUMMARIES_FILTERS``), the entities the frontend's
-  ``findFilteredEntities`` selects with them.
+  ``findFilteredEntities`` selects with them; for ``light``, without the light
+  groups that have a listed member (``filterGroupsWithListedMembers``), as the
+  dashboard's Lights card leaves them out.
 
 With the server's ``visibility`` wire, the entities it hides are left out of
 Core's data before the rules run, as ``search`` leaves them out.
@@ -29,11 +31,11 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
-from homeassistant.helpers.json import json_bytes
 from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
+from .websocket_api.registries import _area_row
 from .websocket_api.registry import _resolve_registries
 from .websocket_api.search import _search_hidden, _visibility_param_schema
 
@@ -42,55 +44,42 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-# The module of SPECIAL_TOGGLE_ACTIONS and getToggleAction; canToggleDomain
-# imports it and returns whether both actions are among the domain's services.
-_TOGGLE_ACTION_MARKERS = ("close_valve", "open_cover", "unlock")
-_CAN_TOGGLE_MARKER = ",!1);return"
-_SENSOR_ENTITIES_MARKER = '"calendar","camera"'
-_SUMMARY_FILTER_MARKERS = ('domain:"person"', 'media_player",entity_category:"none"')
-_FIND_MARKERS = ("hidden_platform", "hidden_domains", "Object.keys(")
 _FIND_RE = re.compile(r"Object\.keys\([\w$]+\.states\)")
+# Each rule's source file in the frontend, and what tells its export there from
+# the file's others.
+_RULES: dict[str, tuple[str, Callable[[str], bool]]] = {
+    "can_toggle": ("src/common/entity/can_toggle_domain.ts", lambda d: True),
+    "sensors": (
+        "src/common/const.ts",
+        lambda d: d.startswith("[") and '"calendar","camera"' in d,
+    ),
+    "summaries": (
+        "src/panels/lovelace/strategies/home/helpers/home-summaries.ts",
+        lambda d: 'domain:"person"' in d,
+    ),
+    "find": (
+        "src/common/entity/entity_filter.ts",
+        lambda d: _FIND_RE.search(d) is not None,
+    ),
+    "ungrouped": ("src/data/group.ts", lambda d: "=new Set(" in d),
+}
 NOT_FOUND = (
     "The installed frontend's entity rules were not found, so ai_insights "
     "and home_summaries are left out"
 )
 
 
-def _export(
-    build: FrontendBuild, module_id: str, test: Callable[[str], bool]
-) -> tuple[str, str] | None:
-    """``module_id`` and the name of its one export whose code passes ``test``;
-    None when the frontend's layout has changed."""
-    names = [n for n, d in build.export_definitions(module_id).items() if test(d)]
-    return (module_id, names[0]) if len(names) == 1 else None
-
-
 def _exports(build: FrontendBuild) -> dict[str, tuple[str, str]] | None:
-    """Each rule's module and export name."""
-    toggle_actions = build.module_containing(*_TOGGLE_ACTION_MARKERS)
-    can_toggle = toggle_actions and build.module_containing(
-        f"({toggle_actions})", _CAN_TOGGLE_MARKER
-    )
-    sensors = build.module_containing(_SENSOR_ENTITIES_MARKER)
-    summaries = build.module_containing(*_SUMMARY_FILTER_MARKERS)
-    find = build.module_containing(*_FIND_MARKERS)
-    if not (can_toggle and sensors and summaries and find):
-        return None
-    located = {
-        "can_toggle": _export(
-            build, can_toggle, lambda d: _CAN_TOGGLE_MARKER in d and " in " in d
-        ),
-        "sensors": _export(
-            build, sensors, lambda d: d.startswith("[") and _SENSOR_ENTITIES_MARKER in d
-        ),
-        "summaries": _export(
-            build, summaries, lambda d: _SUMMARY_FILTER_MARKERS[0] in d
-        ),
-        "find": _export(build, find, lambda d: _FIND_RE.search(d) is not None),
-    }
-    if None in located.values():
-        return None
-    return {rule: found for rule, found in located.items() if found}
+    """Each rule's module and export name; None when the frontend's layout has
+    changed."""
+    located = {}
+    for rule, (source, test) in _RULES.items():
+        module_id = build.module_at(source)
+        name = build.export_where(module_id, test) if module_id else None
+        if module_id is None or name is None:
+            return None
+        located[rule] = (module_id, name)
+    return located
 
 
 def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
@@ -100,6 +89,17 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
     domains = sorted({split_entity_id(entity_id)[0] for entity_id in data["states"]})
     sensor_domains = build.run_export(*located["sensors"])
     filters = build.run_export(*located["summaries"])
+    # Alerts counts the card's configured alert entities and energy reads the
+    # energy collection; neither has entity filters.
+    summaries = {
+        summary: build.run_export(*located["find"], data["sources"], summary_filters)
+        for summary, summary_filters in filters.items()
+        if summary_filters
+    }
+    if "light" in summaries:
+        summaries["light"] = build.run_export(
+            *located["ungrouped"], summaries["light"], data["states"]
+        )
     return {
         "status": "available",
         "ai_insights": {
@@ -110,24 +110,19 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
             ],
             "monitoring_sensors": [d for d in domains if d in sensor_domains],
         },
-        # Alerts counts the card's configured alert entities and energy reads
-        # the energy collection; neither has entity filters.
-        "home_summaries": {
-            summary: build.run_export(
-                *located["find"], data["sources"], summary_filters
-            )
-            for summary, summary_filters in filters.items()
-            if summary_filters
-        },
+        "home_summaries": summaries,
     }
 
 
 def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
-    """The fields of ``hass.entities`` the frontend's entity filter reads. The
-    frontend maps Core's display rows to ``hass.entities`` inline in its app
-    entry, with no export to run, so this names the fields it reads."""
+    """The fields of ``hass.entities`` the rules here and in
+    ``statistics_issues`` read. The frontend maps Core's display rows to
+    ``hass.entities`` inline in its app entry, with no export to run, so this
+    names the fields it reads."""
     entity = {
         "entity_id": entry.entity_id,
+        "name": entry.entity_name,
+        "next_name_part": entry.next_name_part,
         "device_id": entry.device_id,
         "area_id": entry.area_id,
         "labels": sorted(entry.labels),
@@ -138,48 +133,53 @@ def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
     return {key: value for key, value in entity.items() if value is not None}
 
 
-def _inputs(hass: HomeAssistant, hidden: set[str]) -> dict[str, Any]:
-    """What the frontend hands its rules, read from Core, without the
-    ``hidden`` entities."""
+def frontend_sources(hass: HomeAssistant, entity_ids: set[str]) -> dict[str, Any]:
+    """The states, entities, devices, areas and floors of the frontend's
+    ``hass``, read from Core, with only the ``entity_ids`` of the first two."""
     from homeassistant.components.config.floor_registry import (
         _entry_dict as floor_row,
     )
 
-    states = {
-        state.entity_id: json_loads(state.as_dict_json)
-        for state in hass.states.async_all()
-        if state.entity_id not in hidden
-    }
     registry = dr.async_get(hass)
-    devices = {
-        device.id: json_loads(device.json_repr)
-        for device in [*registry.devices, *registry.child_devices]
-        if device.json_repr is not None
-    }
     return {
-        "states": states,
+        "states": {
+            state.entity_id: json_loads(state.as_dict_json)
+            for state in hass.states.async_all()
+            if state.entity_id in entity_ids
+        },
+        "entities": {
+            entry.entity_id: _entity(entry)
+            for entry in er.async_get(hass).entities.values()
+            if entry.entity_id in entity_ids
+        },
+        "devices": {
+            device.id: json_loads(device.json_repr)
+            for device in [*registry.devices, *registry.child_devices]
+            if device.json_repr is not None
+        },
+        # The rows Core's area and floor list commands send the frontend.
+        "areas": {
+            area.id: _area_row(area) for area in ar.async_get(hass).async_list_areas()
+        },
+        "floors": {
+            floor.floor_id: floor_row(floor)
+            for floor in fr.async_get(hass).async_list_floors()
+        },
+    }
+
+
+def _inputs(hass: HomeAssistant, hidden: set[str]) -> dict[str, Any]:
+    """What the frontend hands its rules, read from Core, without the
+    ``hidden`` entities."""
+    known = {*hass.states.async_entity_ids(), *er.async_get(hass).entities}
+    sources = frontend_sources(hass, known - hidden)
+    return {
+        "states": sources["states"],
         "services": {
             domain: {service: {} for service in services}
             for domain, services in hass.services.async_services().items()
         },
-        "sources": {
-            "states": states,
-            "entities": {
-                entry.entity_id: _entity(entry)
-                for entry in er.async_get(hass).entities.values()
-                if entry.entity_id not in hidden
-            },
-            "devices": devices,
-            # The rows Core's area and floor list commands send the frontend.
-            "areas": {
-                area.id: json_loads(json_bytes(area.json_fragment))
-                for area in ar.async_get(hass).async_list_areas()
-            },
-            "floors": {
-                floor.floor_id: floor_row(floor)
-                for floor in fr.async_get(hass).async_list_floors()
-            },
-        },
+        "sources": sources,
     }
 
 

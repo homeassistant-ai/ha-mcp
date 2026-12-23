@@ -346,6 +346,23 @@ async def test_domains_field_warns_and_skips_the_full_collection(
     full_collection.assert_not_awaited()
 
 
+async def test_requested_notifications_warn_when_disabled_beside_entity_keys(
+    tools: SearchTools,
+) -> None:
+    """An entity key in ``fields`` takes the other route, which says so too; the
+    whole overview, where nobody named the notifications, does not."""
+    omitted = "notifications omitted: include_notifications=False"
+
+    result = await tools.ha_get_overview(
+        fields=["system_summary", "notification_count"], include_notifications=False
+    )
+    whole = await tools.ha_get_overview(include_notifications=False)
+
+    assert "notification_count" not in result
+    assert omitted in result["warnings"]
+    assert omitted not in whole.get("warnings", [])
+
+
 async def test_requested_notifications_warn_when_disabled(
     tools: SearchTools, sent: AsyncMock, full_collection: AsyncMock
 ) -> None:

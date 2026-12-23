@@ -639,13 +639,20 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         (internal_url_in_use, external_url_in_use), ai_insights names the domains
         the frontend can toggle and its sensor domains, home_summaries gives,
         for each Home dashboard summary that has entity filters, the count and
-        entity_ids of the entities those filters select (all of them, not only
-        those in the state the summary card counts; entity_ids capped like the
-        entities per domain), and a statistics repair carries
-        statistics_issue, the frontend's text and fixes, each fix an
-        ha_manage_logs call. ai_insights and home_summaries need the component.
-        Use 'minimal' (default) for most queries. Domain counts and states_summary
-        are always complete regardless of entity pagination.
+        entity_ids of the entities the dashboard selects, whatever their state
+        (the summary card counts only some states), and a statistics repair
+        carries statistics_issue, the frontend's strings, each an ICU message
+        ("text") with the "values" for its placeholders, if any, and its fixes,
+        each an ha_manage_logs call.
+
+        Do not use this tool to inspect a known entity or a narrow set of entities.
+        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
+        ha_search with a domain or area filter. An unprojected overview collects
+        system-wide state, service, and registry data and can be expensive on large
+        Home Assistant installations.
+
+        Use it for a first picture of the whole home. Domain counts and
+        states_summary do not depend on entity pagination.
 
         Entities are listed by friendly_name, the legacy state attribute. A row
         also carries name where Home Assistant shows a different one, composed
@@ -655,12 +662,6 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         Requests whose fields= are composed only of system_info, notification,
         repair, ai_insights, home_summaries or server metadata fields skip the
         unrelated state, service, and registry reads.
-
-        Do not use this tool to inspect a known entity or a narrow set of entities.
-        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
-        ha_search with a domain or area filter. An unprojected overview collects
-        system-wide state, service, and registry data and can be expensive on large
-        Home Assistant installations.
 
         When the ha-mcp settings-UI sidecar is running (stdio mode, e.g. Claude
         Desktop / Claude Code) the response carries ``settings_url``, the local

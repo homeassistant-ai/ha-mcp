@@ -299,11 +299,6 @@ exceptions:
   symbol: <module>
   expr: _SANDBOX_ERRORS = frozenset({'ReferenceError', 'RangeError', 'SyntaxError', 'InternalError'})
   reason: JavaScript engine error classes of the card sandbox, not Home Assistant values.
-- path: custom_components/ha_mcp_tools/config_entry_health.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('["reauth","reconfigure"]', 'migration_error:"error"')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/config_file_items.py
   rule: core-value
   symbol: <module>
@@ -439,41 +434,6 @@ exceptions:
   symbol: async_edit_dashboard
   expr: '{''warnings'': [''Dashboard save completed, but its current config could not be verified. Read the dashboard before editing it again.'', *await async_card_warnings(hass, fallback)]}'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: custom_components/ha_mcp_tools/energy_suggestions.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('tab:"electricity"', '.has_sum')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/energy_suggestions.py
-  rule: string-list
-  symbol: <module>
-  expr: _PANEL_MARKERS = ('this._statisticIds=', 'dismissed_suggestions')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/overview_insights.py
-  rule: string-list
-  symbol: <module>
-  expr: '_TOGGLE_ACTION_MARKERS = (''close_valve'', ''open_cover'', ''unlock'')'
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/overview_insights.py
-  rule: string-list
-  symbol: <module>
-  expr: '_SUMMARY_FILTER_MARKERS = (''domain:"person"'', ''media_player",entity_category:"none"'')'
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/overview_insights.py
-  rule: string-list
-  symbol: <module>
-  expr: '_FIND_MARKERS = (''hidden_platform'', ''hidden_domains'', ''Object.keys('')'
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/statistics_issues.py
-  rule: string-list
-  symbol: <module>
-  expr: '_HELPERS_MARKERS = (''recorder/clear_statistics'', ''recorder/update_statistics_metadata'')'
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
-- path: custom_components/ha_mcp_tools/statistics_issues.py
-  rule: string-list
-  symbol: <module>
-  expr: '_SHARED_DIALOG = (''fix_issue.${'', ''async _clearStatistics('')'
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/file_ops.py
   rule: result-prose
   symbol: build_edit_file_handler.handle_edit_file
@@ -549,11 +509,6 @@ exceptions:
   symbol: _managed_types
   expr: '{''zone'', ''person'', ''tag''}'
   reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. The helper types themselves are read from Core.'
-- path: custom_components/ha_mcp_tools/helpers_page.py
-  rule: string-list
-  symbol: <module>
-  expr: _MARKERS = ('_helperEntityIds', '_fetchEntitySources', 'attributes.restored')
-  reason: Source strings that find the frontend's own module in the installed build (frontend_build.py).
 - path: custom_components/ha_mcp_tools/llm_api.py
   rule: result-prose
   symbol: _unknown_tool

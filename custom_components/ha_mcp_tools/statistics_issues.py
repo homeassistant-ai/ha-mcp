@@ -4,16 +4,15 @@
 Core raises the sensor statistics repairs (``units_changed``,
 ``mean_type_changed``, ``state_class_removed``) without a description and not
 fixable: the frontend's Repairs page opens its own statistics dialog for them.
-This reads, from the installed build:
+This runs that dialog's code from the installed build, on a stand-in element:
 
-* which repairs the page treats so: ``sensor`` issues whose translation key is
-  in the frontend's list of statistics issue types;
+* ``title`` and ``text``: the strings the dialog's ``render()`` asks for, each
+  as ``{"text"}``, the string as the frontend ships it (an ICU message), with
+  ``values`` when the dialog hands its formatter any; the formatter does not
+  run here;
 * ``description``: the Statistics tab's issue text,
-  ``ui.panel.config.tools.tabs.statistics.issues.<type>``, filled from the
-  issue's data as that tab fills it;
-* ``title``: the dialog's ``fix_issue.<type>.title``; ``text``: its numbered
-  ``info_text_<n>`` paragraphs, filled where the issue's data has the
-  placeholder;
+  ``ui.panel.config.tools.tabs.statistics.issues.<type>``, with the issue's data
+  as its values, as that tab passes them;
 * ``fixes``: the WebSocket commands the dialog's own fix method sends for each
   of its choices, recorded instead of sent, with the choice's text.
 """
@@ -26,12 +25,15 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.exceptions import HomeAssistantError
+import voluptuous as vol
+from homeassistant.components.sensor.const import DOMAIN as SENSOR_DOMAIN
+from homeassistant.components.sensor.recorder import STATISTICS_ISSUE_ID_PATTERN
 from homeassistant.helpers import issue_registry as ir
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_build import _balanced_end
+from .overview_insights import frontend_sources
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -39,12 +41,8 @@ if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _PREFIX = "ui.panel.config.tools.tabs.statistics."
-# The module of the recorder statistics helpers, which also lists the types.
-_HELPERS_MARKERS = ("recorder/clear_statistics", "recorder/update_statistics_metadata")
-_TYPES_MARKER = '"units_changed"'
-# A type with a dialog of its own names its title key literally; the shared
-# dialog builds the key from the type.
-_SHARED_DIALOG = ("fix_issue.${", "async _clearStatistics(")
+_DIALOG = "src/panels/config/tools/statistics/dialog-statistics-fix"
+_ENTITY_NAME = "src/common/entity/compute_entity_name_display.ts"
 NOT_FOUND = (
     "The installed frontend's statistics repair dialogs or their text were not "
     "found, so the statistics repairs carry no statistics_issue"
@@ -52,55 +50,62 @@ NOT_FOUND = (
 
 # The dialog's fix method run on a stand-in element: its hass records each
 # command instead of sending it. The recorded call never settles, so the method
-# stops at its first command, before its error and close handling.
+# stops at its first command, before its error and close handling; what it
+# throws before that is rethrown.
 _RECORD = (
-    "(issue,choice)=>{const sent=[];"
+    "(issue,choice)=>{const sent=[];let failed;"
     "const self={hass:{callWS:(m)=>{sent.push(m);return new Promise(()=>{})}},"
     "_params:{issue,fixedCallback(){},cancelCallback(){}},_action:choice,"
-    "closeDialog(){}};(METHOD).call(self);return sent}"
+    "closeDialog(){}};(async function(){try METHOD catch(e){failed=e}}).call(self);"
+    "if(failed)throw failed;return sent}"
 )
+# The dialog's render() run on a stand-in element: LIT, its import of lit, is a
+# template tag that drops the markup, and localize records each string it is
+# asked for. A name is recorded as the call that formats it.
+_RENDER = (
+    "(issue,states,strings)=>{const asked=[];"
+    "const self={hass:{states,"
+    "formatEntityName:(state,type)=>({entity_name:[state,type]}),"
+    'localize:(key,values)=>{const text=strings[key]??"";'
+    "asked.push({key,text,values});return text}},_params:{issue}};"
+    "const tag=()=>null;"
+    "((LIT)=>(function()METHOD).call(self))(new Proxy({},{get:()=>tag}));"
+    "return asked}"
+)
+_LIT_TAG_RE = re.compile(r"([\w$]+)\.[\w$]+`")
 
 
-def _method(body: str, name: str) -> str:
-    """The async method ``name`` of a dialog class, as a function expression."""
-    brace = body.index("{", body.index(f"async {name}(){{"))
-    return "async function()" + body[brace : _balanced_end(body, brace)]
-
-
-def _types(build: FrontendBuild) -> list[str] | None:
-    module = build.module_containing(*_HELPERS_MARKERS)
-    if module is None:
+def _method(body: str, head: str) -> str | None:
+    """The block of the dialog class's method that starts with ``head``."""
+    at = body.find(head + "{")
+    if at < 0:
         return None
-    # The export is the list behind a check of the chunk it runs in.
-    lists = [
-        found.group(0)
-        for definition in build.export_definitions(module).values()
-        if _TYPES_MARKER in definition
-        and (found := re.search(r"\[[^\]]*\]", definition))
-    ]
-    return json.loads(lists[0]) if len(lists) == 1 else None
+    brace = at + len(head)
+    return body[brace : _balanced_end(body, brace)]
 
 
-def _dialog(build: FrontendBuild, issue_type: str) -> tuple[str, str] | None:
-    """The module and fix method of the dialog the Repairs page opens."""
-    for markers, method in (
-        ((f'fix_issue.{issue_type}.title"', "async _fixIssue("), "_fixIssue"),
-        (_SHARED_DIALOG, "_clearStatistics"),
+def _dialog(build: FrontendBuild, issue_type: str) -> tuple[str, str, str] | None:
+    """The module of the dialog the Repairs page opens, with the expressions
+    that render it and that run its fix."""
+    # A type's own dialog has the type in its file name.
+    for source, fix in (
+        (f"{_DIALOG}-{issue_type.replace('_', '-')}.ts", "async _fixIssue()"),
+        (f"{_DIALOG}.ts", "async _clearStatistics()"),
     ):
-        if module := build.module_containing(*markers):
-            return module, _method(build.module_body(module), method)
+        module = build.module_at(source)
+        if module is None:
+            continue
+        body = build.module_body(module)
+        render, method = _method(body, "render()"), _method(body, fix)
+        lit = _LIT_TAG_RE.search(render or "")
+        if render is None or method is None or lit is None:
+            return None
+        return (
+            module,
+            _RENDER.replace("LIT", lit.group(1)).replace("METHOD", render),
+            _RECORD.replace("METHOD", method),
+        )
     return None
-
-
-def _fill(text: str, values: dict[str, Any]) -> str:
-    # shortcut: plain {name} arguments and '' only, which is all these strings
-    # use; a plural, select or number format would stay as written.
-    filled = re.sub(
-        r"\{(\w+)\}",
-        lambda m: str(values[m.group(1)]) if m.group(1) in values else m.group(0),
-        text,
-    )
-    return filled.replace("''", "'")
 
 
 def statistics_strings(root: Path, language: str) -> dict[str, str]:
@@ -120,23 +125,64 @@ def statistics_strings(root: Path, language: str) -> dict[str, str]:
     return strings
 
 
-def _fixes(
+def _string(text: str, values: dict[str, Any] | None) -> dict[str, Any]:
+    return {"text": text, "values": values} if values else {"text": text}
+
+
+def _rendered(
     build: FrontendBuild,
-    dialog: tuple[str, str],
+    dialog: tuple[str, str, str],
     issue: dict[str, Any],
     strings: dict[str, str],
-    key: str,
+    sources: dict[str, Any],
+) -> dict[str, dict[str, Any]] | None:
+    """The dialog's strings for the type of ``issue``, by the last part of their
+    key, in its order; None when the frontend's entity name rule is gone."""
+    module, render, _ = dialog
+    prefix = f"{_PREFIX}fix_issue.{issue['type']}."
+    shown = {}
+    for asked in build.run_expression(
+        module, render, issue, sources["states"], strings
+    ):
+        if not asked["key"].startswith(prefix) or not asked["text"]:
+            continue
+        values = asked.get("values") or {}
+        for key, value in values.items():
+            if isinstance(value, dict) and "entity_name" in value:
+                state, name_type = value["entity_name"]
+                name = _entity_name(build, state, name_type, sources)
+                if name is None:
+                    return None
+                values[key] = name
+        shown[asked["key"].removeprefix(prefix)] = _string(asked["text"], values)
+    return shown
+
+
+def _entity_name(
+    build: FrontendBuild, state: Any, name_type: Any, sources: dict[str, Any]
+) -> str | None:
+    """What ``hass.formatEntityName`` answers: the frontend builds it from this
+    function and the registries."""
+    module = build.module_at(_ENTITY_NAME)
+    export = module and build.export_where(module, lambda d: ".separator??" in d)
+    if not module or not export:
+        return None
+    name: str = build.run_export(module, export, state, name_type, sources)
+    return name
+
+
+def _fixes(
+    build: FrontendBuild,
+    dialog: tuple[str, str, str],
+    issue: dict[str, Any],
+    shown: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Each command the dialog sends, with the text of the choice that sends it;
-    ``key`` is the prefix of the dialog's strings."""
-    module, method = dialog
-    choices = [None, *(k[len(key) :] for k in strings if k.startswith(key))]
+    """Each command the dialog sends, with the text of the choice that sends it."""
+    module, _, record = dialog
     sent: list[dict[str, Any]] = []
     fixes = []
-    for choice in choices:
-        for command in build.run_expression(
-            module, _RECORD.replace("METHOD", method), issue, choice
-        ):
+    for choice in (None, *shown):
+        for command in build.run_expression(module, record, issue, choice):
             if command in sent:
                 continue
             sent.append(command)
@@ -145,67 +191,47 @@ def _fixes(
                 "data": {k: v for k, v in command.items() if k != "type"},
             }
             if choice is not None:
-                fix["label"] = _fill(strings[key + choice], issue["data"])
+                fix["label"] = shown[choice]
             fixes.append(fix)
-    if not fixes:
-        # Every statistics dialog has a fix: none means the stand-in no longer
-        # runs it.
-        raise HomeAssistantError(
-            f"The frontend's {issue['type']} dialog sent no command"
-        )
     return fixes
 
 
 def _statistics_issues(
-    build: FrontendBuild, root: Path, language: str, issues: dict[str, Any]
+    build: FrontendBuild,
+    root: Path,
+    language: str,
+    issues: dict[str, dict[str, Any]],
+    sources: dict[str, Any],
 ) -> dict[str, Any]:
-    types = _types(build)
-    if types is None:
-        return {"status": "unavailable", "reason": NOT_FOUND}
+    unavailable = {"status": "unavailable", "reason": NOT_FOUND}
     strings = statistics_strings(root, language)
-    if not strings:
-        return {"status": "unavailable", "reason": NOT_FOUND}
     found = {}
-    for issue_id, (translation_key, data) in issues.items():
-        # The Repairs page reads the type from the issue's data.
-        if translation_key not in types or "issue_type" not in data:
-            continue
+    for issue_id, data in issues.items():
         issue = {"type": data["issue_type"], "data": data}
         dialog = _dialog(build, issue["type"])
-        if dialog is None:
-            return {"status": "unavailable", "reason": NOT_FOUND}
-        dialog_key = f"{_PREFIX}fix_issue.{issue['type']}."
-        title = strings.get(f"{dialog_key}title")
-        # shortcut: what the dialog's render() fills itself stays as in the
-        # data or as written ({name}, the units of units_changed, the mean
-        # types' names); upgrade once the engine can run that render().
-        text = [
-            _fill(paragraph, data)
-            for key, paragraph in strings.items()
-            if re.fullmatch(re.escape(dialog_key) + r"info_text_\d+", key)
-        ]
-        if not (title and text):
-            # Every dialog has both; a frontend that renamed them is not read.
-            return {"status": "unavailable", "reason": NOT_FOUND}
-        row = {
-            "title": title,
-            "text": text,
-            "description": _fill(
-                strings.get(f"{_PREFIX}issues.{issue['type']}", ""), data
-            ),
-            "fixes": _fixes(build, dialog, issue, strings, dialog_key),
-        }
-        found[issue_id] = {key: value for key, value in row.items() if value}
+        shown = dialog and _rendered(build, dialog, issue, strings, sources)
+        if not dialog or not shown:
+            return unavailable
+        text = [s for key, s in shown.items() if key.startswith("info_text_")]
+        fixes = _fixes(build, dialog, issue, shown)
+        if "title" not in shown or not text or not fixes:
+            # Every dialog has all three; a frontend that changed them is not read.
+            return unavailable
+        found[issue_id] = {"title": shown["title"], "text": text, "fixes": fixes}
+        if description := strings.get(f"{_PREFIX}issues.{issue['type']}"):
+            found[issue_id]["description"] = _string(description, data)
     return {"status": "available", "issues": found}
 
 
 async def _read_statistics_issues(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    issues = {
-        issue.issue_id: (issue.translation_key, dict(issue.data or {}))
+    issues: dict[str, dict[str, Any]] = {
+        issue.issue_id: dict(issue.data or {})
         for issue in ir.async_get(hass).issues.values()
-        if issue.domain == "sensor" and issue.active
+        if issue.domain == SENSOR_DOMAIN
+        and issue.issue_id in msg["issue_ids"]
+        and STATISTICS_ISSUE_ID_PATTERN.match(issue.issue_id)
     }
     if not issues:
         return {"status": "available", "issues": {}}
@@ -219,6 +245,7 @@ async def _read_statistics_issues(
             Path(hass_frontend.where()),
             hass.config.language,
             issues,
+            frontend_sources(hass, {data["statistic_id"] for data in issues.values()}),
         )
     return result
 
@@ -226,7 +253,7 @@ async def _read_statistics_issues(
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="statistics_issues",
-        schema={},
+        schema={vol.Required("issue_ids"): [str]},
         handler=_read_statistics_issues,
     ),
 )

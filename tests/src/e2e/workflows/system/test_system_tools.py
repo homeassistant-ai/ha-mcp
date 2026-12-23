@@ -368,6 +368,13 @@ class TestSystemTools:
         assert isinstance(data["repair_count"], int)
         logger.info(f"Repair count: {data['repair_count']}")
 
+        # The installed frontend's own rules, which only the component can run
+        if component_surface_available():
+            assert "light" in data["ai_insights"]["controllable_devices"]
+            lights = data["home_summaries"]["light"]
+            assert lights["count"] >= len(lights["entity_ids"]) > 0
+            assert all(e.startswith("light.") for e in lights["entity_ids"])
+
         logger.info("Get system overview test completed successfully")
 
     @pytest.mark.asyncio

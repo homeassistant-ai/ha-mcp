@@ -18,6 +18,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockUser
 
+from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 from ha_mcp.tools.tools_energy import EnergyTools
@@ -197,26 +199,23 @@ async def test_a_power_sensor_built_from_a_meter_does_not_hide_it(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
-async def test_a_refused_suggestion_keeps_the_read_and_the_reason(
+async def test_a_refused_suggestion_is_the_tools_error(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An unavailable frontend leaves the preferences readable."""
+    """A component that fails is not answered as success without the meters."""
     await _meters(hass, hass_storage)
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
 
-    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
-        mode="get", include_suggestions=True
-    )
+    with pytest.raises(ToolError, match="installed frontend") as raised:
+        await EnergyTools(component_core_client).ha_manage_energy_prefs(
+            mode="get", include_suggestions=True
+        )
 
-    assert result["config"]["device_consumption"]
-    assert result["energy_suggestions"]["status"] == "unavailable"
-    reason = result["energy_suggestions"]["reason"]
-    assert "installed frontend" in reason
-    assert COMPONENT_VIA_MARKETPLACE not in reason
+    assert COMPONENT_VIA_MARKETPLACE not in str(raised.value)
 
 
 @pytest.mark.usefixtures("fresh_card_state")
@@ -245,14 +244,36 @@ async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
     browser = hass.async_create_task(async_user_store(hass, hass_admin_user.id))
 
     try:
-        result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
-            mode="get", include_suggestions=True
-        )
+        with pytest.raises(ToolError, match="Timeout"):
+            await EnergyTools(component_core_client).ha_manage_energy_prefs(
+                mode="get", include_suggestions=True
+            )
     finally:
         release.set()
         loaded = await browser
 
-    assert result["energy_suggestions"]["status"] == "unavailable"
-    assert "Timeout" in result["energy_suggestions"]["reason"]
     assert loaded.data == {}
     assert (await async_user_store(hass, hass_admin_user.id)).data == {}
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize("read", ["module_exports", "module_body"])
+async def test_a_frontend_with_another_layout_says_so(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    read: str,
+) -> None:
+    """Without the suggestions or the panel's filter the preferences remain."""
+    await _meters(hass, hass_storage)
+    empty: Any = {} if read == "module_exports" else ""
+    monkeypatch.setattr(FrontendBuild, read, lambda self, module: empty)
+
+    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
+        mode="get", include_suggestions=True
+    )
+
+    assert result["config"]["device_consumption"]
+    assert "energy meter suggestions were not found" in " ".join(result["warnings"])

@@ -10,7 +10,6 @@ import urllib.parse
 from collections.abc import Mapping
 from typing import Any, NamedTuple, cast
 
-from .._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
@@ -19,7 +18,7 @@ from ..client.rest_client import (
 )
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
-from .helpers import core_error_message, extract_tool_error_message
+from .helpers import core_error_message
 from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -443,24 +442,19 @@ async def core_config(client: Any) -> dict[str, Any] | None:
 async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
     """Give each of Core's statistics repairs ``statistics_issue``: the
     frontend's title, text, description and fixes for it, read through the
-    component only when a ``sensor`` repair is listed. Each fix is the
-    ``ha_manage_logs`` call that sends the dialog's command. Returns the warning
-    when they could not be read, which leaves Core's repairs as they are, as
-    ``include_energy_suggestions`` leaves the energy preferences.
+    component, which knows Core's pattern for them, when any repair is listed.
+    Each fix is the ``ha_manage_logs`` call that sends the dialog's command.
+    Returns the warning of a frontend that lacks the dialogs; a component that
+    fails is the tool's error.
     """
     from .core_contract import statistics_issues
 
-    sensor_issues = [issue for issue in issues if issue.get("domain") == "sensor"]
-    if not sensor_issues:
+    if not issues:
         return []
-    try:
-        listing = await statistics_issues(client)
-    except ToolError as err:
-        logger.warning("Statistics repair texts failed", exc_info=True)
-        return [extract_tool_error_message(err)]
+    listing = await statistics_issues(client, [i["issue_id"] for i in issues])
     if listing["status"] != "available":
         return [listing["reason"]]
-    for issue in sensor_issues:
+    for issue in issues:
         if found := listing["issues"].get(issue["issue_id"]):
             fixes = [{"tool": "ha_manage_logs", **fix} for fix in found["fixes"]]
             issue["statistics_issue"] = found | {"fixes": fixes}

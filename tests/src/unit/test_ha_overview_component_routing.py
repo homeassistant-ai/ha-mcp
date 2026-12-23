@@ -1,8 +1,11 @@
 """Routing tests for ``ha_get_overview`` over the ``ha_mcp_tools`` component.
 
 With the component, ``ha_get_overview`` reads states, service names and the
-entity and area registries in one ``ha_mcp_tools/overview`` WebSocket call and
-repairs through ``core_repairs``; config and notifications come from Core itself
+entity and area registries in one ``ha_mcp_tools/overview`` WebSocket call,
+Core's ``config__get_core_config`` and ``repairs__get_issues`` through
+``ha_mcp_tools/llm_tool_call``, the ``statistics_issue`` beside Core's repairs from
+``ha_mcp_tools/statistics_issues``, and ``ai_insights`` and ``home_summaries`` from
+``ha_mcp_tools/overview_insights``; config and notifications come from Core itself
 on either path. These tests pin that fast path, the error-taxonomy fallbacks
 (silent on ``unknown_command``; legacy + ``warnings[]`` on a command timeout or a
 dropped connection), the active-visibility routing (the filter is applied
@@ -10,8 +13,8 @@ server-side, so the component still serves), and parity between the two serving
 paths over the same Core.
 
 The tool runs on the server's own client against a real ``hass``; spies on the
-client's reads let a test assert that on the component path only Core's config,
-notifications and repairs are read, never states or services.
+client's reads let a test assert that on the component path only what Core or the
+component answers for the requested keys is read, never states or services.
 """
 
 from __future__ import annotations
@@ -204,6 +207,9 @@ class TestRouting:
             (["system_summary"], 1, []),
             (["domain_stats", "notifications"], 0, ["persistent_notification/get"]),
             (["domain_stats", "repairs"], 0, ["ha_mcp_tools/llm_tool_call"]),
+            (["domain_stats", "system_info"], 1, ["ha_mcp_tools/llm_tool_call"]),
+            (["domain_stats", "ai_insights"], 0, ["ha_mcp_tools/overview_insights"]),
+            (["domain_stats", "home_summaries"], 0, ["ha_mcp_tools/overview_insights"]),
         ],
     )
     async def test_a_projected_overview_reads_only_what_it_returns(
@@ -211,23 +217,25 @@ class TestRouting:
         hass: HomeAssistant,
         client: HomeAssistantClient,
         component: HomeAssistantClient,
+        socket: HomeAssistantWebSocketClient,
         fields: list[str],
         config_reads: int,
         commands: list[str],
     ) -> None:
-        """Core's config is read for ``system_info`` or the summary's version,
-        the notifications and the repairs only for their own keys."""
-        with _legacy_reads(client) as spies:
+        """Core's config is read for ``system_info`` or the summary's version;
+        the notifications, the repairs, the URLs in use and the frontend's rules
+        only for their own keys."""
+        with _legacy_reads(client) as spies, sent_commands(socket) as sent:
             resp = await _tools(client).ha_get_overview(fields=fields)
-        _, _, config, bridge, run = spies
+        config = spies[2]
 
         assert resp["success"] is True
         assert config.await_count == config_reads
         assert [
-            call.args[0]["type"]
-            for spy in (bridge, run)
-            for call in spy.await_args_list
-        ] == commands
+            call.args[0]
+            for call in sent.await_args_list
+            if call.args[0] != "ha_mcp_tools/info"
+        ] == [_OVERVIEW, *commands]
 
     async def test_caps_probed_once_across_overviews(
         self,
