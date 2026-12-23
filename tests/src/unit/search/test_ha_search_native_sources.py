@@ -27,13 +27,14 @@ from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools.card_definitions import async_get_definitions
 from custom_components.ha_mcp_tools.search_page import FrontendSearch, SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
-from .._card_definitions_core import cd, real_definitions
+from .._card_definitions_core import CardIndex, cd, real_definitions
+from .._card_definitions_core import card_index as card_index
+from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._core_setup import add_test_entry
 from .._core_setup import set_up_domain as _set_up
 from .._search_tool import search_tools_on
@@ -647,14 +648,11 @@ def test_a_page_that_failed_is_not_used_again() -> None:
 
 
 async def test_a_frontend_still_being_indexed_is_an_error_at_any_timeout(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
     """No search ran, so the advice to raise the timeouts would be wrong."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    task = hass.async_create_background_task(asyncio.Event().wait(), "indexing")
-    monkeypatch.setattr(cd, "async_get_definitions", async_get_definitions)
-    monkeypatch.setattr(cd, "_definitions", None)
-    monkeypatch.setattr(cd, "_build_task", task)
+    card_index.frontend.hold()
 
     with pytest.raises(ToolError, match="still being indexed"):
         # The wait for the index ends with search_timeout, not after its own 15 s.
