@@ -297,6 +297,20 @@ class TestNarrowLayout:
         assert text_overflow <= 0
         assert self._overflow(phone) <= 0
 
+    def test_the_restart_notice_keeps_its_text_readable_on_a_phone(
+        self, phone: Page
+    ) -> None:
+        """The button moves below the text instead of squeezing it to a sliver."""
+        text_width, button_width = phone.evaluate("""() => {
+            document.getElementById('restartNotice').classList.add('show');
+            const button = document.getElementById('restartBtn');
+            button.style.display = '';
+            return [document.getElementById('restartNoticeText'), button].map(
+                (element) => element.getBoundingClientRect().width);
+        }""")
+
+        assert text_width >= button_width
+
     @pytest.mark.parametrize("width", ["desktop", "phone"])
     def test_the_tab_strip_uses_the_page_gutter(self, width: str) -> None:
         css = _shipped_stylesheet()
