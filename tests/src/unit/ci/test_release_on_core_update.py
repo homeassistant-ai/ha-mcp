@@ -194,6 +194,39 @@ def test_the_run_resolves_the_branch_head_not_the_commit_that_started_it(
     assert resolve["outputs"]["sha"] == f"${{{{ steps.{step['id']}.outputs.sha }}}}"
 
 
+@pytest.mark.parametrize(
+    ("tags", "superseded"),
+    [
+        ([], False),
+        # Every master commit is inside the dev pre-release tag built from it.
+        (["v10.0.0.dev7"], False),
+        (["v10.0.0.dev7", "v1.0.0"], True),
+    ],
+)
+def test_a_run_whose_commit_another_run_released_does_not_release_again(
+    tmp_path: Path, tags: list[str], superseded: bool
+) -> None:
+    """The mirror finds a run's release as the first stable tag that holds the
+    commit that started the run. A second release from a run that queued
+    behind the first would never reach the Marketplace."""
+    started, head = _commits(tmp_path, 2)
+    for tag in tags:
+        _git(tmp_path, "tag", tag, head)
+    steps = {step.get("id"): step for step in _release_job_steps()["check-changes"]}
+    output = tmp_path.with_suffix(".output")
+    output.touch()
+
+    subprocess.run(
+        ["bash", "-e", "-c", steps["superseded"]["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_SHA": started, "GITHUB_OUTPUT": str(output)},
+        check=True,
+    )
+
+    assert output.read_text(encoding="utf-8").split() == ["tag=v1.0.0"] * superseded
+    assert steps["check"]["if"] == "steps.superseded.outputs.tag == ''"
+
+
 @pytest.mark.parametrize("moved", [False, True])
 def test_a_branch_that_moved_since_the_run_started_stops_the_release(
     tmp_path: Path, moved: bool

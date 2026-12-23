@@ -84,8 +84,23 @@ jobs:
             exit 1
           fi
 
+      # Another release run can release this run's commit while this one waits
+      # for the lock. sync-integration-mirror.yml finds a run's release as the
+      # first stable tag that holds the commit that started the run, so a
+      # second release from this run would never reach the mirror.
+      - name: Find a release that already holds the commit that started the run
+        id: superseded
+        run: |
+          tags=$(git tag -l 'v[0-9]*' --contains "$GITHUB_SHA")
+          tag=$(echo "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n 1)
+          if [ -n "$tag" ]; then
+            echo "::warning::$tag already holds the commit that started this run; not releasing again."
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check for releasable commits since last tag
         id: check
+        if: steps.superseded.outputs.tag == ''
         run: |
           # Get latest non-dev tag
           LATEST_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*dev*' 2>/dev/null || echo "")
