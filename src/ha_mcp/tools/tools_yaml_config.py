@@ -284,9 +284,9 @@ class YamlConfigTools:
                     "'command_line', 'rest', 'shell_command', 'notify', 'knx'). "
                     "For YAML-mode dashboards, "
                     "use the dotted form 'lovelace.dashboards.<url_path>' where "
-                    "<url_path> is lowercase and hyphenated (or 'lovelace', which "
-                    "replaces the default dashboard) and no other panel serves "
-                    "it. For themes in themes/*.yaml, use the theme name "
+                    "no other panel serves <url_path>; 'lovelace' replaces the "
+                    "default dashboard. "
+                    "For themes in themes/*.yaml, use the theme name "
                     "(simple name without dots; content is the mapping of "
                     "theme variables only, without the theme name)."
                 ),
