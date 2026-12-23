@@ -92,6 +92,23 @@ def test_only_a_new_monthly_core_starts_a_stable_release(
         assert _job()["permissions"]["actions"] == "write"
 
 
+def test_the_release_runs_on_the_branch_head_not_the_dispatch_commit() -> None:
+    """The push that moves the pin also starts the dev app publish, which
+    holds the master-write lock first and then moves master. A checkout
+    without ``ref`` would release the commit before that, and semantic-release
+    refuses to push from it."""
+    checkouts = [
+        step
+        for job in _workflow("semver-release.yml")["jobs"].values()
+        for step in job.get("steps", [])
+        if str(step.get("uses", "")).startswith("actions/checkout@")
+    ]
+
+    assert checkouts
+    for step in checkouts:
+        assert step["with"].get("ref") == "${{ github.ref }}"
+
+
 def test_an_unreadable_core_pin_fails_the_run(tmp_path: Path) -> None:
     """A renamed pin would otherwise end every later run green with no release."""
     with pytest.raises(subprocess.CalledProcessError):
