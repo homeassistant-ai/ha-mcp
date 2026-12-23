@@ -267,29 +267,43 @@ def test_a_run_whose_commit_another_run_released_does_not_release_again(
     assert steps["check"]["if"] == "steps.superseded.outputs.tag == ''"
 
 
-def test_a_full_rerun_of_a_run_that_released_fails(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("earlier_attempt", "fails"), [("success", True), ("skipped", False)]
+)
+def test_a_full_rerun_fails_only_when_this_run_released(
+    tmp_path: Path, earlier_attempt: str, fails: bool
+) -> None:
     """Rerunning every job of a run that released would skip the release, the
-    app build and the publish and still end green. The run fails instead; a
-    rerun of only the failed jobs keeps the release job's result."""
+    app build and the publish and still end green, so that rerun fails; a
+    rerun of only the failed jobs keeps the release job's result. A rerun of
+    a run that never released, whose commit another run released since, has
+    nothing to do and still skips."""
     started, head = _commits(tmp_path, 2)
     _git(tmp_path, "tag", "v1.0.0", head)
+    jobs = [{"name": "Semantic Release", "conclusion": earlier_attempt}]
+    (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
     steps = {step.get("id"): step for step in _release_job_steps()["check-changes"]}
     output = tmp_path.with_suffix(".output")
     output.touch()
+    stub = 'gh() { for last; do :; done; jq -r "$last" jobs.json; }\n'
 
-    with pytest.raises(subprocess.CalledProcessError):
-        subprocess.run(
-            ["bash", "-e", "-c", steps["superseded"]["run"]],
-            cwd=tmp_path,
-            env={
-                **os.environ,
-                "GITHUB_SHA": started,
-                "GITHUB_RUN_ATTEMPT": "2",
-                "GITHUB_OUTPUT": str(output),
-            },
-            check=True,
-        )
-    assert output.read_text(encoding="utf-8") == ""
+    result = subprocess.run(
+        ["bash", "-e", "-c", stub + steps["superseded"]["run"]],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "GITHUB_SHA": started,
+            "GITHUB_REPOSITORY": "owner/repo",
+            "GITHUB_RUN_ID": "1",
+            "GITHUB_RUN_ATTEMPT": "2",
+            "GITHUB_OUTPUT": str(output),
+        },
+        check=False,
+    )
+
+    assert (result.returncode != 0) is fails
+    outputs = output.read_text(encoding="utf-8").split()
+    assert outputs == ([] if fails else ["tag=v1.0.0"])
 
 
 @pytest.mark.parametrize("moved", [False, True])
@@ -395,6 +409,13 @@ def test_the_publish_gate_follows_the_job_that_releases() -> None:
     release_jobs = _workflow("semver-release.yml")["jobs"]
 
     assert name == release_jobs["semantic-release"]["name"]
+    # The rerun check in the release workflow finds the job the same way.
+    guard = next(
+        step
+        for step in release_jobs["check-changes"]["steps"]
+        if step.get("id") == "superseded"
+    )
+    assert re.findall(r'\.name == "([^"]+)"', guard["run"]) == [name]
     assert version["if"] == "steps.released.outputs.skip != 'true'"
     # A manual dispatch has no triggering run and still publishes.
     assert _released_step()["if"] == "github.event_name == 'workflow_run'"

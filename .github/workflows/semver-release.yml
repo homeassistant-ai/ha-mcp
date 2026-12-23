@@ -113,6 +113,9 @@ jobs:
     needs: resolve
     if: needs.resolve.outputs.release != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read  # this run's earlier attempts
     outputs:
       has_changes: ${{ steps.check.outputs.has_changes }}
     steps:
@@ -138,14 +141,24 @@ jobs:
       # second release from this run would never reach the mirror.
       - name: Find a release that already holds the commit that started the run
         id: superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tags=$(git tag -l 'v[0-9]*' --contains "$GITHUB_SHA")
           tag=$(echo "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n 1)
           if [ -n "$tag" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
             # A full rerun of a run that released would end green with the
-            # release, app build and publish jobs all skipped.
-            echo "::error::$tag already holds the commit that started this run, and a rerun cannot release it again. To finish a release this run started, use 'Re-run failed jobs'."
-            exit 1
+            # release, app build and publish jobs all skipped. It cannot be
+            # resumed either: the jobs after the release stay skipped. Only
+            # "Re-run failed jobs" on the attempt that released keeps them.
+            for attempt in $(seq 1 $((GITHUB_RUN_ATTEMPT - 1))); do
+              released=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
+              if [ "$released" = success ]; then
+                echo "::error::Attempt $attempt of this run released $tag, and a rerun of all jobs cannot finish that release. Publish what is still missing by dispatching its workflow: addon-publish.yml and _update-addon-config.yml with the version, release-publish.yml, deploy.yml."
+                exit 1
+              fi
+            done
           fi
           if [ -n "$tag" ]; then
             echo "::warning::$tag already holds the commit that started this run; not releasing again."
