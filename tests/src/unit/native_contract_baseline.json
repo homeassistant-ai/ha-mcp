@@ -187,7 +187,7 @@
     {
       "expr": "{'automation', 'script'}",
       "frozen": true,
-      "line": 21,
+      "line": 22,
       "rule": "core-value",
       "symbol": "_check_editor_body_support",
       "why": "every value is a integration domain value"
@@ -197,7 +197,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 473,
+      "line": 478,
       "rule": "core-value",
       "symbol": "_build_hidden_ids",
       "why": "'hidden_by' tested against None"
