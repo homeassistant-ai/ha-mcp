@@ -243,8 +243,8 @@ class TestNarrowLayout:
                 browser = playwright.chromium.launch(args=["--no-sandbox"])
             except Error as error:
                 missing_dep(
-                    f"Chromium did not start ({str(error).splitlines()[0]}) — run "
-                    "`uv run playwright install chromium` to enable the viewport tests"
+                    "Chromium did not start — run `uv run playwright install "
+                    f"chromium` to enable the viewport tests\n{error}"
                 )
             with browser:
                 document = browser.new_page(viewport={"width": 320, "height": 800})
