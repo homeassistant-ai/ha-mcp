@@ -52,13 +52,12 @@ configuration:
       ponovno pokretanje. Opseg 2–10.
   enable_tool_security_policies:
     name: Omogući bezbednosne politike alata (napredno)
-    description: Zaključajte pozive alata sa velikim ulozima (kontrola bravom/alarmom,
-      pisanje automatizacija, itd.) iza odobrenja korisnika. Kada se pozove zaštićeni
-      alat, agent govori korisniku da otvori karticu Bezbednosne politike alata u
-      veb interfejsu i klikne na Odobri pre nego što se poziv nastavi. Pravila po
-      alatu sa opcionim uslovima argumenata se konfigurišu na kartici Bezbednosne
-      politike alata. Isključeno podrazumevano. Zahteva ponovno pokretanje da bi stupilo
-      na snagu.
+    description: Zaštitite pozive alata visokog rizika (kontrola brave/alarma, pisanje
+      automatizacija itd.) iza odobrenja korisnika. Kada se pozove zaštićeni alat,
+      agent govori korisniku da otvori karticu Bezbednosne politike alata u veb interfejsu
+      i klikne na Approve pre nego što se poziv nastavi. Pravila po alatima sa opcionim
+      uslovima argumenata konfigurišu se na kartici Bezbednosne politike alata. Isključeno
+      podrazumevano.
   enable_security_policy_tool:
     name: Dozvoli AI agentima da uređuju bezbednosne politike alata
     description: 'Registruje alat ha_manage_security_policy, koji omogućava povezanim
@@ -79,21 +78,23 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
-      asistenta. Oni se zamenjuju oznakom za podešeno/prazno (tako da pitanje „da
-      li su ovi kredencijali podešeni?” ostaje odgovorivo): opcije aplikacije (add-on)
-      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
-      imena opcija aplikacije navedena ispod, ID-jevi webhook-ova i ključ za šifrovanje
-      rezervnih kopija za Home Assistant. Nijedna druga tajna se ne detektuje. Opcije
+    description: 'Uklanja poverljive podatke (tajne) iz odgovora alata pre nego što
+      stignu do AI asistenta. Oni se zamenjuju oznakom za postavljeno/prazno (tako
+      da pitanje „da li su ovi akreditivi konfigurisani?” ostaje odgovoreno): opcije
+      aplikacije (dodatka) i polja integracije označena kao lozinke, privatni ključevi
+      u opcijama aplikacije, imena opcija aplikacije navedena ispod, ID-jevi veb-hook-ova
+      i ključ za šifrovanje rezervnih kopija Home Assistant-a. Kada Supervisor odbije
+      opcije aplikacije, njegova poruka citira sve njih; one se zamenjuju u celosti,
+      uključujući i opcije koje nisu tajne. Nijedna druga tajna se ne detektuje. Opcije
       integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru,
-      kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka
+      kada se obrazac koji označava polja lozinke ne može pročitati unapred. Lozinka
       ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
-      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena malih fragmenata
-      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      alata (vrednosti kraće od 6 karaktera se preskaču, jer bi zamena malih fragmenata
+      korumpirala nepovezani izlaz). Alati za direktan pristup datotekama možda neće
       dosledno poštovati opciju „Cenzuriši tajne podatke” ili vidljivost entiteta,
-      jer se smatraju alatima tipa „izlaz u nuždi” (escape-hatch). Čitanje datoteke
-      vraća tekst datoteke kakav je uskladišten, uključujući ID-jeve webhook-ova,
-      minus lozinke i ključeve koje je server već uklonio. Isključeno po defaultu.'
+      pošto se smatraju alatima tipa izlaz u nuždi. Čitanje datoteke vraća tekst datoteke
+      kakav je sačuvan, uključujući ID-jeve veb-hook-ova, minus lozinke i ključeve
+      koje je server već uklonio. Isključeno podrazumevano.'
   redact_app_option_keys:
     name: Dodatni ključevi opcija aplikacije za cenzurisanje
     description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja

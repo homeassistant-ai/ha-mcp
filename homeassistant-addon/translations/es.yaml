@@ -56,14 +56,13 @@ configuration:
       Rango 2–10.
   enable_tool_security_policies:
     name: Activar las políticas de seguridad de herramientas (avanzado)
-    description: Somete a aprobación del usuario las llamadas a herramientas de alto
-      riesgo (control de cerraduras y alarmas, escritura de automatizaciones, etc.).
-      Cuando se llama a una herramienta protegida, el agente indica al usuario que
-      abra la pestaña Políticas de seguridad de herramientas en la interfaz web y
-      pulse Aprobar antes de que la llamada continúe. Las reglas por herramienta,
-      con condiciones opcionales sobre los argumentos, se configuran en la pestaña
+    description: Protege las llamadas a herramientas de alto riesgo (control de cerraduras
+      o alarmas, escritura de automatizaciones, etc.) requiriendo la aprobación del
+      usuario. Cuando se llama a una herramienta protegida, el agente le indica al
+      usuario que abra la pestaña Políticas de seguridad de herramientas en la interfaz
+      web y haga clic en Aprobar antes de que la llamada continúe. Las reglas por
+      herramienta con condiciones de argumentos opcionales se configuran en la pestaña
       Políticas de seguridad de herramientas. Desactivado de forma predeterminada.
-      Requiere reiniciar para que surta efecto.
   enable_security_policy_tool:
     name: Permitir que los agentes de IA editen las políticas de seguridad de la herramienta
     description: 'Registra la herramienta ha_manage_security_policy, que permite a
@@ -87,23 +86,26 @@ configuration:
   redact_secrets:
     name: Redactar secretos
     description: 'Elimina los secretos de las respuestas de las herramientas antes
-      de que lleguen al asistente de IA. Estos se reemplazan con un marcador de establecido/vacío
-      (para que se pueda responder a "¿está configurada esta credencial?"): opciones
-      de app (complemento) y campos de integración marcados como contraseñas, claves
-      privadas en opciones de app, los nombres de opciones de app enumerados a continuación,
-      ids de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
-      No se detecta ningún otro secreto. Las opciones de integración que no sean secretos
-      también se pueden reemplazar, con una advertencia en la respuesta, cuando el
-      formulario que marca los campos de contraseña no se pueda leer de antemano.
-      Una contraseña o clave redactada de este modo también se elimina de todas las
-      respuestas de herramientas posteriores (se omiten los valores de menos de 6
-      caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no
-      relacionados). Las herramientas de acceso directo a archivos pueden no respetar
-      de manera consistente el ajuste "Redactar secretos" o la visibilidad de entidades,
-      ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos
-      devuelve el texto del archivo tal como está almacenado, incluidos los ids de
+      de que lleguen al asistente de IA. Estos se reemplazan por un marcador de establecido/vacío
+      (para que "¿está configurada esta credencial?" siga pudiendo responderse): las
+      opciones de la aplicación (complemento) y los campos de integración marcados
+      como contraseñas, las claves privadas en las opciones de la aplicación, los
+      nombres de las opciones de la aplicación que se enumeran a continuación, los
+      ID de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
+      Cuando Supervisor rechaza las opciones de una aplicación, su mensaje las cita
+      a todas; se reemplazan por completo, incluidas las opciones que no son secretas.
+      No se detecta ningún otro secreto. Las opciones de integración que no son secretos
+      también se pueden reemplazar, con una advertencia en la respuesta, cuando no
+      se puede leer de antemano el formulario que marca los campos de contraseña.
+      Una contraseña o clave redactada de esta manera también se elimina de todas
+      las respuestas de herramientas posteriores (se omiten los valores de menos de
+      6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados
+      no relacionados). Las herramientas de acceso directo a archivos pueden no respetar
+      "Redactar secretos" o la visibilidad de entidades de manera consistente, ya
+      que se consideran herramientas de tipo vía de escape. Una lectura de archivos
+      devuelve el texto del archivo tal como está almacenado, incluidos los ID de
       webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado
-      de manera predeterminada.'
+      de forma predeterminada.'
   redact_app_option_keys:
     name: Claves adicionales de opciones de aplicación para ocultar
     description: Nombres de opciones de la aplicación (complemento) para ocultar como

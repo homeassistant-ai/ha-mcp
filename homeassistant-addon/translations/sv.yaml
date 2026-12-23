@@ -51,12 +51,12 @@ configuration:
       Intervall 2–10.
   enable_tool_security_policies:
     name: Aktivera verktygssäkerhetspolicyer (avancerat)
-    description: Spärra verktygsanrop med hög risk (lås-/larmkontroll, automatiseringsskrivningar,
-      etc.) bakom användargodkännande. När ett skyddat verktyg anropas, ber agenten
-      användaren att öppna fliken Verktygssäkerhetspolicyer i webbgränssnittet och
-      klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria argumentvillkor
-      konfigureras i fliken Verktygssäkerhetspolicyer. Avstängt som standard. Kräver
-      omstart för att träda i kraft.
+    description: Spärra riskfyllda verktygsanrop (lås-/alarmstyrning, automationsskrivningar
+      med mera) bakom användarens godkännande. När ett skyddat verktyg anropas uppmanar
+      agenten användaren att öppna fliken Verktygssäkerhetspolicyer i webbgränssnittet
+      och klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria
+      villkor för argument konfigureras på fliken Verktygssäkerhetspolicyer. Av som
+      standard.
   enable_security_policy_tool:
     name: Låt AI-agenter redigera verktygens säkerhetspolicyer
     description: 'Registrerar verktyget ha_manage_security_policy, vilket låter anslutna
@@ -77,20 +77,22 @@ configuration:
       omstart för att träda i kraft.
   redact_secrets:
     name: Redigera hemligheter
-    description: 'Döljer hemligheter i verktygssvar innan de når AI-assistenten. Dessa
-      ersätts med en markör för satt/tom (så att "är denna angiivelse konfigurerad?"
-      kan besvaras): tilläggsalternativ och integreringsfält markerade som lösenord,
-      privata nycklar i tilläggsalternativ, de tilläggsalternativ som listas nedan,
-      webhook-id:n och krypteringsnyckeln för Home Assistant-säkerhetskopior. Inga
-      andra hemligheter upptäcks. Integrationsalternativ som inte är hemligheter kan
-      också ersättas, med en varning i svaret, när formuläret som markerar lösenordsfälten
-      inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt
-      tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas
-      över, eftersom ersättning av små fragment skulle förstöra orelaterad utdata).
-      Verktyg för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller
-      entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg.
-      En filavläsning returnerar filtext som den är lagrad, inklusive webhook-id:n,
-      minus de lösenord och nycklar som servern redan har döljt. Av som standard.'
+    description: 'Döljer hemligheter från verktygssvar innan de når AI-assistenten.
+      Dessa ersätts med en markör för satt/tom (så att "är denna autentiseringsuppgift
+      konfigurerad?" kan besvaras): appalternativ (tilläggsalternativ) och integrationsfält
+      märkta som lösenord, privata nycklar i appalternativ, de appoptionsnamn som
+      listas nedan, webhook-id:n och Home Assistant-säkerhetskopians krypteringsnyckel.
+      När Supervisor vägrar ett apps alternativ citerar meddelandet alla; de ersätts
+      som helhet, inklusive alternativ som inte är hemligheter. Inga andra hemligheter
+      upptäcks. Integrationsalternativ som inte är hemligheter kan också ersättas,
+      med en varning i svaret, när formuläret som märker lösenordsfälten inte kan
+      läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt tas också
+      bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över,
+      eftersom ersättning av små fragment skulle förstöra orelaterad utdata). Verktyg
+      för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller entitetssynlighet
+      konsekvent, eftersom de anses vara verktyg av typen flyktväg. En filläsning
+      returnerar filltext som den är lagrad, inklusive webhook-id:n, minus de lösenord
+      och nycklar som servern redan har döljt. Av som standard.'
   redact_app_option_keys:
     name: Extra appalternativnycklar att dölja
     description: Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar

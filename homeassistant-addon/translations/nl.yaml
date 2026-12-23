@@ -52,13 +52,12 @@ configuration:
       tools. Vereist herstart. Bereik 2–10.
   enable_tool_security_policies:
     name: Schakel Tool Beveiligingsbeleid in (geavanceerd)
-    description: Beveilig risicovolle tool-aanroepen (vergrendelings-/alarmbediening,
-      automatiseringsschrijvingen, enz.) achter gebruikersgoedkeuring. Wanneer een
-      beveiligde tool wordt aangeroepen, instrueert de agent de gebruiker om het tabblad
-      'Toolbeveiligingsbeleid' in de web-UI te openen en op 'Goedkeuren' te klikken
-      voordat de aanroep doorgaat. Per-tool regels met optionele argumentcondities
-      worden geconfigureerd in het tabblad 'Toolbeveiligingsbeleid'. Standaard uitgeschakeld.
-      Vereist een herstart om van kracht te worden.
+    description: Beveilig ingrijpende toolaanroepen (slot-/alarmbesturing, automatiseringsschrijvingen,
+      enz.) achter goedkeuring door de gebruiker. Wanneer een beveiligde tool wordt
+      aangeroepen, vertelt de agent de gebruiker om het tabblad Toolbeveiligingsbeleid
+      te openen in de web-ui en op Goedkeuren te klikken voordat de aanroep doorgaat.
+      Regels per tool met optionele argumentvoorwaarden worden geconfigureerd op het
+      tabblad Toolbeveiligingsbeleid. Standaard uit.
   enable_security_policy_tool:
     name: Laat AI-agenten het beveiligingsbeleid van tools bewerken
     description: 'Registreert de ha_manage_security_policy tool, waarmee verbonden
@@ -79,22 +78,24 @@ configuration:
       Vereist herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: 'Verbergt geheimen in toolresponsen voordat ze de AI-assistent bereiken.
-      Deze worden vervangen door een ingesteld/leeg-markering (zodat "is deze inloggegevens
-      geconfigureerd?" beantwoordbaar blijft): app-optie (add-on) en integratievelden
+    description: 'Maskeert geheimen in toolresponsen voordat ze de AI-assistent bereiken.
+      Deze worden vervangen door een ingesteld/leeg-markeringsduiding (zodat "is dit
+      ijkgegeven geconfigureerd?" beantwoordbaar blijft): app (add-on)-opties en integratievelden
       die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
-      vermelde app-optienamen, webhook-ids en de encryptiesleutel van de Home Assistant-back-up.
-      Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheimen
-      zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer
-      het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen.
-      Een op deze manier verborgen wachtwoord of sleutel wordt ook verwijderd uit
-      elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, omdat
-      het vervangen van kleine fragmenten niet-gerelateerde uitvoer zou beschadigen).
+      vermelde app-optienamen, webhook-id''s en de back-upcoderingssleutel van Home
+      Assistant. Wanneer Supervisor de opties van een app weigert, citeert het bericht
+      alle opties; deze worden in hun geheel vervangen, inclusief niet-geheime opties.
+      Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheim
+      zijn, kunnen eveneens worden vervangen, met een waarschuwing in de respons,
+      wanneer het formulier dat de wachtwoordvelden markeert niet van tevoren kan
+      worden gelezen. Een op deze manier gemaskeerd wachtwoord of sleutel wordt ook
+      verwijderd uit elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen,
+      aangezien het vervangen van kleine fragmenten gerelateerde uitvoer zou beschadigen).
       Tools voor directe bestandstoegang respecteren "Geheimen redigeren" of zichtbaarheid
-      van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools
-      in de stijl van een nooduitgang. Een gelezen bestand retourneert de bestands-tekst
-      zoals opgeslagen, inclusief webhook-ids, minus de wachtwoorden en sleutels die
-      de server al heeft verborgen. Standaard uitgeschakeld.'
+      van entiteiten mogelijk niet consistent, aangezien deze worden beschouwd als
+      tools in ''escape-hatch''-stijl. Een gelezen bestand retourneert de bestandsinhoud
+      zoals opgeslagen, inclusief webhook-id''s, minus de wachtwoorden en sleutels
+      die de server al heeft gemaskeerd. Standaard uit.'
   redact_app_option_keys:
     name: Extra app-optiesleutels om te verbergen
     description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,

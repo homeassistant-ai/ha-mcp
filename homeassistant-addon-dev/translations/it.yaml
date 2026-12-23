@@ -64,14 +64,13 @@ configuration:
       Intervallo 2–10.
   enable_tool_security_policies:
     name: Attiva i criteri di sicurezza degli strumenti (avanzato)
-    description: Subordina all'approvazione dell'utente le chiamate agli strumenti
-      ad alto rischio (controllo di serrature e allarmi, scrittura di automazioni,
-      ecc.). Quando viene chiamato uno strumento controllato, l'agente chiede all'utente
-      di aprire la scheda Criteri di sicurezza degli strumenti nell'interfaccia web
-      e di fare clic su Approva prima che la chiamata prosegua. Le regole per singolo
-      strumento, con condizioni facoltative sugli argomenti, si configurano nella
-      scheda Criteri di sicurezza degli strumenti. Disattivato per impostazione predefinita.
-      Richiede il riavvio per avere effetto.
+    description: Sottoponi le chiamate a strumenti ad alto rischio (controllo serrature/allarmi,
+      scrittura di automazioni, ecc.) all'approvazione dell'utente. Quando viene chiamato
+      uno strumento protetto, l'agente dice all'utente di aprire la scheda Criteri
+      di sicurezza degli strumenti nell'interfaccia web e fare clic su Approva prima
+      che la chiamata proceda. Le regole per singolo strumento con condizioni di argomento
+      opzionali sono configurate nella scheda Criteri di sicurezza degli strumenti.
+      Disattivato per impostazione predefinita.
   enable_security_policy_tool:
     name: Consenti agli agenti IA di modificare le policy di sicurezza degli strumenti
     description: 'Registra lo strumento ha_manage_security_policy, che consente agli
@@ -94,24 +93,26 @@ configuration:
       il riavvio per avere effetto.
   redact_secrets:
     name: Rimuovi Segreti
-    description: 'Rimuove i dati sensibili dalle risposte degli strumenti prima che
+    description: 'Rimuove i dati riservati dalle risposte degli strumenti prima che
       raggiungano l''assistente IA. Questi vengono sostituiti con un marcatore di
-      impostato/vuoto (in modo che "questa credenziale è configurata?" rimanga verificabile):
-      opzioni di app (add-on) e campi di integrazione contrassegnati come password,
-      chiavi private nelle opzioni di app, i nomi delle opzioni di app elencati di
-      seguito, gli ID dei webhook e la chiave di cifratura del backup di Home Assistant.
-      Nessun altro segreto viene rilevato. Le opzioni di integrazione che non sono
-      segreti possono essere sostituite a loro volta, con un avviso nella risposta,
-      quando il modulo che contrassegna i campi password non può essere letto in anticipo.
-      Una password o una chiave oscurata in questo modo viene rimossa anche da ogni
-      successiva risposta dello strumento (i valori più corti di 6 caratteri vengono
-      ignorati, poiché la sostituzione di frammenti piccolissimi corromperebbe output
-      non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare
-      in modo coerente l''impostazione "Rimuovi Segreti" o la visibilità delle entità,
-      poiché sono considerati strumenti di tipo via di fuga. La lettura di un file
-      restituisce il testo del file così come memorizzato, inclusi gli ID dei webhook,
-      al netto delle password e delle chiavi che il server ha già oscurato. Disattivato
-      per impostazione predefinita.'
+      impostato/vuoto (in modo che "questa credenziale è configurata?" rimanga rispondibile):
+      opzioni dell''app (componente aggiuntivo) e campi di integrazione contrassegnati
+      come password, chiavi private nelle opzioni dell''app, i nomi delle opzioni
+      dell''app elencati di seguito, gli ID dei webhook e la chiave di crittografia
+      del backup di Home Assistant. Quando Supervisor rifiuta le opzioni di un''app,
+      il suo messaggio le quota tutte; vengono sostituite in blocco, incluse le opzioni
+      che non sono segrete. Non viene rilevato nessun altro segreto. Le opzioni di
+      integrazione che non sono segreti possono essere sostituite anch''esse, con
+      un avviso nella risposta, quando il modulo che contrassegna i campi password
+      non può essere letto in anticipo. Una password o una chiave oscurata in questo
+      modo viene anche rimossa da ogni successiva risposta dello strumento (i valori
+      più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti
+      minuscoli corromperebbe output non correlati). Gli strumenti di accesso diretto
+      ai file potrebbero non rispettare "Rimuovi Segreti" o la visibilità delle entità
+      in modo coerente, in quanto sono considerati strumenti in stile via di fuga.
+      Una lettura di file restituisce il testo del file così come è memorizzato, ID
+      dei webhook inclusi, meno le password e le chiavi che il server ha già oscurato.
+      Disattivato per impostazione predefinita.'
   redact_app_option_keys:
     name: Chiavi opzione app extra da oscurare
     description: Nomi di opzioni dell'app (add-on) da oscurare come i campi password,
