@@ -99,22 +99,16 @@ def _release_job_steps() -> dict[str, list[dict[str, Any]]]:
     return {job_id: job.get("steps", []) for job_id, job in jobs.items()}
 
 
-def _checkout_refs() -> dict[str, str | None]:
-    """The ``ref`` of each release job's checkout, by job."""
-    return {
-        job_id: step.get("with", {}).get("ref")
-        for job_id, steps in _release_job_steps().items()
-        for step in steps
-        if str(step.get("uses", "")).startswith("actions/checkout@")
-    }
+def _is_checkout(step: dict[str, Any]) -> bool:
+    return str(step.get("uses", "")).startswith("actions/checkout@")
+
+
+def _is_moved_branch_guard(step: dict[str, Any]) -> bool:
+    return "CHECKED_SHA" in step.get("env", {})
 
 
 def _moved_branch_guard() -> dict[str, Any]:
-    (guard,) = (
-        step
-        for step in _release_job_steps()["semantic-release"]
-        if "CHECKED_SHA" in step.get("env", {})
-    )
+    (guard,) = filter(_is_moved_branch_guard, _release_job_steps()["semantic-release"])
     return guard
 
 
@@ -123,29 +117,39 @@ def test_the_release_never_runs_on_the_commit_that_started_the_run() -> None:
     holds the master-write lock first and then moves master. A checkout
     without ``ref`` would release the commit before that, and semantic-release
     refuses to push from it."""
-    refs = _checkout_refs()
+    refs = {
+        job_id: step.get("with", {}).get("ref")
+        for job_id, steps in _release_job_steps().items()
+        for step in steps
+        if _is_checkout(step)
+    }
 
-    assert all(refs.values())
     # semantic-release pushes from a branch; a commit checkout is detached.
     assert refs["semantic-release"] == "${{ github.ref }}"
+    assert all(refs.values())
 
 
 def test_the_release_is_the_revision_the_checks_saw() -> None:
     """A pull request merged between the checks and the release must not be
     released on checks that never saw it: a forced patch would cover a
-    breaking change."""
-    refs = _checkout_refs()
-    checked = {ref for job_id, ref in refs.items() if job_id != "semantic-release"}
+    breaking change. Each job checks out the branch on its own, so each one
+    compares it with the same revision before it does anything else."""
+    guards: list[dict[str, Any]] = []
+    for steps in _release_job_steps().values():
+        for index, step in enumerate(steps):
+            if _is_checkout(step):
+                guards.append(steps[index + 1])
 
-    assert len(checked) == 1
-    assert _moved_branch_guard()["env"]["CHECKED_SHA"] in checked
+    assert len(guards) > 1
+    assert all(_is_moved_branch_guard(guard) for guard in guards)
+    assert len({(guard["env"]["CHECKED_SHA"], guard["run"]) for guard in guards}) == 1
 
 
 @pytest.mark.parametrize("moved", [False, True])
-def test_a_branch_that_moved_after_the_checks_stops_the_release(
+def test_a_branch_that_moved_since_the_run_started_stops_the_release(
     tmp_path: Path, moved: bool
 ) -> None:
-    """The release job checks out the branch, which may be ahead of the checks."""
+    """A job checks out the branch, which may be ahead of the resolved commit."""
     subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
     for name in ("checked", "merged")[: 2 if moved else 1]:
         (tmp_path / name).write_text(name, encoding="utf-8")

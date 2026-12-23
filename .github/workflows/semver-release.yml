@@ -38,8 +38,9 @@ env:
 jobs:
   # The branch head once the run holds the lock, not the commit that started
   # it: a run can queue behind another master writer, and semantic-release
-  # refuses to push from a commit master has left. Every job uses this one
-  # revision, so the release is the commit the checks saw.
+  # refuses to push from a commit master has left. Every job checks out the
+  # branch and stops unless it is at this revision, so the release is the
+  # commit the checks saw.
   resolve:
     name: Resolve the revision to release
     # Releases of this repository only; every other job depends on this one.
@@ -69,9 +70,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: ${{ github.ref }}
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Stop if the branch moved since the run started
+        env:
+          CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$CHECKED_SHA" ]; then
+            echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
+            exit 1
+          fi
 
       - name: Check for releasable commits since last tag
         id: check
@@ -117,9 +128,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: ${{ github.ref }}
           persist-credentials: false
           submodules: true
+
+      - name: Stop if the branch moved since the run started
+        env:
+          CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$CHECKED_SHA" ]; then
+            echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -164,21 +185,19 @@ jobs:
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        # The branch, not the resolved commit: semantic-release pushes from
-        # a branch. The next step checks that it is still that commit.
         ref: ${{ github.ref }}
         fetch-depth: 0
         submodules: true
         # Priority: GitHub App token > RELEASE_TOKEN (PAT) > GITHUB_TOKEN
         token: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
-    - name: Stop if the branch moved after the checks
+    - name: Stop if the branch moved since the run started
       env:
         CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
       run: |
         head=$(git rev-parse HEAD)
         if [ "$head" != "$CHECKED_SHA" ]; then
-          echo "::error::The branch moved from $CHECKED_SHA to $head after the checks ran; run the release again."
+          echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
           exit 1
         fi
 
