@@ -60,6 +60,14 @@ _SETTLE_TIMER_ROUNDS = 100
 # A built-in card whose editor every frontend loads: the page proves with it
 # that the frontend's card editor works.
 _PROBE_TYPE = "entities"
+# The source files of the frontend modules the page loads.
+_SOURCES = {
+    "intl": "src/common/datetime/resolve-time-zone.ts",
+    "create": "src/panels/lovelace/create-element/create-card-element.ts",
+    "root": "src/panels/lovelace/hui-root.ts",
+    "editor": "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts",
+    "localize": "src/common/translations/localize.ts",
+}
 
 _PAGE_JS = (
     DOM_JS
@@ -338,14 +346,7 @@ class CardPage(JsRuntime):
         self._context_call("set_memory_limit", PAGE_MEMORY)
         self._context_call("add_callable", "__chunk", self.build._chunk_source)
         self._context_call("add_callable", "__static", self._static_file)
-        markers = {
-            "intl": ("__haNativeTimeZone",),
-            "create": ('"entity-button"', '"alarm-panel":()=>'),
-            "root": (')("hui-root")',),
-            "editor": (')("hui-card-element-editor")',),
-            "localize": ("_localizationCache", "Translation error: "),
-        }
-        modules = {k: self.build.module_containing(*m) for k, m in markers.items()}
+        modules = {k: self.build.module_at(s) for k, s in _SOURCES.items()}
         if None in modules.values():
             missing = [k for k, v in modules.items() if v is None]
             raise ValueError(f"the frontend build has no {', '.join(missing)} module")
