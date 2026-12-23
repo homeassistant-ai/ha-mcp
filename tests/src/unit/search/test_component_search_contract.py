@@ -545,9 +545,13 @@ async def test_the_component_gives_the_members_the_frontend_lists(
 
 
 @pytest.mark.parametrize(
-    ("visibility", "include_hidden"),
-    [({"deny_entity_ids": ["light.denied"]}, True), (None, False)],
-    ids=["visibility-denied", "registry-hidden"],
+    ("visibility", "include_hidden", "shown"),
+    [
+        ({"deny_entity_ids": ["light.denied"]}, True, False),
+        (None, False, False),
+        (None, True, True),
+    ],
+    ids=["visibility-denied", "registry-hidden", "hidden-included"],
 )
 async def test_a_group_withholds_members_it_may_not_show(
     hass: HomeAssistant,
@@ -555,6 +559,7 @@ async def test_a_group_withholds_members_it_may_not_show(
     entity_registry: er.EntityRegistry,
     visibility: dict[str, Any] | None,
     include_hidden: bool,
+    shown: bool,
 ) -> None:
     """Member ids honor both hard visibility and include_hidden=False."""
     for object_id in ("membership_group", "visible", "denied"):
@@ -586,4 +591,4 @@ async def test_a_group_withholds_members_it_may_not_show(
 
     (record,) = result["entities"]
     assert record["is_group"] is True
-    assert "member_entity_ids" not in record
+    assert ("member_entity_ids" in record) is shown

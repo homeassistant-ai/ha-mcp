@@ -216,6 +216,7 @@ async def test_entity_hits_page_with_their_own_total(
 ) -> None:
     for i in range(5):
         hass.states.async_set(f"light.l{i}", "on", {"friendly_name": f"Lamp {i}"})
+    hass.states.async_set("switch.pump", "on", {"friendly_name": "Pump"})
 
     first = await ws_result(
         component_ws,

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 import quickjs
@@ -19,7 +20,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
@@ -85,7 +88,73 @@ async def test_a_typo_finds_the_entity_by_default(
     result = await search(query="bed ligt")
 
     assert _ids(result) == ["light.bed_light"]
+    assert result["search_type"] == "name_search"
     assert not {"score", "match_type"} & set(result["entities"][0])
+
+
+@pytest.mark.parametrize("query", ["gatway", "conservtory", "schaltr"])
+async def test_a_typo_in_what_the_quick_bar_shows_finds_the_entity(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    query: str,
+) -> None:
+    """The quick bar searches the device, the area and the domain's title in
+    Home Assistant's language; Core's own search matches no typo."""
+    hass.config.language = "de"
+    config_entry = add_test_entry(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "d")},
+        name="Gateway",
+    )
+    area = area_registry.async_create("Conservatory")
+    device_registry.async_update_device(device.id, area_id=area.id)
+    entity_registry.async_get_or_create(
+        "switch",
+        "test",
+        "pump",
+        suggested_object_id="pump",
+        original_name="Pump",
+        device_id=device.id,
+        config_entry=config_entry,
+    )
+    hass.states.async_set("switch.pump", "on", {"friendly_name": "Pump"})
+
+    assert _ids(await search(query=query)) == ["switch.pump"]
+
+
+async def test_close_spellings_come_first_and_members_last(
+    hass: HomeAssistant,
+    search: Search,
+    area_registry: ar.AreaRegistry,
+    entity_registry: er.EntityRegistry,
+    floor_registry: fr.FloorRegistry,
+) -> None:
+    """The frontend finds the typo, Core the alias, and the floor its entity."""
+    floor = floor_registry.async_create("Cellar")
+    area = area_registry.async_create("Workshop", floor_id=floor.floor_id)
+    for name in ("x", "y", "z"):
+        entity_registry.async_get_or_create(
+            "light", "test", name, suggested_object_id=name, original_name=name
+        )
+    entity_registry.async_update_entity("light.x", area_id=area.id)
+    entity_registry.async_update_entity("light.y", aliases=["Cellar"])
+    for name, shown in (("x", "Bench"), ("y", "Bulb"), ("z", "Celar")):
+        hass.states.async_set(f"light.{name}", "on", {"friendly_name": shown})
+
+    assert _ids(await search(query="cellar")) == ["light.z", "light.y", "light.x"]
+
+
+async def test_a_state_filter_reaches_the_component(
+    hass: HomeAssistant, search: Search
+) -> None:
+    hass.states.async_set("light.lit", "on")
+    hass.states.async_set("light.dark", "off")
+
+    assert _ids(await search(state_filter="on")) == ["light.lit"]
 
 
 async def test_an_alias_finds_the_entity(
@@ -177,6 +246,7 @@ async def entities_page(
         config_entry_id=entry.entry_id, identifiers={("test", "box")}
     )
     label = label_registry.async_create("Night")
+    other_label = label_registry.async_create("Day")
 
     def add(name: str, platform: str = "other", **given: Any) -> str:
         entity_id = entity_registry.async_get_or_create(
@@ -190,7 +260,12 @@ async def entities_page(
     add("labelled")
     entity_registry.async_update_entity("sensor.labelled", labels={label.label_id})
     add("warm", original_device_class="temperature")
-    hass.states.async_set("sensor.warm", "20", {"device_class": "temperature"})
+    entity_registry.async_update_entity("sensor.warm", labels={other_label.label_id})
+    hass.states.async_set(
+        "sensor.warm", "20", {"device_class": "temperature", "restored": False}
+    )
+    async_expose_entity(hass, "conversation", "sensor.warm", False)
+    hass.states.async_set("sensor.damp", "50", {"device_class": "humidity"})
     add("spoken")
     async_expose_entity(hass, "conversation", "sensor.spoken", True)
     add("off", disabled_by=_USER)
@@ -201,7 +276,8 @@ async def entities_page(
     return {"device": device.id, "label": label.label_id}
 
 
-_LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose"}
+_LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose", "damp"}
+_REGISTERED = {"boxed", "labelled", "warm", "spoken", "off", "concealed", "gone"}
 
 
 @pytest.mark.parametrize(
@@ -211,6 +287,7 @@ _LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose"}
         ({"label_filter": "label"}, {"labelled"}),
         ({"device_class_filter": "temperature"}, {"warm"}),
         ({"integration_filter": "test"}, {"boxed"}),
+        ({"integration_filter": "other"}, _REGISTERED),
         ({"voice_assistant_filter": "conversation"}, {"spoken"}),
         ({"voice_assistant_filter": "cloud.alexa"}, set()),
         ({"status_filter": "available"}, _LIVE),
@@ -218,9 +295,9 @@ _LIVE = {"boxed", "labelled", "warm", "spoken", "concealed", "loose"}
         ({"status_filter": "restored"}, {"gone"}),
         ({"status_filter": "enabled"}, _LIVE | {"gone"}),
         ({"status_filter": "disabled"}, {"off"}),
-        ({"status_filter": "visible"}, _LIVE - {"concealed"} | {"gone"}),
+        ({"status_filter": "visible"}, _LIVE - {"concealed"} | {"gone", "off"}),
         ({"status_filter": "hidden"}, {"concealed"}),
-        ({"status_filter": "readonly"}, {"loose"}),
+        ({"status_filter": "readonly"}, {"loose", "damp"}),
         ({"status_filter": "available", "integration_filter": "test"}, {"boxed"}),
     ],
 )
@@ -233,7 +310,7 @@ async def test_the_filters_of_the_entities_page(
     """Each works without a query and counts only what it keeps."""
     given = {name: entities_page.get(value, value) for name, value in filters.items()}
 
-    result = await search(domain_filter="sensor", **given)
+    result = await search(domain_filter="sensor", include_disabled=True, **given)
     alone = await search(**given, limit=1)
 
     assert set(_ids(result)) == {f"sensor.{name}" for name in expected}
@@ -288,24 +365,30 @@ async def test_the_filters_take_the_pages_own_reading(
         )
     hass.states.async_set("sensor.on", "1", {"device_class": "power"})
     hass.states.async_set("light.loose", "on")
+    hass.states.async_set("light.sourced", "on")
+    entity_sources(hass)["light.sourced"] = {"domain": "bridge"}
 
     device = await search(device_filter=strip.id, include_disabled=True)
     device_class = await search(device_class_filter="power", include_disabled=True)
     integration = await search(integration_filter="light")
+    source = await search(integration_filter="bridge")
 
     assert set(_ids(device)) == {"sensor.power", "sensor.on"}
     assert _ids(device_class) == ["sensor.on"]
     assert _ids(integration) == ["light.loose"]
+    assert _ids(source) == ["light.sourced"]
 
 
+@pytest.mark.parametrize("error", [quickjs.JSException, RuntimeError, ValueError])
 async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
     hass: HomeAssistant,
     search: Search,
     search_definitions: cd.CardDefinitions,
     monkeypatch: pytest.MonkeyPatch,
+    error: type[Exception],
 ) -> None:
     def fail(*_: Any, **__: Any) -> None:
-        raise quickjs.JSException("out of memory")
+        raise error("out of memory")
 
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     monkeypatch.setattr(search_definitions, "_js", fail)
@@ -315,6 +398,33 @@ async def test_a_failing_frontend_engine_leaves_cores_answer_and_says_so(
     assert result["entities"] == [{"entity_id": "light.lamp"}]
     assert result["partial"] is True
     assert result["partial_reason"].count("out of memory") == 2
+
+
+async def test_a_frontend_that_does_not_load_leaves_cores_answer_and_says_so(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
+
+    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
+
+    assert result["entities"] == [{"entity_id": "light.lamp"}]
+    assert result["partial_reason"].count("could not be loaded") == 2
+
+
+async def test_a_frontend_without_the_known_code_leaves_cores_answer_and_says_so(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A frontend update can move or rename what the search looks for."""
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    monkeypatch.setattr(search_sources, "_MARKERS", ("no such code",))
+    monkeypatch.setattr(search_sources, "_MEMBERS_MARKERS", ("no such code",))
+
+    result = await search(query="lamp", result_fields=["entity_id", "is_group"])
+
+    assert result["entities"] == [{"entity_id": "light.lamp"}]
+    assert "quick bar search was not found" in result["partial_reason"]
+    assert "group member rule was not found" in result["partial_reason"]
 
 
 async def test_a_label_finds_the_entities_core_reaches_through_it(

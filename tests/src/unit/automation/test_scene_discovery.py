@@ -223,9 +223,11 @@ async def test_invalid_discovery_parameters_are_refused_before_reading(
 
 @pytest.mark.usefixtures("stored")
 async def test_component_inventory_pages_without_rest_states(
+    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """The component's page size is honoured page by page."""
+    """The component's page size is honoured page by page, for scenes alone."""
+    hass.states.async_set("light.lamp", "on")
     ws = await get_websocket_client(
         url=component_core_client.base_url,
         token=component_core_client.token,

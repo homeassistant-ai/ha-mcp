@@ -544,7 +544,7 @@ class TestParameterRedaction:
     async def test_credential_keys_redacted(self, reported: Reported) -> None:
         secrets = {
             "token": "tok-1",
-            "password": "pw-2",
+            "password": "VALIDATION_FAILED",  # readable only as a code
             "secret": "sec-3",
             "api_key": "key-4",
         }
