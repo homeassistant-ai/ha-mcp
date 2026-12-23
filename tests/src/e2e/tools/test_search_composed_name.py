@@ -48,12 +48,15 @@ async def test_search_finds_an_entity_by_the_name_home_assistant_shows(mcp_clien
 @pytest.fixture
 async def helper_with_alias(mcp_client):
     """Create an input_boolean helper, then set an alias on it via
-    ``ha_set_entity``. The alias is what the search query targets."""
-    suffix = uuid.uuid4().hex[:8]
-    alias = f"e2e1170alias{suffix}"
+    ``ha_set_entity``. Its name shares no word with the alias, so that only the
+    alias can match the query."""
+    alias = f"e2e1170alias{uuid.uuid4().hex[:8]}"
     helper_res = await mcp_client.call_tool(
         "ha_config_set_helper",
-        {"helper_type": "input_boolean", "name": f"e2e 1170 alias src {suffix}"},
+        {
+            "helper_type": "input_boolean",
+            "name": f"Probe toggle {uuid.uuid4().hex[:8]}",
+        },
     )
     helper_data = assert_mcp_success(helper_res, "Create alias-target helper")
     eid = helper_data.get("entity_id") or f"input_boolean.{helper_data['data']['id']}"

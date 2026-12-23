@@ -473,6 +473,17 @@ async def test_flow_helper_options_are_withheld_without_include_config(
     assert "config" not in hit
 
 
+async def test_a_flow_helper_title_with_sharp_s_matches_ss(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    MockConfigEntry(domain="template", title="Straßenlampe").add_to_hass(hass)
+
+    result = await config_search(component_ws, query="strassenlampe")
+
+    (hit,) = _kind(result, "flow")
+    assert hit["match_in_name"] is True
+
+
 async def test_flow_helper_options_match(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:

@@ -26,14 +26,15 @@ from .secrets import _is_secret, _scrub_secret_values
 
 
 def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool:
-    """Whether a key or value anywhere in ``data`` contains the query.
+    """Whether a key or value anywhere in ``data`` contains the query,
+    casefolded as Core's name search does, so that "ß" and "ss" match each other.
 
     A value equal to a resolved ``!secret`` never matches, so a search cannot
     confirm a guessed secret, nor a number digit by digit.
     """
     if isinstance(data, Mapping):
         return any(
-            query_lower in str(key).lower()
+            query_lower.casefold() in str(key).casefold()
             or contains(value, query_lower, secret_values)
             for key, value in data.items()
         )
@@ -41,7 +42,7 @@ def contains(data: Any, query_lower: str, secret_values: frozenset[str]) -> bool
         return any(contains(item, query_lower, secret_values) for item in data)
     if data is None or _is_secret(data, secret_values):
         return False
-    return query_lower in str(data).lower()
+    return query_lower.casefold() in str(data).casefold()
 
 
 # --- Config surfaces (automation/script/scene) -------------------------------
@@ -351,7 +352,7 @@ def _search_flow_helpers(
             else {}
         )
         entry_id = getattr(entry, "entry_id", None)
-        match_in_name = not match_all and query_lower in title.lower()
+        match_in_name = not match_all and query_lower.casefold() in title.casefold()
         match_in_config = not match_all and contains(
             options, query_lower, secret_values
         )

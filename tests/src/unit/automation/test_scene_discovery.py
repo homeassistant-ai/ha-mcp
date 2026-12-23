@@ -287,6 +287,31 @@ async def test_the_component_searches_the_bodies_core_returns(
     assert [row["entity_id"] for row in by_key["scenes"]] == ["scene.movie"]
 
 
+@pytest.mark.parametrize("query", ["Straße", "strasse"])
+@pytest.mark.parametrize(
+    "entities",
+    [
+        {"light.desk": {"state": "on", "effect": "Straße"}},
+        {"light.strasse_lampe": "on"},
+    ],
+)
+async def test_the_component_searches_sharp_s_and_ss_alike(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entities: dict[str, Any],
+    query: str,
+) -> None:
+    """Core turns the name ``Straße Lampe`` into the entity ID ``strasse_lampe``."""
+    await setup_scenes(hass, [{**_MOVIE, "entities": entities}])
+    await set_up_domain(hass, "llm", {})
+
+    found = await ConfigSceneTools(component_core_client).ha_config_get_scene(
+        query=query, search_in_config=True
+    )
+
+    assert [row["entity_id"] for row in found["scenes"]] == ["scene.movie"]
+
+
 @pytest.mark.usefixtures("stored")
 @pytest.mark.legacy_component_fallback
 async def test_component_inventory_without_a_socket_falls_back_to_rest(
