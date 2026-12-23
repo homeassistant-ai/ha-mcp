@@ -26,7 +26,7 @@ toggle in the same section — see [Security policy access](#security-policy-acc
 | ------ | ------------- |
 | `info` | Reports the server and Home Assistant versions, deployment mode, Python version and data directory, and the `ha_mcp_tools` component's server entry when there is one (`component_server_entry`): its ID and its `role`, which says whether that entry is this server or a separate one. Warns when the component cannot be read. |
 | `restart` | Restarts this server: config-entry reload in embedded mode, Supervisor self-restart in app (add-on) mode. Standalone processes must be restarted externally. |
-| `list_pending` | Lists the tool calls currently blocked on a tool-security-policy approval, with each one's token, arguments, and expiry. Reports an empty list when policies were off at startup (no approval queue exists). |
+| `list_pending` | Lists the tool calls currently blocked on a tool-security-policy approval, with each one's token, arguments, and expiry. `policies_live` says whether policies are switched on; while they are off, no call waits. |
 | `approve` / `deny` | Decides one blocked call by `token`. Requires [security policy access](#security-policy-access). |
 | `list` | Returns what the settings page reads: its feature flags (`features`) and advanced settings (`advanced`), each value with its origin: `env` (pinned, read-only), `file` (override file), `addon` (Supervisor-managed), or `default`. |
 | `set` | Saves one setting the way the settings page does, with the same checks and the same error. |
@@ -40,8 +40,8 @@ toggle in the same section — see [Security policy access](#security-policy-acc
 | `export_settings` / `import_settings` | Moves the settings between HA-MCP installations, like the settings page's own export and import. |
 
 Changes persist immediately but — like the web UI — most settings only take
-effect after a `restart`. Security gates, policy edits, and LLM-API exposure
-apply live.
+effect after a `restart`. The policy engine switch, security gates, policy
+edits, and LLM-API exposure apply live.
 
 On a [fork dev environment](dev-ha-env.md), push a commit to the run's switch ref to rebuild the embedded server and restart Home Assistant. To exercise the Marketplace install or update, use the snapshot branch instructions in the same guide.
 
@@ -66,8 +66,7 @@ While it is off, these are refused with `AUTH_INSUFFICIENT_PERMISSIONS`:
   written)
 - `approve` and `deny`
 - `set` / `reset` of `enable_tool_security_policies` — turning the engine off
-  would bypass every gate at once on the next restart (and the dev tool can
-  restart the server)
+  would bypass every gate at once
 
 Reads stay available either way: `get_policy`, `list_tools`, `list_pending`,
 and `list` are never gated. `list` marks the guarded settings honestly:

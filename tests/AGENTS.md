@@ -236,8 +236,11 @@ The one exception is `src/manual_stdio/`: the deprecated Local stdio tests,
 frozen as they stood at the deprecation and kept for reference only. They are
 not meant to be run or modified. No pull-request job runs them and none of the
 checks below scan them, so they may go stale; `stdio-unit-tests.yml` can still
-run them on manual dispatch. `test_tests_tree_layout.py` fails when a file or a
-test is added there: a new test goes in `src/unit`.
+run them on manual dispatch. `test_tests_tree_layout.py` fails when a file
+there is added or changed: a new test goes in `src/unit`. The same test freezes
+the other files that only Local stdio uses; `src/unit/local_stdio_frozen.json`
+lists them all, and [CONTRIBUTING.md](../CONTRIBUTING.md#local-stdio-support)
+says when one may change.
 
 A test never writes its own Home Assistant. A hand-made one asserts against a
 guess of what Core does, and such guesses have shipped bugs (#2752):
@@ -442,6 +445,11 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 `SystemExit`, which can surface in a later test's teardown. Wait for the job,
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
+
+`tests/logger_registry_snapshot.py` lets a background thread name its first
+logger while pytest 9.2.0 walks the logger registry, which otherwise fails the
+test with "dictionary changed size during iteration". Remove it with the pytest
+release that walks a snapshot.
 
 `tests/stale_bundle_guard.py` fails a test that uses the component's built
 bundle while it is missing or was built from another `src/ha_mcp` or

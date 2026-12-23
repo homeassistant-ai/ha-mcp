@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -22,6 +23,7 @@ from pytest_homeassistant.common import async_capture_events
 
 from ha_mcp.__main__ import OAuthProxyClient
 from ha_mcp._vendor.fastmcp import Client
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantAuthError, HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.policy.decision_pin import set_pin
@@ -123,6 +125,22 @@ async def _arrival(future: asyncio.Future[Event]) -> Event:
     return await asyncio.wait_for(future, 10)
 
 
+async def _call_and_deny(
+    hass: HomeAssistant, server: HomeAssistantSmartMCPServer, client: Client
+) -> Any:
+    """Call the gated tool, denying it at once should the gate hold it."""
+    requested = _first(hass, APPROVAL_REQUESTED_EVENT)
+    call = asyncio.create_task(
+        client.call_tool(GATED_TOOL, {"entity_id": ENTITY}, raise_on_error=False)
+    )
+    await asyncio.wait(
+        {call, requested}, timeout=10, return_when=asyncio.FIRST_COMPLETED
+    )
+    if requested.done():
+        server.approval_queue.deny(requested.result().data["token"])
+    return await call
+
+
 def _policy_gates(server: HomeAssistantSmartMCPServer) -> list[PolicyMiddleware]:
     return [mw for mw in server.mcp.middleware if isinstance(mw, PolicyMiddleware)]
 
@@ -184,23 +202,102 @@ async def test_a_gated_call_is_announced_and_released_by_a_settings_ui_approval(
     assert ENTITY in result.content[0].text
 
 
-async def test_with_policies_off_the_server_gates_nothing(
+async def test_the_switch_starts_and_stops_the_gate_on_a_running_server(
     hass: HomeAssistant,
     monkeypatch: pytest.MonkeyPatch,
     policy_client: HomeAssistantClient,
 ) -> None:
+    """A switch that needed a restart read as on while every call still ran."""
     hass.states.async_set(ENTITY, "on")
-    _gate_the_tool()
+    save_policy(
+        get_data_dir(), Policy(wait_seconds=5, rules=[Rule(tool_name=GATED_TOOL)])
+    )
     server = _build_server(monkeypatch, policy_client, policies=False)
-    assert _policy_gates(server) == []
-    assert getattr(server, "approval_queue", None) is None
-    requested = async_capture_events(hass, APPROVAL_REQUESTED_EVENT)
+
+    async def held(policies: str) -> bool:
+        monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", policies)
+        reset_global_settings()
+        async with Client(server.mcp) as client:
+            result = await _call_and_deny(hass, server, client)
+        return "USER_DENIED" in result.content[0].text
+
+    assert [await held("false"), await held("true"), await held("false")] == [
+        False,
+        True,
+        False,
+    ]
+
+
+@pytest.mark.parametrize("policies", [True, False])
+async def test_the_tool_list_says_whether_the_gate_is_on(
+    monkeypatch: pytest.MonkeyPatch, policy_client: HomeAssistantClient, policies: bool
+) -> None:
+    """The component reads this stamp to tell a configured gate from a live one."""
+    monkeypatch.setattr("ha_mcp.config.should_emit_llm_api_metadata", lambda: True)
+    server = _build_server(monkeypatch, policy_client, policies=policies)
 
     async with Client(server.mcp) as client:
-        result = await client.call_tool(GATED_TOOL, {"entity_id": ENTITY})
+        tool = (await client.list_tools())[0]
 
-    assert ENTITY in result.content[0].text
-    assert requested == []
+    assert tool.meta["ha_mcp"]["policy"]["live"] is policies
+
+
+async def test_rules_that_cannot_load_stop_the_server_from_starting(
+    monkeypatch: pytest.MonkeyPatch, policy_client: HomeAssistantClient
+) -> None:
+    """A server that started without its gate would run every call."""
+    monkeypatch.delitem(sys.modules, "ha_mcp.policy.gate", raising=False)
+    monkeypatch.setitem(sys.modules, "ha_mcp.policy.approval_queue", None)
+
+    with pytest.raises(ImportError):
+        _build_server(monkeypatch, policy_client, policies=True)
+
+
+async def test_a_corrupt_policy_blocks_every_call(
+    monkeypatch: pytest.MonkeyPatch, policy_client: HomeAssistantClient
+) -> None:
+    (get_data_dir() / POLICY_FILENAME).write_text("{not json")
+    server = _build_server(monkeypatch, policy_client, policies=True)
+
+    async with Client(server.mcp) as client:
+        with pytest.raises(ToolError, match="POLICY_LOAD_FAILED"):
+            await client.call_tool(GATED_TOOL, {"entity_id": ENTITY})
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"{broken",
+        b"[]",
+        b"\xff\xfe{}",
+        b'{"enable_tool_security_policies": "true"}',
+        None,
+    ],
+)
+async def test_a_broken_settings_file_does_not_switch_the_gate_off(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    policy_client: HomeAssistantClient,
+    contents: bytes | None,
+) -> None:
+    """The switch is read while the server runs, so the next settings save
+    would have ended the user's rules without a word."""
+    save_policy(
+        get_data_dir(), Policy(wait_seconds=5, rules=[Rule(tool_name=GATED_TOOL)])
+    )
+    server = _build_server(monkeypatch, policy_client, policies=True)
+    monkeypatch.delenv("ENABLE_TOOL_SECURITY_POLICIES")
+    settings_file = get_data_dir() / "feature_flags.json"
+    if contents is None:
+        settings_file.mkdir()  # reading it is an OSError
+    else:
+        settings_file.write_bytes(contents)
+    reset_global_settings()
+
+    async with Client(server.mcp) as client:
+        result = await _call_and_deny(hass, server, client)
+
+    assert "USER_DENIED" in result.content[0].text
 
 
 async def test_an_old_policy_file_is_migrated_even_with_policies_off(

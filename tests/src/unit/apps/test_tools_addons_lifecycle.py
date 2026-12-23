@@ -18,12 +18,12 @@ from aiohasupervisor.models.addons import CpuArch, StoreAddon
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
-from ha_mcp.redaction import known_secret_values
+from ha_mcp.redaction import REDACTED_OPTIONS, known_secret_values
 
 from .._haos_build_core import supervisor_info
 from .._supervisor_logs_core import route as route
 from .._tool_errors import rejected_call_body
-from .._tools_addons_core import SLUG, Route, app_info, manage, read
+from .._tools_addons_core import SLUG, Route, app_info, manage, options_refusal, read
 from .._tools_addons_core import app_route as app_route
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
@@ -157,6 +157,36 @@ class TestLifecycleActions:
         assert "state" not in result
         [warning] = result["warnings"]
         assert refusal in warning
+
+    @pytest.mark.usefixtures("redact_on", "fresh_secrets")
+    async def test_a_start_refused_for_its_options_does_not_show_a_saved_secret(
+        self, route: Route, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Supervisor checks the saved options at a start, and prints them all
+        when the app's schema refuses them. The server's log, which another tool
+        can read, holds none of them either."""
+        options = {"pw": "q7w", "num": "x"}
+        route.supervisor.running(
+            options=options,
+            schema=[
+                {"name": "pw", "required": True, "type": "string", "format": "password"}
+            ],
+        )
+        route.supervisor.refuse(
+            "POST",
+            f"/addons/{SLUG}/start",
+            f"App {SLUG} has invalid options: "
+            + options_refusal(options, "expected int"),
+            error_key="app_configuration_invalid_error",
+        )
+
+        body = await rejected_call_body(manage(route.client, slug=SLUG, action="start"))
+
+        assert "q7w" not in str(body)
+        logged = [r.getMessage() for r in caplog.records if r.name.startswith("ha_mcp")]
+        assert any("expected int" in line for line in logged)
+        assert not any("q7w" in line for line in logged)
+        assert f"expected int. Got {REDACTED_OPTIONS}" in body["error"]["message"]
 
     async def test_inside_the_app_updating_itself_gets_supervisors_refusal_and_guidance(
         self, app_route: Route

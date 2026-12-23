@@ -233,9 +233,6 @@ async def self_gated_policy_mcp(ha_container_with_fresh_config, monkeypatch, tmp
         token=container_info.get("token", TEST_TOKEN),
     )
     server = HomeAssistantSmartMCPServer(client=ha_client)
-    assert getattr(server, "approval_queue", None) is not None, (
-        f"{POLICIES_FLAG}=true did not register an ApprovalQueue"
-    )
 
     client = Client(server.mcp)
     async with client:

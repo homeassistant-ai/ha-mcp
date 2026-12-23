@@ -36,9 +36,11 @@ from ..config import (
     load_settings,
     reset_global_settings,
 )
+from ..config_registry import LIVE_FEATURE_FIELDS
 from ..errors import ErrorCode, create_error_response
 from ..policy.editing import PolicyCaller, get_policy, set_policy
 from ..policy.handlers import pending_rows
+from ..policy_status import policies_enabled, policies_live
 from ..renamed_tools import current_tool_name
 from ..settings_ui._handlers_advanced import (
     advanced_settings_payload,
@@ -464,9 +466,9 @@ class DevTools:
         deployments (the reply arrives just before the server goes down) and
         supports those two deployments only (standalone processes must be
         restarted externally). Enable/disable/pin and most server settings
-        take effect only after a restart; LLM-API exposure, security gates,
-        and policy edits apply live. Env-pinned settings/tools are read-only
-        until the env var is unset.
+        take effect only after a restart; LLM-API exposure, the policy engine
+        switch, security gates, and policy edits apply live. Env-pinned
+        settings/tools are read-only until the env var is unset.
 
         These actions can flip security-sensitive state — treat with the
         same care as editing the web UI. The policy-override surfaces
@@ -627,7 +629,7 @@ class DevTools:
             "data": {
                 "setting": setting,
                 "removed_override": had_override,
-                "restart_required": had_override,
+                "restart_required": had_override and setting not in LIVE_FEATURE_FIELDS,
             },
         }
 
@@ -657,12 +659,8 @@ class DevTools:
                     MANDATORY_TOOLS.union(page["bps_locked_tools"])
                 ),
                 "gated": None,
-                # enabled: the flag in the running settings, as get_policy
-                # reports it. live: whether the gating middleware/queue are
-                # actually wired (only at startup).
-                "policies_enabled": get_global_settings().enable_tool_security_policies,
-                "policies_live": getattr(self._server, "approval_queue", None)
-                is not None,
+                "policies_enabled": policies_enabled(),
+                "policies_live": policies_live(self._server),
             },
         }
         try:
@@ -892,6 +890,7 @@ class DevTools:
 
     def _commit_gate(self, new_policy: Any | None) -> list[str]:
         """Save the changed policy, if any; returns any warnings."""
+        from ..policy.editing import enforcement_warnings
         from ..policy.persistence import load_policy, save_policy
         from ..utils.data_paths import get_data_dir
 
@@ -913,14 +912,7 @@ class DevTools:
                 )
             save_policy(data_dir, new_policy)
             self._clear_remember_cache()
-        warnings: list[str] = []
-        if not get_global_settings().enable_tool_security_policies:
-            warnings.append(
-                "Tool security policies are disabled "
-                "(enable_tool_security_policies=false); this gate is stored but "
-                "won't enforce until policies are enabled and the server restarts."
-            )
-        return warnings
+        return enforcement_warnings()
 
     @staticmethod
     def _apply_gate_to_policy(policy: Any, tool: str, gated: bool) -> tuple[Any, bool]:
@@ -1100,49 +1092,18 @@ class DevTools:
 
     # ----- Approval queue (runtime) -----
 
-    def _require_queue(self) -> Any:
-        """Return the live approval queue or raise a clear error.
-
-        The queue is created at server startup only when
-        ``enable_tool_security_policies`` is on. This developer tool always
-        runs with a live server, so a missing queue means policies were off at
-        startup (or were toggled on without the required restart) — not a
-        deployment without a server.
-        """
-        queue = getattr(self._server, "approval_queue", None)
-        if queue is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "No active approval queue: tool security policies were not "
-                    "enabled when the server started, so the gating middleware "
-                    "and its queue are not wired.",
-                    suggestions=[
-                        "Enable enable_tool_security_policies "
-                        "(ha_dev_manage_mcp_server set) and restart the server, "
-                        "then retry."
-                    ],
-                )
-            )
-        return queue
-
     async def _list_pending(self) -> dict[str, Any]:
         """List tool calls currently blocked on a security-policy approval."""
         queue = getattr(self._server, "approval_queue", None)
-        if queue is None:
-            return {
-                "success": True,
-                "data": {
-                    "pending": [],
-                    "count": 0,
-                    "note": (
-                        "No active approval queue — tool security policies were "
-                        "not enabled at server startup; nothing is blocked."
-                    ),
-                },
-            }
-        pending = pending_rows(queue)
-        return {"success": True, "data": {"pending": pending, "count": len(pending)}}
+        pending = pending_rows(queue) if queue is not None else []
+        return {
+            "success": True,
+            "data": {
+                "pending": pending,
+                "count": len(pending),
+                "policies_live": policies_live(self._server),
+            },
+        }
 
     async def _decide_approval(self, token: str, *, approve: bool) -> dict[str, Any]:
         """Approve or deny one blocked tool call by token."""
@@ -1150,8 +1111,8 @@ class DevTools:
         # gated call — the surface #2141 exists to close. list_pending
         # stays open: reading the queue decides nothing.
         _require_security_policy_access("decide a pending approval")
-        queue = self._require_queue()
-        entry = queue.get(token)
+        queue: Any = getattr(self._server, "approval_queue", None)
+        entry = None if queue is None else queue.get(token)
         if entry is None:
             raise_tool_error(
                 create_error_response(

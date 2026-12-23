@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -37,7 +38,7 @@ from ha_mcp.tools import core_contract, integration_ws_commands
 from ha_mcp.tools.component_advice import failed_component_remedies
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
-from .._command_faults import unanswered
+from .._command_faults import dropped_on, pooled_socket, unanswered
 from .._tool_errors import error_of
 from ._knx_core import set_up_knx
 
@@ -386,12 +387,10 @@ class TestSend:
         unverified: bool,
     ) -> None:
         entry = await _add_entry(hass, monkeypatch)
+        no_answer: AbstractContextManager[Any]
         if unverified:
-            no_answer = patch.object(
-                core_client,
-                "send_websocket_message",
-                side_effect=HomeAssistantConnectionError("closed while waiting"),
-            )
+            socket = await pooled_socket(core_client)
+            no_answer = dropped_on(hass, "knx/create_entity", socket)
         else:
             no_answer = patch.object(
                 core_client,

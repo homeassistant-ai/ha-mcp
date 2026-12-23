@@ -113,6 +113,11 @@ async def fetch_helper_schemas(client: Any) -> dict[str, Any] | None:
     return types
 
 
+# Storage collections with tools of their own (tools_zones.py), which the helper
+# tools leave to them.
+_OWN_TOOLS = frozenset({"zone"})
+
+
 @no_component_only
 def _legacy_storage_types() -> frozenset[str]:
     from ..storage_helper_types import SIMPLE_HELPER_TYPES
@@ -121,9 +126,26 @@ def _legacy_storage_types() -> frozenset[str]:
 
 
 async def storage_helper_types(client: Any) -> frozenset[str]:
-    """The collections Core serves, including an authoritative empty set."""
+    """The collections the helper tools manage, including an authoritative empty
+    set."""
     schemas = await fetch_helper_schemas(client)
-    return _legacy_storage_types() if schemas is None else frozenset(schemas)
+    types = _legacy_storage_types() if schemas is None else frozenset(schemas)
+    return types - _OWN_TOOLS
+
+
+async def stored_collection_types(client: Any) -> frozenset[str]:
+    """The collections this server's tools manage."""
+    return await storage_helper_types(client) | _OWN_TOOLS
+
+
+def removal_call(kind: str, item_id: str) -> str:
+    """The call that removes the item ``item_id`` of the collection ``kind``."""
+    if kind in _OWN_TOOLS:
+        return f"ha_remove_{kind}({item_id!r})"
+    return (
+        f"ha_remove_helpers_integrations(helper_type={kind!r}, "
+        f"target={item_id!r}, confirm=True)"
+    )
 
 
 async def read_helper_item(
@@ -274,7 +296,7 @@ async def write_helper_item(
         component_failed(WS_HELPER_WRITE, f"not sent: {exc}", exc)
         return None
     except Exception as exc:  # noqa: BLE001 - ends in a tool error
-        # Cancellation propagates; only a definitive unknown_command falls back.
+        # Cancellation propagates; only unknown_command proves nothing was written.
         if is_unknown_command(exc):
             invalidate_caps(client)
             component_failed(WS_HELPER_WRITE, f"refused: {exc!r}", exc)
@@ -328,7 +350,7 @@ async def registry_entity_id(
     client: Any, platform: str, item_id: str | None
 ) -> str | None:
     """The entity_id of a stored item's entity: the registry entry on ``platform``
-    whose unique_id is the item's ID. A tag's, zone's or person's entity_id
+    whose unique_id is the item's ID. A tag's or person's entity_id
     follows its name, and a renamed entity keeps its unique_id, so only the
     registry knows it."""
     if not item_id:

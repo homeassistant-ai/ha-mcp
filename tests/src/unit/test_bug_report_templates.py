@@ -125,6 +125,7 @@ class TestConfigToggles:
         body = (await report_issue(core_client, fields="issue_body"))["issue_body"]
 
         assert "_(config toggles unavailable)_" in body
+        assert "switch unreadable" in body
 
 
 class TestClientInfo:

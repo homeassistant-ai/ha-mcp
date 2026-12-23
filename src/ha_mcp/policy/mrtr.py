@@ -212,6 +212,29 @@ class ApprovalContinuation(BaseModel):
         return continuation, pending
 
     @classmethod
+    def open_entry(
+        cls, context: MiddlewareContext, queue: ApprovalQueue, name: str
+    ) -> PendingApproval | None:
+        """The entry this retry of ``name`` resumes, None when it resumes none.
+
+        Refuses a retry whose entry is gone: it may have been denied, or its
+        approval used.
+        """
+        state = getattr(context.fastmcp_context, "request_state", None)
+        if state is None:
+            return None
+        try:
+            continuation = cls.model_validate_json(state)
+        except ValidationError:
+            return None
+        if continuation.tool_name != name:
+            return None
+        pending = queue.get(continuation.token)
+        if pending is None:
+            _cannot_resume()
+        return pending
+
+    @classmethod
     def start(
         cls,
         pending: PendingApproval,

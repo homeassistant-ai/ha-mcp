@@ -2,9 +2,8 @@
 E2E: ha_config_set_helper backs up every helper type it edits (#2632).
 
 A flow helper other than template is snapshotted from its options and
-restored through its options flow; zone, a storage helper the backup family
-used to skip, is restored through ``zone/update``, or created again when
-ha_remove_zone removed it.
+restored through its options flow. A zone ha_remove_zone removed is created
+again.
 """
 
 from __future__ import annotations
@@ -106,46 +105,6 @@ async def test_utility_meter_edit_is_backed_up_and_restored(mcp_client: Client) 
                 mcp_client,
                 "ha_remove_helpers_integrations",
                 {"target": entry_id, "confirm": True},
-            )
-
-
-@pytest.mark.helper
-@pytest.mark.cleanup
-async def test_zone_edit_is_backed_up_and_restored(mcp_client: Client) -> None:
-    name = f"e2e_zone_{uuid.uuid4().hex[:8]}"
-    async with MCPAssertions(mcp_client) as mcp:
-        created = await mcp.call_tool_success(
-            "ha_config_set_helper",
-            {
-                "helper_type": "zone",
-                "name": name,
-                "config": {"latitude": 52.1, "longitude": 4.3, "radius": 100},
-            },
-        )
-        entity_id = created["entity_id"]
-        try:
-            await asyncio.sleep(_HA_PROPAGATION_SETTLE_SECONDS)
-            await mcp.call_tool_success(
-                "ha_config_set_helper",
-                {
-                    "helper_type": "zone",
-                    "helper_id": entity_id,
-                    "config": {"radius": 250},
-                },
-            )
-            backup_name = await _wait_for_backup(
-                mcp_client, domain="helper_zone", entity_id=entity_id
-            )
-            await _restore(mcp, backup_name)
-            state = await mcp.call_tool_success(
-                "ha_get_state", {"entity_id": entity_id}
-            )
-            assert state["data"]["attributes"]["radius"] == 100
-        finally:
-            await safe_call_tool(
-                mcp_client,
-                "ha_remove_helpers_integrations",
-                {"target": entity_id, "helper_type": "zone", "confirm": True},
             )
 
 

@@ -52,9 +52,10 @@ async def _component_context(
 ) -> _ComponentContext | None:
     """Match a context in Core's live trace store through the component.
 
-    Returns None when the component is absent or did not answer, so the caller
-    uses Core's own ``trace/contexts`` lookup. A reply with no match is
-    authoritative: the component scanned every stored trace in process.
+    Returns None when no component answers (or it fails with
+    ``legacy_component_fallback`` on), so the caller uses Core's own
+    ``trace/contexts`` lookup. A reply with no match is authoritative: the
+    component scanned every stored trace in process.
     """
     message = {"context_id": context_id}
     if domain is not None:

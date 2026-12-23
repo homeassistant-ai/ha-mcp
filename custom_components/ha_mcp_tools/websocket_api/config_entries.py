@@ -127,8 +127,7 @@ async def _entry_ids_matching_type(
 
     Core's own matcher, so an entry whose integration Core cannot find stays in
     unless the filter is ``["helper"]``, as on the REST list. It is private to
-    Core; if a release drops it, the import error fails this command and the
-    server falls back to its REST read.
+    Core; if a release drops it, the import error fails this command.
     """
     from homeassistant.components.config.config_entries import (
         _async_matching_config_entries_json_fragments,

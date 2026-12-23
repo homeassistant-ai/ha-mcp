@@ -129,7 +129,7 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
 
 
-def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
+def structured_error_body(exc: BaseException) -> dict[str, Any] | None:
     """The response a ToolError raised by :func:`raise_tool_error` carries."""
     try:
         payload = json.loads(str(exc))
@@ -142,7 +142,7 @@ def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
 
 def tool_error_code(exc: ToolError) -> str | None:
     """The server's error code, distinct from Core's optional ha_error_code."""
-    body = _structured_error_body(exc)
+    body = structured_error_body(exc)
     code = body["error"].get("code") if body else None
     return code if isinstance(code, str) else None
 
@@ -169,7 +169,7 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
     one-suggestion errors (the plural ``suggestions`` list needs two or
     more), so both keys are honored.
     """
-    payload = _structured_error_body(exc)
+    payload = structured_error_body(exc)
     if payload is None:
         return None
     error = payload["error"]
@@ -516,7 +516,7 @@ def exception_to_structured_error(
         # Already a structured error with its own code (a component that is
         # outdated or failed, a validation refusal): a broad handler that
         # caught it must not recode it as an unexpected one.
-        body = _structured_error_body(error)
+        body = structured_error_body(error)
         if body is not None:
             if raise_error:
                 raise error

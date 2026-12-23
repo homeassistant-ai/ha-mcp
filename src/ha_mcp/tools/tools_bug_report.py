@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import quote_plus
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 
 from ha_mcp import __version__
 from ha_mcp._vendor.fastmcp import Context
@@ -40,7 +40,7 @@ from ..utils.usage_logger import (
     get_recent_logs,
     get_startup_logs,
 )
-from .bug_report_config import collect_config_toggles
+from .bug_report_config import collect_config_toggles, tool_policy_summary
 from .bug_report_redaction import known_identifiers_scope, sanitize_log_text
 from .bug_report_sources import (
     _fetch_addon_logs,
@@ -264,31 +264,6 @@ def _get_config_toggles(settings: Settings | None = None) -> dict[str, Any]:
             type(e).__name__,
         )
         return {}
-
-
-def _tool_policy_summary() -> str:
-    """Describe the stored tool security policy in one line, best-effort.
-
-    The import stays inside the ``try``: the server keeps running when the
-    policy package fails to import, and the report must still work then.
-    """
-    try:
-        from ..policy.persistence import load_policy
-        from ..utils.data_paths import get_data_dir
-
-        policy = load_policy(get_data_dir())
-    except Exception as e:  # noqa: BLE001
-        logger.warning("Tool policy probe failed: %s (%s)", e, type(e).__name__)
-        # load_policy's message can quote rule contents, so only its kind
-        # reaches the report.
-        if isinstance(e.__cause__, ValidationError):
-            return "unreadable (schema validation failed)"
-        if isinstance(e.__cause__, ValueError):  # the JSON or its encoding
-            return "unreadable (invalid JSON)"
-        return f"unreadable ({type(e).__name__})"
-    count = len(policy.rules)
-    rules = "1 rule" if count == 1 else f"{count} rules"
-    return f"{rules}, rule_effect={policy.rule_effect}"
 
 
 def _report_transport(ctx: Context | None) -> tuple[str, str | None]:
@@ -623,7 +598,10 @@ class BugReportTools:
         install_method = _detect_installation_method()
         platform_info = detect_platform()
         config_toggles = _get_config_toggles()
-        tool_policy = await asyncio.to_thread(_tool_policy_summary)
+        tool_policy = await asyncio.to_thread(
+            tool_policy_summary,
+            config_toggles.get("enable_tool_security_policies"),
+        )
         mcp_transport, stdio_warning = _report_transport(ctx)
         client_info = extract_client_info(ctx)
         (

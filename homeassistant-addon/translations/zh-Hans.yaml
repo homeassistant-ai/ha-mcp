@@ -49,7 +49,7 @@ configuration:
       app_slug:name。命名选项组将涵盖其中的所有选项。仅在开启“遮盖密文”时使用。默认留空。
   legacy_component_fallback:
     name: 传统组件回退
-    description: 如果缺少所需功能或命令失败，请使用在没有 ha_mcp_tools 的情况下可用的有限功能。启用此项以保持先前的行为或在您无法更新时使用。在启动期间，工具仍会要求您重试。默认关闭。仅适用于外部服务器。
+    description: 如果组件不是服务器的版本或者命令失败，则使用没有 ha_mcp_tools 时可用的受限功能。启用此选项以保持以前的行为，或在您无法更新时使用。在启动期间，工具仍会询问您是否重试。默认关闭。仅适用于外部服务器。
   ipv6_allowed_networks:
     name: 允许的额外 IPv6 网络
     description: IPv6 客户端仅能从本地网络访问该服务器自身的端口：回环、链路本地、唯一本地（fc00::/7）以及 Home Assistant

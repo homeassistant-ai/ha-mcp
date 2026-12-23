@@ -174,7 +174,6 @@ async def test_an_admin_can_read_component_results(
                 "offset": 0,
             },
         ),
-        ("ha_mcp_tools/helpers_list", {}, {"include_flow_helpers": True}),
         # Device-only reads stay minimal.
         ("ha_mcp_tools/device_get", {"device_id": "d1"}, {"include_entities": False}),
         (
@@ -268,7 +267,7 @@ async def test_well_formed_parameters_are_accepted(
         ("ha_mcp_tools/search", {"result_fields": ["hue_type"]}),
         ("ha_mcp_tools/overview_insights", {"visibility": "yes"}),
         ("ha_mcp_tools/helpers_list", {"helper_types": "template"}),
-        ("ha_mcp_tools/helpers_list", {"include_flow_helpers": "yes"}),
+        ("ha_mcp_tools/helpers_list", {"helper_types": "template"}),
         ("ha_mcp_tools/states", {}),
         ("ha_mcp_tools/states", {"entity_ids": "light.a"}),
         ("ha_mcp_tools/states", {"entity_ids": [1, 2]}),

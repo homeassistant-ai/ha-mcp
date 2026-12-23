@@ -17,7 +17,7 @@ const FEATURE_META = {
   },
   enable_tool_security_policies: {
     label: "Enable Tool Security Policies (advanced)",
-    help: "Gate high-stakes tool calls (lock/alarm control, automation writes, etc.) behind user approval. When a guarded tool is called, the agent tells the user to open the Tool Security Policies tab in the web UI and click Approve before the call proceeds. Per-tool rules with optional argument conditions are configured in the Tool Security Policies tab. Off by default. Requires restart to take effect.",
+    help: "Gate high-stakes tool calls (lock/alarm control, automation writes, etc.) behind user approval. When a guarded tool is called, the agent tells the user to open the Tool Security Policies tab in the web UI and click Approve before the call proceeds. Per-tool rules with optional argument conditions are configured in the Tool Security Policies tab. Off by default.",
   },
   read_only_mode: {
     label: "Read Only Mode",
@@ -25,7 +25,7 @@ const FEATURE_META = {
   },
   redact_secrets: {
     label: "Redact Secrets",
-    help: "Redacts secrets from tool responses before they reach the AI assistant. These are replaced with a set/empty marker (so \"is this credential configured?\" stays answerable): app (add-on) options and integration fields marked as passwords, private keys in app options, the app option names listed below, webhook ids and the Home Assistant backup encryption key. No other secret is detected. Integration options that are no secrets can be replaced as well, with a warning in the response, when the form that marks the password fields cannot be read in advance. A password or key redacted this way is also removed from every later tool response (values shorter than 6 characters are skipped, since replacing tiny fragments would corrupt unrelated output). Direct file access tools may not honor \"Redact Secrets\" or entity visibility consistently, as they are considered escape-hatch style tools. A file read returns file text as stored, webhook ids included, minus the passwords and keys the server has already redacted. Off by default.",
+    help: "Redacts secrets from tool responses before they reach the AI assistant. These are replaced with a set/empty marker (so \"is this credential configured?\" stays answerable): app (add-on) options and integration fields marked as passwords, private keys in app options, the app option names listed below, webhook ids and the Home Assistant backup encryption key. When Supervisor refuses an app's options, its message quotes all of them; they are replaced as a whole, options that are not secret included. No other secret is detected. Integration options that are no secrets can be replaced as well, with a warning in the response, when the form that marks the password fields cannot be read in advance. A password or key redacted this way is also removed from every later tool response (values shorter than 6 characters are skipped, since replacing tiny fragments would corrupt unrelated output). Direct file access tools may not honor \"Redact Secrets\" or entity visibility consistently, as they are considered escape-hatch style tools. A file read returns file text as stored, webhook ids included, minus the passwords and keys the server has already redacted. Off by default.",
   },
   legacy_component_fallback: {
     label: "Legacy component fallback",
@@ -313,7 +313,10 @@ function renderFeatureFlags(flags) {
           };
           renderFeatureFlags(_lastFeatureFlags);
         }
-        saveFeatureFlag(fieldName, input.checked);
+        saveFeatureFlag(fieldName, input.checked).then(saved => {
+          // It applies right away, so the other tabs have to follow it.
+          if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
+        });
       });
       const slider = document.createElement('span');
       slider.className = 'slider';
@@ -635,9 +638,11 @@ async function saveFeatureFlag(fieldName, value) {
   // banner. Same UX as the Tools tab. In standalone modes the restart
   // button is hidden (no supervisor to drive it) but the banner still
   // surfaces "restart required" as guidance.
-  updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
   if (data?.restart_required) {
+    updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
     markRestartRequired();
+  } else {
+    updateStatus(t('status.saved', {}, 'Saved.'), true);
   }
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what

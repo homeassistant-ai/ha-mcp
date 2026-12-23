@@ -363,6 +363,14 @@ function policyCreatePendingCard(p) {
   return card;
 }
 
+function policyDisabledText() {
+  return t(
+    'policies.pending.disabled',
+    {},
+    'Tool Security Policies is off. Turn it on to enable gating.'
+  );
+}
+
 async function policyLoadPending() {
   const list = document.getElementById('policy-pending-list');
   let resp;
@@ -379,20 +387,12 @@ async function policyLoadPending() {
     return;
   }
   if (resp.status === 503) {
-    // 503 has three causes. Only confidently say "feature is off"
-    // when /api/settings/features actually told us so; if we couldn't
-    // determine the flag (network drop, server down), fall back to
-    // the server's 503 message rather than misleadingly claiming the
-    // user disabled the feature.
+    // Only the stdio sidecar, or a proxy in front of us, answers 503. Say
+    // "feature is off" only when /api/settings/features actually told us so.
     if (policyState.enabledKnown && !policyState.enabled) {
-      policyShowPendingMessage(list, t(
-        'policies.pending.disabled',
-        {},
-        'Tool Security Policies is turned off. Toggle it on (top of this tab or in Server Settings) and restart the App (add-on) to enable gating.'
-      ));
+      policyShowPendingMessage(list, policyDisabledText());
     } else {
-      // Feature is on (or unknown) but the queue isn't reachable —
-      // sidecar mode, startup ImportError, or transient outage.
+      // Feature is on (or unknown) but the queue isn't reachable.
       let msg = t(
         'policies.pending.unavailable',
         {},
@@ -410,11 +410,15 @@ async function policyLoadPending() {
   const data = await resp.json();
   const pending = data.pending || [];
   if (pending.length === 0) {
-    policyShowPendingMessage(
-      list,
-      t('policies.pending.empty', {}, 'No pending approvals.'),
-      {emphasis: false}
-    );
+    if (policyState.enabledKnown && !policyState.enabled) {
+      policyShowPendingMessage(list, policyDisabledText());
+    } else {
+      policyShowPendingMessage(
+        list,
+        t('policies.pending.empty', {}, 'No pending approvals.'),
+        {emphasis: false}
+      );
+    }
     return pending;
   }
   // Retain cards by token, even when other approvals arrive or disappear.
@@ -496,20 +500,15 @@ async function policyReportDecisionFailure(resp) {
   } else if (resp.status === 404) {
     alert(t('policies.pending.invalid_token', {}, 'This approval token is no longer valid (already consumed or expired).'));
   } else if (resp.status === 503) {
-    // Same three causes as policyLoadPending's 503, answered the same way.
+    // Same causes as policyLoadPending's 503, answered the same way.
     // The 503 body is a fixed English paragraph, so folding it into
     // 'policies.pending.action_failed' spliced five English lines into the
     // middle of a translated clause.
     if (policyState.enabledKnown && !policyState.enabled) {
-      alert(t(
-        'policies.pending.disabled',
-        {},
-        'Tool Security Policies is turned off. Toggle it on (top of this tab or in Server Settings) and restart the App (add-on) to enable gating.'
-      ));
+      alert(policyDisabledText());
     } else {
       // Feature is on (or we could not determine the flag). The server's
-      // message names which of the remaining causes applied, so it stands
-      // on its own rather than inside a sentence. Without one — a 503 from
+      // message stands on its own. Without one — a 503 from
       // an ingress or reverse proxy in front of us — the translated line is
       // all the user gets, which is what policyLoadPending does too.
       alert(serverError || t(
@@ -614,12 +613,14 @@ async function policyDecideAll(action) {
 // cost three edits and a fourth copy would have been easy to miss.
 //
 // `saved === false` is a refusal: the server answered, so the previous value
-// is confirmed and reverting is correct. `null` is ambiguous — the write may
+// is confirmed, reverting is correct, and the toast saveFeatureFlag() showed
+// already gives the server's reason. `null` is ambiguous — the write may
 // have landed with only its response lost — so re-read first and revert only
 // when the readback actually shows the old value.
 //
-// `spec` is {readState, revertKey, revertText}: readState() returns
-// {value, known} for this toggle's slice of policyState/readOnlyState.
+// `spec` is {readState, revertKey, revertText, appliesLive}: readState()
+// returns {value, known} for this toggle's slice of policyState/readOnlyState,
+// and appliesLive marks a switch that needs no restart.
 //
 // Repaints are NOT per-toggle. The re-read below is loadPolicyState(),
 // which refreshes — or, through _clearFlagSwitchState(), clears — the
@@ -640,7 +641,6 @@ async function handleFailedFlagSave(checkbox, previous, saved, spec) {
     // repainting them is a no-op — one shape for both branches.
     checkbox.checked = previous;
     _repaintFlagSwitches();
-    updateStatus(t(spec.revertKey, {}, spec.revertText), false, true);
     return;
   }
   await loadPolicyState();
@@ -651,12 +651,16 @@ async function handleFailedFlagSave(checkbox, previous, saved, spec) {
     msg = t(spec.revertKey, {}, spec.revertText);
   } else if (state.known) {
     // The write landed; only the response was lost. Leave the switch where
-    // the server actually is, and arm the restart banner — these flags gate
-    // tool registration at startup and the success toast auto-dismisses.
+    // the server actually is, and arm the restart banner for a flag that gates
+    // tool registration at startup, since the success toast auto-dismisses.
     checkbox.checked = state.value;
-    msg = t('status.saved_restart', {}, 'Saved. Restart required.');
     ok = true;
-    markRestartRequired();
+    if (spec.appliesLive) {
+      msg = t('status.saved', {}, 'Saved.');
+    } else {
+      msg = t('status.saved_restart', {}, 'Saved. Restart required.');
+      markRestartRequired();
+    }
   } else {
     // Neither value confirmed. Say the thing that is actually true rather
     // than reusing the global-unknown copy, which talks about "the two
@@ -689,6 +693,7 @@ document.getElementById('policy-master-toggle').addEventListener('change', async
   if (!saved) {
     await handleFailedFlagSave(e.target, previous, saved, {
       readState: () => ({value: policyState.enabled, known: policyState.enabledKnown}),
+      appliesLive: true,
       revertKey: 'policies.errors.master_save',
       revertText:
         'Tool Security Policies change did not save. The server still has the previous value',

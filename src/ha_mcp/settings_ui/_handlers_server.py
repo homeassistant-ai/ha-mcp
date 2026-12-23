@@ -29,6 +29,8 @@ from starlette.responses import JSONResponse
 
 from .._version import get_version, is_embedded, is_running_in_addon
 from ..config import load_settings, reset_global_settings
+from ..config_overrides import settings_file_error
+from ..config_registry import LIVE_FEATURE_FIELDS
 from ..errors import ErrorCode, create_error_response
 from . import _persistence, _supervisor
 from ._tools_meta import BPS_MANDATORY_TOOLS, effective_mandatory_tools
@@ -391,6 +393,8 @@ async def feature_flags_payload(
 
     The settings page's answer, which the developer tool returns as well.
     ``warnings`` is there only when the app's saved options could not be read.
+    ``settings_file_error``: why the saved settings cannot be read, so that
+    defaults stand in for them.
     """
     from ..config import (
         _FEATURE_FLAG_INT_BOUNDS,
@@ -426,6 +430,7 @@ async def feature_flags_payload(
 
     return {
         "flags": flags,
+        "settings_file_error": settings_file_error(),
         "beta_sub_flags": list(BETA_FEATURE_FIELDS),
         # Drives addon-aware locked-banner copy in the JS —
         # "unset env var" is misleading where HA Supervisor owns the env.
@@ -439,7 +444,7 @@ async def saved_settings(
 ) -> tuple[Settings, list[str]]:
     """The settings with every feature flag as saved, which the next start reads.
 
-    In the app a saved option reaches the running settings only then, and in
+    In the app most saved options reach the running settings only then, and in
     stdio mode the settings page is a process of its own, so neither process has
     the other's saves in its running settings. Where the Supervisor's answer
     cannot be read, the app's options are the ones this process started with,
@@ -613,7 +618,7 @@ async def _save_feature_flags_addon(
             "success": True,
             "applied": new_overrides,
             "mode": "addon",
-            "restart_required": True,
+            "restart_required": not LIVE_FEATURE_FIELDS.issuperset(new_overrides),
         }
     )
 
@@ -638,7 +643,7 @@ async def write_settings_overrides(
     async with config_write_guard():
         existing: dict[str, Any] = {}
         try:
-            existing_raw = path.read_text()
+            existing_raw = path.read_bytes()
         except FileNotFoundError:
             existing_raw = None
         except OSError as exc:
@@ -657,9 +662,11 @@ async def write_settings_overrides(
             )
         if existing_raw is not None:
             try:
-                parsed = json.loads(existing_raw)
-            except json.JSONDecodeError as exc:
-                logger.warning("Existing %s is corrupt: %s", path, exc, exc_info=True)
+                parsed = json.loads(existing_raw.decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    raise ValueError(f"a JSON {type(parsed).__name__}, not an object")
+            except ValueError as exc:
+                logger.warning("Existing %s is corrupt: %s", path, exc)
                 return JSONResponse(
                     create_error_response(
                         ErrorCode.CONFIG_INVALID,
@@ -673,10 +680,7 @@ async def write_settings_overrides(
                     ),
                     status_code=409,
                 )
-            if isinstance(parsed, dict):
-                existing = parsed
-            # else: non-dict JSON — treat as empty; we're about to write a
-            # dict either way and there's no prior toggle state to preserve.
+            existing = parsed
         existing.update(new_overrides)
         if remove is not None:
             existing.pop(remove, None)
@@ -868,15 +872,15 @@ async def apply_feature_flags(
         return write_err
 
     # Publish the change so the same process picks it up on the next
-    # ``get_global_settings()`` call. ``restart_required=True`` because
-    # feature flags gate tool registration / transforms at startup.
+    # ``get_global_settings()`` call. Most flags need a restart as well: they
+    # gate tool registration / transforms at startup.
     reset_global_settings()
     return JSONResponse(
         {
             "success": True,
             "applied": new_overrides,
             "mode": "file",
-            "restart_required": True,
+            "restart_required": not LIVE_FEATURE_FIELDS.issuperset(new_overrides),
         }
     )
 

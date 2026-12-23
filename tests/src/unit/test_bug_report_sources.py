@@ -24,6 +24,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
+from ha_mcp.config import reset_global_settings
 from ha_mcp.tools import bug_report_sources, system_health_sections
 from ha_mcp.tools.bug_report_redaction import KnownIdentifiers
 from ha_mcp.tools.bug_report_sources import (
@@ -40,6 +41,7 @@ from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
 from ._nabu_casa import log_in_to_nabu_casa
 from ._report_issue import report_issue, report_line, set_up_system_health
+from ._tools_addons_core import options_refusal
 
 ETH0 = ifaddr.Adapter(
     "eth0",
@@ -386,6 +388,33 @@ class TestReport:
         assert f"installation_type={info['installation_type']}" in body
         assert info["python_version"] in body
         assert "warnings" not in result
+
+    async def test_a_cut_through_a_refusal_leaves_no_app_option(
+        self,
+        hass: HomeAssistant,
+        log_file: Path,
+        core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The log's end starts inside the refused options, past the words that
+        mark them."""
+        monkeypatch.setenv("REDACT_SECRETS", "true")
+        reset_global_settings()
+        refusal = options_refusal(
+            {"password": "q7w", "user": "anna"},
+            "App core_mosquitto has invalid options: Unknown secret 'pw'",
+        )
+        filler = "z" * 4985
+        await hass.async_add_executor_job(log_file.write_text, f"{refusal}\n{filler}\n")
+        await _set_up_reporting_core(hass)
+
+        result = await BugReportTools(core_client).ha_report_issue(
+            report_type="runtime_bug"
+        )
+
+        assert "truncated" in result["core_error_log"]
+        assert filler in result["core_error_log"]
+        assert "anna" not in result["core_error_log"]
 
     async def test_report_reads_the_core_log_through_the_component(
         self,

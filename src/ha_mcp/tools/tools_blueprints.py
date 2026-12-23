@@ -571,10 +571,10 @@ class BlueprintTools:
 
         # Core's blueprint/list returns metadata only, never a body. The
         # component serves the blueprint Core loaded, which the metadata
-        # describes; the file can differ until a reload. A blueprint Core could
-        # not load, or a component that cannot answer, falls back to the tier
-        # ladder in ``blueprint_sources``, which reads the file; where no tier
-        # can serve it the response stays Core's row.
+        # describes; the file can differ until a reload. For a blueprint Core
+        # could not load, or without a component, the tier ladder in
+        # ``blueprint_sources`` reads the file; where no tier can serve it the
+        # response stays Core's row.
         loaded = await ask_component(
             self._client, "blueprint_yaml", domain=domain, path=path
         )

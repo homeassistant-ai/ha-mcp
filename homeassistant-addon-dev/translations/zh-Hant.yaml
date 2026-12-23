@@ -53,7 +53,7 @@ configuration:
       app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「遮蔽機密資訊」時使用。預設為空白。
   legacy_component_fallback:
     name: 舊版元件後備
-    description: 若缺少必要功能或指令失敗，請使用在沒有 ha_mcp_tools 的情況下可用的有限功能。啟用此選項可保持先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。
+    description: 若元件不是伺服器版本或指令失敗，則使用沒有 ha_mcp_tools 時可用的受限制功能。啟用此項以保留先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。
   ipv6_allowed_networks:
     name: 允許的額外 IPv6 網路
     description: IPv6 用戶端僅能從本機網路存取此伺服器本身的連接埠：回送（loopback）、鏈路本機（link-local）、唯一本機（fc00::/7）以及

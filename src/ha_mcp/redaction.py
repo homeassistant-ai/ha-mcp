@@ -11,6 +11,9 @@ surfaces stop returning operator secrets verbatim:
    entry are never touched, and option names are never guessed at. The only
    name-based match is the operator's own ``redact_app_option_keys`` list;
    listed options and PEM private-key values are treated as password fields.
+   The options Supervisor prints when it refuses them are replaced as a whole,
+   in the response of any tool. What ``ha_call_service`` reads through
+   ``supervisor/api``, such as an options check, keeps them.
 2. **Integration options**: an integration's forms mark the password fields.
    ``ha_get_integration`` opens no flow (#2987) and reads the forms the
    integration declares; which values it also replaces when a form cannot be
@@ -63,15 +66,22 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.tools.base import default_serializer
 
 from .config import get_global_settings
+from .error_wording import (
+    QUOTED_REFUSED_OPTIONS,
+    REFUSED_MAPPING,
+    quotes_refused_options,
+)
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
 # known-value scrub hit inside arbitrary tool output.
 REDACTED_SET = "<redacted: set>"
 REDACTED_EMPTY = "<redacted: empty>"
+# In a refusal: names what is hidden, so it is not read as the one refused value.
+REDACTED_OPTIONS = "<redacted: the app's options>"
 REDACTED_KNOWN = "<redacted>"
 
-_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN})
+_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS})
 
 # Values shorter than this are never registered for the known-value text
 # scrub: substring-replacing a tiny fragment (think a 4-char PIN that also
@@ -232,9 +242,7 @@ def _is_secret_option(
     )
 
 
-def redact_addon_info(
-    addon: dict[str, Any], slug: str
-) -> tuple[dict[str, Any], list[str]]:
+def redact_addon_info(addon: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
     """Redacted copy of a Supervisor ``/addons/<slug>/info`` result, and warnings.
 
     Registers the app's secret values for the known-value scrub. Without a
@@ -245,6 +253,10 @@ def redact_addon_info(
     schema = addon.get("schema")
     if not isinstance(options, dict) or not options:
         return addon, []
+    if addon.get("installed") is False:
+        # The defaults from the app's published configuration; none is saved.
+        return addon, []
+    slug = addon["slug"]
     listed = _operator_listed_option_keys(slug)
     if not isinstance(schema, list) or not schema:
         # Every value is masked here, but only listed ones are known secrets
@@ -282,53 +294,32 @@ def redact_addon_info(
     return {**addon, "options": redacted}, warnings
 
 
-def scrub_addon_option_values(text: str, addon: dict[str, Any], slug: str) -> str:
-    """``text`` with every quoted secret option value of the app replaced.
+def redact_refused_options(text: str) -> str:
+    """``text``, Supervisor's refusal of an app's options, without the options.
 
-    Supervisor's options check quotes the saved value that fails the schema,
-    as voluptuous's ``humanize_error`` prints it: the ``repr`` of the option
-    or group at the failing path, cut to a prefix past
-    ``_HUMANIZED_VALUE_LENGTH``. The known-value scrub matches only
-    whole values of six characters or more, so a short password or a cut one
-    would pass it. Each option or group whose redacted copy differs is
-    replaced in both printed forms by its redacted copy's.
+    The secret ones are among them, and the known-value scrub misses one that
+    is short, not seen before or cut off by the message's length limit. The
+    reason in front of them stays; for a device option it can quote the value.
     """
-    options = addon.get("options")
-    if not isinstance(options, dict):
+    if not redaction_enabled():
         return text
-    redacted = redact_addon_info(addon, slug)[0]["options"]
-    swaps: dict[str, str] = {}
-    for shown, safe in _changed_option_nodes(options, redacted):
-        swaps[repr(shown)] = repr(safe)
-        swaps[_humanized(repr(shown))] = _humanized(repr(safe))
-    for printed in sorted(swaps, key=len, reverse=True):
-        text = text.replace(printed, swaps[printed])
-    return text
+    return REFUSED_MAPPING.sub(REDACTED_OPTIONS, text)
 
 
-# voluptuous.humanize.MAX_VALIDATION_ERROR_ITEM_LENGTH, the default
-# Supervisor's options check prints with; voluptuous is not a server dependency.
-_HUMANIZED_VALUE_LENGTH = 500
+def _hide_quoted_options(text: str) -> str:
+    """``text`` without the options in each refusal of them that it quotes.
 
-
-def _humanized(printed: str) -> str:
-    """``printed`` as ``humanize_error`` shows it: cut past its length limit."""
-    if len(printed) <= _HUMANIZED_VALUE_LENGTH:
-        return printed
-    return printed[: _HUMANIZED_VALUE_LENGTH - 3] + "..."
-
-
-def _changed_option_nodes(shown: Any, safe: Any) -> Iterator[tuple[Any, Any]]:
-    """Each option value or group, paired with its redacted copy where they differ."""
-    if shown == safe:
-        return
-    yield shown, safe
-    if isinstance(shown, dict) and isinstance(safe, dict):
-        for key in shown.keys() & safe.keys():
-            yield from _changed_option_nodes(shown[key], safe[key])
-    elif isinstance(shown, list) and isinstance(safe, list) and len(shown) == len(safe):
-        for item, copy in zip(shown, safe, strict=True):
-            yield from _changed_option_nodes(item, copy)
+    Core passes such a refusal on, in a service error or its log, without
+    Supervisor's key. JSON text is parsed first: the options end with their
+    string, not with the line.
+    """
+    if not quotes_refused_options(text):
+        return text
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", text)
+    return json.dumps(scrub_obj(parsed, ()), indent=2, ensure_ascii=False)
 
 
 def _redact_addon_options(
@@ -664,12 +655,14 @@ def clear_known_secret_values() -> None:
 
 
 def scrub_text(text: str, secrets: Sequence[str]) -> str:
-    """Replace every occurrence of each known secret with ``<redacted>``.
+    """Replace every occurrence of each known secret with ``<redacted>``, after
+    the app options in each refusal of them that ``text`` quotes.
 
     ``secrets`` must be ordered longest-first (``known_secret_values``
     provides that) so a secret that is a substring of another cannot leave
     fragments behind.
     """
+    text = _hide_quoted_options(text)
     for secret in secrets:
         if secret in text:
             text = text.replace(secret, REDACTED_KNOWN)
@@ -682,18 +675,19 @@ def with_serialized_variants(secrets: Sequence[str]) -> tuple[str, ...]:
     FastMCP serializes a dict response into its text content block, so a
     secret containing a quote, backslash, or newline appears there in its
     JSON-escaped form (``abc\\"def``) — a raw-value scrub would miss it.
-    ToolError payloads are JSON strings with the same property.
+    ToolError payloads are JSON strings with the same property. FastMCP keeps a
+    non-ASCII character as it is, a ToolError payload escapes it.
     """
     variants = set(secrets)
     for secret in secrets:
-        escaped = json.dumps(secret)[1:-1]
-        if escaped != secret:
-            variants.add(escaped)
+        variants.add(json.dumps(secret)[1:-1])
+        variants.add(json.dumps(secret, ensure_ascii=False)[1:-1])
     return tuple(sorted(variants, key=len, reverse=True))
 
 
 def scrub_obj(obj: Any, secrets: Sequence[str]) -> Any:
-    """Recursively scrub known secret values from a JSON-shaped object.
+    """Recursively scrub known secret values, and the app options in each
+    refusal of them that a string quotes, from a JSON-shaped object.
 
     Dict keys are scrubbed too (a key can carry a secret); when two scrubbed
     keys collide, later ones get a deterministic ``#N`` suffix so no entry is
@@ -721,7 +715,8 @@ def scrub_obj(obj: Any, secrets: Sequence[str]) -> Any:
 
 
 def scrub_known_secrets(text: str) -> str:
-    """``text`` with every known secret value replaced, while the flag is on."""
+    """``text`` with every known secret value and every quoted refusal's options
+    replaced, while the flag is on."""
     if not redaction_enabled():
         return text
     return scrub_text(text, with_serialized_variants(known_secret_values()))
@@ -729,7 +724,8 @@ def scrub_known_secrets(text: str) -> str:
 
 class RedactSecretsMiddleware(Middleware):
     """Redact config credentials in every tool response, and scrub known
-    secret values from every tool response and tool error.
+    secret values and the app options a refusal of them quotes from every tool
+    response and tool error.
 
     Config credentials (:mod:`ha_mcp.redaction_configs`) are found in a
     response's structured content, and in a text block that holds JSON.
@@ -756,7 +752,7 @@ class RedactSecretsMiddleware(Middleware):
             # args preserves the exception type and traceback.
             if redaction_enabled():
                 secrets = with_serialized_variants(known_secret_values())
-                if secrets and getattr(exc, "args", None):
+                if getattr(exc, "args", None):
                     # scrub_obj covers non-string args too (dicts/lists a
                     # library packed into the exception); non-JSON-shaped
                     # args pass through unchanged.
@@ -766,8 +762,6 @@ class RedactSecretsMiddleware(Middleware):
             return result
         await self._redact_config_credentials(result)
         secrets = with_serialized_variants(known_secret_values())
-        if not secrets:
-            return result
         for block in getattr(result, "content", None) or []:
             text = getattr(block, "text", None)
             if isinstance(text, str):

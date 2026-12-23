@@ -507,8 +507,8 @@ exceptions:
 - path: custom_components/ha_mcp_tools/helper_collections.py
   rule: core-value
   symbol: _managed_types
-  expr: '{''zone'', ''person'', ''tag''}'
-  reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. The helper types themselves are read from Core.'
+  expr: '{''person'', ''tag''}'
+  reason: 'HA-MCP''s own scope: the storage collections with their own frontend pages that its helper tools also manage. Core has no mark for them: person is integration_type system, like zone and application_credentials.'
 - path: custom_components/ha_mcp_tools/llm_api.py
   rule: result-prose
   symbol: _unknown_tool
@@ -814,6 +814,11 @@ exceptions:
   symbol: <module>
   expr: _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
   reason: The HTTP safe methods (RFC 9110), not Home Assistant values.
+- path: src/ha_mcp/client/rest_client.py
+  rule: core-value
+  symbol: HomeAssistantClient._is_supervised_install
+  expr: '''hassio'' in components'
+  reason: Reads Core's own list of loaded integrations (/api/config) for the Supervisor integration, as the frontend does, to pick the log route.
 - path: src/ha_mcp/client/websocket_client.py
   rule: string-list
   symbol: <module>
@@ -935,20 +940,25 @@ exceptions:
   expr: 'warnings.append(f"Supervisor refused the {part}: {answer[''error'']}")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/app_reads.py
-  rule: string-list
-  symbol: <module>
-  expr: _TEXT_PARTS = ('changelog', 'documentation')
-  reason: Part names of ha_get_app's own parameter.
-- path: src/ha_mcp/tools/app_reads.py
   rule: result-prose
   symbol: get_addon_details
   expr: warnings.append(f"{', '.join(parts)} need the ha_mcp_tools component, which did not serve them. {component_remedy()}")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
+- path: src/ha_mcp/tools/app_reads.py
+  rule: refusal
+  symbol: reject_unused_filters
+  expr: 'create_validation_error(f"This read cannot use {'' and ''.join(unused)}: include_stats needs source=''installed'', repository and query need source=''available'', and none of them goes with slug.", parameter=unused[0])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: refusal
   symbol: _raise_supervisor_api_failure
   expr: create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+- path: src/ha_mcp/tools/app_supervisor_calls.py
+  rule: refusal
+  symbol: _validate_supervisor_slug
+  expr: 'create_validation_error(f''{parameter!r} must be a valid Supervisor slug.'', parameter=parameter, details="Use only ASCII letters, numbers, hyphens, underscores, and periods; the complete value cannot be ''.'' or ''..''.")'
+  reason: 'HA-MCP security safeguard: no path traversal to another Supervisor endpoint.'
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: result-prose
   symbol: _raise_supervisor_api_failure
@@ -1459,6 +1469,11 @@ exceptions:
   symbol: stored_helper_target
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {listed.get(''error'', ''Unknown error'')}", context={''helper_type'': helper_type, ''target'': target})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/component_helper_collections.py
+  rule: string-list
+  symbol: <module>
+  expr: _OWN_TOOLS = frozenset({'zone'})
+  reason: 'HA-MCP''s own tool split: the storage collections that have tools of their own, which the helper tools leave to them. The collections themselves are read from Core.'
 - path: src/ha_mcp/tools/component_todo.py
   rule: result-prose
   symbol: todo_call
@@ -1824,11 +1839,6 @@ exceptions:
   symbol: stored_item
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {list_result.get(''error'', ''Unknown'')}", context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: _note_kept_icon
-  expr: warnings.append(f"The icon was cleared, but Home Assistant's update reply still has {updated_data['icon']} for the {helper_type}.")
-  reason: Reports the icon the item Home Assistant's update returned still holds after the caller cleared it.
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _reject_flow_params_on_storage_helper
@@ -2380,11 +2390,6 @@ exceptions:
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{target} is not a {helper_type} helper: it belongs to the ''{platform}'' integration. Nothing was changed.", context={''target'': target, ''helper_type'': helper_type, ''platform'': platform}, suggestions=[retry])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_helper_lookup.py
-  rule: refusal
-  symbol: resolve_helper_entity
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was changed.", context={''target'': entity_id, ''platform'': platform}, suggestions=[''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: _raise_unexpected_registry_reply
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Reading the entity registry for {entity_id} returned no entry ({type(reply).__name__}). Nothing was changed.'', context={''entity_id'': entity_id})'
@@ -2414,6 +2419,11 @@ exceptions:
   symbol: raise_unregistered_entity_error
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be changed or removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*(hint or []), ''Change or remove it where it is defined, e.g. in its YAML file, and reload that integration.'', ''Entities Home Assistant builds from its core configuration, such as zone.home, cannot be changed here.''])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
+- path: src/ha_mcp/tools/flow_helper_lookup.py
+  rule: refusal
+  symbol: resolve_helper_entity
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{entity_id} belongs to the ''{platform}'' integration, which is not a helper. Nothing was changed.", context={''target'': entity_id, ''platform'': platform}, suggestions=[f''To remove it, use {removal_call(platform, entity_id)}.''] if own_tool else [''To remove only this entity, use ha_remove_entity().'', "To delete the integration''s config entry, pass its entry_id as target."])'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/flow_steps_rest.py
   rule: string-list
   symbol: <module>
@@ -2567,7 +2577,7 @@ exceptions:
 - path: src/ha_mcp/tools/helper_flows.py
   rule: refusal
   symbol: _raise_unknown_helper_type
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types))])'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types)), ''Zones: ha_get_zone, ha_set_zone and ha_remove_zone''])'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/helpers.py
   rule: refusal
@@ -3686,11 +3696,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_addons.py
   rule: refusal
-  symbol: AddOnTools.get_addon
-  expr: 'create_validation_error(f"Invalid source: {source}. Must be ''installed'', ''available'' or ''registries''.", parameter=''source'', details=''Valid sources: installed, available, registries'')'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_addons.py
-  rule: refusal
   symbol: _app_request_target
   expr: 'create_validation_error("Path contains ''..'' traversal component", parameter=''path'', details=f''Rejected path: {path}'')'
   reason: 'HA-MCP security safeguard: no path traversal through the app proxy.'
@@ -3886,11 +3891,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: result-prose
-  symbol: _resolve_http_route
-  expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f"App (add-on) ''{addon_name}'' is missing ip_address", context={''slug'': addon.get(''slug''), ''ip_address'': addon_ip})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_addons.py
-  rule: result-prose
   symbol: _send_app_http
   expr: 'create_error_response(ErrorCode.TIMEOUT_OPERATION, f"Operation ''app (add-on) API call to {addon_name!r}'' timed out after {timeout}s", details=f''path={path}, method={method}'', context={''slug'': slug, ''path'': path, ''operation'': f"app (add-on) API call to ''{addon_name}''", ''timeout_seconds'': timeout, ''direct_port'': bool(port)}, suggestions=addon_connection_failure_suggestions(client, port, slug, timed_out=True))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -3926,8 +3926,18 @@ exceptions:
   reason: Discloses an HA-MCP response or workload bound.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: result-prose
+  symbol: _send_app_http
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Connection to ''{addon_name}'' broke off before a full answer: {e!s}", suggestions=[''The app (add-on) may have acted on it; check first''], context={''slug'': slug, ''path'': path})'
+  reason: 'HA-MCP''s own HTTP request to the app ended without an answer, so neither the app nor Home Assistant has a message to pass on; it carries the HTTP client''s reason.'
+- path: src/ha_mcp/tools/tools_addons.py
+  rule: result-prose
   symbol: _validate_addon_access
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' is not running (state: {addon.get(''state'')})", suggestions=[f"Start the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''start'')"], context={''slug'': slug, ''state'': addon.get(''state'')})'
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' is not installed", suggestions=[f"Install the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''install'')"], context={''slug'': slug})'
+  reason: 'Reports Supervisor''s own installed: false for this app, read live from /addons/<slug>/info; an app that is not installed has no address or ingress entry to send the request to.'
+- path: src/ha_mcp/tools/tools_addons.py
+  rule: result-prose
+  symbol: _validate_addon_access
+  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"App (add-on) ''{addon_name}'' has no network address (state: {addon.get(''state'')})", suggestions=[f"Start the app (add-on) first with: ha_manage_app(slug=''{slug}'', action=''start'')"], context={''slug'': slug, ''state'': addon.get(''state'')})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: string-list
@@ -4691,11 +4701,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_dev.py
   rule: refusal
-  symbol: DevTools._require_queue
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''No active approval queue: tool security policies were not enabled when the server started, so the gating middleware and its queue are not wired.'', suggestions=[''Enable enable_tool_security_policies (ha_dev_manage_mcp_server set) and restart the server, then retry.''])'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: refusal
   symbol: DevTools._reset_setting
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{setting!r} is managed by the app (add-on) configuration; change it there or via action='set'.")
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
@@ -4716,19 +4721,9 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_dev.py
   rule: result-prose
-  symbol: DevTools._commit_gate
-  expr: warnings.append("Tool security policies are disabled (enable_tool_security_policies=false); this gate is stored but won't enforce until policies are enabled and the server restarts.")
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: result-prose
   symbol: DevTools._commit_gate_or_flag_partial
   expr: 'create_error_response(ErrorCode.INTERNAL_ERROR, f''The security-gate policy write failed: {exc}.{suffix}'', context={''partial_commit'': partial, ''persisted'': data})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_dev.py
-  rule: result-prose
-  symbol: DevTools._list_pending
-  expr: '{''note'': ''No active approval queue — tool security policies were not enabled at server startup; nothing is blocked.''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_dev.py
   rule: result-prose
   symbol: DevTools._list_tool_states
@@ -6082,11 +6077,6 @@ exceptions:
 - path: src/ha_mcp/tools/tools_zones.py
   rule: result-prose
   symbol: ZoneTools._resolve_zone
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Could not find zone {zone_id}: {listed.get(''error'', ''Failed to get zones'')}", context={''zone_id'': zone_id})'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools._resolve_zone
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Could not find zone {zone_id}: {registry_error}'', context={''zone_id'': zone_id})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/tools_zones.py
@@ -6094,21 +6084,6 @@ exceptions:
   symbol: ZoneTools._zone_state
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Could not read the state of {entity_id}'', context={''entity_id'': entity_id})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: 'create_error_response(ws_failure_code(result), f"Failed to remove zone {entity_id or storage_id}: {result.get(''error'', ''Unknown error'')}", context={''zone_id'': zone_id, ''entity_id'': entity_id}, suggestions=[''Use ha_get_zone() without zone_id to see all available zones''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: 'response[''warnings''] = [f''Deletion confirmed but removal verification failed: {e}'']'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_zones.py
-  rule: result-prose
-  symbol: ZoneTools.ha_remove_zone
-  expr: response['warnings'] = [f'Deletion confirmed but {entity_id} is still present after the wait window.']
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_zones.py
   rule: result-prose
   symbol: ZoneTools.ha_remove_zone
@@ -6149,6 +6124,11 @@ exceptions:
   symbol: ZoneTools._resolve_zone
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Zone {entity_id} is the home zone, not a stored zone, so ha_remove_zone cannot remove it; ha_set_zone(zone_id=''{entity_id}'') writes it with config/core/update.", context={''zone_id'': zone_id, ''entity_id'': entity_id})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_zones.py
+  rule: result-prose
+  symbol: _zone_write_response
+  expr: response['warnings'] = [f'No entity was found for zone {storage_id}{reason}']
+  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/trace_diagnostics.py
   rule: result-prose
   symbol: _gather_diagnostics
