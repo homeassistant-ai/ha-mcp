@@ -1,0 +1,207 @@
+"""The search field on the settings page's Server Settings tab (#3387)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from ha_mcp.settings_ui import render_settings_html
+
+from ._js_harness import _assert_clean_init, extract_script_body, run_script
+from ._settings_ui_dom import DEFAULT_FETCHES
+
+
+def _flag(value: bool) -> dict:
+    return {"value": value, "origin": "default", "editable": True, "type": "bool"}
+
+
+def _field(name: str, section: str) -> dict:
+    return {
+        "field": name,
+        "section": section,
+        "value": 60,
+        "type": "int",
+        "origin": "default",
+        "editable": True,
+    }
+
+
+def _visible(
+    invoke: str, *, beta_on: bool = True, fetches: dict | None = None
+) -> list[str]:
+    """Headings and setting names the tab still shows after ``invoke``."""
+    page = render_settings_html()
+    result = run_script(
+        extract_script_body(page),
+        initial_html=page,
+        fetch_map={
+            **DEFAULT_FETCHES,
+            "/api/settings/features": {
+                "json": {
+                    "flags": {
+                        "enable_tool_search": _flag(False),
+                        "enable_beta_features": _flag(beta_on),
+                        "enable_code_mode": _flag(True),
+                        "enable_filesystem_tools": _flag(True),
+                        "enable_mandatory_bps": _flag(False),
+                        "enable_strict_mandatory_bps": _flag(False),
+                    },
+                    "beta_sub_flags": ["enable_code_mode", "enable_filesystem_tools"],
+                }
+            },
+            "/api/settings/advanced": {
+                "json": {
+                    "fields": [
+                        _field("fuzzy_threshold", "search"),
+                        _field("script_config_time_budget", "search"),
+                        _field("code_mode_max_duration", "beta_codemode"),
+                    ]
+                }
+            },
+            "/api/settings/oauth-callbacks": {
+                "json": {"available": True, "applies": True, "allowlist": []}
+            },
+            **(fetches or {}),
+        },
+        invoke="""
+            const search = (query) => {
+              const box = document.getElementById('serverSearch');
+              box.value = query;
+              box.dispatchEvent(new Event('input'));
+            };
+            await new Promise(r => setTimeout(r, 300));
+        """
+        + invoke
+        + """
+            await new Promise(r => setTimeout(r, 0));
+            const panel = document.getElementById('panel-server');
+            const shown = (el) => el === panel
+              || (getComputedStyle(el).display !== 'none' && shown(el.parentElement));
+            const names = [...panel.querySelectorAll(
+              'h2, .feature-name, .adv-name, .feature-help:only-child, .adv-help:only-child,'
+              + '.danger-btn')]
+              .filter(shown).map(el => el.textContent);
+            console.log('visible', JSON.stringify(names));
+        """,
+    )
+    _assert_clean_init(result)
+    logged = next(e["args"] for e in result.console if e["args"][0] == "visible")
+    return json.loads(logged[1])
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        # Only the help texts of these two settings contain the word.
+        (
+            "  PYTHON  ",
+            [
+                "Beta features (dangerous)",
+                "Enable beta features (master)",
+                "Enable custom tool sandbox (beta)",
+            ],
+        ),
+        ("fuzzy", ["Search & matching", "Fuzzy-search threshold"]),
+        ("webhook id", ["Export and import HA-MCP settings"]),
+        ("no such setting", []),
+    ],
+    ids=["help-text", "name", "transfer-section", "no-match"],
+)
+def test_search_keeps_settings_whose_name_or_help_matches(
+    query: str, expected: list[str]
+) -> None:
+    assert _visible(f"search({json.dumps(query)});") == expected
+
+
+def test_clearing_the_search_brings_every_setting_back() -> None:
+    unfiltered = _visible("")
+    assert "Fuzzy-search threshold" in unfiltered
+    assert "Enable tool search" in unfiltered
+    assert "Operations" in unfiltered  # a section without rows keeps its heading
+    assert _visible("search('fuzzy'); search('');") == unfiltered
+
+
+_NESTED = [
+    "Beta features (dangerous)",
+    "Enable beta features (master)",
+    "Enable custom tool sandbox (beta)",
+    "Code-mode max duration (s)",
+]
+
+
+@pytest.mark.parametrize("beta_on", [True, False])
+def test_a_nested_match_keeps_the_toggles_above_it(beta_on: bool) -> None:
+    assert _visible("search('max duration');", beta_on=beta_on) == _NESTED
+
+
+def test_switching_a_parent_on_keeps_it_in_view() -> None:
+    toggle = (
+        "document.querySelector('[name=\"feature:enable_mandatory_bps\"]').click();"
+    )
+    query = "search('strict');"
+    filtered = _visible(query)
+    assert len(filtered) == 2
+    assert _visible(query + toggle) == filtered
+
+
+def test_the_filter_survives_a_reload_of_the_rows() -> None:
+    assert _visible("search('max duration'); await loadAdvancedSettings();") == _NESTED
+
+
+def test_a_failed_load_stays_visible_under_a_search() -> None:
+    failed = {"status": 500, "json": {}}
+    fetches = {
+        "/api/settings/features": failed,
+        "/api/settings/advanced": failed,
+    }
+    errors = [
+        "Feature flags unavailable (HTTP 500).",
+        "Search & matching",
+        "Advanced settings unavailable (HTTP 500).",
+    ]
+    assert _visible("search('fuzzy');", fetches=fetches) == errors
+
+
+def test_a_load_that_fails_after_typing_shows_its_error() -> None:
+    assert _visible(
+        """
+        search('max duration');
+        window.fetch = globalThis.fetch = async () => ({ok: false, status: 500});
+        await loadAdvancedSettings();
+        """
+    ) == ["Search & matching", "Advanced settings unavailable (HTTP 500).", *_NESTED]
+
+
+@pytest.mark.parametrize(
+    ("parent", "nested"),
+    [
+        ("enable_code_mode", "Code-mode max duration (s)"),
+        ("enable_filesystem_tools", "Custom filesystem paths (advanced)"),
+    ],
+    ids=["code-mode", "filesystem"],
+)
+def test_switching_a_parent_off_locks_its_nested_row(parent: str, nested: str) -> None:
+    flip = f"""
+      document.querySelector('[name="feature:{parent}"]').click();
+      document.querySelectorAll('.feature-row:not(.dimmed)').forEach(row => row.remove());
+    """
+    assert nested in _visible(flip)
+
+
+def test_a_section_that_loads_after_typing_shows_its_match() -> None:
+    assert _visible(
+        """
+        document.getElementById('oauthCallbacksBody').innerHTML = '';
+        search('OAuth callback');
+        await loadOAuthCallbacks();
+        """
+    ) == ["Remote access", "Allowed OAuth callback URLs"]
+
+
+def test_the_sidecar_stop_button_is_filtered_like_a_setting() -> None:
+    show = "document.getElementById('sidecarStopRow').style.display = '';"
+    button = "Permanently disable settings server"
+    assert button in _visible(show)
+    assert _visible(show + "search('permanently disable');") == [button]
+    assert _visible(show + "search('no such setting');") == []

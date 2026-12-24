@@ -114,6 +114,8 @@ const MANDATORY_BPS_SUB_FLAGS = [
 // Non-master toggles with rows nested under them; flipping one re-renders
 // the panel so those rows dim or undim at once.
 const PARENTS_WITH_SUB_ROWS = new Set([
+  'enable_code_mode',
+  'enable_filesystem_tools',
   'enable_yaml_config_editing',
   'enable_mandatory_bps',
   'redact_secrets',

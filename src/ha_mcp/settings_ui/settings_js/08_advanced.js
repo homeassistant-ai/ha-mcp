@@ -81,6 +81,39 @@ async function loadAdvancedSettings() {
   });
 }
 
+// Filters the Server Settings tab by the text each setting shows.
+function applyServerSearch() {
+  const q = document.getElementById('serverSearch').value.trim().toLowerCase();
+  const parents = [];
+  document.querySelectorAll(
+    '#panel-server :is(.feature-row, .adv-row, #settingsTransfer, #sidecarStopRow)'
+  ).forEach(row => {
+    // A row without a setting name reports a failed load; it always shows.
+    if (row.matches('.feature-row, .adv-row') && !row.querySelector('.feature-name, .adv-name')) return;
+    const match = row.textContent.toLowerCase().includes(q);
+    row.classList.toggle('hidden', !match);
+    // A match keeps the toggles it is nested under in view.
+    const depth = row.matches('.beta-sub') ? 1 : row.matches('[class*="-sub"]') ? 2 : 0;
+    parents.length = depth;
+    if (match) parents.forEach(parent => parent.classList.remove('hidden'));
+    parents.push(row);
+  });
+  document.querySelectorAll('#featuresBody, #betaBody, #panel-server .adv-section').forEach(section => {
+    const empty = q !== '' && !section.querySelector(':scope > :not(.hidden)');
+    section.classList.toggle('hidden', empty);
+    let el = section.previousElementSibling;
+    while (el && el.matches('.adv-section-title, .adv-section-note')) {
+      el.classList.toggle('hidden', empty);
+      el = el.previousElementSibling;
+    }
+  });
+}
+
+document.getElementById('serverSearch').addEventListener('input', applyServerSearch);
+// Rows are rebuilt after loads and saves, so the filter is applied to the new ones.
+new MutationObserver(applyServerSearch)
+  .observe(document.getElementById('panel-server'), {childList: true, subtree: true});
+
 function applySidecarAvailability(isStdio) {
   // The sidecar-port setting only applies when this settings page is served
   // by the stdio settings-UI sidecar. In HTTP/OAuth/addon deployments
