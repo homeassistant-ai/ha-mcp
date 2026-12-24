@@ -12,6 +12,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+from .backup_diff import json_equal
 from .backup_flow_restore import (
     apply_and_verify,
     flow_failure_reason,
@@ -131,6 +132,37 @@ async def _fetch_config_subentry(client: Any, entity_id: str) -> Any:
     return _subentry_row(subentries, entry_id, subentry_id)
 
 
+async def _put_title_back(
+    client: Any, target: str, snapshot: dict[str, Any], data: dict[str, Any]
+) -> None:
+    """Rename the restored subentry when no form of its flow took the title.
+
+    Only once its data is in place: a flow that saved nothing must not leave
+    the title changed. A failure is left to the readback, which reports it.
+    """
+    title = snapshot.get("title")
+    try:
+        row = await _fetch_config_subentry(client, target)
+        if (
+            row is None
+            or not isinstance(title, str)
+            or row["title"] == title
+            or not json_equal(row["data"], data)
+        ):
+            return
+        await ws_send(
+            client,
+            {
+                "type": "config_entries/subentries/update",
+                "entry_id": row["entry_id"],
+                "subentry_id": row["subentry_id"],
+                "title": title,
+            },
+        )
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("subentry_title", err)
+
+
 async def _restore_config_subentry(
     client: Any, entity_id: str, config: Any, *, recreate_only: bool = False
 ) -> Any:
@@ -178,11 +210,9 @@ async def _restore_config_subentry(
             "Config subentry reappeared after its safety capture; not restored",
             reason="entry_still_exists",
         )
-    expected, keys = _subentry_expectation(snapshot, data)
-    return await apply_and_verify(
-        "Config subentry",
-        partial(
-            restore_config_subentry,
+
+    async def reconfigure() -> dict[str, Any]:
+        result = await restore_config_subentry(
             client,
             entry_id,
             subentry_id,
@@ -190,7 +220,14 @@ async def _restore_config_subentry(
             data,
             current["data"],
             snapshot.get("title"),
-        ),
+        )
+        await _put_title_back(client, entity_id, snapshot, data)
+        return result
+
+    expected, keys = _subentry_expectation(snapshot, data)
+    return await apply_and_verify(
+        "Config subentry",
+        reconfigure,
         partial(
             verify_readback,
             partial(_fetch_config_subentry, client, entity_id),
@@ -261,6 +298,7 @@ async def _recreate_config_subentry(
             fields=list(err.fields),
         ) from err
     target = f"{entry_id}/{result['subentry_id']}"
+    await _put_title_back(client, target, snapshot, data)
     expected, keys = _subentry_expectation(snapshot, data)
     verification = await verify_readback(
         partial(_fetch_config_subentry, client, target), expected, keys

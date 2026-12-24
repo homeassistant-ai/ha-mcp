@@ -426,22 +426,33 @@ async def test_a_subentry_the_tool_removed_comes_back_from_its_backup(
 
 
 @pytest.mark.usefixtures("planes")
-async def test_a_recreated_subentry_whose_title_differs_is_reported(
+async def test_a_title_no_form_takes_comes_back_with_a_recreated_subentry(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
-    """A form without a name field cannot carry the title back; the readback
-    says so instead of reporting a match on data alone."""
+    """Forecast.Solar's plane form has no name field: the user renames the plane
+    in Home Assistant, and a create gives it the default name."""
     _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _remove_s1(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="data or title") as caught:
-        await manager.restore_snapshot(name)
+    await manager.restore_snapshot(name)
 
-    assert caught.value.outcome["apply_status"] == "applied"
-    assert caught.value.outcome["verification_status"] == "mismatched"
-    assert [title for title, _ in _planes(hass).values()] == ["Default name"]
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_title_no_form_takes_comes_back_with_an_edited_subentry(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _edit_s1(hass, "Renamed", {**PLANE, "modules_power": 900})
+
+    await manager.restore_snapshot(name)
+
+    assert _planes(hass) == {"s1": ("Kitchen", PLANE)}
 
 
 @pytest.mark.usefixtures("planes")
