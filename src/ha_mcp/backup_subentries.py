@@ -261,6 +261,23 @@ def _subentry_expectation(
     return {"data": data}, ("data",)
 
 
+async def _holds_snapshot(
+    client: Any, target: str, snapshot: dict[str, Any], data: dict[str, Any]
+) -> bool:
+    """Whether the subentry found after a failed create is the snapshot's, not
+    one somebody added meanwhile."""
+    try:
+        row = await _fetch_config_subentry(client, target)
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("subentry_recreation", err)
+        return False
+    return (
+        row is not None
+        and row["subentry_type"] == snapshot["subentry_type"]
+        and json_equal(row["data"], data)
+    )
+
+
 async def _recreate_config_subentry(
     client: Any, entity_id: str, config: Any, replacement: Replacement
 ) -> dict[str, Any]:
@@ -320,6 +337,11 @@ async def _recreate_config_subentry(
         )
     except SubentryRecreationError as err:
         log_flow_failure("subentry_recreation", err)
+        added = err.subentry_id
+        if added and not await _holds_snapshot(
+            client, f"{entry_id}/{added}", snapshot, data
+        ):
+            added = None
         raise BackupRestoreError(
             str(err)
             if err.reason or err.apply_status == "not_applied"
@@ -328,7 +350,7 @@ async def _recreate_config_subentry(
             apply_status=err.apply_status,
             reason=err.reason,
             fields=list(err.fields),
-            **(await recreated_as(err.subentry_id) if err.subentry_id else {}),
+            **(await recreated_as(added) if added else {}),
         ) from err
     named = await recreated_as(result["subentry_id"])
     target = named["entity_id"]
