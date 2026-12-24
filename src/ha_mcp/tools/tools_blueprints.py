@@ -16,14 +16,15 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..client.rest_client import HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .blueprint_sources import parse_blueprint_body, resolve_blueprint_source
 from .blueprint_substitute import substitute_blueprint
 from .blueprint_write import (
-    error_code,
-    error_text,
     import_blueprint,
     normalize_blueprint_path,
     write_blueprint,
@@ -31,6 +32,7 @@ from .blueprint_write import (
 from .coercion import JSON_STRING_COERCION
 from .component_advice import COMPONENT_INSTALL_HINT
 from .component_api import ask_component, component_failed
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -480,18 +482,15 @@ class BlueprintTools:
 
     async def _fetch_blueprints(self, domain: str) -> dict[str, Any]:
         """Return the installed blueprint map for ``domain`` via blueprint/list."""
-        response = await self._client.send_websocket_message(
-            {"type": "blueprint/list", "domain": domain}
-        )
-        if not response.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    error_text(response, "Failed to query blueprints"),
-                    context={"domain": domain},
-                )
+        try:
+            blueprints: dict[str, Any] = await self._client.run_ws_command(
+                {"type": "blueprint/list", "domain": domain}
             )
-        return response.get("result", {}) or {}
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                "Failed to query blueprints", refusal, {"domain": domain}
+            )
+        return blueprints
 
     @staticmethod
     def _raise_not_found(
@@ -625,11 +624,12 @@ class BlueprintTools:
 
         await self._require_installed(domain, path, domain_checked)
 
-        response = await self._client.send_websocket_message(
-            {"type": "blueprint/delete", "domain": domain, "path": path}
-        )
-        if not response.get("success"):
-            await self._raise_delete_failure(domain, path, response)
+        try:
+            await self._client.run_ws_command(
+                {"type": "blueprint/delete", "domain": domain, "path": path}
+            )
+        except HomeAssistantCommandError as refusal:
+            await self._raise_delete_failure(domain, path, refusal)
 
         # State verification: core answers blueprint/delete with an empty
         # result, so re-read the store rather than trusting the ack.
@@ -653,7 +653,7 @@ class BlueprintTools:
         }
 
     async def _raise_delete_failure(
-        self, domain: str, path: str, response: dict[str, Any]
+        self, domain: str, path: str, refusal: HomeAssistantCommandError
     ) -> NoReturn:
         """Map a failed blueprint/delete onto a structured error.
 
@@ -662,20 +662,17 @@ class BlueprintTools:
         so it becomes ``RESOURCE_LOCKED`` carrying the consumers the caller
         has to clear first.
         """
-        message = error_text(response, "Failed to delete blueprint")
         # ws_delete_blueprint answers a file failure itself (unknown_error);
         # BlueprintInUse is the one HomeAssistantError the removal raises.
-        if error_code(response) != "home_assistant_error":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    message,
-                    context={"domain": domain, "path": path},
-                    suggestions=[
-                        "Check the Home Assistant logs for the underlying error",
-                        f'Verify the blueprint exists: ha_manage_blueprints(action="list", domain="{domain}")',
-                    ],
-                )
+        if refusal.code != "home_assistant_error":
+            raise_core_refusal(
+                "Failed to delete blueprint",
+                refusal,
+                {"domain": domain, "path": path},
+                [
+                    "Check the Home Assistant logs for the underlying error",
+                    f'Verify the blueprint exists: ha_manage_blueprints(action="list", domain="{domain}")',
+                ],
             )
 
         consumers = await self._blueprint_consumers(domain, path)
@@ -700,17 +697,13 @@ class BlueprintTools:
                 "component nor Home Assistant's reference lookup answered. Try "
                 f'ha_search(query="{path}"). {COMPONENT_INSTALL_HINT}',
             )
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.RESOURCE_LOCKED,
-                f"Blueprint '{path}' cannot be deleted: {detail}.",
-                context={
-                    "domain": domain,
-                    "path": path,
-                    "in_use_by": consumers.entity_ids,
-                },
-                suggestions=suggestions,
-            )
+        raise_core_refusal(
+            f"Blueprint '{path}' cannot be deleted",
+            refusal,
+            {"domain": domain, "path": path, "in_use_by": consumers.entity_ids},
+            suggestions,
+            suffix=f" ({detail})",
+            code=ErrorCode.RESOURCE_LOCKED,
         )
 
     @staticmethod
@@ -779,7 +772,7 @@ class BlueprintTools:
         "no consumers".
         """
         try:
-            response = await self._client.send_websocket_message(
+            result = await self._client.run_ws_command(
                 {
                     "type": "search/related",
                     "item_type": f"{domain}_blueprint",
@@ -790,19 +783,10 @@ class BlueprintTools:
                 # (template); that refusal is an expected "unknown".
                 expected_error_codes=frozenset({"invalid_format"}),
             )
-        except HomeAssistantConnectionError as exc:
-            # The only class that escapes ``send_websocket_message``: it turns
-            # every no-answer failure into this one and returns HA's own
-            # rejections as a ``success: False`` envelope, handled below. A
-            # wider catch here could only swallow a bug in this module and
-            # report it as "consumers unknown".
+        except (HomeAssistantConnectionError, HomeAssistantCommandError) as exc:
+            # No answer, or Core's refusal. A wider catch here could only
+            # swallow a bug in this module and report it as "consumers unknown".
             logger.debug("search/related failed for blueprint %s: %r", path, exc)
-            return BlueprintConsumers([], False)
-        if not isinstance(response, dict) or not response.get("success"):
-            logger.debug("search/related rejected for blueprint %s: %r", path, response)
-            return BlueprintConsumers([], False)
-        result = response.get("result") or {}
-        if not isinstance(result, dict):
             return BlueprintConsumers([], False)
         consumers = result.get(domain)
         if not isinstance(consumers, list):

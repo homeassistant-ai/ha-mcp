@@ -11,9 +11,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
-from .helpers import raise_core_refusal, raise_tool_error
+from .core_refusals import failure_text, failure_warning, raise_core_refusal
+from .helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -24,22 +26,20 @@ async def read_flows_in_progress(
     """Core's ``config_entries/flow/progress`` rows; ``None`` when the read
     failed, with the failure added to ``warnings``."""
     try:
-        result = await client.send_websocket_message(
+        rows: list[dict[str, Any]] = await client.run_ws_command(
             {"type": "config_entries/flow/progress"}
         )
-    except Exception as exc:
+    except HomeAssistantError as exc:
         logger.warning("config_entries/flow/progress failed", exc_info=True)
-        failure = str(exc)
-    else:
-        rows = result.get("result") if result.get("success") else None
-        if isinstance(rows, list):
-            return [row for row in rows if isinstance(row, dict)]
-        failure = str(result.get("error"))
-    if warnings is not None:
-        warnings.append(
-            f"config flows in progress unread: config_entries/flow/progress failed: {failure}"
-        )
-    return None
+        if warnings is not None:
+            warnings.append(
+                failure_warning(
+                    "config flows in progress unread: config_entries/flow/progress failed",
+                    exc,
+                )
+            )
+        return None
+    return rows
 
 
 def _context(flow: dict[str, Any]) -> dict[str, Any]:
@@ -130,16 +130,13 @@ async def _domain_entries(
     """Core's ``config_entries/get`` rows of ``domain``, or ``None`` and why
     the read failed."""
     try:
-        result = await client.send_websocket_message(
+        rows: list[dict[str, Any]] = await client.run_ws_command(
             {"type": "config_entries/get", "domain": domain}
         )
-    except Exception as exc:
+    except HomeAssistantError as exc:
         logger.warning("config_entries/get failed", exc_info=True)
-        return None, str(exc)
-    rows = result.get("result") if result.get("success") else None
-    if isinstance(rows, list):
-        return [row for row in rows if isinstance(row, dict)], ""
-    return None, str(result.get("error"))
+        return None, failure_text(exc)
+    return rows, ""
 
 
 async def ignore_flow(
@@ -165,16 +162,17 @@ async def ignore_flow(
         )
     known = {row.get("entry_id") for row in before or []}
     context = {"flow_id": flow_id, "domain": domain}
-    result = await client.send_websocket_message(
-        {"type": "config_entries/ignore_flow", "flow_id": flow_id, "title": title}
-    )
-    if not result.get("success"):
+    try:
+        await client.run_ws_command(
+            {"type": "config_entries/ignore_flow", "flow_id": flow_id, "title": title}
+        )
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
             f"Home Assistant refused to ignore flow {flow_id!r}",
-            result,
+            refusal,
             context,
             ["End the flow with abort=True instead."]
-            if result.get("error_code") == "no_unique_id"
+            if refusal.code == "no_unique_id"
             else None,
         )
     response: dict[str, Any] = {**context, "success": True, "title": title}

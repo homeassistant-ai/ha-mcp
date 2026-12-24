@@ -20,12 +20,14 @@ from ..client.error_log_journald import log_lines
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning, raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .core_log_reader import CoreLogWindow, core_log_window
+from .core_refusals import raise_core_refusal
 from .error_log_parsing import (
     _DEFAULT_TOP_N,
     _EMPTY_FETCH_WARNING,
@@ -272,16 +274,14 @@ class CoreLogSourcesMixin:
     @no_component_only
     async def _core_system_entries(self, warning: str) -> list[Any]:
         """Core's ``system_log/list``, without integration attribution."""
-        result = await self._client.send_websocket_message({"type": "system_log/list"})
-        if not result.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    result.get("error", "Failed to retrieve system log"),
-                    suggestions=[warning],
-                )
+        try:
+            entries: list[Any] = await self._client.run_ws_command(
+                {"type": "system_log/list"}
             )
-        entries: list[Any] = result["result"]
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                "Failed to retrieve system log", refusal, suggestions=[warning]
+            )
         return entries
 
     @staticmethod
@@ -864,25 +864,19 @@ class CoreLogSourcesMixin:
         effective_limit = _coerce_limit(limit)
 
         try:
-            result = await self._client.send_websocket_message(
-                {"type": "logger/log_info"}
-            )
-
-            if not result.get("success"):
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        result.get("error", "Failed to retrieve logger info"),
-                        suggestions=[
-                            "Verify the 'logger' integration is enabled in Home Assistant",
-                            "Check Home Assistant WebSocket connection",
-                        ],
-                    )
+            try:
+                raw_entries = await self._client.run_ws_command(
+                    {"type": "logger/log_info"}
                 )
-
-            raw_entries = result.get("result", [])
-            if not isinstance(raw_entries, list):
-                raw_entries = []
+            except HomeAssistantCommandError as refusal:
+                raise_core_refusal(
+                    "Failed to retrieve logger info",
+                    refusal,
+                    suggestions=[
+                        "Verify the 'logger' integration is enabled in Home Assistant",
+                        "Check Home Assistant WebSocket connection",
+                    ],
+                )
 
             loggers: list[dict[str, Any]] = []
             for entry in raw_entries:

@@ -90,13 +90,13 @@ async def test_journal_timeline_labels_both_apps_at_the_same_instant(
         "end_time": second,
         "limit": 1,
     }
-    first_page = (await component_core_client.send_websocket_message(request))["result"]
+    first_page = await component_core_client.run_ws_command(request)
     assert [(r["source"], r["message"]) for r in first_page["records"]] == [
         ("app:one", "exception\nframe one"),
         ("app:two", "other"),
     ]
     request["start_time"] = first_page["next_start_time"]
-    last = (await component_core_client.send_websocket_message(request))["result"]
+    last = await component_core_client.run_ws_command(request)
     assert [(r["source"], r["message"]) for r in last["records"]] == [
         ("app:one", "later")
     ]
@@ -124,7 +124,7 @@ async def test_a_journal_read_filled_by_an_earlier_record_names_its_source(
     core_supervisor.reply(
         "GET", "/addons/two/logs", text="2026-11-12 10:00:02.000+00:00 other\n"
     )
-    page = (await component_core_client.send_websocket_message(request))["result"]
+    page = await component_core_client.run_ws_command(request)
     assert [row["source"] for row in page["records"]] == ["app:two"]
     assert list(page["errors"]) == ["app:one"]
 

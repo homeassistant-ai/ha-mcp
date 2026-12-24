@@ -39,6 +39,7 @@ from .._backup_snapshot_core import (
 from .._backup_snapshot_core import backup_install as backup_install
 from .._backup_snapshot_core import either_client as either_client
 from .._backup_snapshot_core import tool_sockets as tool_sockets
+from .._tool_errors import error_body
 
 
 def _parts(result: dict[str, Any]) -> tuple[bool, bool, list[str]]:
@@ -222,7 +223,7 @@ class TestFullBackup:
         await backup_install.configure(password=PASSWORD)
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
         )
 
@@ -547,5 +548,7 @@ class TestList:
         self, core_client: HomeAssistantClient
     ) -> None:
         """Without ``backup`` Core does not answer ``backup/info``."""
-        with pytest.raises(ToolError):
+        with pytest.raises(ToolError) as exc_info:
             await list_backups(core_client)
+
+        assert error_body(exc_info)["ha_error_code"] == "unknown_command"

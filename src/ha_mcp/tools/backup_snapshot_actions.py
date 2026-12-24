@@ -15,7 +15,11 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from .backup_access import refuse_retention_change, require_backup_param
 from .backup_snapshot import (
     create_backup,
@@ -29,10 +33,10 @@ from .backup_update_settings import (
     configure_update_backup_settings,
     send_settings,
 )
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
-    raise_core_refusal,
     raise_tool_error,
     structured_error_body,
 )
@@ -63,10 +67,11 @@ class SnapshotCall(TypedDict):
 
 async def _core_part(client: HomeAssistantClient, command: str, part: str) -> Any:
     """The ``part`` of Core's answer to ``command``."""
-    reply = await client.send_websocket_message({"type": command})
-    if not reply.get("success"):
-        raise_core_refusal(command, reply)
-    return (reply.get("result") or {}).get(part)
+    try:
+        answer = await client.run_ws_command({"type": command})
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(command, refusal)
+    return answer.get(part)
 
 
 async def _automatic_settings(client: HomeAssistantClient) -> Any:
@@ -94,11 +99,12 @@ async def _list(client: HomeAssistantClient, limit: int) -> dict[str, Any]:
 async def _configure_automatic(
     client: HomeAssistantClient, settings: dict[str, Any]
 ) -> None:
-    reply = await send_settings(client, "backup/config/update", settings)
-    if not reply.get("success"):
+    try:
+        await send_settings(client, "backup/config/update", settings)
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
             "Home Assistant refused the backup settings",
-            reply,
+            refusal,
             # The keys only: a password may be among the values.
             context={"backup_settings": sorted(settings)},
         )

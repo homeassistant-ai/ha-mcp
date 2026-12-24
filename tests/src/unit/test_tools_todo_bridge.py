@@ -80,7 +80,7 @@ def _answers_lost(client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch) 
     """From now on the client's WebSocket messages get no answer."""
     monkeypatch.setattr(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
     )
 
@@ -89,7 +89,7 @@ def _sends_lost(client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch) ->
     """From now on the client cannot send its WebSocket messages."""
     monkeypatch.setattr(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantCommandNotSent("connection lost")),
     )
 

@@ -13,18 +13,21 @@ from typing import Any, NoReturn
 
 from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
 from .config_flows_in_progress import ignore_flow, reject_ignore_conflicts
 from .core_contract import command_payload
+from .core_refusals import failure_warning, raise_core_refusal
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
-    raise_core_refusal,
     raise_tool_error,
+    read_or_warn,
     validate_identifier_not_empty,
 )
 
@@ -105,12 +108,12 @@ async def update_entry_settings(
     }
     entry = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action="change", entry_id=entry_id)
-    result = await send_settings_write(client, message, {"entry_id": entry_id})
-    if not result.get("success"):
+    try:
+        answer = await send_settings_write(client, message, {"entry_id": entry_id})
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
-            "Home Assistant refused the entry settings", result, {"entry_id": entry_id}
+            "Home Assistant refused the entry settings", refusal, {"entry_id": entry_id}
         )
-    answer = result.get("result") or {}
     response: dict[str, Any] = {
         "success": True,
         "entry_id": entry_id,
@@ -175,36 +178,46 @@ async def update_subentry(
     }
     entry = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action="change", entry_id=entry_id)
-    result = await send_settings_write(client, message, context)
-    if not result.get("success"):
-        raise_core_refusal(
-            "Home Assistant refused the subentry settings", result, context
-        )
     try:
-        listed = await client.list_config_subentries(entry_id)
+        await send_settings_write(client, message, context)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            "Home Assistant refused the subentry settings", refusal, context
+        )
+    warnings: list[str] = []
+    try:
+        rows = await read_or_warn(
+            client.list_config_subentries(entry_id),
+            [],
+            warnings,
+            "the subentry back after its update",
+        )
     except HomeAssistantConnectionError as exc:
-        listed = {"success": False, "error": str(exc)}
-    rows = listed.get("result") if listed.get("success") else None
-    subentry = next(
-        (row for row in rows or [] if row.get("subentry_id") == subentry_id), None
-    )
-    response: dict[str, Any] = {"success": True, **context, "subentry": subentry}
-    if subentry is None:
-        response["warnings"] = [
-            (
-                "The subentry was updated, but reading it back failed: "
-                f"{listed.get('error')}"
+        rows = []
+        warnings.append(
+            failure_warning("The subentry was updated, but reading it back failed", exc)
+        )
+    subentry = next((row for row in rows if row["subentry_id"] == subentry_id), None)
+    if subentry is None and not warnings:
+        gone = HomeAssistantError("Home Assistant does not list it any more")
+        warnings.append(
+            failure_warning(
+                "The subentry was updated, but reading it back failed", gone
             )
-        ]
+        )
+    response: dict[str, Any] = {"success": True, **context, "subentry": subentry}
+    if warnings:
+        response["warnings"] = warnings
     return response
 
 
 async def send_settings_write(
     client: Any, message: dict[str, Any], context: dict[str, Any]
 ) -> dict[str, Any]:
-    """Send a settings write; a lost answer is reported as possibly applied."""
+    """Core's result of a settings write; a lost answer is reported as possibly
+    applied, a refusal raises."""
     try:
-        result: dict[str, Any] = await client.send_websocket_message(message)
+        result: dict[str, Any] = await client.run_ws_command(message)
     except HomeAssistantCommandNotSent:
         raise
     except (TimeoutError, *NO_ANSWER_ERRORS) as exc:

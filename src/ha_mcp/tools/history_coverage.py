@@ -10,10 +10,13 @@ succeeded: one that gets no answer becomes a warning naming what was not read.
 from datetime import UTC, datetime
 from typing import Any
 
-from ..client.rest_client import HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from .component_advice import component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
-from .helpers import core_error_message
+from .core_refusals import failure_text
 from .no_component import no_component_only
 
 _SHORT_TERM_PERIOD = "5minute"
@@ -53,12 +56,9 @@ def _oldest_state_reason(status: dict[str, Any], start_ts: float) -> list[str]:
 async def _core_read(client: Any, message: dict[str, Any]) -> tuple[Any, str | None]:
     """A Core command's result, or the reason there is none."""
     try:
-        reply = await client.send_websocket_message(message)
-    except HomeAssistantConnectionError as lost:
-        return None, str(lost)
-    if reply.get("success"):
-        return reply.get("result"), None
-    return None, core_error_message(reply.get("error", "Unknown error"))
+        return await client.run_ws_command(message), None
+    except (HomeAssistantConnectionError, HomeAssistantCommandError) as failure:
+        return None, failure_text(failure)
 
 
 def _usable(status: dict[str, Any], entity_ids: list[str]) -> bool:

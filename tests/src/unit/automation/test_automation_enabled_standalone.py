@@ -271,7 +271,7 @@ async def test_standalone_enabled_is_refused_without_a_usable_target(
 )
 async def test_auto_backup_skips_only_calls_that_write_no_config(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     backup_settings: Settings,
     call: dict[str, Any],
@@ -283,7 +283,7 @@ async def test_auto_backup_skips_only_calls_that_write_no_config(
     await write_config_files(
         hass, {"blueprints/automation/local/ping.yaml": _BLUEPRINT}
     )
-    tools = await morning_tools(hass, core_client, monkeypatch, _PING)
+    tools = await morning_tools(hass, component_core_client, monkeypatch, _PING)
     if "python_transform" in call:
         call = {**call, "config_hash": await config_hash(tools, ENTITY_ID)}
 

@@ -13,7 +13,10 @@ from typing import Any, NoReturn
 
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
-from ..client.exceptions import HomeAssistantConnectionError
+from ..client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ..errors import ErrorCode, create_error_response
 from .component_advice import install_hint_if_absent
 from .component_api import ask_component, component_failed
@@ -143,18 +146,16 @@ async def _update_platforms(client: Any) -> dict[str, str] | None:
     """Each registered update entity's integration; None when the registry
     could not be read."""
     try:
-        reply = await client.send_websocket_message(
+        display = await client.run_ws_command(
             {"type": "config/entity_registry/list_for_display"}
         )
-    except HomeAssistantConnectionError as e:
-        logger.debug("Entity registry unreachable for update categories: %s", e)
-        return None
-    if not reply.get("success"):
+    except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
+        logger.debug("Entity registry unread for update categories: %s", e)
         return None
     return {
         row["ei"]: row["pl"]
-        for row in (reply.get("result") or {}).get("entities", [])
-        if row.get("ei", "").startswith("update.") and row.get("pl")
+        for row in display["entities"]
+        if row["ei"].startswith("update.") and row.get("pl")
     }
 
 

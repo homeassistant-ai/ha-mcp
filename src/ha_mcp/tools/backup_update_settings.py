@@ -12,13 +12,15 @@ from typing import Any, NoReturn
 
 from ..client.rest_client import (
     HomeAssistantClient,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
 from .core_contract import command_payload
-from .helpers import core_error_message, raise_core_refusal, raise_tool_error
+from .core_refusals import failure_text, raise_core_refusal
+from .helpers import core_error_message, raise_tool_error
 
 _INFO = "hassio/update/config/info"
 _UPDATE = "hassio/update/config/update"
@@ -37,18 +39,17 @@ async def read_update_backup_settings(
     """Core's ``info`` answer; None without a Supervisor, and None with a
     warning when the read failed."""
     try:
-        reply = await client.send_websocket_message(
+        settings: dict[str, Any] = await client.run_ws_command(
             {"type": _INFO}, expected_error_codes=_EXPECTED
         )
+        return settings, []
     except HomeAssistantConnectionError as err:
         reason = str(err)
-    else:
-        if reply.get("success"):
-            return reply.get("result"), []
-        if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == UNKNOWN_COMMAND_CODE:
             return None, []
-        reason = core_error_message(reply.get("error", ""))
-        if reply.get("error_code") == _UNAUTHORIZED:
+        reason = failure_text(refusal)
+        if refusal.code == _UNAUTHORIZED:
             reason = f"{reason}: {_WHO_MAY}"
     return None, [
         f"Home Assistant's backup-before-update settings could not be read ({reason})"
@@ -68,13 +69,15 @@ async def add_update_backup_settings(
     return result
 
 
-def _raise_refusal(reply: dict[str, Any], settings: dict[str, Any]) -> NoReturn:
-    code = reply.get("error_code")
+def _raise_refusal(
+    refusal: HomeAssistantCommandError, settings: dict[str, Any]
+) -> NoReturn:
+    code = refusal.code
     if code == UNKNOWN_COMMAND_CODE:
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
-                core_error_message(reply.get("error", "")),
+                core_error_message(refusal),
                 context={"ha_error_code": code},
                 suggestions=[
                     (
@@ -86,24 +89,21 @@ def _raise_refusal(reply: dict[str, Any], settings: dict[str, Any]) -> NoReturn:
             )
         )
     if code == _UNAUTHORIZED:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
-                "Home Assistant refused the backup-before-update settings "
-                f"({core_error_message(reply.get('error', ''))}): {_WHO_MAY}.",
-                context={"ha_error_code": code},
-                suggestions=[
-                    (
-                        "Change them in Home Assistant's Backups settings, or through "
-                        "ha-mcp running as the embedded server or standalone with an "
-                        "administrator's token"
-                    )
-                ],
-            )
+        raise_core_refusal(
+            "Home Assistant refused the backup-before-update settings",
+            refusal,
+            suggestions=[
+                (
+                    "Change them in Home Assistant's Backups settings, or through "
+                    "ha-mcp running as the embedded server or standalone with an "
+                    "administrator's token"
+                )
+            ],
+            suffix=f". {_WHO_MAY}.",
         )
     raise_core_refusal(
         "Home Assistant refused the backup-before-update settings",
-        reply,
+        refusal,
         context={"update_backup_settings": settings},
     )
 
@@ -114,12 +114,13 @@ async def send_settings(
     settings: dict[str, Any],
     expected_error_codes: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Core's reply to ``command`` with ``settings`` as given."""
+    """Core's result of ``command`` with ``settings`` as given; a refusal raises."""
     try:
-        return await client.send_websocket_message(
+        result: dict[str, Any] = await client.run_ws_command(
             command_payload(command, settings),
             expected_error_codes=expected_error_codes,
         )
+        return result
     except HomeAssistantCommandNotSent:
         raise  # Core never had it, so nothing can have been applied.
     except HomeAssistantConnectionError as err:
@@ -143,7 +144,8 @@ async def configure_update_backup_settings(
 ) -> None:
     """Send ``settings`` to Core as given and put the settings Core holds then
     in ``result``."""
-    reply = await send_settings(client, _UPDATE, settings, _EXPECTED)
-    if not reply.get("success"):
-        _raise_refusal(reply, settings)
+    try:
+        await send_settings(client, _UPDATE, settings, _EXPECTED)
+    except HomeAssistantCommandError as refusal:
+        _raise_refusal(refusal, settings)
     await add_update_backup_settings(client, result)

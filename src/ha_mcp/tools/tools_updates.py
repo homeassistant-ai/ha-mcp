@@ -12,6 +12,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.exceptions import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
     HomeAssistantError,
@@ -20,20 +21,18 @@ from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_advice import raise_component_unusable
 from .component_api import get_component_caps
+from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .core_release_analysis import core_release_analysis
 from .helpers import (
     core_error_message,
-    core_refusal_fields,
     exception_to_structured_error,
     extract_structured_error_reason,
     extract_tool_error_message,
     get_entity_state_or_none,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     tool_error_ha_code,
-    ws_failure_code,
 )
 from .no_component import no_component_only
 from .tool_hints import write_hints
@@ -425,8 +424,8 @@ class UpdateTools:
 
     async def _send_update_call(
         self, action: str, target: dict[str, Any], data: dict[str, Any]
-    ) -> dict[str, Any]:
-        reply: dict[str, Any] = await self._client.send_websocket_message(
+    ) -> None:
+        await self._client.run_ws_command(
             {
                 "type": "call_service",
                 "domain": "update",
@@ -439,7 +438,6 @@ class UpdateTools:
             },
             expected_error_codes=_CORE_REFUSALS,
         )
-        return reply
 
     async def _row_now(self, row: dict[str, Any]) -> dict[str, Any] | None:
         """``row`` with its entity's state read again, None when it is gone: an
@@ -505,9 +503,18 @@ class UpdateTools:
             if action == "install":
                 item, data = _install_request(row, sends[row["entity_id"]], version)
             try:
-                reply = await self._send_update_call(
+                await self._send_update_call(
                     action, {"entity_id": row["entity_id"]}, data
                 )
+            except HomeAssistantCommandError as refusal:
+                results.append(
+                    create_error_response(
+                        refusal_code(refusal),
+                        core_error_message(refusal),
+                        context={**item, **core_refusal_fields(refusal)},
+                    )
+                )
+                continue
             except HomeAssistantConnectionError as e:
                 if action == "install" and not isinstance(
                     e, HomeAssistantCommandNotSent
@@ -520,16 +527,7 @@ class UpdateTools:
                 else:
                     raise
                 break
-            if reply.get("success"):
-                results.append({"success": True, **item})
-                continue
-            results.append(
-                create_error_response(
-                    ws_failure_code(reply),
-                    core_error_message(reply.get("error", "")),
-                    context={**item, **core_refusal_fields(reply)},
-                )
-            )
+            results.append({"success": True, **item})
         return results
 
     async def _execute_batch_action(
@@ -543,9 +541,10 @@ class UpdateTools:
         """Resolve targets, apply the update service, and build the batch response."""
         ids, keys = self._validate_batch(action, entity_ids, groups)
         if not ids and not keys:
-            reply = await self._send_update_call(action, {}, {})
-            if not reply.get("success"):
-                raise_core_refusal(f"update.{action}", reply)
+            try:
+                await self._send_update_call(action, {}, {})
+            except HomeAssistantCommandError as refusal:
+                raise_core_refusal(f"update.{action}", refusal)
         warnings: list[str] = []
         results: list[dict[str, Any]] = []
         by_button: set[str] = set()
@@ -631,20 +630,21 @@ class UpdateTools:
             else list(page["check_asks"])
         )
         if entity_ids:
-            reply = await self._client.send_websocket_message(
-                {
-                    "type": "call_service",
-                    "domain": "homeassistant",
-                    "service": "update_entity",
-                    "target": {"entity_id": entity_ids},
-                    # Core answers once each entity has run its update; an
-                    # entity whose coordinator debounces it checks later.
-                    "_wait_timeout": self._client.timeout,
-                },
-                expected_error_codes=_CORE_REFUSALS,
-            )
-            if not reply.get("success"):
-                raise_core_refusal("Home Assistant did not check for updates", reply)
+            try:
+                await self._client.run_ws_command(
+                    {
+                        "type": "call_service",
+                        "domain": "homeassistant",
+                        "service": "update_entity",
+                        "target": {"entity_id": entity_ids},
+                        # Core answers once each entity has run its update; an
+                        # entity whose coordinator debounces it checks later.
+                        "_wait_timeout": self._client.timeout,
+                    },
+                    expected_error_codes=_CORE_REFUSALS,
+                )
+            except HomeAssistantCommandError as refusal:
+                raise_core_refusal("Home Assistant did not check for updates", refusal)
             if page is None:
                 await _wait_for_supervisor_check(rows)
             else:

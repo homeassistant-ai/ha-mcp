@@ -70,9 +70,7 @@ def _registry_names_sent(spy: Mock) -> list[dict[str, Any]]:
 
 
 async def _send(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
-    reply = await client.send_websocket_message(message)
-    assert reply["success"], reply
-    return reply["result"]
+    return await client.run_ws_command(message)
 
 
 async def _stored(client: HomeAssistantClient, helper_type: str, item_id: str) -> Any:

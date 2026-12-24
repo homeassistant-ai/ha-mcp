@@ -36,7 +36,12 @@ from ha_mcp.tools.tools_integrations import IntegrationTools
 from ha_mcp.tools.tools_system import SystemTools
 
 from .._card_definitions_core import fresh_card_state as fresh_card_state
-from .._command_faults import dropped_on, pooled_socket
+from .._command_faults import (
+    before_handling,
+    dropped_on,
+    pooled_socket,
+    registry_lookup_failing,
+)
 from .._tool_errors import rejected_call_body
 from ._integration_flow_steps_core import (
     DISCOVERED,
@@ -182,10 +187,10 @@ async def test_ignoring_a_discovered_flow_returns_the_entry_core_stored(
     assert config_flow_ids(hass) == []
     (ignored,) = hass.config_entries.async_entries(STEPS, include_ignore=True)
     assert (ignored.source, ignored.title) == (SOURCE_IGNORE, DISCOVERED)
-    listed = await flow_client.send_websocket_message(
+    listed = await flow_client.run_ws_command(
         {"type": "config_entries/get", "domain": STEPS}
     )
-    assert result["entries"] == listed["result"]
+    assert result["entries"] == listed
 
 
 async def test_an_ignore_whose_entry_read_before_is_lost_ignores_nothing(
@@ -367,7 +372,7 @@ async def test_a_settings_write_whose_answer_is_lost_may_have_applied(
 ) -> None:
     monkeypatch.setattr(
         flow_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantCommandTimeout("no answer")),
     )
 
@@ -385,7 +390,7 @@ async def test_a_settings_write_that_never_left_is_not_reported_as_applied(
     """Only a command that never left can be retried as it is."""
     monkeypatch.setattr(
         flow_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantCommandNotSent("no socket")),
     )
 
@@ -415,6 +420,44 @@ async def test_a_subentry_rename_whose_read_back_fails_still_reports_the_rename(
     assert entry.subentries["wing"].title == "East"
     assert result["success"] is True
     assert "reading it back failed" in result["warnings"][0]
+
+
+async def test_a_refused_subentry_read_back_keeps_the_saved_rename(
+    hass: HomeAssistant, flow_tools: IntegrationTools
+) -> None:
+    entry = _winged_entry(hass)
+
+    with registry_lookup_failing(hass, "config_entries/subentries/list"):
+        result = await flow_tools.ha_set_integration(
+            entry_id=entry.entry_id,
+            subentry_id="wing",
+            entry_settings={"title": "East"},
+        )
+
+    assert entry.subentries["wing"].title == "East"
+    assert result["subentry"] is None
+    [warning] = result["warnings"]
+    assert "the subentry back after its update" in warning
+
+
+async def test_a_subentry_gone_before_the_read_back_is_said(
+    hass: HomeAssistant, flow_tools: IntegrationTools
+) -> None:
+    entry = _winged_entry(hass)
+
+    def remove(msg: dict[str, Any]) -> None:
+        hass.config_entries.async_remove_subentry(entry, "wing")
+
+    with before_handling(hass, "config_entries/subentries/list", remove):
+        result = await flow_tools.ha_set_integration(
+            entry_id=entry.entry_id,
+            subentry_id="wing",
+            entry_settings={"title": "East"},
+        )
+
+    assert result["subentry"] is None
+    [warning] = result["warnings"]
+    assert "Home Assistant does not list it any more" in warning
 
 
 async def test_an_entry_setting_core_does_not_take_reaches_core_and_is_refused(

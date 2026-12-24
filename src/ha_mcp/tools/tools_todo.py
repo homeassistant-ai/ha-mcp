@@ -32,18 +32,18 @@ from ..backup_todo import (
     unbacked_removals,
 )
 from ..client.rest_client import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_todo import todo_call, todo_write
+from .core_refusals import raise_core_refusal
 from .helpers import (
     clearable_value,
     exception_to_structured_error,
-    get_entity_state_or_none,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -112,24 +112,12 @@ class TodoTools:
     def __init__(self, client: Any) -> None:
         self._client = client
 
-    async def _list_state(self, entity_id: str) -> dict[str, Any]:
-        """The list's state; an unknown list is not found."""
-        state = await get_entity_state_or_none(self._client, entity_id)
-        if state is None:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.ENTITY_NOT_FOUND,
-                    f"Home Assistant has no todo list {entity_id}",
-                    context={"entity_id": entity_id},
-                    suggestions=["Use ha_get_todo() to find valid todo lists"],
-                )
-            )
-        return state
-
     async def _require_available(self, entity_id: str) -> None:
         """Core's services skip an unavailable list: a service call changes
         nothing yet answers success. Refuse a write up front."""
-        if (await self._list_state(entity_id)).get("state") == "unavailable":
+        if (await self._client.get_entity_state(entity_id)).get(
+            "state"
+        ) == "unavailable":
             raise_tool_error(
                 create_error_response(
                     ErrorCode.ENTITY_UNAVAILABLE,
@@ -150,7 +138,9 @@ class TodoTools:
         """Send one write; a write that got no answer is reported as unknown,
         and one never sent after an applied write says what was applied."""
         try:
-            result = await self._client.send_websocket_message(message)
+            await self._client.run_ws_command(message)
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(f"{label} failed", refusal, context, suffix=applied)
         except HomeAssistantCommandNotSent as e:
             if not applied:
                 raise
@@ -171,8 +161,6 @@ class TodoTools:
                     suggestions=["Check with ha_get_todo() before retrying"],
                 )
             )
-        if not result.get("success"):
-            raise_core_refusal(f"{label} failed", result, context, suffix=applied)
 
     async def _todo_service(
         self, service: str, entity_id: str, data: dict[str, Any], applied: str = ""
@@ -185,14 +173,15 @@ class TodoTools:
         )
 
     async def _list_items(self, entity_id: str) -> list[dict[str, Any]]:
-        result = await self._client.send_websocket_message(
-            {"type": "todo/item/list", "entity_id": entity_id}
-        )
-        if not result.get("success"):
-            raise_core_refusal(
-                "todo/item/list failed", result, {"entity_id": entity_id}
+        try:
+            result = await self._client.run_ws_command(
+                {"type": "todo/item/list", "entity_id": entity_id}
             )
-        items = (result.get("result") or {}).get("items")
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                "todo/item/list failed", refusal, {"entity_id": entity_id}
+            )
+        items = (result or {}).get("items")
         if not isinstance(items, list):
             raise_tool_error(
                 create_error_response(
@@ -352,20 +341,21 @@ class TodoTools:
                     "message": f"Found {len(todo_lists)} todo list(s)",
                 }
 
-            state = await self._list_state(entity_id)
+            state = await self._client.get_entity_state(entity_id)
             if state.get("state") == "unavailable":
                 return await self._read_unavailable(entity_id, state, status)
             message = service_message(
                 "get_items", entity_id, {"status": status} if status else {}
             )
-            result = await self._client.send_websocket_message(
-                {**message, "return_response": True}
-            )
-            if not result.get("success"):
-                raise_core_refusal(
-                    "todo.get_items failed", result, {"entity_id": entity_id}
+            try:
+                result = await self._client.run_ws_command(
+                    {**message, "return_response": True}
                 )
-            response = (result.get("result") or {}).get("response") or {}
+            except HomeAssistantCommandError as refusal:
+                raise_core_refusal(
+                    "todo.get_items failed", refusal, {"entity_id": entity_id}
+                )
+            response = (result or {}).get("response") or {}
             items = (response.get(entity_id) or {}).get("items")
             if not isinstance(items, list):
                 raise_tool_error(

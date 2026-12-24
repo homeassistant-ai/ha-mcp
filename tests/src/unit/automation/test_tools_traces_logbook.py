@@ -242,7 +242,7 @@ class TestFetchTraceLogbook:
         await get_component_caps(component_core_client)
         monkeypatch.setattr(
             component_core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantCommandTimeout("timed out")),
         )
 

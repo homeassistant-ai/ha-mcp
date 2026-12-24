@@ -1587,21 +1587,22 @@ class HomeAssistantClient:
             "DELETE", f"/config/config_entries/subentries/flow/{flow_id}"
         )
 
-    async def list_config_subentries(self, entry_id: str) -> dict[str, Any]:
+    async def list_config_subentries(self, entry_id: str) -> list[dict[str, Any]]:
         """List subentries for a config entry."""
         logger.debug("Listing config subentries for entry: %s", entry_id)
-        return await self.send_websocket_message(
+        rows: list[dict[str, Any]] = await self.run_ws_command(
             {"type": "config_entries/subentries/list", "entry_id": entry_id}
         )
+        return rows
 
     async def delete_config_subentry(
         self,
         entry_id: str,
         subentry_id: str,
-    ) -> dict[str, Any]:
+    ) -> None:
         """Delete a config subentry."""
         logger.debug("Deleting config subentry %s for entry %s", subentry_id, entry_id)
-        return await self.send_websocket_message(
+        await self.run_ws_command(
             {
                 "type": "config_entries/subentries/delete",
                 "entry_id": entry_id,
@@ -1629,7 +1630,8 @@ class HomeAssistantClient:
             entry's connection settings and credentials are not in it.
 
         Raises:
-            HomeAssistantAPIError: 404 if not found; Core's other errors
+            HomeAssistantAPIError: 404 if not found.
+            HomeAssistantCommandError: Core's other refusals.
         """
         from .config_entry_read import read_config_entry
 

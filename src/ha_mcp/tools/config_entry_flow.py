@@ -53,22 +53,10 @@ _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "validation_failed": "Home Assistant rejected the restored options as invalid",
     "flow_aborted": "Home Assistant aborted the options restore",
 }
-# These are diagnostic labels, not an allowlist of restorable fields. Arbitrary
-# snapshot keys and HA error payloads may contain values and must not be echoed.
-_SAFE_RESTORE_FIELD_NAMES = frozenset(
-    {
-        "additional_options",
-        "availability",
-        "availability_template",
-        "device_class",
-        "icon",
-        "name",
-        "state",
-        "state_class",
-        "template_type",
-        "unit_of_measurement",
-    }
-)
+
+
+# The key Core's forms use for an error about the whole form.
+_FORM_ERROR = "base"
 
 
 class OptionsFlowError(HomeAssistantError):
@@ -87,21 +75,16 @@ class OptionsFlowError(HomeAssistantError):
         flow_id: str | None = None,
         reason: OptionsRestoreReason | None = None,
         fields: tuple[str, ...] = (),
+        unnamed: int = 0,
     ) -> None:
         self.reason = reason
-        self.fields = tuple(
-            sorted(
-                field
-                for field in set(fields)
-                if all(
-                    segment in _SAFE_RESTORE_FIELD_NAMES for segment in field.split(".")
-                )
-            )
-        )
+        self.fields = tuple(sorted(set(fields)))
         if reason is not None:
             message = self.reason_messages[reason]
             if self.fields:
                 message += ": " + ", ".join(self.fields)
+            if unnamed:
+                message += f" ({unnamed} the form does not declare)"
         super().__init__(message)
         self.apply_status = apply_status
         self.entry_id = entry_id
@@ -147,14 +130,24 @@ class _OptionsFlowProgress:
             "unknown": f"{self.operation} got no completion reply; the change may have been applied",
             "applied": f"{self.operation} completed but its result could not be processed",
         }
+        named = self._named_fields()
         return self.error_type(
             messages[self.apply_status],
             apply_status=self.apply_status,
             entry_id=self.entry_id,
             flow_id=self.flow_id,
             reason=self.reason,
-            fields=self.fields,
+            fields=named,
+            unnamed=len(set(self.fields) - {_FORM_ERROR, *named}),
         )
+
+    def _named_fields(self) -> tuple[str, ...]:
+        """The refused fields the form declares or the entry stores. Any other
+        snapshot or error key may hold a value, so it is not echoed; an error
+        key can also be ``base``, Core's for the whole form."""
+        schema = self.current_step.get("data_schema")
+        known = _declared_fields(schema if isinstance(schema, list) else [])
+        return tuple(f for f in self.fields if f in known or f in (self.fixed or {}))
 
     async def submit(
         self,
@@ -200,8 +193,8 @@ class _OptionsFlowProgress:
             self.refuse("flow_aborted")
         if step.get("type") != _FlowType.FORM:
             self.refuse("unsupported_form")
-        self._refuse_form_errors(step)
         self.current_step = step
+        self._refuse_form_errors(step)
 
     def _refuse_form_errors(self, step: dict[str, Any]) -> None:
         if errors := step.get("errors"):
@@ -276,6 +269,18 @@ def _json_differs(stored: Any, snapshot: Any) -> bool:
     from ..backup_diff import json_equal
 
     return not json_equal(snapshot, stored)
+
+
+def _declared_fields(schema: list[Any], prefix: str = "") -> set[str]:
+    """The names a form declares, a section's fields as ``section.field``."""
+    names: set[str] = set()
+    for declared in schema:
+        if isinstance(declared, dict) and isinstance(declared.get("name"), str):
+            path = f"{prefix}{declared['name']}"
+            names.add(path)
+            if isinstance(section := declared.get("schema"), list):
+                names |= _declared_fields(section, f"{path}.")
+    return names
 
 
 def _unknown_snapshot_fields(
@@ -553,13 +558,7 @@ async def _subentry_ids(client: Any, entry_id: str) -> set[str] | None:
     except Exception:
         logger.debug("Listing subentries of %s failed", entry_id, exc_info=True)
         return None
-    if not isinstance(listed, dict) or not listed.get("success"):
-        return None
-    return {
-        s["subentry_id"]
-        for s in listed.get("result") or []
-        if isinstance(s, dict) and s.get("subentry_id")
-    }
+    return {row["subentry_id"] for row in listed}
 
 
 async def _created_subentry_id(
@@ -715,22 +714,10 @@ async def _restore_config_entry_options(
     )
 
     flow_result = await client.start_options_flow(entry_id)
-    flow_id = flow_result.get("flow_id")
+    flow_id = flow_result["flow_id"]
     progress.flow_id = flow_id
     if flow_result.get("type") == _FlowType.CREATE_ENTRY:
         progress.apply_status = "applied"
-
-    if not flow_id:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Failed to start options flow",
-                suggestions=[
-                    "Check that the entry supports options (supports_options=true)"
-                ],
-                context={"entry_id": entry_id, "details": flow_result},
-            )
-        )
 
     try:
         progress.start(flow_result)

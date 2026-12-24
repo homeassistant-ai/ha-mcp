@@ -28,11 +28,11 @@ from ..client.websocket_client import HomeAssistantWebSocketClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE, ask_component, component_failed
+from .core_refusals import raise_core_refusal
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
     get_connected_ws_client,
-    raise_core_refusal,
     raise_tool_error,
     safe_progress,
 )
@@ -114,15 +114,16 @@ async def supervisor_refusal(
     not have."""
     if is_running_in_addon():
         return None
-    reply = await client.send_websocket_message(
-        {"type": "supervisor/api", "endpoint": endpoint, "method": "get"},
-        expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE}),
-    )
-    if reply.get("success"):
-        return None
-    if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
-        return core_error_message(reply.get("error", ""))
-    raise_core_refusal("supervisor/api", reply)
+    try:
+        await client.run_ws_command(
+            {"type": "supervisor/api", "endpoint": endpoint, "method": "get"},
+            expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE}),
+        )
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == UNKNOWN_COMMAND_CODE:
+            return core_error_message(refusal)
+        raise_core_refusal("supervisor/api", refusal)
+    return None
 
 
 def _require_password(create: dict[str, Any]) -> str:
@@ -623,18 +624,7 @@ async def list_backups(client: HomeAssistantClient, limit: int = 200) -> dict[st
     Read-only.
     """
     try:
-        # Shared pooled WebSocket (#1813): one request/response command, so no
-        # per-call connect. A failed command surfaces as ``success=False``.
-        info = await client.send_websocket_message({"type": "backup/info"})
-        if not info.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    info.get("error", "Failed to retrieve backup information"),
-                )
-            )
-
-        result = dict(info.get("result") or {})
+        result = await client.run_ws_command({"type": "backup/info"})
         # Parsed dates, not raw strings: `'Z'` sorts after `'+'`. Undated
         # entries sink to the bottom.
         date_floor = datetime.min.replace(tzinfo=UTC)

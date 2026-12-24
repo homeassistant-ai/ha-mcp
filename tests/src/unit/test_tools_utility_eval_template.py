@@ -320,6 +320,18 @@ class TestTemplateResults:
         assert error["ha_error_code"] == "template_error"
         assert _diagnose_calls(component_socket) == []
 
+    async def test_a_failed_template_is_no_error_in_the_log(
+        self, core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The caller gets the error; the embedded server's log is the user's."""
+        await _eval_error(core_client, template="{{ 1 / 0 }}")
+
+        assert [
+            r.message
+            for r in caplog.records
+            if r.name.startswith("ha_mcp") and r.levelname == "ERROR"
+        ] == []
+
     async def test_client_side_fault_is_not_blamed_on_the_template(
         self, component_core_client: HomeAssistantClient, component_socket: AsyncMock
     ) -> None:
@@ -330,7 +342,7 @@ class TestTemplateResults:
             variables={"ids": {"a", "b"}},
         )
 
-        assert error["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert error["error"]["code"] == "INTERNAL_ERROR"
         assert _diagnose_calls(component_socket) == []
 
 

@@ -291,7 +291,7 @@ async def _via_source_url(
     back the wrong content.
     """
     try:
-        imported = await client.send_websocket_message(
+        result = await client.run_ws_command(
             {"type": "blueprint/import", "url": source_url}
         )
     except Exception as exc:  # noqa: BLE001
@@ -302,9 +302,7 @@ async def _via_source_url(
             exc,
         )
         return None
-    if not isinstance(imported, dict) or not imported.get("success"):
-        return None
-    result = imported.get("result") or {}
+
     # The filename says nothing about the domain, and blueprint paths are
     # scoped by it: an author who replaces an automation blueprint with a
     # script one at the same URL and filename would otherwise be served back
