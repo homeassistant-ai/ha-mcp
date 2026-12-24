@@ -21,6 +21,9 @@ coverage = importlib.import_module("native_command_coverage")
 sends = importlib.import_module("native_command_sends")
 sources = importlib.import_module("native_command_sources")
 
+# The scan of Core runs a loop of its own in an executor thread.
+pytestmark = pytest.mark.loop_debug
+
 
 def _sent(tmp_path: Path, code: str, **runtime: frozenset[str]):
     tools = tmp_path / "ha_mcp" / "tools"
