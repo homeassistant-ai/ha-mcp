@@ -142,9 +142,8 @@ async def test_listing_entries_establish_failure_falls_back_to_legacy(
 ) -> None:
     """A WS establish failure after caps cached → legacy dump.
 
-    The config_entries legacy path is the ``send_websocket_message`` bridge, which
-    acquires the pooled socket again itself, so the establish failure must route
-    to legacy.
+    The config_entries legacy path is ``run_ws_command``, which acquires the
+    pooled socket again itself, so the establish failure must route to legacy.
     """
     await _zwave_entry(hass)
     assert await get_component_caps(component_core_client) is not None
@@ -157,8 +156,8 @@ async def test_listing_entries_establish_failure_falls_back_to_legacy(
         ),
         patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as legacy,
     ):
         rows = await _entries(component_core_client)

@@ -5,12 +5,11 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..utils.config_hash import compute_config_hash
 from .core_contract import core_contract, energy_suggestions
-from .helpers import (
-    exception_to_structured_error,
-    raise_core_refusal,
-)
+from .core_refusals import raise_core_refusal
+from .helpers import exception_to_structured_error
 from .statistics_helpers import fetch_statistics_metadata, statistics_unit
 
 logger = logging.getLogger(__name__)
@@ -53,6 +52,8 @@ async def include_energy_statistics(
         for row in result["statistics_metadata"]
         if row["unit_source"] == "unknown"
     ]
+    if failure is not None:
+        warnings.insert(0, failure)
     if warnings:
         result.setdefault("warnings", []).extend(warnings)
     return result
@@ -79,13 +80,14 @@ def compute_per_key_hashes(prefs: dict[str, Any]) -> dict[str, str]:
 async def get_energy_prefs(client: Any) -> dict[str, Any]:
     """Read preferences, mapping Core's never-configured response to empty prefs."""
     try:
-        result = await client.send_websocket_message({"type": "energy/get_prefs"})
         note = None
-        if not result.get("success"):
+        try:
+            prefs = await client.run_ws_command({"type": "energy/get_prefs"})
+        except HomeAssistantCommandError as refusal:
             # energy/get_prefs answers not_found only while nothing was ever saved.
-            if result.get("error_code") != "not_found":
+            if refusal.code != "not_found":
                 raise_core_refusal(
-                    "Failed to get energy prefs", result, context={"mode": "get"}
+                    "Failed to get energy prefs", refusal, context={"mode": "get"}
                 )
             try:
                 contract = await core_contract(client, "energy/save_prefs")
@@ -96,8 +98,6 @@ async def get_energy_prefs(client: Any) -> dict[str, Any]:
             note = "Energy Dashboard has never been configured."
             if "default_preferences" not in contract:
                 note += " Core defaults are unavailable; config is empty. Use the full config_hash for the initial save."
-        else:
-            prefs = result.get("result") or {}
         response = {
             "success": True,
             "mode": "get",

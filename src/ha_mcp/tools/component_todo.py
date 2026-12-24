@@ -32,6 +32,7 @@ from .component_api import (
     component_supports,
     get_component_caps,
     invalidate_caps,
+    is_unknown_command,
 )
 from .helpers import (
     exception_to_structured_error,
@@ -63,7 +64,7 @@ async def todo_item(
     if not component_supports(await get_component_caps(client)):
         return None
     try:
-        result = await client.send_websocket_message(
+        reply = await client.run_ws_command(
             {"type": WS_TODO_ITEM, "entity_id": entity_id, "action": action, **fields}
         )
     except HomeAssistantCommandNotSent as exc:
@@ -72,15 +73,14 @@ async def todo_item(
             raise
         component_failed(WS_TODO_ITEM, f"not sent: {exc}", exc)
         return None
-    if not result.get("success"):
-        if result.get("error_code") == "unknown_command":
+    except HomeAssistantCommandError as refusal:
+        if is_unknown_command(refusal):
             invalidate_caps(client)
-            component_failed(WS_TODO_ITEM, "unknown command", result)
+            component_failed(WS_TODO_ITEM, "unknown command", refusal)
             return None
-        raise HomeAssistantCommandError.from_reply(result)
-    reply = result.get("result")
+        raise
     if not isinstance(reply, dict):
-        raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {result}")
+        raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {reply!r}")
     if (reply.get("error") or {}).get("code") == "unsupported":
         component_failed(WS_TODO_ITEM, "unsupported action", reply)
         return None

@@ -28,6 +28,7 @@ from ._journal_gatewayd import FakeGatewayd, ask, per_minute
 from ._journal_gatewayd import gatewayd as gatewayd
 from ._journal_gatewayd import in_app_client as in_app_client
 from ._log_tool_calls import call_kwargs
+from ._tool_errors import rejected_call_body
 
 # The per-message cap the tool's ``compact`` description promises.
 SYSTEM_MESSAGE_CAP = 2000
@@ -302,6 +303,16 @@ async def test_logger_levels_come_from_core_with_no_warning(
     result = await get_logs(core_client, source="logger")
     assert result["loggers"]
     assert "warnings" not in result
+
+
+async def test_logger_levels_core_refuses_keep_its_answer(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Without ``logger`` Core does not know its command."""
+    body = await rejected_call_body(get_logs(core_client, source="logger"))
+
+    assert body["error"]["message"].endswith(": Unknown command.")
+    assert body["ha_error_code"] == "unknown_command"
 
 
 _LEAD = "Detected blocking call to write_bytes with args "

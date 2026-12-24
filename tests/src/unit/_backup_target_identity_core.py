@@ -34,21 +34,19 @@ async def create_named(
     client: HomeAssistantClient, helper_type: str, name: str, **fields: Any
 ) -> str:
     """A storage helper called ``name``; its storage id (Core's slug of the name)."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": f"{helper_type}/create", "name": name, **fields}
     )
-    assert created["success"], created
-    return str(created["result"]["id"])
+    return str(created["id"])
 
 
 async def rename_item(
     client: HomeAssistantClient, helper_type: str, item_id: str, name: str
 ) -> None:
     """Change the stored name of a helper, as an edit after a backup does."""
-    updated = await client.send_websocket_message(
+    await client.run_ws_command(
         {"type": f"{helper_type}/update", f"{helper_type}_id": item_id, "name": name}
     )
-    assert updated["success"], updated
 
 
 def entity_of(registry: er.EntityRegistry, platform: str, item_id: str) -> str:
@@ -82,16 +80,14 @@ async def held_by(
 async def create_tag(
     client: HomeAssistantClient, tag_id: str, name: str | None = None
 ) -> None:
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {"type": "tag/create", "tag_id": tag_id, **({"name": name} if name else {})}
     )
-    assert created["success"], created
 
 
 async def tag_ids(client: HomeAssistantClient) -> list[str]:
-    listed = await client.send_websocket_message({"type": "tag/list"})
-    assert listed["success"], listed
-    return [str(tag["id"]) for tag in listed["result"]]
+    listed = await client.run_ws_command({"type": "tag/list"})
+    return [str(tag["id"]) for tag in listed]
 
 
 async def remove_tag(

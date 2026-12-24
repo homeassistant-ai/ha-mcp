@@ -16,6 +16,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -28,17 +29,17 @@ from .component_api import (
     ask_component,
     get_component_caps,
 )
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     tool_error_code,
 )
 from .tool_hints import write_hints
-from .util_helpers import summarize_theme_listing, websocket_error_message
+from .util_helpers import summarize_theme_listing
 
 ThemeAction = Literal["list", "set", "get_engine_theme", "set_engine_theme"]
 
@@ -187,19 +188,13 @@ class ThemesTools:
     async def _list_themes(self) -> dict[str, Any]:
         """Core's ``frontend/get_themes`` answer, whole: every theme with its
         definition, and the defaults."""
-        result = await self._client.send_websocket_message(
-            {"type": "frontend/get_themes"}
-        )
-        if not result.get("success"):
-            error_msg = websocket_error_message(result.get("error", "Operation failed"))
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    f"Failed to list themes: {error_msg}",
-                    context={"action": "list"},
-                )
+        try:
+            themes: dict[str, Any] = await self._client.run_ws_command(
+                {"type": "frontend/get_themes"}
             )
-        return dict(result.get("result") or {})
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal("Failed to list themes", refusal, {"action": "list"})
+        return themes
 
     async def _list_with_no_theme_name(self, *, full: bool) -> dict[str, Any]:
         """Core's themes, and beside them its name for no theme, which only the
@@ -253,7 +248,7 @@ class ThemesTools:
         try:
             # Core refuses an unknown or missing theme as invalid_format: the
             # caller's input, answered below, not a server fault to log.
-            result = await self._client.send_websocket_message(
+            await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": "frontend",
@@ -264,6 +259,21 @@ class ThemesTools:
             )
         except HomeAssistantCommandNotSent:
             raise
+        except HomeAssistantCommandError as refusal:
+            if service_call_unauthorized(refusal.code, str(refusal)):
+                raise HomeAssistantAdminRequiredError(
+                    "Service frontend.set_theme is admin-only in Home Assistant "
+                    "and this token's user is not an administrator"
+                ) from refusal
+            raise_core_refusal(
+                "frontend.set_theme failed",
+                refusal,
+                context,
+                [
+                    "Core's 'name' is theme_name and 'name_dark' is theme_name_dark",
+                    "Call ha_manage_theme(action='list') to see installed themes",
+                ],
+            )
         except HomeAssistantConnectionError as e:
             raise_tool_error(
                 create_error_response(
@@ -274,23 +284,7 @@ class ThemesTools:
                     suggestions=[f"{list_hint} before retrying"],
                 )
             )
-        if not result.get("success"):
-            if service_call_unauthorized(
-                result.get("error_code"), str(result.get("error", ""))
-            ):
-                raise HomeAssistantAdminRequiredError(
-                    "Service frontend.set_theme is admin-only in Home Assistant "
-                    "and this token's user is not an administrator"
-                )
-            raise_core_refusal(
-                "frontend.set_theme failed",
-                result,
-                context,
-                [
-                    "Core's 'name' is theme_name and 'name_dark' is theme_name_dark",
-                    "Call ha_manage_theme(action='list') to see installed themes",
-                ],
-            )
+
         try:
             listing = await self._list_themes()
         except HomeAssistantConnectionError as e:

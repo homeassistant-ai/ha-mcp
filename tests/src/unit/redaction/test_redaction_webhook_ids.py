@@ -546,14 +546,14 @@ async def test_an_edit_backups_diff_carries_no_webhook_id(
 
 async def test_a_diff_whose_blueprint_no_longer_renders_withholds_its_inputs_and_says_why(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Which blueprint the backup was built from stays readable."""
     backup = await _edited_with_a_backup(
         hass,
-        core_client,
+        component_core_client,
         monkeypatch,
         tmp_path / "backups",
         _from_blueprint("test/webhook.yaml"),
@@ -567,7 +567,7 @@ async def test_a_diff_whose_blueprint_no_longer_renders_withholds_its_inputs_and
     await hass.services.async_call("automation", "reload", blocking=True)
 
     text, diff = await _call(
-        core_client,
+        component_core_client,
         monkeypatch,
         "ha_manage_backup",
         {"scope": "edits", "action": "diff", "backup_name": backup},

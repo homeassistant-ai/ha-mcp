@@ -247,7 +247,7 @@ async def test_a_start_whose_answer_was_lost_may_have_been_applied(
     with (
         patch.object(
             flow_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("reset")),
         ),
         patch.object(
@@ -368,7 +368,7 @@ async def test_a_token_refused_as_the_flow_starts_is_an_auth_error(
     hass.auth.async_remove_refresh_token(refresh)
     # Core closes the revoked token's socket; this command meets the close.
     with contextlib.suppress(HomeAssistantConnectionError):
-        await component_core_client.send_websocket_message({"type": "ping"})
+        await component_core_client.run_ws_command({"type": "ping"})
 
     with pytest.raises(
         (HomeAssistantAuthError, HomeAssistantConnectionError)

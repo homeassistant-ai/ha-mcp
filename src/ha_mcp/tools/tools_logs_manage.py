@@ -8,6 +8,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -16,14 +17,14 @@ from .coercion import JSON_STRING_COERCION
 from .component_advice import component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
 from .core_contract import command_payload, include_core_contract
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
-    core_error_message,
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
+    read_or_warn,
     register_tool_methods,
 )
 from .history_coverage import MIGRATING, when
@@ -80,10 +81,10 @@ def _still_working() -> str:
     )
 
 
-def _raise_core_refusal(action: str, reply: dict[str, Any]) -> NoReturn:
+def _raise_core_refusal(action: str, refusal: HomeAssistantCommandError) -> NoReturn:
     raise_core_refusal(
         f"{action} failed",
-        reply,
+        refusal,
         {"action": action},
         [
             (
@@ -164,9 +165,16 @@ class LogsManageTools:
                 "service_data": data,
             }
         try:
-            reply = await self._client.send_websocket_message(message)
+            result = await self._client.run_ws_command(message)
         except HomeAssistantCommandNotSent:
             raise
+        except HomeAssistantCommandError as refusal:
+            # Core's clear and metadata commands stop waiting for their own job
+            # after a while and answer `timeout`: the job may still be queued, or
+            # the recorder may have skipped it.
+            if action.startswith("recorder/") and refusal.code == "timeout":
+                return None, True
+            _raise_core_refusal(action, refusal)
         except HomeAssistantConnectionError as lost:
             if action in RECORDER_READS:
                 raise
@@ -189,15 +197,7 @@ class LogsManageTools:
                     ],
                 )
             )
-        # Core's clear and metadata commands stop waiting for their own job
-        # after a while and answer `timeout`: the job may still be queued, or
-        # the recorder may have skipped it.
-        timed_out = action.startswith("recorder/") and (
-            reply.get("error_code") == "timeout"
-        )
-        if not reply.get("success") and not timed_out:
-            _raise_core_refusal(action, reply)
-        return reply.get("result"), timed_out
+        return result, False
 
     async def _describe(self, action: str, warnings: list[str]) -> dict[str, Any]:
         if "/" in action:
@@ -231,15 +231,15 @@ class LogsManageTools:
         return entry
 
     async def _recorder_info(self, warnings: list[str]) -> dict[str, Any]:
-        reply = await self._client.send_websocket_message(
-            {"type": "recorder/info", "_wait_timeout": RECORDER_DRAIN_SECONDS}
+        info: dict[str, Any] = await read_or_warn(
+            self._client.run_ws_command(
+                {"type": "recorder/info", "_wait_timeout": RECORDER_DRAIN_SECONDS}
+            ),
+            {},
+            warnings,
+            "recorder/info",
         )
-        if reply.get("success"):
-            return dict(reply["result"])
-        warnings.append(
-            f"Could not read recorder/info: {core_error_message(reply.get('error'))}"
-        )
-        return {}
+        return info
 
     async def _recorder_settled(
         self, warnings: list[str]
@@ -284,13 +284,16 @@ class LogsManageTools:
         self, statistic_ids: list[str]
     ) -> tuple[list[dict[str, Any]] | None, str | None]:
         """Core's metadata for ``statistic_ids``, or why there is none."""
-        reply = await self._client.send_websocket_message(
-            {"type": "recorder/get_statistics_metadata", "statistic_ids": statistic_ids}
-        )
-        if reply.get("success"):
-            rows: list[dict[str, Any]] = reply["result"]
-            return rows, None
-        return None, core_error_message(reply.get("error", "Unknown error"))
+        try:
+            rows: list[dict[str, Any]] = await self._client.run_ws_command(
+                {
+                    "type": "recorder/get_statistics_metadata",
+                    "statistic_ids": statistic_ids,
+                }
+            )
+        except HomeAssistantCommandError as refusal:
+            return None, failure_text(refusal)
+        return rows, None
 
     async def _outcome(
         self,

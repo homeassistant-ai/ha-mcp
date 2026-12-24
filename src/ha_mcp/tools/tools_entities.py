@@ -24,7 +24,6 @@ from ..errors import (
     create_entity_not_found_error,
     create_error_response,
 )
-from ..redaction_configs import default_code_redacted
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
@@ -54,6 +53,12 @@ from .entity_exposure import (
     unregistered_lookup,
     unregistered_row,
 )
+from .entity_options import (
+    apply_options_updates,
+    check_options,
+    read_options_back,
+    write_sensor_options,
+)
 from .entity_param_parsing import (
     _parse_aliases_param,
     _parse_categories_param,
@@ -77,9 +82,7 @@ from .entity_update_fields import (
     automatic_entity_id,
     build_name_visibility_fields,
     build_state_tag_fields,
-    check_sensor_options,
     ensure_use_device_name_allowed,
-    read_options_back,
     reject_name_with_use_device_name,
 )
 from .helpers import (
@@ -335,16 +338,18 @@ class EntityTools:
         message: dict[str, Any],
         updates_made: list[str],
         new_entity_id: str | None,
+        written: dict[str, dict[str, Any]],
     ) -> tuple[str, dict[str, Any], bool]:
         """Send entity registry update. Returns (effective_entity_id, core_result, has_registry_updates).
 
         ``core_result`` is Core's reply: ``entity_entry`` plus, when the update
         enabled the entity, ``require_restart`` or ``reload_delay``. An update
         sent without an answer may have been written: its error says so with
-        ``write_outcome_unknown``.
+        ``write_outcome_unknown``. ``written`` are the options already saved.
         """
         has_registry_updates = len(message) > 2  # more than just type + entity_id
         core_result: dict[str, Any] = {}
+        saved = {"partial": True, "options_succeeded": written} if written else {}
 
         if has_registry_updates:
             logger.info(
@@ -358,9 +363,10 @@ class EntityTools:
                     refusal,
                     entity_id,
                     registry_refusal_hints(refusal),
+                    context=saved,
                 )
             except NO_ANSWER_ERRORS as exc:
-                context: dict[str, Any] = {"entity_id": entity_id}
+                context: dict[str, Any] = {"entity_id": entity_id, **saved}
                 if not isinstance(exc, HomeAssistantCommandNotSent):
                     context["write_outcome_unknown"] = True
                 exception_to_structured_error(exc, context=context)
@@ -370,76 +376,6 @@ class EntityTools:
                 entity_id = new_entity_id
 
         return entity_id, core_result, has_registry_updates
-
-    async def _apply_options_updates(
-        self,
-        entity_id: str,
-        parsed_options: dict[str, dict[str, Any]] | None,
-        entity_entry: dict[str, Any],
-        has_registry_updates: bool,
-        updates_made: list[str],
-        include_entity_entry: bool,
-    ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-        """Apply per-domain options updates. Returns (entity_entry, options_succeeded).
-
-        Per-domain options updates: HA's WS schema requires `options_domain`
-        and `options` to be sent paired one domain per call (the API takes a
-        single domain's sub-dict). An agent-supplied {domain: {...}, ...} is
-        therefore split into one registry update per domain.
-        """
-        options_succeeded: dict[str, dict[str, Any]] = {}
-        if not parsed_options:
-            return entity_entry, options_succeeded
-
-        for opts_domain, opts_sub in parsed_options.items():
-            opts_msg: dict[str, Any] = {
-                "type": "config/entity_registry/update",
-                "entity_id": entity_id,
-                "options_domain": opts_domain,
-                "options": opts_sub,
-            }
-            try:
-                opts_result = await self._client.run_ws_command(opts_msg)
-            except (HomeAssistantCommandError, *NO_ANSWER_ERRORS) as failure:
-                partial = bool(options_succeeded) or has_registry_updates
-                msg_prefix = (
-                    "Partially updated entity; failed updating options for"
-                    if partial
-                    else "Failed to update options for"
-                )
-                # `options_succeeded` is the form an agent can send again;
-                # `updates_applied` the prose list, with the other updates.
-                options_failure_context: dict[str, Any] = {
-                    "entity_id": entity_id,
-                    "options_domain": opts_domain,
-                    "partial": partial,
-                    "options_succeeded": options_succeeded,
-                    "updates_applied": list(updates_made),
-                }
-                # Only include entity_entry when something actually mutated
-                # and the reply carries entries, as for an exposure failure.
-                if partial and include_entity_entry:
-                    options_failure_context["entity_entry"] = entity_entry
-                if isinstance(failure, HomeAssistantCommandError):
-                    raise_entity_refusal(
-                        f"{msg_prefix} domain '{opts_domain}'",
-                        failure,
-                        entity_id,
-                        context=options_failure_context,
-                    )
-                if not isinstance(failure, HomeAssistantCommandNotSent):
-                    options_failure_context["write_outcome_unknown"] = True
-                exception_to_structured_error(failure, options_failure_context)
-            # HA returns the cumulative entity_entry on each per-domain
-            # call, so last-call-wins reassignment leaves the final loop
-            # iteration carrying the full state.
-            entity_entry = opts_result.get("entity_entry", entity_entry)
-            options_succeeded[opts_domain] = opts_sub
-            updates_made.append(
-                f"options[{opts_domain}]={default_code_redacted(opts_sub)}"
-            )
-
-        return entity_entry, options_succeeded
 
     async def _apply_device_rename(
         self,
@@ -791,7 +727,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            judged = await check_sensor_options(self._client, entity_id, parsed_options)
+            unread, save = await check_options(self._client, entity_id, parsed_options)
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -805,26 +741,36 @@ class EntityTools:
                 parsed_categories,
             )
 
+            written, sensor_entry = await write_sensor_options(
+                self._client, entity_id, parsed_options, updates_made
+            )
             # Phase 3: Send entity registry update (covers all fields except expose_to)
             (
                 entity_id,
                 core_result,
                 registry_updated,
             ) = await self._execute_registry_update(
-                entity_id, message, updates_made, new_entity_id
+                entity_id, message, updates_made, new_entity_id, written
             )
-            entity_entry = core_result.pop("entity_entry", {})
+            entity_entry = core_result.pop("entity_entry", sensor_entry)
 
             # Phase 4: Per-domain options; Phases 3-6 run under one hold of the lock
-            entity_entry, options_succeeded = await self._apply_options_updates(
+            entity_entry, options_succeeded = await apply_options_updates(
+                self._client,
                 entity_id,
                 parsed_options,
                 entity_entry,
                 registry_updated,
                 updates_made,
-                include_entity_entry=include_entity_entry,
+                include_entity_entry,
+                save,
+                written,
             )
-            core_result |= await read_options_back(self._client, entity_id, *judged)
+            core_result |= await read_options_back(
+                self._client,
+                entity_id,
+                {d: v for d, v in unread.items() if d not in written},
+            )
 
             # Phase 5: Device rename
             device_rename_result: dict[str, Any] | None = None
@@ -979,10 +925,13 @@ class EntityTools:
                 description=(
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
-                    'e.g. {"sensor": {"display_precision": 2}}. An option Home Assistant '
-                    "stored but the entity does not use, such as a unit it cannot convert "
-                    "to, is in options_not_applied with what the entity shows; "
-                    "options_not_checked names those nothing could confirm. "
+                    'e.g. {"sensor": {"display_precision": 2}}. The other options of the '
+                    "domain are kept, null clears one and {} clears them all; a value the "
+                    "UI does not offer is refused with the ones it does. Without the "
+                    "ha_mcp_tools component the dict replaces them all, unchecked. One "
+                    "stored unchecked that "
+                    "the entity does not use is in options_not_applied with what it "
+                    "shows; options_not_checked names those nothing could confirm. "
                     "For 'Show As' use device_class; for voice-assistant exposure use "
                     "expose_to, not options.<assistant>.should_expose."
                 ),

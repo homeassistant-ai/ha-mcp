@@ -38,6 +38,7 @@ from pytest_homeassistant.common import (
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
+from .._command_faults import registry_lookup_failing
 from .._mock_flow_integration import answer_translations, open_flow_ids
 from .._tool_errors import rejected_call_body
 
@@ -160,11 +161,19 @@ def writes(core_client: HomeAssistantClient) -> Iterator[dict[str, Mock]]:
         ) as options_flow,
         patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as websocket,
+        patch.object(
+            core_client, "collect_ws_command", wraps=core_client.collect_ws_command
+        ) as collected,
     ):
-        yield {"config": config_flow, "options": options_flow, "ws": websocket}
+        yield {
+            "config": config_flow,
+            "options": options_flow,
+            "ws": websocket,
+            "ws_events": collected,
+        }
 
 
 async def _refused(call: Any, fragment: str) -> dict[str, Any]:
@@ -382,6 +391,18 @@ async def test_disabling_an_entry_marks_it_disabled_by_the_user(
     assert result["entry_id"] == entry.entry_id
     assert result["require_restart"] is False
     assert entry.disabled_by is ConfigEntryDisabler.USER
+
+
+async def test_a_refused_disable_keeps_cores_answer(
+    hass: HomeAssistant, tools: IntegrationTools, entry: MockConfigEntry
+) -> None:
+    with registry_lookup_failing(hass, "config_entries/disable"):
+        error = await rejected_call_body(
+            tools.ha_set_integration(entry_id=entry.entry_id, enabled=False)
+        )
+
+    assert error["error"]["message"].endswith(": registry unavailable")
+    assert error["ha_error_code"] == "home_assistant_error"
 
 
 async def test_enabling_an_entry_clears_its_disabled_by(

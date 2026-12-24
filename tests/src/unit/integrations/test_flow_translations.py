@@ -82,8 +82,8 @@ async def test_fetch_flow_strings_sends_one_english_request(
 ) -> None:
     with patch.object(
         translations,
-        "send_websocket_message",
-        wraps=translations.send_websocket_message,
+        "run_ws_command",
+        wraps=translations.run_ws_command,
     ) as sent:
         strings = await fetch_flow_strings(translations, "sun", "config")
 
@@ -117,7 +117,7 @@ async def test_fetch_flow_strings_is_none_when_unreadable(
         if connected
         else patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("ws down")),
         )
     )

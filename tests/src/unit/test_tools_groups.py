@@ -405,7 +405,7 @@ class TestServiceFailures:
         await _setup_groups(hass)
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("connection closed")),
         )
 
@@ -438,7 +438,7 @@ class TestServiceFailures:
         with (
             patch.object(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantCommandNotSent("not authenticated")),
             ) as unsent,
             pytest.raises(ToolError) as exc_info,

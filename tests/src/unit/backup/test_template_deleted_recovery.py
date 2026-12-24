@@ -234,13 +234,12 @@ async def test_capture_keeps_the_entity_registry_rows_core_serves(
 
     path = await real_snapshot(manager, template_entry)
 
-    listed = await component_core_client.send_websocket_message(
+    listed = await component_core_client.run_ws_command(
         {"type": "config/entity_registry/list"}
     )
-    assert listed["success"], listed
     assert manager.read_snapshot(path.name)["config"]["entities"] == [
         served
-        for served in listed["result"]
+        for served in listed
         if served["config_entry_id"] == template_entry.entry_id
     ]
 
@@ -355,21 +354,17 @@ async def test_unusable_entity_mapping_refuses_before_creating(
 
 
 @pytest.mark.parametrize(
-    ("options", "field"),
-    [
-        ({"icon": "mdi:gauge"}, "icon"),
-        ({"additional_options": {"icon": "mdi:gauge"}}, "additional_options.icon"),
-    ],
+    "options",
+    [{"icon": "mdi:gauge"}, {"additional_options": {"icon": "mdi:gauge"}}],
     ids=["top_level", "in_section"],
 )
 async def test_option_no_creation_form_takes_is_refused_before_creating(
     hass: HomeAssistant,
     deleted_template: DeletedTemplate,
     options: dict[str, Any],
-    field: str,
 ) -> None:
     """Core's sensor form has no icon field, at the top or in its section, so
-    the restore names it and closes the flow unsubmitted."""
+    the restore counts it, unnamed, and closes the flow unsubmitted."""
     edit_snapshot(
         deleted_template.manager.backup_dir / deleted_template.name,
         lambda data: data["config"]["options"].update(options),
@@ -379,7 +374,8 @@ async def test_option_no_creation_form_takes_is_refused_before_creating(
 
     assert error.outcome["apply_status"] == "not_applied"
     assert error.outcome["reason"] == "unsupported_fields"
-    assert error.outcome["fields"] == [field]
+    assert error.outcome["fields"] == []
+    assert "(1 the form does not declare)" in str(error)
     assert not hass.config_entries.async_entries("template")
     assert hass.config_entries.flow.async_progress() == []
 

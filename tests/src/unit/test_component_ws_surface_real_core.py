@@ -142,7 +142,11 @@ async def test_a_non_admin_is_refused_every_command(
         ("ha_mcp_tools/llm_tool_call", {"api": "assist", "tool": "x", "args": {}}),
         ("ha_mcp_tools/hidden_entities", {"visibility": {}}),
         ("ha_mcp_tools/exposure_settings", {}),
-        ("ha_mcp_tools/sensor_option_check", {"entity_id": "sensor.x", "options": {}}),
+        ("ha_mcp_tools/sensor_options", {"entity_id": "sensor.x", "options": {}}),
+        (
+            "ha_mcp_tools/ui_option_check",
+            {"entity_id": "number.x", "domain": "number", "options": {}},
+        ),
     ],
 )
 async def test_an_admin_can_read_component_results(

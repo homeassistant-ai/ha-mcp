@@ -34,7 +34,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.model.version import VersionInfo
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.redaction import REDACTED_SET
 from ha_mcp.tools.component_config_entries import (
     SCRUB_DEGRADED_WARNING,
@@ -265,14 +265,13 @@ async def test_loaded_zha_keeps_cores_refusal_and_the_entry(
     """A missing command on a loaded entry is a real failure."""
     entry = await set_up_zha(hass, zigbee_network())
     remove_commands(hass, "zha/devices")
-    refusal = await component_core_client.send_websocket_message(
-        {"type": "zha/devices"}
-    )
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await component_core_client.run_ws_command({"type": "zha/devices"})
 
     zha = await _section(component_core_client, "zha_network")
 
-    assert zha["error_code"] == refusal["error_code"]
-    assert zha["error"] == refusal["error"]
+    assert zha["error_code"] == refused.value.code
+    assert zha["error"] == str(refused.value)
     assert zha["config_entry"]["entry_id"] == entry.entry_id
 
 

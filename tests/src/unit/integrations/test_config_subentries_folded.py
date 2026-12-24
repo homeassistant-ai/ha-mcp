@@ -238,7 +238,7 @@ async def test_a_user_core_will_not_list_subentries_for_gets_cores_refusal(
         _get(read_only_client, entry_id=parent.entry_id, include_subentries=True)
     )
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["error"]["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     message = body["error"]["message"]
     assert "Failed to list config subentries" in message
     assert "Unauthorized" in message
@@ -473,7 +473,7 @@ async def test_removing_a_missing_subentry_says_it_was_not_found(
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
     message = body["error"]["message"]
     assert "ghost-subentry" in message
-    assert "ha_get_integration" in message
+    assert "ha_get_integration" in body["error"]["suggestion"]
 
 
 async def test_a_subentry_id_without_the_helper_type_never_removes_the_whole_entry(
@@ -502,7 +502,7 @@ async def test_a_refused_subentry_removal_is_a_failure_not_a_missing_subentry(
         _remove_subentry(read_only_client, parent, subentry_id=_EXISTING, confirm=True)
     )
 
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["error"]["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert "Unauthorized" in body["error"]["message"]
     assert _EXISTING in parent.subentries
 

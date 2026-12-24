@@ -17,13 +17,16 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..client.rest_client import HomeAssistantAPIError
+from ..client.rest_client import (
+    HomeAssistantAPIError,
+    HomeAssistantCommandError,
+)
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -326,7 +329,7 @@ class CalendarTools:
         entity_id: str,
         uid: str | None = None,
         **fields: Any,
-    ) -> dict[str, Any]:
+    ) -> None:
         """Send ``calendar/event/<action>`` for ``entity_id`` and event ``uid``.
 
         Create, update and delete are WebSocket commands; Home Assistant
@@ -341,11 +344,12 @@ class CalendarTools:
         command.
         """
         target = {"entity_id": entity_id, **_set_fields(uid=uid)}
-        result: dict[str, Any] = await self._client.send_websocket_message(
-            {"type": f"calendar/event/{action}", **target, **_set_fields(**fields)}
-        )
-        if not result.get("success"):
-            code = result.get("error_code")
+        try:
+            await self._client.run_ws_command(
+                {"type": f"calendar/event/{action}", **target, **_set_fields(**fields)}
+            )
+        except HomeAssistantCommandError as refusal:
+            code = refusal.code
             hint = _REFUSAL_HINTS.get(code or "")
             if code == "failed" and uid is not None:
                 # Local Calendar answers a uid it does not hold with a generic
@@ -356,11 +360,10 @@ class CalendarTools:
                 )
             raise_core_refusal(
                 f"Failed to {action} the calendar event",
-                result,
+                refusal,
                 target,
                 [hint] if hint else None,
             )
-        return result
 
     @tool(
         name="ha_config_set_calendar_event",
@@ -530,7 +533,7 @@ class CalendarTools:
                     "location": location or "",
                     **_set_fields(rrule=rrule),
                 }
-                result = await self._send_event_command(
+                await self._send_event_command(
                     "update",
                     entity_id,
                     uid,
@@ -545,7 +548,6 @@ class CalendarTools:
                     "recurrence_id": recurrence_id,
                     "recurrence_range": recurrence_range,
                     "event": event_details,
-                    "result": result,
                     "message": f"Successfully updated event '{uid}' in {entity_id}",
                 }
 
@@ -556,13 +558,12 @@ class CalendarTools:
                 "dtend": end,
                 **_set_fields(description=description, location=location, rrule=rrule),
             }
-            result = await self._send_event_command("create", entity_id, event=event)
+            await self._send_event_command("create", entity_id, event=event)
 
             return {
                 "success": True,
                 "entity_id": entity_id,
                 "event": event_details,
-                "result": result,
                 "message": f"Successfully created event '{summary}' in {entity_id}",
             }
 
@@ -634,7 +635,7 @@ class CalendarTools:
 
             _validate_recurrence_target(entity_id, recurrence_id, recurrence_range)
 
-            result = await self._send_event_command(
+            await self._send_event_command(
                 "delete",
                 entity_id,
                 uid,
@@ -648,7 +649,6 @@ class CalendarTools:
                 "uid": uid,
                 "recurrence_id": recurrence_id,
                 "recurrence_range": recurrence_range,
-                "result": result,
                 "message": f"Successfully deleted event '{uid}' from {entity_id}",
             }
 

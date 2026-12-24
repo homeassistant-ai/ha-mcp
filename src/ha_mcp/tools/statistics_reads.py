@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Any
 
+from ..client.exceptions import HomeAssistantCommandError
 from .core_contract import merge_core_options
 from .history_coverage import (
     empty_statistics_warnings,
@@ -46,6 +47,8 @@ async def _statistics_metadata(
         }
         return metadata, None, converted
     metadata, failure = await fetch_statistics_metadata(client, ids)
+    if failure is not None:
+        warnings.append(failure)
     return metadata, failure, {}
 
 
@@ -82,14 +85,13 @@ async def fetch_statistics(
     if stat_types_list is None:
         command_params.pop("types")
 
-    response = await client.send_websocket_message(
-        {"type": "recorder/statistics_during_period", **command_params}
-    )
+    try:
+        result_data = await client.run_ws_command(
+            {"type": "recorder/statistics_during_period", **command_params}
+        )
+    except HomeAssistantCommandError as refusal:
+        raise_recorder_refusal("statistics", refusal, entity_id_list)
 
-    if not response.get("success"):
-        raise_recorder_refusal("statistics", response, entity_id_list)
-
-    result_data = response.get("result", {})
     units = command_params.get("units", {})
     warnings: list[str] = []
     # Rows use the converter's answer only to label units that were asked for.
@@ -216,20 +218,21 @@ async def fetch_statistics_totals(
     entities = []
     for statistic_id in statistic_ids:
         record = metadata.get(statistic_id)
-        response = await client.send_websocket_message(
-            {
-                **params,
-                **_display_units(record, converted.get(statistic_id), requested),
-                "type": "recorder/statistic_during_period",
-                "statistic_id": statistic_id,
-            }
-        )
-        if not response.get("success"):
-            raise_recorder_refusal("statistics", response, [statistic_id])
+        try:
+            summary = await client.run_ws_command(
+                {
+                    **params,
+                    **_display_units(record, converted.get(statistic_id), requested),
+                    "type": "recorder/statistic_during_period",
+                    "statistic_id": statistic_id,
+                }
+            )
+        except HomeAssistantCommandError as refusal:
+            raise_recorder_refusal("statistics", refusal, [statistic_id])
         entities.append(
             {
                 "entity_id": statistic_id,
-                "summary": response.get("result") or {},
+                "summary": summary or {},
                 **statistics_unit(record, metadata_failure),
                 "statistics_metadata": record,
             }

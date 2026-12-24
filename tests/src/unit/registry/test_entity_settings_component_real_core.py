@@ -13,6 +13,7 @@ from homeassistant.components.homeassistant import exposed_entities as core_expo
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_entities import EntityTools
@@ -24,7 +25,11 @@ pytestmark = pytest.mark.usefixtures("core_registries")
 
 
 @pytest.fixture
-def tools(component_core_client: HomeAssistantClient) -> EntityTools:
+async def tools(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> EntityTools:
+    # Serves Core's own settings tool.
+    assert await async_setup_component(hass, "llm", {})
     return EntityTools(component_core_client)
 
 
@@ -111,15 +116,15 @@ async def test_unreadable_settings_fail_only_the_entities_without_an_entry(
     ],
     ids=["precision", "mixed-case-id", "not-a-sensor"],
 )
-async def test_sensor_options_cores_settings_tool_refuses_are_stored_with_its_text(
+async def test_sensor_options_cores_settings_tool_refuses_are_not_stored(
     hass: HomeAssistant,
     tools: EntityTools,
     entity_registry: er.EntityRegistry,
     entity_id: str,
     options: dict[str, Any],
 ) -> None:
-    """Core's update takes them, so the call is written whole; what the check of
-    Core's own settings tool says is a warning."""
+    """Core would store them unchecked and the entity would ignore them; the rest
+    of the call is not written either."""
     domain = entity_id.lower().split(".")[0]
     entry = entity_registry.async_get_or_create(
         domain,
@@ -129,11 +134,13 @@ async def test_sensor_options_cores_settings_tool_refuses_are_stored_with_its_te
         unit_of_measurement="°C" if domain == "sensor" else None,
     )
 
-    result = await tools.ha_set_entity(
-        entity_id=entity_id, name="Renamed", options={"sensor": options}
+    body = await rejected_call_body(
+        tools.ha_set_entity(
+            entity_id=entity_id, name="Renamed", options={"sensor": options}
+        )
     )
 
-    assert result["warnings"][0].startswith("Home Assistant's sensor option check: ")
+    assert body["error"]["code"] == "VALIDATION_FAILED"
     stored = stored_entry(entity_registry, entry.entity_id)
-    assert options.items() <= stored.options["sensor"].items()
-    assert stored.name == "Renamed"
+    assert "sensor" not in stored.options
+    assert stored.name is None

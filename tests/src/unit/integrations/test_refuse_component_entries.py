@@ -58,8 +58,11 @@ def _writes(client: HomeAssistantClient) -> Iterator[dict[str, Mock]]:
         ) as delete_config_entry,
         patch.object(client, "call_service", wraps=client.call_service) as call_service,
         patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as send_websocket_message,
+            client, "run_ws_command", wraps=client.run_ws_command
+        ) as run_ws_command,
+        patch.object(
+            client, "collect_ws_command", wraps=client.collect_ws_command
+        ) as collect_ws_command,
     ):
         yield {
             "start_config_flow": start_config_flow,
@@ -67,12 +70,13 @@ def _writes(client: HomeAssistantClient) -> Iterator[dict[str, Mock]]:
             "start_reconfigure_flow": start_reconfigure_flow,
             "delete_config_entry": delete_config_entry,
             "call_service": call_service,
-            "send_websocket_message": send_websocket_message,
+            "run_ws_command": run_ws_command,
+            "collect_ws_command": collect_ws_command,
         }
 
 
 def _assert_nothing_written(hass: HomeAssistant, spies: dict[str, Mock]) -> None:
-    sent = spies.pop("send_websocket_message")
+    sent = spies.pop("run_ws_command")
     assert {call.args[0]["type"] for call in sent.call_args_list} <= (
         _READ_ONLY_COMMANDS
     )
