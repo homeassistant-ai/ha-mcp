@@ -247,7 +247,7 @@ class TestExemptionRules:
             ({"action": "list"}, True),
             ({"action": "list", "include_skipped": True}, True),
             ({"action": "get", "entity_ids": ["update.core"]}, True),
-            ({"action": "install", "categories": ["addons"]}, False),
+            ({"action": "install", "groups": ["demo"]}, False),
             ({"action": "install", "entity_ids": ["update.x"]}, False),
             ({"action": "skip", "entity_ids": ["update.x"]}, False),
             ({"action": "clear_skipped", "entity_ids": ["update.x"]}, False),
@@ -817,7 +817,7 @@ _EXEMPT_GATED_OR_READ_ARGS = {
     },
     "ha_manage_updates": {
         # Write-action targets and payloads: the inspected ``action`` blocks them...
-        *("entity_ids", "categories", "backup", "version", "channel"),
+        *("entity_ids", "groups", "backup", "version", "channel"),
         *("repairs", "flow_id", "config", "menu_choice", "abort"),
         # ...and read-path modifiers of the allowed list/get actions.
         *("include_skipped", "include_release_notes", "language"),

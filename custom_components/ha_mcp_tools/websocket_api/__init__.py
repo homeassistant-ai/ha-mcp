@@ -136,7 +136,12 @@ server uses them only when the component's version equals its own.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
-  which no state or REST answer carries. See ``update_entities.py``.
+  which no state or REST answer carries; with ``page``, also the
+  Updates page of those states as the installed frontend lists and groups
+  them. See ``update_entities.py`` and ``updates_page.py``.
+* ``ha_mcp_tools/update_installs`` — what the frontend's update dialog sends
+  to install each given update, with its backup toggle as it loads or as
+  ``backup`` switches it. See ``updates_page.py``.
 * ``ha_mcp_tools/config_file_items`` — the scripts, scenes and automations
   whose definition draws on a given config file, from the configuration loaded
   the way Core loads it. See ``config_file_items.py``.
@@ -397,6 +402,7 @@ from .. import (
     system_log_entries,
     todo_items,
     update_entities,
+    updates_page,
     yaml_settings,
 )
 from ..component_command import ComponentCommand
@@ -471,6 +477,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     todo_items,
     trace_context,
     update_entities,
+    updates_page,
     yaml_settings,
 )
 

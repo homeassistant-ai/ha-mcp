@@ -36,6 +36,9 @@ _ALIAS_RE = re.compile(
 
 _ENGINE_JS = r"""
 var REG = {}, CACHE = {}, STRUCTS = {}, PURE = {}, MODS = {}, SETTLED;
+// QuickJS has no Intl. Declared, the frontend's own guards (Intl?.Collator)
+// take their fallback instead of ending in a ReferenceError.
+var Intl;
 var ANY = new Proxy(function () {}, {
   get: function (t, k) {
     if (k === Symbol.toPrimitive) return function () { return ''; };
