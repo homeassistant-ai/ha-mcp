@@ -36,7 +36,7 @@ from .config_helpers.registry import (
 )
 from .core_refusals import (
     failure_text,
-    failure_warning,
+    later_write_warning,
     raise_core_refusal,
     raise_entity_refusal,
 )
@@ -77,10 +77,10 @@ from .entity_update_fields import (
     automatic_entity_id,
     build_name_visibility_fields,
     build_state_tag_fields,
+    check_sensor_options,
     ensure_use_device_name_allowed,
-    options_not_applied,
+    read_options_back,
     reject_name_with_use_device_name,
-    reject_sensor_options,
 )
 from .helpers import (
     WHITESPACE_CLEARS_NOTE,
@@ -421,10 +421,11 @@ class EntityTools:
                 if partial and include_entity_entry:
                     options_failure_context["entity_entry"] = entity_entry
                 if isinstance(failure, HomeAssistantCommandError):
-                    raise_core_refusal(
+                    raise_entity_refusal(
                         f"{msg_prefix} domain '{opts_domain}'",
                         failure,
-                        options_failure_context,
+                        entity_id,
+                        context=options_failure_context,
                     )
                 if not isinstance(failure, HomeAssistantCommandNotSent):
                     options_failure_context["write_outcome_unknown"] = True
@@ -473,7 +474,7 @@ class EntityTools:
         except (HomeAssistantCommandError, *NO_ANSWER_ERRORS) as failure:
             return {
                 "warnings": [
-                    failure_warning("Entity updated but device rename failed", failure)
+                    later_write_warning("Entity updated", "device rename", failure)
                 ],
                 "device_id": device_id,
             }, entity_entry
@@ -790,7 +791,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            await reject_sensor_options(self._client, entity_id, parsed_options)
+            unread = await check_sensor_options(self._client, entity_id, parsed_options)
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -823,9 +824,7 @@ class EntityTools:
                 updates_made,
                 include_entity_entry=include_entity_entry,
             )
-            core_result |= await options_not_applied(
-                self._client, entity_id, options_succeeded
-            )
+            core_result |= await read_options_back(self._client, entity_id, unread)
 
             # Phase 5: Device rename
             device_rename_result: dict[str, Any] | None = None
@@ -982,7 +981,8 @@ class EntityTools:
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
                     'e.g. {"sensor": {"display_precision": 2}}. An option Home Assistant '
                     "stored but the entity does not use, such as a unit it cannot convert "
-                    "to, is in options_not_applied with what the entity shows. "
+                    "to, is in options_not_applied with what the entity shows; "
+                    "options_not_checked names those its state does not show. "
                     "For 'Show As' use device_class; for voice-assistant exposure use "
                     "expose_to, not options.<assistant>.should_expose."
                 ),

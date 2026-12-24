@@ -189,6 +189,68 @@ async def test_stored_options_are_no_failure_when_the_state_cannot_be_read(
     assert _options(entity_registry, "number.target")["number"] == options["number"]
 
 
+class _Unitless(NumberEntity):
+    _attr_unique_id = "unitless"
+    _attr_name = "Unitless"
+    _attr_native_value = 20
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"number": {"unit_of_measurement": "°F"}},
+        {"weather": {"temperature_unit": "°F"}},
+    ],
+    ids=["unitless", "another-domain"],
+)
+async def test_an_option_the_state_does_not_show_is_named_as_not_checked(
+    hass: HomeAssistant, core_client: HomeAssistantClient, options: dict[str, Any]
+) -> None:
+    """Core stores both, and nothing in the state says they have no effect."""
+    setup_test_component_platform(hass, "number", [_Unitless()])
+    assert await async_setup_component(hass, "number", {"number": {"platform": "test"}})
+    await hass.async_block_till_done()
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="number.unitless", options=options
+    )
+
+    assert result["options_not_checked"] == {d: list(v) for d, v in options.items()}
+    assert "options_not_applied" not in result
+
+
+async def test_a_unit_for_an_entity_not_loaded_is_not_called_unused(
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    hass: HomeAssistant,
+) -> None:
+    """Core restores its state with the unit from before the write."""
+    entry = entity_registry.async_get_or_create(
+        "number", "test", "restored", unit_of_measurement="°C"
+    )
+    entry.write_unavailable_state(hass)
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id=entry.entity_id, options={"number": {"unit_of_measurement": "°F"}}
+    )
+
+    assert "options_not_applied" not in result
+    assert result["options_not_checked"] == {"number": ["unit_of_measurement"]}
+
+
+@pytest.mark.usefixtures("targets")
+async def test_options_set_with_a_rename_are_read_back_under_the_new_id(
+    core_client: HomeAssistantClient,
+) -> None:
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="number.target",
+        new_entity_id="number.renamed",
+        options={"number": {"unit_of_measurement": "kWh"}},
+    )
+
+    assert result["options_not_applied"] == {"number": {"unit_of_measurement": "°C"}}
+
+
 @pytest.mark.usefixtures("targets")
 async def test_a_disabled_entitys_options_are_reported_as_not_checked(
     hass: HomeAssistant,
@@ -232,7 +294,8 @@ async def test_options_for_an_unregistered_entity_say_it_is_not_registered(
         )
     )
 
-    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert body["error"]["code"] == "ENTITY_NOT_FOUND"
+    assert "ha_search" in body["error"]["suggestion"]
 
 
 async def test_a_write_that_sets_no_area_does_not_read_cores_version(

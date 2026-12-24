@@ -37,8 +37,9 @@ from ha_mcp.tools.core_refusals import (
 )
 from ha_mcp.tools.helpers import read_or_warn
 from ha_mcp.tools.tools_resources import ResourceTools
+from ha_mcp.tools.tools_service import ServiceTools
 
-from ._tool_errors import error_body
+from ._tool_errors import error_body, rejected_call_body
 
 pytestmark = pytest.mark.usefixtures("hass")
 
@@ -389,3 +390,47 @@ async def test_a_refusal_without_translation_fields_carries_only_the_code(
         await core_client.run_ws_command({"type": "no_such/command"})
 
     assert core_refusal_fields(refused.value) == {"ha_error_code": ERR_UNKNOWN_COMMAND}
+
+
+async def test_a_raw_command_core_refuses_keeps_its_code(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """A malformed command is an input error, not a failed service."""
+    assert await async_setup_component(hass, "repairs", {})
+
+    body = await rejected_call_body(
+        ServiceTools(core_client).ha_call_service(
+            ws_command="repairs/ignore_issue", data={"domain": "sun"}
+        )
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert body["ha_error_code"] == ERR_INVALID_FORMAT
+
+
+async def test_an_event_core_refuses_keeps_its_code(
+    core_client: HomeAssistantClient,
+) -> None:
+    name = "x" * 65
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": "fire_event", "event_type": name})
+
+    body = await rejected_call_body(ServiceTools(core_client).ha_call_event(name))
+
+    assert body["ha_error_code"] == refused.value.code
+
+
+async def test_a_raw_render_without_a_verdict_does_not_blame_the_connection(
+    core_client: HomeAssistantClient,
+) -> None:
+    body = await rejected_call_body(
+        ServiceTools(core_client).ha_call_service(
+            ws_command="render_template",
+            data={"template": "{{ 1/0 }}", "report_errors": False, "timeout": 1},
+        )
+    )
+
+    assert body["error"]["code"] == "TIMEOUT_OPERATION"
+    assert "report_errors=true" in body["error"]["message"]
+    assert "timeout_seconds" not in body
+    assert "connection" not in str(body["error"]).lower()

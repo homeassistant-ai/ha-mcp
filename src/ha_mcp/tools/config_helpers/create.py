@@ -11,7 +11,7 @@ from ..component_helper_collections import (
     write_helper_item,
 )
 from ..config_write_helpers import apply_entity_category
-from ..core_refusals import failure_text, failure_warning, raise_core_refusal
+from ..core_refusals import failure_text, later_write_warning, raise_core_refusal
 from ..ws_waiters import wait_for_entity_registered
 from .core_payload import (
     with_create_defaults,
@@ -65,7 +65,7 @@ async def _apply_create_entity_registry(
             await client.run_ws_command(update_message)
     except HomeAssistantError as failure:
         warnings.append(
-            failure_warning("Helper created but entity registry update failed", failure)
+            later_write_warning("Helper created", "entity registry update", failure)
         )
         return
     if icon is not None:

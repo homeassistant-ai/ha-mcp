@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any, NoReturn
 
+from ..client.exceptions import HomeAssistantCommandNotSent
 from ..client.rest_client import HomeAssistantCommandError
 from ..client_error_responses import core_error_code
 from ..errors import ErrorCode, create_error_response
@@ -83,6 +84,14 @@ def failure_warning(what: str, error: Exception) -> str:
     return f"{what}: {failure_text(error)}"
 
 
+def later_write_warning(saved: str, what: str, error: Exception) -> str:
+    """The warning for a write that did not succeed after another was
+    ``saved``. One sent without an answer may have been applied."""
+    failed = isinstance(error, (HomeAssistantCommandError, HomeAssistantCommandNotSent))
+    outcome = "failed" if failed else "got no answer and may have been applied"
+    return failure_warning(f"{saved} but {what} {outcome}", error)
+
+
 def refused_read(what: str, refusal: HomeAssistantCommandError) -> str:
     """The warning for a read Core refused."""
     return failure_warning(f"Could not read {what}", refusal)
@@ -93,6 +102,7 @@ def raise_entity_refusal(
     refusal: HomeAssistantCommandError,
     entity_id: str,
     suggestions: list[str] | None = None,
+    context: dict[str, Any] | None = None,
 ) -> NoReturn:
     """:func:`raise_core_refusal` for a command on one entity; when Core does
     not know the entity, the caller is also told how to find a valid id."""
@@ -100,7 +110,7 @@ def raise_entity_refusal(
     raise_core_refusal(
         what,
         refusal,
-        {"entity_id": entity_id},
+        {"entity_id": entity_id, **(context or {})},
         ["Use ha_search() to find valid entity IDs"] if unknown else suggestions,
         entity_id=entity_id,
     )

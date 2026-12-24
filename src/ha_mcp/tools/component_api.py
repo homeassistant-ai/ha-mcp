@@ -392,8 +392,9 @@ def raise_component_outdated(version: str) -> NoReturn:
 
 
 def _refusal_in_result(result: dict[str, Any]) -> HomeAssistantCommandError | None:
-    """The refusal a helper or to-do handler of the component returns inside a
-    successful command's result; None when the result names none."""
+    """The refusal a component handler returns inside a successful command's
+    result, or that a ``send_websocket_message`` reply is; None when it names
+    none."""
     detail = result.get("error")
     if isinstance(detail, dict):
         message, code = detail.get("message"), detail.get("code")

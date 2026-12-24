@@ -574,7 +574,8 @@ async def list_visible_registry_ids(client: Any, domain: str) -> list[str] | Non
     Ids the enforce-mode outbound scan matches are dropped so the hint
     neither leaks a hidden ID nor trips the outbound scan. A failed read is
     logged rather than failing the structured error raise; None keeps it apart
-    from an installation without such entities. The cap lives here so a new call site can't bloat the error payload.
+    from an installation without such entities. The cap lives here so a new call
+    site can't bloat the error payload.
     """
     from ..visibility.enforcement import active_hidden_matcher
 

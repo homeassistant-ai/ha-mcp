@@ -14,6 +14,7 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import TemplateRenderTimeout
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantClient,
@@ -595,7 +596,9 @@ class ServiceTools(EventCallMixin):
             exception_to_structured_error(
                 e,
                 context={"ws_command": command_type},
-                suggestions=[
+                suggestions=["ha_eval_template reports why a template failed"]
+                if isinstance(e, TemplateRenderTimeout)
+                else [
                     "Check the Home Assistant connection",
                     "Retry once the WebSocket link is back",
                 ],

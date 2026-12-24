@@ -501,7 +501,7 @@ class TestApplyEntityCategoryWriter:
 
         await _apply(core_client, kitchen, category, result)
 
-        assert any("failed to set category" in w for w in result["warnings"])
+        assert any("may have been applied" in w for w in result["warnings"])
         assert any("ws disconnected" in w for w in result["warnings"])
         assert "category_warning" not in result
 

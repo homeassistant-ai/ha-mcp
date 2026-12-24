@@ -30,7 +30,7 @@ from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
 from .component_registries import category_list_rows
-from .core_refusals import failure_text, failure_warning
+from .core_refusals import failure_text, failure_warning, later_write_warning
 from .helpers import (
     extract_tool_error_message,
     raise_tool_error,
@@ -241,11 +241,17 @@ async def apply_entity_category(
             }
         )
         result_dict["category"] = category or None
-    except HomeAssistantError as e:
-        logger.warning(f"Failed to set category for {entity_id}: {e}")
+    except HomeAssistantCommandError as refusal:
+        logger.warning(f"Failed to set category for {entity_id}: {refusal}")
         result_dict.setdefault("warnings", []).append(
             f"{entity_type.capitalize()} saved but failed to set category: "
-            f"{failure_text(e)}"
+            f"{failure_text(refusal)}"
+        )
+    except HomeAssistantError as lost:
+        result_dict.setdefault("warnings", []).append(
+            later_write_warning(
+                f"{entity_type.capitalize()} saved", "setting its category", lost
+            )
         )
 
 

@@ -66,6 +66,11 @@ def _classify_api_status(
 def _request_timeout(
     error: Exception, context: dict[str, Any] | None
 ) -> dict[str, Any]:
+    if isinstance(error, TemplateRenderTimeout):
+        # Its message says why; no request timed out.
+        return create_error_response(
+            ErrorCode.TIMEOUT_OPERATION, str(error), context=context
+        )
     timing = context or {}
     return create_timeout_error(
         timing.get("operation") or timing.get("command") or "request",

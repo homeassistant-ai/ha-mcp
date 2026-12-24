@@ -23,7 +23,7 @@ from ..component_helper_collections import (
     write_helper_item,
 )
 from ..config_write_helpers import apply_entity_category
-from ..core_refusals import failure_warning, raise_core_refusal, refusal_code
+from ..core_refusals import later_write_warning, raise_core_refusal, refusal_code
 from ..helpers import raise_tool_error
 from ..no_component import no_component_only
 from ..ws_waiters import wait_for_entity_registered
@@ -167,7 +167,7 @@ async def _apply_update_icon_area_labels(
             await client.run_ws_command(registry_update)
     except HomeAssistantError as failure:
         warnings.append(
-            failure_warning("Config updated but entity registry update failed", failure)
+            later_write_warning("Config updated", "entity registry update", failure)
         )
         return
     if icon is not None:

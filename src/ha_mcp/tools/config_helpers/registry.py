@@ -185,9 +185,8 @@ def _raise_lookup_failure(
             context,
         )
     # The transport wrap re-raises acquisition failures as
-    # HomeAssistantCommandNotSent ``from`` the original exception (pinned by
-    # test_failure_to_acquire_a_client_is_not_sent), so an auth rejection
-    # during connect survives only in the ``__cause__`` chain.
+    # HomeAssistantCommandNotSent ``from`` the original exception, so an auth
+    # rejection during connect survives only in the ``__cause__`` chain.
     if _auth_error_in_chain(failure):
         raise_tool_error(
             create_auth_error(

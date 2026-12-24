@@ -2,9 +2,10 @@
 
 No answer raises ``HomeAssistantConnectionError``, or
 ``HomeAssistantCommandNotSent`` when no connection carried the command (#1947);
-Home Assistant's refusal raises ``HomeAssistantCommandError``. A command goes out once: Home Assistant may have run it, so
-nothing that fails after it was sent is sent again. Core and its WebSocket API
-are real; the connection is dropped, held or refused, or the token revoked.
+Home Assistant's refusal raises ``HomeAssistantCommandError``. A command goes
+out once: Home Assistant may have run it, so nothing that fails after it was
+sent is sent again. Core and its WebSocket API are real; the connection is
+dropped, held or refused, or the token revoked.
 How ``ha_eval_template`` reads a render's verdict is in
 ``test_tools_utility_eval_template.py``.
 """

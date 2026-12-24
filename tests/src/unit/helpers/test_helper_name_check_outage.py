@@ -115,7 +115,7 @@ async def test_registry_fields_lost_after_the_helper_is_saved_are_a_warning(
         )
 
     assert result["action"] == ("update" if update else "create")
-    assert any("entity registry update failed" in w for w in result["warnings"])
+    assert any("may have been applied" in w for w in result["warnings"])
     listed = await core_client.run_ws_command({"type": "input_boolean/list"})
     assert [item["name"] for item in listed] == [name]
 

@@ -48,18 +48,21 @@ async def automatic_entity_id(
     return str(automatic)
 
 
-async def reject_sensor_options(
+async def check_sensor_options(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
-) -> None:
+) -> dict[str, dict[str, Any]]:
     """Refuse what the check of Core's own settings tool refuses for a sensor;
-    the component runs it."""
-    sensor = (options or {}).get("sensor")
+    the component runs it. Returns the options no check of Core's covered."""
+    options = options or {}
+    sensor = options.get("sensor")
     if not sensor:
-        return
+        return options
     verdict = await ask_component(
         client, "sensor_option_check", entity_id=entity_id, options=sensor
     )
-    if verdict is not None and verdict["refusal"]:
+    if verdict is None:
+        return options
+    if verdict["refusal"]:
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -67,19 +70,21 @@ async def reject_sensor_options(
                 context={"entity_id": entity_id, "options": {"sensor": sensor}},
             )
         )
+    return {domain: values for domain, values in options.items() if domain != "sensor"}
 
 
-async def options_not_applied(
+async def read_options_back(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
-    """The reply fields for stored options the entity does not use:
-    ``options_not_applied``, each with what the entity shows instead.
+    """What the entity's state says of stored options: ``options_not_applied``
+    with what it shows instead, and ``options_not_checked`` for those it does
+    not show.
 
     ``config/entity_registry/update`` stores any option, and the entity decides
-    whether it can use one, such as a unit it cannot convert to. Its state after
-    the write is that decision, for each option the state has under the same
-    name. A state that cannot be read, or that a disabled entity does not have,
-    is a warning: the options are stored.
+    whether it can use one, such as a unit it cannot convert to. A state Core
+    restored for an entity that is not loaded still shows the old options. One
+    that cannot be read, or that a disabled entity does not have, is a warning:
+    the options are stored.
     """
     if not options:
         return {}
@@ -88,18 +93,18 @@ async def options_not_applied(
     except HomeAssistantError as unread:
         what = "The options were stored, but reading what the entity shows failed"
         return {"warnings": [failure_warning(what, unread)]}
-    ignored = {
-        domain: unused
-        for domain, values in options.items()
-        if (
-            unused := {
-                key: shown[key]
-                for key, value in values.items()
-                if value is not None and shown.get(key, value) != value
-            }
-        )
-    }
-    return {"options_not_applied": ignored} if ignored else {}
+    if shown.get("restored"):
+        shown = {}
+    result: dict[str, Any] = {}
+    for domain, values in options.items():
+        given = {key: value for key, value in values.items() if value is not None}
+        if ignored := {
+            k: shown[k] for k in given if shown.get(k, given[k]) != given[k]
+        }:
+            result.setdefault("options_not_applied", {})[domain] = ignored
+        if unseen := [key for key in given if key not in shown]:
+            result.setdefault("options_not_checked", {})[domain] = unseen
+    return result
 
 
 def reject_name_with_use_device_name(
