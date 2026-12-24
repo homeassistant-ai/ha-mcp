@@ -34,7 +34,7 @@ from homeassistant.core import (
     callback,
     valid_entity_id,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.intent import async_register as async_register_intent
 from homeassistant.loader import async_get_issue_integration
@@ -62,8 +62,6 @@ class _ControlCall:
     service_states: dict[str, str]
     # Entities with a name that reads as the ID of another.
     namesakes: frozenset[str] = frozenset()
-    # Whether a service call may have done something.
-    acted: bool = False
     # What Core's tool called a service on.
     targets: set[str] = field(default_factory=set)
     # Entity -> why the action on it failed, which Core only logs.
@@ -157,7 +155,7 @@ class _Services(_View):
         call = self._call
         entity_ids = call.expect(service, {**(service_data or {}), **(target or {})})
         try:
-            response: ServiceResponse = await self._part.async_call(
+            return await self._part.async_call(  # type: ignore[no-any-return]
                 domain,
                 service,
                 service_data,
@@ -168,11 +166,8 @@ class _Services(_View):
                 return_response,
             )
         except Exception as err:
-            call.acted |= not isinstance(err, ServiceValidationError)
             call.fail(entity_ids, str(err) or type(err).__name__)
             raise
-        call.acted = True
-        return response
 
 
 class _Home(_View):
@@ -336,12 +331,9 @@ def _failure(err: HomeAssistantError) -> dict[str, Any]:
 
 
 def _sent_nothing(err: HomeAssistantError, call: _ControlCall) -> bool:
-    """Whether Core refused the call before it acted. Not every tool of Core's
-    calls a service, so an error from below counts as one that may have acted,
-    except the one that Core raises for input it rejects."""
-    return not call.acted and (
-        err.__cause__ is None or isinstance(err.__cause__, ServiceValidationError)
-    )
+    """Whether Core refused the call before it acted. A tool that calls no
+    service may have acted when something below it raised."""
+    return not call.watched.reached_action and err.__cause__ is None
 
 
 async def _run(

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -185,7 +186,6 @@ async def test_a_thermostats_own_refusal_reaches_the_caller(
         )
     )
 
-    assert body["error"]["code"] == "VALIDATION_FAILED"
     assert "99" in body["error"]["message"]
 
 
@@ -203,9 +203,26 @@ async def test_a_failure_without_a_text_is_named(
     )
 
     assert "TimeoutError" in body["error"]["message"]
-    # Core passes no context on here, so the call may have run.
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert "ha_get_state" in str(body["error"])
+
+
+async def test_a_light_that_rejects_what_it_was_sent_may_have_acted(
+    hass: HomeAssistant, tool: CallAssistTools, devices: Devices
+) -> None:
+    """A template light runs actions, and an earlier one may have been done."""
+
+    def reject() -> None:
+        raise ServiceValidationError("no such action")
+
+    devices.on_call = reject
+
+    body = await rejected_call_body(
+        tool.ha_call_assist("intent__HassTurnOn", {"name": "light.a"})
+    )
+
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["failed"] == {"light.a": "no such action"}
 
 
 async def test_a_light_that_failed_is_to_be_checked(
