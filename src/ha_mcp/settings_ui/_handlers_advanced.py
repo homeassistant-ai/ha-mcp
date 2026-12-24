@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 from .._version import is_running_in_addon
 from ..config import load_settings, reset_global_settings
 from ..errors import ErrorCode, create_error_response
+from ..strict_bps import STRICT_BPS_GATED_TOOLS, unknown_ungated_tools
 from . import _supervisor
 from ._handlers_server import write_settings_overrides
 
@@ -123,6 +124,9 @@ def _advanced_field_row(
         row["choices"] = list(choices)
     if fname in ADVANCED_MULTILINE:
         row["multiline"] = True
+    if fname == "strict_bps_ungated_tools":
+        # The checklist's rows; the value names the unticked ones.
+        row["options"] = list(STRICT_BPS_GATED_TOOLS)
     return row
 
 
@@ -317,6 +321,27 @@ def _check_ipv6_networks(fname: str, value: str) -> JSONResponse | None:
     )
 
 
+def _check_ungated_tools(fname: str, value: str) -> JSONResponse | None:
+    """Reject names the strict best-practices gate does not cover."""
+    unknown = unknown_ungated_tools(value)
+    if not unknown:
+        return None
+    return JSONResponse(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"{fname!r} names tools strict mode does not gate: {', '.join(unknown)}.",
+            suggestions=[f"Name any of: {', '.join(STRICT_BPS_GATED_TOOLS)}."],
+        ),
+        status_code=400,
+    )
+
+
+_FIELD_CHECKS = {
+    "ipv6_allowed_networks": _check_ipv6_networks,
+    "strict_bps_ungated_tools": _check_ungated_tools,
+}
+
+
 def _validate_one_advanced_field(
     fname: str,
     raw: Any,
@@ -365,8 +390,8 @@ def _validate_one_advanced_field(
     if coerce_err is not None:
         return None, is_addon_synced, coerce_err
     bounds_err = _check_advanced_bounds_choices(fname, coerced)
-    if bounds_err is None and fname == "ipv6_allowed_networks":
-        bounds_err = _check_ipv6_networks(fname, coerced)
+    if bounds_err is None and fname in _FIELD_CHECKS:
+        bounds_err = _FIELD_CHECKS[fname](fname, coerced)
     if bounds_err is not None:
         return None, is_addon_synced, bounds_err
     return coerced, is_addon_synced, None

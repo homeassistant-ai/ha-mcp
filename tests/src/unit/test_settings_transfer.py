@@ -94,6 +94,7 @@ def test_import_advances_the_local_edit_revision_even_on_reset(
         ("visibility", {"deny_entity_ids": "light.guest"}),
         ("backup", {"homeassistant_token": "unrelated"}),
         ("features", {"ipv6_allowed_networks": "bad"}),
+        ("features", {"strict_bps_ungated_tools": "ha_call_servce"}),
         ("features", {"fuzzy_threshold": 101}),
         ("features", {"log_level": "VERBOSE"}),
         ("features", {"retired_flag": True}),

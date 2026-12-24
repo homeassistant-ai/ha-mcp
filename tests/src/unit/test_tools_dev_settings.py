@@ -179,13 +179,15 @@ class TestSettingsMatrix:
         [
             ("enable_strict_mandatory_bps", True, "enable_mandatory_bps"),
             ("ipv6_allowed_networks", "not-a-network", "network"),
+            ("strict_bps_ungated_tools", "ha_call_servce", "ha_call_servce"),
         ],
     )
     async def test_set_refuses_what_the_settings_page_refuses(
         self, dev_tools: DevTools, setting: str, value: Any, refusal: str
     ) -> None:
         """This tool used to save both, with checks of its own: strict mode
-        without the mode it hardens, and a network the server cannot parse."""
+        without the mode it hardens, and a network the server cannot parse. A
+        mistyped tool would stay gated, with only the server log to say so."""
         saved = {
             "enable_mandatory_bps": False,
             "enable_strict_mandatory_bps": False,

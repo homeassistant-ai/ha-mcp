@@ -332,6 +332,11 @@ class TestOutboundScan:
                 id="a-tool-that-attaches-no-guide",
             ),
             pytest.param(
+                "ha_call_service",
+                {"service_response": {"skill_content": "cover.garage_door"}},
+                id="a-gated-tool-that-attaches-no-guide",
+            ),
+            pytest.param(
                 "ha_config_set_script",
                 {"entity_id": "cover.garage_door", "skill_content": {"x": "text"}},
                 id="beside-the-guide",

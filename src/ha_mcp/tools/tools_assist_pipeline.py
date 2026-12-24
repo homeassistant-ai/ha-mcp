@@ -30,6 +30,7 @@ from ..client.websocket_client import HomeAssistantWebSocketClient, get_websocke
 from ..client.websocket_collect import MAX_COLLECTED_EVENTS
 from ..errors import ErrorCode, create_error_response
 from ..read_only import PIPELINE_READS
+from ..strict_bps import BestPracticeKeyParam
 from .coercion import JSON_STRING_COERCION
 from .core_contract import command_payload
 from .helpers import (
@@ -405,6 +406,9 @@ class AssistPipelineTools:
                 le=RUN_WAIT_MAX_S,
             ),
         ] = None,
+        # BestPracticeKey (#3517): consumed by StrictBpsMiddleware, never read
+        # here — see strict_bps.py for the declaration contract.
+        BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
         """Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.
 

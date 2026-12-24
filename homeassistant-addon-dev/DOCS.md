@@ -36,7 +36,8 @@ The dev app uses the same configuration as the stable version. See the main app'
 | `enable_dashboard_screenshot` *(beta)* | Adds `ha_get_dashboard_screenshot` and screenshot options on the dashboard tools. Needs a separate rendering engine app (Puppet or WPE Screenshot Engine). Gated by the master above. | `false` |
 | `enable_security_policy_tool` | Registers `ha_manage_security_policy`, which lets AI agents read and rewrite the tool security policies, including removing approval gates. | `false` |
 | `enable_mandatory_bps` | Attaches the best-practice reference files to every successful write by the six config write tools. Turn off only for models with very small context windows. | `true` |
-| `enable_strict_mandatory_bps` | Blocks the six best-practice write tools until the client passes back the acknowledgment key from `ha_get_skill_guide`. No effect while `enable_mandatory_bps` is off. | `true` |
+| `enable_strict_mandatory_bps` | Blocks the config write tools, `ha_call_service` and `ha_manage_pipeline` until the client passes back the acknowledgment key from `ha_get_skill_guide`. No effect while `enable_mandatory_bps` is off. | `true` |
+| `strict_bps_ungated_tools` | Names, separated by commas, of tools that need no acknowledgment key while `enable_strict_mandatory_bps` is on (e.g. `ha_call_service`). | `""` |
 | `ha_tool_concurrency` | Limit on Home Assistant tool calls running at once across all sessions (range 0-32). `0` means no limit. A waiting call fails after 60 seconds. | `0` |
 | `enable_auto_backup` | Saves a snapshot of an entity before each write or delete tool call changes it. The file and raw-YAML tools refuse to write while this is off. | `true` |
 | `auto_backup_throttle_minutes` | At most one auto-backup snapshot per entity per this many minutes (range 0-1440). `0` captures on every write. | `0` |

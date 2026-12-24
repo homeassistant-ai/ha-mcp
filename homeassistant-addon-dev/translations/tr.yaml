@@ -166,6 +166,14 @@ configuration:
       yayıncısıdır. Yukarıdaki "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle"
       seçeneğinin alt öğesidir ve üst öğe kapalıyken etkinsizdir. Etkili olması için
       yeniden başlatma gerektirir.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which tools need the acknowledgment key while strict mode is on.
+      On the settings page, untick a tool to let clients call it without the key.
+      The app (add-on) option holds only the tools taken out, as comma-separated names
+      (e.g. ha_call_service); empty means that every tool needs the key. ha_call_service
+      and ha_manage_pipeline can run and change automations, so taking them out gives
+      clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: YAML yapılandırma düzenlemeyi etkinleştir (beta)
     description: Beta özelliği. Yapay zeka asistanlarının configuration.yaml ve paket

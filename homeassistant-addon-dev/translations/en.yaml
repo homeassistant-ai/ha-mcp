@@ -144,13 +144,22 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strict best-practices mode
     description: 'Strict mode: prevents the client from using the tool until it can
-      prove that it read the best practices. While on, the six best-practice write
-      tools (automations, scripts, scenes, helpers, dashboards, raw YAML) are blocked
-      and return an error directing the client to read the best-practices skill via
-      ha_get_skill_guide and pass back the acknowledgment key it obtains there. While
-      on, the ha_get_skill_guide tool is locked enabled — it is the only publisher
-      of the acknowledgment key. Child of the "Attach best-practice skills on writes"
-      option above and inert while that parent is off. Requires restart to take effect.'
+      prove that it read the best practices. While on, the tools it covers (automations,
+      scripts, scenes, helpers, dashboards, raw YAML, service calls and Assist management,
+      except the ones taken out below) are blocked and return an error directing the
+      client to read the best-practices skill via ha_get_skill_guide and pass back
+      the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool
+      is locked enabled — it is the only publisher of the acknowledgment key. Child
+      of the "Attach best-practice skills on writes" option above and inert while
+      that parent is off. Requires restart to take effect.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which tools need the acknowledgment key while strict mode is on.
+      On the settings page, untick a tool to let clients call it without the key.
+      The app (add-on) option holds only the tools taken out, as comma-separated names
+      (e.g. ha_call_service); empty means that every tool needs the key. ha_call_service
+      and ha_manage_pipeline can run and change automations, so taking them out gives
+      clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: Enable YAML config editing (beta)
     description: Beta feature. Allows AI assistants to add, replace, or remove top-level

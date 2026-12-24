@@ -18,6 +18,7 @@ from ha_mcp.config import (
     get_global_settings,
     reset_global_settings,
 )
+from ha_mcp.strict_bps import STRICT_BPS_GATED_TOOLS
 
 from ._settings_http_cases import ADVANCED, _save
 from ._settings_http_cases import _no_advanced_variables as _no_advanced_variables
@@ -53,6 +54,12 @@ class TestFields:
         row = (await _fields())["instance_identifier"]
 
         assert row["choices"] == ["", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        assert row["value"] == ""
+
+    async def test_the_strict_mode_list_offers_every_gated_tool(self) -> None:
+        row = (await _fields())["strict_bps_ungated_tools"]
+
+        assert set(row["options"]) == set(STRICT_BPS_GATED_TOOLS)
         assert row["value"] == ""
 
     async def test_the_token_is_masked(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,6 +170,14 @@ class TestSave:
         assert body["restart_required"] is True
         reset_global_settings()
         assert get_global_settings().timeout == 90
+
+    async def test_tools_are_taken_out_of_strict_mode_and_put_back(self) -> None:
+        for value in ("ha_call_service,ha_manage_pipeline", ""):
+            response = await _save({"strict_bps_ungated_tools": value})
+
+            assert response.status_code == 200, response.text
+            reset_global_settings()
+            assert get_global_settings().strict_bps_ungated_tools == value
 
     async def test_a_save_keeps_the_feature_flags_in_the_shared_file(
         self, tmp_path: Path
