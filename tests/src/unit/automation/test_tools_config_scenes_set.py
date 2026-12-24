@@ -263,7 +263,7 @@ class TestConfigWrite:
         )
 
         assert result["success"] is True
-        assert any("no longer loads" in w for w in result["warnings"]), result
+        assert any("holds a list" in w for w in result["warnings"]), result
 
     async def test_new_scene_is_created_without_a_precheck_read(
         self,

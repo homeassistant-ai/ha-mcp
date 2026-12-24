@@ -382,6 +382,23 @@ async def test_a_failed_state_read_is_not_taken_for_a_disabled_scene(
     assert "enabled=True" not in str(error)
 
 
+async def test_a_scene_whose_state_cannot_be_read_was_not_activated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The connection is lost before the activation is sent, so nothing ran."""
+    await set_up_call_action(hass)
+
+    with patch.object(
+        component_core_client,
+        "get_entity_state",
+        AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
+    ):
+        error = await _refusal(component_core_client, "scene.film_night")
+
+    assert "was not activated" in error["message"]
+    assert "may have been applied" not in str(error)
+
+
 async def test_an_unreachable_scene_is_not_reported_as_activated(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:

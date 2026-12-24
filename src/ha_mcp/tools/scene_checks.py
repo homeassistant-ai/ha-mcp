@@ -13,6 +13,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
@@ -242,6 +243,10 @@ async def turn_on_scene(client: Any, entity_id: str) -> list[str]:
             context={"action": "activate", "entity_id": entity_id},
             suggestions=find if refusal.status_code == 404 else None,
         )
+    except HomeAssistantConnectionError as lost:
+        raise HomeAssistantCommandNotSent(
+            f"The scene's state could not be read, so it was not activated: {lost}"
+        ) from lost
     call = ServiceCall("scene", "turn_on", entity_id=entity_id, confirm=True)
     seen = await send_service_call(client, call, timeout=_SCENE_WRITE_S)
     if seen is None:
@@ -282,14 +287,15 @@ async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> To
 
 
 def not_one_scene_warnings(config: dict[str, Any], storage_key: str) -> list[str]:
-    """For a config Core stored although it is not the scene under
-    ``storage_key``. A later Core refuses the key itself."""
+    """For a config Core stored although it is a list of scenes, not the scene
+    under ``storage_key``. A later Core refuses the key itself."""
     if "platform" not in config:
         return []
     warning = (
         "Home Assistant stored this, but a config with 'platform' holds a list "
-        f"of scenes: it no longer loads a scene under key '{storage_key}'. Write "
-        "the scene's name and entities without 'platform' to get it back"
+        f"of scenes: the scene under key '{storage_key}' only loads if one of them "
+        "has that id. To store one scene, write its name and entities without "
+        "'platform'"
     )
     return [warning]
 
