@@ -44,12 +44,12 @@ DIALOG_NOT_FOUND = "The installed frontend's update dialog was not found"
 # Where the frontend keeps the page's own texts (its group titles).
 _PAGE_STRINGS = "ui.panel.config.updates."
 
-_SENT_RE = re.compile(
-    r"async _handleInstall\(\)\{const ([\w$]+)=\{entity_id:this\.stateObj\.entity_id\};"
-)
+# A build calls an imported function as ``(0,a.b)(...)`` or as ``a.b(...)``.
+_IMPORTED = r"(?:\(0,[\w$]+\.[\w$]+\)|(?<![\w$.])[\w$]+\.[\w$]+)"
+_SENT_RE = re.compile(r"([\w$]+)=\{entity_id:")
 _SENT_END = "this._installError=void 0"
-_SETTING_RE = re.compile(r"await\s*\(0,[\w$]+\.[\w$]+\)\(this\._api(?:\.callWS)?\)")
-_TYPE_RE = re.compile(r"\(0,([\w$]+\.[\w$]+)\)\(this\.stateObj,this\._entitySources\)")
+_SETTING_RE = re.compile(rf"await\s*{_IMPORTED}\(this\._api(?:\.callWS)?\)")
+_TYPE_RE = re.compile(rf"({_IMPORTED})\(this\.stateObj,this\._entitySources\)")
 _WAIT_RE = re.compile(r"setTimeout\([\w$]+,([\d.e]+)\)")
 # The key of the alert the check shows in place of checking, picked by whether
 # there are update entities at all.
@@ -58,7 +58,7 @@ _ALERT_RE = re.compile(r'const [\w$]+=(([\w$]+)\.length\?"\w+":"\w+")')
 
 def _memoized(body: str, name: str) -> str | None:
     """The arrow an element keeps as ``this.<name>=memoize(<arrow>)``."""
-    start = re.search(rf"this\.{name}=\(0,[\w$]+\.[\w$]+\)\(", body)
+    start = re.search(rf"this\.{name}={_IMPORTED}\(", body)
     end = _balanced_end(body, start.end() - 1) if start else -1
     return body[start.end() : end - 1] if start and end > 0 else None
 
@@ -175,7 +175,7 @@ def _toggle_expression(build: FrontendBuild) -> tuple[str, str]:
         "_config:{components:__components},_createBackup:false,"
         f"_isHaOrOsUpdate({kinds[0]}){{{kinds[1]}}}}};"
         f"if(__choice===null)(function({load[0]}){{{loading}}})"
-        f".call(__el,(0,{kind.group(1)})(__state,__sources));"
+        f".call(__el,{kind.group(1)}(__state,__sources));"
         "else __el._createBackup=__choice;"
         f"return(function(){{{value[1]}}}).call(__el)}})}}"
     )
@@ -187,15 +187,14 @@ def _sent_expression(build: FrontendBuild) -> tuple[str, str]:
     each state, given the toggle's ``createBackup`` for it."""
     module_id = build.module_at(DIALOG_SOURCE)
     body = build.module_body(module_id) if module_id else ""
-    start = _SENT_RE.search(body)
-    end = body.find(_SENT_END, start.end()) if start else -1
-    if module_id is None or start is None or end < 0:
+    install = _method(body, r"async _handleInstall\(\)\{")
+    built, end, _ = install[1].partition(_SENT_END) if install else ("", "", "")
+    data = _SENT_RE.search(built)
+    if module_id is None or not end or data is None:
         raise HomeAssistantError(DIALOG_NOT_FOUND)
-    data = start.group(1)
     expr = (
         "(__states,__toggles)=>__states.map((__state,__i)=>"
-        f"(function(){{const {data}={{entity_id:this.stateObj.entity_id}};"
-        f"{body[start.end() : end]}0;return {data}}})"
+        f"(function(){{{built}0;return {data.group(1)}}})"
         ".call({stateObj:__state,_backupElement:{createBackup:__toggles[__i]}}))"
     )
     return module_id, expr

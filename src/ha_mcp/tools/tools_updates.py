@@ -73,7 +73,6 @@ _ACTIONS = (
 
 # Core's refusals of an update service, answered per item.
 _CORE_REFUSALS = frozenset({"home_assistant_error", "service_validation_error"})
-# The backup toggle of the update dialog, by the caller's ``backup``.
 # How long ``refresh`` waits on an installation without the component, where
 # the frontend's own wait cannot be read.
 _SUPERVISOR_CHECK_WAIT = 15

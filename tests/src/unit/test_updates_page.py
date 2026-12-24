@@ -4,6 +4,8 @@ installed frontend (``ha_mcp_tools/update_entities`` with ``page``, and
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,6 +21,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
+from custom_components.ha_mcp_tools import card_definitions as cd
 from custom_components.ha_mcp_tools import updates_page
 
 from ._card_definitions_core import fresh_card_state as fresh_card_state
@@ -161,6 +164,80 @@ class TestPage:
             page_text("group_apps"),
             titles["component.template.title"],
         )
+
+
+def _newer_code(code: str) -> str:
+    """A frontend file's ``code`` as the 20261223.0 build writes it: an imported
+    call as ``a.b(`` instead of ``(0,a.b)(``, and the dialog's install starting
+    with the entity id. As long as before, for the source maps."""
+    code = re.sub(
+        r"(?<==)\(0,([\w$]+\.[\w$]+)\)\(|\(0,([\w$]+\.[\w$]+)\)\(",
+        lambda m: f"{m[1]}(".ljust(len(m[0])) if m[1] else f"{m[2]}(".rjust(len(m[0])),
+        code,
+    )
+    return re.sub(
+        r"(async _handleInstall\(\)\{const )([\w$]+=\{entity_id:)"
+        r"(this\.stateObj\.entity_id)(\};.*?) {4}",
+        r"\1_=\3,\2_\4",
+        code,
+    )
+
+
+@pytest.mark.parametrize("core_versions", [("2026.11.1", "2026.11.2")])
+async def test_a_build_that_writes_its_calls_the_newer_way_answers_the_same(
+    hass: HomeAssistant,
+    hassio_updates: Supervisor,
+    component_ws: MockHAClientWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The installed frontend's own code, rewritten the way the 20261223.0
+    build writes its imported calls and starts the dialog's install."""
+    lamp = await template_update(hass, "Lamp")
+    ids = [
+        hassio_entity(hass, HassioCoreEntity).entity_id,
+        hassio_entity(hass, HassioAddonEntity, OTHER_APP).entity_id,
+        lamp,
+    ]
+
+    async def answers() -> tuple[Any, Any]:
+        cd.reset_card_definitions_state()
+        return await page_of(component_ws), await ws_result(
+            component_ws, "ha_mcp_tools/update_installs", entity_ids=ids
+        )
+
+    installed = await answers()
+    read_text = Path.read_text
+    rewritten = []
+
+    def newer_text(path: Path, *args: Any, **kwargs: Any) -> str:
+        text = read_text(path, *args, **kwargs)
+        if path.suffix != ".js":
+            return text
+        newer = _newer_code(text)
+        assert len(newer) == len(text)
+        rewritten.append("_handleInstall(){const _=this.stateObj" in newer)
+        return newer
+
+    monkeypatch.setattr(Path, "read_text", newer_text)
+
+    assert await answers() == installed
+    assert any(rewritten), "the pinned build is written the newer way: drop this test"
+
+
+async def test_a_module_gets_the_imports_guarded_by_the_apps_runtime_id(
+    hass: HomeAssistant,
+) -> None:
+    """A module imports some helpers only when webpack's runtime id is the
+    app's; without it, the first call that needs one fails."""
+    build = await cd.async_frontend_build(hass)
+    module_id = build.module_at("src/data/trace.ts")
+    assert module_id
+    assert re.search(r'if\("\d+"==[\w$]+\.j\)', build.module_body(module_id))
+    name = build.export_where(module_id, lambda code: '"trigger/"' in code)
+    assert name
+
+    assert build.run_export(module_id, name, "trigger/0") is True
+    assert build.run_export(module_id, name, "action/0") is False
 
 
 class TestUnreadableCode:
