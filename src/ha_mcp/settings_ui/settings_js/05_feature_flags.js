@@ -163,6 +163,7 @@ function envLockedNoteHtml(envVar, fieldName) {
 }
 
 async function loadFeatureFlags() {
+  const asked = performance.now();
   let resp;
   try {
     resp = await fetch('./api/settings/features');
@@ -193,6 +194,9 @@ async function loadFeatureFlags() {
       escapeHtml(t('features.errors.json', {}, 'Feature flags response was not valid JSON.')) + '</div></div>';
     return;
   }
+  // A later read was answered first. Only this one draws the rows, so ask again.
+  if (asked < _latestFlagsRead) return loadFeatureFlags();
+  _latestFlagsRead = asked;
   if (Array.isArray(data.beta_sub_flags)) {
     BETA_SUB_FLAGS = new Set(data.beta_sub_flags);
   }
@@ -607,6 +611,7 @@ async function commitFeatureFlag(control, fieldName, value) {
 // Asks the server after a save without a usable answer. Returns like
 // saveFeatureFlag; null means the outcome is still unknown.
 async function confirmFeatureFlag(fieldName, value) {
+  const asked = performance.now();
   let held;
   try {
     const resp = await fetch('./api/settings/features');
@@ -623,7 +628,10 @@ async function confirmFeatureFlag(fieldName, value) {
       'reload to see what the server has.'), false, true);
     return null;
   }
-  showFeatureFlag(fieldName, {value: held, unknown: false, savedAt: performance.now()});
+  // Another tab may have saved it since.
+  if (_lastFeatureFlags[fieldName].savedAt <= asked) {
+    showFeatureFlag(fieldName, {value: held, unknown: false, savedAt: performance.now()});
+  }
   if (held !== value) return false;
   // The write landed; only its answer was lost.
   reportFlagSaved(fieldName !== 'enable_tool_security_policies');
