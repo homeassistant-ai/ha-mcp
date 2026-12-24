@@ -27,7 +27,14 @@ import logging
 from typing import Any
 
 from .backup_entities import fetch_entity
-from .backup_entity_ids import _manager
+from .backup_ha_io import require_dict, require_list, rest_get_or_none, ws_send
+from .backup_manager import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupRestoreError,
+    DomainHandler,
+    MandatoryBackupError,
+    get_backup_manager,
+)
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .config import get_global_settings
 from .tools.component_todo import todo_item
@@ -53,15 +60,14 @@ def find_item(items: list[dict[str, Any]], ref: str) -> dict[str, Any] | None:
 
 async def list_items(client: Any, todo_entity: str) -> list[dict[str, Any]] | None:
     """The list's items, or None when Core holds no such todo list."""
-    bm = _manager()
     try:
-        result = await bm._ws_send(client, {"type": _LIST, "entity_id": todo_entity})
+        result = await ws_send(client, {"type": _LIST, "entity_id": todo_entity})
     except HomeAssistantCommandError as err:
         if err.code == "not_found":
             return None
         raise
-    items: list[dict[str, Any]] = bm._require_list(
-        bm._require_dict(result, _LIST).get("items"), _LIST
+    items: list[dict[str, Any]] = require_list(
+        require_dict(result, _LIST).get("items"), _LIST
     )
     return items
 
@@ -113,9 +119,8 @@ async def back_up_items(
         if item and (ref := item.get("uid") or item.get("summary"))
     )
     skipped: list[str] = []
-    bm = _manager()
     try:
-        mgr = bm.get_backup_manager(client, settings)
+        mgr = get_backup_manager(client, settings)
         for ref in refs:
             await mgr.maybe_snapshot(
                 "todo_item",
@@ -123,7 +128,7 @@ async def back_up_items(
                 tool_name=tool_name,
                 skip_reasons=skipped,
             )
-    except bm._CAPTURE_TRANSIENT_ERRORS as err:
+    except _CAPTURE_TRANSIENT_ERRORS as err:
         logger.warning("Todo item backup failed: %s", err)
         skipped.append(f"No pre-write backup was taken: {type(err).__name__}")
     return skipped
@@ -158,13 +163,12 @@ async def safety_target(client: Any, entity_id: str, config: Any) -> str | None:
     """The key a restore's safety backup is taken under; None when the item
     is gone, since the restore then adds it again and overwrites nothing."""
     key = current_key(entity_id, config)
-    bm = _manager()
     try:
         item = await fetch_todo_item(client, key)
     except TodoListNotLoaded as err:
         raise _unavailable(f"{err}; nothing was restored") from err
-    except bm._CAPTURE_TRANSIENT_ERRORS as err:
-        raise bm.MandatoryBackupError(
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        raise MandatoryBackupError(
             f"the todo list could not be read: {type(err).__name__}",
             safe_detail="the todo list could not be read",
         ) from err
@@ -223,13 +227,11 @@ def service_message(
 async def _call(
     client: Any, todo_entity: str, service: str, data: dict[str, Any]
 ) -> Any:
-    return await _manager()._ws_send(
-        client, service_message(service, todo_entity, data)
-    )
+    return await ws_send(client, service_message(service, todo_entity, data))
 
 
 def _not_applied(message: str, **outcome: Any) -> HomeAssistantError:
-    error: HomeAssistantError = _manager().BackupRestoreError(
+    error: HomeAssistantError = BackupRestoreError(
         message, apply_status="not_applied", **outcome
     )
     return error
@@ -244,13 +246,13 @@ async def _list_gone(client: Any, todo_entity: str) -> bool:
     list as one it has not loaded. A deleted list has neither a state nor a
     registry entry; a disabled one keeps its entry. So does a list without a
     unique id that Home Assistant has not loaded, which is taken as deleted."""
-    state = await _manager()._rest_get_or_none(client, client.state_path(todo_entity))
+    state = await rest_get_or_none(client, client.state_path(todo_entity))
     return state is None and await fetch_entity(client, todo_entity) is None
 
 
 async def _require_available(client: Any, todo_entity: str) -> None:
     # Core skips an unavailable list: a write changes nothing and succeeds.
-    state = await _manager()._rest_get_or_none(client, client.state_path(todo_entity))
+    state = await rest_get_or_none(client, client.state_path(todo_entity))
     if state is None and await fetch_entity(client, todo_entity) is None:
         raise _not_applied(
             f"Todo list {todo_entity} no longer exists", reason="entity_not_found"
@@ -377,3 +379,27 @@ async def restore_todo_item(client: Any, entity_id: str, config: Any) -> Any:
         )
 
     return await _completed_again(todo_entity, summary, mark)
+
+
+async def _live_target(_client: Any, entity_id: str, config: Any) -> str:
+    return current_key(entity_id, config)
+
+
+async def _compare(_client: Any, data: dict[str, Any], current: Any) -> Any:
+    if not isinstance(data["config"], dict):
+        return current
+    # Older snapshots carry the list's completion time, which the fetch now
+    # leaves out.
+    data["config"].pop("completed", None)
+    return snapshot_item(data["config"], current)
+
+
+HANDLER = DomainHandler(
+    "todo_item",
+    fetch_todo_item,
+    restore_todo_item,
+    safety_target=safety_target,
+    gone_label=lambda config: f"todo_item {config.get('summary')}",
+    live_target=_live_target,
+    compare=_compare,
+)

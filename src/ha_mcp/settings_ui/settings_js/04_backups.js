@@ -406,7 +406,9 @@ function backupRestoreOutcomeMessage(outcome = {}) {
   if (outcome.restore_mode === 'recreated') {
     const result = outcome.result || outcome;
     const entryId = outcome.entry_id || result.entry_id;
-    if (entryId) {
+    if (outcome.subentry_id) {
+      message += '\n\n' + t('backup.restore.recreated_subentry', {entity_id: outcome.entity_id}, 'Recreated subentry: ' + outcome.entity_id);
+    } else if (entryId) {
       message += '\n\n' + t('backup.restore.recreated_entry', {entry_id: entryId}, 'Recreated config entry: ' + entryId);
     }
     // One pair per recreated entity.

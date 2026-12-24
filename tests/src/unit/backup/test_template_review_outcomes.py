@@ -17,9 +17,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ha_mcp import backup_flow_helpers
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools import config_entry_flow
 
 from .._command_faults import received
 from .._template_helper_core import (
@@ -213,7 +213,7 @@ async def test_unavailable_verification_logs_safe_local_cause(
     read unscrubbed options, and the log names that local cause."""
     source = await real_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "before")
-    native = config_entry_flow.restore_config_entry_options
+    native = backup_flow_helpers.restore_config_entry_options
 
     async def apply_then_break_secrets(*args: Any, **kwargs: Any) -> Any:
         result = await native(*args, **kwargs)
@@ -221,7 +221,7 @@ async def test_unavailable_verification_logs_safe_local_cause(
         return result
 
     monkeypatch.setattr(
-        config_entry_flow, "restore_config_entry_options", apply_then_break_secrets
+        backup_flow_helpers, "restore_config_entry_options", apply_then_break_secrets
     )
 
     with (

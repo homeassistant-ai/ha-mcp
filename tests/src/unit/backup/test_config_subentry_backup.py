@@ -11,17 +11,21 @@ through the real component.
 
 from __future__ import annotations
 
+import asyncio
+import errno
+import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import probatio
 import pytest
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
+    ConfigSubentry,
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
@@ -36,6 +40,7 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
+from ha_mcp import backup_ha_io
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import auto_backup
@@ -46,6 +51,7 @@ from ha_mcp.tools.config_entry_backup import (
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
+from .._backup_core import replace_in_handler
 from .._component_core import ws_result
 from .._core_setup import write_secrets
 
@@ -59,7 +65,12 @@ class PlaneFlow(ConfigSubentryFlow):
     ``form`` is ``named``, a create that aborts for ``aborts``, a last form
     for ``last_step``, a stored ``model`` the integration keeps for
     ``keeps_model``, a reconfigure that ends with its own abort reason for
-    ``own_reason``, and one that refuses without saving for ``refuses``."""
+    ``own_reason``, and one that refuses without saving for ``refuses``. A
+    create stores a ``model`` of its own for ``adds_model``, adds the plane
+    but answers with an error for ``loses_answer`` (``_adds_model``: both),
+    and fails before adding it for ``crashes_for_900_w`` when the plane has
+    that power and for ``crashes_beside_another``, while somebody else adds a
+    plane with the same values."""
 
     def _form(self) -> str:
         form: str = self._get_entry().data.get("form", "named")
@@ -79,8 +90,26 @@ class PlaneFlow(ConfigSubentryFlow):
         if user_input is None:
             return self.async_show_form(step_id="user", data_schema=self._schema())
         data = dict(user_input)
+        if self._form() in ("adds_model", "loses_answer_adds_model"):
+            data["model"] = "B"
+        title = data.pop("name", "Default name")
+        if self._form() == "crashes_for_900_w" and data["modules_power"] == 900:
+            raise RuntimeError("the flow got nowhere")
+        if self._form() == "crashes_beside_another":
+            another = ConfigSubentry(
+                data=MappingProxyType(data),
+                subentry_type="plane",
+                title=title,
+                unique_id=None,
+            )
+            self.hass.config_entries.async_add_subentry(self._get_entry(), another)
+            raise RuntimeError("the flow got nowhere")
+        # Core adds the subentry, then fails to serialize its answer.
+        lost: Any = (
+            {"answer": object()} if self._form().startswith("loses_answer") else None
+        )
         return self.async_create_entry(
-            title=data.pop("name", "Default name"), data=data
+            title=title, data=data, description_placeholders=lost
         )
 
     async def async_step_reconfigure(
@@ -358,7 +387,7 @@ async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     edited = {**PLANE, "modules_power": 900}
-    _edit_s1(hass, "Kitchen", edited)
+    _edit_s1(hass, "Renamed", edited)
 
     with pytest.raises(bm.BackupRestoreError) as failed:
         await manager.restore_snapshot(name)
@@ -367,7 +396,8 @@ async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
     assert failed.value.outcome["apply_status"] == "unknown"
     assert "may not have been applied" in str(failed.value)
     assert failed.value.outcome["flow_end"]["reason"] == "planes_locked"
-    assert _planes(hass) == {"s1": ("Kitchen", edited)}
+    # Nothing was saved, so the snapshot's title is not put back either.
+    assert _planes(hass) == {"s1": ("Renamed", edited)}
 
 
 @pytest.mark.usefixtures("planes")
@@ -392,6 +422,13 @@ async def test_a_deleted_subentry_is_created_again_with_its_title(
         f"e1/{new_id}",
         "s1",
     )
+    # The Settings page reads the outcome itself, not the handler's result.
+    assert (result["restore_mode"], result["entity_id"], result["subentry_id"]) == (
+        "recreated",
+        f"e1/{new_id}",
+        new_id,
+    )
+    assert result["verification_status"] == "matched"
 
 
 @pytest.mark.usefixtures("planes")
@@ -424,22 +461,33 @@ async def test_a_subentry_the_tool_removed_comes_back_from_its_backup(
 
 
 @pytest.mark.usefixtures("planes")
-async def test_a_recreated_subentry_whose_title_differs_is_reported(
+async def test_a_title_no_form_takes_comes_back_with_a_recreated_subentry(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
-    """A form without a name field cannot carry the title back; the readback
-    says so instead of reporting a match on data alone."""
+    """Forecast.Solar's plane form has no name field: the user renames the plane
+    in Home Assistant, and a create gives it the default name."""
     _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _remove_s1(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="data or title") as caught:
-        await manager.restore_snapshot(name)
+    await manager.restore_snapshot(name)
 
-    assert caught.value.outcome["apply_status"] == "applied"
-    assert caught.value.outcome["verification_status"] == "mismatched"
-    assert [title for title, _ in _planes(hass).values()] == ["Default name"]
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_title_no_form_takes_comes_back_with_an_edited_subentry(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _edit_s1(hass, "Renamed", {**PLANE, "modules_power": 900})
+
+    await manager.restore_snapshot(name)
+
+    assert _planes(hass) == {"s1": ("Kitchen", PLANE)}
 
 
 @pytest.mark.usefixtures("planes")
@@ -477,12 +525,246 @@ async def test_restoring_a_deleted_subentry_twice_creates_no_second_copy(
 
     with _spy(component_core_client, "start_config_subentry_flow") as start:
         await manager.restore_snapshot(name)
-        with pytest.raises(bm.BackupRestoreError, match="already holds") as again:
+        with pytest.raises(bm.BackupRestoreError, match="already created") as again:
             await manager.restore_snapshot(name)
 
     assert again.value.outcome["reason"] == "already_recreated"
     assert len(_planes(hass)) == 1
     start.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_deleted_twin_is_created_again_beside_the_identical_one(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Core allows two identical subentries: the one still there is no sign
+    that the deleted one was restored, but the user is told of it."""
+    _entry(hass, s1=("Kitchen", PLANE), s2=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    result = await manager.restore_snapshot(name)
+
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)] * 2
+    (warning,) = result["result"]["warnings"]
+    assert warning.startswith("e1/s2 already held")
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_mismatched_recreation_is_reported_and_not_repeated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The create flow stored more than the snapshot holds. A repeat, also from
+    a restarted server, names that subentry until the user removes it."""
+    _entry(hass, form="adds_model", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    with pytest.raises(bm.BackupRestoreError, match="data or title") as first:
+        await manager.restore_snapshot(name)
+    restarted = _manager(component_core_client, tmp_path)
+    assert restarted is not manager
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await restarted.restore_snapshot(name)
+
+    assert first.value.outcome["apply_status"] == "applied"
+    assert first.value.outcome["verification_status"] == "mismatched"
+    assert first.value.outcome["restore_mode"] == "recreated"
+    assert again.value.outcome["reason"] == "already_recreated"
+    ((kept, _),) = _planes(hass).items()
+    assert again.value.outcome["entity_id"] == f"e1/{kept}"
+
+
+@pytest.mark.usefixtures("planes")
+@pytest.mark.parametrize("form", ["loses_answer", "loses_answer_adds_model"])
+async def test_a_create_whose_answer_is_lost_is_not_repeated(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    form: str,
+) -> None:
+    """The subentry was added, but the reply does not say so."""
+    _entry(hass, form=form, s1=("Default name", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    with pytest.raises(bm.BackupRestoreError) as lost:
+        await manager.restore_snapshot(name)
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(name)
+
+    ((kept, _),) = _planes(hass).items()
+    assert lost.value.outcome["apply_status"] == "unknown"
+    assert lost.value.outcome["entity_id"] == f"e1/{kept}"
+    assert again.value.outcome["reason"] == "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_lost_create_is_not_repeated_when_its_data_cannot_be_read(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The component stops answering once the subentry is there."""
+    _entry(hass, form="loses_answer", s1=("Default name", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+    connect = backup_ha_io.get_connected_ws_client
+
+    async def lost_once_added(*args: Any, **kwargs: Any) -> Any:
+        if _planes(hass):
+            raise ConnectionError("connection lost")
+        return await connect(*args, **kwargs)
+
+    with (
+        patch.object(backup_ha_io, "get_connected_ws_client", lost_once_added),
+        pytest.raises(bm.BackupRestoreError) as lost,
+    ):
+        await manager.restore_snapshot(name)
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(name)
+
+    ((kept, _),) = _planes(hass).items()
+    assert lost.value.outcome["entity_id"] == f"e1/{kept}"
+    assert again.value.outcome["reason"] == "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_failed_create_does_not_claim_another_restores_subentry(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Two deleted planes restored at once: the one Home Assistant failed was
+    not created, so it can be restored again."""
+    small = {**PLANE, "modules_power": 900}
+    _entry(hass, form="crashes_for_900_w", s1=("Big", PLANE), s2=("Small", small))
+    manager = _manager(component_core_client, tmp_path)
+    names = []
+    for subentry_id in ("s1", "s2"):
+        path = await manager.maybe_snapshot(DOMAIN_KEY, f"e1/{subentry_id}", force=True)
+        assert path is not None
+        names.append(path.name)
+    entry = hass.config_entries.async_get_entry("e1")
+    assert entry is not None
+    for subentry_id in ("s1", "s2"):
+        assert hass.config_entries.async_remove_subentry(entry, subentry_id)
+
+    created, failed = await asyncio.gather(
+        *(manager.restore_snapshot(name) for name in names), return_exceptions=True
+    )
+
+    assert [data for _, data in _planes(hass).values()] == [PLANE]
+    assert not isinstance(created, BaseException)
+    assert created["restore_mode"] == "recreated"
+    assert isinstance(failed, bm.BackupRestoreError)
+    assert failed.outcome["entity_id"] == "e1/s2"
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(names[1])
+    assert again.value.outcome.get("reason") != "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_failed_create_does_not_claim_a_subentry_the_user_added(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Core still has the create's flow open, so it added nothing."""
+    _entry(hass, form="crashes_beside_another", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    with pytest.raises(bm.BackupRestoreError) as failed:
+        await manager.restore_snapshot(name)
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(name)
+
+    assert failed.value.outcome["entity_id"] == "e1/s1"
+    assert failed.value.outcome["apply_status"] == "not_applied"
+    assert again.value.outcome.get("reason") != "already_recreated"
+    assert not hass.config_entries.subentries.async_progress()
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_recreation_that_cannot_be_recorded_warns_of_a_second_copy(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+    monkeypatch.setattr(
+        tempfile, "mkstemp", Mock(side_effect=OSError(errno.ENOSPC, "disk full"))
+    )
+
+    result = await manager.restore_snapshot(name)
+
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
+    (warning,) = result["result"]["warnings"]
+    assert "adds a second copy" in warning
+
+
+@pytest.mark.usefixtures("planes")
+async def test_an_unreadable_record_stops_the_restore_before_it_creates(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+    (manager.backup_dir / ".recreated").write_text("not a directory")
+
+    with pytest.raises(bm.BackupRestoreError) as refused:
+        await manager.restore_snapshot(name)
+
+    assert refused.value.outcome["reason"] == "replacement_unreadable"
+    assert refused.value.outcome["apply_status"] == "not_applied"
+    assert _planes(hass) == {}
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_removed_recreation_can_be_restored_again(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """As the refusal of a repeat tells the user to do."""
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+    first = await manager.restore_snapshot(name)
+    entry = hass.config_entries.async_get_entry("e1")
+    assert entry is not None
+    assert hass.config_entries.async_remove_subentry(entry, first["subentry_id"])
+
+    second = await manager.restore_snapshot(name)
+
+    assert _planes(hass) == {second["subentry_id"]: ("Kitchen", PLANE)}
+    assert second["subentry_id"] != first["subentry_id"]
+
+
+@pytest.mark.usefixtures("planes")
+async def test_two_restores_of_a_deleted_subentry_at_once_create_it_once(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Both would otherwise find it missing before either has created it."""
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    results = await asyncio.gather(
+        manager.restore_snapshot(name),
+        manager.restore_snapshot(name),
+        return_exceptions=True,
+    )
+
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
+    (refused,) = [r for r in results if isinstance(r, BaseException)]
+    assert isinstance(refused, bm.BackupRestoreError)
+    assert refused.outcome["reason"] == "already_recreated"
 
 
 @pytest.mark.usefixtures("planes")
@@ -603,15 +885,11 @@ async def test_a_subentry_that_reappears_after_an_empty_capture_is_not_edited(
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
-    handler = manager.handler_for(DOMAIN_KEY)
-    assert handler is not None
 
     async def absent_at_capture(client: Any, entity_id: str) -> None:
         return None
 
-    manager.register(
-        bm.DomainHandler(DOMAIN_KEY, fetch=absent_at_capture, restore=handler.restore)
-    )
+    replace_in_handler(manager, DOMAIN_KEY, fetch=absent_at_capture)
 
     with (
         _spy(component_core_client, "start_config_subentry_flow") as start,

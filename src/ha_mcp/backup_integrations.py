@@ -17,21 +17,23 @@ options flow cannot produce) fail the restore after the enabled state is set.
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager, nullcontext
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import Any, Literal
 
 from .backup_diff import json_equal
-from .backup_entity_ids import _manager
+from .backup_flow_restore import apply_and_verify, verify_readback
+from .backup_ha_io import require_list, ws_send
+from .backup_manager import BackupManager, BackupRestoreError, DomainHandler
+from .client.rest_client import HomeAssistantError
+from .redaction import placeholder_option_keys
+from .tools import component_config_entries
+from .tools.component_api import component_supports, get_component_caps
+from .tools.config_entry_flow import restore_config_entry_options
 from .tools.no_component import no_component_only
-
-if TYPE_CHECKING:
-    from .backup_manager import BackupRestoreError
 
 
 async def fetch_integration(client: Any, entity_id: str) -> Any:
-    from .redaction import placeholder_option_keys
-    from .tools import component_config_entries
-
     read = await component_config_entries.fetch_config_entries(
         client, entry_id=entity_id
     )
@@ -55,16 +57,13 @@ async def fetch_integration(client: Any, entity_id: str) -> Any:
 @no_component_only
 async def _core_integration(client: Any, entity_id: str) -> Any:
     """Core's row of the entry, without its options."""
-    from .tools.component_api import component_supports, get_component_caps
-
-    bm = _manager()
     # An installed component whose command failed is not a missing one.
     caps = await get_component_caps(client)
     why = (
         "component_read_failed" if component_supports(caps) else "component_unavailable"
     )
-    items = bm._require_list(
-        await bm._ws_send(client, {"type": "config_entries/get"}),
+    items = require_list(
+        await ws_send(client, {"type": "config_entries/get"}),
         "config_entries/get",
     )
     for item in items:
@@ -76,8 +75,6 @@ async def _core_integration(client: Any, entity_id: str) -> Any:
 async def _read_options(client: Any, entry_id: str) -> Any:
     # Options the component can no longer read safely leave the restore
     # unverified rather than failing it as a mismatch.
-    from .client.rest_client import HomeAssistantError
-
     row = await fetch_integration(client, entry_id)
     if row is not None and "options" not in row:
         raise HomeAssistantError(f"options unreadable: {row['options_unavailable']}")
@@ -85,7 +82,7 @@ async def _read_options(client: Any, entry_id: str) -> Any:
 
 
 async def _set_disabled_by(client: Any, entry_id: str, disabled_by: Any) -> Any:
-    return await _manager()._ws_send(
+    return await ws_send(
         client,
         {
             "type": "config_entries/disable",
@@ -96,10 +93,9 @@ async def _set_disabled_by(client: Any, entry_id: str, disabled_by: Any) -> Any:
 
 
 async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
-    bm = _manager()
     current = await fetch_integration(client, entity_id)
     if current is None:
-        raise bm.BackupRestoreError(
+        raise BackupRestoreError(
             f"Config entry {entity_id} ({config.get('domain')}) no longer exists. "
             "An integration snapshot holds only the entry's metadata, options and "
             "enabled state, so it cannot recreate a deleted entry. Nothing was "
@@ -114,13 +110,13 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
         )
     options = config.get("options")
     if "options" in config and not isinstance(options, dict):
-        raise bm.BackupRestoreError(
+        raise BackupRestoreError(
             "The integration snapshot's options are not an object. Nothing was "
             "changed.",
             reason="invalid_snapshot",
         )
     if options is not None and "options" not in current:
-        raise bm.BackupRestoreError(
+        raise BackupRestoreError(
             f"The current options of config entry {entity_id} cannot be read "
             f"({current.get('options_unavailable')}), so the snapshot's options "
             "cannot be checked against them. Nothing was changed.",
@@ -138,7 +134,7 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
     ):
         try:
             await _restore_options(client, entity_id, config, current["options"])
-        except bm.BackupRestoreError as err:
+        except BackupRestoreError as err:
             if not enable_first:
                 raise
             raise _enabled_then_failed(entity_id, err) from err
@@ -146,7 +142,7 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
         result = await _set_disabled_by(client, entity_id, disabled_by)
     if not_restored is not None:
         verification_status, why = not_restored
-        raise bm.BackupRestoreError(
+        raise BackupRestoreError(
             f"The enabled state of config entry {entity_id} was restored, but "
             f"its options were not: {why}.",
             apply_status="applied",
@@ -164,7 +160,7 @@ def _enabled_then_failed(entity_id: str, err: BackupRestoreError) -> BackupResto
         detail = f"but its options were not restored: {err}"
     else:
         detail = "but its options were not restored: the options flow refused them"
-    failed: BackupRestoreError = _manager().BackupRestoreError(
+    failed: BackupRestoreError = BackupRestoreError(
         f"Config entry {entity_id} was enabled, {detail}",
         # The enable applied; the options restore keeps its own status.
         **{
@@ -178,7 +174,7 @@ def _enabled_then_failed(entity_id: str, err: BackupRestoreError) -> BackupResto
 
 def _options_not_restored(
     config: Any, current: dict[str, Any]
-) -> tuple[str, str] | None:
+) -> tuple[Literal["unavailable", "mismatched"], str] | None:
     """``(verification_status, why)`` for options a restore cannot put back."""
     if "options_unavailable" in config or "options" not in config:
         why = config.get("options_unavailable", "taken before options were captured")
@@ -194,11 +190,8 @@ def _options_not_restored(
 async def _restore_options(
     client: Any, entity_id: str, config: Any, current_options: dict[str, Any]
 ) -> None:
-    from .tools.config_entry_flow import restore_config_entry_options
-
-    bm = _manager()
     options = config["options"]
-    await bm._apply_and_verify(
+    await apply_and_verify(
         f"{config.get('domain')} integration",
         partial(
             restore_config_entry_options,
@@ -209,9 +202,31 @@ async def _restore_options(
             fixed_options=current_options,
         ),
         partial(
-            bm._verify_readback,
+            verify_readback,
             partial(_read_options, client, entity_id),
             {"options": options},
             ("options",),
         ),
     )
+
+
+def _write_guard(
+    manager: BackupManager, client: Any, entity_id: str
+) -> AbstractAsyncContextManager[None]:
+    """The entry's guard, which the restore's options flow holds as well. A
+    removal can name the entry by an entity_id, which it resolves itself."""
+    if client is None or "." in entity_id:
+        return nullcontext()
+    return manager.config_entry_write_guard(entity_id)
+
+
+HANDLER = DomainHandler(
+    "integration",
+    fetch_integration,
+    restore_integration,
+    write_guard=_write_guard,
+    restore_guard=lambda manager, _client, data: manager.config_entry_write_guard(
+        data["entity_id"]
+    ),
+    forces_safety_backup=True,
+)
