@@ -533,7 +533,9 @@ jobs:
     # min and the `npm ci` step swung from 1s to 4 min during an npm registry
     # incident, so 8 left no room for one slow install. 10 → 12 for #3081:
     # the unit tests run more of Home Assistant Core's own integrations.
-    timeout-minutes: 12
+    # 12 → 15 for #3509: pytest alone takes up to 9 min, and one `uv sync`
+    # took 3 min instead of 40 s, which cancelled a shard that had passed.
+    timeout-minutes: 15
 
     steps:
     - name: Restore apt download cache
