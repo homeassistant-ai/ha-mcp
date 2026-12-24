@@ -233,7 +233,7 @@ async def test_background_release_collects_outcome(
         assert "timed out" in errors[0].getMessage()
     elif failure == "unexpected":
         assert [record.levelno for record in errors] == [logging.ERROR]
-        assert errors[0].exc_info is not None
+        assert errors[0].exc_info
         assert isinstance(errors[0].exc_info[1], RuntimeError)
     else:
         assert not errors

@@ -74,7 +74,8 @@ def _core() -> SimpleNamespace | None:
 
 def _row(core: SimpleNamespace, item: Any) -> dict[str, Any]:
     # The row shape Core's todo/item/list answers with.
-    return dataclasses.asdict(item, dict_factory=core.items_factory)
+    row: dict[str, Any] = dataclasses.asdict(item, dict_factory=core.items_factory)
+    return row
 
 
 def _due(core: SimpleNamespace, value: str | None, current: Any) -> dict[str, Any]:

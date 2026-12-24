@@ -145,7 +145,7 @@ async def test_cancelled_capture_waits_for_writer_before_next_safety_capture(
         assert any(
             r.name == bm.__name__
             and r.levelname == "WARNING"
-            and r.exc_info is not None
+            and r.exc_info
             and isinstance(r.exc_info[1], OSError)
             for r in caplog.records
         ), caplog.text
