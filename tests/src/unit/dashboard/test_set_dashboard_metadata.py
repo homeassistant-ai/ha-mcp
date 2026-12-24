@@ -441,6 +441,20 @@ class TestSetDashboardUrlPathCreationContract:
         assert (await _row(core_client, "floor_plan"))["title"] == "Plan"
         assert (await _row(core_client, "floor-plan"))["title"] == "Original"
 
+    @pytest.mark.usefixtures("lovelace")
+    async def test_a_single_word_path_is_not_taken_for_an_internal_id(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """The dashboard whose id it is was renamed instead."""
+        await _create(core_client, "floor-plan")
+
+        result = await _set_tool(core_client)(
+            url_path="floor_plan", title="New", allow_single_word=True
+        )
+
+        assert (result["action"], result["url_path"]) == ("create", "floor_plan")
+        assert (await _row(core_client, "floor-plan"))["title"] == "Original"
+
     async def test_unreadable_registry_is_not_reported_as_bad_hyphenless_input(
         self, core_client: HomeAssistantClient
     ) -> None:

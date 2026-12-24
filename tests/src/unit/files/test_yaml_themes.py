@@ -353,7 +353,8 @@ class TestThemeEditHandler:
         self, hass: HomeAssistant, tmp_path: Path
     ) -> None:
         """Read as a path, the theme was not found, so replacing or removing
-        it took no backup. A path into a theme still reads that part."""
+        it took no backup; read as either, a new theme's backup held a part of
+        another theme."""
         (tmp_path / "themes").mkdir()
         (tmp_path / "themes" / "dotted.yaml").write_text(
             "my.dotted.theme:\n  primary-color: red\nplain:\n  modes:\n    dark: {}\n"
@@ -365,7 +366,7 @@ class TestThemeEditHandler:
             return (await files(SERVICE_READ_FILE, request))["subtree"]
 
         assert await read("my.dotted.theme") == "primary-color: red\n"
-        assert await read("plain.modes") == "dark: {}\n"
+        assert await read("plain.modes") is None
 
     async def test_theme_empty_name_rejected(self, edit_yaml: EditYaml) -> None:
         result = await edit_yaml(

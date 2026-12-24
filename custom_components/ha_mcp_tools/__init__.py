@@ -2147,7 +2147,7 @@ def _build_edit_yaml_config_handler(
 
 
 def _extract_yaml_views(
-    content: str, yaml_path: str, include_parsed: bool = False
+    content: str, yaml_path: str, include_parsed: bool = False, is_theme: bool = False
 ) -> dict[str, Any]:
     """Return the subtree at ``yaml_path`` as round-trip text and, optionally,
     as JSON-safe parsed data — from a SINGLE parse of ``content``.
@@ -2174,8 +2174,7 @@ def _extract_yaml_views(
         apply_seq_indent(ry, None)
         node: Any = ry.load(StringIO(content))
         # A theme's name is one key of its file, dots included.
-        whole = isinstance(node, dict) and yaml_path in node
-        for seg in (yaml_path,) if whole else yaml_path.split("."):
+        for seg in (yaml_path,) if is_theme else yaml_path.split("."):
             if not isinstance(node, dict) or seg not in node:
                 return views
             node = node[seg]
@@ -2195,17 +2194,6 @@ def _extract_yaml_views(
         )
         return {"subtree": None, "parse_error": f"not valid YAML{where}"}
     return views
-
-
-def _extract_yaml_subtree(content: str, yaml_path: str) -> str | None:
-    """Return the YAML subtree at the dotted ``yaml_path`` as round-trip text.
-
-    Used by ``read_file``'s optional ``yaml_path`` to let ha-mcp's per-edit
-    auto-backup snapshot the prior value of a key before ``edit_yaml_config``
-    changes it (#1579).
-    """
-    subtree: str | None = _extract_yaml_views(content, yaml_path)["subtree"]
-    return subtree
 
 
 def _validate_lovelace_dashboard_path(
@@ -2637,7 +2625,11 @@ async def _shape_read_file_response(
         # be invalid YAML on its own, which would report the key as absent.
         response.update(
             await hass.async_add_executor_job(
-                _extract_yaml_views, full_content, yaml_path, include_parsed
+                _extract_yaml_views,
+                full_content,
+                yaml_path,
+                include_parsed,
+                Path(normalized).parts[0] == "themes",
             )
         )
     return response

@@ -621,6 +621,34 @@ class TestTrigger:
 
 
 @pytest.mark.parametrize(
+    "mode",
+    [
+        {"condition": _DOOR_OPEN, "watch": True},
+        {"trigger": {"trigger": "event", "event_type": "door_bell"}},
+    ],
+    ids=["watch", "trigger"],
+)
+async def test_a_request_cancelled_while_it_stops_listening_does_not_answer(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: dict[str, Any],
+) -> None:
+    socket = await _socket(core_client)
+    release = socket.release_subscription
+    scope = anyio.CancelScope()
+
+    async def cancelled_meanwhile(subscription: int) -> None:
+        scope.cancel()
+        await release(subscription)
+
+    monkeypatch.setattr(socket, "release_subscription", cancelled_meanwhile)
+    with scope:
+        await _eval(core_client, **mode, timeout=1)
+
+    assert scope.cancelled_caught
+
+
+@pytest.mark.parametrize(
     ("mode", "template_advice"),
     [
         ({"template": "{{ 1 }}"}, True),

@@ -2628,7 +2628,9 @@ class DashboardConfigTools:
                 url_path,
                 pre_resolved_from,
                 pre_fetched_dashboards,
-            ) = await self._resolve_set_dashboard_url_path(url_path, action=action)
+            ) = await self._resolve_set_dashboard_url_path(
+                url_path, action=action, literal=bool(allow_single_word)
+            )
 
             if (
                 sum(value is not None for value in (config, python_transform, patch))
@@ -2741,12 +2743,14 @@ class DashboardConfigTools:
             return None
 
     async def _resolve_set_dashboard_url_path(
-        self, url_path: str, *, action: str = "set"
+        self, url_path: str, *, action: str = "set", literal: bool = False
     ) -> tuple[str, str | None, list[dict[str, Any]] | None]:
         """Canonicalize supported dashboard identifiers for the set tool.
 
         Home Assistant itself rejects a new hyphenless ``url_path`` on create;
-        this only maps HA-MCP's aliases onto an existing dashboard.
+        this only maps HA-MCP's aliases onto an existing dashboard. With
+        ``literal`` (a path without a hyphen asked for) no internal ID is looked
+        up: ``floor_plan`` is a path of its own beside ``floor-plan``.
 
         Returns ``(url_path, pre_resolved_from, pre_fetched_dashboards)``:
         ``url_path`` is canonicalized (``"default"`` -> ``"lovelace"``, and an
@@ -2782,7 +2786,7 @@ class DashboardConfigTools:
         # additionally reports only this rewrite.
         pre_resolved_from: str | None = None
         pre_fetched_dashboards: list[dict[str, Any]] | None = None
-        if "-" not in url_path and url_path != "lovelace":
+        if "-" not in url_path and url_path != "lovelace" and not literal:
             resolved, dashboards = await _resolve_dashboard(self._client, url_path)
             if dashboards is None:
                 raise_registry_read_error(action=action, url_path=url_path)

@@ -250,11 +250,17 @@ def _failure_hint(err: Exception, shows: str) -> str:
     return "Check Home Assistant connection and backup availability"
 
 
-def _skip_replayed(queue: asyncio.Queue[dict[str, Any]]) -> None:
+def _skip_replayed(queue: asyncio.Queue[dict[str, Any]]) -> bool:
     """Drop the events Core replays on subscribing: they belong to an earlier
-    operation. Core itself refuses a command while another one runs."""
+    operation. Core itself refuses a command while another one runs.
+
+    True when that operation is still running: its last events follow, up to
+    the ``idle`` Core sends before it takes another command."""
+    running = False
     while not queue.empty():
-        queue.get_nowait()
+        event = queue.get_nowait().get("event") or {}
+        running = running or event.get("manager_state") != "idle"
+    return running
 
 
 async def _generate_backup(
@@ -286,7 +292,7 @@ async def _generate_backup(
     loop = asyncio.get_running_loop()
     started = loop.time()
     try:
-        _skip_replayed(queue)
+        earlier_running = _skip_replayed(queue)
         if name is not None:
             params["name"] = name
         try:
@@ -310,7 +316,7 @@ async def _generate_backup(
                 )
             )
         job_id = job["result"]["backup_job_id"]
-        outcome = await _wait_for_backup(queue, job_id, started, ctx)
+        outcome = await _wait_for_backup(queue, job_id, started, ctx, earlier_running)
     finally:
         await ws_client.release_subscription(sub_id)
     try:
@@ -388,8 +394,11 @@ async def _wait_for_backup(
     job_id: str,
     started: float,
     ctx: Context | None,
+    earlier_running: bool,
 ) -> dict[str, Any]:
     """Return the backup manager's terminal create event, sending heartbeats.
+    With ``earlier_running``, the events up to the first ``idle`` are another
+    operation's.
 
     Heartbeats keep an MCP client from dropping the connection during a long
     backup (#1861).
@@ -420,7 +429,9 @@ async def _wait_for_backup(
                 )
             )
         event = message.get("event") or {}
-        if event.get("manager_state") == "create_backup" and event.get("state") in (
+        if earlier_running:
+            earlier_running = event.get("manager_state") != "idle"
+        elif event.get("manager_state") == "create_backup" and event.get("state") in (
             "completed",
             "failed",
         ):

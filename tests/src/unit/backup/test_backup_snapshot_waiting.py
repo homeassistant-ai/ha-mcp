@@ -9,6 +9,7 @@ tests also cover restore.
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -36,7 +37,8 @@ from .._backup_snapshot_core import (
 )
 from .._backup_snapshot_core import backup_install as backup_install
 from .._backup_snapshot_core import tool_sockets as tool_sockets
-from .._ws_transport import abort_transport
+from .._held_command import held_command
+from .._ws_transport import abort_transport, until
 
 AUTOMATIC = f"Automatic backup {HA_VERSION}"
 NO_ANSWER = [
@@ -251,6 +253,32 @@ class TestTheResult:
 
 
 class TestBusyOrSlow:
+    async def test_a_backup_that_ends_as_this_one_starts_is_not_taken_for_it(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+    ) -> None:
+        """The scheduled backup's end was read as this one's, which still ran:
+        the scheduled one was returned as the new backup."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(agent_ids=["hassio.local"], password=PASSWORD)
+        supervisor.hold = True
+        command = "backup/generate_with_automatic_settings"
+        await backup_install.command(command)
+
+        async with held_command(hass, command) as held:
+            call = asyncio.create_task(create_backup(core_client))
+            await held.reached_by(call)
+            supervisor.release()
+            await hass.async_block_till_done()
+            held.release.set()
+            await until(lambda: len(supervisor.jobs) == 2)
+            assert not call.done()
+            supervisor.release()
+            with pytest.raises(ToolError, match="lists 2 new backups"):
+                await call
+
     async def test_another_running_backup_is_reported_before_starting(
         self,
         hass: HomeAssistant,

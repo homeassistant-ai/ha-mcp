@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Annotated, Any, NoReturn
 
+import anyio.lowlevel
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -399,6 +400,8 @@ class UtilityTools:
             ) from None
         finally:
             await ws.release_subscription(subscription)
+        # The release holds back a cancellation that arrives during it.
+        await anyio.lowlevel.checkpoint()
         return {
             "success": True,
             "condition": condition,
@@ -440,6 +443,7 @@ class UtilityTools:
             ) from None
         finally:
             await ws.release_subscription(subscription)
+        await anyio.lowlevel.checkpoint()
         # Core's event, whole (`variables`, `context`), beside our own keys.
         return {
             "variables": None,
