@@ -320,6 +320,7 @@ class TestNarrowLayout:
             assert box["x"] >= 0
             assert box["x"] + box["width"] <= 320
 
+    @pytest.mark.parametrize("phone", ["de", "ar"], indirect=True)
     @pytest.mark.parametrize("panel", _PANELS)
     def test_no_tab_widens_a_phone(self, phone: Page, panel: str) -> None:
         """Long values and select options must not push a tab sideways."""
@@ -393,14 +394,26 @@ class TestNarrowLayout:
         phone.evaluate("scrollTo(0, 2000)")
 
         assert phone.evaluate("scrollY") == 2000
-        # The strip covers the rows here: hit-testing finds a tab, not a row.
-        assert phone.evaluate(
-            "() => document.elementFromPoint(100, 80).matches('.tab')"
-            " && document.elementFromPoint(100, 20).closest('.header') !== null"
+        # A switch is positioned: without a layer of its own the strip would sit
+        # below it, and without a background the row would show through.
+        assert phone.evaluate("""() => {
+            const control = document.querySelectorAll('.tool .switch')[30];
+            scrollBy(0, control.getBoundingClientRect().top - 70);
+            const box = control.getBoundingClientRect();
+            return document.elementFromPoint(
+                box.x + box.width / 2, box.y + box.height / 2
+            ).closest('.tabs') !== null;
+        }""")
+        assert (
+            phone.locator(".tabs").evaluate(
+                "(strip) => getComputedStyle(strip).backgroundColor"
+            )
+            != "rgba(0, 0, 0, 0)"
         )
 
+        scrolled = phone.evaluate("scrollY")
         phone.locator("#themeToggle").focus()
-        assert phone.evaluate("scrollY") == 2000, "focus in the toolbar scrolled"
+        assert phone.evaluate("scrollY") == scrolled, "focus in the toolbar scrolled"
 
         phone.locator("#tab-server").click()
 

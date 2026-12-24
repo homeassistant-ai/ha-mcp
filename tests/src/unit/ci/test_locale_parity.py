@@ -275,7 +275,7 @@ def _english_tool_sources() -> dict[str, str]:
     """The English tool texts a settings UI catalog translates.
 
     ``en.json`` leaves ``tools`` empty — English for those comes from the tool
-    definitions at runtime — so these 176 strings live in no catalog and the
+    definitions at runtime — so these strings live in no catalog and the
     baseline did not cover them. An edit to a docstring therefore left every
     locale describing the old behaviour with nothing going red:
     ``ha_dev_manage_settings`` gained the Tools/Policies/Backups surfaces and
@@ -939,13 +939,11 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
 def test_settings_catalog_tools_are_translated(locale: str) -> None:
     """Exactness says every tool is present, not that any was translated.
 
-    88 titles and 88 descriptions is the largest translated surface in the
+    Tool titles and descriptions are the largest translated surface in the
     repo, and nothing looked at the values. The exactness rule above also
     obliges every tool-adding PR to touch six languages before it can go
     green, which is pressure toward pasting the English in — this is what
-    notices. nl, pl and sv carry all 176 today; the values #2180 dropped for
-    the sync to rewrite leave de, fr and ru at 169 and es, it and zh-Hans
-    at 175.
+    notices.
     """
     english = _english_tool_texts()
     catalog = _settings_catalog(locale).get("tools", {})
