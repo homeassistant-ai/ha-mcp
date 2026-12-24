@@ -369,6 +369,15 @@ def _refuses(node: ast.AST) -> bool:
     )
 
 
+def _own_name(function: ast.expr) -> str | None:
+    """The name of a called function of this file: ``f(...)`` or ``self.f(...)``."""
+    if isinstance(function, ast.Attribute):
+        owner = function.value
+        own = isinstance(owner, ast.Name) and owner.id in {"self", "cls"}
+        return function.attr if own else None
+    return function.id if isinstance(function, ast.Name) else None
+
+
 def _only_refuses(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     """Whether a call of ``function`` is a refusal: it never returns."""
     branches = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Return)
@@ -626,7 +635,7 @@ class _Scanner(ast.NodeVisitor):
 
     def _refuses_here(self, statement: ast.stmt) -> bool:
         return _refuses(statement) or any(
-            _decorator_name(call.func) in self.refusers
+            _own_name(call.func) in self.refusers
             for call in ast.walk(statement)
             if isinstance(call, ast.Call)
         )

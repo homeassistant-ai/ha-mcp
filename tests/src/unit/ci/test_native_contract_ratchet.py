@@ -321,6 +321,9 @@ def test_single_core_value_literal_is_found(
         "__all__ = ('name_by_user', 'manufacturer')\n",
         _JUDGED_BY_CORE,
         _JUDGED.format(judged="if LIMIT not in known:"),
+        _JUDGED.format(judged="if kind in known:").replace(
+            "        refuse(kind)", "        client.refuse(kind)"
+        ),
     ],
     ids=[
         "own-literal",
@@ -328,6 +331,7 @@ def test_single_core_value_literal_is_found(
         "dunder-all",
         "cores-verdict",
         "constant",
+        "another-objects-method",
     ],
 )
 def test_own_words_and_python_lists_are_not_findings(
