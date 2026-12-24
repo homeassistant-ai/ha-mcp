@@ -631,6 +631,7 @@ async def test_a_volume_step_that_changed_nothing_is_said_so_at_once(
 
     assert devices.targets() == ["media_player.a"]
     assert reply["unconfirmed"] == unconfirmed
+    assert reply["refused"] is False
 
 
 async def test_a_lock_is_confirmed_when_it_is_locked_not_while_it_is_locking(

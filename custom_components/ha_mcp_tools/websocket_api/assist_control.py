@@ -323,7 +323,8 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             if (state := hass.states.get(entity_id)) is not None
         ],
         "unconfirmed": sorted({*call.watched.pending, *_silent(answer, call)}),
-        "refused": not call.watched.reached_action,
+        # Core can refuse every entity of an area and still answer with the area.
+        "refused": bool(call.failed) and not call.watched.reached_action,
         "failed": call.failed,
     }
 
