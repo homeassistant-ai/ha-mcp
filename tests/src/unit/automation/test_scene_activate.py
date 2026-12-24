@@ -38,6 +38,7 @@ from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 from .._command_faults import registry_lookup_failing
 from .._config_dir_yaml import remove_yaml_only_scenes, setup_scenes, write_config_files
 from .._receipt_faults import at_entity_wait
+from .._switched_states import set_up_call_action
 from .._tool_errors import error_body, error_of
 
 _WRITE_MODES = ("config", "python_transform")
@@ -68,10 +69,6 @@ def _disable(hass: HomeAssistant) -> None:
 
 def _lose(hass: HomeAssistant) -> None:
     hass.states.async_set("scene.film_night", "unavailable")
-
-
-def _leave_restored(hass: HomeAssistant) -> None:
-    hass.states.async_set("scene.film_night", "unavailable", {"restored": True})
 
 
 def _tv(hass: HomeAssistant) -> str:
@@ -294,6 +291,7 @@ async def test_activate_an_unavailable_scene_is_entity_unavailable(
 async def test_core_activates_a_scene_through_the_component(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
+    await set_up_call_action(hass)
     await _scene(hass, {"input_boolean.tv": {"state": "on"}})
 
     result = await ConfigSceneTools(component_core_client).ha_config_set_scene(
@@ -309,20 +307,18 @@ async def test_core_activates_a_scene_through_the_component(
     [
         (_disable, "ENTITY_NOT_FOUND", "enabled=True"),
         (_lose, "ENTITY_UNAVAILABLE", "Retry once the integration"),
-        (_leave_restored, "ENTITY_UNAVAILABLE", "ha_remove_entity("),
     ],
-    ids=["disabled", "unavailable", "restored"],
+    ids=["disabled", "unavailable"],
 )
 async def test_a_scene_core_skips_is_not_reported_as_activated(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
     break_scene: Callable[[HomeAssistant], object],
     code: str,
     step: str,
 ) -> None:
     """Core's action tool answers success although it skipped the scene."""
-    monkeypatch.setattr("ha_mcp.tools.scene_checks._SCENE_WRITE_S", 0.05)
+    await set_up_call_action(hass)
     await _scene(hass, {"input_boolean.tv": {"state": "on"}})
     break_scene(hass)
     await hass.async_block_till_done()
@@ -335,6 +331,44 @@ async def test_a_scene_core_skips_is_not_reported_as_activated(
     error = error_of(exc)
     assert error["code"] == code
     assert step in error["suggestions"][0]
+    assert _tv(hass) == "off"
+
+
+async def test_a_scene_core_only_restored_is_unavailable_not_missing(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_call_action(hass)
+    gone = {"id": "gone", "name": "Gone", "entities": {"input_boolean.tv": "on"}}
+    await setup_scenes(hass, [], yaml_only=[gone])
+    await remove_yaml_only_scenes(hass)
+
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(component_core_client).ha_config_set_scene(
+            scene_id="scene.gone", activate=True
+        )
+
+    error = error_of(exc)
+    assert error["code"] == "ENTITY_UNAVAILABLE"
+    assert "ha_remove_entity(entity_id='scene.gone')" in error["suggestions"][0]
+
+
+@pytest.mark.parametrize(
+    "scene_id", ["scene.{{ 'film' }}_night", "scene.film_night,scene.nope"]
+)
+async def test_only_one_literal_scene_is_activated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, scene_id: str
+) -> None:
+    """Core would render the template or split the list, and so activate a scene
+    that a tool policy on ``scene_id`` did not judge."""
+    await set_up_call_action(hass)
+    await _scene(hass, {"input_boolean.tv": {"state": "on"}})
+
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(component_core_client).ha_config_set_scene(
+            scene_id=scene_id, activate=True
+        )
+
+    assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
     assert _tv(hass) == "off"
 
 

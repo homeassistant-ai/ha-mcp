@@ -198,8 +198,8 @@ async def test_a_yaml_scene_whose_entity_is_its_id_is_not_written(
 ) -> None:
     """``yid`` named "Yid" holds ``scene.yid``, live or disabled: a set or
     removal by ``yid`` is refused, saying when it is disabled, and leaves
-    ``scenes.yaml`` as it was. Only a live scene's removal leads with the hint
-    for a ``scene.create`` scene."""
+    ``scenes.yaml`` as it was. The registry knows the scene, so no hint takes it
+    for one ``scene.create`` made."""
     await setup_scenes(
         hass, [], yaml_only=[{"id": "yid", "name": "Yid", "entities": _ON}]
     )
@@ -218,8 +218,7 @@ async def test_a_yaml_scene_whose_entity_is_its_id_is_not_written(
     body = error_body(exc)
     assert body["error"]["code"] == "CONFIG_NOT_FOUND"
     assert ("is disabled" in body["error"]["message"]) is disabled
-    first = body["error"]["suggestions"][0]
-    assert ("scene.create" in first) is (call == "remove" and not disabled)
+    assert "scene.create made it" not in " ".join(body["error"]["suggestions"])
     assert await hass.async_add_executor_job(scenes_yaml.read_text) == before
 
 

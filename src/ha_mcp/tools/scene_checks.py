@@ -19,8 +19,10 @@ from ..client.rest_client import (
 from ..errors import (
     ErrorCode,
     create_entity_not_found_error,
+    create_entity_unavailable_after_dispatch_error,
     create_error_response,
 )
+from ..policy.service_calls import hides_what_it_holds
 from .config_helpers.registry import validate_registry_ids
 from .helpers import (
     raise_tool_error,
@@ -30,10 +32,11 @@ from .helpers import (
 )
 from .no_component import no_component_only
 from .service_calls import ServiceCall, send_service_call, service_call_reply
+from .util_helpers import is_single_entity_target
 
 # Core writes a scene's state before it applies the scene, so a write still
 # missing this long after the call means Core skipped it.
-_SCENE_WRITE_S = 2.0
+_SCENE_WRITE_S = 1.0
 
 
 def scene_body_problems(
@@ -132,7 +135,7 @@ async def category_problems(client: Any, category: str | None) -> list[dict[str,
 
 def raise_problems(problems: list[dict[str, Any]]) -> None:
     """Refuse the call when there are problems: the first one's response, which
-    with several carries every suggestion and lists each under ``problems``."""
+    with several names them all and lists each under ``problems``."""
     if not problems:
         return
     first = problems[0]
@@ -155,6 +158,7 @@ def raise_problems(problems: list[dict[str, Any]]) -> None:
             for p in problems
         ]
         error = {**errors[0], "suggestions": suggestions}
+        error["message"] = "; ".join(e["message"] for e in errors)
         first = {**first, "error": error, "problems": listed}
     raise_tool_error(first)
 
@@ -231,7 +235,12 @@ def _enable_step(entity_id: str) -> str:
 async def turn_on_scene(client: Any, entity_id: str) -> None:
     """Activate the scene with Core's own action tool. Core answers success for
     a scene it does not have or cannot reach; its target resolution and events
-    show both, and either raises."""
+    show both, and either raises.
+
+    Core's tool renders a template and splits a list, and a tool policy judges
+    the ``scene_id`` as written, so only one literal id is sent."""
+    if hides_what_it_holds(entity_id) or not is_single_entity_target(entity_id):
+        raise_tool_error(create_entity_not_found_error(entity_id))
     call = ServiceCall("scene", "turn_on", entity_id=entity_id, confirm=True)
     seen = await send_service_call(client, call, timeout=_SCENE_WRITE_S)
     if seen is None:
@@ -240,6 +249,8 @@ async def turn_on_scene(client: Any, entity_id: str) -> None:
         return
     try:
         service_call_reply(call, seen, lambda states, _targets: (states, []))
+        if seen["not_applicable"]:  # only a restored state, no scene behind it
+            raise_tool_error(create_entity_unavailable_after_dispatch_error(entity_id))
         if not seen["targets"]:  # a hidden scene, which the call left out
             raise_tool_error(create_entity_not_found_error(entity_id))
     except ToolError as refused:
