@@ -182,6 +182,7 @@ def test_a_load_that_fails_after_typing_shows_its_error() -> None:
     ids=["code-mode", "filesystem"],
 )
 def test_switching_a_parent_off_locks_its_nested_row(parent: str, nested: str) -> None:
+    # Only locked rows are left in the page, so a listed one is locked.
     flip = f"""
       document.querySelector('[name="feature:{parent}"]').click();
       document.querySelectorAll('.feature-row:not(.dimmed)').forEach(row => row.remove());

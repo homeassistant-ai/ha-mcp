@@ -92,7 +92,8 @@ function applyServerSearch() {
     if (row.matches('.feature-row, .adv-row') && !row.querySelector('.feature-name, .adv-name')) return;
     const match = row.textContent.toLowerCase().includes(q);
     row.classList.toggle('hidden', !match);
-    // A match keeps the toggles it is nested under in view.
+    // A match keeps the toggles it is nested under in view. Rows directly under
+    // a non-beta toggle count as depth 2 too; forEach skips the empty slot.
     const depth = row.matches('.beta-sub') ? 1 : row.matches('[class*="-sub"]') ? 2 : 0;
     parents.length = depth;
     if (match) parents.forEach(parent => parent.classList.remove('hidden'));

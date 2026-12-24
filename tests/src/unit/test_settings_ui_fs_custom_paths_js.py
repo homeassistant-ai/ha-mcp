@@ -1,6 +1,8 @@
-"""Custom-paths save on the settings page when the answer is not JSON."""
+"""The custom-paths editor on the settings page."""
 
 from __future__ import annotations
+
+import json
 
 import pytest
 
@@ -34,3 +36,49 @@ def test_save_names_the_status_of_a_proxy_error_page(
 
     assert f"Save failed (HTTP {status})" in result.dom
     assert "SyntaxError" not in result.dom
+
+
+@pytest.mark.parametrize(
+    ("step", "expected"),
+    [("", "www\ntyped"), ("await saveFsCustomPaths();", "www")],
+    ids=["unsaved", "saved"],
+)
+def test_a_rerender_keeps_only_unsaved_paths(
+    step: str, expected: str, settings_script: str
+) -> None:
+    flags = {
+        name: {"value": True, "origin": "default", "editable": True, "type": "bool"}
+        for name in (
+            "enable_beta_features",
+            "enable_code_mode",
+            "enable_filesystem_tools",
+        )
+    }
+    result = run_script(
+        settings_script,
+        initial_html=MIN_DOM,
+        fetch_map={
+            **DEFAULT_FETCHES,
+            "/api/settings/features": {
+                "json": {
+                    "flags": flags,
+                    "beta_sub_flags": ["enable_code_mode", "enable_filesystem_tools"],
+                }
+            },
+            "/api/settings/fs-custom-paths": {
+                "json": {"success": True, "available": True, "paths": ["www"]}
+            },
+        },
+        invoke=f"""
+            await new Promise(r => setTimeout(r, 300));
+            const editor = () => document.getElementById('fsCustomPathsInput');
+            editor().value = 'www\\ntyped';
+            editor().dispatchEvent(new Event('input'));
+            {step}
+            document.querySelector('[name="feature:enable_code_mode"]').click();
+            console.log('editor', JSON.stringify(editor().value));
+        """,
+    )
+
+    logged = next(e["args"] for e in result.console if e["args"][0] == "editor")
+    assert json.loads(logged[1]) == expected
