@@ -416,11 +416,11 @@ async def test_a_handler_warning_and_the_safety_warning_reach_the_tool_together(
     with the one about the safety snapshot, each once."""
     assert await async_setup_component(hass, "zone", {})
     zone = {"name": "Work", "latitude": 40.0, "longitude": -74.0, "radius": 100}
-    created = await core_client.send_websocket_message({"type": "zone/create", **zone})
-    zone_id = created["result"]["id"]
+    created = await core_client.run_ws_command({"type": "zone/create", **zone})
+    zone_id = created["id"]
     snapshot = await snapshot_manager.maybe_snapshot("zone", zone_id, force=True)
     assert snapshot is not None
-    await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "zone/update", "zone_id": zone_id, **zone, "icon": "mdi:briefcase"}
     )
 

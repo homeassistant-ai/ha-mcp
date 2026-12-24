@@ -26,7 +26,7 @@ list shape, not a non-zero count, for the same reason). Fabricating a repair
 purely for this test (e.g. importing ``issue_registry`` and calling
 ``async_create_issue`` directly against the test container) would be testing
 a hand-rolled fixture, not the feature — and ``repairs/ignore_issue`` shares
-the exact ``send_websocket_message`` dispatch path already exercised by the
+the exact ``collect_ws_command`` dispatch path already exercised by the
 ``repairs/list_issues`` round-trip below and covered param-wise (mutual
 exclusion, empty command, ha_mcp_tools refusal, backend-failure
 propagation) by

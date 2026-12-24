@@ -15,7 +15,11 @@ from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.exceptions import http_failure_status
+from ..client.exceptions import (
+    TemplateRenderError,
+    TemplateRenderTimeout,
+    http_failure_status,
+)
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
@@ -32,13 +36,13 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from .core_refusals import refusal_code
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
     raise_tool_error,
-    ws_failure_code,
 )
 from .tool_hints import read_only_hints
 
@@ -82,9 +86,7 @@ def _raise_refusal(
     is_config = exc.code in _CONFIG_REFUSALS
     raise_tool_error(
         create_error_response(
-            ErrorCode.VALIDATION_FAILED
-            if is_config
-            else ws_failure_code({"error_code": exc.code}),
+            ErrorCode.VALIDATION_FAILED if is_config else refusal_code(exc),
             core_error_message(exc),
             context={**context, "ha_error_code": exc.code},
             suggestions=config_suggestions if is_config else None,
@@ -93,13 +95,13 @@ def _raise_refusal(
 
 
 def _render_outcome(
-    error: str,
+    failure: TemplateRenderError | TemplateRenderTimeout,
     report_errors: bool,
-    result: dict[str, Any],
     diagnosis: dict[str, Any] | None,
 ) -> tuple[str, bool]:
     """The error to report for a failed render, and whether it timed out."""
-    if not result.get("no_verdict"):
+    error = str(failure)
+    if isinstance(failure, TemplateRenderError):
         return error, False
     # HA sent no verdict. With report_errors it always sends one, so the render
     # outran the wait; without it, silence is how HA answers a failed render.
@@ -198,23 +200,13 @@ class UtilityTools:
         if variables is not None:
             message["variables"] = variables
 
-        result = await self._client.send_websocket_message(message)
-
-        if result.get("success"):
-            response: dict[str, Any] = {
-                "success": True,
-                "template": template,
-                "result": result.get("result"),
-                "listeners": result.get("listeners", {}),
-            }
-            if result.get("warnings"):
-                response["warnings"] = result["warnings"]
-            return response
-
-        await self._raise_render_failure(
-            template, variables, strict, timeout, report_errors, result
-        )
-        raise AssertionError("unreachable: _raise_render_failure always raises")
+        try:
+            rendered = await self._client.run_ws_command(message)
+        except (TemplateRenderError, TemplateRenderTimeout) as failure:
+            await self._raise_render_failure(
+                template, variables, strict, timeout, report_errors, failure
+            )
+        return {"success": True, "template": template, **rendered}
 
     async def _raise_render_failure(
         self,
@@ -223,33 +215,24 @@ class UtilityTools:
         strict: bool,
         timeout: int,
         report_errors: bool,
-        result: dict[str, Any],
+        failure: TemplateRenderError | TemplateRenderTimeout,
     ) -> NoReturn:
-        reported = result.get("error")
-        error = reported if isinstance(reported, str) else "Template evaluation failed"
         context: dict[str, Any] = {"template": template}
-        if result.get("error_code"):
-            context["ha_error_code"] = result["error_code"]
-        if result.get("warnings"):
-            context["warnings"] = result["warnings"]
+        if isinstance(failure, TemplateRenderError):
+            context["ha_error_code"] = failure.code
+        if failure.warnings:
+            context["warnings"] = failure.warnings
 
-        if result.get("client_error"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    error,
-                    context=context,
-                    suggestions=["Check Home Assistant WebSocket connection"],
-                )
-            )
-        if result.get("error_code") == "template_error" and render_timed_out(
-            error, timeout
+        if (
+            isinstance(failure, TemplateRenderError)
+            and failure.code == "template_error"
+            and render_timed_out(str(failure), timeout)
         ):
             # A second render would only time out again.
             raise_tool_error(
                 create_error_response(
                     ErrorCode.TIMEOUT_OPERATION,
-                    error,
+                    str(failure),
                     context=context,
                     suggestions=TEMPLATE_TIMEOUT_SUGGESTIONS,
                 )
@@ -264,7 +247,7 @@ class UtilityTools:
             # own error is a note on it and never replaces it.
             diagnosis = None
             unavailable = f"line lookup failed: {extract_tool_error_message(failed)}"
-        error, timed_out = _render_outcome(error, report_errors, result, diagnosis)
+        error, timed_out = _render_outcome(failure, report_errors, diagnosis)
         if diagnosis is not None and isinstance(diagnosis.get("line"), int):
             context["line"] = diagnosis["line"]
             if diagnosis.get("source_line"):

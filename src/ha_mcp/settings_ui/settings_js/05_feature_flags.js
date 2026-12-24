@@ -37,7 +37,7 @@ const FEATURE_META = {
   },
   enable_strict_mandatory_bps: {
     label: "Strict best-practices mode",
-    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the six best-practice write tools (automations, scripts, scenes, helpers, dashboards, raw YAML) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
+    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the tools it covers (automations, scripts, scenes, helpers, dashboards, raw YAML, service calls and Assist management, except the ones taken out below) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
   },
   enable_beta_features: {
     label: "Enable beta features (master)",
@@ -470,10 +470,44 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
   });
 }
 
+// A ticked box per tool in ``f.options``. The setting holds the unticked ones,
+// comma-joined, so a tool added to the list later starts ticked. A reload
+// rebuilds the list, and an unsaved edit wins over the loaded value.
+function toolChecklist(f, legendText) {
+  const value = String(_advancedDirty[f.field] ?? f.value ?? '');
+  const unticked = new Set(value.split(/[,\n]/).map(s => s.trim()).filter(Boolean));
+  const group = document.createElement('fieldset');
+  group.className = 'tool-checklist';
+  group.dataset.advField = f.field;
+  const legend = document.createElement('legend');
+  legend.className = 'visually-hidden';
+  legend.textContent = legendText;
+  group.appendChild(legend);
+  f.options.forEach(name => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = `adv:${f.field}:${name}`;
+    input.checked = !unticked.has(name);
+    if (!f.editable) input.dataset.readonly = '';
+    input.addEventListener('change', () => {
+      if (input.checked) unticked.delete(name);
+      else unticked.add(name);
+      commitAdvancedEdit(f.field, f.options.filter(o => unticked.has(o)).join(','));
+    });
+    const code = document.createElement('code');
+    code.textContent = name;
+    label.append(input, code);
+    group.appendChild(label);
+  });
+  return group;
+}
+
 // Shared renderer for non-bool sub-rows that live in ADVANCED_SETTINGS_FIELDS
 // but render nested under a feature toggle (code-mode numerics under
 // enable_code_mode, extra YAML write keys under enable_yaml_config_editing,
-// extra redacted app option keys under redact_secrets).
+// extra redacted app option keys under redact_secrets, the gated tools under
+// strict best-practices mode).
 // They save through commitAdvancedEdit rather than saveFeatureFlag, which is
 // why renderSubFlagRows (checkbox-only) cannot serve them.
 function renderAdvancedSubRows() {
@@ -482,6 +516,8 @@ function renderAdvancedSubRows() {
   renderAdvancedSubSection('beta_yamlkeys', 'yaml-packages-sub', 'enable_beta_features enable_yaml_config_editing');
   // Extra app option keys to redact (#2843).
   renderAdvancedSubSection('redact_keys', 'redact-sub', 'redact_secrets');
+  // The tools strict mode covers (#3517), nested one level deeper.
+  renderAdvancedSubSection('strict_bps', 'strict-tools-sub', 'enable_mandatory_bps enable_strict_mandatory_bps');
   applyNestedLocks();
 }
 
@@ -500,7 +536,7 @@ function renderAdvancedSubSection(section, cssClass, gates) {
     row.dataset.gates = gates;
     row.dataset.section = section;
     const multiline = LIST_EDITOR_FIELDS.has(f.field);
-    if (multiline) row.classList.add('list-editor');
+    if (multiline || f.options) row.classList.add('list-editor');
 
     const info = document.createElement('div');
     info.className = 'feature-info';
@@ -542,6 +578,14 @@ function renderAdvancedSubSection(section, cssClass, gates) {
 
     const control = document.createElement('div');
     control.className = 'feature-control';
+    row.appendChild(info);
+    row.appendChild(control);
+    last.after(row);
+    last = row;
+    if (f.options) {
+      control.appendChild(toolChecklist(f, meta.label));
+      return;
+    }
     let inputEl;
     if (multiline) {
       inputEl = document.createElement('textarea');
@@ -572,11 +616,6 @@ function renderAdvancedSubSection(section, cssClass, gates) {
       commitAdvancedEdit(f.field, v);
     });
     control.appendChild(inputEl);
-
-    row.appendChild(info);
-    row.appendChild(control);
-    last.after(row);
-    last = row;
   });
 }
 
@@ -604,6 +643,7 @@ async function commitFeatureFlag(control, fieldName, value) {
   // Also while a later save is still pending.
   control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
   applyNestedLocks();
+  if (saved && ['enable_mandatory_bps', ...MANDATORY_BPS_SUB_FLAGS].includes(fieldName)) refreshBpsLock();
   return saved;
 }
 

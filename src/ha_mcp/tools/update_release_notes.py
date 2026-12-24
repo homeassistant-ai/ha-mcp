@@ -7,7 +7,10 @@ from typing import Any
 
 import httpx
 
-from ..client.exceptions import HomeAssistantConnectionError
+from ..client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
@@ -98,24 +101,23 @@ async def release_notes_fields(
     Core's refusal (other than having no notes) as ``release_notes_error``.
     Notes past the limit come one page at a time, from ``offset`` (``_paged``).
     """
-    reply = await _core_release_notes(client, entity_id, language)
     fields: dict[str, Any] = {}
-    if reply and reply.get("success"):
-        fields.update(entity_release_notes(reply["result"], offset))
-        # A page past the end is empty, yet the notes are Core's.
-        if reply["result"].get("release_notes"):
-            return {**fields, "release_notes_source": "websocket"}
-        del fields["release_notes"]
+    try:
+        answer = await _core_release_notes(client, entity_id, language)
+    except HomeAssistantCommandError as refusal:
+        if refusal.code not in _NO_NOTES_CODES:
+            fields["release_notes_error"] = {
+                "code": refusal.code,
+                "message": core_error_message(refusal),
+            }
+    else:
+        if answer:
+            fields.update(entity_release_notes(answer, offset))
+            # A page past the end is empty, yet the notes are Core's.
+            if answer.get("release_notes"):
+                return {**fields, "release_notes_source": "websocket"}
+            del fields["release_notes"]
 
-    if (
-        reply
-        and not reply.get("success")
-        and reply.get("error_code") not in _NO_NOTES_CODES
-    ):
-        fields["release_notes_error"] = {
-            "code": reply.get("error_code"),
-            "message": core_error_message(reply.get("error", "")),
-        }
     release_url = attributes.get("release_url")
     core_version = attributes.get("latest_version") if is_core else None
     problems: list[str] = []
@@ -131,17 +133,18 @@ async def release_notes_fields(
 async def _core_release_notes(
     client: Any, entity_id: str, language: str | None
 ) -> dict[str, Any] | None:
-    """Read the release notes in the requested language."""
+    """Core's release notes in the requested language, None when it did not
+    answer; its refusal raises."""
     message = {"type": "update/release_notes", "entity_id": entity_id}
     try:
-        reply: dict[str, Any] = await client.send_websocket_message(
+        answer: dict[str, Any] = await client.run_ws_command(
             message if language is None else {**message, "language": language},
             expected_error_codes=_ANSWERED_CODES,
         )
     except HomeAssistantConnectionError as e:
         logger.debug(f"update/release_notes unanswered for {entity_id}: {e}")
         return None
-    return reply
+    return answer
 
 
 def _hint(release_url: str | None, problems: list[str]) -> str:

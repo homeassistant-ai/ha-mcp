@@ -32,6 +32,7 @@ AdvancedSection = Literal[
     "beta_codemode",
     "beta_yamlkeys",
     "redact_keys",
+    "strict_bps",
     "developer",
 ]
 

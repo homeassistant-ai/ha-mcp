@@ -33,6 +33,7 @@ from pytest_homeassistant.common import (
 from ha_mcp.client.rest_client import (
     NON_ADMIN_TOKEN_WARNING,
     HomeAssistantClient,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
@@ -241,22 +242,27 @@ class TestRefusals:
         await _assert_is_cores_refusal(
             core_client, result["error"], entry.entry_id, 404
         )
-        assert result["error"].endswith(
-            "; diagnostics/get for undiagnosed: Domain not supported"
-        )
         assert "handlers" not in result
         assert not [
             record
             for record in caplog.records
             if record.name.startswith("ha_mcp") and record.levelno >= logging.WARNING
         ]
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {"type": "diagnostics/get", "domain": "undiagnosed"}
+            )
+        assert result["error"].endswith(
+            "; diagnostics/get for undiagnosed: Domain not supported "
+            f"(Core code: {refused.value.code})"
+        )
 
     async def test_a_socket_lost_after_cores_404_is_named_beside_it(
         self, core_client: HomeAssistantClient, diagnosed: Diagnosed
     ) -> None:
         with patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             side_effect=HomeAssistantConnectionError("socket down"),
         ):
             result = await fetch_integration_diagnostics(

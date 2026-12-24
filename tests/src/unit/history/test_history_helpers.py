@@ -34,8 +34,8 @@ async def _window_sent_to_core(
     assert await async_setup_component(hass, "history", {})
     with patch.object(
         core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=core_client.run_ws_command),
     ) as send:
         await tools_history.HistoryTools(core_client).ha_get_history(
             entity_ids="sensor.temp", **kwargs

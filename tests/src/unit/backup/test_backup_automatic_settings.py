@@ -21,6 +21,7 @@ from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
 )
 from ha_mcp.config import Settings
@@ -81,9 +82,10 @@ async def test_core_refusal_comes_back_with_its_text_and_stores_nothing(
     with pytest.raises(ToolError) as exc_info:
         await configure(core_client, backup_settings=settings)
 
-    reply = await core_client.send_websocket_message({"type": UPDATE, **settings})
-    assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
-    assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": UPDATE, **settings})
+    assert core_error_message(refused.value) in error_of(exc_info)["message"]
+    assert error_body(exc_info)["ha_error_code"] == refused.value.code
     assert await stored(backup_install) == before
 
 
@@ -112,7 +114,7 @@ async def test_a_change_that_was_never_sent_cannot_have_been_applied(
     await backup_install.core()
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantCommandNotSent("no connection")),
     )
 

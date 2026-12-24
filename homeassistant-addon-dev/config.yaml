@@ -1,6 +1,6 @@
 name: "Home Assistant MCP Server (Dev)"
 description: "Development channel - AI assistant integration via MCP (unstable)"
-version: "10.0.0.dev4213"
+version: "10.0.0.dev4224"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
 # Level with hacs.json: Supervisor offers no install or update below it.
@@ -46,6 +46,7 @@ options:
   ipv6_allowed_networks: ""
   enable_mandatory_bps: true
   enable_strict_mandatory_bps: true
+  strict_bps_ungated_tools: ""
   enable_yaml_config_editing: false
   enable_yaml_edit_confirm: true
   enable_yaml_packages_automation: false
@@ -84,6 +85,7 @@ schema:
   ipv6_allowed_networks: str?
   enable_mandatory_bps: bool?
   enable_strict_mandatory_bps: bool?
+  strict_bps_ungated_tools: str?
   enable_yaml_config_editing: bool?
   enable_yaml_edit_confirm: bool?
   enable_yaml_packages_automation: bool?

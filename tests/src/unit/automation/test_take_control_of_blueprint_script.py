@@ -65,11 +65,11 @@ async def _scripts(hass: HomeAssistant, script: dict[str, Any]) -> None:
 
 @pytest.fixture
 async def tools(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> ConfigScriptTools:
     """The script tools over a blueprint script."""
     await _scripts(hass, _BLUEPRINT_SCRIPT)
-    return ConfigScriptTools(core_client)
+    return ConfigScriptTools(component_core_client)
 
 
 async def _stored(client: HomeAssistantClient) -> dict[str, Any]:
@@ -85,11 +85,11 @@ def _spy_upsert(client: HomeAssistantClient) -> Any:
 
 
 async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
-    tools: ConfigScriptTools, core_client: HomeAssistantClient
+    tools: ConfigScriptTools, component_core_client: HomeAssistantClient
 ) -> None:
     """The stored script is Core's rendering of its own inputs, including the
     blueprint's ``mode``, and no longer references the blueprint."""
-    rendered = await core_client.run_ws_command(
+    rendered = await component_core_client.run_ws_command(
         {
             "type": "blueprint/substitute",
             "domain": "script",
@@ -98,14 +98,14 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
         }
     )
 
-    with _spy_upsert(core_client) as upsert:
+    with _spy_upsert(component_core_client) as upsert:
         result = await tools.ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, wait=False
         )
 
     assert result["success"] is True
     upsert.assert_awaited_once()
-    stored = await _stored(core_client)
+    stored = await _stored(component_core_client)
     assert "use_blueprint" not in stored
     assert stored["mode"] == "queued"
     expected = rendered["substituted_config"]
@@ -113,14 +113,14 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
 
 
 async def test_labels_survive_the_conversion(
-    tools: ConfigScriptTools, core_client: HomeAssistantClient
+    tools: ConfigScriptTools, component_core_client: HomeAssistantClient
 ) -> None:
     """The script keeps its own name rather than taking the blueprint's."""
     await tools.ha_config_set_script(
         script_id=_SID, take_control_of_blueprint=True, wait=False
     )
 
-    stored = await _stored(core_client)
+    stored = await _stored(component_core_client)
     assert stored["alias"] == "Notify on door"
     assert stored["description"] == "written by a human, must survive"
 
@@ -134,12 +134,12 @@ async def test_response_names_the_blueprint(tools: ConfigScriptTools) -> None:
 
 
 async def test_refuses_a_script_that_uses_no_blueprint(
-    hass: HomeAssistant, core_client: HomeAssistantClient
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     await _scripts(hass, {"alias": "Hand written", "sequence": [{"delay": 1}]})
 
-    with _spy_upsert(core_client) as upsert, pytest.raises(ToolError) as exc:
-        await ConfigScriptTools(core_client).ha_config_set_script(
+    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+        await ConfigScriptTools(component_core_client).ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, wait=False
         )
 
@@ -157,10 +157,10 @@ async def test_refuses_a_script_that_uses_no_blueprint(
 )
 async def test_refuses_to_combine_with_another_write_mode(
     tools: ConfigScriptTools,
-    core_client: HomeAssistantClient,
+    component_core_client: HomeAssistantClient,
     extra: dict[str, Any],
 ) -> None:
-    with _spy_upsert(core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
         await tools.ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, **extra
         )
@@ -170,7 +170,7 @@ async def test_refuses_to_combine_with_another_write_mode(
 
 
 async def test_a_concurrent_edit_between_read_and_write_is_caught(
-    tools: ConfigScriptTools, core_client: HomeAssistantClient
+    tools: ConfigScriptTools, component_core_client: HomeAssistantClient
 ) -> None:
     """Take control locks the write against the config it actually read.
 
@@ -191,7 +191,7 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
 
     with (
         patch.object(config_view, "load_yaml", read_after_another_writer),
-        _spy_upsert(core_client) as upsert,
+        _spy_upsert(component_core_client) as upsert,
         pytest.raises(ToolError) as exc,
     ):
         await tools.ha_config_set_script(
@@ -200,4 +200,4 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
 
     assert "conflict" in error_of(exc)["message"]
     upsert.assert_not_awaited()
-    assert (await _stored(core_client))["alias"] == "renamed by someone else"
+    assert (await _stored(component_core_client))["alias"] == "renamed by someone else"

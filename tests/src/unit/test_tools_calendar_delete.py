@@ -2,9 +2,9 @@
 
 ``calendar.delete_event`` is not a REST service — delete lives exclusively on
 the WebSocket command ``calendar/event/delete``, routed through the shared
-pooled client (``client.send_websocket_message``). A refused command comes
-back as ``{"success": False}`` with Core's error code, which decides the
-tool's error code.
+pooled client (``client.run_ws_command``). A refused command raises
+``HomeAssistantCommandError`` with Core's code, which decides the tool's error
+code.
 
 The tool runs on the server's own client against a real ``hass`` whose
 ``calendar.test`` is Core's Local Calendar; what a delete removed is read back
@@ -48,10 +48,8 @@ async def ws(
 def _spy(
     client: HomeAssistantClient,
 ) -> AbstractContextManager[MagicMock | AsyncMock]:
-    """A spy on the client's WebSocket bridge; Core still answers."""
-    return patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    )
+    """A spy on the client's WebSocket commands; Core still answers."""
+    return patch.object(client, "run_ws_command", wraps=client.run_ws_command)
 
 
 async def test_delete_routes_via_pooled_websocket(

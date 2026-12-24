@@ -36,7 +36,7 @@ from pytest_homeassistant.common import (
 )
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import (
@@ -177,17 +177,18 @@ async def test_a_domain_core_cannot_reload_is_refused_with_the_ones_it_can(
     """An integration that is not loaded has no reload service: Core refuses
     the call, and its list of services says which domains do."""
     async_mock_service(hass, "automation", "reload")
-    reply = await core_client.send_websocket_message(
-        {"type": "call_service", "domain": "group", "service": "reload"}
-    )
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(
+            {"type": "call_service", "domain": "group", "service": "reload"}
+        )
     calls = _service_calls(hass)
 
     with pytest.raises(ToolError) as excinfo:
         await SystemTools(core_client).ha_reload_core(target="group")
 
     response = json.loads(str(excinfo.value))
-    assert response["ha_error_code"] == reply["error_code"]
-    assert core_error_message(reply["error"]) in response["error"]["message"]
+    assert response["ha_error_code"] == refused.value.code
+    assert core_error_message(refused.value) in response["error"]["message"]
     assert {"all", "core", "themes", "custom_templates", "automation"} <= set(
         response["valid_targets"]
     )

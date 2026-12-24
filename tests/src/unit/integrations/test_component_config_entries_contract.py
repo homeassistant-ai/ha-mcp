@@ -192,8 +192,8 @@ async def test_subentries_are_cores_own_list(
     resp = await tools.ha_get_integration(entry_id="cfg1", include_subentries=True)
 
     core = await client.list_config_subentries("cfg1")
-    assert len(core["result"]) == resp["subentry_count"] == 1
-    assert resp["subentries"] == core["result"]
+    assert len(core) == resp["subentry_count"] == 1
+    assert resp["subentries"] == core
     assert "SUBSECRET" not in str(resp)
     # Lifted off the entry, not left nested in it.
     assert "subentries" not in resp["entry"]

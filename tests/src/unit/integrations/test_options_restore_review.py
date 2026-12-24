@@ -38,12 +38,13 @@ from ha_mcp.tools.config_entry_flow import (
 
 DOMAIN = "restore_review"
 
-# The form every scenario's flow shows: two sections, neither declaring a field.
+# The form every scenario's flow shows: two sections, one declaring a field.
 FORM = probatio.Schema(
     {
         probatio.Required("state"): str,
         probatio.Optional("additional_options"): section(
-            probatio.Schema({}), {"collapsed": True}
+            probatio.Schema({probatio.Optional("availability"): str}),
+            {"collapsed": True},
         ),
         probatio.Optional("secret_marker_section"): section(probatio.Schema({})),
     }
@@ -141,13 +142,17 @@ async def _cancel_during_submit(client: HomeAssistantClient, entry_id: str) -> N
         held["release"].set()
 
 
-@pytest.mark.parametrize("scenario", ["unsupported", "validation"])
-async def test_nested_restore_fields_preserve_only_fully_safe_paths(
+@pytest.mark.parametrize(
+    ("scenario", "named"),
+    [("unsupported", ()), ("validation", ("additional_options.availability",))],
+)
+async def test_only_a_field_the_form_declares_is_named(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     review_integration: None,
     caplog: pytest.LogCaptureFixture,
     scenario: str,
+    named: tuple[str, ...],
 ) -> None:
     entry = _entry(hass, scenario)
     config: dict[str, Any] = {"state": "secret-marker-template"}
@@ -174,8 +179,8 @@ async def test_nested_restore_fields_preserve_only_fully_safe_paths(
     ):
         await _restore(core_client, entry.entry_id, config)
 
-    assert caught.value.fields == ("additional_options.availability",)
-    assert "additional_options.availability" in str(caught.value)
+    assert caught.value.fields == named
+    assert all(field in str(caught.value) for field in named)
     assert "secret_marker" not in str(caught.value) + caplog.text
     assert "secret-marker" not in str(caught.value) + caplog.text
     submit.assert_not_awaited()

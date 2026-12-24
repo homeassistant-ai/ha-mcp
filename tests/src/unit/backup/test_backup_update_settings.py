@@ -19,7 +19,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+)
 from ha_mcp.config import Settings
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_service import ServiceTools
@@ -59,9 +62,7 @@ def hassio_entry(hass: HomeAssistant, **options: Any) -> ConfigEntry:
 
 async def core_settings(client: HomeAssistantClient) -> Any:
     """The settings Core's ``info`` answers now."""
-    reply = await client.send_websocket_message({"type": INFO})
-    assert reply["success"], reply
-    return reply["result"]
+    return await client.run_ws_command({"type": INFO})
 
 
 async def configure(client: HomeAssistantClient, settings: Any) -> Any:
@@ -113,9 +114,10 @@ async def test_core_refusal_comes_back_with_its_text_and_stores_nothing(
     with pytest.raises(ToolError) as exc_info:
         await configure(core_client, settings)
 
-    reply = await core_client.send_websocket_message({"type": UPDATE, **settings})
-    assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
-    assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": UPDATE, **settings})
+    assert error_body(exc_info)["ha_error_code"] == refused.value.code
+    assert core_error_message(refused.value) in error_of(exc_info)["message"]
     assert error_of(exc_info)["code"] == "VALIDATION_INVALID_PARAMETER"
     assert entry.options == before
 
@@ -157,14 +159,15 @@ async def test_configure_without_a_supervisor_passes_on_cores_refusal(
 ) -> None:
     """Core registers the settings commands only with its hassio integration."""
     settings = {"core_backup_before_update": True}
-    reply = await core_client.send_websocket_message({"type": UPDATE, **settings})
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": UPDATE, **settings})
 
     with pytest.raises(ToolError) as exc_info:
         await configure(core_client, settings)
 
     assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
-    assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
-    assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
+    assert core_error_message(refused.value) in error_of(exc_info)["message"]
+    assert error_body(exc_info)["ha_error_code"] == refused.value.code
 
 
 async def test_a_user_core_does_not_answer_is_told_who_may(
@@ -181,11 +184,12 @@ async def test_a_user_core_does_not_answer_is_told_who_may(
     with pytest.raises(ToolError) as exc_info:
         await configure(read_only_client, {"core_backup_before_update": True})
 
-    reply = await read_only_client.send_websocket_message(
-        {"type": UPDATE, "core_backup_before_update": True}
-    )
-    assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
-    assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await read_only_client.run_ws_command(
+            {"type": UPDATE, "core_backup_before_update": True}
+        )
+    assert error_body(exc_info)["ha_error_code"] == refused.value.code
+    assert core_error_message(refused.value) in error_of(exc_info)["message"]
     assert error_of(exc_info)["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert "Home Assistant app" in error_of(exc_info)["message"]
     assert entry.options["core_backup_before_update"] is False

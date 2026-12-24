@@ -56,7 +56,7 @@ async def fetch_flow_strings(
     ships no strings) so a caller can say so.
     """
     try:
-        result = await client.send_websocket_message(
+        translations = await client.run_ws_command(
             {
                 "type": "frontend/get_translations",
                 "language": language,
@@ -67,12 +67,8 @@ async def fetch_flow_strings(
     except Exception:
         logger.warning("translations for %s failed", domain, exc_info=True)
         return None
-    if not isinstance(result, dict) or result.get("success") is False:
-        logger.warning("translations for %s failed: %s", domain, result)
-        return None
-    payload = result.get("result") or result
-    resources = payload.get("resources") if isinstance(payload, dict) else None
-    return resources if isinstance(resources, dict) else {}
+    resources: dict[str, Any] = translations["resources"]
+    return resources
 
 
 def _filled(text: str, placeholders: Mapping[str, Any] | None) -> str:

@@ -114,7 +114,7 @@ async def test_unreachable_home_assistant_keeps_every_failed_probe_visible(
         ),
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
         ),
     ):

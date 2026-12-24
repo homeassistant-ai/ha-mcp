@@ -24,6 +24,7 @@ from freezegun.api import FrozenDateTimeFactory
 from ha_mcp import llm_exposure
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.tools import Tool
+from ha_mcp.config import reset_global_settings
 from ha_mcp.llm_exposure import (
     LLM_API_CONFIG_KEY,
     META_EXPOSED_KEY,
@@ -41,6 +42,8 @@ from ha_mcp.policy.persistence import save_policy
 from ha_mcp.settings_ui import save_tool_config
 from ha_mcp.transforms import DEFAULT_PINNED_TOOLS
 from ha_mcp.utils.data_paths import get_data_dir
+
+from ._tools_config_automations_core import require_vendored_skills
 
 # Longer than any coalescing window the middleware may use for its settings
 # reads, so the next listing must read the files again.
@@ -73,6 +76,22 @@ class TestDefaults:
             "ha_get_state", set(), {"ha_get_state": False}
         )
         assert not effective_llm_api_exposed("ha_restart", set(), {"ha_restart": "yes"})
+
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_a_hidden_skill_guide_is_offered_while_strict_mode_needs_it(
+        self, monkeypatch: pytest.MonkeyPatch, strict: bool
+    ) -> None:
+        """An agent was refused every gated tool and sent to a guide it was
+        not offered."""
+        require_vendored_skills()
+        monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", str(strict).lower())
+        reset_global_settings()
+
+        exposed = effective_llm_api_exposed(
+            "ha_get_skill_guide", set(), {"ha_get_skill_guide": False}
+        )
+
+        assert exposed is strict
 
 
 class TestOverridesLoading:

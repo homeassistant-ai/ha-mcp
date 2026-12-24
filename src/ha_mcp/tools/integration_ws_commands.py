@@ -15,6 +15,7 @@ from typing import Any, NoReturn
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -23,17 +24,16 @@ from ..read_only import WS_READS
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain, refuse_component_entry
 from .core_contract import command_payload, integration_commands, transport_keys
+from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
+    core_error_message,
     extract_tool_error_message,
-    raise_core_refusal,
     raise_tool_error,
-    ws_failure_code,
 )
 from .util_helpers import (
     raw_ws_refusal,
     refuse_redacted_values,
-    websocket_error_message,
 )
 
 logger = logging.getLogger(__name__)
@@ -404,9 +404,15 @@ async def _refuse_own_matter_fabric(
     if timeout is not None:
         read["_wait_timeout"] = timeout
     try:
-        diagnostics = await client.send_websocket_message(read)
+        diagnostics = await client.run_ws_command(read)
     except HomeAssistantCommandNotSent:
         raise
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            "matter/node_diagnostics failed, so the fabric removal was not sent",
+            refusal,
+            context,
+        )
     except HomeAssistantConnectionError as lost:
         raise_tool_error(
             create_error_response(
@@ -417,13 +423,7 @@ async def _refuse_own_matter_fabric(
                 suggestions=["Retry once the node answers again"],
             )
         )
-    if not diagnostics.get("success"):
-        raise_core_refusal(
-            "matter/node_diagnostics failed, so the fabric removal was not sent",
-            diagnostics,
-            context,
-        )
-    active = (diagnostics.get("result") or {}).get("active_fabric_index")
+    active = (diagnostics or {}).get("active_fabric_index")
     if not isinstance(active, int) or active < 1:
         # An unread fabric attribute reads as its default 0; fabric indices start at 1.
         raise_tool_error(
@@ -446,15 +446,23 @@ async def _refuse_own_matter_fabric(
         )
 
 
-async def _returns_response(client: Any, domain: str, service: str) -> bool:
+async def _returns_response(
+    client: Any, domain: str, service: str, context: dict[str, Any]
+) -> bool:
     """Whether Core's description of the service says it returns data. Core
     lowercases a service's domain and name when it calls it, and lists them
-    lowercase."""
+    lowercase. A refused read ends the call unsent: without the answer, a
+    service that only returns data would be called wrongly."""
     domain, service = domain.lower(), service.lower()
-    services = (await client.send_websocket_message({"type": "get_services"})).get(
-        "result"
-    )
-    return "response" in ((services or {}).get(domain) or {}).get(service, {})
+    try:
+        services = await client.run_ws_command({"type": "get_services"})
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"get_services failed, so {domain}.{service} was not called",
+            refusal,
+            context,
+        )
+    return "response" in (services.get(domain) or {}).get(service, {})
 
 
 def raise_unanswered(
@@ -517,15 +525,15 @@ def _event_warnings(command: str, result: dict[str, Any], listen: float) -> list
 
 
 async def _refusal_suggestions(
-    code: ErrorCode,
-    result: dict[str, Any],
+    refusal: HomeAssistantCommandError,
     list_suggestion: str,
     where_to_look: Callable[[], Awaitable[list[str]]] | None,
 ) -> list[str] | None:
     """The suggestions for a command Core refused, None for the error code's own."""
+    code = refusal_code(refusal)
     bad_request = (
         code is ErrorCode.VALIDATION_INVALID_PARAMETER
-        or result.get("error_code") == "unknown_command"
+        or refusal.code == "unknown_command"
     )
     not_found = code in (ErrorCode.RESOURCE_NOT_FOUND, ErrorCode.SERVICE_NOT_FOUND)
     if where_to_look and (bad_request or not_found):
@@ -561,7 +569,7 @@ async def send_integration_command(
     if command == "matter/remove_matter_fabric":
         await _refuse_own_matter_fabric(client, payload, timeout, context)
     if message["type"] == "call_service" and await _returns_response(
-        client, message["domain"], message["service"]
+        client, message["domain"], message["service"], context
     ):
         # Core refuses a service that only returns data unless asked for it.
         message["return_response"] = True
@@ -570,11 +578,24 @@ async def send_integration_command(
     # A service call opens no subscription to release.
     collect = "/" in command
     try:
-        result = await client.send_websocket_message(
-            message, listen=listen if collect else None
+        result = (
+            await client.collect_ws_command(message, listen)
+            if collect
+            else {"result": await client.run_ws_command(message)}
         )
     except HomeAssistantCommandNotSent:
         raise
+    except HomeAssistantCommandError as refusal:
+        raise_tool_error(
+            create_error_response(
+                refusal_code(refusal),
+                core_error_message(refusal),
+                context={**context, **core_refusal_fields(refusal)},
+                suggestions=await _refusal_suggestions(
+                    refusal, list_suggestion, where_to_look
+                ),
+            )
+        )
     except HomeAssistantConnectionError as lost:
         raise_unanswered(
             command,
@@ -586,18 +607,7 @@ async def send_integration_command(
                 "wait: pass timeout=<seconds> (ws_timeout in ha_set_integration)"
             ),
         )
-    if not result.get("success"):
-        code = ws_failure_code(result)
-        raise_tool_error(
-            create_error_response(
-                code,
-                websocket_error_message(result.get("error", "Operation failed")),
-                context={**context, "ha_error_code": result.get("error_code")},
-                suggestions=await _refusal_suggestions(
-                    code, result, list_suggestion, where_to_look
-                ),
-            )
-        )
+
     out: dict[str, Any] = {
         "success": True,
         "ws_command": command,

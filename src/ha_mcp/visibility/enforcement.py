@@ -66,7 +66,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 
 from ..errors import ErrorCode, create_entity_not_found_error, create_error_response
 from ..renamed_tools import current_tool_name
-from ..strict_bps import STRICT_BPS_GATED_TOOLS
+from ..strict_bps import BPS_CONTENT_TOOLS
 from ..tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
 from ..tools.component_devices import device_list_rows
 from ..tools.helpers import raise_tool_error
@@ -699,13 +699,13 @@ class VisibilityOutboundEnforcement(_VisibilityEnforcementBase):
     ) -> Any:
         """Run the tool; refuse if its output (or a tool error) names a hidden id."""
         args = context.message.arguments or {}
-        # A gated write tool attaches the server's own best-practices text to its
+        # A config write tool attaches the server's own best-practices text to its
         # result, and can attach it to its errors: the bundled guide, which
         # ``ha_get_skill_guide`` serves ungated, and the checker's warnings. Their
         # fixed examples name entities (``light.bedroom``) that are not this
         # install's; the variables-order warning also repeats key names from the
         # config being written.
-        guide = _GUIDE_KEYS if name in STRICT_BPS_GATED_TOOLS else ()
+        guide = _GUIDE_KEYS if name in BPS_CONTENT_TOOLS else ()
         try:
             result = await call_next(context)
         except ToolError as exc:

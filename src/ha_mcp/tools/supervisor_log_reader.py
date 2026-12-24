@@ -260,16 +260,13 @@ async def _proxy_listing(client: Any, listing: str) -> dict[str, Any]:
         )
         result = response.json()
     else:
-        reply = await client.send_websocket_message(
+        result = await client.run_ws_command(
             {
                 "type": "supervisor/api",
                 "method": "get",
                 "endpoint": f"/host/logs/{listing}",
             }
         )
-        if not reply.get("success"):
-            raise HomeAssistantAPIError(str(reply.get("error")))
-        result = reply["result"]
     payload = result.get("data", result) if isinstance(result, dict) else None
     if not isinstance(payload, dict) or listing not in payload:
         raise HomeAssistantAPIError(

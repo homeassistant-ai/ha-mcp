@@ -9,29 +9,6 @@
       "why": "every value is a RegistryEntry value"
     }
   ],
-  "src/ha_mcp/tools/blueprint_substitute.py": [
-    {
-      "expr": "('id', 'alias', 'description')",
-      "line": 186,
-      "rule": "core-value",
-      "symbol": "take_control_config",
-      "why": "every value is a automation config value"
-    }
-  ],
-  "src/ha_mcp/tools/config_entry_flow.py": [
-    {
-      "expr": "_SAFE_RESTORE_FIELD_NAMES = frozenset({'additional_options', 'availability', 'availability_template', 'device_class', 'icon', 'name', 'state', 'state_class', 'template_type', 'unit_of_measurement'})",
-      "line": 58,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Failed to start options flow', suggestions=['Check that the entry supports options (supports_options=true)'], context={'entry_id': entry_id, 'details': flow_result})",
-      "line": 725,
-      "rule": "result-prose",
-      "symbol": "_restore_config_entry_options"
-    }
-  ],
   "src/ha_mcp/tools/config_entry_flow_form.py": [
     {
       "expr": "field.get('type') == 'constant'",
@@ -283,7 +260,7 @@
     {
       "expr": "entry.get('disabled_by') is None",
       "frozen": true,
-      "line": 502,
+      "line": 501,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "'disabled_by' tested against None"
@@ -291,7 +268,7 @@
     {
       "expr": "entry.get('source') != 'ignore'",
       "frozen": true,
-      "line": 503,
+      "line": 502,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "ConfigEntrySource value compared with 'source'"
@@ -299,60 +276,30 @@
     {
       "expr": "zwave_network['error'] = 'No enabled Z-Wave JS config entry found'",
       "frozen": true,
-      "line": 509,
+      "line": 508,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zwave_network['error'] = f'Z-Wave JS integration not available or error: {e}'",
       "frozen": true,
-      "line": 521,
+      "line": 519,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zha_network['hint'] = f\"Showing {device_limit} of {total} devices. Use ha_get_device(integration='zha') for full device list.\"",
       "frozen": true,
-      "line": 612,
+      "line": 609,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
     },
     {
       "expr": "zha_network['error'] = f'ZHA integration not available or error: {e}'",
       "frozen": true,
-      "line": 619,
+      "line": 616,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
-    }
-  ],
-  "src/ha_mcp/tools/tools_traces.py": [
-    {
-      "expr": "('automation', 'script')",
-      "line": 44,
-      "rule": "core-value",
-      "symbol": "_validate_trace_request",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('automation', 'script')",
-      "line": 133,
-      "rule": "core-value",
-      "symbol": "_entity_domain",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('automation', 'script')",
-      "line": 152,
-      "rule": "core-value",
-      "symbol": "_resolve_trace_target",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('automation', 'script')",
-      "line": 219,
-      "rule": "core-value",
-      "symbol": "TraceTools.ha_get_automation_traces",
-      "why": "every value is a integration domain value"
     }
   ],
   "src/ha_mcp/tools/update_categories.py": [

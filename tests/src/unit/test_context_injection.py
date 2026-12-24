@@ -205,6 +205,7 @@ async def test_traces_report_each_step_of_their_branch(
     expected: list[Step],
 ) -> None:
     assert await async_setup_component(hass, "trace", {})
+    assert await async_setup_component(hass, "config", {})
     if runs:
         await store_runs(hass, automation_run("r1", context_id="c1", item_id="demo"))
     log = ProgressLog()

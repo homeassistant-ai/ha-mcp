@@ -14,7 +14,8 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
+from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 
@@ -34,9 +35,7 @@ async def client(
 async def test_sets_level_like_the_integration_page(
     client: HomeAssistantClient, level: str, sent: str
 ) -> None:
-    with patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    ) as ws:
+    with patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws:
         result = await IntegrationTools(client).ha_set_integration(
             domain="zha", log_level=level
         )
@@ -62,9 +61,7 @@ async def test_entry_id_resolves_to_its_domain(client: HomeAssistantClient) -> N
         patch.object(
             client, "get_config_entry", wraps=client.get_config_entry
         ) as get_entry,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as ws,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws,
     ):
         result = await IntegrationTools(client).ha_set_integration(
             entry_id="abc123", log_level="INFO"
@@ -94,9 +91,7 @@ async def test_rejects_other_modes(
     client: HomeAssistantClient, kwargs: dict[str, Any]
 ) -> None:
     with (
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as ws,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws,
         pytest.raises(ToolError) as exc_info,
     ):
         await IntegrationTools(client).ha_set_integration(log_level="DEBUG", **kwargs)
@@ -125,9 +120,7 @@ async def test_unknown_integration_is_not_found(client: HomeAssistantClient) -> 
 async def test_log_persistence_reaches_core(
     client: HomeAssistantClient, persistence: str, note: str
 ) -> None:
-    with patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    ) as ws:
+    with patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws:
         result = await IntegrationTools(client).ha_set_integration(
             domain="zha", log_level="DEBUG", log_persistence=persistence
         )
@@ -151,9 +144,7 @@ async def test_log_persistence_needs_a_log_level(
     client: HomeAssistantClient, kwargs: dict[str, Any]
 ) -> None:
     with (
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as ws,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws,
         pytest.raises(ToolError) as exc_info,
     ):
         await IntegrationTools(client).ha_set_integration(
@@ -181,23 +172,23 @@ async def test_core_refusing_a_level_or_persistence_surfaces_its_error(
         "level": level,
         "persistence": persistence,
     }
-    core_reply = await client.send_websocket_message(message)
-    assert core_reply["success"] is False
-    core_error = core_reply["error"]
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await client.run_ws_command(message)
+    core_error = core_error_message(refused.value)
     assert field in core_error
 
     with (
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as ws,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws,
         pytest.raises(ToolError) as exc_info,
     ):
         await IntegrationTools(client).ha_set_integration(
             domain="zha", log_level=level, log_persistence=persistence
         )
 
-    error = json.loads(str(exc_info.value))["error"]
+    body = json.loads(str(exc_info.value))
+    error = body["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
     assert core_error in error["message"]
+    assert body["ha_error_code"] == refused.value.code
     assert ws.await_args is not None
     assert ws.await_args.args[0][field] == message[field]

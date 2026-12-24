@@ -23,6 +23,9 @@ from ha_mcp.tools.component_automation import automation_lookup
 from ha_mcp.tools.tools_traces import TraceTools
 
 from .._core_setup import set_up_domain as _setup
+from .._trace_fixtures import trace_store as trace_store
+
+pytestmark = pytest.mark.usefixtures("trace_store")
 
 _TRIGGER = {"platform": "state", "entity_id": "light.trigger"}
 _ACTION = [{"event": "trace_test"}]
@@ -46,18 +49,6 @@ async def _diagnose(
     result = await TraceTools(client).ha_get_automation_traces(entity_id=entity_id)
     diagnostics: dict[str, Any] = result["diagnostics"]
     return diagnostics, list(result.get("warnings", []))
-
-
-@pytest.fixture(autouse=True)
-async def trace_store(hass: HomeAssistant) -> None:
-    """Core's trace store, which serves ``trace/list`` and the automation store."""
-    assert await async_setup_component(hass, "trace", {})
-
-
-@pytest.fixture
-async def registry_api(hass: HomeAssistant) -> None:
-    """Core's config component, which serves ``config/entity_registry/get``."""
-    assert await async_setup_component(hass, "config", {})
 
 
 @pytest.fixture
@@ -239,12 +230,12 @@ class TestGatherDiagnostics:
     ) -> None:
         hass.states.async_set("automation.test", "on")
 
-        result, _warnings = await _diagnose(component_core_client, "automation.test")
+        result, warnings = await _diagnose(component_core_client, "automation.test")
 
         assert result["trace_storage_enabled"] is None
+        assert any("trace storage" in w for w in warnings), warnings
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("registry_api")
     async def test_a_script_is_looked_up_through_the_component(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
@@ -266,7 +257,6 @@ class TestGatherDiagnostics:
         assert not any("component" in warning for warning in warnings)
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("registry_api")
     async def test_a_disabled_script_is_not_called_an_automation(
         self,
         hass: HomeAssistant,
@@ -292,7 +282,7 @@ class TestDiagnosticsResponseWarnings:
     """Diagnostics warnings surface at the tool response level."""
 
     @pytest.mark.asyncio
-    @pytest.mark.usefixtures("registry_api", "repairs_api")
+    @pytest.mark.usefixtures("repairs_api")
     async def test_a_missing_component_warns_without_claiming_not_loaded_or_related(
         self, core_client: HomeAssistantClient
     ) -> None:
