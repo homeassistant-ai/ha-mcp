@@ -70,3 +70,38 @@ def test_ignored_disable_renders_enabled_and_roundtrips(
     ]
     assert len(posts) == 1
     assert json.loads(posts[0]["body"])["states"][name] == "disabled"
+
+
+@pytest.mark.parametrize("strict", [True, False])
+def test_the_skill_guides_agent_switch_is_locked_on_in_strict_mode(
+    strict: bool, settings_script: str
+) -> None:
+    """Switching it off was saved, and took the strict-mode key from every
+    conversation agent."""
+    guide = "ha_get_skill_guide"
+    result = run_script(
+        settings_script,
+        initial_html=MIN_DOM,
+        fetch_map={
+            **DEFAULT_FETCHES,
+            "/api/settings/tools": {
+                "status": 200,
+                "json": {
+                    "tools": [
+                        {"name": guide, "primary_tag": "System", "category": "read"}
+                    ],
+                    "states": {},
+                    "env_pinned": {},
+                    "llm_api": {guide: True},
+                    "llm_api_available": True,
+                    "bps_locked_tools": [guide] if strict else [],
+                },
+            },
+        },
+        invoke="await new Promise(r => setTimeout(r, 250));",
+    )
+    _assert_clean_init(result)
+    switch = re.search(rf'<input[^>]*name="tool:{guide}:llm"[^>]*>', result.dom)
+    assert switch is not None
+    assert "checked" in switch.group()
+    assert ("disabled" in switch.group()) is strict

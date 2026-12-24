@@ -266,7 +266,7 @@ function render() {
         ? `<div class="feature-locked-note">${escapeHtml(tr(
             'tools.notes.bps_locked',
             {},
-            'Locked while "Strict best-practices mode" is on (Server Settings tab) — strict mode publishes its acknowledgment key through this tool. Turn that off first to disable this tool.'
+            'Locked while "Strict best-practices mode" is on (Server Settings tab) — strict mode publishes its acknowledgment key through this tool. Turn that off first to disable this tool or hide it from conversation agents.'
           ))}</div>`
         : '';
       const readOnlyNote = roForcedOff
@@ -286,11 +286,11 @@ function render() {
       // server (see llmApiAvailable); dropped elsewhere rather than shown as a
       // no-op. Built here as a fragment, matching the *Note consts above.
       const llmToggleHtml = llmApiAvailable
-        ? `<div class="toggle-group ${isEnabled ? '' : 'disabled-toggle'}" ` +
+        ? `<div class="toggle-group ${isEnabled && !isBpsLocked ? '' : 'disabled-toggle'}" ` +
              `title="${escapeHtml(tr('tools.llm_api.help', {}, "Offer this tool to Home Assistant conversation agents through the LLM API. Applies on the agent's next message - no restart. A tool disabled above is unavailable to agents regardless."))}">` +
           `<label class="switch"><input type="checkbox" name="tool:${escapeHtml(t.name)}:llm" data-tool="${escapeHtml(t.name)}" data-field="llm" ` +
             `aria-label="${escapeHtml(tr('tools.aria.llm_api', {title}, `${title} exposed to the conversation-agent LLM API`))}" ` +
-            `${(toolLlm[t.name] !== false) ? 'checked' : ''} ${isEnabled ? '' : 'disabled'}>` +
+            `${(toolLlm[t.name] !== false) ? 'checked' : ''} ${isEnabled && !isBpsLocked ? '' : 'disabled'}>` +
             `<span class="slider"></span></label>` +
           `<span>${escapeHtml(tr('tools.llm_api.label', {}, 'LLM API'))}</span>` +
         `</div>`

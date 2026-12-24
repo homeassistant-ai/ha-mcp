@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Disabled. Turn on {setting} — the policy-editing tool's toggle is on the [%key:tabs.policies%] tab — then restart the app (add-on).",
     "tools.notes.beta_disabled": "Beta. Set {setting} in the dev app (add-on) config or matching environment variable (see docs/beta.md).",
     "tools.notes.env_pinned": "Pinned by {variable}. Unset the environment variable to edit here.",
-    "tools.notes.bps_locked": "Locked while Strict best-practices mode is on. Turn that setting off first to disable this tool.",
+    "tools.notes.bps_locked": "Locked while Strict best-practices mode is on. Turn that setting off first to disable this tool or hide it from conversation agents.",
     "tools.notes.mandatory_disabled_ignored": "Disable request ignored: this tool is mandatory and remains enabled.",
     "tools.notes.read_only_off": "Off. Read Only Mode is on; write tools are disabled.",
     "tools.notes.read_only_partial": "Read Only Mode: write operations of this tool are blocked; read operations stay available.",
