@@ -60,7 +60,7 @@ async def test_a_light_is_switched_and_the_reply_shows_it(
         ("light.a", "on")
     ]
     assert reply["result"]["data"]["success"][0]["id"] == "light.a"
-    assert not {"partial", "left_out", "failed"} & reply.keys()
+    assert not {"partial", "failed"} & reply.keys()
 
 
 async def test_a_light_that_failed_or_kept_quiet_does_not_read_as_done(
@@ -107,19 +107,6 @@ async def test_a_blank_name_is_refused_in_home_assistants_words(
     assert "is empty" in body["error"]["message"]
 
 
-async def test_what_ha_mcp_refuses_is_not_worded_as_home_assistants(
-    tool: CallAssistTools, devices: Devices
-) -> None:
-    body = await rejected_call_body(
-        tool.ha_call_assist("intent__HassTurnOn", {"name": "light.a", "domain": ""})
-    )
-
-    assert "ha-mcp did not send" in body["error"]["message"]
-    assert body["blank_fields"] == ["domain"]
-    assert "ha_error" not in body
-    assert devices.calls == []
-
-
 async def test_a_misplaced_field_is_answered_with_the_tools_own(
     tool: CallAssistTools, devices: Devices
 ) -> None:
@@ -131,21 +118,16 @@ async def test_a_misplaced_field_is_answered_with_the_tools_own(
     assert "entity ID goes in 'name'" in str(body["error"])
 
 
-async def test_a_failure_beside_a_scene_still_says_to_check(
-    hass: HomeAssistant, tool: CallAssistTools, devices: Devices
+async def test_a_failure_says_to_check_and_why(
+    tool: CallAssistTools, devices: Devices
 ) -> None:
-    assert await async_setup_component(
-        hass, "scene", {"scene": {"name": "Movie", "entities": {"light.a": "on"}}}
-    )
-    await hass.async_block_till_done()
     devices.behaviour |= {"light.a": "fail_after", "light.b": "fail_after"}
 
     body = await rejected_call_body(
-        tool.ha_call_assist("intent__HassTurnOn", {"domain": ["light", "scene"]})
+        tool.ha_call_assist("intent__HassTurnOn", {"domain": ["light"]})
     )
 
     assert "ha_get_state" in str(body["error"])
-    assert "ha_config_set_scene" in str(body["error"])
     assert body["failed"]["light.a"] == "light.a answered too late"
 
 
@@ -186,7 +168,7 @@ async def test_a_scene_points_to_its_own_tool(
         tool.ha_call_assist("intent__HassTurnOn", {"name": "Movie"})
     )
 
-    assert body["left_out"] == ["scene.movie"]
+    assert body["ha_error"]["no_match_reason"] == "NAME"
     assert "ha_config_set_scene" in str(body["error"])
     assert devices.calls == []
 

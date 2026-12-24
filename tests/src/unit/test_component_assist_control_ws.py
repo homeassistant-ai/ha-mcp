@@ -219,16 +219,15 @@ async def test_every_broken_field_is_named_at_once(
         {"name": "", "domain": ["light"]},
         {"name": None, "domain": ["light"]},
         {"name": "", "area": "Kitchen"},
-        {"area": "Kitchen", "domain": ""},
     ],
 )
-async def test_a_blank_field_does_not_widen_the_target(
+async def test_a_blank_name_does_not_widen_the_target(
     component_ws: Any, devices: Devices, target: dict[str, Any]
 ) -> None:
     """An agent whose lookup found nothing passes on the empty result."""
     reply = await _call(component_ws, "intent__HassTurnOn", args=target)
 
-    assert "result" not in reply
+    assert reply["problems"]
     assert devices.calls == []
 
 
@@ -291,8 +290,7 @@ async def test_an_area_leaves_out_its_automation(
         hidden=[automation] if hidden else [],
     )
 
-    assert reply["left_out"] == ([] if hidden else [automation])
-    assert (automation in str(reply)) is not hidden
+    assert automation not in str(reply)
     state = hass.states.get(automation)
     assert state is not None and state.state == "on"
     assert _acted_on(reply) == ["light.a", "light.b", "switch.c"]
@@ -310,12 +308,12 @@ async def test_a_named_scene_is_not_activated(
 
     reply = await _call(component_ws, "intent__HassTurnOn", args={"name": name})
 
-    assert reply == {"withheld": {"left_out": ["scene.movie"]}}
+    assert (reply["refused"], reply["raised"]["no_match_reason"]) == (True, "NAME")
     assert devices.calls == []
 
 
 async def test_a_group_holding_a_script_is_left_out(
-    hass: HomeAssistant, component_ws: Any
+    hass: HomeAssistant, component_ws: Any, devices: Devices
 ) -> None:
     ran = async_capture_events(hass, RANG)
     assert await async_setup_component(
@@ -332,7 +330,7 @@ async def test_a_group_holding_a_script_is_left_out(
     )
     await hass.async_block_till_done()
 
-    assert reply["withheld"]["left_out"] == ["group.evening"]
+    assert reply["raised"]["no_match_reason"] == "NAME"
     assert ran == []
 
 
@@ -344,7 +342,7 @@ async def test_a_name_shaped_like_an_entity_id_matches_no_friendly_name(
 
     reply = await _call(component_ws, "intent__HassTurnOn", args={"name": "node.js"})
 
-    assert reply == {"withheld": {"left_out": []}}
+    assert reply["raised"]["no_match_reason"] == "NAME"
     assert devices.calls == []
 
     er.async_get(hass).async_update_entity("switch.c", name="node__1.js")
@@ -352,33 +350,24 @@ async def test_a_name_shaped_like_an_entity_id_matches_no_friendly_name(
     assert devices.targets() == ["switch.c"]
 
 
-async def test_a_thermostat_beside_a_hidden_one_has_to_be_named(
+async def test_core_does_not_find_a_hidden_thermostat(
     hass: HomeAssistant, component_ws: Any
 ) -> None:
-    """Core picks the thermostat itself, so the call cannot leave one out."""
+    """Core sets one thermostat only, and refuses when it finds two."""
     devices = await set_up_devices(
         hass, {"climate.hall": "heat", "climate.kept": "heat"}
     )
     expose(hass, "climate.hall", "climate.kept")
-    in_kitchen(hass, "climate.hall", "climate.kept")
     call = {"hidden": ["climate.kept"]}
     tool = "climate__HassClimateSetTemperature"
 
     reply = await _call(
-        component_ws, tool, args={"area": "Kitchen", "temperature": 21}, **call
-    )
-    assert reply["withheld"]["entities"] == ["climate.hall"]
-    assert devices.calls == []
-
-    reply = await _call(
         component_ws, tool, args={"name": "climate.kept", "temperature": 21}, **call
     )
-    assert reply["withheld"] == {"left_out": [], "entities": []}
+    assert reply["raised"]["no_match_reason"] == "NAME"
     assert devices.calls == []
 
-    await _call(
-        component_ws, tool, args={"name": "climate.hall", "temperature": 21}, **call
-    )
+    await _call(component_ws, tool, args={"temperature": 21}, **call)
     assert devices.targets() == ["climate.hall"]
 
 
@@ -406,23 +395,6 @@ async def test_a_thermostat_core_did_not_find_reads_as_refused(
     )
 
     assert (reply["refused"], reply["raised"]["no_match_reason"]) == (True, reason)
-
-
-async def test_a_thermostat_beside_a_hidden_light_is_set(
-    hass: HomeAssistant, component_ws: Any
-) -> None:
-    devices = await set_up_devices(hass, {"climate.hall": "heat", "light.kept": "on"})
-    expose(hass, "climate.hall", "light.kept")
-    in_kitchen(hass, "climate.hall", "light.kept")
-
-    await _call(
-        component_ws,
-        "climate__HassClimateSetTemperature",
-        args={"area": "Kitchen", "temperature": 21},
-        hidden=["light.kept"],
-    )
-
-    assert devices.targets() == ["climate.hall"]
 
 
 @pytest.mark.parametrize(
@@ -467,7 +439,8 @@ async def test_a_vacuum_in_another_room_that_is_hidden_is_not_sent_to_clean(
         hidden=["vacuum.kept"],
     )
 
-    assert reply["withheld"]["entities"] == ["vacuum.seen"]
+    # Core asks for the rooms of each vacuum it sends.
+    assert reply["failed"].keys() == {"vacuum.seen"}
     assert devices.calls == []
 
 

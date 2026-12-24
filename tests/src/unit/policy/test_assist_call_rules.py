@@ -84,6 +84,17 @@ def test_other_fields_are_judged_as_sent() -> None:
     assert not _approved(_unlock(area="Attic"), hall)
 
 
+@pytest.mark.parametrize("blank", ["", " ", None, []])
+def test_a_blank_field_is_gated_and_never_approved(blank: Any) -> None:
+    """Home Assistant takes it as not given, so the call reaches locks too."""
+    call = _unlock(area="Hall", domain=blank)
+    assert not _approved(call, Predicate(path="args.data.domain", op="exists"))
+    assert not _approved(
+        call, Predicate(path="args.data.domain", op="neq", value="lock")
+    )
+    assert _gated(call, Predicate(path="args.data.domain", op="eq", value="lock"))
+
+
 def test_listing_the_tools_reaches_no_entity() -> None:
     assert not _gated({}, ON_THE_LOCK)
     assert not has_unseen_targets(TOOL, {})

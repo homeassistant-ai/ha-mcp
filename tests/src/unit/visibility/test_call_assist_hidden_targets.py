@@ -53,7 +53,7 @@ async def test_a_hidden_light_is_left_out_unmentioned(
 
     assert devices.targets() == ["light.seen"]
     assert "kept" not in str(reply)
-    assert by_name["error"]["code"] == "ENTITY_NOT_FOUND"
+    assert by_name["ha_error"]["no_match_reason"] == "NAME"
     assert "light.kept" not in str(by_name)
 
 

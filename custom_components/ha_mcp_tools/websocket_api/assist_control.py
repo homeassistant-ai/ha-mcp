@@ -1,28 +1,39 @@
 """The ``assist_control`` command: Assist's device control tools, for ``ha_call_assist``.
 
 The tools are the intent tools of Core's Assist LLM API, called in process as
-the command's user: their fields, how they match a target and what they do are
-Core's. This module says which of them are offered, and leaves out of a target
-what ha-mcp must not act on: hidden entities, and the automations, scripts and
-scenes that have their own tools. Where Core's tool cannot leave one out, the
-call is withheld. An error text here is one that Core raised; what ha-mcp
-withholds is told apart from it.
+the command's user: their fields, how they match a target, what they do and
+what they refuse are Core's. This module says which of them are offered, and
+runs one on a view of the home without what ha-mcp must not act on: hidden
+entities, and the automations, scripts and scenes that have their own tools.
+Core does not find those, and says so itself.
 """
 
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 import probatio
 import voluptuous as vol
 from homeassistant.components.intent_script.helpers import ScriptIntentHandler
 from homeassistant.components.todo import DOMAIN as TODO_DOMAIN
-from homeassistant.const import ATTR_ENTITY_ID, EVENT_CALL_SERVICE
-from homeassistant.core import Event, HomeAssistant, State, callback, valid_entity_id
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    EVENT_STATE_CHANGED,
+    EVENT_STATE_REPORTED,
+)
+from homeassistant.core import (
+    Context,
+    Event,
+    HomeAssistant,
+    ServiceResponse,
+    State,
+    callback,
+    valid_entity_id,
+)
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.intent import async_register as async_register_intent
@@ -38,14 +49,6 @@ from .constants import CALL_SERVICE_MAX_TIMEOUT
 from .registry import _state_as_dict
 
 
-class _Withheld(intent.IntentError):
-    """ha-mcp does not make the call. An intent error, which Core passes on."""
-
-    def __init__(self, **why: list[str]) -> None:
-        super().__init__()
-        self.why = why
-
-
 @dataclass
 class _ControlCall:
     """One call of an Assist tool, what it may not act on and what came of it."""
@@ -57,65 +60,128 @@ class _ControlCall:
     deadline: float | None
     # Service -> the state that confirms it; any write confirms another.
     service_states: dict[str, str]
-    # Automations, scripts and scenes the target holds, and groups holding one.
-    left_out: list[str] = field(default_factory=list)
+    # Entities with a name that reads as the ID of another.
+    namesakes: frozenset[str] = frozenset()
+    # Whether a service call may have done something.
+    acted: bool = False
+    # What Core's tool called a service on.
+    targets: set[str] = field(default_factory=set)
     # Entity -> why the action on it failed, which Core only logs.
     failed: dict[str, str] = field(default_factory=dict)
-    # What a tool acts on whose result lists no entity.
-    named: list[str] = field(default_factory=list)
-    # What the call acts on, confirmed or not.
-    awaited: frozenset[str] = frozenset()
+    # What wrote its state while Core's tool ran.
+    wrote: set[str] = field(default_factory=set)
 
-    def keep(self, states: list[State], name: str | None) -> list[State]:
-        """Those of ``states``, matched by ``name`` if any, to act on."""
-        return [state for state in states if self._keeps(state.entity_id, name)]
-
-    def _keeps(self, entity_id: str, name: str | None) -> bool:
-        # The policy gate judged such a name as that entity's ID
-        # (policy/assist_calls.py), so it stands for no other entity.
-        if name and valid_entity_id(name) and entity_id != name:
+    def offers(self, entity_id: str) -> bool:
+        """Whether the call may act on ``entity_id``."""
+        if entity_id in self.namesakes:
             return False
         members = _members(self.hass, entity_id)
-        # A named group acts on all its members, as with ha_call_service.
-        if ({entity_id} if name else {entity_id} | members) & self.hidden:
-            return False
         if any(
             eid.partition(".")[0] in _CONFIG_DOMAINS for eid in (entity_id, *members)
         ):
-            self.left_out.append(entity_id)
             return False
-        return True
-
-    def await_states(self, states: list[State]) -> None:
-        """Wait for ``states`` to be written, from now on."""
-        if self.deadline is not None:
-            self.awaited = frozenset(state.entity_id for state in states)
-            self.watched.pending = dict.fromkeys(self.awaited)
+        # A named group acts on all its members, as with ha_call_service.
+        named = entity_id == self.watched.args.get("name")
+        reached = {entity_id} if named else {entity_id, *members}
+        return not reached & self.hidden
 
     def time_left(self) -> float:
         if self.deadline is None:
             return 0
         return max(0, self.deadline - self.hass.loop.time())
 
+    def expect(self, service: str, data: dict[str, Any]) -> list[str]:
+        """The entities ``service`` is about to act on, awaited from now on: the
+        end state of a service that sets nothing else, any write for another.
+        The last one counts, as setting a humidifier first turns it on."""
+        named = data.get(ATTR_ENTITY_ID, [])
+        entity_ids = [named] if isinstance(named, str) else [*named]
+        self.targets.update(entity_ids)
+        if self.deadline is not None:
+            bare = data.keys() == {ATTR_ENTITY_ID}
+            expected = self.service_states.get(service) if bare else None
+            for entity_id in entity_ids:
+                self.watched.settled.clear()
+                self.watched.pending[entity_id] = _confirming_state(
+                    self.hass, entity_id, expected
+                )
+        return entity_ids
+
+    def fail(self, entity_ids: list[str], reason: str) -> None:
+        """``entity_ids`` are not controlled, so they are not awaited either."""
+        self.failed.update(dict.fromkeys(entity_ids, reason))
+        for entity_id in entity_ids:
+            self.watched.pending.pop(entity_id, None)
+        if not self.watched.pending:
+            self.watched.settled.set()
+
     @callback
-    def heard_service(self, event: Event[Any]) -> None:
-        """Await the service Core calls now: the end state of one that sets
-        nothing else, any write for another. The last one counts, as setting a
-        humidifier first turns it on."""
-        data = event.data["service_data"]
-        if event.context.id != self.watched.context.id:
-            return
-        bare = data.keys() == {ATTR_ENTITY_ID}
-        expected = self.service_states.get(event.data["service"]) if bare else None
-        for entity_id in self.awaited & {*_listed(data.get(ATTR_ENTITY_ID, []))}:
-            self.watched.settled.clear()
-            self.watched.pending[entity_id] = _confirming_state(
-                self.hass, entity_id, expected
+    def saw_write(self, event: Event[Any]) -> None:
+        self.wrote.add(event.data["entity_id"])
+
+
+class _View:
+    """``part`` of Core, as is but for what a subclass defines."""
+
+    def __init__(self, part: Any, call: _ControlCall) -> None:
+        self._part = part
+        self._call = call
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._part, name)
+
+
+class _States(_View):
+    """The states Core's tools look for their target in."""
+
+    def async_all(
+        self, domain_filter: str | Iterable[str] | None = None
+    ) -> list[State]:
+        states: list[State] = self._part.async_all(domain_filter)
+        return [state for state in states if self._call.offers(state.entity_id)]
+
+
+class _Services(_View):
+    """The services Core's tools act with."""
+
+    async def async_call(
+        self,
+        domain: str,
+        service: str,
+        service_data: dict[str, Any] | None = None,
+        blocking: bool = False,
+        context: Context | None = None,
+        target: dict[str, Any] | None = None,
+        return_response: bool = False,
+    ) -> ServiceResponse:
+        call = self._call
+        entity_ids = call.expect(service, {**(service_data or {}), **(target or {})})
+        try:
+            response: ServiceResponse = await self._part.async_call(
+                domain,
+                service,
+                service_data,
+                blocking,
+                # Core's thermostat tool passes none on.
+                context or call.watched.context,
+                target,
+                return_response,
             )
+        except Exception as err:
+            call.acted |= not isinstance(err, ServiceValidationError)
+            call.fail(entity_ids, str(err) or type(err).__name__)
+            raise
+        call.acted = True
+        return response
 
 
-def _listed(entity_ids: str | list[str]) -> list[str]:
-    return [entity_ids] if isinstance(entity_ids, str) else entity_ids
+class _Home(_View):
+    """Home Assistant, as Core's tools see it in ``call``."""
+
+    def __init__(self, hass: HomeAssistant, call: _ControlCall) -> None:
+        super().__init__(hass, call)
+        self.states = _States(hass.states, call)
+        self.services = _Services(hass.services, call)
 
 
 def _handler(hass: HomeAssistant, tool: llm.IntentTool) -> intent.IntentHandler:
@@ -143,6 +209,17 @@ def _offered(hass: HomeAssistant, tools: list[llm.Tool]) -> list[llm.IntentTool]
         and not isinstance(_handler(hass, tool), ScriptIntentHandler)
         and "name" in _fields(tool)
     ]
+
+
+def _namesakes(hass: HomeAssistant, name: Any) -> frozenset[str]:
+    """What Core would match by a friendly name or an alias that has the form of
+    an entity ID. The policy gate judged it as that ID (policy/assist_calls.py),
+    so it stands for no other entity."""
+    if not isinstance(name, str) or not valid_entity_id(name):
+        return frozenset()
+    constraints = intent.MatchTargetsConstraints(name=name, allow_duplicate_names=True)
+    matched = intent.async_match_targets(hass, constraints).states
+    return frozenset(state.entity_id for state in matched) - {name}
 
 
 def _fields(tool: llm.Tool) -> dict[str, Any]:
@@ -180,9 +257,13 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
         hidden=frozenset(msg["hidden"]),
         deadline=hass.loop.time() + msg["timeout"] if msg["confirm"] else None,
         service_states=msg["service_states"],
+        namesakes=_namesakes(hass, msg["args"].get("name")),
     )
-    stop_observing = _observe(hass, call.watched)
-    stop_hearing = hass.bus.async_listen(EVENT_CALL_SERVICE, call.heard_service)
+    stops = [
+        _observe(hass, call.watched),
+        hass.bus.async_listen(EVENT_STATE_CHANGED, call.saw_write),
+        hass.bus.async_listen(EVENT_STATE_REPORTED, call.saw_write, _always),
+    ]
     try:
         answer = await _run(api, tool, call)
         await _await_states(hass, call.watched, call.time_left())
@@ -194,18 +275,15 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             "problems": problems,
             "fields": sorted(_fields(tool)),
         }
-    except _Withheld as withheld:
-        return {"withheld": {"left_out": call.left_out, **withheld.why}}
     except HomeAssistantError as err:
         return {
             "raised": _failure(err),
             "refused": _sent_nothing(err, call),
-            "left_out": call.left_out,
             "failed": call.failed,
         }
     finally:
-        stop_hearing()
-        stop_observing()
+        for stop in stops:
+            stop()
     return {
         "result": answer,
         "context_id": context.id,
@@ -215,9 +293,14 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             if (state := hass.states.get(entity_id)) is not None
         ],
         "unconfirmed": sorted(call.watched.pending),
-        "left_out": call.left_out,
         "failed": call.failed,
     }
+
+
+@callback
+def _always(_: Any) -> bool:
+    """The filter Core asks a listener for reported states for."""
+    return True
 
 
 async def _not_found(api: llm.APIInstance, name: str) -> dict[str, Any]:
@@ -237,7 +320,7 @@ def _acted_on(answer: dict[str, Any], call: _ControlCall) -> list[str]:
         for row in answer["data"].get("success", [])
         if row["type"] == intent.IntentResponseTargetType.ENTITY
     ]
-    return listed or call.named
+    return listed or sorted(call.targets)
 
 
 def _failure(err: HomeAssistantError) -> dict[str, Any]:
@@ -253,53 +336,30 @@ def _failure(err: HomeAssistantError) -> dict[str, Any]:
 
 
 def _sent_nothing(err: HomeAssistantError, call: _ControlCall) -> bool:
-    """Whether Core refused the call before it acted. Not every handler passes
-    the context on or calls a service, so without a service call seen, an error
-    from below counts as one that may have acted, except the one that Core
-    raises for input it rejects."""
-    return not call.watched.reached_action and (
+    """Whether Core refused the call before it acted. Not every tool of Core's
+    calls a service, so an error from below counts as one that may have acted,
+    except the one that Core raises for input it rejects."""
+    return not call.acted and (
         err.__cause__ is None or isinstance(err.__cause__, ServiceValidationError)
     )
-
-
-def _check_fields(tool: llm.IntentTool, args: dict[str, Any]) -> None:
-    """Refuse fields that Core's tool would drop, which can widen the target: an
-    ``entity_id`` beside a ``domain`` would act on the whole domain. The schema
-    Core publishes refuses a field it does not declare and most blank ones; the
-    other blank ones ha-mcp withholds."""
-    tool.parameters(args)
-    if blank := [key for key in args if intent.is_blank_slot_value(args[key])]:
-        raise _Withheld(blank_fields=blank)
 
 
 async def _run(
     api: llm.APIInstance, tool: llm.IntentTool, call: _ControlCall
 ) -> dict[str, Any]:
-    """Core's answer to the tool's call, on the entities ``call`` keeps."""
-    args = call.watched.args
-    _check_fields(tool, args)
-    handler = _handler(call.hass, tool)
-    if isinstance(handler, intent.DynamicServiceIntentHandler):
-        with _narrowed(tool, handler, call) as narrowed:
-            api.tools = [narrowed]
-            answer = await _call_tool(api, tool.name, args)
-    else:
-        matched = _check_target(handler, args, call)
-        call.named = [state.entity_id for state in matched]
-        call.await_states(matched)
-        # Only until Core answers: a later report can be a poll's.
-        call.watched.any_context = True
-        try:
-            answer = await _call_tool(api, tool.name, args)
-        finally:
-            call.watched.any_context = False
-    # A handler may act on fewer than it matched, as resuming media does.
-    acted_on = _acted_on(answer, call)
-    call.watched.pending = {
-        entity_id: expected
-        for entity_id, expected in call.watched.pending.items()
-        if entity_id in acted_on
-    }
+    """Core's answer to the tool's call, on the entities ``call`` offers."""
+    # The schema Core publishes for the tool. Core drops a field it does not
+    # know, and an ``entity_id`` beside a ``domain`` would act on the whole domain.
+    tool.parameters(call.watched.args)
+    api.api = copy.copy(api.api)
+    api.api.hass = cast(HomeAssistant, _Home(call.hass, call))
+    with _waiting(tool, call) as waiting:
+        api.tools = [waiting]
+        answer = await _call_tool(api, tool.name, call.watched.args)
+    if call.deadline is not None:
+        # Core's relative volume calls no service, and reports no context.
+        for entity_id in {*_acted_on(answer, call)} - call.targets - call.wrote:
+            call.watched.pending[entity_id] = None
     return answer
 
 
@@ -311,84 +371,26 @@ async def _call_tool(
 
 
 @contextmanager
-def _narrowed(
-    tool: llm.IntentTool,
-    handler: intent.DynamicServiceIntentHandler,
-    call: _ControlCall,
-) -> Iterator[llm.IntentTool]:
-    """``tool`` on a copy of Core's handler that acts only on what ``call``
-    keeps. Core matches the target and acts in one call, and takes no list of
-    entities to leave out."""
-    narrowed = copy.copy(handler)
-    narrowed.intent_type = f"{handler.intent_type}_{ulid_now()}"
-    if call.deadline is not None:
-        # Core drops an error that comes after this time.
-        narrowed.service_timeout = call.time_left()
-
-    async def handle_states(
-        intent_obj: intent.Intent,
-        match_result: intent.MatchTargetsResult,
-        match_constraints: intent.MatchTargetsConstraints,
-        match_preferences: intent.MatchTargetsPreferences | None = None,
-    ) -> intent.IntentResponse:
-        # Core takes the name "all" as no name.
-        kept = call.keep(match_result.states, match_constraints.name)
-        if not kept:
-            raise _Withheld
-        match_result.states = kept
-        call.await_states(kept)
-        return await type(handler).async_handle_states(
-            narrowed, intent_obj, match_result, match_constraints, match_preferences
-        )
-
-    async def call_service(
-        domain: str, service: str, intent_obj: intent.Intent, state: State
-    ) -> None:
-        try:
-            await type(handler).async_call_service(
-                narrowed, domain, service, intent_obj, state
-            )
-        except Exception as err:
-            call.failed[state.entity_id] = str(err) or type(err).__name__
-            raise
-
-    narrowed.async_handle_states = handle_states  # type: ignore[method-assign]
-    narrowed.async_call_service = call_service  # type: ignore[method-assign]
-    narrowed_tool = copy.copy(tool)
-    narrowed_tool.intent_type = narrowed.intent_type
-    async_register_intent(call.hass, narrowed)
+def _waiting(tool: llm.IntentTool, call: _ControlCall) -> Iterator[llm.IntentTool]:
+    """``tool`` on a copy of Core's handler that listens for an error as long as
+    ``call`` waits. Core's own drops one that comes later than 0.2 seconds, and
+    lists the entity as done."""
+    handler = _handler(call.hass, tool)
+    if call.deadline is None or not isinstance(
+        handler, intent.DynamicServiceIntentHandler
+    ):
+        yield tool
+        return
+    waiting = copy.copy(handler)
+    waiting.intent_type = f"{handler.intent_type}_{ulid_now()}"
+    waiting.service_timeout = call.time_left()
+    waiting_tool = copy.copy(tool)
+    waiting_tool.intent_type = waiting.intent_type
+    async_register_intent(call.hass, waiting)
     try:
-        yield narrowed_tool
+        yield waiting_tool
     finally:
-        intent.async_remove(call.hass, narrowed.intent_type)
-
-
-def _check_target(
-    handler: intent.IntentHandler, args: dict[str, Any], call: _ControlCall
-) -> list[State]:
-    """The states the target matches, for a handler that cannot be narrowed;
-    withholds a call whose target holds an entity to leave out. Core's matcher is asked
-    without the features and states the handler also wants, so it finds at
-    least what the handler would."""
-    # A tool that must have an area works on it, as a vacuum cleaning a room.
-    required = {
-        str(key)
-        for key in handler.slot_schema or ()
-        if isinstance(key, probatio.Required)
-    }
-    constraints = intent.MatchTargetsConstraints(
-        name=args.get("name"),
-        area_name=None if "area" in required else args.get("area"),
-        floor_name=args.get("floor"),
-        domains=handler.platforms,
-        assistant="conversation",
-        allow_duplicate_names=True,
-    )
-    states = intent.async_match_targets(call.hass, constraints).states
-    kept = call.keep(states, constraints.name)
-    if len(kept) < len(states):
-        raise _Withheld(entities=sorted(state.entity_id for state in kept))
-    return kept
+        intent.async_remove(call.hass, waiting.intent_type)
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

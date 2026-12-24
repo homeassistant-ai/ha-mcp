@@ -3,7 +3,8 @@
 A target is whatever Assist matches: a friendly name, an area, a floor or no
 target at all reaches entities the arguments do not name. As with
 ``ha_call_service``, a condition on the entity then holds in a require-approval
-list and never in an allow list. The other fields are judged as sent.
+list and never in an allow list. So does one on a field sent blank, which Core
+takes as not given. The other fields are judged as sent.
 """
 
 from __future__ import annotations
@@ -30,16 +31,19 @@ def reaches_unseen(args: dict[str, Any]) -> bool:
     return bool(args.get("tool")) and _named_entity(args) is None
 
 
+def _is_blank(value: Any) -> bool:
+    return value in (None, []) or (isinstance(value, str) and not value.strip())
+
+
 def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     """``args`` with the entity they target under ``entity_id`` too, where a
     rule for every tool reads it, or a stand-in there and in ``data.name`` for
     the entities only Assist knows."""
-    if not reaches_unseen(args):
-        named = _named_entity(args)
-        return {**args, "entity_id": named} if named else args
+    if not args.get("tool"):
+        return args
+    named = _named_entity(args) or UNSEEN
     data = args.get("data") or {}
-    return {
-        **args,
-        "entity_id": UNSEEN,
-        "data": {**data, "name": UNSEEN} if isinstance(data, dict) else UNSEEN,
-    }
+    if not isinstance(data, dict):
+        return {**args, "entity_id": named, "data": UNSEEN}
+    seen = {key: UNSEEN if _is_blank(value) else value for key, value in data.items()}
+    return {**args, "entity_id": named, "data": {**seen, "name": named}}
