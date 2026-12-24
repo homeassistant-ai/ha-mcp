@@ -245,6 +245,19 @@ def _references(
     return found
 
 
+def _held_references(
+    hass: HomeAssistant, core: SimpleNamespace, entity_id: str, entity: Any
+) -> dict[str, Any] | None:
+    """What Core reads from the entity it holds: every reference of a working
+    one. Core's readers answer empty sets for the placeholder of an item that
+    failed to load, so that one gives only the blueprint it still names."""
+    if _loaded(core, entity):
+        return _references(hass, core, entity_id)
+    if entity is not None and (blueprint := core.blueprint(hass, entity_id)):
+        return {"blueprint": blueprint}
+    return None
+
+
 async def _lookup(
     hass: HomeAssistant, core: SimpleNamespace, msg: dict[str, Any]
 ) -> dict[str, Any]:
@@ -261,24 +274,22 @@ async def _lookup(
             f"This Home Assistant lacks part of the {core.domain} lookup"
         )
     entry = _registry_entry(core.entity_registry(hass), core.domain, msg)
-    if entry is None:
-        return {
-            "found": False,
-            "entity": None,
-            "loaded": False,
-            "validation": None,
-            "references": None,
-        }
-    entity = _entity(hass, core, entry.entity_id)
-    loaded = _loaded(core, entity)
+    # An automation written without an id has no registry row, yet Core holds
+    # its entity under the entity_id asked for.
+    entity_id: str | None = (
+        entry.entity_id if entry is not None else msg.get("entity_id")
+    )
+    entity = references = None
+    if entity_id:
+        entity = _entity(hass, core, entity_id)
+        references = _held_references(hass, core, entity_id, entity)
     return {
-        "found": True,
+        "found": entry is not None,
         # The row Core's config/entity_registry/get sends.
-        "entity": entry.extended_dict,
-        "loaded": loaded,
+        "entity": entry.extended_dict if entry is not None else None,
+        "loaded": _loaded(core, entity),
         "validation": _validation(hass, core, entity),
-        # Core's helpers read the loaded entity; without it they find nothing.
-        "references": _references(hass, core, entry.entity_id) if loaded else None,
+        "references": references,
     }
 
 

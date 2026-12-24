@@ -141,6 +141,7 @@ class LogTools(
         action_calls: bool = False,
         integration: str | None = None,
         start_time: str | None = None,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         # Only a supervisor/system_service page read can take its order from a
         # token, so only those two are given ``order`` as it came.
@@ -198,6 +199,7 @@ class LogTools(
                 order=order,
                 hours_back=hours_back,
                 offset=offset,
+                log_format=log_format,
             )
         assert slug is not None  # guaranteed by _validate_log_slug
         return await self._get_supervisor_log(
@@ -207,6 +209,7 @@ class LogTools(
             order=order,
             hours_back=hours_back,
             offset=offset,
+            log_format=log_format,
         )
 
     async def get_logs(
@@ -234,6 +237,7 @@ class LogTools(
         listing: str | None = None,
         start_time: str | None = None,
         sources: list[str] | None = None,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         level = _validate_log_level(level)
         offset = _validate_log_offset(source, offset)
@@ -249,7 +253,8 @@ class LogTools(
             if any(
                 (
                     hours_back,
-                    level,
+                    level and sources is None,
+                    offset and sources is not None,
                     structured,
                     integration,
                     boot is not None,
@@ -262,7 +267,7 @@ class LogTools(
                     create_error_response(
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
                         "An exact window takes start_time, end_time, search and limit, "
-                        "with sources for a timeline or offset for one raw source.",
+                        "with sources (and level) for a timeline or offset for one raw source.",
                     )
                 )
             return _with_warnings(
@@ -277,8 +282,14 @@ class LogTools(
                     offset,
                     search,
                     order,
+                    level,
+                    log_format if sources is None else None,
                 ),
-                _unused(**unused_here, slug=sources is not None and slug),
+                _unused(
+                    **unused_here,
+                    slug=sources is not None and slug,
+                    log_format=sources is not None and log_format,
+                ),
             )
         if boot is not None or identifier or latest or listing:
             if hours_back or offset or integration or level or structured:
@@ -301,8 +312,11 @@ class LogTools(
                     limit=limit,
                     search=search,
                     order=order,
+                    log_format=log_format,
                 ),
-                _unused(**unused_here, end_time=end_time),
+                _unused(
+                    **unused_here, end_time=end_time, log_format=listing and log_format
+                ),
             )
         warnings = _collect_log_warnings(
             source,
@@ -337,6 +351,8 @@ class LogTools(
                 "Parameter 'top_n' only applies to source='error_log' with "
                 f"structured=True; {reason}"
             )
+        if source not in {"supervisor", "system_service"}:
+            warnings.extend(_unused(log_format=log_format))
         _validate_log_slug(source, slug)
         if integration and source not in {"error_log", "system"}:
             warnings.append(
@@ -361,6 +377,7 @@ class LogTools(
             action_calls=action_calls,
             integration=integration,
             start_time=start_time,
+            log_format=log_format,
         )
         # Prepended, not overwritten: the structured error_log path emits its
         # own warnings (format drift, ignored limit/order) and clobbering
@@ -440,7 +457,8 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "name and message together (e.g. 'Home Assistant started'), "
                     "and the entity ID; an action call matches on domain.service. "
                     "For source='system' it "
-                    "matches message, name and exception text; for the raw "
+                    "matches message, name, exception text and the file it "
+                    "was logged from; for the raw "
                     "error_log path it matches any line of a record, so a "
                     "traceback frame brings back its header and siblings. "
                     "Structured error_log mode matches message and logger name "
@@ -521,10 +539,9 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             str | None,
             Field(
                 description=(
-                    "End of the window, ISO 8601. Logbook: defaults to now, and "
-                    "a time without an offset is Home Assistant's local time. "
-                    "The other sources need it with start_time, both with a "
-                    "UTC offset."
+                    "End of the window, ISO 8601; a time without an offset is "
+                    "Home Assistant's local time. Logbook: defaults to now. "
+                    "The other sources need it with start_time."
                 )
             ),
         ] = None,
@@ -589,7 +606,9 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "system / error_log only: keep only entries at exactly this level "
                     "(ERROR, WARNING, INFO, DEBUG, CRITICAL); it is not a threshold. "
                     "For source='error_log' it matches the record's header only, so "
-                    "matching text in a traceback frame does not satisfy it."
+                    "matching text in a traceback frame does not satisfy it. On a "
+                    "timeline (sources) it is the minimum level instead, as in Home "
+                    "Assistant's own log tool: records without a level stay in."
                 )
             ),
         ] = None,
@@ -620,7 +639,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             str | None,
             Field(
                 description=(
-                    "Start of an exact window, ISO 8601 with offset, for "
+                    "Start of an exact window, ISO 8601, for "
                     "error_log, supervisor, system_service or sources. Logbook: "
                     "the window's start, in place of hours_back."
                 )
@@ -687,6 +706,19 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 )
             ),
         ] = None,
+        log_format: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "How Supervisor prints each journal line, e.g. 'timestamp' to "
+                    "put the journal's time before lines that carry none. For "
+                    "supervisor, system_service (slug 'core' for Core's journal), an "
+                    "error_log boot or latest start, and a raw exact window. Supervisor's client names the accepted "
+                    "formats when a value is refused. Default: Supervisor's own for "
+                    "that log. Needs the HA-MCP component."
+                )
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Get Home Assistant logs from various sources.
 
@@ -714,7 +746,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         source's lines in the window. With sources they return one merged
         timeline of records instead; pass next_start_time back as start_time
         to continue. boot, latest, identifier and listing take only limit,
-        search and order.
+        search, order and log_format.
 
         EXAMPLES:
         - Timeline: ha_get_logs(sources=["core", "supervisor"],
@@ -745,4 +777,5 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             listing=listing,
             start_time=start_time,
             sources=sources,
+            log_format=log_format,
         )

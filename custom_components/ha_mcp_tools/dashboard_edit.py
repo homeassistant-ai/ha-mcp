@@ -12,13 +12,20 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .card_definitions import async_card_warnings
+from homeassistant.exceptions import HomeAssistantError
+
+from .card_definitions import async_card_warnings, async_frontend_build
 from .dashboard_patch import apply_dashboard_patch
+from .statistics_issues import _LIT_TAG_RE, _method
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+
+    from .frontend_build import FrontendBuild
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -116,12 +123,70 @@ def _prepare_edit(
         fallback = _normalize(candidate)
     except (TypeError, ValueError, OverflowError) as err:
         raise _EditError("validation_failed", str(err)) from err
-    if "strategy" in current_plain and "strategy" not in candidate:
-        raise _EditError(
-            "strategy_conversion",
-            "Strategy dashboards cannot be converted to custom dashboards via this tool",
-        )
+    taking_control = "strategy" in current_plain and "strategy" not in candidate
+    if taking_control and msg.get("take_control") is not True:
+        # Answered with the frontend's own notice, read in async_edit_dashboard.
+        raise _EditError("strategy_conversion", "")
     return candidate, fallback, current_hash, previous_config_size
+
+
+# The frontend's "Take control" dialog, rendered for a dashboard kept in
+# storage. LIT, its import of lit, is a template tag that joins the markup and
+# the strings localize looks up.
+_TAKE_CONTROL_DIALOG = "src/panels/lovelace/editor/hui-dialog-save-config.ts"
+_RENDER = (
+    "(strings)=>{const tag=(parts,...values)=>parts.reduce((out,part,i)=>"
+    "out+(typeof values[i-1]==='string'?values[i-1]:'')+part);"
+    "const self={hass:{config:{version:''},localize:(key)=>strings[key]??''},"
+    "_params:{mode:'storage'}};"
+    "return ((LIT)=>(function()METHOD).call(self))"
+    "(new Proxy({},{get:()=>tag}))}"
+)
+_PARAGRAPH_RE = re.compile(r"<p>(.*?)</p>", re.DOTALL)
+
+
+def _lovelace_strings(root: Path, language: str) -> dict[str, str]:
+    """The installed frontend's dashboard strings, ``language`` over English."""
+    strings: dict[str, str] = {}
+    folder = root / "static" / "translations" / "lovelace"
+    for lang in dict.fromkeys(("en", language)):
+        for path in folder.glob(f"{lang}-*.json"):
+            if re.fullmatch(re.escape(lang) + r"-[0-9a-f]+\.json", path.name):
+                strings.update(json.loads(path.read_text("utf-8")))
+    return strings
+
+
+def _take_control_notice(build: FrontendBuild, root: Path, language: str) -> str:
+    """What the dialog tells the user before a dashboard Home Assistant
+    maintains is replaced by a config of theirs."""
+    module = build.module_at(_TAKE_CONTROL_DIALOG)
+    render = module and _method(build.module_body(module), "render()")
+    lit = _LIT_TAG_RE.search(render or "")
+    if not module or not render or lit is None:
+        raise HomeAssistantError("The installed frontend's notice was not found")
+    code = _RENDER.replace("LIT", lit.group(1)).replace("METHOD", render)
+    shown = build.run_expression(module, code, _lovelace_strings(root, language))
+    notice = " ".join(text.strip() for text in _PARAGRAPH_RE.findall(shown)).strip()
+    if not notice:
+        raise HomeAssistantError("The installed frontend's notice was not found")
+    return notice
+
+
+async def _refusal(hass: HomeAssistant, err: _EditError) -> dict[str, Any]:
+    """The failure for an edit refused before any write."""
+    if err.code != "strategy_conversion":
+        return _failure(err.code, str(err))
+    import hass_frontend
+
+    try:
+        build = await async_frontend_build(hass)
+        root, language = Path(hass_frontend.where()), hass.config.language
+        notice = await hass.async_add_executor_job(
+            _take_control_notice, build, root, language
+        )
+    except (HomeAssistantError, ValueError) as error:
+        return _failure("load_failed", str(error))
+    return _failure("strategy_conversion", notice)
 
 
 async def async_edit_dashboard(
@@ -182,7 +247,7 @@ async def async_edit_dashboard(
                 unknown=True,
             )
         if isinstance(err, _EditError):
-            return _failure(err.code, str(err))
+            return await _refusal(hass, err)
         _LOGGER.warning("Unable to prepare the dashboard edit", exc_info=True)
         return _failure("load_failed", "Unable to prepare the dashboard edit")
 

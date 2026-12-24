@@ -74,16 +74,19 @@ def _assert_failed_blueprint(got: dict[str, Any]) -> None:
     assert got["entity"]["entity_id"] == "script.failing"
     assert got["validation"]["status"] == "failed_blueprint"
     assert got["validation"]["error"]
-    assert got["references"] is None
 
 
 async def test_a_script_core_failed_to_load_reports_its_validation(
     component_core_client: HomeAssistantClient,
 ) -> None:
+    """The blueprint Core still names for the failed script is kept, and the
+    warning says the other references are missing; with ``references`` null
+    the blueprint appeared nowhere."""
     got = await _get(component_core_client, "failing")
 
     _assert_failed_blueprint(got)
-    assert got["warnings"] == [references_not_loaded("script")]
+    assert got["references"] == {"blueprint": _BLUEPRINT_PATH}
+    assert got["warnings"] == [references_not_loaded("script", blueprint_only=True)]
 
 
 async def test_a_loaded_script_carries_the_references_core_reads(
@@ -104,6 +107,7 @@ async def test_without_the_component_the_repair_issue_answers(
     got = await _get(core_client, "failing")
 
     _assert_failed_blueprint(got)
+    assert got["references"] is None
     assert got["warnings"] == [REFERENCES_OMITTED_WITHOUT_COMPONENT]
 
 

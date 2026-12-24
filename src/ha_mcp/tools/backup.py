@@ -53,12 +53,7 @@ from .backup_access import (
     require_backup_param as _require,
 )
 from .backup_on_demand import capture_on_demand
-from .backup_snapshot import create_backup, delete_backup, list_backups
-from .backup_snapshot_restore import restore_backup
-from .backup_update_settings import (
-    add_update_backup_settings,
-    configure_update_backup_settings,
-)
+from .backup_snapshot_actions import SnapshotCall, run_snapshot_action
 from .coercion import JSON_STRING_COERCION
 from .config_file_visibility import (
     omit_hidden_invalid_items,
@@ -93,10 +88,10 @@ def register_backup_tools(
 
 | scope | action | What it does |
 |---|---|---|
-| `snapshot` | `create` | Without any `include_*`: a full Home Assistant backup, made as Home Assistant's own automatic backup (its contents and locations, Home Assistant Cloud included) and counted by its retention like a scheduled backup; with no automatic-backup locations configured, a manual backup on the default location with the contents of the automatic-backup settings. Either way it holds the apps those settings select: Home Assistant's backup setup selects every app, but settings that select none give a full backup with no apps (on a Supervisor install the configuration, usually its database, the `ssl` folder and any folders the settings select). The result's `addons` lists the apps it holds, and on a Supervisor install its `note` says when there are none. With any `include_*`: a custom backup of just those parts (e.g. one app; on Supervisor installs Home Assistant's configuration brings the `ssl` folder along) on the default location. Needs the default backup password. Can take a while on a large instance; progress heartbeats are sent while waiting. |
-| `snapshot` | `list` | List full HA tarball snapshots as Home Assistant reports them (id, name, date, per-location size). Read-only — use to discover a `backup_id` or confirm a backup landed; a non-empty `agent_errors` means the list is partial. On a Supervisor install it also returns Home Assistant's backup-before-update settings as `update_backup_settings`. |
-| `snapshot` | `configure` | Change Home Assistant's backup-before-update settings (the Backups settings page's app update backups, and the backup before a Core or OS update) from `update_backup_settings`; returns the settings Home Assistant then holds. Supervisor installs only, and not when ha-mcp runs as the Home Assistant app: Supervisor blocks an app from reading or changing these settings, so `list` then omits them with a warning. |
-| `snapshot` | `restore` | Restore from a full HA tarball. Replaces Home Assistant's configuration plus what `restore_database` / `restore_addons` / `restore_folders` select; other apps and folders stay as they are. `safety_backup` first backs up what the restore replaces. **Restarts HA.** Last-resort recovery. |
+| `snapshot` | `create` | Without any `include_*`: a full Home Assistant backup, made as Home Assistant's own automatic backup (its contents and locations, Home Assistant Cloud included) and counted by its retention like a scheduled backup; with no automatic-backup locations configured, a manual backup on the default location with the contents of the automatic-backup settings. Either way it holds the apps those settings select: Home Assistant's backup setup selects every app, but settings that select none give a full backup with no apps (on a Supervisor install the configuration, usually its database, the `ssl` folder and any folders the settings select). The result's `addons` lists the apps it holds, and on a Supervisor install its `note` says when there are none. With any `include_*`: a custom backup of just those parts (e.g. one app; on Supervisor installs Home Assistant's configuration brings the `ssl` folder along) on the default location. `locations` stores either kind on the locations it names instead, as a manual backup. Needs the default backup password. Can take a while on a large instance; progress heartbeats are sent while waiting. |
+| `snapshot` | `list` | List full HA tarball snapshots as Home Assistant reports them (id, name, date, per-location size). Read-only — use to discover a `backup_id` or confirm a backup landed; a non-empty `agent_errors` means the list is partial. Also returns what the other actions take: the automatic-backup settings (`backup_settings`) and the backup `locations`, and on a Supervisor install the backup-before-update settings (`update_backup_settings`) and `default_backup_mount`. |
+| `snapshot` | `configure` | Change Home Assistant's backup settings: the automatic backups (`backup_settings`), and on a Supervisor install the backups before an app, Core or OS update (`update_backup_settings`) and the default location (`default_backup_mount`). Returns the changed settings as Home Assistant then holds them. When ha-mcp runs as the Home Assistant app, Supervisor blocks it from reading or changing `update_backup_settings`, so `list` then omits them with a warning. |
+| `snapshot` | `restore` | Restore from a full HA tarball. Replaces Home Assistant's configuration, when the backup holds it, plus what `restore_database` / `restore_addons` / `restore_folders` select; other apps and folders stay as they are. Home Assistant makes no backup before a restore, so offer the user one first (`create`). **Restarts HA**, unless it restores only apps and folders. Last-resort recovery. |
 | `snapshot` | `delete` | Delete one full HA tarball by `backup_id` (`confirm=True` required). **Disabled by default** (`enable_snapshot_delete` setting) and layered with guards even when enabled — see below. |
 | `edits` | `create` | On-demand snapshot of one entity (`domain` + `entity_id` required). Use before the user manually edits in the HA UI. Same handler path the decorator takes on writes; bypasses the `enable_auto_backup` toggle. |
 | `edits` | `list` | List per-entity auto-backups (lightweight). Filter by `domain` and/or `entity_id`. |
@@ -116,12 +111,14 @@ def register_backup_tools(
 **A snapshot backup is the user's call:** before a change that cannot be undone, you may ask the user whether they want one first; make it only when they say so. A full backup is large, and an unrequested one can push an older backup out of retention.
 
 **`(snapshot, delete)` is off by default and layered even when enabled:** a human must
-set `enable_snapshot_delete=true` (env var, web settings UI, or add-on Supervisor
-options) — an agent cannot turn this on itself. When enabled, a delete call is still
+set `enable_snapshot_delete=true` (env var, web settings UI, or app (add-on)
+configuration) — an agent cannot turn this on itself. When enabled, a delete call is still
 refused if: the target is a scheduled/automatic backup; it's younger than
 `snapshot_delete_min_age_days` (default 7, 0 disables the floor); or it's the single
 newest snapshot remaining. These guarantee at least one recovery point always
-survives an agent's own mistakes.
+survives an agent's own mistakes. The same switch decides on `retention` in `backup_settings` and
+`add_on_backup_retain_copies` in `update_backup_settings`, since Home Assistant deletes the
+backups a lower number no longer keeps.
 
 **`scope="settings"` is off until a person turns on** "Allow ha_manage_backup to export and import settings" (`enable_settings_transfer_actions`) in the Backups tab; until then both actions return that error.
 
@@ -135,10 +132,10 @@ survives an agent's own mistakes.
 - Full backup, when the user asks for one: `ha_manage_backup(scope="snapshot", action="create")`
 - Backup of one app: `ha_manage_backup(scope="snapshot", action="create", include_addons=["core_mosquitto"])`
 - List snapshots (to discover a backup_id or confirm one landed): `ha_manage_backup(scope="snapshot", action="list")`
-- Back up before each app update, keeping two copies: `ha_manage_backup(scope="snapshot", action="configure", update_backup_settings={"add_on_backup_before_update": true, "add_on_backup_retain_copies": 2})`
+- Back up before each app update: `ha_manage_backup(scope="snapshot", action="configure", update_backup_settings={"add_on_backup_before_update": true})`
+- Change when the automatic backup runs. Send the whole `schedule` that `list` returns, with the change: Home Assistant resets what is left out of it: `ha_manage_backup(scope="snapshot", action="configure", backup_settings={"schedule": {"recurrence": "daily", "days": [], "time": "04:30:00"}})`
 - Restore a snapshot's configuration (the database follows the backup): `ha_manage_backup(scope="snapshot", action="restore", backup_id="dd7550ed")`
 - Restore a snapshot with one of its apps: `ha_manage_backup(scope="snapshot", action="restore", backup_id="dd7550ed", restore_addons=["core_mosquitto"])`
-- Restore after a backup of what it replaces, when the user chose one: `ha_manage_backup(scope="snapshot", action="restore", backup_id="dd7550ed", safety_backup=True)`
 - Delete an old snapshot (requires `enable_snapshot_delete=true`): `ha_manage_backup(scope="snapshot", action="delete", backup_id="dd7550ed", confirm=True)`
 - On-demand entity snapshot before a manual UI edit: `ha_manage_backup(scope="edits", action="create", domain="helper_input_boolean", entity_id="welcome_home_active")`
 - List recent auto-backups for one automation: `ha_manage_backup(scope="edits", action="list", domain="automation", entity_id="welcome_home")`
@@ -198,13 +195,30 @@ survives an agent's own mistakes.
                 description="(snapshot.restore / snapshot.delete) Tarball ID (e.g. 'dd7550ed').",
             ),
         ] = None,
+        locations: Annotated[
+            list[str] | None,
+            JSON_STRING_COERCION,
+            Field(
+                default=None,
+                description="(snapshot.create) Backup locations to store it on, by "
+                "their `agent_id` in the snapshot list's `locations`. Default: the "
+                "automatic-backup locations for a full backup, else the default one.",
+            ),
+        ] = None,
+        restore_homeassistant: Annotated[
+            bool | None,
+            Field(
+                default=None,
+                description="(snapshot.restore) Restore Home Assistant's "
+                "configuration. Default: when the backup contains it.",
+            ),
+        ] = None,
         restore_database: Annotated[
             bool | None,
             Field(
                 default=None,
                 description="(snapshot.restore) Include the database in the restore. Default: "
-                "restore it when the backup contains it. Must be false for a backup "
-                "without one; on Supervisor installs it must match the backup.",
+                "with Home Assistant's configuration, when the backup contains it.",
             ),
         ] = None,
         restore_addons: Annotated[
@@ -269,16 +283,6 @@ survives an agent's own mistakes.
                 "Supervisor installs only.",
             ),
         ] = None,
-        safety_backup: Annotated[
-            bool,
-            Field(
-                default=False,
-                description="(snapshot.restore) Back up what the restore replaces "
-                "(configuration, plus the database, apps and folders it restores) first, "
-                "as a manual backup on the default location. Off by default; offer it "
-                "to the user, who decides. Needs the default backup password.",
-            ),
-        ] = False,
         confirm: Annotated[
             bool,
             Field(
@@ -294,6 +298,26 @@ survives an agent's own mistakes.
                 description="(snapshot.configure) The backup-before-update settings "
                 "to change, under the keys the snapshot list returns; sent to "
                 "Home Assistant as given, which validates them.",
+            ),
+        ] = None,
+        backup_settings: Annotated[
+            dict[str, Any] | None,
+            JSON_STRING_COERCION,
+            Field(
+                default=None,
+                description="(snapshot.configure) The automatic-backup settings to "
+                "change (schedule, retention, locations, contents), under the keys "
+                "the snapshot list returns; sent to Home Assistant as given, which "
+                "validates them.",
+            ),
+        ] = None,
+        default_backup_mount: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="(snapshot.configure) Supervisor's default backup "
+                "location: a network storage's name, '' for its local storage. "
+                "The snapshot list returns the current one.",
             ),
         ] = None,
         # edits scope params
@@ -378,28 +402,28 @@ survives an agent's own mistakes.
             return await import_settings_file(server, settings_file)
 
         if scope == "snapshot":
-            return await _dispatch_snapshot_action(
-                client,
-                action,
-                scope=scope,
-                name=name,
-                backup_id=backup_id,
-                restore_database=restore_database,
-                restore_addons=restore_addons,
-                restore_folders=restore_folders,
-                safety_backup=safety_backup,
-                parts={
+            given: SnapshotCall = {
+                "name": name,
+                "locations": locations,
+                "backup_id": backup_id,
+                "restore_homeassistant": restore_homeassistant,
+                "restore_database": restore_database,
+                "restore_addons": restore_addons,
+                "restore_folders": restore_folders,
+                "parts": {
                     "include_homeassistant": include_homeassistant,
                     "include_database": include_database,
                     "include_addons": include_addons,
                     "include_all_addons": include_all_addons,
                     "include_folders": include_folders,
                 },
-                confirm=confirm,
-                limit=limit,
-                update_backup_settings=update_backup_settings,
-                ctx=ctx,
-            )
+                "confirm": confirm,
+                "limit": limit,
+                "backup_settings": backup_settings,
+                "update_backup_settings": update_backup_settings,
+                "default_backup_mount": default_backup_mount,
+            }
+            return await run_snapshot_action(client, action, ctx, given)
 
         # scope == "edits"
         mgr = get_backup_manager(client, settings)
@@ -416,51 +440,6 @@ survives an agent's own mistakes.
             limit=limit,
             from_previous_dir=from_previous_dir,
         )
-
-
-async def _dispatch_snapshot_action(
-    client: HomeAssistantClient,
-    action: str,
-    *,
-    scope: str,
-    name: str | None,
-    backup_id: str | None,
-    restore_database: bool | None,
-    restore_addons: list[str] | None,
-    restore_folders: list[str] | None,
-    safety_backup: bool,
-    parts: dict[str, Any],
-    confirm: bool,
-    limit: int,
-    update_backup_settings: dict[str, Any] | None,
-    ctx: Context | None,
-) -> dict[str, Any]:
-    """Route a ``scope="snapshot"`` action to its handler.
-
-    ``parts`` holds the ``include_*`` parameters of a custom backup.
-    """
-    if action == "create":
-        return await create_backup(client, name, ctx=ctx, **parts)
-    if action == "list":
-        return await add_update_backup_settings(
-            client, await list_backups(client, limit)
-        )
-    if action == "configure":
-        return await configure_update_backup_settings(client, update_backup_settings)
-    if action == "delete":
-        bid = _require("backup_id", backup_id, scope, action)
-        return await delete_backup(client, bid, confirm, ctx=ctx)
-    # action == "restore"
-    bid = _require("backup_id", backup_id, scope, action)
-    return await restore_backup(
-        client,
-        bid,
-        restore_database,
-        ctx=ctx,
-        restore_addons=restore_addons,
-        restore_folders=restore_folders,
-        safety_backup=safety_backup,
-    )
 
 
 async def _dispatch_edits_action(

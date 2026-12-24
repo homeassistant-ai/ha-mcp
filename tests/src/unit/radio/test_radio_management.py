@@ -18,7 +18,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 from matter_server.client.models.node import NetworkType, NodeDiagnostics, NodeType
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -29,6 +28,7 @@ from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
 from .._command_faults import dropped_on, pooled_socket
+from .._device_lookup_core import set_up_device_lookup
 from .._tool_errors import error_body, error_of
 from ._matter_radio_core import (
     LOCK_ATTRIBUTES,
@@ -46,8 +46,8 @@ def matter_server() -> Iterator[MagicMock]:
 
 @pytest.fixture
 async def config(hass: HomeAssistant) -> None:
-    """Core's ``config`` commands: config entries and the registries."""
-    assert await async_setup_component(hass, "config", {})
+    """Core's ``config`` commands and what else a device lookup reads."""
+    await set_up_device_lookup(hass)
 
 
 @pytest.fixture

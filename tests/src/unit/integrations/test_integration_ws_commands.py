@@ -422,6 +422,15 @@ class TestSend:
                 {"ws_command": "backup/delete", "ws_data": {"backup_id": "abc"}},
                 "ha_manage_backup",
             ),
+            # Lowering retention deletes snapshots too.
+            (
+                "backup",
+                {
+                    "ws_command": "backup/config/update",
+                    "ws_data": {"retention": {"copies": 1, "days": None}},
+                },
+                "enable_snapshot_delete",
+            ),
             (
                 "knx",
                 {"ws_command": "knx/get_base_data", "config": {"a": 1}},

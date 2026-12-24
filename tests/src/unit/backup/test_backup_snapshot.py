@@ -386,6 +386,66 @@ class TestCustomBackup:
         assert "automatic-backup" not in result["note"]
 
 
+class TestLocations:
+    """``locations`` names the backup agents to store a backup on."""
+
+    @pytest.mark.parametrize(
+        "parts",
+        [
+            pytest.param({}, id="full"),
+            pytest.param({"include_homeassistant": True}, id="custom"),
+        ],
+    )
+    async def test_an_empty_list_of_locations_is_home_assistants_to_refuse(
+        self,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        parts: dict[str, Any],
+    ) -> None:
+        """It went to the default locations, Home Assistant Cloud included."""
+        await backup_install.core()
+        await backup_install.configure(agent_ids=["backup.local"], password=PASSWORD)
+
+        with pytest.raises(ToolError):
+            await create_backup(core_client, locations=[], **parts)
+
+        assert await backup_install.listed() == {}
+
+    @pytest.mark.parametrize(
+        "parts",
+        [
+            pytest.param({}, id="full"),
+            pytest.param({"include_homeassistant": True}, id="custom"),
+        ],
+    )
+    async def test_a_backup_goes_to_the_locations_given(
+        self,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        parts: dict[str, Any],
+    ) -> None:
+        """Not to the automatic-backup locations, whose retention would count it."""
+        await backup_install.core(remote=True)
+        await backup_install.configure(agent_ids=["backup.local"], password=PASSWORD)
+
+        result = await create_backup(core_client, locations=[REMOTE], **parts)
+
+        assert list(result["agents"]) == [REMOTE]
+        assert result["with_automatic_settings"] is False
+        assert "default location" not in result["note"]
+
+    async def test_a_location_home_assistant_lacks_gets_its_refusal(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        await backup_install.core()
+        await backup_install.configure(password=PASSWORD)
+
+        with pytest.raises(ToolError, match="backup agent must be selected"):
+            await create_backup(core_client, locations=["cloud.nowhere"])
+
+        assert await backup_install.listed() == {}
+
+
 class TestConnection:
     # Core closes a socket whose token it refused; the client's close reply then
     # re-arms aiohttp's heartbeat timer on that closed server socket, which

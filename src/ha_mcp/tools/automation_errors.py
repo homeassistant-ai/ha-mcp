@@ -25,6 +25,7 @@ from ..error_wording import (
     config_key_malformed,
     config_view_rejection,
     invalid_platform_key,
+    rejected_key,
     unexpected_condition_value,
     variables_not_a_mapping,
 )
@@ -200,6 +201,11 @@ def _platform_condition(config: dict[str, Any]) -> bool:
     )
 
 
+def _item_wrapped(value: Any) -> bool:
+    """A list some MCP clients send as an object (#2548)."""
+    return isinstance(value, dict) and list(value) == ["item"]
+
+
 def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
     """Targeted hints for Core rejections agents commonly cause."""
     suggestions = []
@@ -212,6 +218,13 @@ def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
         suggestions.append(
             "A condition uses 'platform' (trigger syntax); conditions use "
             "'condition', e.g. {'condition': 'state', ...}."
+        )
+    key = rejected_key(core_text)
+    if key and (config.get(key) == "" or _item_wrapped(config.get(key))):
+        suggestions.append(
+            f"Check {key}: a list is sent as a JSON array, not as "
+            '{"item": ...} or "". If it still arrives that way, pass the whole '
+            "config as one JSON-encoded string"
         )
     return suggestions
 

@@ -156,6 +156,82 @@ async def test_exact_window_pages_keep_timestamp_ties_and_tracebacks(
     assert not last["has_more"]
 
 
+async def test_a_timeline_level_is_a_minimum_as_in_cores_log_tool(
+    log_file: Path, component_core_client: HomeAssistantClient
+) -> None:
+    """A timeline asked for a level returns that level and above, not a refusal."""
+    stamp = "2026-11-12 10:00:0{}.123+00:00"
+    await serve_log(
+        log_file,
+        f"{stamp.format(1)} INFO (MainThread) [a] quiet\n"
+        f"{stamp.format(2)} WARNING (MainThread) [a] loud\n"
+        f"{stamp.format(3)} ERROR (MainThread) [a] louder\n",
+    )
+
+    page = await call_logs(
+        component_core_client,
+        sources=["core"],
+        start_time=stamp.format(1),
+        end_time=stamp.format(3),
+        level="WARNING",
+    )
+
+    assert [row["message"].split()[-1] for row in page["records"]] == [
+        "loud",
+        "louder",
+    ]
+
+
+async def test_a_window_without_an_offset_is_home_assistants_local_time(
+    log_file: Path, hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Window times without an offset are read in Home Assistant's time zone,
+    as Core's own log tool reads them, not refused."""
+    await hass.config.async_set_time_zone("America/New_York")
+    await serve_log(
+        log_file, "2026-11-12 10:00:01.123+00:00 INFO (MainThread) [a] found\n"
+    )
+
+    page = await call_logs(
+        component_core_client,
+        sources=["core"],
+        start_time="2026-11-12T05:00:00",
+        end_time="2026-11-12T05:00:05",
+    )
+
+    assert [row["message"].split()[-1] for row in page["records"]] == ["found"]
+
+
+@pytest.mark.parametrize(
+    ("window", "says"),
+    [
+        ({"end_time": "soon"}, "Invalid end_time"),
+        ({"start_time": "soon"}, "Invalid start_time"),
+        (
+            {"end_time": "2026-11-12T04:00:00"},
+            "start_time must not be after end_time",
+        ),
+        ({"end_time": None}, "required key not provided"),
+    ],
+)
+async def test_an_unusable_window_gets_home_assistants_refusal(
+    log_file: Path,
+    component_core_client: HomeAssistantClient,
+    window: dict[str, Any],
+    says: str,
+) -> None:
+    """Core's log tool, or its schema validation, says what is wrong."""
+    await serve_log(log_file, numbered_log(3))
+    given = {
+        "start_time": "2026-11-12T05:00:00",
+        "end_time": "2026-11-12T05:00:05",
+        **window,
+    }
+
+    with pytest.raises(ToolError, match=says):
+        await call_logs(component_core_client, sources=["core"], **given)
+
+
 async def test_a_removed_log_file_is_reported_with_the_systems_own_error(
     log_file: Path, component_core_client: HomeAssistantClient
 ) -> None:

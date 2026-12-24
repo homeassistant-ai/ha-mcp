@@ -131,8 +131,13 @@ async def edit_dashboard_via_component(
     expected_hash: str | None = None,
     config: dict[str, Any] | None = None,
     patch: list[dict[str, Any]] | None = None,
+    take_control: bool = False,
 ) -> dict[str, Any] | None:
     """Return an authoritative edit result, or None when no component answers.
+
+    ``take_control`` lets a config without a strategy replace a strategy
+    dashboard's, which the component otherwise refuses with the frontend's
+    own "Take control" notice.
 
     An outdated component or HA's definitive unknown_command is the tool's error
     (``component_failed``), and None only with ``legacy_component_fallback`` on.
@@ -166,6 +171,8 @@ async def edit_dashboard_via_component(
         kwargs["config"] = config
     if patch is not None:
         kwargs["patch"] = patch
+    if take_control:
+        kwargs["take_control"] = True
     try:
         raw = await ws.send_command(WS_DASHBOARD_EDIT, **kwargs)
     except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001

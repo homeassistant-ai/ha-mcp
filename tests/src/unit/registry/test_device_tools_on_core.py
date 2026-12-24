@@ -19,23 +19,22 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import (
-    MockConfigEntry,
-)
+from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
 from .._command_faults import before_handling, registry_lookup_failing
+from .._device_lookup_core import set_up_device_lookup
 from .._tool_errors import rejected_call_body
 from ._removable_device import removable_device
 
 
 @pytest.fixture
 async def tools(hass: HomeAssistant, core_client: HomeAssistantClient) -> RegistryTools:
-    """The registry tools on Core with its ``config`` commands set up."""
-    assert await async_setup_component(hass, "config", {})
+    """The registry tools on Core with the integrations a device lookup reads."""
+    await set_up_device_lookup(hass)
     return RegistryTools(core_client)
 
 
@@ -108,6 +107,30 @@ async def test_single_lookup_lists_cores_linked_devices(
     assert result["success"] is True
     assert result["device"]["linked_devices"] == [unifi.id]
     # A device without a radio read gets no warnings.
+    assert "warnings" not in result
+
+
+async def test_single_lookup_carries_what_uses_the_device_and_its_triggers(
+    hass: HomeAssistant, tools: RegistryTools
+) -> None:
+    """The single lookup carries what Home Assistant's device page shows: what
+    uses the device (Core's related search) and its device triggers, conditions
+    and actions, where before a hand-written hint stood in for the triggers."""
+    assert await async_setup_component(hass, "light", {})
+    lamp = _device(hass, "hue", identifiers={("hue", "lamp")})
+    entity = er.async_get(hass).async_get_or_create(
+        "light", "hue", "lamp", device_id=lamp.id
+    )
+
+    result = await tools.ha_get_device(device_id=lamp.id)
+
+    device = result["device"]
+    assert entity.entity_id in device["related"]["entity"]
+    automations = device["device_automations"]
+    assert set(automations) == {"triggers", "conditions", "actions"}
+    assert {(row["domain"], row["entity_id"]) for row in automations["triggers"]} == {
+        ("light", entity.id)
+    }
     assert "warnings" not in result
 
 
@@ -193,8 +216,7 @@ async def test_z2m_bridge_found_by_identifier_and_mqtt_filter_keeps_z2m(
     rows = {d["id"]: d for d in z2m["devices"]}
     assert rows[bulb.id]["integration_type"] == "zigbee2mqtt"
     assert rows[bulb.id]["friendly_name"] == "kitchen_bulb"
-    assert rows[bulb.id]["mqtt_topic_hint"] == "zigbee2mqtt/kitchen_bulb/..."
-    assert not {"friendly_name", "mqtt_topic_hint"} & set(rows[coord.id])
+    assert "friendly_name" not in rows[coord.id]
     assert {d["id"] for d in mqtt["devices"]} == {bulb.id, coord.id}
 
 
@@ -317,8 +339,8 @@ async def test_remove_removes_the_device_with_cores_remove(
         (
             "zha",
             "00:11:22:33:44:55:66:77",
-            "zha/devices",
-            "ZHA radio metrics unavailable",
+            "zha/device",
+            "ZHA device record unavailable",
         ),
         (
             "zwave_js",
@@ -331,6 +353,12 @@ async def test_remove_removes_the_device_with_cores_remove(
             "deadbeef-1",
             "matter/node_diagnostics",
             "Matter node diagnostics unavailable",
+        ),
+        (
+            "mqtt",
+            "zigbee2mqtt_0x0001",
+            "mqtt/device/debug_info",
+            "MQTT debug info unavailable",
         ),
     ],
 )
@@ -346,37 +374,78 @@ async def test_radio_refusal_warns_in_cores_words(
     """A radio read Core refuses (the radio integration is not loaded) leaves
     the device without its radio fields and warns with Core's own message,
     without the client's ``Command failed:`` prefix."""
-    dev = _device(hass, domain, identifiers={(domain, identifier)})
+    # Core records a ZHA device's IEEE as its ``zigbee`` connection.
+    connections = {(dr.CONNECTION_ZIGBEE, identifier)} if domain == "zha" else set()
+    dev = _device(
+        hass, domain, identifiers={(domain, identifier)}, connections=connections
+    )
 
     with sent_messages(core_client) as spy:
-        result = await tools.ha_get_device(device_id=dev.id)
+        result = await tools.ha_get_device(device_id=dev.id, detail_level="full")
 
-    # ZHA's command lists every device; the other two ask for this one.
+    # Each command asks for this one device: ZHA by its IEEE, the others by id.
     expected: dict[str, Any] = {"type": command}
-    if domain != "zha":
+    if domain == "zha":
+        expected["ieee"] = identifier
+    else:
         expected["device_id"] = dev.id
     assert expected in [c.args[0] for c in spy.call_args_list]
 
     # Contract: top-level list[str], never nested under ``device``.
-    assert result["warnings"] == [f"{warning}: Unknown command."], result
+    assert f"{warning}: Unknown command." in result["warnings"], result
     assert "warnings" not in result["device"]
-    assert not {"radio_metrics", "node_status", "node_diagnostics"} & set(
-        result["device"]
-    )
+    assert not {
+        "zha_device",
+        "node_status",
+        "node_diagnostics",
+        "mqtt_debug_info",
+    } & set(result["device"])
 
 
-async def test_zha_device_without_an_ieee_address_is_not_read(
+@pytest.mark.usefixtures("mqtt_mock")
+# The plugin's MQTT client is never disconnected, so its keep-alive stays.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_an_mqtt_device_shows_the_topics_core_uses_for_it(
     hass: HomeAssistant, tools: RegistryTools
 ) -> None:
-    """A ZHA device without an IEEE address gives the radio read nothing to
-    ask for: none is made, so Core refuses nothing and the answer carries no
-    warnings. (A Z-Wave device's node is always Z-Wave JS's to resolve.)"""
-    dev = _device(hass, "zha", identifiers={("other", "1")})
+    config = {
+        "unique_id": "plug",
+        "command_topic": "plug/set",
+        "device": {"identifiers": ["plug"], "name": "Plug"},
+    }
+    async_fire_mqtt_message(
+        hass, "homeassistant/switch/plug/config", json.dumps(config)
+    )
+    await hass.async_block_till_done()
+    [device] = dr.async_get(hass).async_get_devices(identifiers={("mqtt", "plug")})
 
-    result = await tools.ha_get_device(device_id=dev.id)
+    summary = await tools.ha_get_device(device_id=device.id)
+    full = await tools.ha_get_device(device_id=device.id, detail_level="full")
+
+    # Core keeps the last messages of each topic: large, so only on request.
+    assert "mqtt_debug_info" not in summary["device"]
+    assert "mqtt_debug_info" in summary["usage_hint"]
+    assert "usage_hint" not in full
+    [entity] = full["device"]["mqtt_debug_info"]["entities"]
+    assert entity["discovery_data"]["payload"]["command_topic"] == "plug/set"
+
+
+async def test_a_zha_group_gets_no_ieee_address_and_no_radio_read(
+    hass: HomeAssistant, core_client: HomeAssistantClient, tools: RegistryTools
+) -> None:
+    """A ZHA group's device is registered as ``test_dev_env_zha_emulated``
+    shows ZHA registers it: an identifier naming the group and no ``zigbee``
+    connection. The identifier is not passed off as an IEEE address, and the
+    radio read, which has nothing to ask for, is not made. (A Z-Wave device's
+    node is always Z-Wave JS's to resolve.)"""
+    dev = _device(hass, "zha", identifiers={("zha", "01MAJBA7WS_group_0x0002")})
+
+    with sent_messages(core_client) as spy:
+        result = await tools.ha_get_device(device_id=dev.id)
 
     assert result["device"]["integration_type"] == "zha"
-    assert "warnings" not in result
+    assert "ieee_address" not in result["device"]
+    assert "zha/device" not in {c.args[0]["type"] for c in spy.call_args_list}
 
 
 async def test_a_rename_reply_says_nothing_home_assistant_did_not_report(

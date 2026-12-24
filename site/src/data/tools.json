@@ -422,7 +422,7 @@
   {
     "name": "ha_config_get_automation",
     "title": "Get Automation Config",
-    "description": "Get a Home Assistant automation's configuration.\n\n`config` is the body Home Assistant stores, as it stores it; its\n`config_hash` stays the same across reads of an unchanged automation.\n`source.kind` is `storage` for an automation the UI and the config\ntools store, and `yaml` for one from a package or another YAML file:\n`config` is then the definition Home Assistant has loaded, `source`\nnames its file and line, and the config tools cannot change it.\n`entity` is the automation's entity registry row, `validation` holds\nHome Assistant's status and error when the automation failed to load\n(None when it loaded), and `references` lists the entities, devices,\nareas, floors, labels and blueprint it uses. `references` is None\nwithout the ha_mcp_tools component's automation_config bridge and\nwhile Home Assistant has not loaded the automation (disabled, or it\nfailed to load); `warnings` says which. Without the bridge, `related`\nholds Home Assistant's Related set for the automation instead, keyed\nby item type: what it uses plus their devices, areas, floors and\nintegrations. `automation_id` is the resolved entity_id, falling back\nto the input.\n\nWith `hash_only=True`, return only the action, resolved automation_id\nand config_hash. Use this hash for `python_transform`, which edits the\nstored body. For a full `config` write, read the full config and base\nthe replacement on it; a hash alone does not prevent lost edits.\n\nEXAMPLES:\n- Get hash for a transform: ha_config_get_automation(\"automation.morning_routine\", hash_only=True)\n- Get automation: ha_config_get_automation(\"automation.morning_routine\")\n- Get by config id: ha_config_get_automation(\"1712345678901\")\n\nFor comprehensive automation documentation, use ha_get_skill_guide.",
+    "description": "Get a Home Assistant automation's configuration.\n\n`config` is the body Home Assistant stores, as it stores it; its\n`config_hash` stays the same across reads of an unchanged automation.\n`source.kind` is `storage` for an automation the UI and the config\ntools store, and `yaml` for one from a package or another YAML file:\n`config` is then the definition Home Assistant has loaded, `source`\nnames its file and line, and the config tools cannot change it.\n`entity` is the automation's entity registry row, `validation` holds\nHome Assistant's status and error when the automation failed to load\n(None when it loaded), and `references` lists the entities, devices,\nareas, floors, labels and blueprint it uses. `references` is None\nwithout the ha_mcp_tools component's automation_config bridge and\nwhile Home Assistant has not loaded the automation (disabled, or it\nfailed to load), or holds only its blueprint then; `warnings` says which. Without the bridge, `related`\nholds Home Assistant's Related set for the automation instead, keyed\nby item type: what it uses plus their devices, areas, floors and\nintegrations. `automation_id` is the resolved entity_id, falling back\nto the input.\n\nWith `hash_only=True`, return only the action, resolved automation_id\nand config_hash. Use this hash for `python_transform`, which edits the\nstored body. For a full `config` write, read the full config and base\nthe replacement on it; a hash alone does not prevent lost edits.\n\nEXAMPLES:\n- Get hash for a transform: ha_config_get_automation(\"automation.morning_routine\", hash_only=True)\n- Get automation: ha_config_get_automation(\"automation.morning_routine\")\n- Get by config id: ha_config_get_automation(\"1712345678901\")\n\nFor comprehensive automation documentation, use ha_get_skill_guide.",
     "inputSchema": {
       "properties": {
         "entity_id": {
@@ -940,7 +940,7 @@
   {
     "name": "ha_config_delete_dashboard",
     "title": "Delete Dashboard",
-    "description": "Delete a storage-mode dashboard completely.\n\nWARNING: This deletes the dashboard and all its configuration; with auto-backup\non, ha_manage_backup(scope='edits', action='restore') re-creates it. Home\nAssistant answers a YAML-mode dashboard's delete; `panel` is what it serves after.\n\nHA internal IDs may differ from url_path (e.g. hyphens → underscores); the tool resolves\neither form to the actual registry ID before deletion. 'default' is an\nalias for 'lovelace'.\n\nEXAMPLES:\n- Delete dashboard: ha_config_delete_dashboard(\"mobile-dashboard\")",
+    "description": "Delete a storage-mode dashboard completely.\n\nWARNING: This deletes the dashboard and all its configuration; with auto-backup\non, ha_manage_backup(scope='edits', action='restore') re-creates it. Home\nAssistant answers a YAML-mode dashboard's delete; `panel` is what it serves after.\n\nHA internal IDs may differ from url_path (e.g. hyphens → underscores); the tool resolves\neither form to the actual registry ID before deletion. 'default' is an\nalias for 'lovelace'; a config still stored there without a dashboard\nof its own is deleted too.\n\nEXAMPLES:\n- Delete dashboard: ha_config_delete_dashboard(\"mobile-dashboard\")",
     "inputSchema": {
       "properties": {
         "url_path": {
@@ -1112,12 +1112,12 @@
   {
     "name": "ha_config_set_dashboard",
     "title": "Create or Update Dashboard",
-    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n  Omit it to create a dashboard without initial config.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar can be updated in a\nmetadata-only call or alongside a full config replacement; with\npython_transform or patch, update metadata in a separate call (combining\nit with patch is rejected). Strategy dashboards (config\n{\"strategy\": {...}}) cannot be converted to custom dashboards here; use\n\"Take Control\" in the Home Assistant UI.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) are edited in their .yaml file;\n``ha_config_set_yaml`` can update the ``lovelace:`` registration but\nnot the dashboard body.",
+    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n  Omit it to create a dashboard without initial config.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar/set_default can be sent in a\nmetadata-only call or alongside a full config replacement, never with\npython_transform or patch. Built-in dashboards have no config. Their\nsettings, overview_preferences and the default dashboard are not in the\nedit backups; `previous` in the reply holds what the call replaced.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) are edited in their .yaml file;\n``ha_config_set_yaml`` can update the ``lovelace:`` registration but\nnot the dashboard body.",
     "inputSchema": {
       "properties": {
         "url_path": {
           "type": "str",
-          "description": "Dashboard URL path (e.g., 'my-dashboard'). Use 'default' or 'lovelace' for the default dashboard. Home Assistant requires a hyphen in new dashboard paths."
+          "description": "Dashboard URL path (e.g., 'my-dashboard'), or a built-in dashboard's ('climate', 'home'...) for its sidebar settings. 'default'/'lovelace' is the older default dashboard; a config for it is refused where 'home' is the default."
         },
         "config": {
           "type": "dict[str, Any] | None",
@@ -1156,6 +1156,26 @@
         "show_in_sidebar": {
           "type": "bool | None",
           "description": "Show dashboard in sidebar navigation. For existing dashboards, only updated when explicitly provided.",
+          "default": null
+        },
+        "allow_single_word": {
+          "type": "bool | None",
+          "description": "New dashboard: Home Assistant's own switch for accepting a url_path without a hyphen.",
+          "default": null
+        },
+        "set_default": {
+          "type": "bool",
+          "description": "Make it the default dashboard (\"Set as default\").",
+          "default": false
+        },
+        "take_control": {
+          "type": "bool",
+          "description": "An edit that drops a strategy dashboard's strategy: True once the user accepted the notice Home Assistant returned.",
+          "default": false
+        },
+        "overview_preferences": {
+          "type": "dict[str, Any] | None",
+          "description": "url_path='home' only: the built-in Overview's display preferences, saved whole as its editor saves them. Read the current ones with ha_config_get_dashboard(url_path='home').",
           "default": null
         },
         "MandatoryBPS": {
@@ -1334,7 +1354,7 @@
   {
     "name": "ha_get_device",
     "title": "Get Device (incl. Zigbee/ZHA/Z2M, Z-Wave and Matter)",
-    "description": "Get device information with pagination, including Zigbee (ZHA/Z2M) and Z-Wave JS devices.\n\nWithout device_id/entity_id: Lists devices with optional filters and pagination.\nWith device_id or entity_id: Returns full detail for that specific device.\n\n**List devices (paginated):**\n- First page: ha_get_device()\n- Next page: ha_get_device(offset=50)\n- By area: ha_get_device(area_id=\"living_room\")\n- By integration: ha_get_device(integration=\"zigbee2mqtt\")\n- Full details in list: ha_get_device(detail_level=\"full\", limit=10)\n\n**Single device lookup (Core's whole row, its entity rows and linked_devices):**\n- By device_id: ha_get_device(device_id=\"abc123\")\n- By entity_id: ha_get_device(entity_id=\"light.living_room\")\n\n**Zigbee:** integration=\"zha\" or \"zigbee2mqtt\". Returns ieee_address, radio metrics.\n**Z-Wave:** integration=\"zwave_js\". Single device lookup returns\nZ-Wave JS's node_id and node_status.\n**Matter:** integration=\"matter\". Returns node_diagnostics (network type,\nreachability, IPs, fabrics). For management use ha_manage_radio.",
+    "description": "Get device information with pagination, including Zigbee (ZHA/Z2M) and Z-Wave JS devices.\n\nWithout device_id/entity_id: Lists devices with optional filters and pagination.\nWith device_id or entity_id: Returns full detail for that specific device.\n\n**List devices (paginated):**\n- First page: ha_get_device()\n- Next page: ha_get_device(offset=50)\n- By area: ha_get_device(area_id=\"living_room\")\n- By integration: ha_get_device(integration=\"zigbee2mqtt\")\n- Full details in list: ha_get_device(detail_level=\"full\", limit=10)\n\n**Single device lookup (Core's whole row, its entity rows and linked_devices):**\n- By device_id: ha_get_device(device_id=\"abc123\")\n- By entity_id: ha_get_device(entity_id=\"light.living_room\")\nAlso returns `related` (what uses the device: automations, scripts,\nscenes, areas...) and `device_automations` (its device triggers,\nconditions and actions), as the device page shows them.\n\n**Zigbee:** integration=\"zha\" or \"zigbee2mqtt\". Returns ieee_address; a single\nlookup returns ZHA's record of the device (zha_device).\n**MQTT / Zigbee2MQTT:** a single lookup with detail_level=\"full\" returns\nmqtt_debug_info, the topics Home Assistant uses for the device's entities\nand triggers, with their last messages (often large).\n**Z-Wave:** integration=\"zwave_js\". Single device lookup returns\nZ-Wave JS's node_id and node_status.\n**Matter:** integration=\"matter\". Returns node_diagnostics (network type,\nreachability, IPs, fabrics). For management use ha_manage_radio.",
     "inputSchema": {
       "properties": {
         "device_id": {
@@ -1382,7 +1402,7 @@
         "detail_level": {
           "type": "Literal['summary', 'full']",
           "default": "summary",
-          "description": "'summary': the main fields of each device's registry row (id, names, manufacturer, model, areas, disabled_by, parent and via device) with integration and radio hints. 'full': the whole registry row with the same hints, plus the device's entity-registry rows. List mode only; a single-device lookup ignores it."
+          "description": "'summary': the main fields of each device's registry row (id, names, manufacturer, model, areas, disabled_by, parent and via device) with integration and radio hints. 'full': the whole registry row with the same hints, plus the device's entity-registry rows. A single-device lookup has all of these either way; 'full' adds an MQTT device's mqtt_debug_info."
         }
       }
     },
@@ -2579,7 +2599,7 @@
   {
     "name": "ha_get_logs",
     "title": "Get Logs",
-    "description": "Get Home Assistant logs from various sources.\n\nPrefer source='system' for triage: it returns HA's own deduplicated\nsystem_log entries with counts, first_occurred and the full exception\ntraceback, and its counts run since each error first occurred. error_log with\nstructured=True counts only what is inside the fetched window (reported\nas window_start/window_end; every install reads a capped window) and\ndrops tracebacks; structured=False returns the raw records instead, so\nit covers what falls outside system_log's WARNING+ in-memory buffer. Use\nstructured=True for the per-integration rollup; in structured mode\nlimit/order do not apply: issues are ranked by count, then severity,\nthen recency, over a fixed deep window.\n\nRaw-text sources (error_log, supervisor, system_service) read a bounded\nwindow per call, so level/search filter and limit slice within that\nwindow only; window_lines reports the size requested. With hours_back,\nsupervisor and system_service read the journal's own time window\ninstead. Logbook and hours_back responses carry has_more plus a\npagination_hint; error_log, fault_log and supervisor/system_service\npage reads carry has_more with a next_offset to pass back while it\nstays true.\n\nExact windows: start_time and end_time with a source return that\nsource's lines in the window. With sources they return one merged\ntimeline of records instead; pass next_start_time back as start_time\nto continue. boot, latest, identifier and listing take only limit,\nsearch and order.\n\nEXAMPLES:\n- Timeline: ha_get_logs(sources=[\"core\", \"supervisor\"],\n  start_time=\"2026-01-05T10:00:00+00:00\", end_time=\"2026-01-05T10:05:00+00:00\")\n- Core log of the previous boot: ha_get_logs(source=\"error_log\", boot=-1)",
+    "description": "Get Home Assistant logs from various sources.\n\nPrefer source='system' for triage: it returns HA's own deduplicated\nsystem_log entries with counts, first_occurred and the full exception\ntraceback, and its counts run since each error first occurred. error_log with\nstructured=True counts only what is inside the fetched window (reported\nas window_start/window_end; every install reads a capped window) and\ndrops tracebacks; structured=False returns the raw records instead, so\nit covers what falls outside system_log's WARNING+ in-memory buffer. Use\nstructured=True for the per-integration rollup; in structured mode\nlimit/order do not apply: issues are ranked by count, then severity,\nthen recency, over a fixed deep window.\n\nRaw-text sources (error_log, supervisor, system_service) read a bounded\nwindow per call, so level/search filter and limit slice within that\nwindow only; window_lines reports the size requested. With hours_back,\nsupervisor and system_service read the journal's own time window\ninstead. Logbook and hours_back responses carry has_more plus a\npagination_hint; error_log, fault_log and supervisor/system_service\npage reads carry has_more with a next_offset to pass back while it\nstays true.\n\nExact windows: start_time and end_time with a source return that\nsource's lines in the window. With sources they return one merged\ntimeline of records instead; pass next_start_time back as start_time\nto continue. boot, latest, identifier and listing take only limit,\nsearch, order and log_format.\n\nEXAMPLES:\n- Timeline: ha_get_logs(sources=[\"core\", \"supervisor\"],\n  start_time=\"2026-01-05T10:00:00+00:00\", end_time=\"2026-01-05T10:05:00+00:00\")\n- Core log of the previous boot: ha_get_logs(source=\"error_log\", boot=-1)",
     "inputSchema": {
       "properties": {
         "source": {
@@ -2594,7 +2614,7 @@
         },
         "search": {
           "type": "str | None",
-          "description": "Keyword filter on entries/lines. Logbook searches the displayed name and message together (e.g. 'Home Assistant started'), and the entity ID; an action call matches on domain.service. For source='system' it matches message, name and exception text; for the raw error_log path it matches any line of a record, so a traceback frame brings back its header and siblings. Structured error_log mode matches message and logger name only; source='logger' matches the integration domain.",
+          "description": "Keyword filter on entries/lines. Logbook searches the displayed name and message together (e.g. 'Home Assistant started'), and the entity ID; an action call matches on domain.service. For source='system' it matches message, name, exception text and the file it was logged from; for the raw error_log path it matches any line of a record, so a traceback frame brings back its header and siblings. Structured error_log mode matches message and logger name only; source='logger' matches the integration domain.",
           "default": null
         },
         "order": {
@@ -2627,7 +2647,7 @@
         },
         "end_time": {
           "type": "str | None",
-          "description": "End of the window, ISO 8601. Logbook: defaults to now, and a time without an offset is Home Assistant's local time. The other sources need it with start_time, both with a UTC offset.",
+          "description": "End of the window, ISO 8601; a time without an offset is Home Assistant's local time. Logbook: defaults to now. The other sources need it with start_time.",
           "default": null
         },
         "offset": {
@@ -2652,7 +2672,7 @@
         },
         "level": {
           "type": "str | None",
-          "description": "system / error_log only: keep only entries at exactly this level (ERROR, WARNING, INFO, DEBUG, CRITICAL); it is not a threshold. For source='error_log' it matches the record's header only, so matching text in a traceback frame does not satisfy it.",
+          "description": "system / error_log only: keep only entries at exactly this level (ERROR, WARNING, INFO, DEBUG, CRITICAL); it is not a threshold. For source='error_log' it matches the record's header only, so matching text in a traceback frame does not satisfy it. On a timeline (sources) it is the minimum level instead, as in Home Assistant's own log tool: records without a level stay in.",
           "default": null
         },
         "structured": {
@@ -2670,7 +2690,7 @@
         },
         "start_time": {
           "type": "str | None",
-          "description": "Start of an exact window, ISO 8601 with offset, for error_log, supervisor, system_service or sources. Logbook: the window's start, in place of hours_back.",
+          "description": "Start of an exact window, ISO 8601, for error_log, supervisor, system_service or sources. Logbook: the window's start, in place of hours_back.",
           "default": null
         },
         "sources": {
@@ -2701,6 +2721,11 @@
         "slug": {
           "type": "str | None",
           "description": "source='supervisor': app slug, e.g. 'core_mosquitto' (use ha_get_app() to list installed slugs). source='system_service': a Supervisor service name, e.g. host or core. Here 'supervisor' is the Supervisor service's own logs, not an app with that name.",
+          "default": null
+        },
+        "log_format": {
+          "type": "str | None",
+          "description": "How Supervisor prints each journal line, e.g. 'timestamp' to put the journal's time before lines that carry none. For supervisor, system_service (slug 'core' for Core's journal), an error_log boot or latest start, and a raw exact window. Supervisor's client names the accepted formats when a value is refused. Default: Supervisor's own for that log. Needs the HA-MCP component.",
           "default": null
         }
       }
@@ -3503,7 +3528,7 @@
   {
     "name": "ha_config_get_script",
     "title": "Get Script Config",
-    "description": "Get Home Assistant script configuration.\n\nReturns the complete configuration for a script, including sequence, mode, fields, and other settings.\n\n`source.kind` is `storage` for a script Home Assistant's UI and ha_config_set_script store. It is `yaml` for one defined in a package or another YAML file: `config` is then the definition Home Assistant has loaded, `source` names its file and line (with the ha_mcp_tools component), and the config tools cannot change it.\n\nThe returned `config_hash` stays the same across consecutive reads of an unchanged config.\n\n`entity` is the script's entity registry row, `validation` holds Home Assistant's status and error when the script failed to load (None when it loaded), and `references` lists the entities, devices, areas, floors, labels and blueprint it uses. `references` is None without the ha_mcp_tools component's lookup, while Home Assistant has not loaded the script (its entity is disabled or it failed to load), and before Home Assistant registers an entity for a new script (`entity` is None then); `warnings` says which.\n\nThe returned `script_id` is the canonical bare storage key resolved by the REST client (matching what `ha_config_set_script` / `ha_config_remove_script` expect), falling back to the input identifier on the rare path where the REST envelope omits it. A bare id names the script stored under that key first; `script.<x>` names that entity's script, or the script stored under key `<x>` when no entity has that id.\n\nEXAMPLES:\n- Get script (bare form): ha_config_get_script(\"morning_routine\")\n- Get script (entity_id form): ha_config_get_script(\"script.morning_routine\")\n\nFor detailed script configuration help, use ha_get_skill_guide.",
+    "description": "Get Home Assistant script configuration.\n\nReturns the complete configuration for a script, including sequence, mode, fields, and other settings.\n\n`source.kind` is `storage` for a script Home Assistant's UI and ha_config_set_script store. It is `yaml` for one defined in a package or another YAML file: `config` is then the definition Home Assistant has loaded, `source` names its file and line (with the ha_mcp_tools component), and the config tools cannot change it.\n\nThe returned `config_hash` stays the same across consecutive reads of an unchanged config.\n\n`entity` is the script's entity registry row, `validation` holds Home Assistant's status and error when the script failed to load (None when it loaded), and `references` lists the entities, devices, areas, floors, labels and blueprint it uses. `references` is None without the ha_mcp_tools component's lookup, while Home Assistant has not loaded the script (its entity is disabled or it failed to load), and before Home Assistant registers an entity for a new script (`entity` is None then). A script on a blueprint that is not loaded has `references` with only the blueprint. `warnings` says which.\n\nThe returned `script_id` is the canonical bare storage key resolved by the REST client (matching what `ha_config_set_script` / `ha_config_remove_script` expect), falling back to the input identifier on the rare path where the REST envelope omits it. A bare id names the script stored under that key first; `script.<x>` names that entity's script, or the script stored under key `<x>` when no entity has that id.\n\nEXAMPLES:\n- Get script (bare form): ha_config_get_script(\"morning_routine\")\n- Get script (entity_id form): ha_config_get_script(\"script.morning_routine\")\n\nFor detailed script configuration help, use ha_get_skill_guide.",
     "inputSchema": {
       "properties": {
         "script_id": {
@@ -4134,12 +4159,12 @@
   {
     "name": "ha_config_set_yaml",
     "title": "Raw YAML Config Edit",
-    "description": "Update raw YAML configuration in configuration.yaml, package files, or themes/*.yaml (LAST RESORT).\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n``template-guidelines.md`` ships under ``skill_content`` by default.\n\nDestructive, disabled by default. Prefer the dedicated tools:\nha_config_set_helper for template sensors and every other helper type,\nha_config_set_automation / ha_config_set_script / ha_config_set_scene\nfor storage-mode items.\n\nIntended for YAML-only integrations with no config-flow or API\nequivalent (command_line, rest, shell_command, notify platforms),\nfor integrations with significant YAML-only configuration (knx\nentities in package files), for registering YAML-mode dashboards via\n``lovelace.dashboards.<url_path>`` (no other ``lovelace.*`` keys),\nand for editing theme files in ``themes/*.yaml``. Themes only load when\nconfiguration.yaml carries the ``frontend: themes:`` include (e.g.\n``!include_dir_merge_named themes``); this tool cannot add that include\n(``frontend`` is not an allowed key). ``automation``, ``script`` and\n``scene`` keys are accepted only when ``file`` is a package file\nand the operator has turned on that key's packages setting (each is\noff by default); writes of those keys to ``configuration.yaml`` are\nrejected; use the storage-mode tools.\n\nCheck ``post_action`` in the response. A write *performs* the reloads\nHome Assistant has for it: ``frontend.reload_themes`` for\n``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's\nintegration and for every ``platform`` the edit writes or drops\nwhose integration has a platform for that key (a ``sensor:`` entry\nwith ``platform: template`` reloads ``template``; a ``scene:`` entry\nwith ``platform: homeassistant`` is covered by ``scene.reload``, as\nHome Assistant has no ``homeassistant.reload``). ``post_action`` is\nthen ``reload_performed`` with the ``reload_service`` (or\n``reload_available`` plus ``reload_error``, which for a key names each\nreload that failed as ``<service>: <error>``), and\n``restart_required`` when no reload exists, or when one such\nplatform has none while the others run and are named in\n``reload_service``, with ``reload_error`` if one of them failed (the\nedit is on disk but not yet fully live; a YAML dashboard always needs\na restart). After a key's reload,\n``repair_issues`` lists Home Assistant's ``repairs/list_issues`` rows\nraised by or about the key's integration or one of those platforms\n(an ignored one with ``ignored: true``) and ``reload_log`` the\nwarnings and errors its log took in while the reload ran (from any\nintegration; Home Assistant merges repeats of one source into one\nentry, which keeps the level of its first message): Home Assistant\nrefuses some configurations only when the integration sets up.\nPreserves YAML comments and HA tags\n(``!include``, ``!secret``) on round-trip; ``replace`` swaps the\nsubtree as-is.\n\nBefore anything is written, an ``add`` or ``replace`` runs the key's\nintegration validation on the key's whole value as the file will\nhold it, and is refused with Core's message when that validation\nraises. Some integrations (template, automation, script) log an\ninvalid entry and skip it instead: such an entry is written, and\n``reload_log`` or ``config_check_invalid_items`` reports it. An entry already in the file counts too: fix it with a\n``replace`` of the whole value or a ``remove``, which this check\nnever refuses. Content Home Assistant cannot load yet (a ``!secret`` not\ndefined yet), an integration that is not installed or does not load,\nand theme files are not validated before the write.\n\nEvery applied write then runs Home Assistant's configuration check:\n``config_check`` is ``ok``, ``warnings``, ``errors`` or\n``unavailable``, with Core's messages in ``config_check_warnings`` /\n``config_check_errors`` and the automations and scripts Core refuses\nin ``config_check_invalid_items``. The check covers the whole\nconfiguration, not only this edit: a message about another file or\nkey does not come from this write, so do not undo the write to clear\nit.\n\nTwo-step confirmation (default ON, toggle ENABLE_YAML_EDIT_CONFIRM /\nServer Settings): the first call returns ``preview: true`` with a\nunified ``diff`` of exactly what would change on disk and a\n``confirm_token`` — nothing is written. Review the diff, then repeat\nthe identical call adding ``confirm_token`` to apply. Every applied\nwrite also returns the final ``diff``. A token mismatch means the file\nchanged since the preview (or the token was wrong); use the freshly\nreturned token.",
+    "description": "Update raw YAML configuration in configuration.yaml, package files, or themes/*.yaml (LAST RESORT).\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n``template-guidelines.md`` ships under ``skill_content`` by default.\n\nDestructive, disabled by default. Prefer the dedicated tools:\nha_config_set_helper for template sensors and every other helper type,\nha_config_set_automation / ha_config_set_script / ha_config_set_scene\nfor storage-mode items.\n\nIntended for YAML-only integrations with no config-flow or API\nequivalent (command_line, rest, shell_command, notify platforms),\nfor integrations with significant YAML-only configuration (knx\nentities in package files), for registering YAML-mode dashboards via\n``lovelace.dashboards.<url_path>`` (no other ``lovelace.*`` keys),\nand for editing theme files in ``themes/*.yaml``. Themes only load when\nconfiguration.yaml carries the ``frontend: themes:`` include (e.g.\n``!include_dir_merge_named themes``); this tool cannot add that include\n(``frontend`` is not an allowed key). ``automation``, ``script`` and\n``scene`` keys are accepted only when ``file`` is a package file\nand the operator has turned on that key's packages setting (each is\noff by default); writes of those keys to ``configuration.yaml`` are\nrejected; use the storage-mode tools.\n\nCheck ``post_action`` in the response. A write *performs* the reloads\nHome Assistant has for it: ``frontend.reload_themes`` for\n``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's\nintegration and for every ``platform`` the edit writes or drops\nwhose integration has a platform for that key (a ``sensor:`` entry\nwith ``platform: template`` reloads ``template``; a ``scene:`` entry\nwith ``platform: homeassistant`` is covered by ``scene.reload``, as\nHome Assistant has no ``homeassistant.reload``). ``post_action`` is\nthen ``reload_performed`` with the ``reload_service`` (or\n``reload_available`` plus ``reload_error``, which for a key names each\nreload that failed as ``<service>: <error>``), and\n``restart_required`` when no reload exists, or when one such\nplatform has none while the others run and are named in\n``reload_service``, with ``reload_error`` if one of them failed (the\nedit is on disk but not yet fully live; a YAML dashboard always needs\na restart). After a key's reload,\n``repair_issues`` lists Home Assistant's ``repairs/list_issues`` rows\nraised by or about the key's integration or one of those platforms\n(an ignored one with ``ignored: true``) and ``reload_log`` the\nwarnings and errors its log took in while the reload ran (from any\nintegration; Home Assistant merges repeats of one source into one\nentry, which keeps the level of its first message): Home Assistant\nrefuses some configurations only when the integration sets up.\nPreserves YAML comments and HA tags\n(``!include``, ``!secret``) on round-trip; ``replace`` swaps the\nsubtree as-is.\n\nBefore anything is written, an ``add`` or ``replace`` runs the key's\nintegration validation on the key's whole value as the file will\nhold it, and is refused with Core's message when that validation\nraises. Some integrations (template, automation, script) log an\ninvalid entry and skip it instead: such an entry is written, and\n``reload_log`` or ``config_check_invalid_items`` reports it. An entry\nalready in the file counts too: fix it with a ``replace`` of the whole\nvalue or a ``remove``, which this check never refuses. Not validated\nbefore the write: content Home Assistant cannot load yet (a ``!secret``\nnot defined yet), and an integration that is not installed or does not\nload. A theme Home Assistant refuses is\ntaken out again and the call refused with its reason.\n\nEvery applied write then runs Home Assistant's configuration check:\n``config_check`` is ``ok``, ``warnings``, ``errors`` or\n``unavailable``, with Core's messages in ``config_check_warnings`` /\n``config_check_errors`` and the automations and scripts Core refuses\nin ``config_check_invalid_items``. The check covers the whole\nconfiguration, not only this edit: a message about another file or\nkey does not come from this write, so do not undo the write to clear\nit.\n\nTwo-step confirmation (default ON, toggle ENABLE_YAML_EDIT_CONFIRM /\nServer Settings): the first call returns ``preview: true`` with a\nunified ``diff`` of exactly what would change on disk and a\n``confirm_token`` — nothing is written. Review the diff, then repeat\nthe identical call adding ``confirm_token`` to apply. Every applied\nwrite also returns the final ``diff``. A token mismatch means the file\nchanged since the preview (or the token was wrong); use the freshly\nreturned token.",
     "inputSchema": {
       "properties": {
         "yaml_path": {
           "type": "str",
-          "description": "Top-level YAML key to modify. Only a narrow allowlist of YAML-only or YAML-heavy integration keys is accepted (e.g., 'command_line', 'rest', 'shell_command', 'notify', 'knx'). For YAML-mode dashboards, use the dotted form 'lovelace.dashboards.<url_path>' where no other panel serves <url_path>; 'lovelace' replaces the default dashboard. For themes in themes/*.yaml, use the theme name (simple name without dots; content is the mapping of theme variables only, without the theme name)."
+          "description": "Top-level YAML key to modify. Only a narrow allowlist of YAML-only or YAML-heavy integration keys is accepted (e.g., 'command_line', 'rest', 'shell_command', 'notify', 'knx'). For YAML-mode dashboards, use the dotted form 'lovelace.dashboards.<url_path>' where no other panel serves <url_path>; 'lovelace' replaces the default dashboard. For themes in themes/*.yaml, use the theme name as it is, dots included (content is the mapping of theme variables only, without the theme name)."
         },
         "action": {
           "type": "Literal['add', 'replace', 'remove']",
@@ -4210,10 +4235,20 @@
           "default": null,
           "description": "(snapshot.restore / snapshot.delete) Tarball ID (e.g. 'dd7550ed')."
         },
+        "locations": {
+          "type": "list[str] | None",
+          "default": null,
+          "description": "(snapshot.create) Backup locations to store it on, by their `agent_id` in the snapshot list's `locations`. Default: the automatic-backup locations for a full backup, else the default one."
+        },
+        "restore_homeassistant": {
+          "type": "bool | None",
+          "default": null,
+          "description": "(snapshot.restore) Restore Home Assistant's configuration. Default: when the backup contains it."
+        },
         "restore_database": {
           "type": "bool | None",
           "default": null,
-          "description": "(snapshot.restore) Include the database in the restore. Default: restore it when the backup contains it. Must be false for a backup without one; on Supervisor installs it must match the backup."
+          "description": "(snapshot.restore) Include the database in the restore. Default: with Home Assistant's configuration, when the backup contains it."
         },
         "restore_addons": {
           "type": "list[str] | None",
@@ -4250,11 +4285,6 @@
           "default": null,
           "description": "(snapshot.create) Custom backup: folders to include; Home Assistant's refusal of a name lists the ones it takes. Supervisor installs only."
         },
-        "safety_backup": {
-          "type": "bool",
-          "default": false,
-          "description": "(snapshot.restore) Back up what the restore replaces (configuration, plus the database, apps and folders it restores) first, as a manual backup on the default location. Off by default; offer it to the user, who decides. Needs the default backup password."
-        },
         "confirm": {
           "type": "bool",
           "default": false,
@@ -4264,6 +4294,16 @@
           "type": "dict[str, Any] | None",
           "default": null,
           "description": "(snapshot.configure) The backup-before-update settings to change, under the keys the snapshot list returns; sent to Home Assistant as given, which validates them."
+        },
+        "backup_settings": {
+          "type": "dict[str, Any] | None",
+          "default": null,
+          "description": "(snapshot.configure) The automatic-backup settings to change (schedule, retention, locations, contents), under the keys the snapshot list returns; sent to Home Assistant as given, which validates them."
+        },
+        "default_backup_mount": {
+          "type": "str | None",
+          "default": null,
+          "description": "(snapshot.configure) Supervisor's default backup location: a network storage's name, '' for its local storage. The snapshot list returns the current one."
         },
         "domain": {
           "type": "str | None",
@@ -4408,7 +4448,7 @@
   {
     "name": "ha_manage_theme",
     "title": "Manage Frontend Themes",
-    "description": "Manage Home Assistant frontend themes.\n\nWhen NOT to use: themes are YAML files - Home Assistant has no API to\ncreate or edit them. Installing community themes goes through the\nMarketplace (ha_manage_hacs); theme files\nare edited with ha_write_file or ha_config_set_yaml (beta), which\nreload themes after the edit. After any other change to theme files,\nha_reload_core(target='themes') loads them.\n\nWhen to use: action='list' discovers installed theme names, the modes\neach theme declares and the current defaults; action='set' selects\nthe backend default theme, the dark-mode one, or both in one call,\nand returns the defaults Home Assistant then holds. Home Assistant\ndescribes frontend.set_theme's fields in\nha_list_services(domain='frontend', detail_level='full').\n\nSCREENSHOT-ENGINE ACTIONS (per-user, not the backend default):\nTaking a dashboard screenshot makes the Puppet engine write the saved\ntheme of the Home Assistant user its token belongs to, which also\nflips that user's live web and mobile sessions. The screenshot tools\nare read-only and only *report* this; use action='set_engine_theme'\nwith the value quoted in their warning to put it back, and\naction='get_engine_theme' to inspect it. These act on that engine\naccount's per-user profile via frontend/set_user_data, which is a\ndifferent layer from the backend default that action='set' changes.\nGiving the engine its own dedicated user and token avoids the issue\nentirely.\n\nCaveats: action='set' changes the backend-selected defaults only -\nusers who explicitly picked a theme in their profile keep their\nchoice.\n\nEXAMPLES:\n- List themes: ha_manage_theme(action=\"list\")\n- Set default theme: ha_manage_theme(action=\"set\", theme_name=\"nord\")\n- Set light and dark defaults: ha_manage_theme(\n      action=\"set\", theme_name=\"nord\", theme_name_dark=\"nord_dark\")\n- Inspect the engine account's theme: ha_manage_theme(\n      action=\"get_engine_theme\")\n- Undo a screenshot's theme change (pass BOTH values from the\n  warning, so a theme changed since then is not overwritten):\n  ha_manage_theme(action=\"set_engine_theme\",\n      value={\"theme\": \"\", \"dark\": False},\n      expected_current={\"theme\": \"default\", \"dark\": True})",
+    "description": "Manage Home Assistant frontend themes.\n\nWhen NOT to use: themes are YAML files - Home Assistant has no API to\ncreate or edit them. Installing community themes goes through the\nMarketplace (ha_manage_hacs); theme files\nare edited with ha_write_file or ha_config_set_yaml (beta), which\nreload themes after the edit. After any other change to theme files,\nha_reload_core(target='themes') loads them.\n\nWhen to use: action='list' returns the installed themes, the current\ndefaults and value_no_theme, Home Assistant's theme name for no theme;\naction='set' selects\nthe backend default theme, the dark-mode one, or both in one call,\nand returns the defaults Home Assistant then holds. Home Assistant\ndescribes frontend.set_theme's fields in\nha_list_services(domain='frontend', detail_level='full').\n\nSCREENSHOT-ENGINE ACTIONS (per-user, not the backend default):\nTaking a dashboard screenshot makes the Puppet engine write the saved\ntheme of the Home Assistant user its token belongs to, which also\nflips that user's live web and mobile sessions. The screenshot tools\nare read-only and only *report* this; use action='set_engine_theme'\nwith the value quoted in their warning to put it back, and\naction='get_engine_theme' to inspect it. These act on that engine\naccount's per-user profile via frontend/set_user_data, which is a\ndifferent layer from the backend default that action='set' changes.\nGiving the engine its own dedicated user and token avoids the issue\nentirely.\n\nCaveats: action='set' changes the backend-selected defaults only -\nusers who explicitly picked a theme in their profile keep their\nchoice.\n\nEXAMPLES:\n- List themes: ha_manage_theme(action=\"list\")\n- Set default theme: ha_manage_theme(action=\"set\", theme_name=\"nord\")\n- Set light and dark defaults: ha_manage_theme(\n      action=\"set\", theme_name=\"nord\", theme_name_dark=\"nord_dark\")\n- Inspect the engine account's theme: ha_manage_theme(\n      action=\"get_engine_theme\")\n- Undo a screenshot's theme change (pass BOTH values from the\n  warning, so a theme changed since then is not overwritten):\n  ha_manage_theme(action=\"set_engine_theme\",\n      value={\"theme\": \"\", \"dark\": False},\n      expected_current={\"theme\": \"default\", \"dark\": True})",
     "inputSchema": {
       "properties": {
         "action": {
@@ -4422,7 +4462,7 @@
         },
         "theme_name_dark": {
           "type": "str | None",
-          "description": "action='set': the dark-mode default theme, sent as frontend.set_theme's 'name_dark'; 'none' removes the dark-mode override.",
+          "description": "action='set': the dark-mode default theme, sent as frontend.set_theme's 'name_dark'. For no dark theme, send the value_no_theme that action='list' returns.",
           "default": null
         },
         "expected_current": {
@@ -4439,6 +4479,11 @@
           "type": "dict[str, Any] | None",
           "description": "Frontend user-data theme object when action='set_engine_theme', e.g. {'theme': '', 'dark': False}. An empty dict restores default/auto behavior.",
           "default": null
+        },
+        "detail_level": {
+          "type": "Literal['summary', 'full']",
+          "description": "action='list': 'summary' gives the themes' names, their modes and the defaults; 'full' gives Home Assistant's whole answer, every theme with its definition (often very large).",
+          "default": "summary"
         }
       },
       "required": [
@@ -4745,7 +4790,7 @@
   {
     "name": "ha_eval_template",
     "title": "Evaluate Template",
-    "description": "Execute a Jinja2 template render, an automation condition check, or a trigger wait, in Home Assistant.\n\nRenders templates with Home Assistant's template engine (all states,\nfunctions and filters available), checks a condition block the way\nan automation would and returns true/false, or listens for a trigger\ndefinition to fire without storing it.\n\nWhen NOT to use: a plain single-entity value is ha_get_state /\nha_search. Templates in automation `condition:` / `trigger:` positions\nor templated action names: prefer native constructs, which are validated\nat config load, where a template only errors at runtime and a non-truthy\nrender is silently false — see ha_get_skill_guide for the anti-pattern\nlist. Test the native condition here with `condition`, the native\ntrigger with `trigger`.\n\nWhen to use: any one-shot answer DERIVED from current HA state (an\naverage across sensors, a count of entities matching a condition, a\nrendered message with live values), and testing a template or condition\nbefore embedding it in an automation. One render beats fetching N states\nand doing the math yourself. A trigger wait shows whether a trigger\nfires, e.g. while the user presses the button.\n\nResults: a render that works but hits something suspect (an undefined\nvariable, a missing attribute) still returns its result with the\nmessages in `warnings`; strict=true makes those hard errors. A failed\nrender returns Home Assistant's error text and, with the ha_mcp_tools\ncomponent installed, the template `line` and `source_line` it failed on\nwhen the error names one.\n\nEXAMPLES:\n- ha_eval_template(template=\"{{ states.light | selectattr('state', 'eq', 'on') | list | count }}\")\n- ha_eval_template(template=\"Hello {{ name }}\", variables={\"name\": \"Alice\"})\n- ha_eval_template(condition={\"condition\": \"numeric_state\", \"entity_id\": \"sensor.temperature\", \"above\": 20})\n- ha_eval_template(trigger={\"trigger\": \"state\", \"entity_id\": \"binary_sensor.door\", \"to\": \"on\"}, timeout=60)",
+    "description": "Execute a Jinja2 template render, an automation condition check, or a trigger wait, in Home Assistant.\n\nRenders templates with Home Assistant's template engine (all states,\nfunctions and filters available), checks a condition block the way\nan automation would and returns true/false, or listens for a trigger\ndefinition to fire without storing it.\n\nWhen NOT to use: a plain single-entity value is ha_get_state /\nha_search. Templates in automation `condition:` / `trigger:` positions\nor templated action names: prefer native constructs, which are validated\nat config load, where a template only errors at runtime and a non-truthy\nrender is silently false — see ha_get_skill_guide for the anti-pattern\nlist. Test the native condition here with `condition`, the native\ntrigger with `trigger`.\n\nWhen to use: any one-shot answer DERIVED from current HA state (an\naverage across sensors, a count of entities matching a condition, a\nrendered message with live values), and testing a template or condition\nbefore embedding it in an automation. One render beats fetching N states\nand doing the math yourself. A trigger wait shows whether a trigger\nfires, e.g. while the user presses the button.\n\nResults: a render that works but hits something suspect (an undefined\nvariable, a missing attribute) still returns its result with the\nmessages in `warnings`; strict=true makes those hard errors. A failed\nrender returns Home Assistant's error text and, with the ha_mcp_tools\ncomponent installed, the template `line` and `source_line` it failed on\nwhen the error names one.\n\nEXAMPLES:\n- ha_eval_template(template=\"{{ states.light | selectattr('state', 'eq', 'on') | list | count }}\")\n- ha_eval_template(template=\"Hello {{ name }}\", variables={\"name\": \"Alice\"})\n- ha_eval_template(condition={\"condition\": \"numeric_state\", \"entity_id\": \"sensor.temperature\", \"above\": 20})\n- ha_eval_template(condition=\"{{ is_state('sun.sun', 'above_horizon') }}\")\n- ha_eval_template(condition={\"condition\": \"state\", \"entity_id\": \"binary_sensor.door\", \"state\": \"on\"}, watch=True, timeout=30)\n- ha_eval_template(trigger={\"trigger\": \"state\", \"entity_id\": \"binary_sensor.door\", \"to\": \"on\"}, timeout=60)",
     "inputSchema": {
       "properties": {
         "template": {
@@ -4754,18 +4799,18 @@
           "default": null
         },
         "condition": {
-          "type": "dict[str, Any] | None",
-          "description": "Automation condition to test instead of a template, e.g. {'condition': 'numeric_state', 'entity_id': 'sensor.temp', 'above': 20}. Test several at once with {'condition': 'and', 'conditions': [...]}.",
+          "type": "dict[str, Any] | str | None",
+          "description": "Automation condition to test instead of a template, sent to Home Assistant as written, e.g. {'condition': 'numeric_state', 'entity_id': 'sensor.temp', 'above': 20}. Test several at once with {'condition': 'and', 'conditions': [...]}. Returns Home Assistant's result, with its template_errors when a template condition hit one.",
           "default": null
         },
         "trigger": {
           "type": "dict[str, Any] | list[dict[str, Any]] | None",
-          "description": "Automation trigger to wait for instead of a template, as the automation editor's \"triggered\" indicator does, e.g. {'trigger': 'state', 'entity_id': 'binary_sensor.door', 'to': 'on'}. Returns the first firing's trigger variables, or triggered=false when it did not fire within timeout. Needs an admin token. Core refuses an invalid trigger. One that fails to attach, or fires with data Core cannot send, is only logged by Core and reads as triggered=false (check ha_get_logs); so do an empty list and a trigger with enabled: false, which never fire.",
+          "description": "Automation trigger to wait for instead of a template, as the automation editor's \"triggered\" indicator does, e.g. {'trigger': 'state', 'entity_id': 'binary_sensor.door', 'to': 'on'}. Returns the first firing's variables and context, or triggered=false when it did not fire within timeout. Needs an admin token. Core refuses an invalid trigger. One that fails to attach, or fires with data Core cannot send, is only logged by Core and reads as triggered=false (check ha_get_logs); so do an empty list and a trigger with enabled: false, which never fire.",
           "default": null
         },
         "variables": {
           "type": "dict[str, Any] | None",
-          "description": "Variables available to the template, condition or the trigger's own templates, e.g. sample trigger data for a template or condition: {'trigger': {'to_state': {'state': 'on'}}}",
+          "description": "Variables available to the template, condition or the trigger's own templates, e.g. sample trigger data for a template or condition: {'trigger': {'to_state': {'state': 'on'}}}. Home Assistant takes none for a watched condition.",
           "default": null
         },
         "strict": {
@@ -4779,8 +4824,13 @@
             "ge": 1,
             "le": 60
           },
-          "description": "Template: maximum render time in seconds. Trigger: how long to wait for it to fire, echoed in the reply; the 3 s default is too short for a wait on a person, e.g. pass 60.",
+          "description": "Template: maximum render time in seconds. Trigger, or a condition with watch: how long to listen, echoed in the reply; the 3 s default is too short for a wait on a person, e.g. pass 60.",
           "default": 3
+        },
+        "watch": {
+          "type": "bool",
+          "description": "Condition only: keep listening for timeout seconds, as the automation editor's live condition indicator does, and return every result Home Assistant sends in `results`: the current one first, then one each time it changes.",
+          "default": false
         },
         "report_errors": {
           "type": "bool",

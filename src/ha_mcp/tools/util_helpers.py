@@ -16,9 +16,10 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from ..errors import ErrorCode, create_error_response
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
-from .helpers import core_error_message
+from .helpers import core_error_message, raise_tool_error
 from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,9 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 # alias of `remove` until 2027.9.
 BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
+    # Empties a dashboard with no backup and no hash check; the delete tool would
+    # remove the dashboard itself.
+    "lovelace/config/delete": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",
     "lovelace/dashboards/delete": "ha_config_delete_dashboard",
@@ -376,6 +380,21 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         ],
         "data",
     )
+
+
+def refuse_redacted_values(
+    params: Mapping[str, Any] | None, context: dict[str, Any] | None = None
+) -> None:
+    """Raise ``redacted_values_refusal`` as the tool's error."""
+    if refusal := redacted_values_refusal(params):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                refusal.message,
+                context=context,
+                suggestions=refusal.suggestions,
+            )
+        )
 
 
 async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] | None:

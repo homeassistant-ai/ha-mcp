@@ -42,6 +42,7 @@ from .log_common import (
 )
 from .supervisor_log_reader import (
     component_journal_page,
+    format_params,
     journal_fallback_warning,
     journal_name,
     proxy_refused_path,
@@ -57,10 +58,16 @@ class SupervisorLogSourcesMixin:
 
     _client: Any
 
-    def _range_reader(self, path: str, warnings: list[str]) -> JournaldFetch:
+    def _range_reader(
+        self, path: str, warnings: list[str], log_format: str | None = None
+    ) -> JournaldFetch:
         async def fetch(range_: str) -> JournaldPage:
             page = await component_journal_page(
-                self._client, journal_name(path), whole=True, range=range_
+                self._client,
+                journal_name(path),
+                whole=True,
+                range=range_,
+                **format_params(log_format),
             )
             if page is not None:
                 return page
@@ -81,6 +88,7 @@ class SupervisorLogSourcesMixin:
         hours_back: int,
         limit: int,
         offset: str | None = None,
+        log_format: str | None = None,
     ) -> str:
         """A copyable page read of the window, continuing from ``offset`` if given."""
         call = (
@@ -89,6 +97,8 @@ class SupervisorLogSourcesMixin:
         )
         if offset is not None:
             call += f", offset={offset!r}"
+        if log_format:
+            call += f", log_format={log_format!r}"
         return call + ")"
 
     async def _journal_page(
@@ -101,6 +111,7 @@ class SupervisorLogSourcesMixin:
         limit: int,
         offset: int | str,
         now: datetime | None,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         """One page of the window, oldest-first, served by the journal and continued by token.
 
@@ -152,7 +163,7 @@ class SupervisorLogSourcesMixin:
                 limit,
                 resume,
                 offset if isinstance(offset, int) else 0,
-                fetch=self._range_reader(path, warnings),
+                fetch=self._range_reader(path, warnings, log_format),
             )
         except WindowRestart as e:
             raise_tool_error(
@@ -162,7 +173,9 @@ class SupervisorLogSourcesMixin:
                     context={"source": source, "slug": slug},
                     suggestions=[
                         "Start a new read without 'offset': "
-                        + self._window_call(source, slug, hours_back, limit)
+                        + self._window_call(
+                            source, slug, hours_back, limit, log_format=log_format
+                        )
                     ],
                 )
             )
@@ -187,12 +200,18 @@ class SupervisorLogSourcesMixin:
             data["next_offset"] = page.next_token
             data["pagination_hint"] = (
                 "More entries of the window follow. To continue, use: "
-                + self._window_call(source, slug, hours_back, limit, page.next_token)
+                + self._window_call(
+                    source, slug, hours_back, limit, page.next_token, log_format
+                )
             )
         return data
 
     async def _journal_window(
-        self, path: str, hours_back: int, now: datetime | None
+        self,
+        path: str,
+        hours_back: int,
+        now: datetime | None,
+        log_format: str | None = None,
     ) -> tuple[list[str], dict[str, Any], int]:
         """The window's entries up to the cap, fields describing the read, and the cap.
 
@@ -207,7 +226,7 @@ class SupervisorLogSourcesMixin:
         since = window_start(read_at, hours_back)
         warnings: list[str] = []
         read = await read_logs_window(
-            self._client, path, since, self._range_reader(path, warnings)
+            self._client, path, since, self._range_reader(path, warnings, log_format)
         )
         fields: dict[str, Any] = {
             "hours_back": hours_back,
@@ -233,12 +252,15 @@ class SupervisorLogSourcesMixin:
         cap: int,
         unreturned: int,
         limit: int,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         """``has_more`` and a hint for a search of the window, which offset does not page."""
         complete = fields["window_complete"]
         paging: dict[str, Any] = {"has_more": unreturned > 0 or not complete}
         if not complete:
-            start = self._window_call(source, slug, fields["hours_back"], limit)
+            start = self._window_call(
+                source, slug, fields["hours_back"], limit, log_format=log_format
+            )
             paging["pagination_hint"] = (
                 f"Only the newest {cap} entries of the window were searched; "
                 "its older entries cannot be searched in one read. To read the "
@@ -253,7 +275,11 @@ class SupervisorLogSourcesMixin:
         return paging
 
     async def _service_tail(
-        self, path: str, lines: int, read_tail: Callable[[int], Awaitable[str]]
+        self,
+        path: str,
+        lines: int,
+        read_tail: Callable[[int], Awaitable[str]],
+        log_format: str | None = None,
     ) -> tuple[str, dict[str, Any]]:
         # Supervisor reads its ``lines`` parameter as this same range. A
         # one-entry range starts at the journal's head, so two are asked for.
@@ -262,6 +288,7 @@ class SupervisorLogSourcesMixin:
             journal_name(path),
             whole=True,
             range=range_header(max(lines, MIN_LOG_WINDOW_LINES)),
+            **format_params(log_format),
         )
         if page is not None:
             return page.text, {}
@@ -283,6 +310,7 @@ class SupervisorLogSourcesMixin:
         offset: int | str,
         now: datetime | None,
         read_tail: Callable[[int], Awaitable[str]],
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         """The log of an app or system service, by one of three routes.
 
@@ -299,14 +327,24 @@ class SupervisorLogSourcesMixin:
         )
         if not search and (hours_back is not None or isinstance(offset, str)):
             return await self._journal_page(
-                source, slug, path, hours_back, order, effective_limit, offset, now
+                source,
+                slug,
+                path,
+                hours_back,
+                order,
+                effective_limit,
+                offset,
+                now,
+                log_format,
             )
 
         order = order or "newest"
         window: dict[str, Any] = {}
         cap = 0
         if hours_back is not None:
-            lines, window, cap = await self._journal_window(path, hours_back, now)
+            lines, window, cap = await self._journal_window(
+                path, hours_back, now, log_format
+            )
         else:
             # Supervisor's /logs endpoints default to their last 100 lines,
             # so the tail is sized to the caller's limit (found via #1721's
@@ -317,6 +355,7 @@ class SupervisorLogSourcesMixin:
                 if search
                 else effective_limit,
                 read_tail,
+                log_format,
             )
             lines = log_text.splitlines() if log_text else []
 
@@ -354,6 +393,7 @@ class SupervisorLogSourcesMixin:
                     cap,
                     total_lines - len(lines),
                     effective_limit,
+                    log_format,
                 )
             )
         return data
@@ -367,6 +407,7 @@ class SupervisorLogSourcesMixin:
         hours_back: int | None = None,
         offset: int | str = 0,
         now: datetime | None = None,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         """Fetch app (add-on) container logs; the routes are ``_read_service_log``'s.
 
@@ -390,6 +431,7 @@ class SupervisorLogSourcesMixin:
                 offset,
                 now,
                 lambda lines: self._client.get_addon_logs(slug, lines=lines),
+                log_format,
             )
 
         except ToolError:
@@ -566,6 +608,7 @@ class SupervisorLogSourcesMixin:
         hours_back: int | None = None,
         offset: int | str = 0,
         now: datetime | None = None,
+        log_format: str | None = None,
     ) -> dict[str, Any]:
         """Fetch HA system-service logs; the routes are ``_read_service_log``'s.
 
@@ -591,6 +634,7 @@ class SupervisorLogSourcesMixin:
                 lambda lines: self._client._get_system_service_logs(
                     service, lines=lines
                 ),
+                log_format,
             )
 
         except ToolError:

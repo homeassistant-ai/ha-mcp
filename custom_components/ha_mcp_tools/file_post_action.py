@@ -266,6 +266,8 @@ async def after_file_write(hass: HomeAssistant, rel_path: str) -> dict[str, Any]
         return await _custom_template_action(hass, normalized)
     if top == "dashboards" and normalized.endswith(_YAML_SUFFIXES):
         return _dashboard_action(hass, normalized)
+    if rows := _dashboards_using(hass, hass.config.path(normalized)):
+        return {"dashboards": rows}
     if top == "www" and not _local_served(hass):
         return {
             "warnings": [
@@ -289,19 +291,17 @@ async def after_file_delete(hass: HomeAssistant, rel_path: str) -> dict[str, Any
         return await reload_after_edit(hass, "frontend", "reload_themes")
     if top == "custom_templates" and normalized.endswith(".jinja"):
         return await reload_after_edit(hass, "homeassistant", "reload_custom_templates")
-    if top == "dashboards" and normalized.endswith(_YAML_SUFFIXES):
-        rows = _dashboards_using(hass, hass.config.path(normalized))
-        if rows:
-            names = ", ".join(str(row["url_path"]) for row in rows)
-            return {
-                "warnings": [
-                    (
-                        f"The YAML dashboards {names} name {normalized} as their file "
-                        "and fail to load until it is restored or their lovelace: "
-                        "dashboards: entry is removed."
-                    )
-                ]
-            }
+    if rows := _dashboards_using(hass, hass.config.path(normalized)):
+        names = ", ".join(str(row["url_path"]) for row in rows)
+        return {
+            "warnings": [
+                (
+                    f"The YAML dashboards {names} name {normalized} as their file "
+                    "and fail to load until it is restored or their lovelace: "
+                    "dashboards: entry is removed."
+                )
+            ]
+        }
     if top == "www":
         urls = await _resources_loading(hass, normalized)
         if urls is None:

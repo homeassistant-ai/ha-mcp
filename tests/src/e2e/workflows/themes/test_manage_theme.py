@@ -55,6 +55,12 @@ class TestManageTheme:
         assert listing["modes"].get("Test Theme B") == ["dark"], listing
         assert "Test Theme A" not in listing["modes"], listing
 
+        full = await mcp_client.call_tool(
+            "ha_manage_theme", {"action": "list", "detail_level": "full"}
+        )
+        definition = parse_mcp_result(full)["data"]["themes"]["Test Theme B"]
+        assert "dark" in definition["modes"], definition
+
         logger.info(f"Installed themes: {listing}")
 
     async def test_switch_between_real_themes(self, mcp_client):

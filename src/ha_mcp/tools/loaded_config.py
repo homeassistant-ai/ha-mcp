@@ -5,9 +5,10 @@ Core's config API reads and writes only ``automations.yaml`` and
 ``scripts.yaml``, where the UI and the config tools store an item. One defined
 elsewhere exists only as Core loaded it. The component's
 ``ha_mcp_tools/loaded_config`` returns that definition with the file and line
-Core's loader read it from; without the component, Core's own
-``automation/config`` / ``script/config`` WebSocket command returns the same
-body and the file stays unknown.
+Core's loader read it from, as it is written (a blueprint item keeps its
+``use_blueprint`` inputs); without the component, Core's own
+``automation/config`` / ``script/config`` WebSocket command returns the loaded
+body (a blueprint item expanded) and the file stays unknown.
 """
 
 from __future__ import annotations

@@ -36,7 +36,6 @@ from ..utils.python_sandbox import (
     get_security_documentation,
 )
 from .auto_backup import automation_backup_target, with_auto_backup
-from .automation_action_validation import action_contains_scene_create
 from .automation_errors import (
     raise_core_rejection,
     raise_if_core_rejected,
@@ -58,7 +57,7 @@ from .blueprint_substitute import (
     take_control_config,
     validate_write_modes,
 )
-from .coercion import JSON_STRING_COERCION, coerce_to_list, parse_json_param
+from .coercion import JSON_STRING_COERCION, parse_json_param
 from .component_automation import automation_lookup, automation_validate
 from .config_helpers.registry import validate_registry_ids
 from .config_replace_guard import (
@@ -113,17 +112,6 @@ _AUTOMATION_SKILL_FILES: tuple[str, ...] = (
 # found; exported so tests detect it without copying the literal.
 NOT_VERIFIED_WARNING_PREFIX = (
     "Automation was submitted to Home Assistant but the entity was not found"
-)
-
-# Both root forms Core accepts for the three lists; the config is read as the
-# caller wrote it.
-_ROOT_LIST_KEYS = (
-    "triggers",
-    "trigger",
-    "conditions",
-    "condition",
-    "actions",
-    "action",
 )
 
 
@@ -307,7 +295,7 @@ class AutomationConfigTools:
         areas, floors, labels and blueprint it uses. `references` is None
         without the ha_mcp_tools component's automation_config bridge and
         while Home Assistant has not loaded the automation (disabled, or it
-        failed to load); `warnings` says which. Without the bridge, `related`
+        failed to load), or holds only its blueprint then; `warnings` says which. Without the bridge, `related`
         holds Home Assistant's Related set for the automation instead, keyed
         by item type: what it uses plus their devices, areas, floors and
         integrations. `automation_id` is the resolved entity_id, falling back
@@ -769,13 +757,23 @@ class AutomationConfigTools:
         category: str | None,
         bp_warnings: BestPracticeCheckResult,
     ) -> None:
-        """Refuse an unknown category, then Core's own verdict on ``config``."""
+        """Refuse an unknown category, then Core's own verdict on ``config``.
+
+        On a blueprint automation, empty lists are then deleted from ``config``.
+        """
         # Issue #2159: HA accepts any category applied after the write, so an
         # unknown one is refused before anything is written under it.
         await validate_registry_ids(
             self._client, None, None, {"automation": category}, fail_closed=True
         )
         await self._validate_with_core(config, entity_id, bp_warnings)
+        if "use_blueprint" in config:
+            # HA-MCP convenience: Core merges the instance config over the
+            # rendered blueprint, so an empty list here would replace the
+            # blueprint's own triggers/conditions/actions. After Core's verdict,
+            # so Core refuses one in a field that takes no list.
+            for key in [key for key, value in config.items() if value == []]:
+                del config[key]
 
     async def _validate_with_core(
         self,
@@ -1008,7 +1006,7 @@ class AutomationConfigTools:
 
         reject_malformed_config(
             transformed_config,
-            _ROOT_LIST_KEYS,
+            (),
             {"action": "python_transform", "entity_id": entity_id},
             held=held,
             source="python_transform",
@@ -1307,21 +1305,9 @@ class AutomationConfigTools:
         """Reject the misroutes and duplicate creation HA-MCP guards against.
 
         Core validates the automation itself; these are HA-MCP's own checks.
-        On a blueprint automation, empty root lists are deleted from
-        ``config_dict`` in place.
         """
-        if "use_blueprint" in config_dict:
-            # HA-MCP convenience: Core merges the instance config over the
-            # rendered blueprint, so an empty list here would replace the
-            # blueprint's own triggers/conditions/actions.
-            for key in _ROOT_LIST_KEYS:
-                if config_dict.get(key) == []:
-                    del config_dict[key]
-
         reject_sequence_misroute(config_dict, entity_id, source)
         reject_enabled_in_config(config_dict)
-
-        AutomationConfigTools._check_scene_create_misroute(config_dict, entity_id)
 
         # Prevent duplicate creation when config contains an existing automation id
         if entity_id is None and "id" in config_dict:
@@ -1362,48 +1348,8 @@ class AutomationConfigTools:
                     details=f"Received type: {type(parsed_config).__name__}",
                 )
             )
-        reject_malformed_config(parsed_config, _ROOT_LIST_KEYS, {"parameter": "config"})
+        reject_malformed_config(parsed_config, (), {"parameter": "config"})
         return cast(dict[str, Any], parsed_config)
-
-    @staticmethod
-    def _check_scene_create_misroute(
-        config_dict: dict[str, Any], entity_id: str | None
-    ) -> None:
-        """Raise if an empty-trigger config wraps scene.create (common model misroute)."""
-        trigger_value = config_dict.get("triggers", config_dict.get("trigger"))
-        trigger_empty = trigger_value is None or (
-            isinstance(trigger_value, list) and not trigger_value
-        )
-        if not trigger_empty:
-            return
-        actions_list = coerce_to_list(
-            config_dict.get("actions", config_dict.get("action"))
-        )
-        scene_create_indices = [
-            i for i, a in enumerate(actions_list) if action_contains_scene_create(a)
-        ]
-        if scene_create_indices:
-            raise_tool_error(
-                create_error_response(
-                    code=ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    message=(
-                        "Empty trigger paired with a scene.create action — "
-                        "this automation can never fire. For a state snapshot "
-                        "of one or more entities, use ha_config_set_scene "
-                        "directly instead of wrapping scene.create in an "
-                        "automation."
-                    ),
-                    suggestions=[
-                        "ha_config_set_scene(scene_id='...', config={'name': '...', 'entities': {'<entity_id>': {...}}}) creates a scene without a trigger.",
-                        "If the snapshot really should be the result of an event, add the trigger that should fire it and keep the automation.",
-                        "For a state-derived value that recomputes when its inputs change, use ha_config_set_helper(helper_type='template') instead.",
-                    ],
-                    context={
-                        "scene_create_action_indices": scene_create_indices,
-                        "entity_id": entity_id,
-                    },
-                )
-            )
 
     async def _resolve_automation_entity_id_strict(self, target: str) -> str | None:
         """Resolve a target without hiding transport/authentication errors."""

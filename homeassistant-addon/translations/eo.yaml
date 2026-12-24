@@ -77,30 +77,45 @@ configuration:
       Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Cenzuras sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Ĉi tiuj estas anstataŭigitaj per aro-/malplena markilo (do "ĉu ĉi tiu akreditaĵo
-      estas agordita?" restas respondecbla): opcioj de la aplikaĵo (aldonaĵo) kaj
-      integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en aplikaĵaj opcioj,
-      la aplikaĵaj opciaj nomoj listigitaj sube, retkodaj identigiloj (webhook ids)
-      kaj la Home Assistant sekurkopia ĉifra ŝlosilo. Kiam Supervisor rifuzas la opciojn
-      de aplikaĵo, ties mesaĝo citas ĉiujn el ili; ili estas anstataŭigitaj kiel tuto,
-      inkluzive de opcioj kiuj ne estas sekretaj. Neniu alia sekreto estas detektita.
-      Integriĝaj opcioj kiuj ne estas sekretoj povas esti anstataŭigitaj same, kun
-      averto en la respondo, kiam la formularo kiu markas la pasvortajn kampojn ne
-      povas esti legata antaŭtempe. Pasvorto aŭ ŝlosilo cenzurita tiel ankaŭ estas
-      forigita el ĉiu posta il-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj,
-      ĉar anstataŭigi etajn fragmentojn koruptus nerilatan eliron). Zono-aliraj iloj
-      eble ne respektas "Redakti Sekretojn" aŭ entan videblecon konsekvence, ĉar ili
-      estas konsiderataj kiel iloj de eskapa pordo. Dosiera lego revenigas dosieran
-      tekston kiel konservite, retkodaj identigiloj inkluzivitaj, minus la pasvortoj
-      kaj ŝlosiloj kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.'
+    description: 'Redaktas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per aro/malplena markilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondecbata): opcioj de app (add-on) kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en opcioj de app, la nomoj
+      listigitaj sube, identigiloj de rethokoj (webhook ids), la ĉifra ŝlosilo de
+      la sekurkopio de Home Assistant kaj la defaŭlta kodo de seruro aŭ alarman Sfero.
+      Kiam Supervisor rifuzas la opciojn de app, ĝia mesaĝo citas ĉiujn; ili estas
+      anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretoj. Neniu
+      alia sekreto estas detektita. Ĉi tiuj ĉiam estas redaktitaj dum ĉi tiu agordo
+      estas ŝaltita; la suba listo nur aldonas al ili. Integriĝaj opcioj kiuj ne estas
+      sekretoj povas esti anstataŭigitaj same, kun averto en la respondo, kiam la
+      formularo kiu markas la pasvortajn kampojn ne povas esti legita antaŭe. Pasvorto
+      aŭ ŝlosilo redaktita tiamaniere, kvankam ne identigilo de rethoko (webhook id)
+      aŭ kodo, estas ankaŭ forigita de ĉiu posta il-respondo (valoroj pli mallongaj
+      ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn koruptus
+      nerilatan eliron). Iloj de rekta dosiera aliro eble ne konformas al "Redakti
+      Sekretojn" aŭ al videbleco de entoj konsekvente, ĉar ili estas konsiderataj
+      iloj de tipo de sav-elirejo (escape-hatch). Dosiera lego resendas dosieran tekston
+      kiel konservite, inkluzive de identigiloj de rethokoj, minus la pasvortoj kaj
+      ŝlosiloj kiujn la servilo jam redaktis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
-    name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
-    description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
-      por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password).
-      Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu
-      app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion
-      en ĝi. Uzata nur dum "Redakti Sekretojn" estas ŝaltita. Malplena defaŭlte.
+    name: Kromaĵaj nomoj por redakti
+    description: 'Nomoj por redakti, disigitaj per komoj aŭ novaj linioj. Nomo estas
+      opcio de app (add-on) por redakti kiel pasvorta kampo, por aplikaĵoj kies skemo
+      konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ kampo
+      de iu ajn il-respondo (ekzemple access_token). Skribu app:name nur por opcioj
+      de app, app_slug:name por unu app, aŭ entity_id:name (ekzemple camera.front_door:access_token)
+      por unu ento: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra
+      rekordo de tiu ento, kaj respondo kiu tenas ĝin en alia formo konservas ĝin.
+      Nur la listigita kampo estas anstataŭigita: la sama valoro en alia kampo, kiel
+      la token en la entity_picture de fotilo, restas legebla krom se tiu kampo estas
+      listigita ankaŭ. Kampo interne de teksto, kiel la enhavo de YAML-dosiero, ne
+      estas kongruigita. Dum la listo nomas kampon, skribado kiu resendas redaktan
+      markilon estas rifuzita, do redaktita valoro neniam estas konservita super la
+      vera; por skribi la kampon, prenu ĝin el la listo kaj legu ĝin denove. Nomi
+      opciogrupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la enkonstruitaj
+      redaktoj, kiuj ne povas esti malŝaltitaj ĉi tie. Redaktas nur dum Redakti Sekretojn
+      estas ŝaltita; la rifuzo de tia skribado aplikiĝas kiam ajn kampo estas listigita.
+      Malplena defaŭlte.'
   legacy_component_fallback:
     name: Rezerva solvo por malnovaj komponantoj
     description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se la komponuzo
@@ -165,12 +180,13 @@ configuration:
       kiujn homo faras en la retejaj agordaj agordoj restas disponeblaj.
   backup_read_only:
     name: Igi rezervadministradon nur-legebla
-    description: Permesi al AI-asistantoj listigi, vidi kaj kompari redaktajn momentfotojn,
-      kaj listigi plenajn HA-momentfotojn kiam momentfotaj agoj estas ebligitaj. Bloki
-      manan kreadon, restarigon (inkluzive de redaktaj restarigoj) kaj forigon de
-      momentfotoj, inkluzive de la ekvivalentaj momentfotaj servoj kaj komandoj en
-      ha_call_service. Aŭtomataj antaŭredaktaj momentfotoj daŭras. La momentfotaj
-      agoj kiujn homo faras en la retejaj agordaj agordoj restas disponeblaj.
+    description: Permesi al AI-asistantoj listigi, rigardi kaj diferenc-redakti sekurkopiojn,
+      kaj listigi plenajn HA-snapshot-ojn kiam snapshot-agoj estas ebligitaj. Bloki
+      manan kreadon de sekurkopioj, restarigon (inkluzive de redaktaj restarigoj),
+      forigon, kaj ŝanĝojn al la sekurkopiaj agordoj de Home Assistant, inkluzive
+      de la ekvivalentaj sekurkopiaj servoj kaj komandoj en ha_call_service. Aŭtomataj
+      antaŭredaktaj sekurkopioj daŭras. La sekurkopiaj agoj kiujn homo faras en la
+      retaj agordaj UI restas disponeblaj.
   enable_settings_transfer_actions:
     name: Permesi al ha_manage_backup eksporti kaj importi agordojn
     description: Permesi al AI-asistantoj elŝuti la agordan dosieron de ĉi tiu servilo
@@ -183,10 +199,12 @@ configuration:
       la dosiero, do kontrolu viajn agordojn post kiam AI-asistanto importas unu.
   enable_snapshot_delete:
     name: Permesi forigon de momentfotoj
-    description: Permesi al ha_manage_backup forigi plenajn momentfotojn de Home Assistant.
-      Momentfoto eble estas la lasta ebleco reen post erara ŝanĝo, do homo devas ŝalti
-      ĉi tion. Planitaj momentfotoj, la plej nova momentfoto kaj momentfotoj pli junaj
-      ol la minimuma aĝo restas protektitaj.
+    description: Permesi al ha_manage_backup forigi plenajn snapshot-ojn de Home Assistant.
+      Snapshot povas esti la lasta vojo reen post erara ŝanĝo, do homo devas ŝalti
+      ĉi tion. Planitaj sekurkopioj, la plej nova snapshot kaj snapshot-oj pli junaj
+      ol la minimuma aĝo restas protektitaj. Ĉi tio ankaŭ permesas ŝanĝi kiom da sekurkopioj
+      Home Assistant konservas, aŭ por kiom longe; Home Assistant forigas tiujn, kiuj
+      ne plu estas konservitaj, inkluzive de planitaj sekurkopioj.
   snapshot_delete_min_age_days:
     name: Minimuma aĝo de momentfoto por forigi (tagoj)
     description: Kiom malnova devas esti momentfoto, en tagoj, antaŭ ol ĝi povas esti

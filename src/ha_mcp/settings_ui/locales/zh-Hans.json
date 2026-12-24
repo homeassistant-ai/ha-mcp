@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "只读模式",
     "features.read_only_mode.help": "关闭所有写入工具，并移除工具执行任何写入或破坏性调用的能力。混合读写工具（备份、应用（附加组件）、能源偏好设置、语音管道，以及启用时的代码模式）在保持可用的同时，其写入操作会被阻止。与网页端 UI 的“[%key:tabs.tools%]”标签页使用相同的开关。默认关闭。需要重启才能生效。",
     "features.redact_secrets.label": "遮盖密文",
-    "features.redact_secrets.help": "在工具响应到达 AI 助手之前对其进行机密信息脱敏。这些机密会被替换为已设置/空标记（以便“此凭据是否已配置？”保持可回答）：被标记为密码的应用（加载项）选项和集成字段、应用选项中的私钥、下面列出的应用选项名称、Webhook ID 以及 Home Assistant 备份加密密钥。当 Supervisor 拒绝应用的选项时，其消息会引用所有这些选项；它们将被整体替换，包括并非机密的选项。不会检测其他机密。当无法提前读取标记密码字段的表单时，非机密的集成选项也可能会被替换，并在响应中发出警告。以这种方式脱敏的密码或密钥也会从每个后续的工具响应中移除（跳过短于 6 个字符的值，因为替换微小的片段会破坏不相关的输出）。直接文件访问工具可能无法始终如一地遵守“[%key:features.redact_secrets.label%]”或实体可见性，因为它们被视为逃生舱（escape-hatch）风格的工具。文件读取返回存储的文件文本，包含 Webhook ID，但减去了服务器已经脱敏的密码和密钥。默认关闭。",
+    "features.redact_secrets.help": "在敏感信息到达 AI 助手之前对其进行编辑脱敏。这些信息将被替换为已设置/空标记（以便“此凭据是否已配置？”保持可回答）：标记为密码的应用（加载项）选项和集成字段、应用选项中的私钥、下面列出的名称、webhook id、Home Assistant 备份加密密钥以及锁或报警面板的默认代码。当 Supervisor 拒绝应用的选项时，其消息会引用所有这些选项；它们将被整体替换，包括非敏感的选项。不会检测到其他敏感信息。当此设置开启时，这些信息总是会被脱敏；下方的列表只是对其进行补充。当无法提前读取标记密码字段的表单时，非敏感的集成选项也可能会被替换，并在响应中给出警告。以这种方式脱敏的密码或密钥（webhook id 或代码除外）也会从后续的所有工具响应中移除（短于 6 个字符的值将被跳过，因为替换微小的片段会破坏无关的输出）。直接文件访问工具可能无法持续遵守 \"[%key:features.redact_secrets.label%]\" 或实体可见性，因为它们被视为逃生舱（escape-hatch）样式的工具。文件读取操作会返回存储的原始文件文本（包含 webhook id），但已扣除服务器先前已脱敏的密码和密钥。默认关闭。",
     "features.legacy_component_fallback.label": "传统组件回退",
     "features.legacy_component_fallback.help": "如果组件不是服务器的版本或者命令失败，则使用没有 ha_mcp_tools 时可用的受限功能。启用此选项以保持以前的行为，或在您无法更新时使用。在启动期间，工具仍会询问您是否重试。默认关闭。仅适用于外部服务器。",
     "features.enable_mandatory_bps.label": "写入时附加最佳实践技能",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "允许 ha_manage_backup 导出和导入设置",
     "backup.fields.enable_settings_transfer_actions.help": "允许 AI 助手下载此服务器的设置文件并通过 ha_manage_backup 导入设置，正如“[%key:tabs.server%]”选项卡上的“导出”和“导入”按钮所做的那样。导入会保留仅限人工操作的设置，更改安全策略、实体可见性或 File & YAML Tools 权限也需要开发工具安全策略访问权限。如文件所述，导入还可以开启开发者模式、工具和功能，并关闭诸如敏感信息遮盖、SSL 验证和 IPv6 允许列表之类的保护措施，因此请在 AI 助手导入设置后检查您的设置。",
     "backup.fields.backup_read_only.label": "将备份管理设为只读",
-    "backup.fields.backup_read_only.help": "允许 AI 助手列出、查看和对比编辑备份，并在启用快照操作时列出完整的 HA 快照。阻止手动创建、恢复（包括编辑恢复）和删除备份，包括 ha_call_service 中的等效备份服务和命令。自动预编辑备份将继续运行。在网页设置 UI 中由人工执行的备份操作仍然可用。",
+    "backup.fields.backup_read_only.help": "允许 AI 助手列出、查看和对比编辑备份，并在启用快照操作时列出完整的 HA 快照。阻止手动创建备份、恢复（包括编辑恢复）、删除以及更改 Home Assistant 的备份设置，包括 ha_call_service 中的等效备份服务和命令。自动的编辑前备份仍将继续。人在网页设置界面中采取的备份操作仍然可用。",
     "backup.fields.auto_backup_throttle_minutes.label": "自动备份限流（分钟）",
     "backup.fields.auto_backup_throttle_minutes.help": "自动备份捕获同一实体的频率。设置为 0 表示每次写入时都捕获；大于 0 的 N 表示每个实体每 N 分钟最多捕获一个快照。",
     "backup.fields.auto_backup_retain_per_entity.label": "自动备份保留数量（每个实体）",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "日历前瞻（天）",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "为预编辑快照查询日历事件的时间提前量。",
     "backup.fields.enable_snapshot_delete.label": "允许删除快照",
-    "backup.fields.enable_snapshot_delete.help": "允许 ha_manage_backup 删除完整的 Home Assistant 快照。快照可能是错误更改后恢复的最后途径，因此必须由人工开启此选项。计划备份、最新快照以及未满最小保留期限的快照将继续受到保护。",
+    "backup.fields.enable_snapshot_delete.help": "允许 ha_manage_backup 删除完整的 Home Assistant 快照。快照可能是错误更改后唯一的恢复途径，因此必须由人工手动开启此功能。计划备份、最新快照以及比最短保留时间更年轻的快照将受到保护。这也允许更改 Home Assistant 保留的备份数量或保留时长；Home Assistant 将删除不再保留的备份，包括计划备份。",
     "backup.fields.snapshot_delete_min_age_days.label": "可删除快照的最小年龄（天）",
     "backup.fields.snapshot_delete_min_age_days.help": "快照必须达到多少天才能被删除。0 表示关闭年龄限制；最新快照和计划备份将继续受到保护。",
     "backup.origins.addon": "已同步到 Supervisor。保存后需重启。",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant 中止了恢复流程。",
     "backup.restore.fields": "字段：{fields}",
     "backup.restore.recreated_entry": "已重新创建配置条目：{entry_id}",
+    "backup.restore.recreated_subentry": "已重新创建子条目：{entity_id}",
     "backup.restore.entity_mapping": "实体 ID：{created} → {restored}",
     "backup.restore.entity_mapping_unknown": "无法确认实体重命名：{created} → {target}。重试前请检查新条目。",
     "backup.restore.mapping_unavailable": "此快照没有实体映射；重新创建的助手可能具有新的实体 ID。",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "允许的额外 IPv6 网络",
     "advanced.ipv6_allowed_networks.help": "IPv6 客户端仅能从本地网络访问该服务器自身的端口：回环、链路本地、唯一本地（fc00::/7）以及 Home Assistant 主机直接连接的网络。IPv4 不受影响。请列出需要允许的其他 IPv6 网络，以逗号或换行符分隔（例如 2001:db8:5::/48）。添加 ::/0 将允许所有 IPv6 客户端，如果您的路由器允许入站 IPv6 流量，则也包括来自互联网的客户端。",
     "advanced.fuzzy_threshold.label": "模糊搜索阈值",
-    "advanced.fuzzy_threshold.help": "较低的值允许更宽松的实体匹配。",
+    "advanced.fuzzy_threshold.help": "较低的值允许更宽松的实体匹配。仅在没有 HA-MCP 组件时适用；有了它，将由 Home Assistant 自身的搜索决定。",
     "advanced.automation_config_time_budget.label": "自动化配置时间预算（秒）",
     "advanced.automation_config_time_budget.help": "深度搜索用于获取自动化配置的最大时间。",
     "advanced.script_config_time_budget.label": "脚本配置时间预算（秒）",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "用于在重启之间持久化自定义工具的 JSON 文件。",
     "advanced.extra_yaml_write_keys.label": "额外的 YAML 可写键",
     "advanced.extra_yaml_write_keys.help": "此安装中适用于 YAML 优先集成（例如 alert2）的、ha_config_set_yaml 除了内置键之外还可以写入的额外顶级键。每行输入一个键或用逗号分隔键。重新定义 Home Assistant 自身信任边界的键永远无法添加，并将被忽略。",
-    "advanced.redact_app_option_keys.label": "要脱敏的额外应用选项键",
-    "advanced.redact_app_option_keys.help": "要像密码字段一样进行脱敏的应用（加载项）选项名称，适用于其架构将机密存储为纯文本的应用（例如 backup_password）。使用逗号或换行符分隔名称。名称适用于所有应用；若要将其限制为一个应用，请编写 app_slug:name。命名选项组将涵盖其中的所有选项。仅在开启“[%key:features.redact_secrets.label%]”时使用。默认留空。",
+    "advanced.redact_app_option_keys.label": "要脱敏的额外名称",
+    "advanced.redact_app_option_keys.help": "要脱敏的名称，以逗号或新行分隔。名称是指需要像密码字段一样脱敏的应用（加载项）选项（适用于其架构将机密存储为纯文本的应用，例如 backup_password），以及任何工具响应的字段（例如 access_token）。仅针对应用选项编写 app:name，针对单个应用编写 app_slug:name，或者针对单个实体编写 entity_id:name（例如 camera.front_door:access_token）：这适用于响应将该字段包含在实体自身记录中的情况，而以其他形态包含它的响应则保持不变。仅替换列出的字段：其他字段中的相同值（例如相机 entity_picture 中的 token）将保持可读，除非该字段也被列出。文本内部的字段（例如 YAML 文件的内容）不会被匹配。当列表命名了一个字段时，拒绝发送脱敏标记的回写操作，因此脱敏值绝不会覆盖真实值；若要写入该字段，请将其从列表中移除并重新读取。命名一个选项组将涵盖其中的每个选项。此列表仅添加到内置脱敏中，内置脱敏在此处无法关闭。仅在 [%key:features.redact_secrets.label%] 开启时进行脱敏；对此类写入的拒绝适用于任何被列出的字段。默认留空。",
     "advanced.sidecar_pin_port.label": "设置界面旁路服务端口",
     "advanced.sidecar_pin_port.help": "0 会在首次启动时选择一个空闲端口并在后续重启中保留；范围内的端口会固定一个首选端口（若被占用则回退到空闲端口）。",
     "advanced.enable_dev_mode.label": "开发者模式",
@@ -653,10 +654,6 @@
     "Zones": "地理区域"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "批量控制",
-      "description": "管理显式操作或一个确定性的结构化批量操作。"
-    },
     "ha_call_event": {
       "title": "调用事件",
       "description": "在 Home Assistant 事件总线上执行自定义事件。"
@@ -840,10 +837,6 @@
     "ha_get_logs": {
       "title": "获取日志",
       "description": "从多个来源获取 Home Assistant 日志。"
-    },
-    "ha_get_operation_status": {
-      "title": "获取操作状态",
-      "description": "通过实时 WebSocket 校验，检查一个或多个设备操作的状态。"
     },
     "ha_get_overview": {
       "title": "获取系统概览",

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Tryb tylko do odczytu",
     "features.read_only_mode.help": "Wyłącza wszystkie narzędzia zapisujące oraz usuwa możliwość wykonywania przez narzędzia jakichkolwiek wywołań zapisujących lub destrukcyjnych. Mieszane narzędzia do odczytu i zapisu — kopie zapasowe, aplikacje (dodatki), preferencje energii, potoki głosowe oraz tryb kodu, gdy jest włączony — pozostają dostępne z zablokowanymi operacjami zapisu. Ten sam przełącznik co na karcie [%key:tabs.tools%] w interfejsie webowym. Domyślnie wyłączony. Wymaga ponownego uruchomienia, aby zacząć obowiązywać.",
     "features.redact_secrets.label": "Redaguj sekrety",
-    "features.redact_secrets.help": "Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą one do asystenta AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu pytanie „czy ten poświadczony element jest skonfigurowany?” pozostaje aktualne): opcje aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory webhooków oraz klucz szyfrowania kopii zapasowej Home Assistant. Gdy Supervisor odrzuca opcje aplikacji, jego komunikat cytuje wszystkie z nich; są one zastępowane w całości, w tym opcje, które nie są poufne. Żadne inne dane poufne nie są wykrywane. Opcje integracji, które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem w odpowiedzi, jeśli formularz oznaczający pola haseł nie może zostać odczytany z góry. Hasło lub klucz ukryte w ten sposób są również usuwane z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie malutkich fragmentów uszkodziłoby niepowiązane dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie uwzględniać spójnie opcji „[%key:features.redact_secrets.label%]” ani widoczności encji, ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku zwraca tekst pliku w postaci, w jakiej jest zapisany, w tym identyfikatory webhooków, pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie wyłączone.",
+    "features.redact_secrets.help": "Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą one do asystenta AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu na pytanie „czy to poświadczenie jest skonfigurowane?” nadal można odpowiedzieć): opcjami dodatku (app) i polami integracji oznaczonymi jako hasła, kluczami prywatnymi w opcjach dodatków, nazwami wymienionymi poniżej, identyfikatorami webhooków, kluczem szyfrowania kopii zapasowej Home Assistant oraz domyślnym kodem zamka lub panelu alarmowego. Gdy Supervisor odmawia podania opcji dodatku, jego komunikat cytuje je wszystkie; są one zastępowane w całości, w tym opcje, które nie są poufne. Żadne inne dane poufne nie są wykrywane. Są one zawsze ukrywane, gdy to ustawienie jest włączone; poniższa lista je tylko uzupełnia. Opcje integracji, które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem w odpowiedzi, gdy nie można wcześniej odczytać formularza oznaczającego pola haseł. Hasło lub klucz ukryty w ten sposób – choć nie identyfikator webhooka ani kod – jest również usuwany z każdej późniejszej odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić niezwiązane z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie uwzględniać konsekwentnie opcji „[%key:features.redact_secrets.label%]” lub widoczności encji, ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku zwraca tekst pliku w stanie, w jakim jest zapisany, z uwzględnieniem identyfikatorów webhooków, pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie wyłączone.",
     "features.legacy_component_fallback.label": "Awaryjne przejście na starszy komponent",
     "features.legacy_component_fallback.help": "Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli komponent nie odpowiada wersji serwera lub polecenie się nie powiedzie. Włącz tę opcję, aby zachować poprzednie zachowanie lub gdy nie możesz zaktualizować systemu. Podczas uruchamiania narzędzia nadal będą prosić o ponowienie próby. Domyślnie wyłączone. Dotyczy tylko serwerów zewnętrznych.",
     "features.enable_mandatory_bps.label": "Dołącz umiejętności najlepszych praktyk przy zapisach",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Zezwalaj narzędziu ha_manage_backup na eksport i import ustawień",
     "backup.fields.enable_settings_transfer_actions.help": "Zezwalaj asystentom AI na pobieranie pliku ustawień tego serwera i importowanie go za pomocą ha_manage_backup, tak jak robią to przyciski Eksport i Import na karcie [%key:tabs.server%]. Import zachowuje ustawienia przeznaczone wyłącznie dla ludzi, a zmiana zasad bezpieczeństwa, widoczności encji lub uprawnień narzędzi File & YAML Tools wymaga również dostępu do zasad bezpieczeństwa narzędzi deweloperskich. Import może również włączyć tryb deweloperski, narzędzia i funkcje oraz wyłączyć zabezpieczenia, takie jak maskowanie sekretów, weryfikacja SSL i biała lista IPv6, zgodnie z opisem w pliku, dlatego sprawdź swoje ustawienia po tym, jak asystent AI dokona importu.",
     "backup.fields.backup_read_only.label": "Ustaw zarządzanie kopiami zapasowymi jako tylko do odczytu",
-    "backup.fields.backup_read_only.help": "Pozwala asystentom AI na listowanie, przeglądanie i porównywanie (diff) kopii zapasowych edycji oraz listowanie pełnych migawek HA, gdy działania na migawkach są włączone. Blokuje ręczne tworzenie, przywracanie (w tym przywracanie edycji) i usuwanie kopii zapasowych, w tym odpowiadające im usługi i polecenia kopii zapasowych w ha_call_service. Automatyczne kopie zapasowe przed edycją są nadal tworzone. Działania na kopiach zapasowych wykonywane przez użytkownika w interfejsie ustawień webowych pozostają dostępne.",
+    "backup.fields.backup_read_only.help": "Pozwala asystentom AI wyświetlać listę, podglądać i porównywać edycję kopii zapasowych oraz wyświetlać listę pełnych migawek HA, gdy włączone są akcje migawek. Blokuje ręczne tworzenie, przywracanie (w tym przywracanie edycji), usuwanie kopii zapasowych oraz zmiany ustawień kopii zapasowych Home Assistant, w tym odpowiednie usługi tworzenia kopii zapasowych i polecenia w ha_call_service. Automatyczne kopie zapasowe przed edycją pozostają zachowane. Działania związane z kopiami zapasowymi wykonywane przez użytkownika w interfejsie ustawień sieciowych pozostają dostępne.",
     "backup.fields.auto_backup_throttle_minutes.label": "Ograniczenie częstotliwości automatycznych kopii zapasowych (w minutach)",
     "backup.fields.auto_backup_throttle_minutes.help": "Jak często kopia zapasowa może zostać utworzona dla tej samej encji. Wartość 0 tworzy kopię przy każdym zapisie; wartość N większa niż 0 tworzy co najwyżej jedną migawkę na N minut dla danej encji.",
     "backup.fields.auto_backup_retain_per_entity.label": "Zachowywanie automatycznych kopii zapasowych (na encję)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Przewidywanie kalendarza (dni)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Na ile dni w przód pobierać wydarzenia kalendarza dla migawek tworzonych przed edycją.",
     "backup.fields.enable_snapshot_delete.label": "Zezwól na usuwanie migawek",
-    "backup.fields.enable_snapshot_delete.help": "Pozwala ha_manage_backup usuwać pełne migawki Home Assistant. Migawka może być ostatnią deską ratunku po omyłkowej zmianie, dlatego użytkownik musi włączyć tę opcję. Zaplanowane kopie zapasowe, najnowsza migawka oraz migawki młodsze niż minimalny wiek pozostają chronione.",
+    "backup.fields.enable_snapshot_delete.help": "Pozwala ha_manage_backup usuwać pełne migawki Home Assistant. Migawka może być ostatnią deską ratunku po błędnej zmianie, dlatego użytkownik musi to włączyć. Zaplanowane kopie zapasowe, najnowsza migawka oraz migawki młodsze niż minimalny wiek pozostają chronione. Pozwala to również zmienić liczbę kopii zapasowych przechowywanych przez Home Assistant lub czas ich przechowywania; Home Assistant usuwa te, które nie są już zachowywane, w tym zaplanowane kopie zapasowe.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimalny wiek migawki do usunięcia (dni)",
     "backup.fields.snapshot_delete_min_age_days.help": "Minimalny wiek migawki w dniach, po którym może zostać usunięta. Wartość 0 wyłącza limit wieku; najnowsza migawka oraz zaplanowane kopie zapasowe pozostają chronione.",
     "backup.origins.addon": "Zsynchronizowano z Supervisor. Wymagane ponowne uruchomienie po zapisaniu.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant przerwał proces przywracania.",
     "backup.restore.fields": "Pola: {fields}",
     "backup.restore.recreated_entry": "Ponownie utworzony wpis konfiguracji: {entry_id}",
+    "backup.restore.recreated_subentry": "Utworzono ponownie podpozycję: {entity_id}",
     "backup.restore.entity_mapping": "ID encji: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Nie udało się potwierdzić zmiany nazwy encji: {created} → {target}. Sprawdź nowy wpis przed ponowną próbą.",
     "backup.restore.mapping_unavailable": "Ta migawka nie ma przypisania encji; ponownie utworzony pomocnik może mieć nowe ID encji.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Dodatkowe dozwolone sieci IPv6",
     "advanced.ipv6_allowed_networks.help": "Klienci IPv6 mogą łączyć się z własnym portem tego serwera tylko z sieci lokalnej: loopback, link-local, unique local (fc00::/7) oraz sieci, z którymi host Home Assistant jest bezpośrednio połączony. Protokół IPv4 nie jest tym objęty. Wymień inne sieci IPv6, które chcesz dopuścić, oddzielając je przecinkami lub nowymi liniami (na przykład 2001:db8:5::/48). Dodanie ::/0 zezwala każdemu klientowi IPv6, w tym z internetu, jeśli Twój router przepuszcza ruch przychodzący IPv6.",
     "advanced.fuzzy_threshold.label": "Próg wyszukiwania rozmytego",
-    "advanced.fuzzy_threshold.help": "Niższe wartości pozwalają na luźniejsze dopasowywanie encji.",
+    "advanced.fuzzy_threshold.help": "Niższe wartości pozwalają na swobodniejsze dopasowywanie encji. Dotyczy tylko sytuacji bez komponentu HA-MCP; w jego obecności decyduje własne wyszukiwanie Home Assistant.",
     "advanced.automation_config_time_budget.label": "Limit czasu konfiguracji automatyzacji (s)",
     "advanced.automation_config_time_budget.help": "Maksymalny czas, jaki głębokie wyszukiwanie przeznacza na pobieranie konfiguracji automatyzacji.",
     "advanced.script_config_time_budget.label": "Limit czasu konfiguracji skryptu (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Plik JSON używany do trwałego zachowania niestandardowych narzędzi między ponownymi uruchomieniami.",
     "advanced.extra_yaml_write_keys.label": "Dodatkowe klucze zapisu YAML",
     "advanced.extra_yaml_write_keys.help": "Dodatkowe klucze najwyższego poziomu, które ha_config_set_yaml może zapisywać oprócz wbudowanych, dla integracji opartych na YAML w tej instalacji (np. alert2). Wprowadź jeden klucz w linii lub oddziel klucze przecinkami. Klucze, które redefiniują własną granicę zaufania Home Assistant, nigdy nie mogą zostać dodane i są ignorowane.",
-    "advanced.redact_app_option_keys.label": "Dodatkowe klucze opcji aplikacji do ukrycia",
-    "advanced.redact_app_option_keys.help": "Nazwy opcji aplikacji (dodatku) do ukrycia, tak jak pola haseł, dla aplikacji, których schemat przechowuje sekret jako zwykły tekst (na przykład backup_password). Rozdziel nazwy przecinkami lub nowymi liniami. Nazwa dotyczy każdej aplikacji; wpisz app_slug:name, aby ograniczyć ją do jednej aplikacji. Podanie nazwy grupy opcji obejmuje każdą opcję w niej zawartą. Używane tylko wtedy, gdy opcja „[%key:features.redact_secrets.label%]” jest włączona. Domyślnie puste.",
+    "advanced.redact_app_option_keys.label": "Dodatkowe nazwy do ukrycia",
+    "advanced.redact_app_option_keys.help": "Nazwy do ukrycia, oddzielone przecinkami lub nowymi liniami. Nazwa to opcja dodatku (app) do ukrycia tak jak pole hasła, dla dodatków, których schemat przechowuje sekret jako zwykły tekst (na przykład backup_password), a także pole dowolnej odpowiedzi narzędzia (na przykład access_token). Wpisz app:name tylko dla opcji dodatku, app_slug:name dla jednego dodatku lub entity_id:name (na przykład camera.front_door:access_token) dla jednej encji: ma to zastosowanie tam, gdzie odpowiedź zawiera pole wewnątrz rekordu danej encji, podczas gdy odpowiedź zawierająca je w innym formacie zachowuje je. Zastępowane jest tylko wymienione pole: ta sama wartość w innym polu, taka jak token w obrazie encji (entity_picture) kamery, pozostaje czytelna, chyba że to pole również zostanie wymienione. Pole wewnątrz tekstu, takie jak zawartość pliku YAML, nie jest dopasowywane. Dopóki lista zawiera dane pole, zapis przesyłający z powrotem znacznik ukrycia jest odrzucany, dzięki czemu ukryta wartość nigdy nie nadpisuje prawdziwej; aby zapisać pole, usuń je z listy i odczytaj ponownie. Wskazanie grupy opcji obejmuje każdą opcję w niej zawartą. Ta lista jedynie uzupełnia wbudowane ukrywanie danych, którego nie można tutaj wyłączyć. Ukrywa dane tylko wtedy, gdy opcja „[%key:features.redact_secrets.label%]” jest włączona; odrzucenie takiego zapisu ma zastosowanie za każdym razem, gdy pole jest wymienione na liście. Domyślnie puste.",
     "advanced.sidecar_pin_port.label": "Port sidecar interfejsu ustawień",
     "advanced.sidecar_pin_port.help": "Wartość 0 wybiera wolny port przy pierwszym uruchomieniu i zachowuje go na kolejne restarty; port z podanego zakresu przypisuje preferowany port (w razie zajętości następuje powrót do wolnego portu).",
     "advanced.enable_dev_mode.label": "Tryb dewelopera",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Usuń PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Sterowanie zbiorcze",
-      "description": "Zarządzaj jawnymi operacjami lub jedną deterministyczną strukturalną akcją masową."
-    },
     "ha_call_event": {
       "title": "Wywołaj zdarzenie",
       "description": "Wykonaj niestandardowe zdarzenie na magistrali zdarzeń Home Assistant."
@@ -809,10 +806,6 @@
     "ha_get_logs": {
       "title": "Pobierz logi",
       "description": "Pobierz logi Home Assistant z różnych źródeł."
-    },
-    "ha_get_operation_status": {
-      "title": "Pobierz status operacji",
-      "description": "Pobierz status jednej lub więcej operacji urządzenia z weryfikacją WebSocket w czasie rzeczywistym."
     },
     "ha_get_overview": {
       "title": "Pobierz przegląd systemu",

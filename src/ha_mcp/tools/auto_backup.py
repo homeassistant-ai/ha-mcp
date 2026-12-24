@@ -324,6 +324,7 @@ def with_auto_backup(
     | None = None,
     precheck: Callable[[Any, str, dict[str, Any]], Awaitable[None]] | None = None,
     id_resolver: Callable[[Any, str, str], Awaitable[str]] | None = None,
+    target_exists: Callable[[Any, dict[str, Any]], Awaitable[bool]] | None = None,
 ) -> Callable[..., Any]:
     """Decorate a write/destructive tool with pre-write auto-backup capture.
 
@@ -358,6 +359,10 @@ def with_auto_backup(
     capture (a ``scope="edits"`` restore takes no such lock); it must not take
     the guard's lock. An error it raises other than a ``ToolError`` is reported
     as a structured error.
+
+    ``target_exists`` optionally says, from the client and the tool's kwargs,
+    that the call creates its target, so there is nothing to capture. Its
+    failures follow the capture policy.
 
     ``mandatory=True`` makes auto-backup a precondition (file/YAML writes,
     #1579 — those formerly kept their own private backups). It fails the
@@ -453,6 +458,7 @@ def with_auto_backup(
                         mandatory=mandatory,
                         domain_resolver=domain_resolver,
                         target_id=target_id,
+                        target_exists=target_exists,
                     )
                 result = await func(*args, **kwargs)
                 if skipped and isinstance(result, dict):
@@ -524,6 +530,7 @@ async def _capture_pre_write_snapshot(
     mandatory: bool,
     domain_resolver: Callable[[Any, dict[str, Any], str, str], Awaitable[str]] | None,
     target_id: str | None = None,
+    target_exists: Callable[[Any, dict[str, Any]], Awaitable[bool]] | None = None,
 ) -> str | None:
     """Resolve the snapshot target and capture a pre-write backup.
 
@@ -542,6 +549,8 @@ async def _capture_pre_write_snapshot(
     if entity_id:
         try:
             if client_obj is not None:
+                if target_exists and not await target_exists(client_obj, kwargs):
+                    return None
                 if domain_resolver is not None:
                     snap_domain = await domain_resolver(
                         client_obj, kwargs, snap_domain, entity_id

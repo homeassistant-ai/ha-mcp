@@ -44,7 +44,7 @@ async def _read(client: Any, msg: dict[str, Any]) -> dict[str, Any]:
         lines=msg.get("lines"),
         range=msg.get("range"),
         no_colors=True,
-        format=models.LogFormat(msg["format"]) if msg.get("format") else None,
+        format=models.LogFormat(msg["format"]) if "format" in msg else None,
     )
     stream = await _open(client, msg["source"], options, msg)
     async with aclosing(stream):
@@ -106,6 +106,14 @@ async def read_journal(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
         return {"error": text, "status": status}
 
 
+def log_format(value: Any) -> str:
+    """A line format, checked against the ones Supervisor's client names."""
+    from aiohasupervisor.models import LogFormat
+
+    name: str = vol.All(vol.Coerce(LogFormat), str)(value)
+    return name
+
+
 _SEGMENT = r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*"
 
 COMMANDS: tuple[ComponentCommand, ...] = (
@@ -118,7 +126,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             ),
             vol.Optional("identifier"): vol.All(str, vol.Length(min=1, max=255)),
             vol.Optional("latest"): bool,
-            vol.Optional("format"): vol.In(["plain", "verbose"]),
+            vol.Optional("format"): log_format,
             vol.Optional("listing"): vol.In(["boots", "identifiers"]),
             vol.Optional("lines"): vol.All(int, vol.Range(min=1, max=10000)),
             vol.Optional("range"): vol.All(

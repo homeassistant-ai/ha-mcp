@@ -35,6 +35,7 @@ from ._dashboard_edit_routing_core import (
     advice,
     lovelace,
     refused,
+    set_dashboard,
     stored,
     use_backend,
 )
@@ -153,7 +154,12 @@ async def test_a_refused_patch_gets_the_same_advice_with_or_without_the_componen
 
     expected = {
         "missing": ("RESOURCE_NOT_FOUND", ("list_only=True", "'config'")),
-        "strategy": ("VALIDATION_FAILED", ("Take Control",)),
+        # The component answers with the frontend's notice and how to accept
+        # it; the route without it points to the UI.
+        "strategy": (
+            "VALIDATION_FAILED",
+            ("take_control=True" if backend == "native" else "Take Control",),
+        ),
         "yaml": ("VALIDATION_FAILED", ("YAML", "storage-mode")),
         "invalid_patch": ("VALIDATION_FAILED", ("patch", "JSON Pointer")),
     }[case]
@@ -208,9 +214,44 @@ async def test_the_component_refuses_to_replace_a_strategy_dashboard(
 
     assert body["error"]["code"] == "VALIDATION_FAILED"
     assert (body["action"], body["write_committed"]) == ("set", False)
-    assert "Take Control" in body["error"]["suggestion"]
+    assert "take_control=True" in body["error"]["suggestion"]
     assert await stored(component_core_client) == STRATEGY
     assert (len(seen[EDIT]), seen[SAVE]) == (1, [])
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"config": {"views": [{"title": "Mine"}]}},
+        {
+            "patch": [
+                {"op": "remove", "path": "/strategy"},
+                {"op": "add", "path": "/views", "value": [{"title": "Mine"}]},
+            ]
+        },
+        {
+            "python_transform": "config.pop('strategy')\n"
+            "config['views'] = [{'title': 'Mine'}]"
+        },
+    ],
+    ids=["config", "patch", "python_transform"],
+)
+async def test_an_accepted_notice_reaches_the_component(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    edit: dict[str, Any],
+) -> None:
+    """Dropped on the way, the user accepts the notice and gets it again."""
+    await lovelace(hass, component_core_client, STRATEGY)
+
+    await set_dashboard(
+        component_core_client,
+        config_hash=compute_config_hash(STRATEGY),
+        take_control=True,
+        **edit,
+    )
+
+    assert await stored(component_core_client) == {"views": [{"title": "Mine"}]}
 
 
 @pytest.mark.parametrize(

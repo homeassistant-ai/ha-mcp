@@ -1,26 +1,90 @@
-"""Attribute Core's stored system-log entries using integration manifests."""
+"""Attribute Core's stored system-log entries to integrations.
 
+Two sources name them: the loggers in Core's integration manifests, and the
+installed frontend's own rule for its Logs page (``getLoggedErrorIntegration``),
+which also reads the file an entry was logged from.
+"""
+
+import asyncio
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
-from homeassistant.loader import IntegrationNotFound, async_get_integration
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.loader import (
+    PACKAGE_BUILTIN,
+    PACKAGE_CUSTOM_COMPONENTS,
+    Integration,
+    IntegrationNotFound,
+    async_get_integration,
+    async_get_integrations,
+)
 from homeassistant.setup import async_get_loaded_integrations
 
+from . import card_definitions as cd
 from .component_command import ComponentCommand
+
+if TYPE_CHECKING:
+    from .frontend_build import FrontendBuild
+
+_SOURCE = "src/data/system_log.ts"
+# The first run also reads the frontend's source maps; a log read does not wait
+# for that longer than this, and the next one finds it done.
+_ATTRIBUTION_SECONDS = 1
 
 
 def _package_domains(names: Iterable[str]) -> set[str]:
     """The domains whose packages these logger names sit in."""
     domains = set()
     for name in names:
-        parts = name.split(".")
-        if parts[0] == "custom_components" and len(parts) > 1:
-            domains.add(parts[1])
-        elif parts[:2] == ["homeassistant", "components"] and len(parts) > 2:
-            domains.add(parts[2])
+        for package in (PACKAGE_CUSTOM_COMPONENTS, PACKAGE_BUILTIN):
+            if name.startswith(f"{package}."):
+                domains.add(name.removeprefix(f"{package}.").partition(".")[0])
     return domains
+
+
+def _attribute(build: FrontendBuild, rows: list[dict[str, Any]]) -> list[str | None]:
+    """The integration the frontend's Logs page names for each row."""
+    module_id = build.module_at(_SOURCE)
+    # Of the module's exports only this one takes a path apart.
+    name = (
+        build.export_where(module_id, lambda code: ".split(" in code)
+        if module_id
+        else None
+    )
+    if module_id is None or name is None:
+        raise HomeAssistantError(
+            "The installed frontend's rule for a log entry's integration was not found"
+        )
+    rule = build.export_definitions(module_id)[name]
+    named: list[str | None] = build.run_expression(
+        module_id, f"rows=>rows.map({rule})", rows
+    )
+    return named
+
+
+async def _frontend_domains(
+    hass: HomeAssistant, rows: list[dict[str, Any]]
+) -> tuple[list[str | None], str | None]:
+    """The frontend's integration for each row, or why it cannot name them now.
+
+    Logs are read when Core has just started, which is when the frontend's code
+    is still being indexed, so this does not wait for the index, and waits at
+    most ``_ATTRIBUTION_SECONDS`` for the rule.
+    """
+    waiting_for = "code is still being indexed"
+    try:
+        async with asyncio.timeout(0):
+            build = await cd.async_frontend_build(hass)
+        waiting_for = "rule for it is still being read"
+        async with asyncio.timeout(_ATTRIBUTION_SECONDS):
+            return await hass.async_add_executor_job(_attribute, build, rows), None
+    except TimeoutError:
+        reason = f"The installed frontend's {waiting_for}"
+    except (HomeAssistantError, ValueError) as exc:
+        reason = str(exc)
+    return [None] * len(rows), reason
 
 
 async def integration_loggers(
@@ -60,17 +124,31 @@ async def _entries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
     rows = hass.data[DOMAIN].records.to_list()
     selected = msg.get("integration")
+    shown, reason = await _frontend_domains(hass, rows)
     try:
         prefixes = await integration_loggers(
             hass, selected, (row["name"] for row in rows)
         )
     except IntegrationNotFound as exc:
         return {"error": str(exc)}
-    for row in rows:
-        row["integrations"] = logger_domains(row["name"], prefixes)
+    wanted = {domain for domain in shown if domain and selected in (None, domain)}
+    known = {
+        domain
+        for domain, found in (await async_get_integrations(hass, wanted)).items()
+        if isinstance(found, Integration)
+    }
+    entries = [
+        {
+            **row,
+            "integrations": sorted(
+                {*logger_domains(row["name"], prefixes), *(known & {domain})}
+            ),
+        }
+        for row, domain in zip(rows, shown, strict=True)
+    ]
     if selected:
-        rows = [row for row in rows if selected in row["integrations"]]
-    return {"entries": rows}
+        entries = [entry for entry in entries if selected in entry["integrations"]]
+    return {"entries": entries, **({"unattributed_reason": reason} if reason else {})}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

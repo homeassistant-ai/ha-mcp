@@ -229,18 +229,18 @@ async def _update_fields(client: Any) -> list[str] | None:
 
 
 async def _restore_default_store(client: Any, body: Any) -> dict[str, Any]:
-    """Put the body in Core's default store, which the built-in panel reads."""
+    """Put the body in Core's default store, which Core turns into a dashboard
+    at its next start."""
     if body is None:
         return {
-            "note": "Home Assistant shows its auto-generated default dashboard "
-            "at /lovelace again, as before; its saved title and icon are not "
-            "restored."
+            "note": "The dashboard had no config of its own; its saved title and "
+            "icon are not restored."
         }
     await ws_send(client, _config_write(None, body))
     return {
         "note": "The config was restored to Home Assistant's default dashboard "
-        "store, shown at /lovelace. At the next restart Home Assistant moves it "
-        "back into a 'lovelace' dashboard with its default title and icon."
+        "store. It is shown from the next restart on, when Home Assistant moves "
+        "it into a 'lovelace' dashboard with its default title and icon."
     }
 
 

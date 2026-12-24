@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Režim pouze pro čtení",
     "features.read_only_mode.help": "Vypne všechny nástroje pro zápis a odstraní schopnost nástrojů provádět jakékoli zápisy nebo destruktivní volání. Smíšené nástroje pro čtení/zápis – zálohy, aplikace (doplňky), preference energie, hlasové pipelines a režim kódu, pokud je povolen – zůstávají k dispozici se zablokovanými operacemi zápisu. Stejný přepínač jako na kartě [%key:tabs.tools%] ve webovém rozhraní. Ve výchozím nastavení vypnuto. K projevům změn je vyžadován restart.",
     "features.redact_secrets.label": "Redigovat tajemství",
-    "features.redact_secrets.help": "Odstraňuje citlivé údaje (secrets) z odpovědí nástrojů dříve, než se dostanou k asistentovi AI. Tyto údaje jsou nahrazeny zástupným znakem pro nastaveno/prázdno (aby bylo možné odpovídat na otázku „je toto pověření nakonfigurováno?“): volby aplikace (doplňku) a pole integrací označená jako hesla, soukromé klíče ve volbách aplikace, níže uvedené názvy voleb aplikace, ID webhooků a šifrovací klíč zálohy Home Assistant. Když Supervisor odmítne volby aplikace, jeho zpráva cituje všechny z nich; jsou nahrazeny jako celek, včetně voleb, které nejsou tajné. Žádné jiné tajemství není detekováno. Možnosti integrace, které nejsou tajné, lze nahradit také, s varováním v odpovědi, pokud nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč takto skrytý je rovněž odstraněn z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se přeskočí, protože nahrazování malých fragmentů by poškodilo nesouvisející výstup). Nástroje pro přímý přístup k souborům nemusí důsledně respektovat možnost \"[%key:features.redact_secrets.label%]\" nebo viditelnost entit, protože jsou považovány za nástroje typu nouzového východu. Čtení souborů vrací text souboru tak, jak je uložen, včetně ID webhooků, mínus hesla a klíče, které server již skryl. Ve výchozím nastavení vypnuto.",
+    "features.redact_secrets.help": "Skrývá tajné údaje z odpovědí nástrojů předtím, než dorazí k AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku „je toto pověření nakonfigurováno?“ lze odpovědět): možnosti doplňků (add-on) a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, níže uvedené názvy, ID webhooků, šifrovací klíč zálohy Home Assistant a výchozí kód zámku nebo alarmu. Když Supervisor odmítne možnosti doplňku, jeho zpráva cituje všechny z nich; jsou nahrazeny jako celek, včetně necitlivých možností. Žádné jiné tajné údaje nejsou detekovány. Tyto údaje jsou skryty vždy, když je toto nastavení zapnuté; níže uvedený seznam je pouze doplňuje. Možnosti integrace, které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč skrytý tímto způsobem (nikoliv však ID webhooku nebo kód) je rovněž odstraněn z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se přeskočí, protože nahrazování malých fragmentů by poškodilo nesouvisející výstup. Nástroje pro přímý přístup k souborům nemusí důsledně dodržovat „[%key:features.redact_secrets.label%]“ nebo viditelnost entit, protože jsou považovány za nástroje záchranného typu. Čtení souboru vrátí text souboru v uloženém stavu, včetně ID webhooků, mínus hesla a klíče, které server již skryl. Ve výchozím nastavení vypnuto.",
     "features.legacy_component_fallback.label": "Záložní řešení pro starší komponentu",
     "features.legacy_component_fallback.help": "Použít omezené funkce dostupné bez ha_mcp_tools, pokud komponenta neodpovídá verzi serveru nebo selže příkaz. Povolte toto pro zachování předchozího chování nebo pokud nemůžete provést aktualizaci. Během spouštění vás nástroje stále vyzývají k opakování. Ve výchozím nastavení vypnuto. Vztahuje se pouze na externí servery.",
     "features.enable_mandatory_bps.label": "Připojit dovednosti osvědčených postupů při zápisu",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Povolit ha_manage_backup exportovat a importovat nastavení",
     "backup.fields.enable_settings_transfer_actions.help": "Umožnit AI asistentům stáhnout soubor nastavení tohoto serveru a importovat jej prostřednictvím ha_manage_backup, stejně jako to dělá tlačítko Export a Import na kartě [%key:tabs.server%]. Import zachovává nastavení pouze pro lidi a změna bezpečnostní politiky, viditelnosti entit nebo oprávnění pro File & YAML Tools také vyžaduje přístup k bezpečnostní politice Vývojářských nástrojů. Import může také zapnout vývojářský režim, nástroje a funkce a vypnout ochrany, jako je redakce tajných údajů, ověřování SSL a seznam povolených IPv6, jak uvádí soubor, takže po importu provedeném AI asistentem zkontrolujte své nastavení.",
     "backup.fields.backup_read_only.label": "Nastavit správu záloh jako jen pro čtení",
-    "backup.fields.backup_read_only.help": "Umožnit asistentům AI vypisovat, zobrazovat a porovnávat zálohy úprav a vypisovat úplné zálohy HA, když jsou povoleny akce se zálohami. Blokuje ruční vytváření záloh, obnovení (včetně obnovení úprav) a mazání, včetně odpovídajících zálohovacích služeb a příkazů v ha_call_service. Automatické zálohy před úpravami pokračují. Akce se zálohami, které uživatel provádí v uživatelském rozhraní nastavení webu, zůstávají k dispozici.",
+    "backup.fields.backup_read_only.help": "Umožnit AI asistentům zobrazovat seznam, prohlížet a provádět diff úprav záloh a zobrazovat seznam úplných snapshotů HA, když jsou povoleny akce snapshotů. Blokovat ruční vytváření, obnovení (včetně obnovení úprav), mazání záloh a změny nastavení záloh v Home Assistant, včetně odpovídajících služeb zálohování a příkazů v ha_call_service. Automatické zálohy před úpravami pokračují. Akce zálohování, které uživatel provádí v uživatelském rozhraní nastavení webu, zůstávají k dispozici.",
     "backup.fields.auto_backup_throttle_minutes.label": "Omezení frekvence automatických záloh (minuty)",
     "backup.fields.auto_backup_throttle_minutes.help": "Jak často může automatická záloha zachytit stejnou entitu. Hodnota 0 zachytí každý zápis; hodnota N větší než 0 zachytí maximálně jeden snímek za N minut na entitu.",
     "backup.fields.auto_backup_retain_per_entity.label": "Uchovávání automatických záloh (na entitu)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Předstih kalendáře (dny)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Jak daleko dopředu dotazovat události kalendáře pro snímky před úpravou.",
     "backup.fields.enable_snapshot_delete.label": "Povolit smazání snímků",
-    "backup.fields.enable_snapshot_delete.help": "Umožnit ha_manage_backup mazat úplné zálohy Home Assistant. Záloha může být poslední záchranou po chybné změně, proto ji musí uživatel zapnout. Plánované zálohy, nejnovější záloha a zálohy mladší než minimální stáří zůstávají chráněny.",
+    "backup.fields.enable_snapshot_delete.help": "Umožnit nástroji ha_manage_backup mazat úplné snapshoty Home Assistant. Snapshot může být poslední záchranou po chybné změně, proto to musí uživatel povolit. Plánované zálohy, nejnovější snapshot a snapshoty mladší než minimální věk zůstávají chráněny. To také umožňuje změnit, kolik záloh Home Assistant uchovává nebo po jakou dobu; Home Assistant smaže ty, které se již neuchovávají, včetně plánovaných záloh.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimální stáří snímku pro smazání (dny)",
     "backup.fields.snapshot_delete_min_age_days.help": "Jak stará musí být záloha ve dnech, než ji bude možné smazat. Hodnota 0 vypíná časový limit; nejnovější záloha a plánované zálohy zůstávají chráněny.",
     "backup.origins.addon": "Synchronizováno se Supervisor. Po uložení je vyžadován restart.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant přerušil proces obnovení.",
     "backup.restore.fields": "Pole: {fields}",
     "backup.restore.recreated_entry": "Znovu vytvořená konfigurační položka: {entry_id}",
+    "backup.restore.recreated_subentry": "Znovu vytvořená dílčí položka: {entity_id}",
     "backup.restore.entity_mapping": "ID entit: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Přejmenování entity nebylo možné potvrdit: {created} → {target}. Před opakováním zkontrolujte novou položku.",
     "backup.restore.mapping_unavailable": "Tento snímek neobsahuje mapování entit; znovu vytvořený pomocník může mít nové ID entity.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Další povolené sítě IPv6",
     "advanced.ipv6_allowed_networks.help": "Klienti IPv6 přistupují k vlastnímu portu tohoto serveru pouze z lokální sítě: loopback, link-local, unique local (fc00::/7) a sítí, ke kterým je hostitel Home Assistant přímo připojen. IPv4 to neovlivňuje. Uveďte další sítě IPv6, které chcete povolit, oddělené čárkami nebo novými řádky (například 2001:db8:5::/48). Přidáním ::/0 povolíte všechny klienty IPv6, včetně přístupu z internetu, pokud váš router propouští příchozí provoz IPv6.",
     "advanced.fuzzy_threshold.label": "Prahová hodnota fuzzy vyhledávání",
-    "advanced.fuzzy_threshold.help": "Nižší hodnoty umožňují volnější shodu entit.",
+    "advanced.fuzzy_threshold.help": "Nižší hodnoty umožňují volnější shody entit. Platí pouze bez komponenty HA-MCP; s ní rozhoduje vlastní vyhledávání v Home Assistant.",
     "advanced.automation_config_time_budget.label": "Časový rozpočet konfigurace automatizace (s)",
     "advanced.automation_config_time_budget.help": "Maximální čas, který hluboké vyhledávání stráví získáváním konfigurací automatizací.",
     "advanced.script_config_time_budget.label": "Časový rozpočet konfigurace skriptu (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Soubor JSON používaný k uchování vlastních nástrojů napříč restarty.",
     "advanced.extra_yaml_write_keys.label": "Další klíče pro zápis YAML",
     "advanced.extra_yaml_write_keys.help": "Další klíče nejvyšší úrovně, které může ha_config_set_yaml zapisovat kromě vestavěných, pro integrace konfigurované primárně přes YAML na této instalaci (např. alert2). Zadejte jeden klíč na řádek nebo oddělte klíče čárkami. Klíče, které mění vlastní hranici důvěry Home Assistant, nelze nikdy přidat a budou ignorovány.",
-    "advanced.redact_app_option_keys.label": "Další klíče možností aplikace k utajení",
-    "advanced.redact_app_option_keys.help": "Názvy možností aplikace (doplňku), které se mají utajit podobně jako pole pro hesla, pro aplikace, jejichž schéma ukládá tajný údaj jako prostý text (například backup_password). Názvy oddělte čárkami nebo novými řádky. Název platí pro každou aplikaci; zápisem app_slug:name jej omezíte na jednu aplikaci. Pojmenování skupiny možností zahrnuje každou možnost v ní. Používá se pouze tehdy, když je zapnuto „[%key:features.redact_secrets.label%]“. Ve výchozím nastavení prázdné.",
+    "advanced.redact_app_option_keys.label": "Další názvy k utajení",
+    "advanced.redact_app_option_keys.help": "Názvy k utajení oddělené čárkami nebo novými řádky. Název je možnost doplňku (add-on), která se má skrýt jako pole hesla, pro doplňky, jejichž schéma ukládá tajný údaj jako prostý text (například backup_password), a také pole jakékoli odpovědi nástroje (například access_token). Napište app:name pouze pro možnosti doplňků, app_slug:name pro jeden doplněk nebo entity_id:name (například camera.front_door:access_token) pro jednu entitu: to platí tam, kde odpověď obsahuje pole uvnitř záznamu dané entitě, přičemž odpověď, která jej obsahuje v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná hodnota v jiném poli, jako je token v entity_picture kamery, zůstává čitelná, pokud toto pole není také uvedeno. Pole uvnitř textu, jako je obsah souboru YAML, se neshoduje. Dokud seznam uvádí pole, zápis, který odešle zpět značku utajení, je odmítnut, takže utajená hodnota se nikdy neuloží přes skutečnou; chcete-li pole napsat, odeberte jej ze seznamu a přečtěte jej znovu. Pojmenování skupiny možností pokrývá každou možnost v ní. Tento seznam pouze doplňuje vestavěná utajení, která zde nelze vypnout. Skrývá pouze tehdy, když je zapnuto [%key:features.redact_secrets.label%]; odmítnutí takového zápisu platí vždy, když je pole uvedeno. Ve výchozím nastavení prázdné.",
     "advanced.sidecar_pin_port.label": "Port sidecaru uživatelského rozhraní nastavení",
     "advanced.sidecar_pin_port.help": "Hodnota 0 vybere volný port při prvním spuštění a ponechá si ho pro pozdější restarty; port v zadaném rozsahu zafixuje preferovaný port (pokud je obsazen, přejde na volný).",
     "advanced.enable_dev_mode.label": "Režim vývojáře",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Odebrat PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Hromadné ovládání",
-      "description": "Spravujte explicitní operace nebo jednu deterministickou strukturální hromadnou akce."
-    },
     "ha_call_event": {
       "title": "Vyvolat událost",
       "description": "Spustit vlastní událost na sběrnici událostí Home Assistant."
@@ -809,10 +806,6 @@
     "ha_get_logs": {
       "title": "Získat protokoly",
       "description": "Získat protokoly Home Assistant z různých zdrojů."
-    },
-    "ha_get_operation_status": {
-      "title": "Získat stav operace",
-      "description": "Získat stav jedné nebo více operací zařízení s ověřením v reálném čase přes WebSocket."
     },
     "ha_get_overview": {
       "title": "Získat přehled systému",

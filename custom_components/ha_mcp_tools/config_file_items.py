@@ -29,6 +29,7 @@ import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML, Secrets, YAMLException
 from homeassistant.components.frontend import CONF_THEMES
 from homeassistant.components.frontend import DOMAIN as FRONTEND_DOMAIN
+from homeassistant.components.frontend.helpers import THEME_SCHEMA
 from homeassistant.config import (
     YAML_CONFIG_FILE,
     extract_domain_configs,
@@ -130,10 +131,37 @@ def _package_reads(config_dir: str, path: str) -> bool:
     )
 
 
+async def theme_refusal(hass: HomeAssistant, name: str) -> str | None:
+    """Why Core's theme schema drops the theme ``name``; None when Core keeps
+    it or the configuration does not load. Core logs such a theme and leaves
+    it out of the frontend's themes (``frontend.helpers.validate_themes``)."""
+    conf = await _merged_config(hass, name)
+    frontend = conf.get(FRONTEND_DOMAIN) if conf else None
+    themes = frontend.get(CONF_THEMES) if isinstance(frontend, dict) else None
+    if not isinstance(themes, dict) or name not in themes:
+        return None
+    try:
+        THEME_SCHEMA(themes[name])
+    except probatio.Invalid as err:
+        return str(err)
+    return None
+
+
 async def themes_read_from(hass: HomeAssistant, path: str) -> set[str] | None:
     """The themes Core reads from ``path``: the names under ``frontend:
     themes:``, once Core merged the packages into the configuration, whose
     leaves in that file Core kept. None when the configuration does not load."""
+    conf = await _merged_config(hass, path)
+    if conf is None:
+        return None
+    return await hass.async_add_executor_job(
+        _themes_read_from, conf, hass.config.config_dir, path
+    )
+
+
+async def _merged_config(hass: HomeAssistant, subject: str) -> dict[str, Any] | None:
+    """The configuration as Core loads it, packages merged; None when it does
+    not load. ``subject`` names what was being looked up, for the log."""
     config_dir = hass.config.config_dir
     try:
         conf = await hass.async_add_executor_job(
@@ -147,9 +175,11 @@ async def themes_read_from(hass: HomeAssistant, path: str) -> set[str] | None:
         # It fails outright where a package gives a mapping for a scalar.
         await merge_packages_config(hass, conf, packages or {}, lambda *_: None)
     except (*_LOAD_ERRORS, probatio.Invalid, AttributeError, TypeError) as err:
-        _LOGGER.debug("Cannot tell which themes %s holds: %s", path, err)
+        _LOGGER.debug(
+            "The configuration does not load, looking up %s: %s", subject, err
+        )
         return None
-    return await hass.async_add_executor_job(_themes_read_from, conf, config_dir, path)
+    return dict(conf)
 
 
 def _themes_read_from(conf: dict[str, Any], config_dir: str, path: str) -> set[str]:

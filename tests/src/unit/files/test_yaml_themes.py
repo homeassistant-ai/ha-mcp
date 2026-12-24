@@ -8,15 +8,18 @@ exists only where a test registers it with ``async_mock_service``.
 import asyncio
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceNotFound
 from pytest_homeassistant.common import async_mock_service
 
+from custom_components.ha_mcp_tools import SERVICE_READ_FILE
 from custom_components.ha_mcp_tools.file_ops import file_lock, write_text_atomic
 
 from .._edit_yaml import EditYaml, make_edit_yaml
+from .._file_services import make_file_service
 
 
 @pytest.fixture
@@ -328,18 +331,42 @@ class TestThemeEditHandler:
         assert result["success"] is False
         assert "must be a YAML mapping" in result["error"]
 
-    async def test_theme_dotted_name_rejected(self, edit_yaml: EditYaml) -> None:
+    async def test_a_theme_name_with_dots_is_written_as_one_theme(
+        self, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """Home Assistant takes any text as a theme name, so a dotted name is
+        one theme and is not refused as a path."""
         result = await edit_yaml(
             {
-                "file": "themes/bad-name.yaml",
+                "file": "themes/dotted.yaml",
                 "action": "add",
                 "yaml_path": "my.dotted.theme",
                 "content": "primary-color: '#000000'",
             }
         )
 
-        assert result["success"] is False
-        assert "cannot contain dots" in result["error"]
+        assert result["success"] is True, result
+        text = (tmp_path / "themes" / "dotted.yaml").read_text()
+        assert text.startswith("my.dotted.theme:")
+
+    async def test_a_theme_name_with_dots_is_read_as_one_theme(
+        self, hass: HomeAssistant, tmp_path: Path
+    ) -> None:
+        """Read as a path, the theme was not found, so replacing or removing
+        it took no backup; read as either, a new theme's backup held a part of
+        another theme."""
+        (tmp_path / "themes").mkdir()
+        (tmp_path / "themes" / "dotted.yaml").write_text(
+            "my.dotted.theme:\n  primary-color: red\nplain:\n  modes:\n    dark: {}\n"
+        )
+        files = await make_file_service(hass)
+
+        async def read(yaml_path: str) -> Any:
+            request = {"path": "themes/dotted.yaml", "yaml_path": yaml_path}
+            return (await files(SERVICE_READ_FILE, request))["subtree"]
+
+        assert await read("my.dotted.theme") == "primary-color: red\n"
+        assert await read("plain.modes") is None
 
     async def test_theme_empty_name_rejected(self, edit_yaml: EditYaml) -> None:
         result = await edit_yaml(

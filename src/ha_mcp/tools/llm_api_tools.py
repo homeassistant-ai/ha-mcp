@@ -33,7 +33,7 @@ from .core_contract import available, llm_tools
 from .helpers import raise_tool_error
 from .integration_ws_commands import raise_unanswered
 from .script_sequence_run import _PAYLOAD_KEYS
-from .util_helpers import redacted_values_refusal
+from .util_helpers import refuse_redacted_values
 
 _CALL = "ha_mcp_tools/llm_tool_call"
 _LISTING = "ha_manage_pipeline() lists the LLM APIs"
@@ -153,15 +153,7 @@ async def call_llm_tool(
     for action in _run_actions(data):
         domain, _, service = action.partition(".")
         guard_snapshot_route(domain=domain, service=service)
-    if refusal := redacted_values_refusal(data):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                refusal.message,
-                context=context,
-                suggestions=refusal.suggestions,
-            )
-        )
+    refuse_redacted_values(data, context)
     caps = await get_component_caps(client, strict=True)
     if not component_supports(caps):
         raise_component_unusable(caps, "an LLM API tool cannot be called")

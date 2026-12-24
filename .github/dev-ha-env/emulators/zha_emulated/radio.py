@@ -17,7 +17,7 @@ import asyncio
 import itertools
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import bellows.zigbee.application as bellows_app
@@ -166,7 +166,20 @@ DIMMER_SWITCH = DeviceSpec(
     rssi=-60,
 )
 
-NETWORK = (COORDINATOR, LIGHT, DIMMER_SWITCH)
+# A second light: ZHA makes a group's entity, and its device, only once the
+# group holds two members of one kind.
+LIGHT_B = replace(
+    LIGHT,
+    ieee="00:11:22:33:44:55:66:99",
+    nwk=0x2A3B,
+    model="Emulated Dimmable Light B",
+    attributes={
+        **LIGHT.attributes,
+        (1, Basic.cluster_id): _basic("Emulated", "Emulated Dimmable Light B", 1),
+    },
+)
+
+NETWORK = (COORDINATOR, LIGHT, DIMMER_SWITCH, LIGHT_B)
 
 
 class EmulatedRadio(ControllerApplication):

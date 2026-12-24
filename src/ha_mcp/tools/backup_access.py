@@ -83,6 +83,40 @@ def require_backup_access(settings: Settings, scope: str, action: str) -> None:
     _enforce_backup_controls(settings, scope, action, read_operation)
 
 
+def refuse_retention_change(settings: dict[str, Any]) -> None:
+    """Refuse backup settings that say how many backups Home Assistant keeps,
+    while snapshots may not be deleted: ``retention`` of the automatic backups,
+    for all locations or for one, and the copies kept of an app's update backups.
+
+    Home Assistant deletes the backups a lowered number no longer keeps, so
+    ``enable_snapshot_delete`` decides on it as it does on a delete, whose age,
+    newest and scheduled protections have no part in it."""
+    agents = settings.get("agents")
+    per_agent = agents.values() if isinstance(agents, dict) else ()
+    carried = "add_on_backup_retain_copies" in settings or any(
+        isinstance(part, dict) and "retention" in part
+        for part in (settings, *per_agent)
+    )
+    if not carried or get_global_settings().enable_snapshot_delete:
+        return
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            "Backup retention is not changed while 'Allow snapshot deletion' "
+            "(enable_snapshot_delete) is off: Home Assistant deletes the backups "
+            "a lower retention no longer keeps. A person turns it on in the "
+            "Backups tab of the web settings UI, the app (add-on) configuration "
+            "or the ENABLE_SNAPSHOT_DELETE environment variable; tools cannot.",
+            suggestions=[
+                (
+                    "Leave retention and add_on_backup_retain_copies out to change "
+                    "the other settings"
+                )
+            ],
+        )
+    )
+
+
 def _settings_transfer_enabled(settings: Settings) -> bool:
     """The toggle's stored value, read on each call.
 
@@ -150,8 +184,8 @@ def _enforce_backup_controls(
                 ErrorCode.READ_ONLY_MODE,
                 "Backup Read Only is enabled (backup_read_only=true). Explicit "
                 "backup creation, restore, and deletion are blocked in the edits "
-                "and snapshot scopes, as are a settings import and changing the "
-                "backup-before-update settings. "
+                "and snapshot scopes, as are a settings import and changing Home "
+                "Assistant's backup settings. "
                 "Automatic pre-edit capture still follows enable_auto_backup.",
                 context={"scope": scope, "action": action, "backup_read_only": True},
                 suggestions=[
@@ -187,15 +221,19 @@ _SNAPSHOT_WS_ACTIONS: dict[str, str] = {
     "backup/generate_with_automatic_settings": "create",
     "backup/restore": "restore",
     "backup/delete": "delete",
+    "backup/config/update": "configure",
     "hassio/update/config/update": "configure",
 }
 
 
 def _supervisor_backup_action(endpoint: Any, method: Any) -> str | None:
-    """Classify a request against Supervisor's ``/backups`` API."""
+    """Classify a request against Supervisor's ``/backups`` API, or one that
+    changes its default backup location."""
     if not isinstance(endpoint, str):
         return None
     path = supervisor_path(endpoint)
+    if path == "/mounts/options":
+        return "configure"
     if path != "/backups" and not path.startswith("/backups/"):
         return None
     verb = str(method).strip().lower()
@@ -270,11 +308,14 @@ def guard_snapshot_route(
     """Apply the snapshot backup controls to a generic service, WS or REST call.
 
     Deletion is always refused here: enable_snapshot_delete and the
-    newest/scheduled/age protections only run inside ha_manage_backup.
+    newest/scheduled/age protections only run inside ha_manage_backup. A change
+    of how many backups are kept needs enable_snapshot_delete, as there.
     """
     _require_snapshot_route_access(
         _snapshot_route_action(domain, service, ws_command, ws_params, rest_path)
     )
+    if _SNAPSHOT_WS_ACTIONS.get((ws_command or "").strip().lower()) == "configure":
+        refuse_retention_change(ws_params or {})
 
 
 def snapshot_route_refusal(
@@ -285,8 +326,8 @@ def snapshot_route_refusal(
 ) -> str | None:
     """Return the snapshot-control refusal as text for the Code Mode bridges."""
     try:
-        _require_snapshot_route_access(
-            _snapshot_route_action(None, None, ws_command, ws_params, rest_path)
+        guard_snapshot_route(
+            ws_command=ws_command, ws_params=ws_params, rest_path=rest_path
         )
     except ToolError as exc:
         error = json.loads(str(exc))["error"]

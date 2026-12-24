@@ -257,6 +257,20 @@ class TestRecordFiltering:
 
         assert result["returned_entries"] == 1
 
+    async def test_system_search_matches_the_file_that_logged(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """An entry is found by the source file Home Assistant records for it,
+        as Core's own log tool finds it."""
+        await set_up_core_logs(hass)
+        logging.getLogger("homeassistant.components.template").error("Render failed")
+
+        result = await call_logs(
+            core_client, source="system", search=Path(__file__).stem
+        )
+
+        assert result["returned_entries"] == 1
+
 
 class TestRecordLimitAndPaging:
     async def test_limit_never_splits_a_record(

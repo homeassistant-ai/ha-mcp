@@ -369,6 +369,26 @@ class TestAfterFileWrite:
         assert info["dashboards"][0]["title"] == "Rev"
         assert set(info) == {"dashboards"}
 
+    @pytest.mark.parametrize("name", ["main.yaml", "main.txt"])
+    async def test_a_dashboard_file_outside_dashboards_is_tied_to_its_dashboard(
+        self, hass: HomeAssistant, tmp_path: Path, name: str
+    ) -> None:
+        """A write names the dashboard the file backs, and a delete warns that
+        the dashboard stops loading. Core loads a file with any suffix."""
+        (tmp_path / "yaml_dash").mkdir()
+        entry = {"mode": "yaml", "title": "Mine", "filename": f"yaml_dash/{name}"}
+        assert await async_setup_component(
+            hass, "lovelace", {"lovelace": {"dashboards": {"my-yaml": entry}}}
+        )
+        files = await make_file_service(hass, allowed="yaml_dash")
+        path = {"path": f"yaml_dash/{name}"}
+
+        written = await files(SERVICE_WRITE_FILE, {**path, "content": "views: []\n"})
+        deleted = await files(SERVICE_DELETE_FILE, path)
+
+        assert [row["url_path"] for row in written["dashboards"]] == ["my-yaml"]
+        assert "my-yaml" in deleted["warnings"][0]
+
     async def test_an_unused_dashboard_file_is_flagged(
         self, hass: HomeAssistant
     ) -> None:

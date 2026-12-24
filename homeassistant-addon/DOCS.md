@@ -312,8 +312,8 @@ Assistant. Edit backups remain available. Deletion is only available through
 
 **Make backup management read-only.** Allows edit-backup list, view, and diff,
 and snapshot list when snapshot actions are enabled. Blocks manual create,
-restore (including edit restores), and delete. Automatic pre-edit backups
-continue.
+restore (including edit restores), delete, and changes to Home Assistant's
+backup settings. Automatic pre-edit backups continue.
 
 ### enable_settings_transfer_actions
 
@@ -333,7 +333,8 @@ assistant imports one.
 `enable_snapshot_actions` and `backup_read_only` restrict AI calls to `ha_manage_backup` and the equivalent
 backup services and commands sent through `ha_call_service`
 (`hassio.backup_*`, `hassio.restore_*`, `backup.create*`, `backup/` snapshot
-commands, and Supervisor `/backups` requests). Full snapshot deletion through
+and backup settings commands, and Supervisor `/backups` and `/mounts/options`
+requests). Full snapshot deletion through
 `ha_call_service` is refused; use `ha_manage_backup`. Code Mode is a beta
 escape hatch and is not fully covered by these options. Scripts and
 automations that call these services run inside Home Assistant and are not
@@ -617,7 +618,7 @@ The most snapshots kept per entity. Each new capture removes the oldest snapshot
 
 **Default:** `false`
 
-Lets `ha_manage_backup` delete full Home Assistant snapshots (`scope='snapshot'`, `action='delete'`). A snapshot may be the last way back after a mistaken change, so a person must turn this on, not the AI. Even when it is on, scheduled backups, the newest snapshot and snapshots younger than `snapshot_delete_min_age_days` cannot be deleted.
+Lets `ha_manage_backup` delete full Home Assistant snapshots (`scope='snapshot'`, `action='delete'`). A snapshot may be the last way back after a mistaken change, so a person must turn this on, not the AI. Even when it is on, scheduled backups, the newest snapshot and snapshots younger than `snapshot_delete_min_age_days` cannot be deleted. It also lets `ha_manage_backup` change how many automatic backups and app update backups Home Assistant keeps, or for how long; Home Assistant deletes the ones that are no longer kept, scheduled backups included.
 
 ### snapshot_delete_min_age_days
 
