@@ -752,6 +752,8 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # Unconditional-overwrite escape hatch on set_engine_theme, itself a
         # blocked action in read-only mode.
         "force",
+        # How much of Core's answer the 'list' read returns.
+        "detail_level",
     },
     "ha_manage_backup": {
         # Consumed only under the (scope, action) dispatch the predicate
