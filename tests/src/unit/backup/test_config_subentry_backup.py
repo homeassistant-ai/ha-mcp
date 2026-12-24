@@ -11,6 +11,7 @@ through the real component.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -484,6 +485,27 @@ async def test_restoring_a_deleted_subentry_twice_creates_no_second_copy(
     assert again.value.outcome["reason"] == "already_recreated"
     assert len(_planes(hass)) == 1
     start.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("planes")
+async def test_two_restores_of_a_deleted_subentry_at_once_create_it_once(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Both would otherwise find it missing before either has created it."""
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    results = await asyncio.gather(
+        manager.restore_snapshot(name),
+        manager.restore_snapshot(name),
+        return_exceptions=True,
+    )
+
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
+    (refused,) = [r for r in results if isinstance(r, bm.BackupRestoreError)]
+    assert refused.outcome["reason"] == "already_recreated"
 
 
 @pytest.mark.usefixtures("planes")

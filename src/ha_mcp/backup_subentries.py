@@ -280,6 +280,10 @@ HANDLER = DomainHandler(
     "helper_config_subentry",
     _fetch_config_subentry,
     _restore_config_subentry,
+    # A second restore of the same subentry finds what the first one created.
+    restore_guard=lambda manager, _client, data: manager.config_entry_write_guard(
+        data["entity_id"]
+    ),
     recreate=partial(_restore_config_subentry, recreate_only=True),
     forces_safety_backup=True,
 )
