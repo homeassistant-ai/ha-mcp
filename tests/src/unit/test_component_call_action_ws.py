@@ -412,6 +412,28 @@ async def test_a_call_that_spares_a_member_of_a_targeted_group_does_not_run(
     assert room.calls == []
 
 
+async def test_other_fields_reach_core_as_they_were_written(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Their names are rendered for the target's sake: their order, and a value
+    that is itself template text, are Core's to handle."""
+    calls = recording_service(hass, "test", "note")
+
+    await _run(
+        component_ws,
+        action="test.note",
+        data={
+            "{{ 'level' }}": 40,
+            "level": 20,
+            "{{ 'text' }}": "{% raw %}{{ 'literal' }}{% endraw %}",
+        },
+    )
+
+    assert [dict(call.data) for call in calls] == [
+        {"level": 20, "text": "{{ 'literal' }}"}
+    ]
+
+
 async def test_a_target_under_a_templated_field_name_is_judged_and_confirmed(
     component_ws: Any, room: Devices
 ) -> None:

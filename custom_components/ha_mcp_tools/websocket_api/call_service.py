@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -217,36 +217,29 @@ async def _selection(
     """The target as Core reads it, and whether it is "all". Its templates are
     rendered in ``args`` too: one like ``random`` would give Core another target
     than the one judged here."""
-    # Only the target is prepared: templates elsewhere are Core's tool's to render.
     # Core renders the names in ``data`` too, so a templated one may be a target's.
-    data = args.get("data", {})
+    data: dict[Any, Any] = {}
+    for name, value in args.get("data", {}).items():
+        if is_template_string(name):
+            await _check_render_time(hass, name)
+            data[Template(name, hass).async_render()] = value
+        else:
+            data[name] = value
+    # Only the target is prepared: other values are Core's tool's to render.
     config: dict[str, Any] = {
         "action": args["action"],
-        "data": {
-            key: value
-            for key, value in data.items()
-            if key in _TARGET_FIELDS or is_template_string(key)
-        },
+        "data": {key: value for key, value in data.items() if key in _TARGET_FIELDS},
     }
     if target := args.get("target"):
         config["target"] = target
-    for text in _texts([config["data"], target]):
-        # In a thread first, as Core's tool does: a slow one stops Home Assistant.
-        if await Template(text, hass).async_render_will_timeout(
-            TEMPLATE_RENDER_TIMEOUT, strict=True
-        ):
-            raise HomeAssistantError(f"{text} takes too long to render")
+    await _check_render_time(hass, [config["data"], target])
     prepared = async_prepare_call_from_config(hass, config, validate_config=True)
-    if rendered := prepared["service_data"] or {}:
-        rest = {key: data[key] for key in data.keys() - config["data"].keys()}
-        args["data"] = {**rest, **rendered}
-    if aimed := prepared["target"] or {}:
+    rendered, aimed = prepared["service_data"] or {}, prepared["target"] or {}
+    if data:
+        args["data"] = {**data, **rendered}
+    if aimed:
         args["target"] = aimed
-    selection = {
-        key: value
-        for key, value in {**rendered, **aimed}.items()
-        if key in _TARGET_FIELDS
-    }
+    selection = {**rendered, **aimed}
     if TargetKey.ENTITY_ID in selection:
         selection[TargetKey.ENTITY_ID] = cv.comp_entity_ids(
             selection[TargetKey.ENTITY_ID]
@@ -255,12 +248,18 @@ async def _selection(
     return TargetSelection(selection), every
 
 
-def _texts(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, (dict, list)):
-        for item in (*value, *value.values()) if isinstance(value, dict) else value:
-            yield from _texts(item)
+async def _check_render_time(hass: HomeAssistant, value: Any) -> None:
+    """Render the templates in ``value`` in a thread first, as Core's tool does:
+    a slow one would stop Home Assistant."""
+    if isinstance(value, dict):
+        value = [*value, *value.values()]
+    if isinstance(value, list):
+        for item in value:
+            await _check_render_time(hass, item)
+    elif isinstance(value, str) and await Template(
+        value, hass
+    ).async_render_will_timeout(TEMPLATE_RENDER_TIMEOUT, strict=True):
+        raise HomeAssistantError(f"{value} takes too long to render")
 
 
 async def _declares_target(hass: HomeAssistant, action: str) -> bool:
