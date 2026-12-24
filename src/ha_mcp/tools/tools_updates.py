@@ -442,6 +442,21 @@ class UpdateTools:
         )
         return reply
 
+    async def _row_now(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """``row`` with its entity's state read again, None when it is gone: an
+        install runs for minutes, and one of them can take a later update's
+        entity away. A read that fails leaves the row as it was, so the
+        results before it are kept and the call itself meets the fault."""
+        try:
+            state = await get_entity_state_or_none(self._client, row["entity_id"])
+        except HomeAssistantError as e:
+            logger.debug("%s could not be read again: %s", row["entity_id"], e)
+            return row
+        if state is None:
+            return None
+        restored = state["attributes"].get("restored")
+        return {**row, "state": state["state"], "restored": restored}
+
     async def _call_update_service(
         self,
         action: str,
@@ -457,19 +472,17 @@ class UpdateTools:
         results: list[dict[str, Any]] = []
         for row in targets:
             item: dict[str, Any] = {"entity_id": row["entity_id"]}
-            # Read again: an install runs for minutes, and one of them can take
-            # a later update's entity away.
-            state = await get_entity_state_or_none(self._client, row["entity_id"])
-            if state is None or (action == "install" and row["entity_id"] not in sends):
+            now = await self._row_now(row)
+            if now is None or (action == "install" and row["entity_id"] not in sends):
                 results.extend(_resolve_targets([], [row["entity_id"]])[1])
                 continue
-            if state["state"] == "unavailable":
+            if now["state"] == "unavailable":
                 # Core's service skips an unavailable entity (its device is
                 # offline, or its integration is not loaded) and answers
                 # success.
                 why = (
                     "restored: its integration is not loaded"
-                    if state["attributes"].get("restored")
+                    if now.get("restored")
                     else "unavailable"
                 )
                 results.append(

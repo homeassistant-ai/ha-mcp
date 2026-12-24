@@ -793,6 +793,29 @@ class TestInstallTarget:
         assert missing["error"]["code"] == "ENTITY_UNAVAILABLE"
         assert second.installs == []
 
+    async def test_a_state_that_cannot_be_read_again_keeps_the_batch_going(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        """The read only guards against an entity that went away; raised, its
+        failure would hide the installs that already ran."""
+        first = SoftwareUpdate("update.a", title="A", features=INSTALL)
+        second = SoftwareUpdate("update.b", title="B", features=INSTALL)
+        await set_up_updates(hass, first, second)
+
+        with patch.object(
+            component_core_client,
+            "get_entity_state",
+            AsyncMock(side_effect=HomeAssistantConnectionError("read timed out")),
+        ):
+            result = await manage_updates(
+                component_core_client,
+                action="install",
+                entity_ids=["update.a", "update.b"],
+            )
+
+        assert (result["succeeded"], result["failed"]) == (2, 0)
+        assert (first.installs, second.installs) == ([(None, False)], [(None, False)])
+
     async def test_a_dialog_the_component_cannot_run_installs_nothing(
         self,
         hass: HomeAssistant,
