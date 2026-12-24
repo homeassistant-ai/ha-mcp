@@ -492,7 +492,8 @@ async def _entry(
     entry: dict[str, Any] = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action=action, entry_id=entry_id)
     if not component_supports(await get_component_caps(client, strict=True)):
-        # Core's REST endpoints start the flow; its flow tools refuse both.
+        # Core's REST endpoints start a flow for an ignored entry or one of
+        # another domain; its flow tools refuse both.
         refuse_ignored_entry(entry, action=action, entry_id=entry_id)
         await require_entry_domain(client, entry, domain)
     return entry
@@ -508,7 +509,7 @@ async def options_target(
     """The entry's options flow, refused for an entry this tool must not edit.
     With the component, ``expected_domain`` goes into the target, and Core's flow
     tool refuses an entry of another domain at the first call for it; without
-    it, such an entry is refused here."""
+    the component, such an entry is refused here."""
     entry = await _entry(client, entry_id, "change the options of", expected_domain)
     return FlowTarget(
         "options",

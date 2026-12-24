@@ -79,9 +79,13 @@ async def test_matter_device_whose_diagnostics_get_no_answer_still_comes_back(
 
 
 async def test_removing_a_fabric_is_refused(
-    radio: RadioTools, matter_server: MagicMock, device_id: str
+    component_core_client: HomeAssistantClient,
+    matter_server: MagicMock,
+    device_id: str,
 ) -> None:
     """It unpairs the device for good, so it stays the user's to do in the UI."""
+    radio = RadioTools(component_core_client)
+
     with pytest.raises(ToolError) as exc:
         await radio.ha_manage_radio(
             radio="matter",
@@ -90,8 +94,14 @@ async def test_removing_a_fabric_is_refused(
             confirm=True,
         )
 
-    assert "Manage fabrics" in error_of(exc)["suggestion"]
+    body = error_body(exc)
+    assert "Manage fabrics" in body["error"]["suggestion"]
+    assert body["parameter"] == "command"
     matter_server.remove_matter_fabric.assert_not_awaited()
+    listed = (await radio.ha_manage_radio(radio="matter"))["commands"]["matter"]
+    names = {row["command"] for row in listed}
+    assert "matter/commission" in names
+    assert "matter/remove_matter_fabric" not in names
 
 
 async def test_a_device_core_does_not_know_is_cores_error(
@@ -277,9 +287,13 @@ _CORE_API = {
 }
 
 
-@pytest.mark.parametrize("command", [command for _, command in _DESTRUCTIVE])
-def test_each_confirmed_command_is_one_core_registers(command: str) -> None:
-    """A misspelled or renamed name would let the command run unconfirmed."""
+@pytest.mark.parametrize(
+    "command",
+    [*(command for _, command in _DESTRUCTIVE), "matter/remove_matter_fabric"],
+)
+def test_each_gated_command_is_one_core_registers(command: str) -> None:
+    """A misspelled or renamed name would let the command run unconfirmed, or a
+    refused one run at all."""
     if "." in command:
         domain, service = command.split(".", 1)
         package = importlib.import_module(f"homeassistant.components.{domain}")

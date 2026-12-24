@@ -21,12 +21,12 @@ them fail.
   (``create_validation_error``, or an ``ErrorCode`` among ``REFUSAL_CODES``),
   before or instead of Core's answer.
 - ``judged-read``: an ``if`` that compares the input with something the
-  function read (a value from an ``await``, but for a plain function handed
-  neither a client nor ``hass``) and then refuses it, itself or through a
-  function of the same file: the verdict is the server's even though the list
-  is Core's. It is keyed by the ``if`` test, or by the comparison that
-  a name in the test holds, apart from the refusal. A refusal after an ``if``
-  that returned is not matched.
+  function read (a value from an ``await``; an awaited plain function counts only
+  when an argument's name contains ``client`` or ends in ``hass``) and then
+  refuses it, itself or through a function of the same file: the verdict is the
+  server's even though the list is Core's. It is keyed by the ``if`` test, or by
+  the comparison that a name in the test holds, apart from the refusal. A
+  refusal after an ``if`` that returned is not matched.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
   server builds; text joined with ``+`` or ``%`` or built with ``.format``

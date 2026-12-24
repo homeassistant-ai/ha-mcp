@@ -178,8 +178,9 @@ class LabelTools:
                 )
             except ToolError as refusal:
                 problem = self._parsed_structured_error(refusal)
-                if problem is None:
-                    raise
+                code = ErrorCode.RESOURCE_NOT_FOUND
+                if problem is None or problem["error"].get("code") != code:
+                    raise  # no answer about this area
                 problems.append(problem)
             else:  # Core finds an ID with spaces around it too
                 known.append(answer["result"]["area_id"] if answer else area_id)

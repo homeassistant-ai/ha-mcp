@@ -143,8 +143,8 @@ async def attach_ws_commands(client: Any, resp: dict[str, Any]) -> None:
 
 
 async def list_ws_commands(client: Any, domain: Any) -> dict[str, Any]:
-    """The bridge's listing of ``domain``'s commands; a failure is an
-    ``unavailable`` listing, so it never discards the entry read.
+    """The bridge's listing of ``domain``'s commands, without those no tool
+    sends; a failure is an ``unavailable`` listing, so it never discards the entry read.
 
     An available listing carries its rows' warnings once, under ``warnings``.
     """
@@ -161,6 +161,9 @@ async def list_ws_commands(client: Any, domain: Any) -> dict[str, Any]:
         for row in listing["commands"]:
             warnings.update(row.pop("warnings", []))
         listing["warnings"] = sorted(warnings)
+        listing["commands"] = [
+            row for row in listing["commands"] if raw_ws_refusal(row["command"]) is None
+        ]
     return listing
 
 
@@ -260,16 +263,18 @@ _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
 
 
 def refuse_ws_command(
-    command: str, params: dict[str, Any], *, integration: bool = False
+    command: str, params: dict[str, Any], *, own_parameter: str | None = None
 ) -> None:
-    """Raise ha_call_service's refusal of ``command`` or of its data ``params``.
-    With ``integration``, only what the tools that send an integration's own
-    commands, and take ``confirm``, refuse too.
+    """Raise the refusal of ``command`` or of its data ``params``.
+
+    ``own_parameter`` is what a tool that sends an integration's own commands
+    calls the command. It skips the checks that are only ha_call_service's: the
+    service invokers, ``ha_mcp_tools/*`` and :func:`refuse_raw_ws_data`.
 
     ha_list_services asks with no data to tell which commands ha_call_service
     sends, so a refusal of the data itself only shows in the call.
     """
-    if not integration and command.lower() in _WS_COMMAND_SERVICE_INVOKERS:
+    if own_parameter is None and command.lower() in _WS_COMMAND_SERVICE_INVOKERS:
         raise_tool_error(
             create_validation_error(
                 f"ws_command '{command}' invokes Home Assistant services and "
@@ -278,7 +283,7 @@ def refuse_ws_command(
                 parameter="ws_command",
             )
         )
-    if not integration and command.lower().startswith("ha_mcp_tools/"):
+    if own_parameter is None and command.lower().startswith("ha_mcp_tools/"):
         raise_tool_error(
             create_validation_error(
                 "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
@@ -286,9 +291,11 @@ def refuse_ws_command(
                 parameter="ws_command",
             )
         )
-    if not integration:
+    if own_parameter is None:
         refuse_raw_ws_data(command, params)
     if refusal := raw_ws_refusal(command, params):
+        if own_parameter and refusal.parameter == "ws_command":
+            refusal = refusal._replace(parameter=own_parameter)
         raise_tool_error(
             create_validation_error(
                 refusal.message,
@@ -368,7 +375,8 @@ def _message(
 ) -> dict[str, Any]:
     """The message for a ``domain/command`` or a ``domain.service``, gated."""
     if "/" in command:
-        refuse_ws_command(command, payload, integration=True)
+        own = "command" if "command" in context else "ws_command"
+        refuse_ws_command(command, payload, own_parameter=own)
         message = command_payload(command, payload)
     else:
         domain, _, service = command.partition(".")

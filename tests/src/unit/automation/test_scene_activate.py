@@ -24,7 +24,6 @@ from homeassistant.core import (
     Event,
     EventStateChangedData,
     HomeAssistant,
-    StateMachine,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
@@ -199,6 +198,7 @@ async def test_a_failed_state_read_is_no_missing_scene(
         )
 
     assert "500" in error_of(exc)["message"]
+    assert "enabled=True" not in str(error_of(exc))
     call_service.assert_not_awaited()
 
 
@@ -360,43 +360,29 @@ async def test_a_disabled_scene_is_not_reported_as_activated(
     assert _tv(hass) == "off"
 
 
-async def test_a_failed_state_read_is_not_taken_for_a_disabled_scene(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Core answers 500 for a state it fails to serve, 404 for one it lacks."""
-    await set_up_call_action(hass)
-    real_get = StateMachine.get
-
-    def get(states: StateMachine, entity_id: str) -> Any:
-        if entity_id == "scene.film_night":
-            raise HomeAssistantError("state machine unavailable")
-        return real_get(states, entity_id)
-
-    monkeypatch.setattr(StateMachine, "get", get)
-
-    error = await _refusal(component_core_client, "scene.film_night")
-
-    assert "500" in error["message"]
-    assert "enabled=True" not in str(error)
-
-
 async def test_a_scene_whose_state_cannot_be_read_was_not_activated(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The connection is lost before the activation is sent, so nothing ran."""
+    """The connection is lost before the activation is sent, so nothing ran,
+    alone or after a write."""
     await set_up_call_action(hass)
+    await _scene(hass, {"input_boolean.tv": {"state": "off"}})
 
     with patch.object(
         component_core_client,
         "get_entity_state",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
     ):
+        written = await _write_and_activate(
+            ConfigSceneTools(component_core_client),
+            "config",
+            {"input_boolean.tv": {"state": "on"}},
+        )
         error = await _refusal(component_core_client, "scene.film_night")
 
+    assert (written["success"], written["activated"]) == (True, False)
     assert "was not activated" in error["message"]
-    assert "may have been applied" not in str(error)
+    assert "may have been applied" not in str([written, error])
 
 
 async def test_an_unreachable_scene_is_not_reported_as_activated(

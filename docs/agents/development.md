@@ -232,9 +232,10 @@ five kinds:
   (`create_validation_error`, or an input code such as `VALIDATION_*` or
   `ENTITY_INVALID_ID`).
 - `judged-read`: an `if` that compares the input with something the function
-  read from an `await` (but for a plain function handed neither a client nor
-  `hass`) and then refuses it, itself or through a function of the same file; `ENTITY_NOT_FOUND` and `RESOURCE_NOT_FOUND` count here too. The list may be Home Assistant's,
-  but the verdict is the server's; what Home Assistant judges itself is sent and
+  read from an `await` and then refuses it, itself or through a function of the
+  same file; `ENTITY_NOT_FOUND` and `RESOURCE_NOT_FOUND` count here too. An
+  awaited plain function counts as a read only when an argument's name contains
+  `client` or ends in `hass`. The list may be Home Assistant's, but the verdict is the server's; what Home Assistant judges itself is sent and
   its answer passed on. It is a separate finding from the refusal, so its
   exception says why Home Assistant cannot give the verdict.
 - `result-prose`: text written into a result's `error`, `warning(s)`,

@@ -126,7 +126,8 @@ async def read_captures(
     """The current states of ``entity_ids`` and of the devices' entities, keyed
     by Core's entity_id, as the scene editor stores them: a state with all its
     attributes. A device entity without a state is skipped, as the editor skips
-    it; the second value lists what each device gave. An unknown device and a picked entity without a state are added to
+    it; the second value maps each device to the entity_ids captured from it. An
+    unknown device and a picked entity without a state are added to
     ``problems``."""
     devices = await _device_members(client, device_ids, problems)
     member_ids = [e for members in devices.values() for e in members]

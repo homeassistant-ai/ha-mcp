@@ -234,9 +234,9 @@ def is_credential_ws_command(
     return normalized.startswith(_CREDENTIAL_WS_PREFIXES)
 
 
-# Commands no tool sends, with what to do instead. The component's reads stay
-# reachable, and its call_service bridges refuse the ha_mcp_tools domain
-# themselves.
+# Commands no tool sends, with what to do instead. Of the component's commands
+# only these writes: its reads stay reachable from Code Mode, and its
+# call_service bridges refuse the ha_mcp_tools domain themselves.
 _REFUSED_COMMANDS: dict[str, str] = {
     "matter/remove_matter_fabric": (
         "Removing a fabric unpairs the device from that controller and cannot be "
@@ -312,8 +312,8 @@ def raw_ws_refusal(
     """Why a raw WebSocket surface refuses ``command``, or ``None`` to send it.
 
     One rule set for ha_call_service's ``ws_command`` and the integrations' own
-    commands (``sandbox=False``), and the Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface;
-    only the sandbox refuses ``config/core/update``.
+    commands (``sandbox=False``), and the Code Mode ``ws_send`` bridge
+    (``sandbox=True``), worded for the two cases; only the sandbox refuses ``config/core/update``.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
     judged by its ``endpoint``, and fields carrying a redaction placeholder are
     refused for any command.

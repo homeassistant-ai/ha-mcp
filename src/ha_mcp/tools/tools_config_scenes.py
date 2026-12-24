@@ -495,10 +495,11 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     "Device IDs captured as the scene editor saves a picked "
                     "device: each entity of the device that has a state, is not "
                     "hidden, has no entity category and is outside the domains "
-                    "the editor leaves out (sensors, buttons, scenes, scripts, "
-                    "update, zone, ...), without entity_only unless also in "
-                    "capture_entities. Needs the ha_mcp_tools component. "
-                    "Requires config."
+                    "the editor leaves out (sensors, buttons, scripts, zone, ...), "
+                    "without entity_only unless also in capture_entities. "
+                    "captured_devices in the result lists what each gave; the scene "
+                    "is saved even when that is nothing. Needs the ha_mcp_tools "
+                    "component. Requires config."
                 ),
                 default=None,
             ),

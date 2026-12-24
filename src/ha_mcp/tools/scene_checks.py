@@ -287,15 +287,16 @@ async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> To
 
 
 def not_one_scene_warnings(config: dict[str, Any], storage_key: str) -> list[str]:
-    """For a config Core stored although it is a list of scenes, not the scene
-    under ``storage_key``. A later Core refuses the key itself."""
+    """For a config Core stored although it is not one scene under
+    ``storage_key``: with ``platform`` it is that platform's config. Core after
+    2026.12 forbids the key (``components/scene/config.py``)."""
     if "platform" not in config:
         return []
     warning = (
-        "Home Assistant stored this, but a config with 'platform' holds a list "
-        f"of scenes: the scene under key '{storage_key}' only loads if one of them "
-        "has that id. To store one scene, write its name and entities without "
-        "'platform'"
+        "Home Assistant stored this, but a config with 'platform' is not one scene: "
+        f"the scene under key '{storage_key}' only loads if this is a list for the "
+        "platform 'homeassistant' with a scene of that id in it. To store one scene, "
+        "write its name and entities without 'platform'"
     )
     return [warning]
 

@@ -11,8 +11,9 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from homeassistant.components import websocket_api
@@ -29,6 +30,7 @@ from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_labels import LabelTools
 
 from .._command_faults import (
+    dropped_on,
     pooled_socket,
     received,
     registry_lookup_failing,
@@ -129,6 +131,39 @@ async def test_core_refuses_an_unknown_area_before_the_label_is_created(
         if r.name.startswith("custom_components.ha_mcp_tools")
         and r.levelno >= logging.WARNING
     ]
+    assert not label_registry.labels
+
+
+@pytest.mark.parametrize("fault", ["lost", "crash"])
+async def test_no_answer_about_an_area_is_not_an_unknown_area(
+    hass: HomeAssistant,
+    config_commands: None,
+    component_core_client: HomeAssistantClient,
+    area_registry: ar.AreaRegistry,
+    label_registry: lr.LabelRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+) -> None:
+    """A lost connection or a crash in Core's tool says nothing about the area,
+    so it is not reported as a typo, and no label is written."""
+    await set_up_call_action(hass)
+    kitchen = area_registry.async_create("Kitchen")
+    socket = await pooled_socket(component_core_client)
+    if fault == "crash":
+        monkeypatch.setattr(
+            ar.AreaRegistry, "async_get_area", Mock(side_effect=KeyError("floor_id"))
+        )
+    lost = dropped_on(hass, "ha_mcp_tools/llm_tool_call", socket)
+
+    with lost if fault == "lost" else nullcontext():
+        error = await rejected_call_body(
+            LabelTools(component_core_client).ha_config_set_label(
+                name="Site Home", areas=[kitchen.id, "ghost_room"]
+            )
+        )
+
+    assert error["error"]["code"] != "RESOURCE_NOT_FOUND"
+    assert "problems" not in error
     assert not label_registry.labels
 
 

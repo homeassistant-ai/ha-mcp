@@ -629,7 +629,7 @@ async def ask_core_tool(
 ) -> dict[str, Any] | None:
     """The answer of ``tool`` of Core's own LLM API, run in process, or
     ``None`` when no component answers. For a tool that looks one item up: its
-    refusal is raised as not found, as ``{what}: <Core's text>``."""
+    own refusal is raised as not found, as ``{what}: <Core's text>``."""
     from .core_refusals import raise_core_refusal
 
     reply = await ask_component(
@@ -639,22 +639,26 @@ async def ask_core_tool(
         tool=tool,
         args=args,
     )
+    code: ErrorCode | None = None
     match reply:
         case None:
             return None
         case {"result": {"data": dict() as data, "error": error}} if not error:
             return data
-        case {"result": {"data": dict() as refused}} | {"raised": dict() as refused}:
-            text = str(refused.get("error_text") or refused.get("error"))
-            raise_core_refusal(
-                what,
-                HomeAssistantCommandError(text),
-                args,
-                suggestions,
-                code=ErrorCode.RESOURCE_NOT_FOUND,
-            )
-    component_failed("ha_mcp_tools/llm_tool_call", f"no answer from {tool}")
-    return None
+        # ``error`` is the type of what the tool raised: its own refusal, or a
+        # refused argument or a crash, which is no answer about the item.
+        case {"raised": {"error": "HomeAssistantError"} as raised}:
+            code = ErrorCode.RESOURCE_NOT_FOUND
+        case {"raised": dict() as raised} | {"result": {"data": dict() as raised}}:
+            pass
+        case _:
+            component_failed("ha_mcp_tools/llm_tool_call", f"no answer from {tool}")
+            return None
+    refusal = HomeAssistantCommandError(
+        str(raised.get("error_text") or raised.get("error"))
+    )
+    raise_core_refusal(what, refusal, args, suggestions, code=code)
+    return None  # py/mixed-returns: explicit terminal; the call above is NoReturn
 
 
 def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
