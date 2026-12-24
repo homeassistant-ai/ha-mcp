@@ -167,6 +167,9 @@
   }
   /* A select is as wide as its longest option unless capped. */
   main select { max-width: 100%; }
+  /* WebKit counts the part of the label that a narrow select cuts off as page
+     overflow; Chromium, which the tests use, does not. */
+  select { contain: paint; }
 
   /* ── SKIP LINK ───────────────────────────────────────────────────────── */
   .skip-link {
