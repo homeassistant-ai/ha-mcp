@@ -396,6 +396,13 @@ async def test_a_deleted_subentry_is_created_again_with_its_title(
         f"e1/{new_id}",
         "s1",
     )
+    # The Settings page reads the outcome itself, not the handler's result.
+    assert (result["restore_mode"], result["entity_id"], result["subentry_id"]) == (
+        "recreated",
+        f"e1/{new_id}",
+        new_id,
+    )
+    assert result["verification_status"] == "matched"
 
 
 @pytest.mark.usefixtures("planes")
@@ -536,6 +543,7 @@ async def test_a_mismatched_recreation_is_reported_and_not_repeated(
 
     assert first.value.outcome["apply_status"] == "applied"
     assert first.value.outcome["verification_status"] == "mismatched"
+    assert first.value.outcome["restore_mode"] == "recreated"
     assert again.value.outcome["reason"] == "already_recreated"
     ((kept, _),) = _planes(hass).items()
     assert again.value.outcome["entity_id"] == f"e1/{kept}"

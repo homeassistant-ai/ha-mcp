@@ -306,9 +306,21 @@ async def _recreate_config_subentry(
             "could not be verified",
             apply_status="applied",
             verification_status=verification,
+            restore_mode="recreated",
+            entry_id=entry_id,
+            subentry_id=result["subentry_id"],
             entity_id=target,
         )
     return {**result, "original_subentry_id": subentry_id, "entity_id": target}
+
+
+def _restored_outcome(result: Any, _entity_id: str) -> dict[str, Any]:
+    """A restore ends verified; a recreated subentry is named by its new id."""
+    outcome = {"apply_status": "applied", "verification_status": "matched"}
+    if result.get("restore_mode") != "recreated":
+        return outcome
+    recreated = ("restore_mode", "entry_id", "subentry_id", "entity_id")
+    return {**outcome, **{key: result[key] for key in recreated}}
 
 
 HANDLER = DomainHandler(
@@ -321,4 +333,5 @@ HANDLER = DomainHandler(
     ),
     recreate=_restore_config_subentry,
     forces_safety_backup=True,
+    restored_outcome=_restored_outcome,
 )

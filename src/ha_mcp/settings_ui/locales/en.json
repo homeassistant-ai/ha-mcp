@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant aborted the restore flow.",
     "backup.restore.fields": "Fields: {fields}",
     "backup.restore.recreated_entry": "Recreated config entry: {entry_id}",
+    "backup.restore.recreated_subentry": "Recreated subentry: {entity_id}",
     "backup.restore.entity_mapping": "Entity ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Entity rename could not be confirmed: {created} → {target}. Inspect the new entry before retrying.",
     "backup.restore.mapping_unavailable": "This snapshot has no entity mapping; the recreated helper may have a new entity ID.",
