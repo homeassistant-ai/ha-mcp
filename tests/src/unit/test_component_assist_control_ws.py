@@ -213,22 +213,73 @@ async def test_every_broken_field_is_named_at_once(
     assert "color" in reply["fields"]
 
 
-@pytest.mark.parametrize(
-    "target",
-    [
-        {"name": "", "domain": ["light"]},
-        {"name": None, "domain": ["light"]},
-        {"name": "", "area": "Kitchen"},
-    ],
-)
-async def test_a_blank_name_does_not_widen_the_target(
-    component_ws: Any, devices: Devices, target: dict[str, Any]
+@pytest.mark.parametrize("blank", ["", " ", None])
+async def test_a_blank_field_is_core_s_to_judge(
+    component_ws: Any, devices: Devices, blank: str | None
 ) -> None:
-    """An agent whose lookup found nothing passes on the empty result."""
-    reply = await _call(component_ws, "intent__HassTurnOn", args=target)
+    """Core takes it as not given."""
+    reply = await _call(
+        component_ws, "intent__HassTurnOn", args={"name": "light.a", "area": blank}
+    )
+    assert _acted_on(reply) == ["light.a"]
 
+    reply = await _call(component_ws, "intent__HassTurnOn", args={"name": blank})
+    assert reply["refused"] is True
+
+
+async def test_a_value_core_s_own_check_chokes_on_is_a_broken_field(
+    component_ws: Any, devices: Devices
+) -> None:
+    """Core's color check raises for the list that rgb_color takes."""
+    reply = await _call(
+        component_ws, "light__HassLightSet", args={"name": "light.a", "color": [255, 0]}
+    )
+
+    assert "color" in reply["fields"]
     assert reply["problems"]
     assert devices.calls == []
+
+
+async def test_a_blank_field_the_tool_needs_reads_as_missing(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_devices(hass, {"vacuum.a": "docked"})
+    expose(hass, "vacuum.a")
+
+    reply = await _call(component_ws, "vacuum__HassVacuumCleanArea", args={"area": ""})
+
+    assert "required" in str(reply["problems"])
+    assert "area" in reply["fields"]
+
+
+async def test_core_offers_no_tool_for_a_hidden_device(
+    component_ws: Any, devices: Devices
+) -> None:
+    """The list would tell that there is one."""
+    offered = await ws_result(component_ws, COMMAND, hidden=["light.a", "light.b"])
+
+    names = {tool["name"] for tool in offered["described"]}
+    assert "intent__HassTurnOn" in names
+    assert "light__HassLightSet" not in names
+
+
+@pytest.mark.parametrize("confirm", [True, False])
+async def test_an_entity_core_cannot_switch_comes_back_with_the_reason(
+    hass: HomeAssistant, component_ws: Any, devices: Devices, confirm: bool
+) -> None:
+    """Core refuses it without calling a service, and only logs why."""
+    hass.states.async_set("sensor.warmth", "20")
+    expose(hass, "sensor.warmth")
+
+    reply = await _call(
+        component_ws,
+        "intent__HassTurnOn",
+        args={"domain": ["light", "sensor"]},
+        confirm=confirm,
+    )
+
+    assert _acted_on(reply) == ["light.a", "light.b"]
+    assert "does not support" in reply["failed"]["sensor.warmth"]
 
 
 async def test_an_area_leaves_out_its_hidden_entity(
@@ -253,6 +304,7 @@ async def test_an_area_leaves_out_its_hidden_entity(
         ({"name": "all", "area": "Kitchen"}, ["light.a"]),
         # As with ha_call_service, a group acts on all its members when named.
         ({"name": "light.room"}, ["light.room"]),
+        ({"name": "Room"}, ["light.room"]),
     ],
 )
 async def test_only_a_named_group_reaches_its_hidden_member(
@@ -268,6 +320,7 @@ async def test_only_a_named_group_reaches_its_hidden_member(
     )
     expose(hass, "light.a", "light.room")
     in_kitchen(hass, "light.a", "light.room")
+    er.async_get(hass).async_update_entity("light.room", name="Room")
 
     await _call(component_ws, "intent__HassTurnOn", args=target, hidden=["light.kept"])
 
@@ -528,7 +581,7 @@ async def test_only_the_player_that_resumes_is_waited_for(
 @pytest.mark.parametrize(
     ("behaviour", "unconfirmed"), [("follow", []), ("stay", ["media_player.a"])]
 )
-async def test_a_volume_step_is_waited_for(
+async def test_a_volume_step_that_changed_nothing_is_said_so_at_once(
     hass: HomeAssistant, component_ws: Any, behaviour: str, unconfirmed: list[str]
 ) -> None:
     """Core calls no service for it, and the player reports under no context."""
@@ -536,11 +589,13 @@ async def test_a_volume_step_is_waited_for(
     devices.behaviour["media_player.a"] = behaviour
     expose(hass, "media_player.a")
 
-    reply = await _call(
-        component_ws,
-        "media_player__HassSetVolumeRelative",
-        args={"name": "media_player.a", "volume_step": "up"},
-    )
+    async with asyncio.timeout(5):
+        reply = await _call(
+            component_ws,
+            "media_player__HassSetVolumeRelative",
+            args={"name": "media_player.a", "volume_step": "up"},
+            timeout=30,
+        )
 
     assert devices.targets() == ["media_player.a"]
     assert reply["unconfirmed"] == unconfirmed
@@ -589,6 +644,19 @@ async def test_a_light_already_on_is_not_waited_for(
     reply = await _call(component_ws, "intent__HassTurnOn", args={"name": "light.a"})
 
     assert reply["unconfirmed"] == []
+
+
+async def test_a_camera_turned_off_is_confirmed_by_any_report(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Its state is "idle" then, never "off"."""
+    await set_up_devices(hass, {"camera.a": "streaming"})
+    expose(hass, "camera.a")
+
+    reply = await _call(component_ws, "intent__HassTurnOff", args={"name": "camera.a"})
+
+    assert reply["unconfirmed"] == []
+    assert [state["state"] for state in reply["states"]] == ["idle"]
 
 
 async def test_a_closed_cover_is_confirmed_by_the_state_it_reports(

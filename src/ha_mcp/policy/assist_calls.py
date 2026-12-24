@@ -4,7 +4,8 @@ A target is whatever Assist matches: a friendly name, an area, a floor or no
 target at all reaches entities the arguments do not name. As with
 ``ha_call_service``, a condition on the entity then holds in a require-approval
 list and never in an allow list. So does one on a field sent blank, which Core
-takes as not given. The other fields are judged as sent.
+takes as not given, and one on the domain of a call that gives none, unless its
+entity ID says it. The other fields are judged as sent.
 """
 
 from __future__ import annotations
@@ -41,9 +42,20 @@ def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     the entities only Assist knows."""
     if not args.get("tool"):
         return args
-    named = _named_entity(args) or UNSEEN
+    entity_id = _named_entity(args)
+    named = entity_id or UNSEEN
     data = args.get("data") or {}
     if not isinstance(data, dict):
         return {**args, "entity_id": named, "data": UNSEEN}
-    seen = {key: UNSEEN if _is_blank(value) else value for key, value in data.items()}
-    return {**args, "entity_id": named, "data": {**seen, "name": named}}
+    given = {key: value for key, value in data.items() if not _is_blank(value)}
+    domain = entity_id.partition(".")[0] if entity_id else UNSEEN
+    return {
+        **args,
+        "entity_id": named,
+        "data": {
+            **dict.fromkeys(data, UNSEEN),
+            "domain": domain,
+            **given,
+            "name": named,
+        },
+    }

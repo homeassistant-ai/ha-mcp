@@ -24,6 +24,7 @@ from homeassistant.const import (
     EVENT_CALL_SERVICE,
     EVENT_STATE_CHANGED,
     EVENT_STATE_REPORTED,
+    STATE_OFF,
     STATE_ON,
     TargetKey,
 )
@@ -369,14 +370,17 @@ def _confirming_state(
     hass: HomeAssistant, entity_id: str, expected: str | None
 ) -> str | None:
     """``expected``, but not "on" for an entity Core gives no on/off state (a
-    climate entity turns on to its HVAC mode)."""
-    if expected != STATE_ON:
+    climate entity turns on to its HVAC mode), nor "off" for one that is on or
+    off without its state saying so (a camera is idle)."""
+    if expected not in (STATE_ON, STATE_OFF):
         return expected
     component = hass.data.get(ENTITY_COMPONENTS_KEY, {}).get(
         entity_id.split(".", maxsplit=1)[0]
     )
     entity = component.get_entity(entity_id) if component else None
-    return expected if entity is None or isinstance(entity, ToggleEntity) else None
+    if entity is None or isinstance(entity, ToggleEntity):
+        return expected
+    return expected if expected == STATE_OFF and not hasattr(entity, "is_on") else None
 
 
 def _observe(hass: HomeAssistant, call: _Call) -> Callable[[], None]:

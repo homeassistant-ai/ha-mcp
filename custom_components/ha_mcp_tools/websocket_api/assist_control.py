@@ -22,6 +22,7 @@ from homeassistant.components.intent_script.helpers import ScriptIntentHandler
 from homeassistant.components.todo import DOMAIN as TODO_DOMAIN
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    ENTITY_MATCH_ALL,
     EVENT_STATE_CHANGED,
     EVENT_STATE_REPORTED,
 )
@@ -60,6 +61,8 @@ class _ControlCall:
     deadline: float | None
     # Service -> the state that confirms it; any write confirms another.
     service_states: dict[str, str]
+    # Entities the call names, by ID, name or alias.
+    named: frozenset[str] = frozenset()
     # Entities with a name that reads as the ID of another.
     namesakes: frozenset[str] = frozenset()
     # What Core's tool called a service on.
@@ -79,8 +82,7 @@ class _ControlCall:
         ):
             return False
         # A named group acts on all its members, as with ha_call_service.
-        named = entity_id == self.watched.args.get("name")
-        reached = {entity_id} if named else {entity_id, *members}
+        reached = {entity_id} if entity_id in self.named else {entity_id, *members}
         return not reached & self.hidden
 
     def time_left(self) -> float:
@@ -206,15 +208,31 @@ def _offered(hass: HomeAssistant, tools: list[llm.Tool]) -> list[llm.IntentTool]
     ]
 
 
-def _namesakes(hass: HomeAssistant, name: Any) -> frozenset[str]:
-    """What Core would match by a friendly name or an alias that has the form of
-    an entity ID. The policy gate judged it as that ID (policy/assist_calls.py),
-    so it stands for no other entity."""
-    if not isinstance(name, str) or not valid_entity_id(name):
-        return frozenset()
+def _matched(hass: HomeAssistant, name: Any) -> tuple[frozenset[str], frozenset[str]]:
+    """What ``name`` names, and what Core would match by it besides. One that has the form of an entity ID
+    stands for no other entity: the policy gate judged it as that ID
+    (policy/assist_calls.py)."""
+    # Core takes the name "all" as no name.
+    if not isinstance(name, str) or name == ENTITY_MATCH_ALL or not name.strip():
+        return frozenset(), frozenset()
     constraints = intent.MatchTargetsConstraints(name=name, allow_duplicate_names=True)
-    matched = intent.async_match_targets(hass, constraints).states
-    return frozenset(state.entity_id for state in matched) - {name}
+    matched = frozenset(
+        state.entity_id
+        for state in intent.async_match_targets(hass, constraints).states
+    )
+    if not valid_entity_id(name):
+        return matched, frozenset()
+    return matched & {name}, matched - {name}
+
+
+async def _assist(call: _ControlCall) -> llm.APIInstance:
+    """Core's Assist API, on the home as ``call`` sees it."""
+    apis = llm.async_get_apis(call.hass)
+    api = copy.copy(next(api for api in apis if api.id == llm.LLM_API_ASSIST))
+    api.hass = cast(HomeAssistant, _Home(call.hass, call))
+    return await llm.async_get_authorized_api_instance(
+        api, llm_context(call.hass, call.watched.context)
+    )
 
 
 def _fields(tool: llm.Tool) -> dict[str, Any]:
@@ -232,8 +250,19 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     on, or with what it ``raised``. Core refuses a tool that is not ``offered``
     as one it does not have.
     """
+    args = msg.get("args", {})
     context = msg["ha_mcp_context"]
-    api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, llm_context(hass, context))
+    named, namesakes = _matched(hass, args.get("name"))
+    call = _ControlCall(
+        hass,
+        _Call(args=args, context=context),
+        hidden=frozenset(msg["hidden"]),
+        deadline=hass.loop.time() + msg["timeout"] if msg["confirm"] else None,
+        service_states=msg["service_states"],
+        named=named,
+        namesakes=namesakes,
+    )
+    api = await _assist(call)
     offered = _offered(hass, api.tools)
     api.tools = [*offered]
     if "args" not in msg:
@@ -246,14 +275,6 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             "raised": await _not_found(api, msg["tool"]),
             "offered": sorted(tool.name for tool in offered),
         }
-    call = _ControlCall(
-        hass,
-        _Call(args=msg["args"], context=context),
-        hidden=frozenset(msg["hidden"]),
-        deadline=hass.loop.time() + msg["timeout"] if msg["confirm"] else None,
-        service_states=msg["service_states"],
-        namesakes=_namesakes(hass, msg["args"].get("name")),
-    )
     stops = [
         _observe(hass, call.watched),
         hass.bus.async_listen(EVENT_STATE_CHANGED, call.saw_write),
@@ -287,7 +308,8 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             for entity_id in _acted_on(answer, call)
             if (state := hass.states.get(entity_id)) is not None
         ],
-        "unconfirmed": sorted(call.watched.pending),
+        "unconfirmed": sorted({*call.watched.pending, *_silent(answer, call)}),
+        "refused": not call.watched.reached_action,
         "failed": call.failed,
     }
 
@@ -315,7 +337,16 @@ def _acted_on(answer: dict[str, Any], call: _ControlCall) -> list[str]:
         for row in answer["data"].get("success", [])
         if row["type"] == intent.IntentResponseTargetType.ENTITY
     ]
-    return listed or sorted(call.targets)
+    return listed or sorted(call.targets - call.failed.keys())
+
+
+def _silent(answer: dict[str, Any], call: _ControlCall) -> set[str]:
+    """Entities Core acted on without a service, as it does for a relative
+    volume, that reported nothing meanwhile. Core waited for the device, and one
+    already at its limit reports nothing at all, so they are not waited for."""
+    if call.deadline is None:
+        return set()
+    return {*_acted_on(answer, call)} - call.targets - call.wrote
 
 
 def _failure(err: HomeAssistantError) -> dict[str, Any]:
@@ -340,19 +371,25 @@ async def _run(
     api: llm.APIInstance, tool: llm.IntentTool, call: _ControlCall
 ) -> dict[str, Any]:
     """Core's answer to the tool's call, on the entities ``call`` offers."""
-    # The schema Core publishes for the tool. Core drops a field it does not
-    # know, and an ``entity_id`` beside a ``domain`` would act on the whole domain.
-    tool.parameters(call.watched.args)
-    api.api = copy.copy(api.api)
-    api.api.hass = cast(HomeAssistant, _Home(call.hass, call))
-    with _waiting(tool, call) as waiting:
-        api.tools = [waiting]
-        answer = await _call_tool(api, tool.name, call.watched.args)
-    if call.deadline is not None:
-        # Core's relative volume calls no service, and reports no context.
-        for entity_id in {*_acted_on(answer, call)} - call.targets - call.wrote:
-            call.watched.pending[entity_id] = None
-    return answer
+    args = call.watched.args
+    _check_fields(
+        tool,
+        {key: args[key] for key in args if not intent.is_blank_slot_value(args[key])},
+    )
+    with _heard(tool, call) as heard:
+        api.tools = [heard]
+        return await _call_tool(api, tool.name, args)
+
+
+def _check_fields(tool: llm.IntentTool, args: dict[str, Any]) -> None:
+    """Check ``args`` with the schema Core publishes for the tool. Its handler
+    drops a field it does not know, and an ``entity_id`` beside a ``domain``
+    would act on the whole domain."""
+    try:
+        tool.parameters(args)
+    except (AttributeError, TypeError) as err:
+        # Core's color validator does not expect a list.
+        raise probatio.Invalid(str(err)) from err
 
 
 async def _call_tool(
@@ -363,26 +400,39 @@ async def _call_tool(
 
 
 @contextmanager
-def _waiting(tool: llm.IntentTool, call: _ControlCall) -> Iterator[llm.IntentTool]:
-    """``tool`` on a copy of Core's handler that listens for an error as long as
-    ``call`` waits. Core's own drops one that comes later than 0.2 seconds, and
+def _heard(tool: llm.IntentTool, call: _ControlCall) -> Iterator[llm.IntentTool]:
+    """``tool`` on a copy of Core's handler that tells ``call`` why it could not
+    control an entity, which Core only logs. It listens as long as ``call``
+    waits: Core's own drops an error that comes later than 0.2 seconds, and
     lists the entity as done."""
     handler = _handler(call.hass, tool)
-    if call.deadline is None or not isinstance(
-        handler, intent.DynamicServiceIntentHandler
-    ):
+    if not isinstance(handler, intent.DynamicServiceIntentHandler):
         yield tool
         return
-    waiting = copy.copy(handler)
-    waiting.intent_type = f"{handler.intent_type}_{ulid_now()}"
-    waiting.service_timeout = call.time_left()
-    waiting_tool = copy.copy(tool)
-    waiting_tool.intent_type = waiting.intent_type
-    async_register_intent(call.hass, waiting)
+    heard = copy.copy(handler)
+    heard.intent_type = f"{handler.intent_type}_{ulid_now()}"
+    if call.deadline is not None:
+        heard.service_timeout = call.time_left()
+
+    async def call_service(
+        domain: str, service: str, intent_obj: intent.Intent, state: State
+    ) -> None:
+        try:
+            await type(handler).async_call_service(
+                heard, domain, service, intent_obj, state
+            )
+        except Exception as err:
+            call.fail([state.entity_id], str(err) or type(err).__name__)
+            raise
+
+    heard.async_call_service = call_service  # type: ignore[method-assign]
+    heard_tool = copy.copy(tool)
+    heard_tool.intent_type = heard.intent_type
+    async_register_intent(call.hass, heard)
     try:
-        yield waiting_tool
+        yield heard_tool
     finally:
-        intent.async_remove(call.hass, waiting.intent_type)
+        intent.async_remove(call.hass, heard.intent_type)
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

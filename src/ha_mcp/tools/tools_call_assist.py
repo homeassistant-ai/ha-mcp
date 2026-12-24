@@ -61,13 +61,23 @@ _NOT_EXPOSED = (
 )
 
 
+_OTHER_SERVICES = (
+    "ha_list_services(domain=...) lists what an entity's type can do, for "
+    "ha_call_service"
+)
+
+
 def _message(reply: dict[str, Any]) -> str:
     """Home Assistant's own words for what went wrong."""
     if problems := reply.get("problems"):
         return "; ".join(problems)
-    raised = reply["raised"]
+    failed = reply.get("failed") or {}
+    reasons = "; ".join(f"{entity_id}: {why}" for entity_id, why in failed.items())
+    if (raised := reply.get("raised")) is None:
+        return reasons
     message = str(raised.get("error_text", raised["error"]))
-    return f"{message}: {cause}" if (cause := raised.get("cause")) else message
+    reason = raised.get("cause") or reasons
+    return f"{message}: {reason}" if reason else message
 
 
 def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
@@ -81,13 +91,16 @@ def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
                 "'name'"
             )
         ]
-    reason = reply["raised"].get("no_match_reason")
+    raised = reply.get("raised") or {}
+    reason = raised.get("no_match_reason")
     if not reply["refused"]:
         return [
             "It may have acted on part of its target: check with ha_get_state",
             "ha_get_logs(source='error_log') has the error Home Assistant logged",
         ]
-    if reply["raised"].get("entities"):
+    if reply.get("failed"):
+        return [_OTHER_SERVICES]
+    if raised.get("entities"):
         return ["Name one of ha_error.entities by its ID"]
     if reason == "ASSISTANT":
         return [_NOT_EXPOSED]
@@ -99,16 +112,20 @@ def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
 def _raise_failed(
     tool_name: str, reply: dict[str, Any], context: dict[str, Any]
 ) -> NoReturn:
-    """Core's refusal of the call, or what running it raised."""
+    """Core's refusal of the call, or why nothing it targets was controlled."""
     refused = reply.get("refused", True)
-    named = {"offered": "offered_tools", "failed": "failed"}
+    named = {
+        "raised": "ha_error",
+        "result": "result",
+        "offered": "offered_tools",
+        "failed": "failed",
+    }
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_FAILED if refused else ErrorCode.SERVICE_CALL_FAILED,
             _message(reply),
             context={
                 **context,
-                "ha_error": reply["raised"],
                 **{key: reply[was] for was, key in named.items() if reply.get(was)},
             },
             suggestions=_suggestions(tool_name, reply),
@@ -143,7 +160,10 @@ class CallAssistTools:
         return reply
 
     async def _describe(self) -> dict[str, Any]:
-        reply = await self._ask()
+        from ..visibility.enforcement import enforced_matcher
+
+        matcher = await enforced_matcher(self._client, _TOOL)
+        reply = await self._ask(hidden=sorted(matcher.hidden) if matcher else [])
         return {"success": True, "tools": reply["described"]}
 
     async def _call(
@@ -161,7 +181,8 @@ class CallAssistTools:
             service_states=SERVICE_TO_STATE,
             hidden=sorted(matcher.hidden) if matcher else [],
         )
-        if "raised" in reply:
+        # Core counts an area as done though nothing in it was controlled.
+        if "raised" in reply or (reply["failed"] and not reply["states"]):
             _raise_failed(tool_name, reply, context)
         states = scrub_records(reply["states"], matcher) if matcher else reply["states"]
         out: dict[str, Any] = {

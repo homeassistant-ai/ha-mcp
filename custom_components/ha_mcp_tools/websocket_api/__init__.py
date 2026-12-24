@@ -236,9 +236,9 @@ server uses them only when the component's version equals its own.
   of a group it also targets. See ``call_service.py``.
 * ``ha_mcp_tools/assist_control`` — describes the device control tools of Core's
   Assist LLM API, or runs one as the connection's user and returns Core's result
-  with the states of what it acted on. It leaves the ``hidden`` entities,
-  automations, scripts and scenes out of a target, or withholds the call where
-  Core's tool cannot. See ``assist_control.py``.
+  with the states of what it acted on. Core's tool sees a home without the
+  ``hidden`` entities, automations, scripts and scenes, and words every refusal
+  itself. See ``assist_control.py``.
 * ``ha_mcp_tools/template_diagnose`` — renders a template in-process and reports
   the stage (``compile`` / ``render`` / ``timeout`` / ``none``) and, for a
   failure, the error with the template ``line`` and ``source_line`` it points

@@ -95,6 +95,15 @@ def test_a_blank_field_is_gated_and_never_approved(blank: Any) -> None:
     assert _gated(call, Predicate(path="args.data.domain", op="eq", value="lock"))
 
 
+def test_a_rule_on_the_domain_holds_a_call_that_does_not_give_it() -> None:
+    lock = Predicate(path="args.data.domain", op="eq", value="lock")
+    for reaches_the_lock in (_unlock(name=LOCK), _unlock(area="Hall"), _unlock()):
+        assert _gated(reaches_the_lock, lock)
+    assert not _gated(_unlock(name="light.hall"), lock)
+    assert not _approved(_unlock(area="Hall"), lock)
+    assert _approved(_unlock(name=LOCK), lock)
+
+
 def test_listing_the_tools_reaches_no_entity() -> None:
     assert not _gated({}, ON_THE_LOCK)
     assert not has_unseen_targets(TOOL, {})

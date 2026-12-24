@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
@@ -316,6 +317,23 @@ class Humidifier(_OnOff, HumidifierEntity):
         await self.receive("set_humidity", {"humidity": humidity}, follow)
 
 
+class StreamingCamera(_Device, Camera):
+    """Streaming until it is turned off, which leaves it idle."""
+
+    _attr_supported_features = CameraEntityFeature.ON_OFF
+
+    def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
+        Camera.__init__(self)
+        super().__init__(devices, entity_id, state)
+        self._attr_is_streaming = state == "streaming"
+
+    async def async_turn_off(self) -> None:
+        def follow() -> None:
+            self._attr_is_on = self._attr_is_streaming = False
+
+        await self.receive("turn_off", {}, follow)
+
+
 class Vacuum(_Device, StateVacuumEntity):
     """A docked vacuum that can be sent to a room."""
 
@@ -367,6 +385,7 @@ class MediaPlayer(_Device, MediaPlayerEntity):
 
 
 _DEVICES: dict[str, type[_Device]] = {
+    "camera": StreamingCamera,
     "cover": Cover,
     "switch": Switch,
     "number": Number,

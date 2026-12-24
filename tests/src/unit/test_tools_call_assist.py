@@ -5,8 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -98,14 +101,36 @@ async def test_fields_without_a_tool_are_not_taken_for_a_listing(
     assert "intent__HassTurnOn" in body["offered_tools"]
 
 
-async def test_a_blank_name_is_refused_in_home_assistants_words(
-    tool: CallAssistTools, devices: Devices
+async def test_an_area_where_every_device_failed_does_not_read_as_done(
+    hass: HomeAssistant, tool: CallAssistTools, devices: Devices
 ) -> None:
+    """Core counts the area as done, and raises only for a named device."""
+    area = ar.async_get(hass).async_get_or_create("Kitchen")
+    er.async_get(hass).async_update_entity("light.a", area_id=area.id)
+    devices.behaviour["light.a"] = "fail_after"
+
     body = await rejected_call_body(
-        tool.ha_call_assist("intent__HassTurnOn", {"name": "", "domain": ["light"]})
+        tool.ha_call_assist("intent__HassTurnOn", {"area": "Kitchen"})
     )
 
-    assert "is empty" in body["error"]["message"]
+    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert "light.a answered too late" in body["error"]["message"]
+    assert body["result"]["data"]["success"][0]["type"] == "area"
+
+
+async def test_a_device_that_cannot_be_switched_says_why(
+    hass: HomeAssistant, tool: CallAssistTools, devices: Devices
+) -> None:
+    hass.states.async_set("sensor.warmth", "20")
+    async_expose_entity(hass, "conversation", "sensor.warmth", True)
+
+    body = await rejected_call_body(
+        tool.ha_call_assist("intent__HassTurnOn", {"name": "sensor.warmth"})
+    )
+
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert "does not support" in body["error"]["message"]
+    assert "ha_list_services" in str(body["error"])
 
 
 async def test_a_misplaced_field_is_answered_with_the_tools_own(
