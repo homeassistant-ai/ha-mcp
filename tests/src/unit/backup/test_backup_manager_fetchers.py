@@ -189,7 +189,7 @@ async def _dashboard(
     client: HomeAssistantClient, *, saved: dict[str, Any] | None
 ) -> None:
     """A storage dashboard at ``my-dash`` (internal id ``my_dash``)."""
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "my-dash",
@@ -197,12 +197,10 @@ async def _dashboard(
             "mode": "storage",
         }
     )
-    assert created["success"], created
     if saved is not None:
-        written = await client.send_websocket_message(
+        await client.run_ws_command(
             {"type": "lovelace/config/save", "url_path": "my-dash", "config": saved}
         )
-        assert written["success"], written
 
 
 async def test_a_dashboard_is_found_by_its_internal_id(

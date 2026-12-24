@@ -12,8 +12,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers import floor_registry as fr
-from homeassistant.helpers import label_registry as lr
 
 from .._component_core import ws_result
 
@@ -27,52 +25,29 @@ async def _search(component_ws: Any, area_filter: str | None) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("area_filter", ["Kitchen", None])
-@pytest.mark.parametrize(
-    ("registry_name", "method_name"),
-    [
-        ("entity", "async_get"),
-        ("area", "async_get_area"),
-        ("floor", "async_get_floor"),
-        ("label", "async_get_label"),
-    ],
-)
 async def test_search_reports_failed_registry_lookup(
     hass: HomeAssistant,
     component_ws: Any,
     entity_registry: er.EntityRegistry,
     area_registry: ar.AreaRegistry,
-    floor_registry: fr.FloorRegistry,
-    label_registry: lr.LabelRegistry,
-    registry_name: str,
-    method_name: str,
     area_filter: str | None,
 ) -> None:
-    floor = floor_registry.async_create("Ground floor")
-    kitchen = area_registry.async_create("Kitchen", floor_id=floor.floor_id)
-    label = label_registry.async_create("Task lighting")
+    kitchen = area_registry.async_create("Kitchen")
     entry = entity_registry.async_get_or_create(
         "light", "test", "kitchen", suggested_object_id="kitchen"
     )
-    entity_registry.async_update_entity(
-        entry.entity_id, area_id=kitchen.id, labels={label.label_id}
-    )
+    entity_registry.async_update_entity(entry.entity_id, area_id=kitchen.id)
     hass.states.async_set("light.kitchen", "on")
-    registries: dict[str, object] = {
-        "entity": entity_registry,
-        "area": area_registry,
-        "floor": floor_registry,
-        "label": label_registry,
-    }
 
     with patch.object(
-        registries[registry_name],
-        method_name,
+        entity_registry,
+        "async_get",
         side_effect=RuntimeError("registry unavailable"),
     ):
         result = await _search(component_ws, area_filter)
 
     assert result["partial"] is True
-    assert registry_name in result["partial_reason"]
+    assert "entity" in result["partial_reason"]
     diagnostic = "location" if area_filter else "entity"
     assert result["diagnostics"][f"{diagnostic}_registries_unavailable"] == 1
 

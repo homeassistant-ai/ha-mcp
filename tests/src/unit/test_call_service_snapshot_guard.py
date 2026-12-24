@@ -143,7 +143,7 @@ class TestServiceMode:
         monkeypatch.setattr(settings, "enable_snapshot_actions", False)
 
         with pytest.raises(ToolError) as excinfo:
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 domain=domain, service=service
             )
 
@@ -161,7 +161,7 @@ class TestServiceMode:
         monkeypatch.setattr(settings, "backup_read_only", True)
 
         with pytest.raises(ToolError) as excinfo:
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 domain="hassio", service="restore_full"
             )
 
@@ -181,7 +181,7 @@ class TestServiceMode:
         restarted: list[ServiceCall] = []
         hass.services.async_register("hassio", "addon_restart", restarted.append)
 
-        result = await ServiceTools(core_client, None).ha_call_service(
+        result = await ServiceTools(core_client).ha_call_service(
             domain="hassio", service="addon_restart", data={"addon": "core_ssh"}
         )
 
@@ -206,7 +206,7 @@ class TestWsCommandMode:
         monkeypatch.setattr(settings, "enable_snapshot_actions", False)
 
         with pytest.raises(ToolError) as excinfo:
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 ws_command=command, data=data
             )
 
@@ -223,7 +223,7 @@ class TestWsCommandMode:
         monkeypatch.setattr(settings, "backup_read_only", True)
 
         with pytest.raises(ToolError) as excinfo:
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 ws_command="backup/generate"
             )
 
@@ -243,7 +243,7 @@ class TestWsCommandMode:
     ) -> None:
         monkeypatch.setattr(settings, "backup_read_only", True)
 
-        result = await ServiceTools(core_client, None).ha_call_service(
+        result = await ServiceTools(core_client).ha_call_service(
             ws_command=command, data=data
         )
 
@@ -260,7 +260,7 @@ class TestWsCommandMode:
         data: dict[str, Any],
     ) -> None:
         with pytest.raises(ToolError) as excinfo:
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 ws_command=command, data=data
             )
 
@@ -282,7 +282,7 @@ class TestWsCommandMode:
         # Supervisor has no such endpoint. Its own refusal proves this similarly
         # named path made it through the backup gate.
         with pytest.raises(ToolError):
-            await ServiceTools(core_client, None).ha_call_service(
+            await ServiceTools(core_client).ha_call_service(
                 ws_command="supervisor/api",
                 data={"endpoint": "/backups_report", "method": "get"},
             )
@@ -343,6 +343,38 @@ class TestCodeModeBridges:
         )
 
         assert "ha_manage_backup(scope='snapshot'" in result["error"]
+        sent.ws.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            {
+                "type": "backup/config/update",
+                "retention": {"copies": 1, "days": None},
+            },
+            {
+                "type": "hassio/update/config/update",
+                "add_on_backup_retain_copies": 1,
+            },
+        ],
+        ids=["automatic-backups", "app-update-backups"],
+    )
+    async def test_ws_send_refuses_a_retention_change_while_deletion_is_off(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+        message: dict[str, Any],
+    ) -> None:
+        """Home Assistant deletes the backups a lower number no longer keeps."""
+        monkeypatch.setattr(settings, "enable_snapshot_delete", False)
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({message!r})"
+        )
+
+        assert "enable_snapshot_delete" in result["error"]
         sent.ws.assert_not_awaited()
 
     async def test_ws_send_allows_snapshot_listing_under_backup_read_only(

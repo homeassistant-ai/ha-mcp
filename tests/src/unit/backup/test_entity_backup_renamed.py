@@ -42,6 +42,7 @@ from ._entity_backup_core import entity_handler as entity_handler
 from ._entity_backup_core import entity_manager as entity_manager
 from ._entity_backup_core import entity_path as entity_path
 from ._entity_backup_core import lookup_command as lookup_command
+from ._entity_backup_core import snapshot_command as snapshot_command
 
 
 def _rename(registry: er.EntityRegistry, new_entity_id: str) -> Callable[[], None]:
@@ -145,6 +146,7 @@ async def test_restore_backs_up_the_renamed_entity_first(
 
 
 async def test_a_rename_during_the_safety_backup_stops_the_restore(
+    snapshot_command: str,
     hass: HomeAssistant,
     entity_manager: bm.BackupManager,
     entity_registry: er.EntityRegistry,
@@ -158,7 +160,10 @@ async def test_a_rename_during_the_safety_backup_stops_the_restore(
     with (
         written(hass) as seen,
         before_command(
-            hass, "config/entity_registry/get", _rename(entity_registry, "light.lamp")
+            hass,
+            snapshot_command,
+            _rename(entity_registry, "light.lamp"),
+            when=lambda msg: "entity_id" in msg,
         ),
         pytest.raises(bm.MandatoryBackupError),
     ):
@@ -169,6 +174,7 @@ async def test_a_rename_during_the_safety_backup_stops_the_restore(
 
 
 async def test_an_edit_queued_during_the_safety_backup_waits_for_the_write(
+    snapshot_command: str,
     hass: HomeAssistant,
     entity_manager: bm.BackupManager,
     entity_registry: er.EntityRegistry,
@@ -187,8 +193,9 @@ async def test_an_edit_queued_during_the_safety_backup_waits_for_the_write(
 
     with before_command(
         hass,
-        "config/entity_registry/get",
+        snapshot_command,
         lambda: edits.append(asyncio.create_task(edit())),
+        when=lambda msg: "entity_id" in msg,
     ):
         await entity_manager.restore_snapshot(path.name)
     await asyncio.gather(*edits)
@@ -214,7 +221,9 @@ async def test_a_rename_past_the_held_locks_stops_the_restore(
     rename = _rename(entity_registry, "light.third")
     with (
         written(hass) as seen,
-        before_command(hass, lookup_command, rename, nth=3),
+        before_command(
+            hass, lookup_command, rename, nth=3, when=lambda msg: "entity_id" not in msg
+        ),
         pytest.raises(bm.BackupRestoreError) as err,
     ):
         await entity_manager.restore_snapshot(path.name)

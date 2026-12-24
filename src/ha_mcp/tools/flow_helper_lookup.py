@@ -3,7 +3,11 @@
 from typing import Any, Literal, NoReturn
 
 from ..errors import ErrorCode, create_error_response
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
+from .component_helper_collections import (
+    removal_call,
+    storage_helper_types,
+    stored_collection_types,
+)
 from .helper_flows import helper_flow_types, listed_helper_flows
 from .helpers import get_entity_state_or_none, raise_tool_error, ws_failure_code
 
@@ -93,7 +97,7 @@ def _raise_unexpected_registry_reply(entity_id: str, reply: Any) -> NoReturn:
             ErrorCode.SERVICE_CALL_FAILED,
             (
                 f"Reading the entity registry for {entity_id} returned no "
-                f"entry ({type(reply).__name__}). Nothing was deleted."
+                f"entry ({type(reply).__name__}). Nothing was changed."
             ),
             context={"entity_id": entity_id},
         )
@@ -112,7 +116,7 @@ async def _absence_reason(client: Any, entity_id: str) -> FlowLookupReason:
 
 
 def raise_unregistered_entity_error(
-    target: str, helper_type: str | None, entity_id: str
+    target: str, helper_type: str | None, entity_id: str, hint: list[str] | None = None
 ) -> NoReturn:
     """Refuse an entity that has a state but no entity-registry entry."""
     raise_tool_error(
@@ -120,8 +124,8 @@ def raise_unregistered_entity_error(
             ErrorCode.RESOURCE_NOT_FOUND,
             (
                 f"{entity_id} has a state but no entity registry entry, so it "
-                "is not managed through the registry and cannot be removed "
-                "here. Nothing was deleted."
+                "is not managed through the registry and cannot be changed or "
+                "removed here. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -129,13 +133,14 @@ def raise_unregistered_entity_error(
                 "entity_id": entity_id,
             },
             suggestions=[
+                *(hint or []),
                 (
-                    "Remove it where it is defined, e.g. delete it from its "
-                    "YAML file and reload that integration."
+                    "Change or remove it where it is defined, e.g. in its YAML "
+                    "file, and reload that integration."
                 ),
                 (
                     "Entities Home Assistant builds from its core "
-                    "configuration, such as zone.home, cannot be removed."
+                    "configuration, such as zone.home, cannot be changed here."
                 ),
             ],
         )
@@ -187,7 +192,12 @@ async def get_entry_id_for_flow_helper(
     # foreign platform means the config_entry_id belongs to another integration.
     platform = entry.get("platform")
     if platform != helper_type:
-        _raise_platform_mismatch(target, helper_type, platform, flow_types)
+        _raise_platform_mismatch(
+            target,
+            helper_type,
+            platform,
+            flow_types | await storage_helper_types(client),
+        )
 
     config_entry_id = entry.get("config_entry_id")
     if not config_entry_id:
@@ -196,12 +206,12 @@ async def get_entry_id_for_flow_helper(
 
 
 def _raise_platform_mismatch(
-    target: str, helper_type: str, platform: Any, flow_types: frozenset[str]
+    target: str, helper_type: str, platform: Any, helper_types: frozenset[str]
 ) -> NoReturn:
     """Refuse an explicit flow-helper type that the entity's registry
     platform contradicts, naming the platform so the caller can tell whether
     omitting helper_type can work."""
-    if platform in SIMPLE_HELPER_TYPES or platform in flow_types:
+    if platform in helper_types:
         retry = f"Pass helper_type='{platform}', or omit helper_type."
     else:
         retry = (
@@ -214,7 +224,7 @@ def _raise_platform_mismatch(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{target} is not a {helper_type} helper: it belongs to the "
-                f"'{platform}' integration. Nothing was deleted."
+                f"'{platform}' integration. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -226,10 +236,32 @@ def _raise_platform_mismatch(
     )
 
 
+async def flow_helper_entry_id(
+    client: Any, helper_type: str, helper_id: str, *, entry_ids: bool = True
+) -> str:
+    """The config entry a flow helper's ``helper_id`` names: its entry_id as
+    given, or the entity_id of one of its entities, resolved as
+    ha_remove_helpers_integrations resolves it. Without ``entry_ids`` a bare id
+    is refused (removal checks no entry's domain). For a helper configured in
+    YAML the lookup's answer carries ha_config_list_helpers' hint."""
+    if entry_ids and "." not in helper_id:
+        return helper_id
+    entry_id, reason = await get_entry_id_for_flow_helper(
+        client, helper_type, helper_id
+    )
+    if entry_id is None:
+        from .config_helpers.listing import yaml_helper_hint  # import cycle
+
+        hint = await yaml_helper_hint(client, helper_id)
+        raise_flow_helper_lookup_error(reason, helper_type, helper_id, hint)
+    return entry_id
+
+
 def raise_flow_helper_lookup_error(
     reason: FlowLookupReason,
     helper_type: str | None,
     target: str,
+    hint: list[str] | None = None,
 ) -> NoReturn:
     """Raise the structured error for a failed flow-helper entry_id lookup.
 
@@ -238,8 +270,9 @@ def raise_flow_helper_lookup_error(
     told us everything we need.
     """
     entity_id = target if "." in target else f"{helper_type}.{target}"
+    hint = hint or []
     if reason == "not_registry_managed":
-        raise_unregistered_entity_error(target, helper_type, entity_id)
+        raise_unregistered_entity_error(target, helper_type, entity_id, hint)
     if reason == "no_config_entry":
         raise_tool_error(
             create_error_response(
@@ -253,7 +286,7 @@ def raise_flow_helper_lookup_error(
                     "helper_type": helper_type,
                     "entity_id": entity_id,
                 },
-                suggestions=[YAML_HELPER_SUGGESTION],
+                suggestions=[*hint, YAML_HELPER_SUGGESTION],
             )
         )
     # wrong_helper_type cannot occur here because the dispatcher
@@ -273,8 +306,8 @@ def raise_flow_helper_lookup_error(
                 (
                     f"Helper {target} not found in entity "
                     f"registry (looked up as {entity_id}). "
-                    "May indicate it was already removed, "
-                    "never existed, or the identifier is a "
+                    "It may have been removed or never "
+                    "existed, or the identifier is a "
                     "typo. Verify with ha_search() "
                     "before retrying."
                 ),
@@ -332,20 +365,23 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
     entry, reason = await _read_registry_entry(client, entity_id)
     if entry is None:
         raise_flow_helper_lookup_error(reason, None, entity_id)
-    platform = entry.get("platform")
-    if platform in SIMPLE_HELPER_TYPES or platform in await listed_helper_flows(
-        client, str(platform)
-    ):
+    platform = str(entry.get("platform"))
+    if platform in await storage_helper_types(
+        client
+    ) or platform in await listed_helper_flows(client, platform):
         return platform, entity_id
+    own_tool = platform in await stored_collection_types(client)
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{entity_id} belongs to the '{platform}' integration, which "
-                "is not a helper. Nothing was deleted."
+                "is not a helper. Nothing was changed."
             ),
             context={"target": entity_id, "platform": platform},
-            suggestions=[
+            suggestions=[f"To remove it, use {removal_call(platform, entity_id)}."]
+            if own_tool
+            else [
                 "To remove only this entity, use ha_remove_entity().",
                 (
                     "To delete the integration's config entry, pass its "

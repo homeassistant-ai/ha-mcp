@@ -90,6 +90,14 @@ def unread_package_file(
     return None
 
 
+def config_domain(key: str) -> str:
+    """The domain Core reads a top-level key as: ``sensor 2`` is ``sensor``."""
+    try:
+        return str(cv.domain_key(key))
+    except probatio.Invalid:
+        return key
+
+
 def content_platforms(top_key: str, content: Any) -> list[str]:
     """The platforms Core's ``extract_platform_integrations`` reads from
     ``content`` under ``top_key``, in name order, without one that cannot name
@@ -120,8 +128,8 @@ async def helper_equivalent(
     if kind != "single" or action not in ("add", "replace"):
         return {}
     flows = (await _flow_helper_domains(hass))["flow_domains"]
-    if path_parts[0] in flows:
-        return {"helper_equivalent": path_parts[0]}
+    if (domain := config_domain(path_parts[0])) in flows:
+        return {"helper_equivalent": domain}
     for platform in content_platforms(path_parts[0], content):
         if platform in flows:
             return {"helper_equivalent": platform}

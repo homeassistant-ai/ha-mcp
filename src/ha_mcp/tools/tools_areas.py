@@ -167,7 +167,7 @@ class AreaTools:
 
         Use for location-based reasoning where floor-to-area relationships matter, such as "which rooms are on the ground floor" or operations scoped to a level.
 
-        ha_set_area_or_floor(order=...) sets the order of the floors, and of the areas within each group. Areas without a floor assignment appear in unassigned_areas; areas whose floor_id points to a non-existent floor appear in orphaned_areas. When the ha_mcp_tools component's registries capability is available, both registries come from a single in-process snapshot, so this classification is always consistent. Without it (legacy path), the two registries are fetched via independent WebSocket calls and a registry change between reads may transiently misclassify an area.
+        ha_set_area_or_floor(order=...) sets the order of the floors, and of the areas within each group. Areas without a floor assignment appear in unassigned_areas; areas whose floor_id points to a non-existent floor appear in orphaned_areas. With the ha_mcp_tools component, both registries come from a single in-process snapshot, so this classification is always consistent. Without it, the two registries are fetched via independent WebSocket calls and a registry change between reads may transiently misclassify an area.
         """
         # Validate projection params before any WS round-trips so a bad shape
         # fails fast without burning two registry reads.
@@ -266,11 +266,12 @@ class AreaTools:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Return ``(areas, floors)`` as one consistent snapshot when possible.
 
-        Prefers the ``ha_mcp_tools`` component's ``registries`` capability — a
+        Prefers the ``ha_mcp_tools`` component's ``registries`` command — a
         single in-process read of both registries, closing the TOCTOU window
-        between two independent list calls. Falls back to the legacy 2-call
-        ``asyncio.gather`` when the component is unavailable, downgraded, or
-        errors on this frame. Updates ``progress["phase"]`` for the caller's
+        between two independent list calls. Core's two list calls serve only an
+        installation without the component; a failing component is the tool's
+        error (``component_failed``) unless ``legacy_component_fallback`` is on.
+        Updates ``progress["phase"]`` for the caller's
         error-context reporting either way.
         """
         component_result = await fetch_registries_via_component(

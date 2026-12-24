@@ -29,7 +29,7 @@ def _fields(step: dict[str, Any]) -> dict[str, dict[str, Any]]:
 async def _config_strings(
     ha_client, domain: str, category: str = "config"
 ) -> dict[str, str]:
-    reply = await ha_client.send_websocket_message(
+    reply = await ha_client.run_ws_command(
         {
             "type": "frontend/get_translations",
             "language": "en",
@@ -37,7 +37,7 @@ async def _config_strings(
             "integration": [domain],
         }
     )
-    return reply["result"]["resources"]
+    return reply["resources"]
 
 
 @pytest.mark.asyncio

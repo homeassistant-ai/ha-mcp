@@ -26,8 +26,8 @@ from .evaluator import (
     Verdict,
     evaluate,
     find_matching_rule,
-    has_dynamic_selector_targets,
     has_unresolved_scene_members,
+    has_unseen_targets,
     matched_rule_payload,
     normalize_stringified_containers,
 )
@@ -44,6 +44,10 @@ if TYPE_CHECKING:
     from ..client.rest_client import HomeAssistantClient
 
 logger = logging.getLogger(__name__)
+
+# How often a held call looks whether policies were switched off meanwhile. Also
+# the heartbeat interval, which keeps a client from timing the call out.
+SWITCH_CHECK_SECONDS = 5
 
 PROXY_META_TOOLS = CALL_PROXY_META_TOOLS | {"ha_search_tools"}
 
@@ -79,11 +83,14 @@ class PolicyMiddleware(Middleware):
         *,
         policy_provider: Callable[[], Policy],
         queue: ApprovalQueue,
+        is_enabled: Callable[[], bool] = lambda: True,
         wait_seconds: int | None = None,
         get_client: Callable[[], HomeAssistantClient] | None = None,
         ensure_decisions_listener: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """Gate tool calls against ``policy_provider``'s policy.
+
+        ``is_enabled`` is asked on every call; while it says no, calls pass.
 
         ``get_client`` supplies the Home Assistant REST client used to
         announce a pending approval on the event bus. Without it the gate
@@ -97,6 +104,8 @@ class PolicyMiddleware(Middleware):
         """
         self._policy_provider = policy_provider
         self._queue = queue
+        self._is_enabled = is_enabled
+        self._was_on = is_enabled()
         self._wait_override = wait_seconds
         self._get_client = get_client
         self._ensure_decisions_listener = ensure_decisions_listener
@@ -113,13 +122,16 @@ class PolicyMiddleware(Middleware):
         approval itself is consumed exactly once
         (``PendingApproval.claim``): a second waiter woken by the same
         decision gets its own pending row instead of riding the first
-        call's click. A dynamic call (``has_dynamic_selector_targets`` or
+        call's click. A dynamic call (``has_unseen_targets`` or
         ``has_unresolved_scene_members``) never shares or reuses another
         call's pending entry, and is never reissued on TTL eviction: see
         the inline comments above the ``existing =``, ``pending =``, and
         eviction-reissue assignments below for why binding it to this one
         invocation is a correctness requirement, not just extra caution.
         """
+        if not self._switched_on():
+            self._end_if_refused(context)
+            return await call_next(context)
         try:
             # Hoist sync file read off the event loop — a slow FS shouldn't
             # pause the fastmcp request handler's task.
@@ -153,10 +165,10 @@ class PolicyMiddleware(Middleware):
         # through (under an allow list it would gate an approved call).
         name = current_tool_name(context.message.name)
         # Normalize stringified JSON containers (a client like Claude Desktop
-        # stdio can send a nested parameter, e.g. `selector`, as a JSON
+        # stdio can send a nested parameter, e.g. `target`, as a JSON
         # string rather than an object) before any evaluation/hashing below
         # — the tool's own Pydantic coercion happens only later, inside
-        # call_next, which is too late for a predicate path or the selector
+        # call_next, which is too late for a predicate path or the
         # fail-safe to see the real structure. This only affects the local
         # copy used for gating; `context` itself is untouched, so the actual
         # tool call still receives the client's original wire shape.
@@ -165,8 +177,8 @@ class PolicyMiddleware(Middleware):
         except RecursionError:
             # Fail-closed for the same reason the corrupt-policy branch
             # above is: silently evaluating (and hashing) unnormalized args
-            # would let a rule scoped to a nested selector-inspectable field
-            # (e.g. args.selector.domain) never match, and the call would
+            # would let a rule scoped to a nested field
+            # (e.g. args.target.area_id) never match, and the call would
             # ALLOW. Reachable only via genuinely deep real nesting in the
             # caller's own args (a stringified container decoding into deep
             # nesting cannot reach this -- see the docstring), so this is
@@ -204,6 +216,37 @@ class PolicyMiddleware(Middleware):
             context, call_next, policy, name, args, args_hash, resumed, declared
         )
 
+    def _switched_on(self) -> bool:
+        """Read the switch, logging each change this gate sees."""
+        on = self._is_enabled()
+        if on != self._was_on:
+            logger.info(
+                "Tool Security Policies are now switched %s", "on" if on else "off"
+            )
+        self._was_on = on
+        return on
+
+    def _released(self, pending: PendingApproval) -> bool:
+        """Whether policies were switched off while this call waited."""
+        if pending.decision != "pending" or self._switched_on():
+            return False
+        self._queue.remove(pending.token)
+        return True
+
+    def _end_if_refused(self, context: MiddlewareContext) -> None:
+        """Switching policies off releases a held call, not one the user refused."""
+        name = current_tool_name(context.message.name)
+        pending = ApprovalContinuation.open_entry(context, self._queue, name)
+        if pending is None:
+            return
+        answer = approval_answer(context)
+        if answer == "decline":
+            # Before the row goes: every call still waiting on it is refused too.
+            self._queue.deny(pending.token)
+        self._queue.remove(pending.token)
+        if pending.decision == "denied" or answer in ("decline", "cancel"):
+            self._raise_denied_error()
+
     async def _gate_approval(
         self,
         context: MiddlewareContext,
@@ -217,11 +260,11 @@ class PolicyMiddleware(Middleware):
     ) -> Any:
         """Wait on one approval, returning a continuation only while it is pending."""
         rule = find_matching_rule(name, args, policy, declared)
-        # A capture_devices scene call is single-use like a selector call: its
+        # A capture_devices scene call is single-use like an area target: its
         # device entities are read inside the tool, after this gate. A
         # capture_entities call names its entities, and the states it captures
         # are as unseen by the first approval as by a remembered one.
-        dynamic_targets = has_dynamic_selector_targets(
+        dynamic_targets = has_unseen_targets(
             name, args
         ) or has_unresolved_scene_members(name, args)
         remember_minutes = (
@@ -318,15 +361,18 @@ class PolicyMiddleware(Middleware):
             else wait,
         )
 
-        if pending.decision == "approved":
-            if self._claim_approval(
+        if self._released(pending) or (
+            pending.decision == "approved"
+            and self._claim_approval(
                 pending,
                 name,
                 args_hash,
                 reads_remembered=reads_remembered and resumed is None,
                 remember_minutes=remember_minutes,
-            ):
-                return await call_next(context)
+            )
+        ):
+            return await call_next(context)
+        if pending.decision == "approved":
             await self._end_lost_claim(
                 pending,
                 rule,
@@ -590,7 +636,7 @@ class PolicyMiddleware(Middleware):
         dynamic call and for every call under an allow list) must not
         consult the cache here either. Under an allow list an entry left
         over from a require-approval list can be live. For a dynamic call
-        no reachable case arms one today (``has_dynamic_selector_targets``
+        no reachable case arms one today (``has_unseen_targets``
         and ``has_unresolved_scene_members`` are pure functions of the name
         and args that also produce ``args_hash``, so static and dynamic
         calls cannot collide on one key), but the guard keeps this branch
@@ -653,7 +699,8 @@ class PolicyMiddleware(Middleware):
         sees one approval row. Sharing the row is safe; sharing the
         *decision* is not, which is what ``_claim_approval`` enforces.
 
-        Dynamic calls (selector, scene device capture) must NOT share a
+        Dynamic calls (a target or template Home Assistant works out while
+        the call runs, scene device capture) must NOT share a
         pending entry at all: two concurrent identical calls can still
         resolve to different (or overlapping) target sets by the time each
         one dispatches, so folding them onto one approval would let a single
@@ -747,7 +794,11 @@ class PolicyMiddleware(Middleware):
         wait_seconds: float,
     ) -> None:
         deadline = anyio.current_time() + wait_seconds
-        while anyio.current_time() < deadline and pending.decision == "pending":
+        while (
+            anyio.current_time() < deadline
+            and pending.decision == "pending"
+            and self._is_enabled()
+        ):
             ctx = getattr(context, "fastmcp_context", None)
             await safe_progress(
                 ctx,
@@ -762,7 +813,7 @@ class PolicyMiddleware(Middleware):
             remaining = deadline - anyio.current_time()
             if remaining <= 0:
                 break
-            with anyio.move_on_after(min(15, remaining)):
+            with anyio.move_on_after(min(SWITCH_CHECK_SECONDS, remaining)):
                 await pending.wait()
 
     @staticmethod

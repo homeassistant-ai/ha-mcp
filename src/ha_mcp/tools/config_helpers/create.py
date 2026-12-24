@@ -212,7 +212,7 @@ async def _created_entity_id(
     """The new helper's entity_id, and why it could not be read.
 
     Core's create replies with the stored item, which has no entity_id, so
-    only the registry knows it: a tag's, zone's or person's entity_id follows
+    only the registry knows it: a tag's, person's or zone's entity_id follows
     its name, and ``<type>.<id>`` can be a renamed entity of another helper,
     in which case Core suffixes the new one. The helper already exists, so a
     failed read is reported rather than raised: a caller retrying would create

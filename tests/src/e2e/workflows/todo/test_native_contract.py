@@ -130,7 +130,7 @@ async def test_component_resolves_with_cores_own_lookup(mcp_client, ha_client) -
             created = await mcp.call_tool_success(
                 "ha_set_todo_item", {"entity_id": LIST, "summary": summary}
             )
-            reply = await ha_client.send_websocket_message(
+            reply = await ha_client.run_ws_command(
                 {
                     "type": "ha_mcp_tools/todo_item",
                     "entity_id": LIST,
@@ -138,9 +138,8 @@ async def test_component_resolves_with_cores_own_lookup(mcp_client, ha_client) -
                     "refs": [summary],
                 }
             )
-            assert reply.get("success") is True, reply
-            assert reply["result"]["success"] is True, reply
-            assert reply["result"]["items"][0]["uid"] == created["todo_item"]["uid"]
+            assert reply["success"] is True, reply
+            assert reply["items"][0]["uid"] == created["todo_item"]["uid"]
         finally:
             await safe_call_tool(
                 mcp_client, "ha_remove_todo_item", {"entity_id": LIST, "item": summary}

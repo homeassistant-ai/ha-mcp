@@ -199,18 +199,12 @@ _SETTINGS_HTML = _settings_html_template.replace(
 
 # Body of the 503 the five live-approval routes — pending, approve, deny,
 # tool-schema and value-source — answer with whenever these stub handlers are
-# in use: the stdio sidecar, but equally a main server with no approval queue
-# (feature off, or the policy package failed to import). Config GET/PUT are
-# served for real even then. Module-level so the guard on the settings-UI copy
-# pins the string the server actually sends, rather than a hand-copied
-# paraphrase that drifts away from it.
+# in use, in the stdio sidecar. Config GET/PUT are served for real even then.
+# Module-level so the guard on the settings-UI copy pins the string the server
+# actually sends, rather than a hand-copied paraphrase that drifts away from it.
 POLICY_UNAVAILABLE_MESSAGE = (
-    "Tool security policies live approvals are not active. "
-    "Either the feature is turned off in App (add-on) config, the "
-    "settings UI is running in stdio-sidecar mode, or the "
-    "policy package failed to import at startup. Check the "
-    "App (add-on) log for ImportError / RuntimeError details if you "
-    "expected gating to be on."
+    "Tool security policies live approvals are not available, because the "
+    "settings UI is running in stdio-sidecar mode."
 )
 
 
@@ -289,16 +283,6 @@ def _build_stub_policy_handlers(*, data_dir: Path) -> dict[str, Any]:
         return JSONResponse({"saved": True, "version": new_policy.version + 1})
 
     async def unavailable(_: Request) -> JSONResponse:
-        # 503 fires in two distinct situations:
-        #   1. The Tool Security Policies feature is turned off in
-        #      addon config — the middleware never registered, so no
-        #      approval queue exists.
-        #   2. The settings UI is running via the stdio sidecar — the
-        #      in-memory queue lives in the main server process which
-        #      isn't reachable from the sidecar.
-        # Either way, point users at the addon log for the real reason
-        # (a startup ImportError on the policy package surfaces here as
-        # the same 503 with a "ModuleNotFoundError" in the log).
         return JSONResponse({"error": POLICY_UNAVAILABLE_MESSAGE}, status_code=503)
 
     return {
@@ -471,9 +455,8 @@ def build_settings_handlers(
     # Tool security policies. The main server attaches an
     # ApprovalQueue to the server object once PolicyMiddleware is wired
     # in. Only the main server can serve the live pending/approve/deny
-    # endpoints because the queue is in-memory; the sidecar (or a main
-    # server without the queue attribute yet) falls back to stub handlers
-    # that serve config GET/PUT and return 503 for live approval routes.
+    # endpoints because the queue is in-memory; the sidecar falls back to stub
+    # handlers that serve config GET/PUT and return 503 for live approval routes.
     approval_queue = (
         getattr(server, "approval_queue", None) if server is not None else None
     )

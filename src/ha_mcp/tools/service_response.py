@@ -22,12 +22,8 @@ NON_ENVELOPE_WARNING = (
     "mean nothing changed — the whole reply is reported under 'service_response'."
 )
 
-#: Emitted when the component served a ``return_response`` call but returned no
-#: ``service_response`` key. The component only sets that key for a non-null
-#: response, so an absent key is ambiguous server-side: the service may genuinely
-#: have returned nothing, or the component may have discarded the response on its
-#: dispatched-but-unconfirmed path. Only raised alongside ``partial`` — the case
-#: where the discard is actually possible — so a plain null response stays quiet.
+#: Emitted when a call was sent and no answer came in time: a response is lost
+#: with the answer, and the null in its place says nothing about it.
 COMPONENT_RESPONSE_UNCONFIRMED_WARNING = (
     "The service was dispatched but its confirmation did not arrive, and no "
     "response data came back with it. A null 'service_response' here does NOT "
@@ -52,7 +48,7 @@ async def response_call_failed_hint(client: Any, return_response: bool) -> str |
     if not return_response:
         return None
     try:
-        served = component_supports(await get_component_caps(client), "call_service")
+        served = component_supports(await get_component_caps(client))
     except ToolError:
         # A hint on the call's own error, which a failing component must not
         # replace.
@@ -72,24 +68,6 @@ SERVICE_FAILED_AFTER_DISPATCH_HINT = (
 )
 
 
-def note_rejected_response(
-    response: dict[str, Any], error: dict[str, Any] | None
-) -> None:
-    """The service ran and Home Assistant refused the response it returned.
-
-    Core checks the response only after the service ran, so the call is no
-    failure and must not be repeated to get its response. No-op without one.
-    """
-    if error is None:
-        return
-    response["service_response"] = None
-    response["response_error"] = error
-    response.setdefault("warnings", []).append(
-        "The service ran, but Home Assistant rejected the response it returned "
-        f"({error.get('message')}). Do not call it again to get a response."
-    )
-
-
 def split_return_response_envelope(
     result: Any, *, return_response: bool
 ) -> tuple[Any, Any, bool, list[str]]:
@@ -98,7 +76,7 @@ def split_return_response_envelope(
     HA answers ``return_response=true`` with an envelope
     ``{"changed_states": [...], "service_response": ...}``. The response data
     belongs at the top level of ha_call_service's reply exactly ONCE — the
-    placement the component path (``_build_component_call_response``) already
+    placement a call through the component (``service_call_reply``) already
     uses — so it is peeled off here, BEFORE projection, leaving only the
     changed states to project into ``result``. Returning it in both places
     shipped it twice, byte-identical, doubling its token cost (issue #2085).

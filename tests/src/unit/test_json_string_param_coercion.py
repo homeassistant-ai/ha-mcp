@@ -30,7 +30,7 @@ from pydantic import TypeAdapter, ValidationError
 from ha_mcp.tools.coercion import JSON_STRING_COERCION
 
 from ._registered_tools import all_registered_tools
-from ._tool_param_tables import BULK_TOOLS, DICT_TOOLS
+from ._tool_param_tables import DICT_TOOLS
 
 
 @pytest.fixture(scope="module")
@@ -60,12 +60,7 @@ _DICT_SAMPLES: dict[tuple[str, str], dict[str, Any]] = {
 }
 _DEFAULT_DICT_SAMPLE: dict[str, Any] = {"alias": "Test", "key": "value"}
 
-_LIST_SAMPLE: list[dict[str, Any]] = [
-    {"entity_id": "light.kitchen", "action": "turn_on"}
-]
-
 _DICT_PARAMS = [(tool, param) for _, _, tool, param in DICT_TOOLS]
-_BULK_PARAMS = [(tool, param) for _, _, tool, param in BULK_TOOLS]
 
 
 @pytest.mark.parametrize(("tool_name", "param_name"), _DICT_PARAMS)
@@ -82,13 +77,6 @@ def test_dict_param_passes_native_dict_through(registered_tools, tool_name, para
     sample = _DICT_SAMPLES.get((tool_name, param_name), _DEFAULT_DICT_SAMPLE)
     ann = _param_annotation(registered_tools, tool_name, param_name)
     assert TypeAdapter(ann).validate_python(sample) == sample
-
-
-@pytest.mark.parametrize(("tool_name", "param_name"), _BULK_PARAMS)
-def test_list_param_coerces_json_string(registered_tools, tool_name, param_name):
-    """A JSON-encoded array string is coerced to a list before validation."""
-    ann = _param_annotation(registered_tools, tool_name, param_name)
-    assert TypeAdapter(ann).validate_python(json.dumps(_LIST_SAMPLE)) == _LIST_SAMPLE
 
 
 @pytest.mark.parametrize(("tool_name", "param_name"), _DICT_PARAMS)
@@ -184,23 +172,6 @@ def test_deeply_nested_string_fails_validation_not_recursion(registered_tools):
     ann = _param_annotation(registered_tools, tool_name, param_name)
     with pytest.raises(ValidationError):
         TypeAdapter(ann).validate_python("[" * 100_000)
-
-
-@pytest.mark.parametrize(("tool_name", "param_name"), _BULK_PARAMS)
-def test_list_param_passes_native_list_through(registered_tools, tool_name, param_name):
-    """A native list continues to validate unchanged."""
-    ann = _param_annotation(registered_tools, tool_name, param_name)
-    assert TypeAdapter(ann).validate_python(_LIST_SAMPLE) == _LIST_SAMPLE
-
-
-@pytest.mark.parametrize(("tool_name", "param_name"), _BULK_PARAMS)
-def test_list_param_rejects_json_string_of_object(
-    registered_tools, tool_name, param_name
-):
-    """A JSON-encoded object for a list param still fails list validation."""
-    ann = _param_annotation(registered_tools, tool_name, param_name)
-    with pytest.raises(ValidationError):
-        TypeAdapter(ann).validate_python('{"entity_id": "light.kitchen"}')
 
 
 # ---------------------------------------------------------------------------

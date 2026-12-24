@@ -58,32 +58,33 @@ async def test_a_rule_gates_a_call_on_the_tools_retired_name() -> None:
     call_next.assert_not_called()
 
 
-async def test_stringified_selector_argument_still_gates_correctly() -> None:
-    """A JSON-stringified `selector` (Claude Desktop stdio-style) must still
-    be gated by a rule targeting a nested selector field.
+async def test_a_stringified_target_still_gates_correctly() -> None:
+    """A JSON-stringified `target` (Claude Desktop stdio-style) must still
+    be gated by a rule on a field inside it.
 
     The gate reads the arguments before the tool's own Pydantic coercion
     runs (inside call_next), so without normalizing here a rule scoped to
-    ``args.selector.domain == "lock"`` would never match a lock selector sent
+    ``args.target.area_id == "entry"`` would never match a target sent
     as a string, and the call would run.
     """
     policy = Policy(
         rules=[
             Rule(
-                tool_name="ha_bulk_control",
-                when=[Predicate(path="args.selector.domain", op="eq", value="lock")],
+                tool_name="ha_call_service",
+                when=[Predicate(path="args.target.area_id", op="eq", value="entry")],
             )
         ]
     )
     call_next = AsyncMock()
     stringified_args = {
-        "selector": '{"domain": "lock", "area_ids": ["entry"]}',
-        "action": "lock",
+        "domain": "lock",
+        "service": "lock",
+        "target": '{"area_id": ["entry"]}',
     }
 
     with pytest.raises(ToolError) as ei:
         await gate(policy, ApprovalQueue()).on_call_tool(
-            tool_call("ha_bulk_control", stringified_args), call_next
+            tool_call("ha_call_service", stringified_args), call_next
         )
 
     assert error_body(ei.value)["error"]["code"] == "USER_APPROVAL_REQUIRED"
@@ -128,7 +129,7 @@ async def test_deeply_nested_args_fail_closed_not_silently_allowed() -> None:
     """A RecursionError while normalizing args must fail the call closed.
 
     Evaluating (and hashing) the unnormalized args instead would let a rule
-    scoped to a nested selector field never match the deep value, landing on
+    scoped to a nested field never match the deep value, landing on
     ALLOW where a shallower version of the same call needs approval.
     """
     mw = gate(Policy(rules=[Rule(tool_name="ha_call_service")]), ApprovalQueue())

@@ -40,24 +40,25 @@ An existing dashboard with no saved config still rejects a supplied hash.
 A stale hash rejects the configuration change. Read the dashboard again before
 retrying. A patch that changes nothing does not save or emit a dashboard update.
 
-Patch requests cannot include sidebar metadata (`title`, `icon`, `require_admin`,
-`show_in_sidebar`); the tool rejects that combination before editing the dashboard.
+`patch` and `python_transform` requests cannot include dashboard metadata (`title`,
+`icon`, `require_admin`, `show_in_sidebar`, `set_default`); the tool rejects that
+combination before editing the dashboard.
 Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 `config`, or `python_transform`.
 
 ## Native Home Assistant support
 
-When HA MCP Tools advertises the `dashboard_edit` capability, storage dashboard
+With HA MCP Tools installed, storage dashboard
 edits use Home Assistant's own Lovelace API in-process. Structured patches combine
 loading, hash comparison, editing, saving, and readback in one WebSocket command.
 Python still runs in HA-MCP's existing sandbox; its final comparison, save,
-and readback use the same native command. This capability works without
+and readback use the same native command. It works without
 the File & YAML Tools entry.
 
 An external server without the component uses Core's WebSocket path for
-edits, including structured patches. A failed or malformed capability probe
-stops the edit before saving. A missing required capability calls for an
-update. If Core has the entry but has yet to register the commands after a
+edits, including structured patches. A failed or malformed handshake stops
+the edit before saving. A component of another version than the server calls
+for an update. If Core has the entry but has yet to register the commands after a
 restart, try again within 60 seconds. See
 [component compatibility](agents/custom-component.md#compatibility) for
 discovery and the optional legacy behaviour.
@@ -88,4 +89,7 @@ the config outcome is unknown. Read the dashboard before retrying either part.
 
 A successful API save does not guarantee durable disk storage: Core logs
 some persistence errors.
-YAML dashboards and conversion away from a strategy dashboard remain protected.
+YAML dashboards remain protected. An edit that drops a strategy dashboard's
+strategy is Home Assistant's "Take control": the first call is refused with the
+notice Home Assistant shows for it, and `take_control=True` confirms it once
+the user accepts. It needs the `ha_mcp_tools` component.

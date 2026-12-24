@@ -80,7 +80,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "Hidden",
                 "content": "primary-color: '#000000'",
-                "backup": False,
             }
         )
 
@@ -88,6 +87,27 @@ class TestThemesCoreReads:
         assert result["error_code"] == "file_unsupported"
         assert "does not read theme 'Hidden'" in result["error"]
         assert not (tmp_path / target).exists()
+
+    async def test_a_theme_home_assistant_refuses_is_not_written(
+        self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """A theme Home Assistant's own theme schema rejects is refused with
+        its reason; it is not reported as written and reloaded while the
+        frontend never lists it."""
+        await write_config_files(hass, {"configuration.yaml": _THEMES_FOLDER})
+
+        result = await edit_yaml(
+            {
+                "file": "themes/new.yaml",
+                "action": "add",
+                "yaml_path": "Broken",
+                "content": "modes: {}",
+            }
+        )
+
+        assert result["success"] is False
+        assert "modes" in result["error"]
+        assert not (tmp_path / "themes/new.yaml").exists()
 
     async def test_a_theme_file_frontend_themes_does_not_read_is_refused(
         self, hass: HomeAssistant, edit_yaml: EditYaml, tmp_path: Path
@@ -105,7 +125,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -130,7 +149,6 @@ class TestThemesCoreReads:
                 "file": "themes/dark.yaml",
                 "action": "remove",
                 "yaml_path": "dark",
-                "backup": False,
             }
         )
 
@@ -162,7 +180,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": content,
-                "backup": False,
             }
         )
 
@@ -193,7 +210,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "dark:\n  primary-color: green\nonly-a:\n  primary-color: red\n",
-                "backup": False,
             }
         )
 
@@ -217,7 +233,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "night:\n  primary-color: blue\n",
-                "backup": False,
             }
         )
 
@@ -242,7 +257,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "{}\n",
-                "backup": False,
             }
         )
 
@@ -266,7 +280,6 @@ class TestThemesCoreReads:
                 "action": "replace_file",
                 "yaml_path": "",
                 "content": "{}\n",
-                "backup": False,
             }
         )
 
@@ -305,7 +318,6 @@ class TestThemesCoreReads:
                 "action": action,
                 "yaml_path": yaml_path,
                 "content": content,
-                "backup": False,
             }
         )
 
@@ -341,7 +353,6 @@ class TestThemesCoreReads:
                 "action": "replace",
                 "yaml_path": "dark",
                 "content": "primary-color: green",
-                "backup": False,
             }
         )
 
@@ -372,7 +383,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -404,7 +414,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: red",
-                "backup": False,
             }
         )
 
@@ -430,7 +439,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "light",
                 "content": "primary-color: white",
-                "backup": False,
             }
         )
 
@@ -513,7 +521,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "light",
                 "content": "primary-color: white",
-                "backup": False,
             }
         )
 
@@ -555,7 +562,6 @@ class TestThemesCoreReads:
                 "action": "replace",
                 "yaml_path": "dark",
                 "content": variables,
-                "backup": False,
             }
         )
 
@@ -594,7 +600,6 @@ class TestThemesCoreReads:
                 "action": "add",
                 "yaml_path": "dark",
                 "content": "primary-color: blue",
-                "backup": False,
             }
         )
 

@@ -141,18 +141,20 @@ async def test_a_category_keeps_its_subcategories_and_a_subcategory_only_itself(
         assert any(c.partition(".")[0] == "helpers" for c in row["categories"])
 
 
-async def test_a_storage_type_outside_the_dialog_says_it_is_still_created(
+async def test_a_storage_type_outside_the_dialog_is_marked_a_storage_helper(
     hass: HomeAssistant, helpers: HelperConfigTools
 ) -> None:
-    """A zone is created with ha_config_set_helper, though Core's Create
-    helper catalog does not list it: an empty answer says so."""
+    """A person is created with ha_config_set_helper, though Core's Create
+    helper catalog does not list it: the empty answer marks it a storage
+    helper."""
     listed = (await async_get_integration_descriptions(hass))["core"]["helper"]
-    assert "zone" not in listed
+    assert "person" not in listed
 
-    result = await helpers.ha_config_list_helpers("zone", catalog=True)
+    result = await helpers.ha_config_list_helpers("person", catalog=True)
 
     assert result["catalog"] == []
-    assert any("ha_config_set_helper creates it" in w for w in result["warnings"])
+    assert result["storage_helper"] is True
+    assert "warnings" not in result
 
 
 async def test_an_unknown_category_lists_the_categories_there_are(

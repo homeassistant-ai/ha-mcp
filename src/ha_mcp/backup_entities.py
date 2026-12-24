@@ -28,10 +28,25 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from contextvars import ContextVar
+from functools import partial
 from typing import Any, Literal
 
 from ._vendor.fastmcp.exceptions import ToolError
-from .backup_entity_ids import _manager, entity_id_locks
+from .backup_entity_ids import entity_id_locks
+from .backup_ha_io import (
+    check_entity_collision,
+    entity_registry_rows,
+    require_dict,
+    ws_send,
+)
+from .backup_manager import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupRestoreError,
+    DomainHandler,
+    InvalidBackupSnapshotError,
+    MandatoryBackupError,
+)
+from .backup_registry_items import compare_row
 from .client.rest_client import HomeAssistantCommandError
 from .errors import ErrorCode
 from .tools.component_api import (
@@ -71,15 +86,29 @@ logger = logging.getLogger(__name__)
 
 async def fetch_entity(client: Any, entity_id: str) -> dict[str, Any] | None:
     """The registry fields of ``entity_id``; None when it has no registry entry."""
+    found = await _component_send(
+        client, {"type": _ENTRY_COMMAND, "entity_id": entity_id}
+    )
+    if found is _NOT_SERVED:
+        return await _core_snapshot(client, entity_id)
+    entry = require_dict(found, _ENTRY_COMMAND)["entry"]
+    if entry is None:
+        return None
+    snapshot: dict[str, Any] = require_dict(entry, _ENTRY_COMMAND)
+    return snapshot
+
+
+@no_component_only
+async def _core_snapshot(client: Any, entity_id: str) -> dict[str, Any] | None:
     try:
-        entry = await _manager()._ws_send(
+        entry = await ws_send(
             client, {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
     except HomeAssistantCommandError as err:
         if err.code != "not_found":
             raise
         return None
-    entry = _manager()._require_dict(entry, "config/entity_registry/get")
+    entry = require_dict(entry, "config/entity_registry/get")
     return {field: entry.get(field) for field in _SNAPSHOT_FIELDS}
 
 
@@ -90,24 +119,24 @@ def _entry_id(entity_id: str, config: Any) -> str:
     anything, a safety backup included, is written."""
     entry_id = config.get("id") if isinstance(config, dict) else None
     if not isinstance(entry_id, str):
-        raise _manager().InvalidBackupSnapshotError(
+        raise InvalidBackupSnapshotError(
             f"The backup of {entity_id} holds its state from an earlier ha-mcp "
             "version, not its registry settings, so it cannot be restored"
         )
     if not isinstance(config.get("entity_id"), str) or not config["entity_id"]:
-        raise _manager().InvalidBackupSnapshotError(
+        raise InvalidBackupSnapshotError(
             f"The backup of {entity_id} names no entity_id, so it cannot be restored"
         )
     return entry_id
 
 
-async def _component_send(client: Any, capability: str, message: dict[str, Any]) -> Any:
+async def _component_send(client: Any, message: dict[str, Any]) -> Any:
     """A component command's reply; ``_NOT_SERVED`` when the component does
     not serve it, so the caller uses Core's commands."""
-    if not component_supports(await get_component_caps(client), capability):
+    if not component_supports(await get_component_caps(client)):
         return _NOT_SERVED
     try:
-        return await _manager()._ws_send(client, message)
+        return await ws_send(client, message)
     except HomeAssistantCommandError as err:
         if not is_unknown_command(err):
             raise
@@ -121,17 +150,17 @@ async def _lookup(client: Any, entry_id: str) -> dict[str, Any]:
     ``"deleted"``: what Core still keeps of it, or None when it keeps nothing.
     Without the component the key is absent: nobody knows."""
     found = await _component_send(
-        client, "entity_entry", {"type": _ENTRY_COMMAND, "entry_id": entry_id}
+        client, {"type": _ENTRY_COMMAND, "entry_id": entry_id}
     )
     if found is not _NOT_SERVED:
-        lookup: dict[str, Any] = _manager()._require_dict(found, _ENTRY_COMMAND)
+        lookup: dict[str, Any] = require_dict(found, _ENTRY_COMMAND)
         return lookup
     return await _core_lookup(client, entry_id)
 
 
 @no_component_only
 async def _core_lookup(client: Any, entry_id: str) -> dict[str, Any]:
-    rows = await _manager()._entity_registry_rows(client)
+    rows = await entity_registry_rows(client)
     return {"entry": next((row for row in rows if row.get("id") == entry_id), None)}
 
 
@@ -180,7 +209,7 @@ def _entry_deleted(entity_id: str, found: dict[str, Any]) -> Exception:
             ),
             again,
         ]
-    error: Exception = _manager().BackupRestoreError(
+    error: Exception = BackupRestoreError(
         f"{entity_id} is no longer in the entity registry",
         reason="entry_deleted",
         suggestions=suggestions,
@@ -202,7 +231,7 @@ async def restore_locks(client: Any, config: Any) -> AsyncIterator[None]:
     saved = config.get("entity_id") if isinstance(config, dict) else None
     try:
         found = await _lookup(client, entry_id) if isinstance(entry_id, str) else {}
-    except _manager()._CAPTURE_TRANSIENT_ERRORS:
+    except _CAPTURE_TRANSIENT_ERRORS:
         found = {}  # the restore looks the entry up again and reports a failure
     entry = found.get("entry")
     ids: frozenset[str] = frozenset()
@@ -226,7 +255,7 @@ def _entity_locks(
     if held is None:
         return entity_id_locks(source, target)
     if not held:
-        raise _manager().BackupRestoreError(
+        raise BackupRestoreError(
             f"{entity_id} could not be locked before its safety backup was taken; retry",
             reason="entity_identity_mismatch",
             verification_status="mismatched",
@@ -238,7 +267,7 @@ def _entity_locks(
 
 def _changed_while_waiting(entity_id: str) -> Exception:
     """The refusal for an entry that moved while the restore waited for it."""
-    error: Exception = _manager().BackupRestoreError(
+    error: Exception = BackupRestoreError(
         f"{entity_id} changed while waiting to restore it; retry",
         reason="entity_identity_mismatch",
         verification_status="mismatched",
@@ -248,7 +277,6 @@ def _changed_while_waiting(entity_id: str) -> Exception:
 
 async def restore_entity(client: Any, entity_id: str, config: Any) -> Any:
     """Write the snapshot's registry fields back, under the entity ID it saved."""
-    bm = _manager()
     entry_id = _entry_id(entity_id, config)
     found = await _lookup(client, entry_id)
     current = found["entry"]
@@ -260,7 +288,7 @@ async def restore_entity(client: Any, entity_id: str, config: Any) -> Any:
         if current is None or current["id"] != entry_id:
             raise _changed_while_waiting(entity_id)
         if source != target:
-            await bm._check_entity_collision(client, target)
+            await check_entity_collision(client, target)
         await _check_references(client, config)
         result = await _restore_in_process(
             client, entity_id, entry_id, source, current, config
@@ -286,7 +314,7 @@ async def _check_references(client: Any, config: dict[str, Any]) -> None:
         error = json.loads(str(err)).get("error") or {}
         if error.get("code") != ErrorCode.VALIDATION_INVALID_PARAMETER:
             raise
-        raise _manager().BackupRestoreError(
+        raise BackupRestoreError(
             f"{error.get('message')} Nothing was restored.",
             reason="missing_reference",
             suggestions=[
@@ -331,7 +359,7 @@ async def _write_back(
         if isinstance(expose, bool) and expose != (now or {}).get("should_expose"):
             # Ahead of the options write: Core tells the assistant only when
             # this command is the one that changes the value.
-            await _manager()._ws_send(
+            await ws_send(
                 client,
                 {
                     "type": "homeassistant/expose_entity",
@@ -355,18 +383,16 @@ async def _restore_in_process(
 ) -> dict[str, Any] | None:
     """The component's write; None when the component does not serve it.
 
-    disabled_by None is not sent: the enable goes through Core's update
-    command afterwards, for the disabler Core derives and its restart answer. An error
+    The component leaves derived disablers to Core's update command so
+    the result includes Core's reload or restart answer. An error
     once the write was sent reaches the restore as it is, which reports the
     outcome as unknown, and is never followed by a write through Core's
     commands.
     """
-    settings: dict[str, Any] = {field: config.get(field) for field in _RESTORED_FIELDS}
-    settings.update(
-        hidden_by=config.get("hidden_by"), categories=config.get("categories") or {}
-    )
-    if config.get("disabled_by") is not None:
-        settings["disabled_by"] = config["disabled_by"]
+    settings = config.copy()
+    del settings["id"]
+    target = settings.pop("entity_id")
+    settings.pop("options", None)
     message: dict[str, Any] = {
         "type": _RESTORE_COMMAND,
         "entry_id": entry_id,
@@ -374,20 +400,27 @@ async def _restore_in_process(
         "settings": settings,
         "options": _changed_options(current, config),
     }
-    target = config["entity_id"]
     if source != target:
         message["new_entity_id"] = target
-    reply = await _component_send(client, "entity_restore", message)
+    reply = await _component_send(client, message)
     if reply is _NOT_SERVED:
         return None
-    reply = _manager()._require_dict(reply, _RESTORE_COMMAND)
+    reply = require_dict(reply, _RESTORE_COMMAND)
     if reply.get("success") is not True:
         raise _refusal(entity_id, reply.get("error") or {})
     result: dict[str, Any] = {"entity_entry": reply.get("entity_entry")}
-    warnings = [_NOT_RESTORED, *(reply.get("warnings") or [])]
-    if config.get("disabled_by") is None and current.get("disabled_by") is not None:
+    warnings = [_NOT_RESTORED, *reply["warnings"]]
+    written = reply.get("entity_entry") or {}
+    if reply["derive_disabled_by"] and written.get("disabled_by") is not None:
         result = await _write_hider(
-            client, target, "disabled_by", config, current, result, warnings
+            client,
+            target,
+            "disabled_by",
+            {"disabled_by": None},
+            written,
+            result,
+            warnings,
+            snapshot=config,
         )
     return {**result, "warnings": warnings}
 
@@ -402,13 +435,13 @@ def _refusal(entity_id: str, error: dict[str, Any]) -> Exception:
     if code == "entity_identity_mismatch":
         refusal = _changed_while_waiting(entity_id)
     elif code == "invalid":
-        refusal = _manager().BackupRestoreError(
+        refusal = BackupRestoreError(
             f"Home Assistant refused the restore of {entity_id}: {message}. "
             "Nothing was restored.",
             reason="rejected_by_home_assistant",
         )
     else:
-        refusal = _manager().BackupRestoreError(
+        refusal = BackupRestoreError(
             f"The restore of {entity_id} failed with {code!r}: {message}",
             apply_status="unknown",
             reason="upstream_error",
@@ -435,9 +468,13 @@ async def _write_hider(
     current: dict[str, Any],
     result: dict[str, Any],
     warnings: list[str],
+    *,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Send one hidden_by or disabled_by value; warn when Core refuses it or
-    keeps another one."""
+    keeps another one. With ``snapshot``, only a field the backup saved as
+    None is reported kept: a saved parent disabler Core derives again is the
+    backup's own value."""
     saved, now = config.get(field), current.get(field)
     try:
         updated = await _update(client, target, {field: saved})
@@ -448,7 +485,8 @@ async def _write_hider(
             f"{field} stays {now!r}: Home Assistant refused {saved!r}: {err}"
         )
         return result
-    if (kept := updated["entity_entry"][field]) != saved:
+    reported = snapshot is None or snapshot.get(field) is None
+    if (kept := updated["entity_entry"][field]) != saved and reported:
         # Asked for None, Core derives disabled_by again from a disabled
         # device or integration entry; it stores hidden_by as sent.
         warnings.append(
@@ -459,6 +497,29 @@ async def _write_hider(
 
 
 async def _update(client: Any, entity_id: str, fields: dict[str, Any]) -> Any:
-    return await _manager()._ws_send(
+    return await ws_send(
         client, {"type": _UPDATE_COMMAND, "entity_id": entity_id, **fields}
     )
+
+
+def _renamed_meanwhile() -> MandatoryBackupError:
+    # The restore finds the entity by its entry id and would overwrite it
+    # without a safety backup.
+    message = "the entity was renamed while its safety backup was taken; retry"
+    return MandatoryBackupError(message, safe_detail=message)
+
+
+HANDLER = DomainHandler(
+    "entity",
+    fetch_entity,
+    restore_entity,
+    # Core lowercases an entity_id: one entity, one snapshot name.
+    normalize_id=str.lower,
+    restore_guard=lambda _manager, client, data: restore_locks(client, data["config"]),
+    safety_target=current_entity_id,
+    safety_missing=_renamed_meanwhile,
+    # An entity snapshot's "id" is its registry entry id, not a name to show.
+    gone_label=lambda config: f"entity {config.get('entity_id')}",
+    live_target=current_entity_id,
+    compare=partial(compare_row, "entity"),
+)

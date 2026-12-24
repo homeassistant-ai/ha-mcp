@@ -23,6 +23,7 @@ from ..errors import (
     create_entity_not_found_error,
     create_error_response,
 )
+from ..redaction_configs import default_code_redacted
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
@@ -52,6 +53,7 @@ from .entity_param_parsing import (
     _parse_expose_to_param,
     _parse_options_param,
     _parse_string_list_field,
+    _unique_entity_ids,
 )
 from .entity_registry_reads import (
     NotInRegistry,
@@ -133,15 +135,6 @@ def _single_entity_target(kw: dict[str, Any]) -> str:
     if isinstance(entity_id, list):
         return str(entity_id[0]) if len(entity_id) == 1 else ""
     return str(entity_id or "")
-
-
-def _unique_entity_ids(entity_ids: list[str]) -> list[str]:
-    """Each entity once, as the caller first spelled it: Core lowercases an
-    entity_id, so ``light.a`` and ``LIGHT.A`` are one entity."""
-    first: dict[str, str] = {}
-    for eid in entity_ids:
-        first.setdefault(eid.lower(), eid)
-    return list(first.values())
 
 
 def _parse_set_entity_ids(
@@ -435,7 +428,9 @@ class EntityTools:
                 "entity_entry", entity_entry
             )
             options_succeeded[opts_domain] = opts_sub
-            updates_made.append(f"options[{opts_domain}]={opts_sub}")
+            updates_made.append(
+                f"options[{opts_domain}]={default_code_redacted(opts_sub)}"
+            )
 
         return entity_entry, options_succeeded
 
@@ -1406,7 +1401,7 @@ class EntityTools:
         when it has none), `has_entity_name`, `effective_area_id` (the area Home
         Assistant places the entity in, by its device if it has none itself) with
         its name in `area` and its floor's in `floor`, and `label_names`, the names
-        of the entity's own `labels` (ha_search's `labels` adds its device's).
+        of the entity's own `labels`.
 
         VOICE ASSISTANT EXPOSURE:
         An entry's stored exposure is in its `options`, per assistant;

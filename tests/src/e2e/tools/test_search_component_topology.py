@@ -1,12 +1,14 @@
 """Search degradation with and without the component's shared surface."""
 
 import logging
+import uuid
 
 import pytest
 
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 
 from ..utilities.assertions import MCPAssertions
+from ..utilities.cleanup import CleanupSteps
 from ..utilities.scene_fragments import is_structural_scene_fragment, is_yaml_scene_gap
 from ..utilities.topology import component_surface_available
 
@@ -75,12 +77,13 @@ async def test_search_entities_successful_fuzzy_search_no_warning(mcp_client):
         )
 
     assert data.get("success") is True
-    assert data.get("search_type") == "fuzzy_search"
     if component_surface_available():
-        # Normal fuzzy search should NOT have warning or partial flag
+        assert data.get("search_type") == "name_search"
+        # A search the component serves has no warning or partial flag
         assert not data.get("warnings"), f"Unexpected warnings: {data.get('warnings')}"
         assert "partial" not in data or data.get("partial") is not True
     else:
+        assert data.get("search_type") == "fuzzy_search"
         # #2292: with no active component entry the search runs on the legacy
         # REST path, whose /config/scene/config endpoint serves only storage
         # scenes — a YAML-defined scene carrying an ``id:`` is indistinguishable
@@ -114,3 +117,73 @@ async def test_an_entity_id_search_covers_integration_settings_or_says_it_did_no
         assert data["partial"] is True, data
         assert unsearched and COMPONENT_INSTALL_HINT in unsearched[0], data
         assert any(_HELPER_HINT in w for w in data["warnings"]), data
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+async def test_registry_searches_answer_with_the_component_and_are_refused_without(
+    mcp_client,
+):
+    """#3354: the reason an entity is disabled, the entities page's filters, a
+    registry field and Home Assistant's own name search, on a disabled helper."""
+    name = f"e2e registry probe {uuid.uuid4().hex[:8]}"
+    async with MCPAssertions(mcp_client) as mcp:
+        created = await mcp.call_tool_success(
+            "ha_config_set_helper", {"helper_type": "input_boolean", "name": name}
+        )
+        entity_id = created["entity_id"]
+        try:
+            await mcp.call_tool_success(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": False}
+            )
+
+            searches = [
+                {"disabled_by": "user"},
+                {"query": name, "disabled_by": "user"},
+                {"status_filter": "disabled", "integration_filter": "input_boolean"},
+                {
+                    "query": name,
+                    "include_disabled": True,
+                    "result_fields": ["entity_id", "platform", "disabled_by"],
+                },
+                {"query": name, "registry_type": "entity", "include_disabled": True},
+            ]
+            if not component_surface_available():
+                for search in searches:
+                    await mcp.call_tool_failure(
+                        "ha_search", search, "ha_mcp_tools component"
+                    )
+                return
+
+            *listings, by_field, names = [
+                await mcp.call_tool_success("ha_search", {**search, "limit": 200})
+                if "registry_type" not in search
+                else await mcp.call_tool_success("ha_search", search)
+                for search in searches
+            ]
+
+            for unknown in (
+                {"disabled_by": "nobody"},
+                {"status_filter": "asleep"},
+                {"query": name, "registry_type": "nothing"},
+                {"query": "zone.home", "result_fields": ["entity_id", "no_such_field"]},
+            ):
+                refused = await mcp.call_tool_failure("ha_search", unknown)
+                assert refused["error"]["code"].startswith("VALIDATION_"), refused
+        finally:
+            with CleanupSteps() as cleanup, cleanup.step():
+                await mcp.call_tool_success(
+                    "ha_remove_helpers_integrations",
+                    {
+                        "target": entity_id,
+                        "helper_type": "input_boolean",
+                        "confirm": True,
+                    },
+                )
+
+    for listing in listings:
+        assert entity_id in {hit["entity_id"] for hit in listing["entities"]}, listing
+    assert by_field["entities"] == [
+        {"entity_id": entity_id, "platform": "input_boolean", "disabled_by": "user"}
+    ]
+    assert entity_id in str(names["registry_matches"]), names

@@ -628,7 +628,8 @@ class TestBackups:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(
-            bm, "get_backup_manager", Mock(side_effect=OSError("disk full"))
+            "ha_mcp.backup_todo.get_backup_manager",
+            Mock(side_effect=OSError("disk full")),
         )
         got = await TodoTools(core_client).ha_remove_todo_item(LIST, item="Pay")
         assert got["warnings"] == ["No pre-write backup was taken: OSError"]

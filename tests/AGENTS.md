@@ -3,7 +3,7 @@
 ## Custom Component (ha_mcp_tools)
 
 - Component is installed into the Docker container by `_install_custom_component` in `src/e2e/_conftest_seed.py`
-- HA's `call_service(return_response=True)` wraps results in `{"changed_states": [], "service_response": {...}}`. Most tools unwrap it with `unwrap_service_response()` (`src/ha_mcp/tools/util_helpers.py`); `ha_call_service` instead *splits* it, projecting `changed_states` into `result` and surfacing `service_response` once at the top level (issue #2085)
+- HA's `call_service(return_response=True)` wraps results in `{"changed_states": [], "service_response": {...}}`. Most tools unwrap it with `unwrap_service_response()` (`src/ha_mcp/tools/util_helpers.py`); without the component, `ha_call_service` instead *splits* it, projecting `changed_states` into `result` and surfacing `service_response` once at the top level (issue #2085)
 - `hass.async_add_executor_job` only passes positional args — use `lambda:` wrappers for calls needing kwargs (e.g., `mkdir(parents=True, exist_ok=True)`)
 - HA Docker image uses `annotatedyaml` (PyYAML wrapper), NOT `ruamel.yaml` — `ha_mcp_tools` ships ruamel in its bundle (its manifest declares no requirements)
 - Feature flags (`ENABLE_YAML_CONFIG_EDITING`, `HAMCP_ENABLE_FILESYSTEM_TOOLS`) are set in `ha_container_with_fresh_config` fixture
@@ -61,7 +61,7 @@ the baseline only from a CI observation, deleting the fragments it absorbs.
   behaviour passes *vacuously*. This holds when `search_types` names
   `"dashboard"`: the component serves the surfaces its search command
   has while the dashboards leg serves that bucket, merged server-side
-  (#2289). Components advertising `search_unified` also serve queryless
+  (#2289). The component also serves queryless
   listings, location filters, and result windows above 500, so an oversized
   limit does not select the legacy route.
   Test legacy internals directly with the live `ha_client` when the contract
@@ -145,7 +145,7 @@ Two markers gate on it, both dispatched from `pytest_collection_modifyitems`:
 
 The server entry also registers the `ha_mcp_tools/*` WebSocket surface
 (#2291), so on the two `embedded` shapes the shared
-component capabilities answer while the privileged *services* stay gone —
+component commands answer while the privileged *services* stay gone —
 that split is the whole point of the lanes, and `test_tools_entry_absent.py`
 asserts both halves.
 
@@ -236,8 +236,11 @@ The one exception is `src/manual_stdio/`: the deprecated Local stdio tests,
 frozen as they stood at the deprecation and kept for reference only. They are
 not meant to be run or modified. No pull-request job runs them and none of the
 checks below scan them, so they may go stale; `stdio-unit-tests.yml` can still
-run them on manual dispatch. `test_tests_tree_layout.py` fails when a file or a
-test is added there: a new test goes in `src/unit`.
+run them on manual dispatch. `test_tests_tree_layout.py` fails when a file
+there is added or changed: a new test goes in `src/unit`. The same test freezes
+the other files that only Local stdio uses; `src/unit/local_stdio_frozen.json`
+lists them all, and [CONTRIBUTING.md](../CONTRIBUTING.md#local-stdio-support)
+says when one may change.
 
 A test never writes its own Home Assistant. A hand-made one asserts against a
 guess of what Core does, and such guesses have shipped bugs (#2752):
@@ -443,6 +446,11 @@ Core's executor. When `hass` stops, Core interrupts such a job with
 or replace what starts it, such as the server bring-up a server entry starts
 when the integration is set up (`replace_server` in `src/unit/_server_entry.py`).
 
+`tests/logger_registry_snapshot.py` lets a background thread name its first
+logger while pytest 9.2.0 walks the logger registry, which otherwise fails the
+test with "dictionary changed size during iteration". Remove it with the pytest
+release that walks a snapshot.
+
 `tests/stale_bundle_guard.py` fails a test that uses the component's built
 bundle while it is missing or was built from another `src/ha_mcp` or
 `wheels.json`: the test would run the earlier build's code. A test uses it
@@ -563,7 +571,7 @@ tests against them.
 - Tests expecting tool **success**: use `mcp.call_tool_success()` inside `MCPAssertions` context
 - Tests expecting tool **failure**: use `mcp.call_tool_failure()` inside `MCPAssertions`
   context. It rejects any result `assert_mcp_success()` would accept — including the
-  tools that succeed with no `success` key (`pending_restart`, bulk-operation payloads)
+  tools that succeed with no `success` key (such as `pending_restart`)
   — so it genuinely proves the call failed. Prefer also passing `expected_error` to pin
   *which* failure; about half the current call sites omit it and assert on the returned
   dict themselves instead, which is equally fine.
@@ -598,7 +606,7 @@ await mcp.call_tool("ha_config_get_script", {"script_id": "nonexistent"})
 ```
 
 **Automation configs come back as Core stores them:** the automation tools send the config to Core as written and `ha_config_get_automation` returns Core's stored body verbatim, so `python_transform` operates on that body. Core itself renames the singular root keys `trigger`/`condition`/`action` to the plural forms and `service` to `action` while validating a write (Core's backward-compat validators: `cv.renamed` for the root keys, the service schema's own rename for `service`; both rename in place and the config view stores that dict), and refuses a config holding both forms of one key; a trigger's `platform` key is kept. So a config written with singular keys reads back plural, and `test_data_factory.automation_config`'s singular `trigger`/`action` defaults must be overridden with the same singular keys, never the plural ones.
-An automation or script Core has loaded but its config API answers "Resource not found" for (defined in YAML or a package) is read from Core's loaded definition on get (`source.kind` is `yaml`) and is CONFIG_NOT_FOUND on set and remove. The component's lookup reports `loaded`; while Core has not loaded the automation, `references` is None and the get tool warns. The reference validator reads Core's verdict from the component's `config_references`; without the component it reports `validation.references_unchecked`.
+An automation or script Core has loaded but its config API answers "Resource not found" for (defined in YAML or a package) is read from Core's loaded definition on get (`source.kind` is `yaml`) and is CONFIG_NOT_FOUND on set and remove. The component's lookup reports `loaded`; while Core has not loaded the automation, `references` holds at most the blueprint it names and the get tool warns. The reference validator reads Core's verdict from the component's `config_references`; without the component it reports `validation.references_unchecked`.
 
 **Poll after creating entities.** After creating an entity (automation, script, helper, etc.), HA needs time to register it. Never search/query immediately — use polling helpers from `tests/src/e2e/utilities/wait_helpers.py`:
 ```python

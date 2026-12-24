@@ -57,7 +57,7 @@ async def reject_malformed_replacement(client: Any, config: Any, url_path: str) 
             raise
         except Exception:  # noqa: BLE001 - the edit itself reports it
             return
-        if component_supports(caps, "dashboard_edit"):
+        if component_supports(caps):
             return
     reject_malformed_card_lists(parsed, url_path)
 

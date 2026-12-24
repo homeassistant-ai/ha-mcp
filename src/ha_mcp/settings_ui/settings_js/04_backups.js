@@ -406,11 +406,13 @@ function backupRestoreOutcomeMessage(outcome = {}) {
   if (outcome.restore_mode === 'recreated') {
     const result = outcome.result || outcome;
     const entryId = outcome.entry_id || result.entry_id;
-    if (entryId) {
+    if (outcome.subentry_id) {
+      message += '\n\n' + t('backup.restore.recreated_subentry', {entity_id: outcome.entity_id}, 'Recreated subentry: ' + outcome.entity_id);
+    } else if (entryId) {
       message += '\n\n' + t('backup.restore.recreated_entry', {entry_id: entryId}, 'Recreated config entry: ' + entryId);
     }
-    // One pair per recreated entity (a single pair from older servers).
-    const mappings = [].concat(outcome.entity_id_mapping || result.entity_id_mapping || []);
+    // One pair per recreated entity.
+    const mappings = outcome.entity_id_mapping || result.entity_id_mapping || [];
     for (const mapping of mappings) {
       if (mapping.restored_entity_id) {
         message += '\n' + t('backup.restore.entity_mapping', {created: mapping.created_entity_id, restored: mapping.restored_entity_id}, 'Entity ID: ' + mapping.created_entity_id + ' → ' + mapping.restored_entity_id);

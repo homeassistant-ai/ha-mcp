@@ -47,8 +47,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Key under tools/list ``_meta`` (and the key inside it) the custom component
-# filters on. The component treats an ABSENT stamp as "server too old for
-# per-tool exposure" and falls back to its own conservative deny-list.
+# filters on.
 META_NAMESPACE = "ha_mcp"
 META_EXPOSED_KEY = "llm_api_exposed"
 META_PINNED_KEY = "pinned"
@@ -168,19 +167,15 @@ class LlmExposureMiddleware(Middleware):
 
     Runs after the visibility layer, so globally-disabled tools are already
     absent and never carry a stamp. ``server.py`` installs this middleware for
-    an embedded connection whose LLM API is enabled; older components that do
-    not send that flag retain the historical stamping behavior. Where it is
-    installed, the stamp is additive metadata — no tool is hidden or altered
+    an embedded connection whose LLM API is enabled. Where it is installed, the stamp is additive metadata — no tool is hidden or altered
     for regular MCP clients.
     """
 
     def __init__(self, policy_live: Callable[[], bool] | None = None) -> None:
         """Initialize the short-lived settings cache.
 
-        ``policy_live`` reports whether the gating middleware/queue are
-        actually wired on this server (they only wire at startup); the
-        stamp carries it so "configured but not enforcing until restart"
-        is visible on the wire.
+        ``policy_live`` reports whether the policies gate calls on this
+        server; the stamp carries it beside the saved switch.
         """
         self._cache: tuple[float, dict[str, bool], set[str]] | None = None
         self._policy_live = policy_live

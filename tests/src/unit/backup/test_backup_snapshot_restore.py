@@ -2,9 +2,8 @@
 
 A restore reads from an agent that holds the backup, follows the backup for
 the database and, like Home Assistant's restore dialog, restores only the
-apps (add-ons) and folders it is given (#2786). A safety backup of what the
-restore replaces comes first only when asked for; a request Home Assistant
-would refuse or mishandle stops before it.
+apps (add-ons) and folders it is given (#2786). Core's refusals are passed on;
+only a request it would mishandle is refused before it.
 
 Core runs every restore (``_backup_snapshot_core``): on a Core install it
 leaves the restore for its restart (``.HA_RESTORE``), on a Supervisor install
@@ -17,15 +16,13 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from freezegun import freeze_time
-from homeassistant.components.backup import async_get_manager
 from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import ErrorCode
-from ha_mcp.tools import backup_snapshot, backup_snapshot_restore
+from ha_mcp.tools import backup_snapshot_restore
 from ha_mcp.tools.backup_snapshot_restore import restore_backup
 
 from .._backup_snapshot_core import (
@@ -35,16 +32,20 @@ from .._backup_snapshot_core import (
     Heartbeats,
     after_core_receives,
     agent_backup,
-    before_core_handles,
     drop_after_what_core_sent,
     instead_of_core,
     no_answer_from_now,
     spy_on_release,
 )
 from .._backup_snapshot_core import backup_install as backup_install
+from .._backup_snapshot_core import either_client as either_client
 from .._backup_snapshot_core import tool_sockets as tool_sockets
+from .._card_definitions_core import CardIndex
+from .._card_definitions_core import card_index as card_index
+from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._command_faults import received
 from .._held_command import held_command
+from .._tool_errors import error_body, error_of
 from .._ws_transport import abort_transport
 
 ACCEPTED = "Home Assistant accepted the restore but did not confirm it"
@@ -57,12 +58,6 @@ async def _core_backup(install: BackupInstall, **fields: Any) -> str:
     )
 
 
-def _new_backup(listed: dict[str, Any], *known: str) -> dict[str, Any]:
-    new = [backup for backup_id, backup in listed.items() if backup_id not in known]
-    assert len(new) == 1, new
-    return new[0]
-
-
 class TestWhatIsRestored:
     async def test_unknown_backup_is_not_found_and_nothing_runs(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
@@ -72,7 +67,7 @@ class TestWhatIsRestored:
         backup_install.remote.unreachable = "unreachable"
 
         with pytest.raises(ToolError) as exc_info:
-            await restore_backup(core_client, "nope", safety_backup=True)
+            await restore_backup(core_client, "nope")
 
         assert ErrorCode.RESOURCE_NOT_FOUND.value in str(exc_info.value)
         assert REMOTE in str(exc_info.value)
@@ -86,27 +81,31 @@ class TestWhatIsRestored:
             pytest.param([REMOTE, "backup.local"], "backup.local", id="core-local"),
         ],
     )
+    @pytest.mark.usefixtures("fresh_card_state")
     async def test_restore_reads_from_an_agent_that_holds_the_backup(
         self,
         hass: HomeAssistant,
-        core_client: HomeAssistantClient,
+        either_client: HomeAssistantClient,
         backup_install: BackupInstall,
         agent_ids: list[str],
         expected: str,
     ) -> None:
-        """Local storage needs no download; a remote-only backup restores from there."""
+        """Local storage needs no download; a remote-only backup restores from
+        there. With the component the installed frontend makes the choice, as in
+        its restore dialog; without it the server does."""
         await backup_install.core(remote=True)
         await backup_install.configure(password=PASSWORD)
         target = await _core_backup(backup_install, agent_ids=agent_ids)
 
         with received(hass, "backup/restore") as seen:
-            await restore_backup(core_client, target)
+            await restore_backup(either_client, target)
 
         assert seen["backup/restore"][0]["agent_id"] == expected
         assert backup_install.restarts == 1
 
+    @pytest.mark.usefixtures("fresh_card_state")
     async def test_restore_reads_a_mount_copy_from_the_mount(
-        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+        self, either_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:
         """A backup stored on a network mount and off-site restores from the mount."""
         supervisor = await backup_install.supervisor(mounts=("nas",), remote=True)
@@ -114,9 +113,45 @@ class TestWhatIsRestored:
         target = supervisor.add_backup("old", locations=("nas",))
         backup_install.remote.hold(agent_backup(target, "old"))
 
-        await restore_backup(core_client, target)
+        await restore_backup(either_client, target)
 
         assert [r["location"] for r in supervisor.restores] == ["nas"]
+
+    async def test_a_backup_in_one_place_needs_no_pick(
+        self,
+        component_core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        card_index: CardIndex,
+    ) -> None:
+        """A restore was refused when the frontend could not be read, though
+        only one location held the backup."""
+        card_index.frontend.unreadable()
+        await backup_install.core()
+        await backup_install.configure(password=PASSWORD)
+        target = await _core_backup(backup_install)
+
+        await restore_backup(component_core_client, target)
+
+        assert backup_install.restarts == 1
+
+    async def test_a_restore_whose_location_cannot_be_picked_does_not_start(
+        self,
+        component_core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        card_index: CardIndex,
+    ) -> None:
+        """Several locations hold the backup, and only the frontend's code
+        says which one a restore reads."""
+        card_index.frontend.unreadable()
+        await backup_install.core(remote=True)
+        await backup_install.configure(password=PASSWORD)
+        target = await _core_backup(backup_install, agent_ids=[REMOTE, "backup.local"])
+
+        with pytest.raises(ToolError):
+            await restore_backup(component_core_client, target)
+
+        assert await backup_install.restore_request() is None
+        assert backup_install.restarts == 0
 
     @pytest.mark.parametrize(
         ("included", "requested", "expected"),
@@ -186,47 +221,137 @@ class TestWhatIsRestored:
         )
         assert (result["restore_addons"], result["restore_folders"]) == (apps, folders)
 
+    async def test_a_backup_of_apps_alone_restores_its_app(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        """Asked for the configuration such a backup lacks, Supervisor refuses
+        the whole restore."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(password=PASSWORD)
+        target = supervisor.add_backup(
+            "app", homeassistant=False, database=False, apps=("core_ssh",)
+        )
+
+        result = await restore_backup(core_client, target, restore_addons=["core_ssh"])
+
+        [restore] = supervisor.restores
+        assert (restore["homeassistant"], restore["addons"]) == (False, ["core_ssh"])
+        assert result["restore_homeassistant"] is False
+        assert result["status"] == "Restore completed"
+        assert "warnings" not in result
+
+    async def test_a_restore_that_selects_nothing_says_what_to_name(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        """Core answers it with "Unknown error" alone, as for a backup of apps
+        restored by its id."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(password=PASSWORD)
+        target = supervisor.add_backup(
+            "app", homeassistant=False, database=False, apps=("core_ssh",)
+        )
+
+        with pytest.raises(ToolError) as refused:
+            await restore_backup(core_client, target)
+
+        assert "restore_addons" in error_of(refused)["suggestion"]
+        assert supervisor.restores == []
+
+    async def test_restore_leaves_the_configuration_out_when_told_to(
+        self, core_client: HomeAssistantClient, backup_install: BackupInstall
+    ) -> None:
+        """Taking one app from a full backup must not roll the configuration
+        back; Core refuses the backup's database without it."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(password=PASSWORD)
+        target = supervisor.add_backup("old", apps=("core_ssh",))
+
+        await restore_backup(
+            core_client,
+            target,
+            restore_homeassistant=False,
+            restore_addons=["core_ssh"],
+        )
+
+        [restore] = supervisor.restores
+        assert (restore["homeassistant"], restore["addons"]) == (False, ["core_ssh"])
+
     @pytest.mark.parametrize(
-        ("supervised", "included", "given", "reasons"),
+        ("supervised", "included", "given", "core_says"),
         [
             pytest.param(
                 True,
                 True,
                 {"restore_database": False},
-                ["requires the two to match"],
-                id="supervisor-database-mismatch",
+                "Restore database must match backup",
+                id="supervisor-database-left-out",
             ),
             pytest.param(
                 True,
                 False,
                 {"restore_database": True},
-                ["the backup has no database"],
+                "Restore database must match backup",
                 id="supervisor-no-database",
             ),
             pytest.param(
                 False,
+                True,
+                {"restore_addons": ["core_ssh"]},
+                "Addons and folders are not supported in core restore",
+                id="core-apps",
+            ),
+            pytest.param(
+                False,
+                True,
+                {"restore_folders": ["share"]},
+                "Addons and folders are not supported in core restore",
+                id="core-folders",
+            ),
+        ],
+    )
+    async def test_a_restore_home_assistant_refuses_gets_its_refusal(
+        self,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        supervised: bool,
+        included: bool,
+        given: dict[str, Any],
+        core_says: str,
+    ) -> None:
+        """Core judges the request, not a copy of its rules that can go stale."""
+        if supervised:
+            supervisor = await backup_install.supervisor()
+            target = supervisor.add_backup("old", database=included)
+        else:
+            await backup_install.core()
+            target = await _core_backup(backup_install, include_database=included)
+        await backup_install.configure(password=PASSWORD)
+
+        with pytest.raises(ToolError) as exc_info:
+            await restore_backup(core_client, target, **given)
+
+        assert core_says in error_of(exc_info)["message"]
+        hint = (
+            "List snapshots with ha_manage_backup(scope='snapshot', action='list') "
+            "to see what the backup holds"
+        )
+        assert error_of(exc_info)["suggestions"] == [hint]
+        assert error_body(exc_info)["ha_error_code"]
+        assert await backup_install.restore_request() is None
+        if supervised:
+            assert supervisor.restores == []
+
+    @pytest.mark.parametrize(
+        ("supervised", "given", "reasons"),
+        [
+            pytest.param(
                 False,
                 {"restore_database": True},
                 ["the backup has no database"],
-                id="core-would-delete-database",
-            ),
-            pytest.param(
-                False,
-                False,
-                {"restore_folders": ["share"]},
-                ["need a Supervisor install"],
-                id="core-folders",
-            ),
-            pytest.param(
-                False,
-                False,
-                {"restore_database": True, "restore_addons": ["core_ssh"]},
-                ["the backup has no database", "need a Supervisor install"],
-                id="all-reasons-at-once",
+                id="core-would-delete-its-database",
             ),
             pytest.param(
                 True,
-                False,
                 {
                     "restore_addons": ["core_ssh", "core_mosquitto"],
                     "restore_folders": ["media"],
@@ -236,40 +361,35 @@ class TestWhatIsRestored:
             ),
         ],
     )
-    async def test_restore_home_assistant_would_refuse_stops_before_the_safety_backup(
+    async def test_a_restore_home_assistant_would_mishandle_is_refused(
         self,
         core_client: HomeAssistantClient,
         backup_install: BackupInstall,
         supervised: bool,
-        included: bool,
         given: dict[str, Any],
         reasons: list[str],
     ) -> None:
-        """Home Assistant checks these only after the safety backup exists, or not at all.
-
-        Each retry would leave another safety backup behind.
-        """
+        """Home Assistant refuses neither: a Core install loses its history, and
+        a Supervisor reports a restore without the app as done."""
         if supervised:
             supervisor = await backup_install.supervisor()
             target = supervisor.add_backup(
-                "old", database=included, apps=("core_ssh",), folders=("share",)
+                "old", database=False, apps=("core_ssh",), folders=("share",)
             )
         else:
             await backup_install.core()
-            target = await _core_backup(backup_install, include_database=included)
+            target = await _core_backup(backup_install, include_database=False)
         await backup_install.configure(password=PASSWORD)
 
         with pytest.raises(ToolError) as exc_info:
-            await restore_backup(core_client, target, safety_backup=True, **given)
+            await restore_backup(core_client, target, **given)
 
-        assert ErrorCode.VALIDATION_INVALID_PARAMETER.value in str(exc_info.value)
-        assert f'"backup_id": "{target}"' in str(exc_info.value)
+        assert error_of(exc_info)["code"] == "VALIDATION_INVALID_PARAMETER"
         for reason in reasons:
-            assert reason in str(exc_info.value)
-        assert list(await backup_install.listed()) == [target]
+            assert reason in error_of(exc_info)["message"]
         assert await backup_install.restore_request() is None
         if supervised:
-            assert supervisor.operations == []
+            assert supervisor.restores == []
 
     @pytest.mark.parametrize("encrypted", [True, False], ids=["encrypted", "plain"])
     async def test_password_is_sent_only_for_an_encrypted_backup(
@@ -293,7 +413,7 @@ class TestWhatIsRestored:
         assert restore is not None
         assert restore["password"] == (PASSWORD if encrypted else None)
 
-    async def test_restore_without_safety_backup_needs_no_password(
+    async def test_restoring_an_unencrypted_backup_needs_no_password(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:
         """The apps and folders given are still restored."""
@@ -302,7 +422,7 @@ class TestWhatIsRestored:
             "old", apps=("core_ssh",), folders=("share",), password=None
         )
 
-        result = await restore_backup(
+        await restore_backup(
             core_client, target, restore_addons=["core_ssh"], restore_folders=["share"]
         )
 
@@ -310,234 +430,37 @@ class TestWhatIsRestored:
         restore = supervisor.restores[0]
         assert "password" not in restore
         assert (restore["addons"], restore["folders"]) == (["core_ssh"], ["share"])
-        assert result["safety_backup_id"] is None
 
 
-class TestSafetyBackup:
-    async def test_no_backup_is_made_unless_asked_for(
+class TestNoBackupBeforehand:
+    async def test_a_restore_makes_no_backup(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:
-        """A full backup the user did not ask for takes a retention slot."""
+        """Home Assistant makes none, and a full backup the user did not ask for
+        takes a retention slot."""
         await backup_install.core()
         await backup_install.configure(agent_ids=["backup.local"], password=PASSWORD)
         target = await _core_backup(backup_install)
 
-        result = await restore_backup(core_client, target)
+        await restore_backup(core_client, target)
 
         assert list(await backup_install.listed()) == [target]
         assert backup_install.restarts == 1
-        assert result["safety_backup_id"] is None
-        assert "safety_backup=false" in result["note"]
 
-    @pytest.mark.parametrize(
-        ("supervised", "included", "given"),
-        [
-            pytest.param(
-                True,
-                True,
-                {"restore_addons": ["core_ssh"], "restore_folders": ["share"]},
-                id="supervisor-selection",
-            ),
-            pytest.param(True, True, {}, id="supervisor-database-only"),
-            pytest.param(False, False, {}, id="core-configuration-only"),
-        ],
-    )
-    async def test_safety_backup_holds_what_the_restore_replaces(
-        self,
-        core_client: HomeAssistantClient,
-        backup_install: BackupInstall,
-        supervised: bool,
-        included: bool,
-        given: dict[str, Any],
-    ) -> None:
-        """Configuration, plus the database, apps and folders the restore takes."""
-        if supervised:
-            supervisor = await backup_install.supervisor()
-            target = supervisor.add_backup(
-                "old", database=included, apps=("core_ssh",), folders=("share",)
-            )
-        else:
-            await backup_install.core()
-            target = await _core_backup(backup_install, include_database=included)
-        await backup_install.configure(password=PASSWORD)
-
-        result = await restore_backup(core_client, target, safety_backup=True, **given)
-
-        safety = (await backup_install.listed())[result["safety_backup_id"]]
-        default_agent = "hassio.local" if supervised else "backup.local"
-        assert list(safety["agents"]) == [default_agent]
-        assert safety["agents"][default_agent]["protected"] is True
-        assert safety["name"].startswith("PreRestore_Safety_")
-        assert (safety["homeassistant_included"], safety["database_included"]) == (
-            True,
-            included,
-        )
-        assert [app["slug"] for app in safety["addons"]] == given.get(
-            "restore_addons", []
-        )
-        assert set(given.get("restore_folders", [])) <= set(safety["folders"])
-        if supervised:
-            assert supervisor.operations == ["backup", "restore"]
-        else:
-            assert backup_install.restarts == 1
-
-    async def test_safety_backup_without_default_password_is_refused(
+    async def test_a_refused_restore_names_the_backup(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:
-        """ha-mcp makes no backup without the default password; nothing runs."""
-        await backup_install.core()
-        target = await _core_backup(backup_install, password=None)
-
-        with pytest.raises(ToolError, match="no default backup password"):
-            await restore_backup(core_client, target, safety_backup=True)
-
-        assert list(await backup_install.listed()) == [target]
-        assert backup_install.restarts == 0
-
-    async def test_safety_backup_is_never_an_automatic_backup(
-        self, core_client: HomeAssistantClient, backup_install: BackupInstall
-    ) -> None:
-        """An automatic backup could get the backup being restored deleted.
-
-        Home Assistant's retention trims the automatic backups beyond the
-        configured copies, oldest first, and Home Assistant Cloud keeps a single
-        backup per instance.
-        """
-        await backup_install.core(remote=True)
-        await backup_install.configure(agent_ids=[REMOTE], password=PASSWORD)
-        target = await _core_backup(backup_install)
-
-        result = await restore_backup(core_client, target, safety_backup=True)
-
-        safety = (await backup_install.listed())[result["safety_backup_id"]]
-        assert safety["with_automatic_settings"] is False
-        assert list(safety["agents"]) == ["backup.local"]
-
-    async def test_rejected_restore_names_the_backup_and_its_safety_backup(
-        self, core_client: HomeAssistantClient, backup_install: BackupInstall
-    ) -> None:
-        """A retry makes another safety backup; the error names the first.
-
-        The backup was made with another password than the default one.
-        """
+        """The backup was made with another password than the default one."""
         await backup_install.core()
         await backup_install.configure(password=PASSWORD)
         target = await _core_backup(backup_install, password="an-older-password")
 
         with pytest.raises(ToolError) as exc_info:
-            await restore_backup(core_client, target, safety_backup=True)
+            await restore_backup(core_client, target)
 
-        safety = _new_backup(await backup_install.listed(), target)
-        assert f'"backup_id": "{target}"' in str(exc_info.value)
-        assert f'"safety_backup_id": "{safety["backup_id"]}"' in str(exc_info.value)
-        assert "Home Assistant may be restoring" in str(exc_info.value)
+        assert error_body(exc_info)["backup_id"] == target
+        assert list(await backup_install.listed()) == [target]
         assert backup_install.restarts == 0
-
-    async def test_busy_manager_after_the_safety_backup_names_it(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        backup_install: BackupInstall,
-    ) -> None:
-        """Another backup operation can start between the safety backup and the restore."""
-        supervisor = await backup_install.supervisor()
-        await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old")
-        subscriptions: list[str] = []
-
-        def another_backup_on_the_restores_subscription() -> None:
-            subscriptions.append("subscribe")
-            if len(subscriptions) == 2:
-                supervisor.hold = True
-                hass.async_create_task(
-                    async_get_manager(hass).async_initiate_backup(
-                        agent_ids=["hassio.local"],
-                        include_addons=None,
-                        include_all_addons=False,
-                        include_database=True,
-                        include_folders=None,
-                        include_homeassistant=True,
-                        name="another",
-                        password=None,
-                    ),
-                    eager_start=True,
-                )
-
-        with (
-            before_core_handles(
-                hass,
-                "backup/subscribe_events",
-                another_backup_on_the_restores_subscription,
-            ),
-            pytest.raises(ToolError, match="busy") as exc_info,
-        ):
-            await restore_backup(core_client, target, safety_backup=True)
-
-        safety = _new_backup(await backup_install.listed(), target)
-        assert f'"safety_backup_id": "{safety["backup_id"]}"' in str(exc_info.value)
-        assert supervisor.restores == []
-        supervisor.release()
-        await hass.async_block_till_done()
-
-    @pytest.mark.parametrize(
-        "failed",
-        [
-            pytest.param({"failed_apps": ["core_ssh"]}, id="app"),
-            pytest.param({"failed_folders": ["share"]}, id="folder"),
-        ],
-    )
-    async def test_safety_backup_missing_what_the_restore_replaces_stops_it(
-        self,
-        core_client: HomeAssistantClient,
-        backup_install: BackupInstall,
-        failed: dict[str, list[str]],
-    ) -> None:
-        """Overwriting an app or folder the safety backup lacks could not be undone."""
-        supervisor = await backup_install.supervisor()
-        await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old", apps=("core_ssh",), folders=("share",))
-        for part, names in failed.items():
-            setattr(supervisor, part, names)
-
-        with pytest.raises(ToolError) as exc_info:
-            await restore_backup(
-                core_client,
-                target,
-                safety_backup=True,
-                restore_addons=["core_ssh"],
-                restore_folders=["share"],
-            )
-
-        safety = _new_backup(await backup_install.listed(), target)
-        assert safety["backup_id"] in str(exc_info.value)
-        assert supervisor.restores == []
-
-    async def test_failed_safety_backup_stops_the_restore(
-        self, core_client: HomeAssistantClient, backup_install: BackupInstall
-    ) -> None:
-        supervisor = await backup_install.supervisor()
-        await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old")
-        supervisor.job_error = "No space left on device"
-
-        with pytest.raises(ToolError) as exc_info:
-            await restore_backup(core_client, target, safety_backup=True)
-
-        assert ErrorCode.SERVICE_CALL_FAILED.value in str(exc_info.value)
-        assert supervisor.restores == []
-
-    async def test_failure_before_the_safety_backup_names_no_safety_backup(
-        self, core_client: HomeAssistantClient
-    ) -> None:
-        """Nothing was backed up, so there is no safety backup to point at.
-
-        Without ``backup`` Core does not answer ``backup/details``.
-        """
-        with pytest.raises(ToolError) as exc_info:
-            await restore_backup(core_client, "b1", safety_backup=True)
-
-        assert "Unknown command" in str(exc_info.value)
-        assert "safety_backup_id" not in str(exc_info.value)
 
 
 class TestTheAnswer:
@@ -561,8 +484,7 @@ class TestTheAnswer:
     ) -> None:
         """Home Assistant restarts before it answers a real restore.
 
-        Reporting that as a failure invites a retry: a second safety backup
-        and a second restore.
+        Reporting that as a failure invites a retry: a second restore.
         """
         await backup_install.core()
         await backup_install.configure(password=PASSWORD)
@@ -680,7 +602,7 @@ class TestTheAnswer:
 
         assert backup_install.restarts == 0
 
-    async def test_busy_backup_manager_stops_a_restore_without_safety_backup(
+    async def test_busy_backup_manager_stops_a_restore(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
@@ -741,51 +663,3 @@ class TestHeartbeats:
 
         assert sent >= 3
         assert len(heartbeats.reports) == sent
-
-    async def test_restore_progress_counts_from_the_start_of_the_call(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        backup_install: BackupInstall,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """It never drops below the safety backup's, which started later.
-
-        The safety backup takes 100 seconds of the clock.
-        """
-        supervisor = await backup_install.supervisor()
-        await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old")
-        supervisor.hold = True
-        for module in (backup_snapshot, backup_snapshot_restore):
-            monkeypatch.setattr(module, "BACKUP_MAX_WAIT_S", 1000)
-        refresh_token = hass.auth.async_validate_access_token(core_client.token)
-        assert refresh_token is not None
-
-        with freeze_time("2026-11-01 00:00:00", tick=True) as frozen:
-
-            def pass_100_seconds_then_finish(reports: int) -> None:
-                if reports == 1:
-                    frozen.tick(100)
-                    supervisor.hold = False
-                    supervisor.release()
-
-            heartbeats = Heartbeats(pass_100_seconds_then_finish)
-            # Core takes no token issued after the frozen clock's time.
-            client = HomeAssistantClient(
-                base_url=core_client.base_url,
-                token=hass.auth.async_create_access_token(refresh_token),
-                verify_ssl=False,
-            )
-            try:
-                await restore_backup(
-                    client, target, ctx=heartbeats.context, safety_backup=True
-                )
-            finally:
-                await client.close()
-
-        restore = [
-            p for p, message in heartbeats.reports if "restore" in (message or "")
-        ]
-        assert restore
-        assert min(restore) >= 100

@@ -37,6 +37,7 @@ dependencies = [
     "authlib>=1.9.5",
     "certifi>=2026.10.19",
     "cyclopts>=4.0.0",
+    "email-validator>=2.0.0",
     "exceptiongroup>=1.2.2",
     "griffelib>=2.0.0",
     "httpx2>=2.10.0",
@@ -73,7 +74,7 @@ dependencies = [
     # A vendored bump can raise them automatically; Fast Checks' Core constraint
     # check then fails one that excludes a version either Core pins exactly.
     "httpx[socks]>=0.28.1",
-    "pydantic[email]>=2.13.4",
+    "pydantic>=2.13.4",
     "python-dotenv>=1.2.4",
     "truststore>=0.10.4",
     "ulid-transform>=2.2.9",
@@ -548,6 +549,7 @@ dev = [
     "mutagen==1.48.1",
     "numpy==2.3.2",
     "openai==3.26.0",
+    "paho-mqtt==2.1.0",
     "pygbl==1.2.0",
     "pymicro-vad==1.0.1",
     "pyotp==2.10.0",
@@ -581,7 +583,6 @@ version_toml = ["pyproject.toml:project.version"]
 version_variables = [
     "custom_components/ha_mcp_tools/manifest.json:version",
     "custom_components/ha_mcp_tools/const.py:COMPONENT_VERSION",
-    "src/ha_mcp/tools/tools_filesystem.py:MIN_COMPONENT_VERSION",
 ]
 build_command = """
 pip install uv && uv lock &&

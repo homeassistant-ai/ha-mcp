@@ -1,7 +1,7 @@
 """The approval-response channel's connections, opened as the server's client.
 
-``HomeAssistantSmartMCPServer._apply_tool_security_policies`` binds these to
-the server and hands them to ``ApprovalResponseListener``.
+``gate.build_policy_gate`` binds these to the server and hands them to
+``ApprovalResponseListener``.
 """
 
 from __future__ import annotations

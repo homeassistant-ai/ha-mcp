@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from typing import Any, Literal
+from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 RESOLVE_TIMEOUT = 5.0
 
 
+@no_component_only
 def _matching_entity_id(
-    entries: list[dict[str, Any]], storage_key: str, domain: Literal["scene", "script"]
+    entries: list[dict[str, Any]], storage_key: str, domain: str
 ) -> str | None:
     """UI scenes belong to platform homeassistant; scripts belong to script."""
     platform = "homeassistant" if domain == "scene" else "script"
@@ -96,23 +97,21 @@ async def script_entity_or_warning(
         return None
 
 
-async def lookup_entity_id(
-    client: Any, storage_key: str, domain: Literal["scene", "script"]
-) -> str | None:
-    """One lookup without retry; an unavailable component falls back to the
-    legacy registry reads. None: the registry has no entry for the key. A
+async def lookup_entity_id(client: Any, storage_key: str, domain: str) -> str | None:
+    """One lookup without retry; without a component, Core's own registry
+    reads. None: the registry has no entry for the key. A
     failed registry read raises; no id is constructed."""
     matches = await fetch_entity_lookup_via_component(
-        client, storage_key, domain=domain
+        client, storage_key, domain=domain, config_item=True
     )
     if matches is None:
         return await _core_lookup_entity_id(client, storage_key, domain)
-    return _matching_entity_id(matches, storage_key, domain)
+    return str(matches[0]["entity_id"]) if matches else None
 
 
 @no_component_only
 async def _core_lookup_entity_id(
-    client: Any, storage_key: str, domain: Literal["scene", "script"]
+    client: Any, storage_key: str, domain: str
 ) -> str | None:
     if domain == "script":
         direct = await client.send_websocket_message(
@@ -140,7 +139,7 @@ async def _core_lookup_entity_id(
 async def resolve_entity_id_after_write(
     client: Any,
     storage_key: str,
-    domain: Literal["scene", "script"],
+    domain: str,
     *,
     timeout: float | None = None,
     poll_interval: float = 0.2,
@@ -257,7 +256,7 @@ async def activate_scene(
 async def post_write_entity(
     client: Any,
     storage_key: str,
-    domain: Literal["scene", "script"],
+    domain: str,
     result: dict[str, Any],
     *,
     wait: bool,

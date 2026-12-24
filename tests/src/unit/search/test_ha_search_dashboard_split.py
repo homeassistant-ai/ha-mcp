@@ -77,16 +77,14 @@ async def _storage_dashboard(
     client: HomeAssistantClient, url_path: str, config: dict[str, Any] | None
 ) -> str:
     """Create a storage dashboard (with ``config`` saved, if given); returns its id."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "lovelace/dashboards/create", "url_path": url_path, "title": "Mine"}
     )
-    assert created["success"], created
     if config is not None:
-        saved = await client.send_websocket_message(
+        await client.run_ws_command(
             {"type": "lovelace/config/save", "url_path": url_path, "config": config}
         )
-        assert saved["success"], saved
-    return str(created["result"]["id"])
+    return str(created["id"])
 
 
 async def _automations(hass: HomeAssistant, *aliases: str) -> None:
@@ -287,7 +285,7 @@ class TestDashboardSplitRoute:
 
 
 class TestDashboardSplitPagination:
-    """The merged page is one global score sort across both legs."""
+    """The merged page is one global sort across both legs."""
 
     async def test_pages_are_cut_from_one_window_and_stay_disjoint(
         self,
@@ -316,11 +314,10 @@ class TestDashboardSplitPagination:
         assert second["config_has_more"] is False
         assert second["config_next_offset"] is None
 
-    async def test_equal_score_pages_follow_the_component_sort_key(
+    async def test_pages_follow_the_component_sort_key(
         self, hass: HomeAssistant, client: HomeAssistantClient
     ) -> None:
-        """Pages are cut with the total order that picked the window. The
-        component orders its corpus by ``(-score, sort key)``; on a tie
+        """Pages are cut with the total order that picked the window:
         "scene.kitchen" sorts before "script.kitchen" although the scenes
         bucket comes after scripts, so a bucket-order cut would show the scene
         on both pages and never the script."""
@@ -344,7 +341,10 @@ class TestDashboardSplitPagination:
 
         (scene,) = both["scenes"]
         (script,) = both["scripts"]
-        assert scene["score"] == script["score"]
+        assert (scene["entity_id"], script["entity_id"]) == (
+            "scene.kitchen",
+            "script.kitchen",
+        )
         assert _page(first) == ["scene.kitchen"]
         assert _page(second) == ["script.kitchen"]
         assert first["config_has_more"] is True
@@ -457,7 +457,7 @@ class TestDashboardSplitPartialSemantics:
         client: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """The same count reaches the envelope from the legacy walk: a YAML
+        """The same count reaches the response from the legacy walk: a YAML
         dashboard sends the leg there, and its unparsable file is the one
         config read that fails."""
         await _automations(hass)

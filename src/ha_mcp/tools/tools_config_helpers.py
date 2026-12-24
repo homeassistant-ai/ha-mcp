@@ -1,10 +1,4 @@
-"""
-Configuration management tools for Home Assistant helpers.
-
-This module provides tools for listing, creating, updating, and removing
-Home Assistant helper entities (input_button, input_boolean, input_select,
-input_number, input_text, input_datetime, counter, timer, schedule).
-"""
+"""List, describe, create and update storage and flow helpers."""
 
 import logging
 from typing import Annotated, Any, Literal
@@ -18,7 +12,8 @@ from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
-from .config_entry_backup import helper_backup_id
+from .component_helper_collections import storage_helper_types
+from .config_entry_backup import flow_helper_entry_target, helper_backup_id
 from .config_helpers.core_payload import storage_fields
 from .config_helpers.create import _execute_create_simple_helper
 from .config_helpers.describe import describe_helper_response
@@ -28,11 +23,7 @@ from .config_helpers.registry import (
     _check_name_collision,
     validate_registry_ids,
 )
-from .config_helpers.schemas import (
-    SIMPLE_CONFIG_KEYS_DESCRIPTION,
-    SIMPLE_HELPER_TYPES,
-    StorageHelperType,
-)
+from .config_helpers.schemas import SIMPLE_CONFIG_KEYS_DESCRIPTION
 from .config_helpers.typed_config import _core_schema_context
 from .config_helpers.update import _execute_update_simple_helper
 from .config_helpers.validation import (
@@ -61,9 +52,9 @@ from .tool_hints import read_only_hints, write_hints
 logger = logging.getLogger(__name__)
 
 
-def _paging(limit: int, offset: int) -> dict[str, int | None]:
-    """The paging parameters a call set away from their defaults."""
-    return {"limit": None if limit == 100 else limit, "offset": offset or None}
+def _paging(limit: int | None, offset: int) -> dict[str, int | None]:
+    """The paging parameters a call set."""
+    return {"limit": limit, "offset": offset or None}
 
 
 class HelperConfigTools:
@@ -81,25 +72,20 @@ class HelperConfigTools:
     async def ha_config_list_helpers(
         self,
         helper_type: Annotated[
-            StorageHelperType | Literal["all"] | str,
+            str,
             Field(
-                description=(
-                    "Helper type to list: a storage type (input_boolean, "
-                    "counter, timer, ...), a helper flow Home Assistant lists "
-                    "(template, group, utility_meter, ...), or 'all' for every "
-                    "type in one call."
-                )
+                description="A helper type, or 'all' for every helper. ha_config_list_helpers('all', catalog=True) lists the types."
             ),
         ],
         limit: Annotated[
-            int,
+            int | None,
             Field(
-                default=100,
+                default=None,
                 ge=1,
                 le=500,
-                description="Max helpers to return per page",
+                description="Max helpers to return per page (default 100)",
             ),
-        ] = 100,
+        ] = None,
         offset: Annotated[
             int,
             Field(
@@ -135,8 +121,8 @@ class HelperConfigTools:
             str | None,
             Field(
                 description=(
-                    "describe only: an existing helper (config entry id for "
-                    "flow helpers, entity_id or id otherwise). A flow helper "
+                    "describe only: an existing helper, by its storage id, its "
+                    "config entry id or the entity_id of one of its entities. A flow helper "
                     "returns its options flow's step, whose fields carry the "
                     "current values as `suggested_value`; a storage helper "
                     "adds its stored item under `stored`."
@@ -150,7 +136,8 @@ class HelperConfigTools:
                     "Instead of listing helpers, list the helper types that "
                     "can be created (Home Assistant's Create helper dialog), "
                     "each with its name, categories and whether it is set up "
-                    "by a config flow; helper_type 'all' or one type."
+                    "by a config flow; helper_type 'all' or one type. A "
+                    "storage type outside that dialog returns storage_helper: true."
                 )
             ),
         ] = False,
@@ -170,9 +157,12 @@ class HelperConfigTools:
         `name`, `area_id`, `labels`, ...; null when the registry holds none). A
         rename through the entity registry (ha_set_entity) shows in `entity`, not
         in the stored item. ha_config_set_helper takes `id` or
-        `entity.entity_id`. As ``{type}/list`` does, a storage type
-        lists the helpers created in the UI or API, not YAML ones; `person` adds
-        its YAML persons, each record marked by `source` ("storage" or "config").
+        `entity.entity_id`. `person` adds its YAML persons, each record marked by
+        `source` ("storage" or "config").
+
+        A helper configured in YAML is listed as Home Assistant's Helpers page
+        lists it, by its `entity_id` and `name` with `editable: false`: change it
+        in YAML, not with ha_config_set_helper.
 
         A flow helper is the config entry Home Assistant sends (`entry_id`,
         `title`, `state`, `disabled_by`, ...), with its `options` and the
@@ -180,12 +170,17 @@ class HelperConfigTools:
         integration's options are withheld, marked `options_withheld`.
 
         Without the ha_mcp_tools component, a storage type lists Home
-        Assistant's items without `entity`, with a warning, and flow types and
+        Assistant's items without `entity` or YAML helpers, with a warning, and flow types and
         "all" return COMPONENT_NOT_INSTALLED. With helper_type="all", each
         record carries its own `helper_type`.
 
         Call describe=True before ha_config_set_helper; for a flow helper it
         adds the later_forms Home Assistant declares.
+
+        WHEN NOT TO USE:
+        - A helper's current state: ha_get_state.
+        - Zones: ha_get_zone and ha_set_zone.
+        - Finding entities by name, area or label: ha_search.
 
         EXAMPLES:
         - List all counters: ha_config_list_helpers("counter")
@@ -225,7 +220,7 @@ class HelperConfigTools:
         try:
             helpers, warnings = await helper_records(self._client, helper_type)
             return helpers_response(
-                helper_type, helpers, warnings, offset=offset, limit=limit
+                helper_type, helpers, warnings, offset=offset, limit=limit or 100
             )
         except ToolError:
             raise
@@ -237,7 +232,6 @@ class HelperConfigTools:
                 suggestions=[
                     "Check Home Assistant connection",
                     "Verify WebSocket connection is active",
-                    "Use ha_search(domain_filter='input_*') as alternative",
                 ],
             )
             return (
@@ -260,13 +254,16 @@ class HelperConfigTools:
         # Any other flow call can save, since Core runs the step when a flow
         # opens and on a re-read; an abort cannot.
         skip_fn=lambda kw: bool(kw.get("abort")),
+        id_resolver=flow_helper_entry_target,
     )
     @log_tool_usage
     async def ha_config_set_helper(
         self,
         helper_type: Annotated[
-            StorageHelperType | Literal["config_subentry"] | str,
-            Field(description="Type of helper to create or update."),
+            str,
+            Field(
+                description="A type from ha_config_list_helpers('all', catalog=True), or 'config_subentry'."
+            ),
         ],
         name: Annotated[
             str | None,
@@ -290,8 +287,8 @@ class HelperConfigTools:
                 description=(
                     "The helper's storage id ('my_button'), not the name of its "
                     "entity, or its full entity_id ('input_button.my_button'); "
-                    "for a FLOW helper its config entry id. Omit to create a "
-                    "new helper."
+                    "for a FLOW helper its config entry id or the entity_id of "
+                    "one of its entities. Omit to create a new helper."
                 ),
                 default=None,
             ),
@@ -329,7 +326,7 @@ class HelperConfigTools:
         icon: Annotated[
             str | None,
             Field(
-                description="Material Design Icon (e.g., 'mdi:bell'); '' or ' ' clears it, except a zone's stored icon, which Home Assistant keeps on update as the zone dialog does: it can be changed but not removed. A storage helper's icon goes into its stored config when Home Assistant's schema for the type has an icon field, as the helper's own dialog stores it, and the entity registry is left alone; otherwise (person, tag, or another type without the ha_mcp_tools component) it goes into the entity registry. An icon override in the entity registry is set or cleared with ha_set_entity. Restoring a storage helper's automatic backup also puts back its registry icon, unless the backup predates registry icons being recorded; a flow helper's backup holds no icon, so its restore does not set one",
+                description="Material Design Icon (e.g., 'mdi:bell'); '' or ' ' clears it. A storage helper's icon goes into its stored config when Home Assistant's schema for the type has an icon field, as the helper's own dialog stores it, and the entity registry is left alone; otherwise (person, tag, or another type without the ha_mcp_tools component) it goes into the entity registry. An icon override in the entity registry is set or cleared with ha_set_entity. Restoring a storage helper's automatic backup also puts back its registry icon, unless the backup predates registry icons being recorded; a flow helper's backup holds no icon, so its restore does not set one",
                 default=None,
             ),
         ] = None,
@@ -434,15 +431,13 @@ class HelperConfigTools:
         MUST call ha_get_skill_guide OR refer to your locally installed skills first.
         ``helper-selection.md`` ships under ``skill_content`` by default.
 
-        SIMPLE types, written in one call: input_boolean, input_button,
-        input_select, input_number, input_text, input_datetime, counter, timer, schedule,
-        zone, person, tag.
+        SIMPLE types use a storage collection and are written in one call.
 
         FLOW types: every helper flow Home Assistant lists, read from it at
         call time — template, group, utility_meter, derivative, min_max,
         threshold, integration, statistics, trend, ... and custom helper
         integrations. Creating one runs its config flow; `helper_id` (the
-        config entry id) runs its options flow instead.
+        config entry id, or an entity_id of the helper) runs its options flow instead.
         Do not create `otp` here although Home Assistant lists it: the user sets
         it up in the HA UI, since its secret is a credential they enroll in an
         authenticator app.
@@ -457,7 +452,7 @@ class HelperConfigTools:
         Assistant's selector, label and help text (`suggested_value` on an
         edit; `option_labels` / `field_labels` on a translated select or
         object selector); a menu lists menu_options. Answer with flow_id and
-        config (a form) or menu_choice (a menu); flow_id alone returns the step
+        config (a form) or menu_choice (a menu); without either it returns the step
         again, and flow_id with abort=True ends the flow.
         Without flow_id a new flow starts: menu_choice answers its opening
         menu and config the form after it, so a one-form helper is created or
@@ -472,6 +467,7 @@ class HelperConfigTools:
         retrying.
 
         WHEN NOT TO USE:
+        - A zone: ha_set_zone.
         - An integration that is not a helper: ha_set_integration.
         - Removing a helper: ha_remove_helpers_integrations.
         - Renaming a flow helper's entity, or its registry settings alone:
@@ -525,7 +521,7 @@ class HelperConfigTools:
                 "abort": abort or None,
             }
             async with _core_schema_context(self._client, helper_type, action):
-                if helper_type not in SIMPLE_HELPER_TYPES:
+                if helper_type not in await storage_helper_types(self._client):
                     return await _handle_flow_helper(
                         self._client,
                         helper_type,
@@ -654,5 +650,5 @@ def register_config_helper_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     from ..transforms.component_helpers import ComponentHelperSchemaTransform
 
     register_tool_methods(mcp, HelperConfigTools(client))
-    # Advertises Core's helper fields when the component serves helper writes.
+    # Shows Core's helper fields when the component serves helper writes.
     mcp.add_transform(ComponentHelperSchemaTransform(client))

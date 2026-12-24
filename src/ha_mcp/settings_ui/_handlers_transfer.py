@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, Response
 from .. import settings_transfer as transfer
 from .._version import is_running_in_addon
 from ..config import reset_global_settings
+from ..config_registry import LIVE_FEATURE_FIELDS
 from ..tools.util_helpers import unwrap_service_response
 from ..utils.config_write_lock import get_config_write_lock
 from ..utils.data_paths import get_data_dir
@@ -41,8 +42,6 @@ _TOOLS_SERVICES = {
     "allowed_dirs": ("get_allowed_paths", "set_allowed_paths", "paths"),
     "extra_yaml_keys": ("get_extra_yaml_keys", "set_extra_yaml_keys", "keys"),
 }
-# Settings the running server reads only at start-up.
-_RESTART_DOCUMENTS = {"tools", "features"}
 # Sections whose app-managed fields the app (add-on) keeps as its options.
 _APP_SECTIONS = ("features", "backup")
 # Names what an export left out, as an import's ``skipped`` does.
@@ -299,8 +298,6 @@ async def _write_tools(
     """
     if limits and not limits.allow({"permissions": current}, {"permissions": wanted}):
         raise TransferFailed("access_required", 403)
-    if not await _conditional_writes_supported(server):
-        raise TransferFailed("component_outdated", 409)
     for name, values in wanted.items():
         _, write, key = _TOOLS_SERVICES[name]
         written[name] = [values]
@@ -317,30 +314,20 @@ async def _write_tools(
             raise TransferFailed("invalid_backup", 400)
 
 
-async def _conditional_writes_supported(
-    server: HomeAssistantSmartMCPServer | None,
-) -> bool:
-    """Whether the component's permission setters take ``only_if``.
-
-    The undo depends on it, and a component released before it refuses the
-    argument; its service descriptions say which it is.
-    """
-    services = await _tool_services(server)
-    return all(
-        "only_if" in ((services.get(write) or {}).get("fields") or {})
-        for _, write, _ in _TOOLS_SERVICES.values()
-    )
-
-
 async def _apply_app_options(
     server: HomeAssistantSmartMCPServer | None,
     settings: dict[str, Any],
     limits: ImportLimits | None,
-) -> bool:
-    """Post the app-managed settings to Supervisor; True when any changed."""
+) -> tuple[bool, Collection[str]]:
+    """Post the app-managed settings to Supervisor.
+
+    Returns whether that needs a restart, and the names of the app's options.
+    """
     if not is_running_in_addon() or server is None:
-        return False
+        return False, ()
     live = await _app_options(server, "restore_failed")
+    # A switch saved on the Configuration page may not have reached this process.
+    _supervisor._apply_live_fields(live)
     # Only values the file states: an app export states every app option,
     # and another installation's file states only its overrides.
     changes = {
@@ -354,7 +341,7 @@ async def _apply_app_options(
         and name not in (limits.keep.get(section, ()) if limits else ())
     }
     if not changes:
-        return False
+        return False, live
     if limits:
         old = {
             s: {k: live.get(k) for k in transfer.app_option_fields(s)}
@@ -377,7 +364,7 @@ async def _apply_app_options(
             detail,
         )
         raise TransferFailed("restore_failed", 500, detail)
-    return True
+    return not LIVE_FEATURE_FIELDS.issuperset(changes), live
 
 
 async def _undo(
@@ -466,6 +453,20 @@ async def import_bundle(
         raise
 
 
+def _needs_restart(
+    change: transfer.DocumentChange, app_options: Collection[str]
+) -> bool:
+    """Whether the running server reads what changed only at start-up.
+
+    The app reads ``app_options`` from its options, not from the file.
+    """
+    if change.key != "features":
+        return change.key == "tools"
+    old, new = change.previous or {}, change.written or {}
+    names = (old.keys() | new.keys()) - LIVE_FEATURE_FIELDS - set(app_options)
+    return any(old.get(name) != new.get(name) for name in names)
+
+
 async def _import_transaction(
     server: HomeAssistantSmartMCPServer | None,
     backup: transfer.Backup,
@@ -492,13 +493,14 @@ async def _import_transaction(
                         skipped.append("file_permissions")
                     else:
                         await _write_tools(server, tools, backup.tools, limits, written)
-            app_changed = await _apply_app_options(
-                server, backup.server_settings, limits
-            )
             restored = await _restore_files(
                 backup.server_settings, limits, transfer.GATE_SECTIONS
             )
             changes += [restored] if restored else []
+            # Last, because an undo cannot take these back.
+            restart, app_options = await _apply_app_options(
+                server, backup.server_settings, limits
+            )
         except Exception as err:
             if isinstance(err, TransferFailed):
                 logger.info("Settings import refused (%s)", err.code)
@@ -512,10 +514,10 @@ async def _import_transaction(
                 )
             raise failure from err
     reset_global_settings()
-    changed = {d.key for c in changes for d in c.documents}
     return {
         "success": True,
-        "restart_required": app_changed or bool(changed & _RESTART_DOCUMENTS),
+        "restart_required": restart
+        or any(_needs_restart(d, app_options) for c in changes for d in c.documents),
         "restart": "server",
         "skipped": skipped,
     }

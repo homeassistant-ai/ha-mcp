@@ -7,7 +7,7 @@ case-sensitively and case-insensitively, and for every value a wildcard path
 or a list argument yields.
 """
 
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 
@@ -122,13 +122,6 @@ class TestAllowListIsCaseSensitive:
             ), domain
         assert evaluate("ha_call_service", {"domain": "light"}, policy) == Verdict.ALLOW
 
-    def test_negated_selector_domain_is_not_satisfied_by_a_case_variant(self):
-        policy = _allow_one(
-            "args.selector.domain", "neq", "lock", tool="ha_bulk_control"
-        )
-        args = {"selector": {"domain": "LOCK"}, "action": "unlock"}
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
-
     def test_exact_case_is_approved(self):
         assert (
             evaluate("ha_call_service", _publish("home/bridge"), _allow(MQTT_PUBLISH))
@@ -145,7 +138,7 @@ class TestAllowListIsCaseSensitive:
 
 class TestAllowListWildcardIsUniversal:
     LIGHTS_ONLY = Rule(
-        tool_name="ha_bulk_control",
+        tool_name="ha_example",
         when=[
             Predicate(
                 path="args.operations.*.entity_id",
@@ -156,82 +149,97 @@ class TestAllowListWildcardIsUniversal:
     )
 
     def _ops(self, *entity_ids: str) -> dict:
-        return {"operations": [{"entity_id": e, "action": "on"} for e in entity_ids]}
+        return {
+            "operations": [
+                {"entity_id": e, "domain": "light", "service": "turn_on"}
+                for e in entity_ids
+            ]
+        }
 
     def test_every_target_listed_is_approved(self):
         policy = _allow(self.LIGHTS_ONLY)
         args = self._ops("light.a", "light.b")
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.ALLOW
+        assert evaluate("ha_example", args, policy) == Verdict.ALLOW
 
     def test_one_unlisted_target_needs_approval(self):
         policy = _allow(self.LIGHTS_ONLY)
         args = self._ops("light.a", "lock.front")
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_example", args, policy) == Verdict.REQUIRE_APPROVAL
 
     def test_empty_operations_list_needs_approval(self):
         policy = _allow(self.LIGHTS_ONLY)
         args: dict[str, Any] = {"operations": []}
-        assert evaluate("ha_bulk_control", args, policy) == Verdict.REQUIRE_APPROVAL
+        assert evaluate("ha_example", args, policy) == Verdict.REQUIRE_APPROVAL
 
     def test_an_operation_without_the_field_needs_approval(self):
-        # The unlock carries no ``parameters``; the brightness condition never
+        # The unlock carries no ``data``; the brightness condition never
         # saw it, so it must not approve the batch.
         dim = _allow_one(
-            "args.operations.*.parameters.brightness",
+            "args.operations.*.data.brightness",
             "lt",
             150,
-            tool="ha_bulk_control",
+            tool="ha_example",
         )
         args: dict[str, Any] = {
             "operations": [
                 {
                     "entity_id": "light.a",
-                    "action": "on",
-                    "parameters": {"brightness": 100},
+                    "domain": "light",
+                    "service": "turn_on",
+                    "data": {"brightness": 100},
                 },
-                {"entity_id": "lock.front", "action": "unlock"},
+                {"entity_id": "lock.front", "domain": "lock", "service": "unlock"},
             ]
         }
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.REQUIRE_APPROVAL
-        args["operations"][1]["parameters"] = {"brightness": 120}
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.ALLOW
+        assert evaluate("ha_example", args, dim) == Verdict.REQUIRE_APPROVAL
+        args["operations"][1]["data"] = {"brightness": 120}
+        assert evaluate("ha_example", args, dim) == Verdict.ALLOW
 
     def test_an_operation_with_an_empty_container_needs_approval(self):
-        # ``parameters: {}`` holds nothing for the condition to examine, the
-        # same as leaving ``parameters`` out.
-        dim = _allow_one(
-            "args.operations.*.parameters.*", "lt", 150, tool="ha_bulk_control"
-        )
+        # ``data: {}`` holds nothing for the condition to examine, the
+        # same as leaving ``data`` out.
+        dim = _allow_one("args.operations.*.data.*", "lt", 150, tool="ha_example")
         args: dict[str, Any] = {
             "operations": [
                 {
                     "entity_id": "light.a",
-                    "action": "on",
-                    "parameters": {"brightness": 100},
+                    "domain": "light",
+                    "service": "turn_on",
+                    "data": {"brightness": 100},
                 },
-                {"entity_id": "lock.front", "action": "unlock", "parameters": {}},
+                {
+                    "entity_id": "lock.front",
+                    "domain": "lock",
+                    "service": "unlock",
+                    "data": {},
+                },
             ]
         }
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.REQUIRE_APPROVAL
-        args["operations"][1]["parameters"] = {"brightness": 120}
-        assert evaluate("ha_bulk_control", args, dim) == Verdict.ALLOW
+        assert evaluate("ha_example", args, dim) == Verdict.REQUIRE_APPROVAL
+        args["operations"][1]["data"] = {"brightness": 120}
+        assert evaluate("ha_example", args, dim) == Verdict.ALLOW
 
     def test_exists_needs_the_field_on_every_operation(self):
         has_params = _allow(
             Rule(
-                tool_name="ha_bulk_control",
-                when=[Predicate(path="args.operations.*.parameters", op="exists")],
+                tool_name="ha_example",
+                when=[Predicate(path="args.operations.*.data", op="exists")],
             )
         )
         args: dict[str, Any] = {
             "operations": [
-                {"entity_id": "light.a", "action": "on", "parameters": {}},
-                {"entity_id": "lock.front", "action": "unlock"},
+                {
+                    "entity_id": "light.a",
+                    "domain": "light",
+                    "service": "turn_on",
+                    "data": {},
+                },
+                {"entity_id": "lock.front", "domain": "lock", "service": "unlock"},
             ]
         }
-        assert evaluate("ha_bulk_control", args, has_params) == Verdict.REQUIRE_APPROVAL
-        args["operations"][1]["parameters"] = {}
-        assert evaluate("ha_bulk_control", args, has_params) == Verdict.ALLOW
+        assert evaluate("ha_example", args, has_params) == Verdict.REQUIRE_APPROVAL
+        args["operations"][1]["data"] = {}
+        assert evaluate("ha_example", args, has_params) == Verdict.ALLOW
 
     def test_an_argument_without_the_field_needs_approval(self):
         # A dict fan-out: ``target`` names an area and no entity, so the rule
@@ -246,13 +254,11 @@ class TestAllowListWildcardIsUniversal:
         # A top-level string can itself be a target, so ``args.*.entity_id``
         # cannot skip it; such a rule no longer approves a call with scalar
         # arguments like ha_call_service's domain and service.
-        policy = _allow_one("args.*.entity_id", "eq", "light.a")
-        args = {
-            "domain": "light",
-            "service": "turn_on",
-            "data": {"entity_id": "light.a"},
-        }
-        assert evaluate("ha_call_service", args, policy) == Verdict.REQUIRE_APPROVAL
+        policy = _allow_one("args.*.entity_id", "eq", "light.a", tool="ha_example")
+        args: dict[str, Any] = {"data": {"entity_id": "light.a"}}
+        assert evaluate("ha_example", args, policy) == Verdict.ALLOW
+        args |= {"domain": "light", "service": "turn_on"}
+        assert evaluate("ha_example", args, policy) == Verdict.REQUIRE_APPROVAL
 
     @pytest.mark.parametrize("op,value", [("eq", "light.a"), ("exists", None)])
     def test_a_wildcard_over_a_scalar_is_a_branch_without_values(self, op, value):
@@ -269,31 +275,30 @@ class TestAllowListWildcardIsUniversal:
         # A missing field ends only that branch outside allow mode: the other
         # operation still triggers the gate.
         gate_bright = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_example",
             when=[
-                Predicate(
-                    path="args.operations.*.parameters.brightness", op="gt", value=200
-                )
+                Predicate(path="args.operations.*.data.brightness", op="gt", value=200)
             ],
         )
         args: dict[str, Any] = {
             "operations": [
                 {
                     "entity_id": "light.a",
-                    "action": "on",
-                    "parameters": {"brightness": 250},
+                    "domain": "light",
+                    "service": "turn_on",
+                    "data": {"brightness": 250},
                 },
-                {"entity_id": "lock.front", "action": "unlock"},
+                {"entity_id": "lock.front", "domain": "lock", "service": "unlock"},
             ]
         }
         assert (
-            evaluate("ha_bulk_control", args, Policy(rules=[gate_bright]))
+            evaluate("ha_example", args, Policy(rules=[gate_bright]))
             == Verdict.REQUIRE_APPROVAL
         )
 
     def test_require_approval_list_keeps_any_semantics(self):
         gate_locks = Rule(
-            tool_name="ha_bulk_control",
+            tool_name="ha_example",
             when=[
                 Predicate(
                     path="args.operations.*.entity_id", op="in", value=["lock.front"]
@@ -302,7 +307,7 @@ class TestAllowListWildcardIsUniversal:
         )
         args = self._ops("light.a", "lock.front")
         assert (
-            evaluate("ha_bulk_control", args, Policy(rules=[gate_locks]))
+            evaluate("ha_example", args, Policy(rules=[gate_locks]))
             == Verdict.REQUIRE_APPROVAL
         )
 
@@ -437,43 +442,3 @@ class TestAllowListDispatch:
     def test_unknown_effect_is_rejected_by_validation(self):
         with pytest.raises(ValueError):
             Policy.model_validate({"rule_effect": "Allow"})
-
-
-class TestAllowListSelectorCalls:
-    """A selector resolves its targets inside the tool, after the gate."""
-
-    SELECTOR_CALL: ClassVar[dict] = {"selector": {"domain": "light"}, "action": "on"}
-
-    def test_operations_rule_cannot_approve_a_selector_call(self):
-        # ``args.*`` reaches the selector dict too, so ``exists`` holds for
-        # it; the rule still cannot see the targets the selector resolves to.
-        rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.*", op="exists")],
-        )
-        assert (
-            evaluate("ha_bulk_control", self.SELECTOR_CALL, _allow(rule))
-            == Verdict.REQUIRE_APPROVAL
-        )
-
-    def test_selector_field_rule_approves_a_selector_call(self):
-        rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.selector.domain", op="eq", value="light")],
-        )
-        assert (
-            evaluate("ha_bulk_control", self.SELECTOR_CALL, _allow(rule))
-            == Verdict.ALLOW
-        )
-
-    def test_a_later_selector_field_rule_still_approves(self):
-        operations_rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.*", op="exists")],
-        )
-        selector_rule = Rule(
-            tool_name="ha_bulk_control",
-            when=[Predicate(path="args.selector.domain", op="eq", value="light")],
-        )
-        policy = _allow(operations_rule, selector_rule)
-        assert evaluate("ha_bulk_control", self.SELECTOR_CALL, policy) == Verdict.ALLOW

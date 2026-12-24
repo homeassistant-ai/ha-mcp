@@ -14,7 +14,8 @@ from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import apply_hidden_penalty
 from ...visibility.resolver import load_hidden_set
 from ..coercion import parse_string_list_param
-from ..component_advice import COMPONENT_INSTALL_HINT
+from ..component_advice import component_unusable_warning
+from ..component_api import ComponentCaps
 from ..component_devices import device_areas, device_list_reply, entity_area
 from ..component_registries import registry_list_reply
 from ..helpers import (
@@ -33,8 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 # The documented per-record entity surface (result_fields= "Available keys").
-# Both legacy entity paths emit exactly these; the component path is trimmed
-# to them in _shape_component_search_response.
+# Both legacy entity paths emit exactly these.
 _ENTITY_RECORD_KEYS = (
     "entity_id",
     "friendly_name",
@@ -46,11 +46,10 @@ _ENTITY_RECORD_KEYS = (
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
-# (issue #1813 C1). Emitted per entity ONLY when named in result_fields — the
-# default record shape stays the six _ENTITY_RECORD_KEYS. The component search
-# already computes these per hit (its area/floor/labels/aliases registry join);
-# the legacy path joins them from the registries on demand
-# (SearchTools._fetch_entity_enrichment). Ordered so a projected record lists them
+# (issue #1813 C1). Emitted per entity ONLY when named in result_fields. The route
+# without the component joins them from the registries on demand
+# (SearchTools._fetch_entity_enrichment); the component returns labels and aliases as
+# the entity registry holds them. Ordered so a projected record lists them
 # consistently regardless of the caller's result_fields order.
 _ENRICHMENT_FIELDS: tuple[str, ...] = ("area", "floor", "labels", "aliases")
 
@@ -63,10 +62,6 @@ _MEMBERSHIP_FIELDS: tuple[str, ...] = ("is_group", "member_entity_ids")
 # attribute). Only the component can ask Core for it, so a record carries it
 # on the component path alone.
 _COMPOSED_NAME_FIELD = "name"
-# A search without a current component sees less (an entity only by its id,
-# legacy friendly_name and aliases), so a search that finds nothing may be one
-# the component would have answered.
-_NO_COMPONENT_EMPTY_SEARCH_HINT = f"No ha_mcp_tools component detected, so this search saw less. {COMPONENT_INSTALL_HINT}"
 _COMPOSED_NAME_UNAVAILABLE = (
     "name was requested, but the ha_mcp_tools component did not serve this "
     "search and only it can ask Home Assistant for an entity's composed name; "
@@ -77,7 +72,7 @@ _COMPOSED_NAME_UNAVAILABLE = (
 def _composed_name_notes(
     *,
     name_served: bool,
-    component_installed: bool,
+    caps: ComponentCaps | None,
     name_requested: bool,
     nothing_found: bool,
 ) -> list[str]:
@@ -85,21 +80,23 @@ def _composed_name_notes(
 
     ``name_served`` is true when the component answered; nothing is missing
     then. Otherwise a requested ``name`` says only the component composes it,
-    and a search that found nothing without a component says to install it.
+    and a search that found nothing without a current component says to install or
+    update it: it saw an entity only by its id, legacy friendly_name and aliases.
     """
     if name_served:
         return []
     notes: list[str] = []
     if name_requested:
         notes.append(_COMPOSED_NAME_UNAVAILABLE)
-    if nothing_found and not component_installed:
-        notes.append(_NO_COMPONENT_EMPTY_SEARCH_HINT)
+    if nothing_found and (caps is None or caps.outdated):
+        notes.append(component_unusable_warning(caps, "this search saw less"))
     return notes
 
 
-# Every field name result_fields= accepts — base record keys plus opt-in
-# enrichment and membership keys. Unknown names are rejected up front rather
-# than silently projecting to empty records.
+# ha_search's own field names for result_fields= — base record keys plus
+# opt-in enrichment and membership keys. Without the component any other name
+# is rejected up front rather than silently projecting to empty records; with
+# it, any other name is a field of Core's entity registry record.
 _ALLOWED_RESULT_FIELDS: frozenset[str] = (
     frozenset(_ENTITY_RECORD_KEYS)
     | frozenset(_ENRICHMENT_FIELDS)
@@ -108,14 +105,28 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
-def _validate_result_field_names(parsed: list[str] | None) -> None:
+# With the component every other name is a field of Core's registry record. Home
+# Assistant's own searches give an order, so no score or match_type.
+_COMPONENT_RESULT_FIELDS = frozenset(
+    {*_ENTITY_RECORD_KEYS[:4], _COMPOSED_NAME_FIELD, *_MEMBERSHIP_FIELDS}
+)
+
+
+def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
+    """The requested names that are not keys of the component's records, which it
+    checks as fields of Home Assistant's entity registry record."""
+    return [f for f in parsed_result_fields or () if f not in _COMPONENT_RESULT_FIELDS]
+
+
+def _validate_result_field_names(
+    parsed: list[str] | None, *, allow_registry_fields: bool = False
+) -> None:
     """Reject unknown ``result_fields`` names with the standard validation error.
 
-    ``result_fields`` now drives area/floor/labels/aliases enrichment (issue #1813
-    C1), so an unrecognised name is a hard error rather than a silently-empty
-    projection: the server must know which fields to compute. Empty is rejected too
-    (omit the parameter for full records). Called once in ``ha_search`` so both the
-    component and legacy serving paths share one contract.
+    An unrecognised name is an error, not a silently empty projection. Empty is rejected too
+    (omit the parameter for full records). With ``allow_registry_fields`` (the
+    component serves the search) a name ha_search does not know is a field of
+    Core's entity registry record, which the component checks.
     """
     if parsed is None:
         return
@@ -127,12 +138,16 @@ def _validate_result_field_names(parsed: list[str] | None) -> None:
                 parameter="result_fields",
             )
         )
+    if allow_registry_fields:
+        return
     unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
     if unknown:
         raise_tool_error(
             create_validation_error(
                 f"Unknown result_fields: {unknown}. "
-                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.",
+                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of "
+                "Home Assistant's entity registry record need a current "
+                "ha_mcp_tools component.",
                 parameter="result_fields",
             )
         )
@@ -142,8 +157,7 @@ def _requested_enrichment(parsed_result_fields: list[str] | None) -> tuple[str, 
     """The enrichment fields named in ``result_fields``, in canonical order.
 
     Empty when ``result_fields`` is unset or names only base record keys — the
-    signal that no enrichment work (component key retention or a legacy registry
-    join) is needed, keeping the default search path cost-free.
+    signal that no registry join is needed.
     """
     if not parsed_result_fields:
         return ()
@@ -250,12 +264,10 @@ def _entity_enrichment_fields(
 ) -> dict[str, Any]:
     """Compute the requested enrichment fields for one entity from registry data.
 
-    Mirrors the component's ``_registry_enrichment`` so the legacy and
-    component-served ``result_fields`` values agree: device-inherited area/labels
-    (the entity's own value wins, else the device's direct-or-parent effective
-    area), area→floor resolution, and
-    label id→name (falling back to the id when a label has no name). ``aliases``
-    pass through from the registry entry. Only the requested keys are returned.
+    Device-inherited area/labels (the entity's own value wins, else the device's
+    direct-or-parent effective area), area→floor resolution, and label id→name
+    (falling back to the id when a label has no name). ``aliases`` pass through
+    from the registry entry. Only the requested keys are returned.
 
     String aliases only: HA core's aliases can carry the COMPUTED_NAME sentinel,
     which serializes as ``null`` over the WS registry read; a blind ``str()`` would
@@ -575,8 +587,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
         one ``config/entity_registry/get_entries`` gives each id's aliases + area_id
         + label ids + device_id, and the area/floor/label registry lists resolve
         those ids to NAMES (the device registry supplies device-inherited
-        area/labels, matching the component's ``_registry_enrichment``). Only the
-        registries a requested field actually needs are fetched — an aliases-only
+        area/labels). Only the registries a requested field actually needs are
+        fetched — an aliases-only
         request skips the four registry list reads, and a caller that already
         holds the registry entries (the area-mode haystack fetch) passes them as
         ``prefetched_entries`` so no second ``get_entries`` round-trip is made.

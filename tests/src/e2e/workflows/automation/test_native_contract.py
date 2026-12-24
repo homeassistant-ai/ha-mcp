@@ -49,14 +49,13 @@ async def _registry_disable(ha_client: Any, entity_id: str) -> None:
     ha_set_entity refuses to registry-disable an automation, so this goes
     through Core's registry command directly.
     """
-    reply = await ha_client.send_websocket_message(
+    await ha_client.run_ws_command(
         {
             "type": "config/entity_registry/update",
             "entity_id": entity_id,
             "disabled_by": "user",
         }
     )
-    assert reply.get("success") is True, reply
 
     async def _state_gone() -> bool:
         states = await ha_client.get_states()
@@ -386,7 +385,7 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
     """The automation_config bridge finds Core's validator on this Core: a
     missing one would answer ``unavailable`` and every write would fall back
     to Core's REST answer without the bridge."""
-    reply = await ha_client.send_websocket_message(
+    reply = await ha_client.run_ws_command(
         {
             "type": "ha_mcp_tools/automation_config",
             "action": "validate",
@@ -396,9 +395,8 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
             },
         }
     )
-    assert reply.get("success") is True, reply
-    assert reply["result"]["status"] == "failed_triggers", reply
-    assert "Invalid trigger 'battery.low' specified" in reply["result"]["error"], reply
+    assert reply["status"] == "failed_triggers", reply
+    assert "Invalid trigger 'battery.low' specified" in reply["error"], reply
 
 
 async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> None:
@@ -417,11 +415,10 @@ async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> No
             got = await mcp.call_tool_success(
                 "ha_config_get_automation", {"entity_id": entity_id}
             )
-            core = await ha_client.send_websocket_message(
+            core = await ha_client.run_ws_command(
                 {"type": "config/entity_registry/get", "entity_id": entity_id}
             )
-            assert core.get("success") is True, core
-            assert set(got["entity"]) == set(core["result"]), (got, core)
+            assert set(got["entity"]) == set(core), (got, core)
             assert {"aliases", "capabilities"} <= set(got["entity"]), got
         finally:
             await _remove(mcp_client, config_id)
@@ -501,9 +498,11 @@ async def test_blueprint_change_that_breaks_an_automation_is_reported(
             assert got["validation"]["status"] == "failed_blueprint", got
             assert "Missing input" in (got["validation"]["error"] or ""), got
             # Core holds only an unavailable placeholder for it, whose
-            # reference readers answer empty sets; the read says the
-            # references are unavailable rather than listing none.
-            assert got["references"] is None, got
+            # reference readers answer empty sets; the read names the
+            # blueprint and warns that it is all there is.
+            # Only the component can name the blueprint of what did not load.
+            expected = {"blueprint": path} if component_surface_available() else None
+            assert got["references"] == expected, got
             assert got["warnings"], got
         finally:
             # Home Assistant refuses to delete a blueprint an automation uses.

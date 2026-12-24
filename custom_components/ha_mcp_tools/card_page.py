@@ -60,6 +60,16 @@ _SETTLE_TIMER_ROUNDS = 100
 # A built-in card whose editor every frontend loads: the page proves with it
 # that the frontend's card editor works.
 _PROBE_TYPE = "entities"
+# Every page loads this first: it installs the frontend's ``Intl`` polyfills.
+_INTL = "src/common/datetime/resolve-time-zone.ts"
+LOCALIZE = "src/common/translations/localize.ts"
+# The source files of the frontend modules the dashboard page loads.
+_SOURCES = {
+    "create": "src/panels/lovelace/create-element/create-card-element.ts",
+    "root": "src/panels/lovelace/hui-root.ts",
+    "editor": "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts",
+    "localize": LOCALIZE,
+}
 
 _PAGE_JS = (
     DOM_JS
@@ -95,6 +105,12 @@ function __watch(c) {
     c.getConfigElement.__watched = true;
   }
 }
+function __computeLocalize(module, language, strings) {
+  var exported = req(String(module));
+  var compute = Object.keys(exported).map(function (k) { return exported[k]; }).filter(
+    function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
+  return compute(document.createElement('div'), language, { [language]: strings });
+}
 function __errorCard(el, thrown, defined) {
   return { message: el._config ? String(el._config.message) : '',
     exception: thrown ? String(thrown.name) : null, defined: defined };
@@ -125,6 +141,7 @@ function page(op, p) {
       return {};
     }
     if (op === 'require') { req(String(p)); return {}; }
+    if (op === 'call') return { value: globalThis[p.name](p.argument) };
     if (op === 'pump') {
       var fs = __timers; __timers = [];
       fs.forEach(function (f) { try { f(); } catch (e) {} });
@@ -161,10 +178,7 @@ function page(op, p) {
     if (op === 'editors') {
       // The frontend's card editor, and its localize over its own English strings.
       req(String(p.editor));
-      var strings = req(String(p.localize));
-      var compute = Object.keys(strings).map(function (k) { return strings[k]; }).filter(
-        function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
-      compute(document.createElement('div'), 'en', { en: JSON.parse(__static(p.strings)) }).then(
+      __computeLocalize(p.localize, 'en', JSON.parse(__static(p.strings))).then(
         function (localize) { __hass = { localize: localize, language: 'en', locale: { language: 'en' },
           states: {} }; });
       return {};
@@ -305,7 +319,57 @@ def _error_card(value: dict[str, Any] | None) -> ErrorCard | None:
     return ErrorCard(str(value["message"]), value["exception"], value["defined"])
 
 
-class CardPage(JsRuntime):
+class FrontendPage(JsRuntime):
+    """A page of the installed frontend that its own modules load into."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__("page", _PAGE_JS)
+        self.build = build
+        self._static = build._dir.parent / "static"
+
+    def _start(self, dom: str, sources: dict[str, str], memory: int) -> dict[str, str]:
+        """Boot the page with the frontend's ``Intl``; the module of each source
+        file in ``sources``, by its key there."""
+        self._context_call("set_memory_limit", memory)
+        self._context_call("add_callable", "__chunk", self.build._chunk_source)
+        self._context_call("add_callable", "__static", self._static_file)
+        found = {
+            k: self.build.module_at(s) for k, s in {"intl": _INTL, **sources}.items()
+        }
+        modules = {k: v for k, v in found.items() if v is not None}
+        if missing := sorted(found.keys() - modules.keys()):
+            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
+        for step, payload in (
+            ("eval", dom),
+            ("boot", None),
+            ("require", modules["intl"]),
+        ):
+            self._run(step, payload)
+        self._settle_page()
+        return modules
+
+    def _static_file(self, url: str) -> str | None:
+        path = url.split("://", 1)[-1]
+        path = path[path.find("/") :] if "://" in url else path
+        path = path.split("?", 1)[0]
+        if not path.startswith("/static/"):
+            return None
+        target = (self._static / path[len("/static/") :]).resolve()
+        if not target.is_relative_to(self._static.resolve()) or not target.is_file():
+            return None
+        return target.read_text(encoding="utf-8")
+
+    def _run(self, op: str, payload: Any) -> Any:
+        answer = self._js(op, payload)
+        if "error" in answer:
+            raise ValueError(answer["error"])
+        return answer.get("value")
+
+    def _settle_page(self, seconds: float = _SETTLE_SECONDS) -> None:
+        self._settle(seconds, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)
+
+
+class CardPage(FrontendPage):
     """The frontend's card modules and a dashboard's resource files in one page."""
 
     def __init__(
@@ -316,9 +380,7 @@ class CardPage(JsRuntime):
         types: frozenset[str],
     ) -> None:
         """``types``: the built-in card types to load before any resource runs."""
-        super().__init__("page", _PAGE_JS)
-        self.build = build
-        self._static = build._dir.parent / "static"
+        super().__init__(build)
         self.skipped: dict[Path, str] = {}
         self.types = types | {_PROBE_TYPE}
         # Configs a card or its editor did not answer for: not run again.
@@ -335,27 +397,7 @@ class CardPage(JsRuntime):
             raise
 
     def _prepare(self, dom: str, resources: list[tuple[Path, bool]]) -> EditorHeadings:
-        self._context_call("set_memory_limit", PAGE_MEMORY)
-        self._context_call("add_callable", "__chunk", self.build._chunk_source)
-        self._context_call("add_callable", "__static", self._static_file)
-        markers = {
-            "intl": ("__haNativeTimeZone",),
-            "create": ('"entity-button"', '"alarm-panel":()=>'),
-            "root": (')("hui-root")',),
-            "editor": (')("hui-card-element-editor")',),
-            "localize": ("_localizationCache", "Translation error: "),
-        }
-        modules = {k: self.build.module_containing(*m) for k, m in markers.items()}
-        if None in modules.values():
-            missing = [k for k, v in modules.items() if v is None]
-            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
-        for step, payload in (
-            ("eval", dom),
-            ("boot", None),
-            ("require", modules["intl"]),
-        ):
-            self._run(step, payload)
-        self._settle_page()
+        modules = self._start(dom, _SOURCES, PAGE_MEMORY)
         host = self._run("host", {"create": modules["create"], "root": modules["root"]})
         if not all(host.values()):
             raise ValueError(f"the frontend's card creation did not load: {host}")
@@ -577,23 +619,6 @@ class CardPage(JsRuntime):
             (str(exception[0]), str(exception[1])) if exception else None,
         ), None
 
-    def _static_file(self, url: str) -> str | None:
-        path = url.split("://", 1)[-1]
-        path = path[path.find("/") :] if "://" in url else path
-        path = path.split("?", 1)[0]
-        if not path.startswith("/static/"):
-            return None
-        target = (self._static / path[len("/static/") :]).resolve()
-        if not target.is_relative_to(self._static.resolve()) or not target.is_file():
-            return None
-        return target.read_text(encoding="utf-8")
-
-    def _run(self, op: str, payload: Any) -> Any:
-        answer = self._js(op, payload)
-        if "error" in answer:
-            raise ValueError(answer["error"])
-        return answer.get("value")
-
     def _run_jobs(self, seconds: float) -> None:
         """Run the page's queued promises, not its timers (cards' own)."""
         deadline = time.monotonic() + seconds
@@ -614,6 +639,3 @@ class CardPage(JsRuntime):
 
     def _settle_step(self) -> None:
         self._limit_loading()
-
-    def _settle_page(self, seconds: float = _SETTLE_SECONDS) -> None:
-        self._settle(seconds, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)

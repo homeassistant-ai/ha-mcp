@@ -36,8 +36,7 @@ MIGRATING = (
 def _oldest_state_reason(status: dict[str, Any], start_ts: float) -> list[str]:
     """The recorder's oldest state and purge settings, when the window starts before it."""
     oldest = status["oldest_state"]
-    # A component released before the field came answers without it.
-    if status.get("migration_in_progress"):
+    if status["migration_in_progress"]:
         return [MIGRATING]
     if oldest is None:
         return ["The recorder holds no states."]

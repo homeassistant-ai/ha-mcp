@@ -620,8 +620,8 @@ class TestToolAnnotations:
             func = tool["function"].lower()
             # If it has only get/list/search patterns and destructiveHint, that's suspicious
             if not any(pattern in func for pattern in destructive_patterns):
-                # Exception: ha_call_service and ha_bulk_control are correctly destructive
-                if func not in ["ha_call_service", "ha_bulk_control"]:
+                # Exception: ha_call_service is correctly destructive
+                if func != "ha_call_service":
                     suspicious.append(f"{tool['file']}:{tool['function']}")
 
         # This is a warning, not a hard failure - some tools might legitimately be destructive

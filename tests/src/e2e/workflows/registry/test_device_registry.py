@@ -328,6 +328,13 @@ class TestDeviceGet:
         device = get_data["device"]
         assert "entities" in device, "Device should contain its entities"
         assert "linked_devices" in device, "Device should list its linked devices"
+        # What the device page shows beside the registry row.
+        assert "related" in device, get_data.get("warnings")
+        assert set(device["device_automations"]) == {
+            "triggers",
+            "conditions",
+            "actions",
+        }, get_data.get("warnings")
         assert device.get("id") == device_id, "Device ID mismatch"
 
         # Verify device structure
@@ -383,13 +390,11 @@ async def test_core_2026_9_child_devices_inherit_parent_area(mcp_client, ha_clie
             {
                 "query": child_entity_id,
                 "domain_filter": "switch",
-                "exact_match": True,
-                "result_fields": ["area"],
+                "area_filter": "living_room",
+                "result_fields": ["entity_id"],
             },
         )
-        assert any(row.get("area") == "Living Room" for row in search["entities"]), (
-            search
-        )
+        assert {"entity_id": child_entity_id} in search["entities"], search
 
         single = await mcp.call_tool_success("ha_get_device", {"device_id": child_id})
         assert single["device"]["id"] == child_id

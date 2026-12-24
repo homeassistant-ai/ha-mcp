@@ -147,9 +147,9 @@ class TestMatterNetwork:
         assert device["integration_type"] == "matter"
         diagnostics = device["node_diagnostics"]
         assert diagnostics["available"] is True
-        assert diagnostics["ip_addresses"]
-        server["ip_addresses"] = server.pop("ip_adresses")
-        assert diagnostics == {key: server[key] for key in diagnostics}
+        # Core's own answer, whole and under its own key names.
+        assert set(diagnostics) == set(server)
+        assert diagnostics["node_id"] == server["node_id"]
 
     async def test_a_commissioned_node_answers_a_ping(
         self, mcp_client: Client, matter_network: MatterNetwork

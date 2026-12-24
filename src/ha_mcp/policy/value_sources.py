@@ -30,10 +30,6 @@ VALUE_SOURCE_REGISTRY: dict[tuple[str, str], str] = {
     ("ha_call_service", "args.domain"): "ha_domains",
     ("ha_call_service", "args.service"): "ha_services",
     ("ha_call_service", "args.entity_id"): "ha_entities",
-    # Bulk-control mirrors call_service's arg shape per item, but the
-    # outer wrapper takes a list — the predicate language can't reach
-    # into list items today, so no registry entries here. Free-text
-    # fallback still works.
     ("ha_set_entity", "args.entity_id"): "ha_entities",
     ("ha_get_state", "args.entity_id"): "ha_entities",
     ("ha_get_entity", "args.entity_id"): "ha_entities",

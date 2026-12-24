@@ -28,6 +28,7 @@ from haos_runtime import (
 )
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.cleanup import CleanupSteps
 
 logger = logging.getLogger(__name__)
 
@@ -209,8 +210,6 @@ class TestBackupTools:
         This test validates that restore properly checks for backup existence
         and provides helpful error messages, WITHOUT actually performing a restore.
 
-        Marked as slow because we test the safety backup creation flow.
-
         TODO: Actual restore testing would be valuable but tricky to implement.
         Would need to verify system state before/after restore, handle HA restart,
         and ensure test environment can recover. See GitHub wiki tech debt section.
@@ -321,7 +320,52 @@ class TestBackupTools:
             assert "update_backup_settings" not in data, data
             assert not settings_warnings, data
 
+        # What create and configure take. Supervisor's local storage and Core's
+        # are each named by their own agent.
+        assert data["backup_settings"]["create_backup"], data
+        local = "hassio.local" if is_haos_backend_selected() else "backup.local"
+        assert local in [where["agent_id"] for where in data["locations"]], data
+        assert ("default_backup_mount" in data) is is_haos_backend_selected(), data
+
         logger.info(f"✅ Snapshot list returned {data['count']} backup(s)")
+
+    async def test_automatic_backup_settings_are_changed(self, mcp_client):
+        """Each backend's route to Core's settings, and with a Supervisor to its
+        default backup location, accepts the change, not only the read."""
+        call = {"scope": "snapshot", "action": "configure"}
+        async with MCPAssertions(mcp_client) as mcp:
+            listing = await mcp.call_tool_success(
+                "ha_manage_backup", {"scope": "snapshot", "action": "list"}
+            )
+            before = listing["backup_settings"]["create_backup"]["include_database"]
+            try:
+                changed = await mcp.call_tool_success(
+                    "ha_manage_backup",
+                    {
+                        **call,
+                        "backup_settings": {
+                            "create_backup": {"include_database": not before}
+                        },
+                    },
+                )
+                create = changed["backup_settings"]["create_backup"]
+                assert create["include_database"] is not before
+            finally:
+                with CleanupSteps() as cleanup, cleanup.step():
+                    await mcp.call_tool_success(
+                        "ha_manage_backup",
+                        {
+                            **call,
+                            "backup_settings": {
+                                "create_backup": {"include_database": before}
+                            },
+                        },
+                    )
+            if is_haos_backend_selected():
+                local = await mcp.call_tool_success(
+                    "ha_manage_backup", {**call, "default_backup_mount": ""}
+                )
+                assert local["default_backup_mount"] is None
 
     async def test_backup_config_password_retrieval(self, mcp_client):
         """

@@ -5,11 +5,16 @@ from typing import Any, Literal, NoReturn, cast
 
 from ..errors import ErrorCode, create_error_response
 from .component_advice import COMPONENT_INSTALL_HINT, component_unusable_warning
-from .component_api import ask_component, component_failed, get_component_caps
+from .component_api import (
+    ComponentCaps,
+    ask_component,
+    component_failed,
+    get_component_caps,
+)
 from .helpers import raise_core_refusal, raise_tool_error
 
-TRACE_CONTEXT_COMMAND = "ha_mcp_tools/trace_context"
-TRACE_CONTEXT_CAPABILITY = "trace_context"
+_TRACE_CONTEXT = "trace_context"
+TRACE_CONTEXT_COMMAND = f"ha_mcp_tools/{_TRACE_CONTEXT}"
 
 
 @dataclass(frozen=True)
@@ -47,16 +52,17 @@ async def _component_context(
 ) -> _ComponentContext | None:
     """Match a context in Core's live trace store through the component.
 
-    Returns None when the component is absent or did not answer, so the caller
-    uses Core's own ``trace/contexts`` lookup. A reply with no match is
-    authoritative: the component scanned every stored trace in process.
+    Returns None when no component answers (or it fails with
+    ``legacy_component_fallback`` on), so the caller uses Core's own
+    ``trace/contexts`` lookup. A reply with no match is authoritative: the
+    component scanned every stored trace in process.
     """
     message = {"context_id": context_id}
     if domain is not None:
         message["domain"] = domain
     if item_id is not None:
         message["item_id"] = item_id
-    payload = await ask_component(client, TRACE_CONTEXT_CAPABILITY, **message)
+    payload = await ask_component(client, _TRACE_CONTEXT, **message)
     if payload is None or payload.get("available") is False:
         return None
     parsed = _component_payload(payload)
@@ -175,7 +181,7 @@ async def _core_context_trace(
             domain,
             item_id,
             0,
-            installed=await get_component_caps(client) is not None,
+            caps=await get_component_caps(client),
         )
     return ContextTraceMatch(
         run_id=str(entry["run_id"]),
@@ -241,7 +247,7 @@ async def _core_global_context(
             context_id,
             0,
             domain,
-            installed=await get_component_caps(client) is not None,
+            caps=await get_component_caps(client),
         )
     run_id = str(entry["run_id"])
     entry_domain = entry["domain"]
@@ -277,7 +283,7 @@ def _raise_global_context_not_found(
     domain: str | None = None,
     *,
     component_checked: bool = False,
-    installed: bool = False,
+    caps: ComponentCaps | None = None,
 ) -> NoReturn:
     """Raise the structured not-found for an unresolvable global context id."""
     if component_checked:
@@ -286,9 +292,12 @@ def _raise_global_context_not_found(
             f"The ha_mcp_tools component checked {checked_scope} in its trace store and found no match",
             "Verify the context id is the one you copied from the run",
         ]
-    elif installed:
+    elif caps is not None:
         suggestions = [
-            "Pass the run's own context id. Core has no matching trace in its store."
+            component_unusable_warning(
+                caps, "triggering (parent) contexts were not searched"
+            ),
+            "Pass the run's own context id. Core has no matching trace in its store.",
         ]
     else:
         suggestions = [
@@ -316,7 +325,7 @@ def _raise_context_not_found(
     scanned: int,
     *,
     component_checked: bool = False,
-    installed: bool = False,
+    caps: ComponentCaps | None = None,
 ) -> NoReturn:
     """Raise the structured not-found for an unresolvable context id."""
     if component_checked:
@@ -326,9 +335,12 @@ def _raise_context_not_found(
             "Verify the context id is the one you copied from the run",
             "Use ha_get_automation_traces(entity_id=...) without context_id to list recent traces",
         ]
-    elif installed:
+    elif caps is not None:
         suggestions = [
-            "Pass the run's own context id. Core has no matching trace in its store."
+            component_unusable_warning(
+                caps, "triggering (parent) contexts were not searched"
+            ),
+            "Pass the run's own context id. Core has no matching trace in its store.",
         ]
     else:
         suggestions = [

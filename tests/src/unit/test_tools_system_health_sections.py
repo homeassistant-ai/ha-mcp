@@ -23,7 +23,11 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
@@ -212,11 +216,11 @@ async def test_zha_network_full_returns_zhas_whole_device(
     await _set_up_zha(hass)
     tools = SystemTools(component_core_client)
 
-    native = await component_core_client.send_websocket_message({"type": "zha/devices"})
+    native = await component_core_client.run_ws_command({"type": "zha/devices"})
     summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
     full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
 
-    assert full["devices"] == native["result"]
+    assert full["devices"] == native
     assert full["config_entry"] == summary["config_entry"]
     summary_device = next(d for d in summary["devices"] if d["ieee"] == IEEE)
     full_device = next(d for d in full["devices"] if d["ieee"] == IEEE)
@@ -233,12 +237,12 @@ async def test_without_the_component_the_full_zha_view_keeps_whole_devices(
     await _health(hass)
     await _set_up_zha(hass)
 
-    native = await core_client.send_websocket_message({"type": "zha/devices"})
+    native = await core_client.run_ws_command({"type": "zha/devices"})
     result = await SystemTools(core_client).ha_get_system_health(
         include="zha_network_full"
     )
 
-    assert result["zha_network"]["devices"] == native["result"]
+    assert result["zha_network"]["devices"] == native
 
 
 @pytest.mark.parametrize("include", ["zha_network", "zha_network_full"])
@@ -248,7 +252,7 @@ async def test_a_large_zha_network_says_how_much_of_it_is_shown(
     """An agent must not take a capped device list for the whole network."""
     await _health(hass)
     await _set_up_zha(hass, extra_devices=60)
-    native = await component_core_client.send_websocket_message({"type": "zha/devices"})
+    native = await component_core_client.run_ws_command({"type": "zha/devices"})
 
     zha = (
         await SystemTools(component_core_client).ha_get_system_health(include=include)
@@ -256,7 +260,7 @@ async def test_a_large_zha_network_says_how_much_of_it_is_shown(
 
     assert zha["truncated"] is True
     assert zha["count"] == len(zha["devices"]) < zha["total_count"]
-    assert zha["total_count"] == len(native["result"])
+    assert zha["total_count"] == len(native)
     assert "command='zha/devices'" in zha["hint"]
 
 
@@ -373,7 +377,8 @@ async def test_without_the_health_baseline_config_check_still_returns(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     await _set_up_config(hass)
-    refused = await core_client.send_websocket_message({"type": "system_health/info"})
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": "system_health/info"})
 
     result = await SystemTools(core_client).ha_get_system_health(include="config_check")
 
@@ -381,7 +386,7 @@ async def test_without_the_health_baseline_config_check_still_returns(
     assert result["baseline_available"] is False
     assert "result" in result["config_check"]
     # Core's refusal of the baseline, not a sentence of the tool's own.
-    reason = core_error_message(refused["error"])
+    reason = core_error_message(refused.value)
     assert any(reason in w for w in result["warnings"])
     assert not any("baseline unavailable" in w for w in result["warnings"])
 

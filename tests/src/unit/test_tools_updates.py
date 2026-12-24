@@ -37,6 +37,9 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.helpers import core_error_message
 
+from ._card_definitions_core import CardIndex
+from ._card_definitions_core import card_index as card_index
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._command_faults import before_handling
 from ._hacs_marketplace import set_up_marketplace, stored
 from ._hassio_updates_core import (
@@ -57,12 +60,16 @@ from ._tools_updates_core import (
     SoftwareUpdate,
     Web,
     manage_updates,
+    page_text,
     restore_update,
     set_up_updates,
     supervisor_info,
 )
 from ._tools_updates_core import either_client as either_client
 from ._tools_updates_core import web as web
+
+# With the component, the tool runs the installed frontend's own code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 INSTALL = UpdateEntityFeature.INSTALL
 RELEASE_URL = "https://github.com/owner/repo/releases/tag/v1.0.0"
@@ -175,9 +182,9 @@ class TestServerOwnApp:
 
 
 class TestCategories:
-    """Each pending update is filed under the category the Updates page uses,
-    read from the integration that owns it and Core's attributes, never from
-    its entity_id."""
+    """Without the component, each update carries a category read from the
+    integration that owns it and Core's attributes, never from its entity_id;
+    with it, which of Supervisor's updates it is comes from Core's entity."""
 
     @pytest.mark.parametrize(
         ("integration", "title", "device_class", "category"),
@@ -249,7 +256,7 @@ class TestCategories:
             either_client, action="get", entity_ids=[entity_id]
         )
 
-        assert (result["platform"], result["category"]) == ("hassio", category)
+        assert (result["platform"], result["hassio_kind"]) == ("hassio", category)
 
     async def test_with_the_component_supervisor_updates_go_by_their_core_entity(
         self,
@@ -266,7 +273,7 @@ class TestCategories:
             component_core_client, action="get", entity_ids=[app]
         )
 
-        assert result["category"] == "addons"
+        assert result["hassio_kind"] == "addons"
 
     async def test_with_the_component_an_unloaded_supervisor_update_is_not_filed_by_title(
         self,
@@ -275,7 +282,7 @@ class TestCategories:
         component_core_client: HomeAssistantClient,
     ) -> None:
         """Core restored it with no entity behind it, so Core's hassio classes
-        say nothing about its kind; no Supervisor category is guessed for it."""
+        say nothing about its kind; no Supervisor kind is guessed for it."""
         entry = entity_registry.async_get_or_create(
             "update", "hassio", "unloaded", suggested_object_id="unloaded"
         )
@@ -285,8 +292,7 @@ class TestCategories:
             component_core_client, action="get", entity_ids=[entry.entity_id]
         )
 
-        assert result["platform"] == "hassio"
-        assert result["category"] not in {"core", "os", "supervisor", "addons"}
+        assert (result["platform"], result["hassio_kind"]) == ("hassio", None)
 
 
 class TestUpdateRows:
@@ -317,36 +323,6 @@ class TestUpdateRows:
         entry = await listed(hass, component_core_client, update)
 
         assert entry["features"] == ["install", "specific_version", "release_notes"]
-
-    @pytest.mark.parametrize(
-        ("features", "in_progress", "can_install"),
-        [
-            pytest.param(INSTALL, False, True, id="installable"),
-            pytest.param(UpdateEntityFeature(0), False, False, id="no-install"),
-            pytest.param(
-                INSTALL | UpdateEntityFeature.PROGRESS, True, False, id="busy"
-            ),
-            # Core refuses an install unless in_progress is False.
-            pytest.param(
-                INSTALL | UpdateEntityFeature.PROGRESS, None, False, id="unknown"
-            ),
-        ],
-    )
-    async def test_can_install_follows_core_feature_flags_and_progress(
-        self,
-        hass: HomeAssistant,
-        component_core_client: HomeAssistantClient,
-        features: UpdateEntityFeature,
-        in_progress: bool | None,
-        can_install: bool,
-    ) -> None:
-        update = SoftwareUpdate(
-            "update.thing", features=features, in_progress=in_progress
-        )
-
-        entry = await listed(hass, component_core_client, update)
-
-        assert entry["can_install"] is can_install
 
     async def test_without_the_component_features_are_unknown_and_said_so(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -507,9 +483,98 @@ async def answered(
     raise AssertionError("the refresh neither finished nor waited")
 
 
+async def frontend_indexed(client: HomeAssistantClient) -> None:
+    """List once, so the component has indexed the installed frontend: its
+    first read arms a 15-second timer of its own, which ``answered`` would
+    take for the refresh's wait."""
+    await manage_updates(client)
+
+
+async def refreshed(hass: HomeAssistant, client: HomeAssistantClient) -> dict[str, Any]:
+    """A refresh's result, with Home Assistant's clock moved past the wait the
+    tool takes once Core has answered the check."""
+    await frontend_indexed(client)
+    besides = timers(hass)
+    call = asyncio.create_task(manage_updates(client, action="refresh"))
+    try:
+        await answered(hass, call, besides)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=15))
+        result: dict[str, Any] = await call
+    finally:
+        if not call.done():
+            call.cancel()
+            await asyncio.gather(call, return_exceptions=True)
+    return result
+
+
+class TestPageListing:
+    """With the component, ``list`` shows what the Updates page shows."""
+
+    async def test_skipped_updates_are_counted_and_shown_only_when_asked(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        """The page hides skipped updates behind "Show skipped", whether or
+        not they can be installed; one that cannot be installed still counts
+        as available while it is not skipped."""
+        await set_up_updates(
+            hass,
+            SoftwareUpdate("update.offered", features=INSTALL),
+            SoftwareUpdate("update.passed_over", features=INSTALL),
+            SoftwareUpdate("update.notice"),
+            SoftwareUpdate("update.notice_passed_over"),
+        )
+        skipped = ["update.passed_over", "update.notice_passed_over"]
+        await hass.services.async_call(
+            "update", "skip", {"entity_id": skipped}, blocking=True
+        )
+
+        hidden = await manage_updates(component_core_client)
+        shown = await manage_updates(component_core_client, include_skipped=True)
+
+        assert (hidden["updates_available"], hidden["skipped_count"]) == (2, 2)
+        assert sorted(row["entity_id"] for row in hidden["updates"]) == [
+            "update.notice",
+            "update.offered",
+        ]
+        assert sorted(row["entity_id"] for row in shown["updates"]) == sorted(
+            ["update.notice", "update.offered", *skipped]
+        )
+
+
 class TestRefresh:
     """``refresh`` has every update checked, as the Updates page's "Check for
     updates" does, then lists what Home Assistant offers afterwards."""
+
+    @pytest.mark.parametrize(
+        ("restored", "alert"),
+        [
+            pytest.param(True, "update_integrations_not_loaded", id="none-loaded"),
+            pytest.param(False, "no_update_entities", id="none-at-all"),
+        ],
+    )
+    async def test_with_nothing_to_check_the_pages_own_alert_is_returned(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+        restored: bool,
+        alert: str,
+    ) -> None:
+        """The page tells an installation whose update integrations are not
+        loaded apart from one with no update entities; one fixed note said
+        "no update entities" for both."""
+        assert await async_setup_component(hass, "homeassistant", {})
+        await set_up_updates(hass)
+        if restored:
+            restore_update(hass, entity_registry)
+
+        result = await manage_updates(component_core_client, action="refresh")
+
+        assert result["refreshed"] == 0
+        assert result["alert"] == {
+            "title": page_text(f"{alert}.title"),
+            "text": page_text(f"{alert}.description"),
+        }
 
     async def test_every_update_is_checked_and_the_new_offer_is_listed(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -536,6 +601,7 @@ class TestRefresh:
         assert await async_setup_component(hass, "homeassistant", {})
         await offer_core_update(hass, hassio_updates, "2026.12.0")
         core = hassio_entity(hass, HassioCoreEntity).entity_id
+        await frontend_indexed(either_client)
         besides = timers(hass)
 
         call = asyncio.create_task(manage_updates(either_client, action="refresh"))
@@ -565,8 +631,34 @@ class TestRefresh:
         await set_up_updates(hass, SoftwareUpdate("update.loaded"))
         restore_update(hass, entity_registry)
 
-        result = await manage_updates(either_client, action="refresh")
+        result = await refreshed(hass, either_client)
 
+        assert result["refreshed"] == 1
+
+    async def test_with_the_component_the_list_waits_as_the_page_check_does(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        """Nothing reports when the entities are done checking, so the page
+        waits before it reads them; a list read at once misses a late answer."""
+        assert await async_setup_component(hass, "homeassistant", {})
+        await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+        await frontend_indexed(component_core_client)
+        besides = timers(hass)
+
+        call = asyncio.create_task(
+            manage_updates(component_core_client, action="refresh")
+        )
+        try:
+            await answered(hass, call, besides)
+            waiting = not call.done()
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=15))
+            result = await call
+        finally:
+            if not call.done():
+                call.cancel()
+                await asyncio.gather(call, return_exceptions=True)
+
+        assert waiting
         assert result["refreshed"] == 1
 
     async def test_with_no_update_entities_nothing_is_asked(
@@ -705,3 +797,22 @@ class TestReleaseChannel:
         [warning] = [w for w in result["warnings"] if "channel" in w]
         assert warning.startswith("Supervisor's release channel could not be read (")
         assert "Supervisor is starting up" in warning
+
+
+async def test_a_page_the_component_cannot_run_is_the_error(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    card_index: CardIndex,
+) -> None:
+    """A component command that fails is the error; the list is not answered
+    from what an installation without the component gets."""
+    card_index.frontend.unreadable()
+    await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+    with pytest.raises(ToolError) as exc_info:
+        await manage_updates(component_core_client)
+    refusal = await component_core_client.send_websocket_message(
+        {"type": "ha_mcp_tools/update_entities", "page": True}
+    )
+
+    assert core_error_message(refusal["error"]) in error_of(exc_info)["message"]

@@ -3,7 +3,7 @@
 get_policy / set_policy edit the stored policy, approve / deny decide a call in
 the server's approval queue, and ``dev_tools_security_policy_access`` (#2141)
 guards every one of those writes. The dev tools run on the real server
-(``_tools_dev_core.serve``), whose queue exists when policies were on at start.
+(``_tools_dev_core.serve``).
 """
 
 from pathlib import Path
@@ -43,7 +43,7 @@ GATE = {"rules": [{"tool_name": "ha_call_service"}], "version": 0}
 def gating_server(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> HomeAssistantSmartMCPServer:
-    """The real server with policies on at start: its approval queue is wired."""
+    """The real server with policies on."""
     return serve(monkeypatch, core_client, policies=True)
 
 
@@ -143,12 +143,11 @@ class TestApprovals:
         assert result["data"]["pending"][0]["token"] == token
         assert result["data"]["pending"][0]["tool_name"] == "ha_call_service"
 
-    async def test_list_pending_without_policies_at_start_is_empty(
+    async def test_list_pending_with_policies_off_is_empty(
         self, served: DevTools
     ) -> None:
         result = await served.ha_dev_manage_mcp_server(action="list_pending")
-        assert result["data"]["pending"] == []
-        assert "No active approval queue" in result["data"]["note"]
+        assert result["data"] == {"pending": [], "count": 0, "policies_live": False}
 
     @pytest.mark.parametrize(
         ("action", "decision"), [("approve", "approved"), ("deny", "denied")]
@@ -187,12 +186,6 @@ class TestApprovals:
     async def test_the_token_is_required(self, gating_tools: DevTools) -> None:
         with pytest.raises(ToolError, match="'token' is required"):
             await gating_tools.ha_dev_manage_mcp_server(action="approve")
-
-    async def test_without_policies_at_start_there_is_nothing_to_decide(
-        self, served: DevTools
-    ) -> None:
-        with pytest.raises(ToolError, match="No active approval queue"):
-            await served.ha_dev_manage_mcp_server(action="approve", token="x")
 
     async def test_an_action_that_is_no_text_is_refused_by_the_tool(
         self, gating_server: HomeAssistantSmartMCPServer
@@ -369,6 +362,12 @@ class TestPolicyAccessGuard:
             action="set", setting="enable_tool_security_policies", value=True
         )
         assert result["data"]["applied"] == {"enable_tool_security_policies": True}
+        assert result["data"]["restart_required"] is False
+
+        reset = await dev_tools.ha_dev_manage_mcp_server(
+            action="reset", setting="enable_tool_security_policies"
+        )
+        assert reset["data"]["restart_required"] is False
 
     @pytest.mark.parametrize("access", [False, True])
     async def test_the_policy_tool_flag_is_never_set_by_dev_tools(

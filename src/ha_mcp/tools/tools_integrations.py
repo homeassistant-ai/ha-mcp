@@ -7,14 +7,13 @@ integrations (config entries) via the REST and WebSocket APIs.
 
 import asyncio
 import logging
-from typing import Annotated, Any, Literal, NoReturn
+from typing import Annotated, Any, NoReturn
 
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..backup_flow_helpers import _is_flow_helper_domain
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
@@ -28,7 +27,11 @@ from .component_config_entries import (
     ComponentEntries,
     fetch_config_entries,
 )
-from .component_helper_collections import removal_reply, stored_helper_target
+from .component_helper_collections import (
+    removal_reply,
+    storage_helper_types,
+    stored_helper_target,
+)
 from .component_registry_lookup import resolve_entities_via_component
 from .config_entry_backup import (
     flow_helper_backup_domain,
@@ -36,7 +39,6 @@ from .config_entry_backup import (
     removal_backup_id,
     removal_helper_type,
     resolve_config_entry_backup_domain,
-    skip_unless_flow_helper,
 )
 from .config_entry_flow import refuse_component_entry
 from .config_entry_flow_errors import (
@@ -48,14 +50,13 @@ from .config_flows_in_progress import (
     flows_of_domain,
     read_flows_in_progress,
 )
+from .config_helpers.listing import yaml_helper_hint
 from .config_helpers.registry import _get_entities_for_config_entry
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES, StorageHelperType
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
 from .flow_catalog import refuse_without_catalog, search_integrations
 from .flow_helper_lookup import (
-    get_entry_id_for_flow_helper,
+    flow_helper_entry_id,
     not_stored_reply,
-    raise_flow_helper_lookup_error,
     raise_unregistered_entity_error,
     resolve_helper_entity,
 )
@@ -98,14 +99,11 @@ REGISTRY_RETRY_BASE_DELAY = 0.5
 
 
 def _skip_removal_capture(kwargs: dict[str, Any]) -> bool:
-    """True when a later layer owns the snapshot: a FLOW type is captured by
-    _delete_resolved_flow_helper once Core resolves its entry, a type-less
-    entity_id by the resolved call (_remove_resolved_helper, which again
-    defers a FLOW type to _delete_resolved_flow_helper)."""
+    """Storage and flow deletions capture once the target is resolved."""
     helper_type = removal_helper_type(kwargs)
     if helper_type is None:
         return "." in str(kwargs.get("target", ""))
-    return _is_flow_helper_domain(f"helper_{helper_type}")
+    return helper_type != "config_subentry"
 
 
 def _raise_registry_read_failure(
@@ -130,11 +128,6 @@ def _raise_registry_read_failure(
             ],
         )
     )
-
-
-# ha_remove_helpers_integrations.helper_type: a storage helper type,
-# "config_subentry", or one of Core's helper flows, checked at call time.
-HelperTypeLiteral = StorageHelperType | Literal["config_subentry"] | str
 
 
 @no_component_only
@@ -1247,11 +1240,11 @@ class IntegrationTools:
             ),
         ],
         helper_type: Annotated[
-            HelperTypeLiteral | None,
+            str | None,
             Field(
                 description=(
-                    "Helper type of target; ROUTING says which value takes "
-                    "which removal path."
+                    "A type from ha_config_list_helpers('all', catalog=True). "
+                    "Omit to resolve the target automatically."
                 ),
                 default=None,
             ),
@@ -1293,8 +1286,8 @@ class IntegrationTools:
         when an entity_id comes without one.
 
         WHEN NOT TO USE:
-        - Removing only an entity (without deleting its underlying helper or
-          config entry) — use `ha_remove_entity` instead.
+        - Only an entity, not its helper or config entry: `ha_remove_entity`.
+        - A zone: `ha_remove_zone`.
         - YAML-configured helpers — they have no storage backend. Edit the
           YAML file and reload the relevant integration.
         - ha-mcp's own ha_mcp_tools entries are refused: manage them in the HA
@@ -1302,10 +1295,7 @@ class IntegrationTools:
           ha_dev_manage_mcp_server.
 
         ROUTING:
-        - SIMPLE helper_type (input_button, input_boolean, input_select,
-          input_number, input_text, input_datetime, counter, timer, schedule,
-          zone, person, tag) + bare helper_id (its storage id) or entity_id →
-          websocket delete.
+        - SIMPLE helper_type + storage id or entity_id removes the stored item.
         - FLOW helper_type (any helper flow Home Assistant lists: template, group,
           utility_meter, derivative, ...; custom helper integrations too)
           + full entity_id → resolve entity_id to
@@ -1396,11 +1386,7 @@ class IntegrationTools:
         if helper_type is None and "." in target:
             # An entity_id alone: its registry entry names the helper, and the
             # resolved call runs the matching path with its own backup.
-            resolved_type, resolved_target = await self._resolve_helper_entity(target)
-            resolved: dict[str, Any] = await self._remove_resolved_helper(
-                target=resolved_target, helper_type=resolved_type, wait=wait_bool
-            )
-            return resolved
+            helper_type, target = await self._resolve_helper_entity(target)
 
         if helper_type is None:
             # Path 3: Direct config entry delete (any integration)
@@ -1419,41 +1405,19 @@ class IntegrationTools:
             )
             return await self._delete_config_subentry(target, subentry_id)
 
-        if helper_type in SIMPLE_HELPER_TYPES:
+        if helper_type in await storage_helper_types(self._client):
             # Path 1: SIMPLE helper via websocket delete
-            return await self._delete_simple_helper(helper_type, target, wait_bool)
+            removed: dict[str, Any] = await self._delete_simple_helper(
+                helper_type=helper_type, target=target, wait_bool=wait_bool
+            )
+            return removed
 
         # Path 2: FLOW helper via entity_id → config_entry_id lookup; a type
         # Home Assistant does not list as a helper flow is refused first.
         await require_helper_type(self._client, helper_type)
         return await self._delete_flow_helper(helper_type, target, wait_bool, warnings)
 
-    # Private helpers keep the ``_delete_*`` prefix because they wrap HA's
-    # own backend verb — the WebSocket API is ``<type>/delete`` and the
-    # REST API is HTTP DELETE. The public tool surface uses ``remove`` to
-    # join the ``ha_remove_*`` behavioural family; the prefix asymmetry is
-    # intentional and prevents future renames pulled by either side.
-
-    @with_auto_backup(
-        domain_fn=removal_backup_domain,
-        id_fn=removal_backup_id,
-        domain_resolver=resolve_config_entry_backup_domain,
-        skip_fn=_skip_removal_capture,
-    )
-    async def _remove_resolved_helper(
-        self, *, target: str, helper_type: HelperTypeLiteral, wait: bool
-    ) -> dict[str, Any]:
-        """Remove the helper an entity_id resolved to, under the tool's backup.
-
-        Not the public tool itself, so the removal logs a single tool call.
-        """
-        if helper_type in SIMPLE_HELPER_TYPES:
-            return await self._delete_simple_helper(helper_type, target, wait)
-        return await self._delete_flow_helper(helper_type, target, wait, [])
-
-    async def _resolve_helper_entity(
-        self, entity_id: str
-    ) -> tuple[HelperTypeLiteral, str]:
+    async def _resolve_helper_entity(self, entity_id: str) -> tuple[str, str]:
         """Map an entity_id to the (helper_type, target) that removes its helper."""
         try:
             return await resolve_helper_entity(self._client, entity_id)
@@ -1557,7 +1521,7 @@ class IntegrationTools:
     # === Path 2: FLOW helper delete via entity_id → entry_id lookup ===
     async def _delete_flow_helper(
         self,
-        helper_type: HelperTypeLiteral,
+        helper_type: str,
         target: str,
         wait_bool: bool,
         warnings: list[str],
@@ -1571,11 +1535,9 @@ class IntegrationTools:
         client = self._client
         try:
             # Step 1: resolve target → entry_id (typed reason on failure)
-            entry_id, reason = await get_entry_id_for_flow_helper(
-                client, helper_type, target
+            entry_id = await flow_helper_entry_id(
+                client, helper_type, target, entry_ids=False
             )
-            if entry_id is None:
-                raise_flow_helper_lookup_error(reason, helper_type, target)
 
             result: dict[str, Any] = await self._delete_resolved_flow_helper(
                 helper_type=helper_type,
@@ -1606,12 +1568,11 @@ class IntegrationTools:
     @with_auto_backup(
         domain_fn=flow_helper_backup_domain,
         id_fn=lambda kw: str(kw.get("entry_id") or ""),
-        skip_fn=skip_unless_flow_helper,
     )
     async def _delete_resolved_flow_helper(
         self,
         *,
-        helper_type: HelperTypeLiteral,
+        helper_type: str,
         target: str,
         entry_id: str,
         wait_bool: bool,
@@ -1690,7 +1651,7 @@ class IntegrationTools:
         return response
 
     async def _delete_flow_config_entry(
-        self, entry_id: str, target: str, helper_type: HelperTypeLiteral
+        self, entry_id: str, target: str, helper_type: str
     ) -> Any:
         """Delete the resolved config entry, mapping a delete-time 404 to NOT_FOUND.
 
@@ -1795,9 +1756,11 @@ class IntegrationTools:
         }
 
     # === Path 1: SIMPLE helper delete via websocket ===
+    @with_auto_backup(domain_fn=removal_backup_domain, id_fn=removal_backup_id)
     async def _delete_simple_helper(
         self,
-        helper_type: HelperTypeLiteral,
+        *,
+        helper_type: str,
         target: str,
         wait_bool: bool,
     ) -> dict[str, Any]:
@@ -1858,7 +1821,7 @@ class IntegrationTools:
         """Resolve a SIMPLE helper's unique_id from the entity registry.
 
         Returns ``(unique_id, registry_result, component_used)``. When the
-        component advertises registry_lookup, ONE in-process read replaces the
+        component answers, ONE in-process read replaces the
         3-attempt exponential-backoff loop. That loop absorbed the
         registry-registration LAG between a helper's creation and its entity
         landing in the registry index (not a WS-timing race — the legacy read
@@ -1866,8 +1829,8 @@ class IntegrationTools:
         equally subject to that lag, but a bare id is resolved by its storage
         id before this read, and a stale/missing resolve is classified, never
         turned into a delete by a guessed id.
-        On capability miss / component error the legacy retry loop runs
-        unchanged. ``component_used`` records which path served the read so the
+        Without the component, or with ``legacy_component_fallback`` on its error,
+        the legacy retry loop runs. ``component_used`` records which path served the read so the
         exhausted-fallback detail can word the "3 attempts" text accurately.
         """
         client = self._client
@@ -1896,6 +1859,7 @@ class IntegrationTools:
         )
         return unique_id, legacy_result, False
 
+    @no_component_only
     async def _resolve_unique_id_via_registry_retry(
         self, entity_id: str
     ) -> tuple[str | None, dict[str, Any] | None]:
@@ -1965,7 +1929,7 @@ class IntegrationTools:
 
     async def _delete_simple_helper_fallback(
         self,
-        helper_type: HelperTypeLiteral,
+        helper_type: str,
         target: str,
         entity_id: str,
         registry_result: dict[str, Any] | None,
@@ -2115,7 +2079,7 @@ class IntegrationTools:
 
     async def _delete_simple_via_unique_id(
         self,
-        helper_type: HelperTypeLiteral,
+        helper_type: str,
         unique_id: str,
         target: str,
         entity_id: str | None,
@@ -2155,6 +2119,7 @@ class IntegrationTools:
         # Core's storage collection holds only UI-created items; a YAML helper
         # has a registry entry with a unique_id but no stored item to delete.
         if ws_failure_code(result) is ErrorCode.RESOURCE_NOT_FOUND:
+            hint = await yaml_helper_hint(client, entity_id) if entity_id else []
             code, message, suggestion = not_stored_reply(helper_type, unique_id, target)
             raise_tool_error(
                 create_error_response(
@@ -2165,7 +2130,7 @@ class IntegrationTools:
                         "entity_id": entity_id,
                         "unique_id": unique_id,
                     },
-                    suggestions=[suggestion],
+                    suggestions=[*hint, suggestion],
                 )
             )
 

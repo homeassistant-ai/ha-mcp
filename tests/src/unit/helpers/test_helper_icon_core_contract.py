@@ -30,9 +30,8 @@ from .._zone_icon_core import icon_of
 
 async def stored(client: HomeAssistantClient, helper_type: str, item_id: str) -> Any:
     """The stored item ``item_id`` as ``<type>/list`` lists it."""
-    listed = await client.send_websocket_message({"type": f"{helper_type}/list"})
-    assert listed["success"], listed
-    return next(i for i in listed_items(listed["result"]) if i["id"] == item_id)
+    listed = await client.run_ws_command({"type": f"{helper_type}/list"})
+    return next(i for i in listed_items(listed) if i["id"] == item_id)
 
 
 async def test_a_created_zone_named_home_is_named_by_its_own_entity_id(
@@ -139,11 +138,10 @@ async def test_an_update_without_its_entity_names_what_was_not_applied(
     """The entity's registry entry was removed: the area cannot be applied.
     A tag update is never waited on, so a missing entity is no reason for it."""
     await set_up(hass, helper_type)
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": f"{helper_type}/create", **fields}
     )
-    assert created["success"], created
-    item_id = created["result"]["id"]
+    item_id = created["id"]
     entity_registry.async_remove(entity_of(entity_registry, helper_type, item_id))
     hall = area_registry.async_create("Hall")
 
@@ -161,10 +159,9 @@ async def test_a_failed_registry_read_on_tag_update_is_a_warning(
     """Even with no registry field given, the missing entity_id is named.
     Without ``config`` Core refuses the registry read as an unknown command."""
     assert await async_setup_component(hass, "tag", {})
-    created = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "tag/create", "tag_id": "abc-1", "name": "Front door"}
     )
-    assert created["success"], created
 
     result = await HelperConfigTools(core_client).ha_config_set_helper(
         helper_type="tag", helper_id="abc-1", name="Front", wait=False

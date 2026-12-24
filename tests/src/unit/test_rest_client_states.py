@@ -5,10 +5,7 @@ array, so ``get_states`` hands it through unchanged. A non-list reply
 (including ``_request``'s own ``{}`` fallback for an empty body) can only come
 from something in front of Home Assistant and means the fetch itself failed,
 not "this instance has zero entities". Callers that verify something against
-the live entity set (e.g. ``bulk_selector.py``'s topology load, or
-``tools_service.py``'s operations-mode group-safety check) need that
-distinction to fail closed instead of treating an unverifiable batch as a
-verified-safe one.
+the live entity set need that distinction to fail closed.
 
 The list replies are real Core's. The others are a gateway's, answering in
 front of real Core.

@@ -9,10 +9,13 @@ answers 404 for any other, while the client's requests to Core pass through.
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from collections.abc import Callable, Iterator
 from ipaddress import IPv4Address
 from typing import Any
 
+import hass_frontend
 import httpx
 import pytest
 import respx
@@ -170,6 +173,25 @@ async def either_client(
 
         websocket_api.async_register_commands(hass)
     return core_client
+
+
+def _texts(node: Any, prefix: str = "") -> Iterator[tuple[str, str]]:
+    if isinstance(node, str):
+        yield prefix, node
+    else:
+        for key, value in node.items():
+            yield from _texts(value, f"{prefix}.{key}" if prefix else key)
+
+
+def page_text(key: str) -> str:
+    """The installed frontend's own English text of the Updates page for
+    ``key``."""
+    folder = hass_frontend.where() / "static" / "translations" / "config"
+    [file] = [
+        f for f in folder.iterdir() if re.fullmatch(r"en-[0-9a-f]+\.json", f.name)
+    ]
+    texts = dict(_texts(json.loads(file.read_text(encoding="utf-8"))))
+    return texts[f"ui.panel.config.updates.{key}"]
 
 
 async def core_refusal(hass: HomeAssistant, service: str, **data: Any) -> str:

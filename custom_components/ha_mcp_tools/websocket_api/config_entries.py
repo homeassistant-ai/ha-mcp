@@ -6,10 +6,12 @@ import json
 from collections.abc import Mapping
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.config_entries import HANDLERS, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
+from ..component_command import ComponentCommand
 from .registry import _mapping_values, _plainify
 from .secrets import _load_secret_scrub, _scrub_secret_values
 
@@ -125,8 +127,7 @@ async def _entry_ids_matching_type(
 
     Core's own matcher, so an entry whose integration Core cannot find stays in
     unless the filter is ``["helper"]``, as on the REST list. It is private to
-    Core; if a release drops it, the import error fails this command and the
-    server falls back to its REST read.
+    Core; if a release drops it, the import error fails this command.
     """
     from homeassistant.components.config.config_entries import (
         _async_matching_config_entries_json_fragments,
@@ -211,3 +212,22 @@ def _config_subentries(
             row["data"] = _scrub_secret_values(data, data_secret_values)
         rows.append(row)
     return rows
+
+
+async def _config_entries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_config_entries(hass, msg, **await _config_entries_prep(hass, msg))
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_entries",
+        schema={
+            vol.Exclusive("entry_id", "entry_selection"): vol.Any(str, None),
+            vol.Exclusive("first_enabled", "entry_selection"): bool,
+            vol.Optional("domain"): vol.Any(str, None),
+            vol.Optional("include_subentry_data", default=False): bool,
+            vol.Optional("type_filter"): [str],
+        },
+        handler=_config_entries,
+    ),
+)

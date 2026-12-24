@@ -56,6 +56,19 @@ Bugs — `TypeError`, `AttributeError`, `KeyError`, `AssertionError`, etc. — *
 
 See issue #1266.
 
+## Local stdio
+
+Local stdio is deprecated and unsupported, and its own files are frozen
+([CONTRIBUTING.md](../CONTRIBUTING.md#local-stdio-support)).
+
+**Do NOT flag** anything about a Local stdio code path, in a frozen file or in
+a file it shares with supported modes (the stdio entry point in `__main__.py`,
+the sidecar branches of the settings UI, the `haos_stdio` test lane).
+
+**Flag HIGH severity** when a change edits a frozen file or its hash in
+`tests/src/unit/local_stdio_frozen.json` and no change to supported code in
+the same pull request requires it.
+
 ## Security Patterns
 
 **Critical security checks (flag HIGH/CRITICAL severity):**
@@ -126,7 +139,7 @@ Accepted natural-name exceptions are:
 
 - `ha_restart`, `ha_reload_core`, `ha_eval_template`
 - `ha_report_issue`
-- `ha_read_file`, `ha_write_file`, `ha_bulk_control`, `ha_search`
+- `ha_read_file`, `ha_write_file`, `ha_search`
 
 When no verb fits, update this list rather than forcing an inaccurate name.
 This section is the single source of truth for tool naming.
@@ -319,15 +332,15 @@ when a reliable completion signal exists. An optional `wait` parameter
 defaults to `True`:
 
 - Configuration operations poll until the entity is queryable or removed.
-- State-changing service calls poll for the expected state transition.
+- State-changing service calls wait for their targets to report a state.
 - Fire-and-forget automation triggers and external async operations return
   immediately.
 - Query tools return immediately and do not expose `wait`.
 
 Use the shared helpers in `src/ha_mcp/tools/ws_waiters.py`:
 `wait_for_entity_registered()`, `wait_for_entity_removed()`, and
-`wait_for_state_change()`. For bulk work, callers may use `wait=False` and
-then batch-verify.
+`wait_for_state_change()`. A service call through the component confirms all
+its targets from Home Assistant's own events, so it needs none of them.
 
 ## Tool Consolidation and Module Size
 
@@ -349,9 +362,12 @@ callable for those clients without listing it: add a retired tool name to
 call under the current name, adds a warning with the refresh steps to the
 result and logs the first use. Never declare the old name in the tool's schema
 or register it as a second tool; either puts it back in `tools/list`. A tool
-folded into another goes in `RENAMED_TOOLS` as well, with an adapter in
-`_RETIRED_ARGUMENT_ADAPTERS` that maps its old arguments onto the tool that
-serves it now. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
+folded into another goes in `RENAMED_TOOLS` as well. Do not adapt its old
+arguments to the tool that serves it now: the call is refused with a pointer to
+the stale tool list (`_RETIRED_ARGUMENT_ADAPTERS` holds older folds and gets no
+new entry). When that tool stood beside the retired one and does more,
+add the retired name to `SETTINGS_NOT_INHERITED`, so that an approval or a
+disabled state stored for it does not carry over. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
 whose meaning or format changed stays rejected, and the unknown-parameter
 rejection names a stale tool list as the likely cause.
 
@@ -441,7 +457,7 @@ Flag:
 - A migration that keeps the tool on the native path it uses today without comparing the others (Core REST vs WebSocket, Supervisor vs Core). The current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable.
 - A bridge that works only while the File & YAML Tools entry is present.
 - A new no-component route, or new behaviour, an option or a refinement (more fields compared, more of what it missed named) on an existing one; such an installation gets a hint that the feature needs the component. A no-component route is code that serves only an installation without the component (the **Absent** case in [compatibility](../docs/agents/custom-component.md#compatibility)); the opt-in `legacy_component_fallback` also turns it on, unsupported and frozen, for an outdated or failing one. It never runs in the embedded server. A read or write every installation sends straight to Core, the embedded server included, is not one: do not flag a change to it for reaching installations without the component, and do not ask for it to be gated.
-- A change that breaks a no-component route without deleting it. Do not raise a finding that asks for other work on one (a fix, a test, a refinement).
+- A change that breaks a no-component route without deleting it. Do not raise a finding that asks for other work on one (a fix, a test, a refinement), nor one about a case that arises only with `legacy_component_fallback` on.
 - An installed component that is outdated, or that itself fails or does not answer a command, answered from a no-component route instead of an error; [compatibility](../docs/agents/custom-component.md#compatibility) says what advice each case gets and which cases are not findings.
 - Code or a test that keeps a mismatched server and component working (a request key or argument only the other version sends, a second code path, an automatic fallback): a version mismatch is not a supported installation. The version check and its update error are not this; the routes the opt-in `legacy_component_fallback` turns on are frozen like any no-component route.
 - A call that hides Core's error, reports a skipped command as failed, treats startup as absence, or reports a saved write as failed. A malformed reply is an internal error to report.

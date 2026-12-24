@@ -28,7 +28,6 @@ from ha_mcp.tools import (
 )
 from ha_mcp.tools.config_helpers import create as helper_create
 from ha_mcp.tools.config_helpers import update as helper_update
-from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_service import ServiceTools
 
@@ -289,7 +288,7 @@ async def service_tools(
     assert await async_setup_component(
         hass, "input_boolean", {"input_boolean": {"lamp": {"initial": False}}}
     )
-    return ServiceTools(core_client, DeviceControlTools(core_client))
+    return ServiceTools(core_client)
 
 
 @WAITS

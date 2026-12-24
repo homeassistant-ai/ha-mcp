@@ -104,9 +104,14 @@ Run it **from your fork only**. The job refuses to run in
    To run BAT scenarios or stories against the environment, pass the
    decrypted file to the BAT runners' `--dev-env` option
    ([`tests/uat/README.md`](../tests/uat/README.md#dev-environment)).
-   Do the setup and the checks with the tools as well. Creating or verifying
-   state through `HA:`'s REST API routes around the tools under test, so a
-   gap in them goes unnoticed.
+   For a change to the tools, do its setup and its checks with the tools as
+   well: creating or verifying state through `HA:`'s REST API routes around
+   the tools under test, so a gap in them goes unnoticed. That says what
+   counts as a test of the tools; it does not limit how you reach the
+   instance. Read or change anything else directly: log in to `HA:` as
+   `mcp` / `mcp` in a headless browser to see what a page or dialog shows
+   and compare it with a tool's answer, call `HA:`'s REST or WebSocket API
+   with `TEST_TOKEN`, or, on HAOS, use the Advanced SSH app's terminal.
 5. The run starts on `track_ref`'s commit. For a **standalone or embedded
    server**, push the next commit to the run's switch ref on your fork.
    Only push code you trust to run on the runner.
@@ -271,7 +276,7 @@ lists their slugs.
 | `zwave_mock_b` | The plain mock in `tests/zwave_mock` (one switch node, no joining device), as a second controller. | The same, with `ws://127.0.0.1:3001` |
 | `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
 | `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
-| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, a light and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
+| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, two lights and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
 
 To load a change to an emulator, stage again with a higher version as the
 second argument, push, run `ha_manage_app(action="check_updates")` and update

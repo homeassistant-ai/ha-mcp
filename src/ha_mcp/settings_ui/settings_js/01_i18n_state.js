@@ -316,9 +316,9 @@ function _clearFlagSwitchState() {
 }
 
 async function loadPolicyState() {
-  // policyState.enabled mirrors the addon-config flag
-  // (enable_tool_security_policies) — the single source of truth for
-  // whether the middleware is active. Read it from /api/settings/features
+  // policyState.enabled mirrors the saved flag
+  // (enable_tool_security_policies), which the running server follows.
+  // Read it from /api/settings/features
   // where it appears via FEATURE_FLAG_FIELDS. readOnlyState piggybacks
   // on the same fetch (read_only_mode is in the same flags payload).
   try {
@@ -329,6 +329,7 @@ async function loadPolicyState() {
       // for its add-on-vs-standalone wording. Landing straight on the
       // Policies tab never runs loadFeatureFlags(), so pick it up here too.
       if (typeof fdata.is_addon === 'boolean') IS_ADDON_MODE = fdata.is_addon;
+      paintSettingsFileError(fdata.settings_file_error);
       const flags = fdata.flags || {};
       const flag = flags['enable_tool_security_policies'];
       policyState.enabled = !!(flag && flag.value);

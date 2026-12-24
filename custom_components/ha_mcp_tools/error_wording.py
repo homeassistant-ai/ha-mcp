@@ -1,7 +1,7 @@
 """Every test of an error's wording in the component, each under its source.
 
 Core's error below has no code or type that tells its cases apart, and the
-JavaScript engine reports an undefined name only as text.
+JavaScript engine reports an undefined name and a stopped run only as text.
 ``scripts/error_wording.py`` refuses a wording test in any other module.
 """
 
@@ -24,3 +24,9 @@ def unknown_entity(exc: Exception) -> bool:
 def missing_reference(error: str) -> re.Match[str] | None:
     """The JavaScript engine's ReferenceError; group 1 is the undefined name."""
     return _REFERENCE_ERROR.match(error)
+
+
+def stopped_at_time_limit(exc: Exception) -> bool:
+    """QuickJS's ``InternalError: interrupted``, a JSException like any other:
+    the run reached its ``set_time_limit``."""
+    return "InternalError: interrupted" in str(exc)

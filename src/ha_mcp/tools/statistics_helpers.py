@@ -121,7 +121,7 @@ async def converter_records(
     warning = component_unusable_warning(
         caps, "Core's statistics converter could not be read"
     )
-    if not component_supports(caps, "core_contract"):
+    if not component_supports(caps):
         warnings.append(warning)
         return None
     try:

@@ -2,11 +2,14 @@
 
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from .._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantClient
 from ..errors import ErrorCode
+from .helpers import structured_error_body, tool_error_from_response
 
 _SUPERVISOR_AVAILABILITY_SUGGESTION = (
     "Check Home Assistant connection and Supervisor availability"
@@ -31,6 +34,20 @@ def supervisor_error_parts(error: ToolError) -> tuple[str | None, str | None, st
         payload.get("outcome"),
         str(details.get("details") or details.get("message") or raw),
     )
+
+
+@contextmanager
+def errors_with_app_state(addon: dict[str, Any]) -> Iterator[None]:
+    """Add the state Supervisor reports for the app to each tool error raised
+    inside: a stopped app can fail like one that is merely unreachable."""
+    try:
+        yield
+    except ToolError as exc:
+        payload = structured_error_body(exc)
+        if payload is None:
+            raise
+        payload["state"] = addon.get("state")
+        raise tool_error_from_response(payload) from exc
 
 
 def add_supervisor_error_suggestions(error_details: dict[str, Any]) -> None:

@@ -7,7 +7,11 @@ in Core's own list of registered webhooks (``webhook/list``). Home Assistant
 Cloud's ``cloud/status`` lists the webhooks it forwards to by id, each with the
 public URL that runs it.
 The automatic-backup settings' ``create_backup.password`` is the backup
-encryption key; Core's backup diagnostics redact it too.
+encryption key; Core's backup diagnostics redact it too. A lock's or alarm
+panel's entity registry options hold the ``default_code`` that opens or
+disarms it, in plain text, under the entity's domain. It is replaced under
+every domain of an entity's options, so no list of the domains Core reads a
+code for is kept here.
 
 Each is replaced where the config's own shape names it. A config built from a
 blueprint holds a webhook id only as an input, so Core renders the blueprint
@@ -15,12 +19,16 @@ blueprint holds a webhook id only as an input, so Core renders the blueprint
 render it, or a template builds the id, every input of that config is withheld. The backup key joins the
 known-value scrub. Webhook ids do not: people choose readable ones, and
 scrubbing ``doorbell`` from every response would hide ``binary_sensor.doorbell``.
+Nor does a code: a short PIN such as ``1234`` would be scrubbed from every
+number. Another config's own ``default_code`` key, such as an automation
+variable, stays readable.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from typing import Any
 
@@ -39,6 +47,15 @@ logger = logging.getLogger(__name__)
 
 # The domains whose blueprints can hold a webhook trigger.
 _BLUEPRINT_DOMAINS = ("automation", "script")
+
+# The entity option of a lock or an alarm panel that holds its code; Core keeps
+# an entity's options per domain, beside its ``entity_id``.
+# ``options_succeeded`` is ha_set_entity's own copy of the domains it wrote.
+_DEFAULT_CODE = "default_code"
+_OPTIONS_KEYS = ("options", "options_succeeded")
+# A JSON-Patch path, from an entity entry's root, into one domain of its
+# options or to that domain's code.
+_OPTIONS_PATCH = re.compile(r"/options/[^/]+(?P<code>/default_code)?")
 
 # What makes Core read a string as a template (its ``is_template_string``).
 _TEMPLATE_MARKERS = ("{{", "{%", "{#")
@@ -76,15 +93,30 @@ def _is_cloudhooks(value: Any) -> bool:
     )
 
 
+def _is_patch(node: dict[str, Any]) -> bool:
+    """A JSON-Patch op that writes a value."""
+    return "op" in node and "value" in node and isinstance(node.get("path"), str)
+
+
 def _is_webhook_id_patch(node: dict[str, Any]) -> bool:
     """A JSON-Patch op on a ``webhook_id`` key, which only a webhook trigger has."""
-    path = node.get("path")
-    return (
-        "op" in node
-        and "value" in node
-        and isinstance(path, str)
-        and path.endswith("/webhook_id")
-    )
+    return _is_patch(node) and node["path"].endswith("/webhook_id")
+
+
+def _options_patch(node: dict[str, Any]) -> re.Match[str] | None:
+    """The match when a JSON-Patch op writes one domain of an entity's options
+    or that domain's code."""
+    if not _is_patch(node):
+        return None
+    return _OPTIONS_PATCH.fullmatch(node["path"])
+
+
+def default_code_redacted(options: dict[str, Any]) -> dict[str, Any]:
+    """One domain's entity options with their ``default_code`` replaced while
+    ``redact_secrets`` is on, for text the response redaction cannot read."""
+    if not redaction_enabled() or _DEFAULT_CODE not in options:
+        return options
+    return {**options, _DEFAULT_CODE: sentinel_replacement(options[_DEFAULT_CODE])}
 
 
 def _blueprint_reference(node: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
@@ -261,6 +293,7 @@ class ConfigCredentialRedactor:
             self._set(out, "webhook_id")
         if _is_webhook_id_patch(obj):
             self._set(out, "value")
+        self._codes(obj, out)
         if _is_cloudhooks(obj.get("cloudhooks")):
             self._set(out, "cloudhooks")
         self._variables(obj, out, warnings)
@@ -308,6 +341,28 @@ class ConfigCredentialRedactor:
                 out["changed_variables"], {str(value) for value in fired}
             )
             self.changed = self.changed or hit
+
+    def _codes(self, obj: dict[str, Any], out: dict[str, Any]) -> None:
+        """A lock's or alarm panel's code where Core keeps it, under a domain of
+        an entity's options, and in a JSON-Patch op that puts it back."""
+        patch = _options_patch(obj)
+        if patch is not None:
+            if patch["code"]:
+                self._set(out, "value")
+            else:
+                self._domain_code(out["value"])
+        if "entity_id" in obj:
+            for key in _OPTIONS_KEYS:
+                self._option_codes(out.get(key))
+
+    def _option_codes(self, options: Any) -> None:
+        if isinstance(options, dict):
+            for domain_options in options.values():
+                self._domain_code(domain_options)
+
+    def _domain_code(self, domain_options: Any) -> None:
+        if isinstance(domain_options, dict) and _DEFAULT_CODE in domain_options:
+            self._set(domain_options, _DEFAULT_CODE)
 
     def _set(self, node: dict[str, Any], key: str) -> None:
         replaced = sentinel_replacement(node[key])

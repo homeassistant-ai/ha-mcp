@@ -55,33 +55,30 @@ async def _store_energy_dashboard(
 ) -> None:
     """Save a storage dashboard whose config mentions "kitchen", through Core."""
     assert await async_setup_component(hass, "lovelace", {})
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": _DASHBOARD_PATH,
             "title": "Energy",
         }
     )
-    assert created["success"], created
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/config/save",
             "url_path": _DASHBOARD_PATH,
             "config": {"views": [{"title": "Kitchen", "cards": []}]},
         }
     )
-    assert saved["success"], saved
 
 
 async def _store_second_dashboard(client: HomeAssistantClient) -> None:
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "kitchen-board",
             "title": "K",
         }
     )
-    assert created["success"], created
 
 
 def _dashboard_legs() -> list[asyncio.Task[Any]]:

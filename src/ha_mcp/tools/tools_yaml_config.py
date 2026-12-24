@@ -284,11 +284,11 @@ class YamlConfigTools:
                     "'command_line', 'rest', 'shell_command', 'notify', 'knx'). "
                     "For YAML-mode dashboards, "
                     "use the dotted form 'lovelace.dashboards.<url_path>' where "
-                    "<url_path> is lowercase and hyphenated (or 'lovelace', which "
-                    "replaces the default dashboard) and no other panel serves "
-                    "it. For themes in themes/*.yaml, use the theme name "
-                    "(simple name without dots; content is the mapping of "
-                    "theme variables only, without the theme name)."
+                    "no other panel serves <url_path>; 'lovelace' replaces the "
+                    "default dashboard. "
+                    "For themes in themes/*.yaml, use the theme name as it is, "
+                    "dots included (content is the mapping of theme variables "
+                    "only, without the theme name)."
                 ),
             ),
         ],
@@ -405,11 +405,13 @@ class YamlConfigTools:
         hold it, and is refused with Core's message when that validation
         raises. Some integrations (template, automation, script) log an
         invalid entry and skip it instead: such an entry is written, and
-        ``reload_log`` or ``config_check_invalid_items`` reports it. An entry already in the file counts too: fix it with a
-        ``replace`` of the whole value or a ``remove``, which this check
-        never refuses. Content Home Assistant cannot load yet (a ``!secret`` not
-        defined yet), an integration that is not installed or does not load,
-        and theme files are not validated before the write.
+        ``reload_log`` or ``config_check_invalid_items`` reports it. An entry
+        already in the file counts too: fix it with a ``replace`` of the whole
+        value or a ``remove``, which this check never refuses. Not validated
+        before the write: content Home Assistant cannot load yet (a ``!secret``
+        not defined yet), and an integration that is not installed or does not
+        load. A theme Home Assistant refuses is
+        taken out again and the call refused with its reason.
 
         Every applied write then runs Home Assistant's configuration check:
         ``config_check`` is ``ok``, ``warnings``, ``errors`` or

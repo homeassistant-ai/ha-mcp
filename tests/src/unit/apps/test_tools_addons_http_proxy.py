@@ -38,6 +38,8 @@ from .._tools_addons_core import target_app as target_app
 
 INFO = ("GET", f"/addons/{SLUG}/info")
 SESSION = ("POST", "/ingress/session")
+# Supervisor's address for an app it knows no container network of.
+NO_ADDRESS = "0.0.0.0"
 FRONT_DOOR = [{"name": "leave_front_door_open", "type": "bool", "optional": True}]
 
 
@@ -269,30 +271,8 @@ class TestTheRoute:
 
         result = await manage(core_route.client, slug=SLUG, path="/x", method=method)
 
-        assert result["status_code"] == 200
+        assert (result["status_code"], result["state"]) == (200, "started")
         assert [seen.method for seen in core_route.target.requests] == [method]
-
-    async def test_inside_the_app_a_component_without_frames_is_told_to_update(
-        self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A component without the capability is outdated: the call asks for
-        the component update and nothing is sent through it."""
-        from custom_components.ha_mcp_tools.websocket_api import system
-
-        monkeypatch.setattr(
-            system,
-            "CAPABILITIES",
-            [c for c in system.CAPABILITIES if c != "app_ingress_frames"],
-        )
-        bridge_route.supervisor.running()
-
-        body = await rejected_call_body(
-            manage(bridge_route.client, slug=SLUG, path="/ws", websocket=True)
-        )
-
-        assert body["error"]["code"] == "COMPONENT_OUTDATED"
-        assert "Update it" in body["error"]["message"]
-        assert bridge_route.target.requests == []
 
     async def test_inside_the_app_an_oversized_answer_is_refused(
         self, bridge_route: Route, monkeypatch: pytest.MonkeyPatch
@@ -501,25 +481,56 @@ class TestBeforeTheRequest:
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert "does not support Ingress" in body["error"]["message"]
 
-    async def test_a_stopped_app_is_not_called(self, core_route: Route) -> None:
-        core_route.supervisor.running(state=AddonState.STOPPED)
+    async def test_an_app_that_is_starting_answers_for_itself(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(state=AddonState.STARTUP)
+
+        await manage(core_route.client, slug=SLUG, path="/settings")
+
+        [seen] = core_route.target.requests
+        assert seen.path == "/settings"
+
+    async def test_an_app_without_an_address_is_not_called(
+        self, core_route: Route
+    ) -> None:
+        core_route.supervisor.running(state=AddonState.STOPPED, ip_address=NO_ADDRESS)
 
         body = await rejected_call_body(manage(core_route.client, slug=SLUG, path="/x"))
 
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-        assert "is not running (state: stopped)" in body["error"]["message"]
+        assert "has no network address (state: stopped)" in body["error"]["message"]
         assert f"slug='{SLUG}', action='start'" in body["error"]["suggestion"]
 
-    async def test_a_port_does_not_excuse_a_stopped_app(
+    @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
+    @pytest.mark.parametrize("port", [None, 6052], ids=["ingress", "direct-port"])
+    async def test_an_app_that_is_not_installed_is_named_as_such(
+        self, core_route: Route, websocket: bool, port: int | None
+    ) -> None:
+        core_route.supervisor.not_installed()
+
+        body = await rejected_call_body(
+            manage(
+                core_route.client, slug=SLUG, path="/", websocket=websocket, port=port
+            )
+        )
+
+        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert "is not installed" in body["error"]["message"]
+        assert f"slug='{SLUG}', action='install'" in body["error"]["suggestion"]
+
+    async def test_a_port_does_not_excuse_a_missing_address(
         self, core_route: Route
     ) -> None:
-        core_route.supervisor.running(ingress=False, state=AddonState.STOPPED)
+        core_route.supervisor.running(
+            ingress=False, state=AddonState.STOPPED, ip_address=NO_ADDRESS
+        )
 
         body = await rejected_call_body(
             manage(core_route.client, slug=SLUG, path="/ws", websocket=True, port=6052)
         )
 
-        assert "is not running" in body["error"]["message"]
+        assert "has no network address" in body["error"]["message"]
 
     async def test_an_app_without_an_ingress_entry_is_an_internal_error(
         self, core_route: Route
@@ -533,11 +544,41 @@ class TestBeforeTheRequest:
 
 
 class TestUnreachableApp:
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_gateway_error_comes_with_the_apps_state(
+        self, routed_client: Route
+    ) -> None:
+        """A stopped app can keep its address; ingress then answers 502."""
+        routed_client.supervisor.running(state=AddonState.STOPPED)
+        routed_client.target.status = 502
+
+        body = await rejected_call_body(
+            manage(routed_client.client, slug=SLUG, path="/x")
+        )
+
+        assert (body["status_code"], body["state"]) == (502, "stopped")
+
+    async def test_a_connection_the_app_closes_is_reported_with_the_apps_state(
+        self, core_route: Route
+    ) -> None:
+        """As an app does that stops while it handles the request."""
+        core_route.supervisor.running(state=AddonState.STOPPED)
+        core_route.target.closes = True
+
+        body = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x", port=core_route.target.port)
+        )
+
+        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert body["state"] == "stopped"
+
     @pytest.mark.parametrize("websocket", [False, True], ids=["http", "websocket"])
-    async def test_a_refused_direct_port_suggests_ingress(
+    async def test_a_refused_direct_port_suggests_ingress_and_shows_the_state(
         self, core_route: Route, websocket: bool
     ) -> None:
-        core_route.supervisor.running()
+        core_route.supervisor.running(state=AddonState.STOPPED)
 
         body = await rejected_call_body(
             manage(
@@ -551,6 +592,7 @@ class TestUnreachableApp:
 
         assert body["error"]["code"] == "CONNECTION_FAILED"
         assert any("route through Ingress" in s for s in _suggestions(body))
+        assert body["state"] == "stopped"
 
     async def test_timeout_bounds_an_answer_that_keeps_trickling(
         self, core_route: Route
@@ -609,6 +651,7 @@ class TestUnreachableApp:
         body = await rejected_call_body(call)
         assert body["error"]["code"] == "TIMEOUT_OPERATION"
         assert body["timeout_seconds"] == 5
+        assert body["state"] == "started"
 
 
 class TestRefusedRequests:

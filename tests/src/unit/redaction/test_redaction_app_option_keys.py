@@ -87,10 +87,11 @@ def serve_info(
     return serve
 
 
+@pytest.mark.parametrize("keys", ["backup_password", "app:backup_password"])
 def test_listed_key_is_redacted_in_every_app_and_nothing_else(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, keys: str
 ) -> None:
-    _settings(monkeypatch, "backup_password")
+    _settings(monkeypatch, keys)
 
     for slug in (BACKUP_SLUG, "core_samba"):
         out = redacted_options(BACKUP_OPTIONS, BACKUP_SCHEMA, slug)

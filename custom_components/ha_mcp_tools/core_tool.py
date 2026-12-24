@@ -11,6 +11,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
 from .const import DOMAIN
 
 if TYPE_CHECKING:
@@ -18,11 +21,6 @@ if TYPE_CHECKING:
     from homeassistant.helpers import llm
 
 _LOGGER = logging.getLogger(__name__)
-WS_INTEGRATION_SEARCH = "ha_mcp_tools/integration_search"
-CAPABILITY = "integration_search"
-WS_LLM_TOOL_CALL = "ha_mcp_tools/llm_tool_call"
-# Also: llm_tools takes ``api``, ``tool`` and ``build`` and returns ``api_prompt``.
-LLM_TOOL_CALL_CAPABILITY = "llm_tool_call"
 
 
 def llm_context(hass: HomeAssistant, context: Context) -> llm.LLMContext:
@@ -54,6 +52,14 @@ async def call_core_tool(
     hass: HomeAssistant, context: Context, tool: str, args: dict[str, Any]
 ) -> tuple[bool, dict[str, Any]]:
     """Core's tool answer: ``(True, answer)`` or ``(False, error data)``."""
+    (answer,) = await call_core_tool_each(hass, context, tool, [args])
+    return answer
+
+
+async def call_core_tool_each(
+    hass: HomeAssistant, context: Context, tool: str, args_list: list[dict[str, Any]]
+) -> list[tuple[bool, dict[str, Any]]]:
+    """Core's answer to each call of one tool, all from one instance of Core's API."""
     import probatio
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import llm
@@ -62,12 +68,19 @@ async def call_core_tool(
         api = await llm.async_get_api(
             hass, llm.LLM_API_HOME_ASSISTANT, llm_context(hass, context)
         )
-        result = await api.async_call_tool(
-            llm.ToolInput(tool_name=tool, tool_args=args)
-        )
     except (HomeAssistantError, probatio.Invalid) as err:
-        return False, _raised(err)
-    return not (result.error or "error" in result.data), dict(result.data)
+        return [(False, _raised(err))] * len(args_list)
+
+    async def answer(args: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
+        try:
+            result = await api.async_call_tool(
+                llm.ToolInput(tool_name=tool, tool_args=args)
+            )
+        except (HomeAssistantError, probatio.Invalid) as err:
+            return False, _raised(err)
+        return not (result.error or "error" in result.data), dict(result.data)
+
+    return [await answer(args) for args in args_list]
 
 
 async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -103,43 +116,33 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     return {"result": {"data": result.data, "error": result.error}}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers:
-    ``config__search_integrations`` with ``search`` as its arguments, and a
-    tool of any LLM API with ``args``."""
+def _core_search(name: str, tool: str) -> ComponentCommand:
+    """The command that runs one of Core's tools with ``search`` as its arguments."""
 
-    async def search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    async def search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         ok, answer = await call_core_tool(
-            hass, msg["ha_mcp_context"], "config__search_integrations", msg["search"]
+            hass, msg["ha_mcp_context"], tool, msg["search"]
         )
-        return {"result": {"ok": ok, "answer" if ok else "error": answer}}
+        return {"ok": ok, "answer" if ok else "error": answer}
 
-    async def call_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await _call_llm_tool(hass, msg)}
+    return ComponentCommand(
+        name=name,
+        schema={vol.Required("search"): dict},
+        handler=search,
+    )
 
-    def prepared_result(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
 
-    return [
-        (
-            {
-                vol.Required("type"): WS_INTEGRATION_SEARCH,
-                vol.Required("search"): dict,
-            },
-            prepared_result,
-            search_prep,
-        ),
-        (
-            {
-                vol.Required("type"): WS_LLM_TOOL_CALL,
-                vol.Required("api"): str,
-                vol.Required("tool"): str,
-                vol.Required("args"): dict,
-                vol.Optional("read_only", default=False): bool,
-            },
-            prepared_result,
-            call_prep,
-        ),
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    _core_search("integration_search", "config__search_integrations"),
+    _core_search("name_search", "search__search"),
+    ComponentCommand(
+        name="llm_tool_call",
+        schema={
+            vol.Required("api"): str,
+            vol.Required("tool"): str,
+            vol.Required("args"): dict,
+            vol.Optional("read_only", default=False): bool,
+        },
+        handler=_call_llm_tool,
+    ),
+)

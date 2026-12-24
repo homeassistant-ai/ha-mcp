@@ -8,10 +8,13 @@ from datetime import datetime
 from typing import Any
 
 import attr
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.json import json_bytes
 
+from ..component_command import ComponentCommand
+from .constants import REGISTRY_KINDS
 from .registry import (
     _all_area_entries,
     _all_floor_entries,
@@ -34,8 +37,7 @@ def _do_registries(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any
     WebSocket list sends (``AreaEntry.json_fragment`` for an area, the config
     component's ``_entry_dict`` for the rest), so a field Core adds reaches the
     caller without a change here. Those ``_entry_dict`` functions are private to
-    Core: if a release drops one, the import error fails this command and the
-    server falls back to the WebSocket list.
+    Core: if a release drops one, the import error fails this command.
 
     ``category`` is scoped: ``category_scopes`` names which scopes to list (a
     ``{scope: [rows]}`` map) and is REQUIRED when ``category`` is requested — a
@@ -237,3 +239,32 @@ def _list_categories(registry: Any, scope: str) -> list[Any]:
         return list(lister(scope=scope))
     except Exception:  # pragma: no cover - defensive  # noqa: BLE001
         return []
+
+
+async def _registries(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_registries(hass, msg)
+
+
+async def _registry_fields(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return _do_registry_fields(hass, msg)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="registries",
+        schema={
+            vol.Required("registries"): [vol.In(REGISTRY_KINDS)],
+            vol.Optional("category_scopes"): [str],
+        },
+        handler=_registries,
+    ),
+    ComponentCommand(
+        name="registry_fields",
+        schema={
+            vol.Required("registry"): vol.In(("device", "entity", *REGISTRY_KINDS)),
+            vol.Optional("item_id"): str,
+            vol.Optional("scope"): str,
+        },
+        handler=_registry_fields,
+    ),
+)

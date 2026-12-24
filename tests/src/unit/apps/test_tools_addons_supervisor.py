@@ -10,6 +10,7 @@ known, the bound on Supervisor's text, and the retry of a busy job group.
 
 from __future__ import annotations
 
+import logging
 import time
 from typing import Any
 from unittest.mock import AsyncMock
@@ -30,6 +31,7 @@ from .._tools_addons_core import (
     Route,
     Supervisor,
     SupervisorWait,
+    installed_apps,
     manage,
     read,
 )
@@ -45,6 +47,7 @@ from .._tools_addons_core import target_app as target_app
 INFO = f"/addons/{SLUG}/info"
 RESTART = f"/addons/{SLUG}/restart"
 STOP = f"/addons/{SLUG}/stop"
+STATS = "/addons/parked/stats"
 COLLISION = f"Another job is running for job group addon_{SLUG}"
 
 
@@ -70,6 +73,14 @@ def retry_window_elapses(core_route: Route, monkeypatch: pytest.MonkeyPatch) -> 
 def _bounded(text: str) -> None:
     assert len(text) <= TEXT_LIMIT
     assert text.endswith(TRUNCATED + " to 50 KiB]")
+
+
+def _errors(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("ha_mcp") and record.levelno >= logging.ERROR
+    ]
 
 
 class TestTheRoute:
@@ -203,8 +214,46 @@ class TestSupervisorRefusals:
             "Check Home Assistant connection and Supervisor availability"
         )
 
+    async def test_refused_statistics_are_not_logged_as_an_error(
+        self, route: Route, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Supervisor refuses them for every app that is not running."""
+        route.supervisor.answer("GET", "/addons", installed_apps("parked"))
+        route.supervisor.refuse("GET", STATS, "App parked is not running")
+
+        result = await read(route.client, include_stats=True)
+
+        assert "App parked is not running" in result["warnings"][0]
+        assert _errors(caplog) == []
+
+    async def test_a_refusal_nobody_expects_is_logged_as_an_error(
+        self, route: Route, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger="ha_mcp")
+        route.supervisor.refuse("GET", INFO, "Refused by Supervisor")
+
+        await rejected_call_body(read(route.client, slug=SLUG))
+
+        levels = {
+            record.levelname
+            for record in caplog.records
+            if record.name.startswith("ha_mcp") and "failed" in record.message
+        }
+        assert levels == {"ERROR"}
+
 
 class TestNoAnswer:
+    async def test_statistics_supervisor_leaves_unanswered_are_logged_as_an_error(
+        self, route: Route, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        route.supervisor.answer("GET", "/addons", installed_apps("parked"))
+        route.supervisor.drop("GET", STATS)
+
+        await read(route.client, include_stats=True)
+
+        [error] = _errors(caplog)
+        assert STATS in error
+
     async def test_in_the_app_an_unreachable_supervisor_is_a_connection_failure(
         self, app_route: Route, monkeypatch: pytest.MonkeyPatch
     ) -> None:

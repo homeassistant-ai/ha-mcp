@@ -338,7 +338,7 @@ src/ha_mcp/
 │   ├── registry.py              Lazy tool discovery
 │   ├── tools_*.py               Domain tool modules
 │   ├── smart_search/            Search service layer
-│   ├── device_control.py        Verified device control
+│   ├── service_calls.py         Service calls through Core's own tool
 │   ├── ws_waiters.py            WebSocket-event-driven wait helpers
 │   ├── config_write_helpers.py  Helpers shared by the config set tools
 │   ├── diagnostics_helpers.py   Integration diagnostics fetch and pagination
@@ -354,8 +354,7 @@ src/ha_mcp/
 Use the live tree for filenames and counts; this map describes responsibilities,
 not an exhaustive inventory.
 Concrete owners worth preserving in the map are
-`client/websocket_listener.py`, `tools/best_practice_checker.py`,
-`utils/fuzzy_search.py`, `utils/operation_manager.py`,
+`tools/best_practice_checker.py`, `utils/fuzzy_search.py`,
 `utils/skill_loader.py`, `utils/python_sandbox.py`, and
 `utils/kill_signal_diagnostics.py`.
 `utils/config_hash.py` is the shared optimistic-locking implementation for
@@ -369,8 +368,8 @@ Key patterns:
   functions; adding a module needs no manual central registration.
 - Server, client, and tools initialize lazily.
 - Shared business logic belongs in service modules such as `smart_search/`
-  and `device_control.py`, not duplicated across tool wrappers.
-- State-changing device operations verify the result through WebSocket state.
+  and `service_calls.py`, not duplicated across tool wrappers.
+- State-changing service calls report the states Home Assistant wrote for them.
 - Tools wait for logical completion when a completion signal exists.
 
 The canonical MCP coding rules are in

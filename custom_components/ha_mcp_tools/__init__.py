@@ -22,7 +22,6 @@ from io import StringIO
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-import probatio
 import voluptuous as vol
 import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML
@@ -44,7 +43,7 @@ from homeassistant.loader import async_get_integration
 from . import yaml_rt
 from .config_bindings import package_folders
 from .config_check import run_config_check
-from .config_file_items import package_file_loaded, themes_read_from
+from .config_file_items import package_file_loaded, theme_refusal, themes_read_from
 from .const import (
     ALLOWED_READ_DIRS,
     ALLOWED_READ_FILES,
@@ -104,6 +103,7 @@ from .tools_settings_store import (
 from .volume_mounts import PARENT_ERRORS, on_mounted_volume, os_error_text
 from .websocket_api import async_register_commands
 from .yaml_edit_core import (
+    config_domain,
     content_platforms,
     core_refusal,
     dashboard_url_taken,
@@ -167,14 +167,6 @@ SERVICE_EDIT_YAML_CONFIG_SCHEMA = vol.Schema(
         vol.Required("action"): vol.In(["add", "replace", "remove", "replace_file"]),
         vol.Required("yaml_path"): cv.string,
         vol.Optional("content"): cv.string,
-        # Back-compat shim: the component reaches users via the store ahead of the
-        # server, so a 0.10.0 component runs against the prior stable server
-        # until that server's next release. Pre-7.9.0 servers still send
-        # "backup": true on every edit_yaml_config call; this strict
-        # (PREVENT_EXTRA) schema would reject it ("extra keys not allowed")
-        # and break ha_config_set_yaml for everyone in that window. Accept and
-        # ignore it. Removable once the minimum supported server is >= 7.9.0.
-        vol.Optional("backup"): cv.boolean,
         # Caller-provided list of PACKAGES_ONLY_YAML_KEYS that the
         # caller wants the component to reject. Empty list (the
         # default) means no extra restrictions on top of the
@@ -189,14 +181,12 @@ SERVICE_EDIT_YAML_CONFIG_SCHEMA = vol.Schema(
         # on top of ALLOWED_YAML_KEYS (#1887). Additive only: the handler
         # filters YAML_KEY_DENYLIST out before use, so a caller cannot
         # unlock a trust-boundary key by sending it here. Empty list (the
-        # default) means the built-in allowlist applies unchanged, which
-        # is also what a caller that predates this field produces.
+        # default) means the built-in allowlist applies unchanged.
         vol.Optional("extra_allowed_keys", default=list): vol.All(
             cv.ensure_list, [cv.string]
         ),
-        # Two-step preview/confirm flow (#1720). Both optional with
-        # old-behavior defaults so a pre-confirm-flow server (which never
-        # sends them) still gets an immediate write.
+        # Two-step preview/confirm flow (#1720). Without them the write is
+        # immediate, as a backup restore needs.
         vol.Optional("require_confirm", default=False): cv.boolean,
         vol.Optional("confirm_token"): cv.string,
         vol.Optional(CALLER_TOKEN_FIELD): cv.string,
@@ -1088,37 +1078,6 @@ def _mask_secrets_content(content: str) -> str:
         return "# secrets.yaml could not be masked — content withheld to avoid leaking secrets"
 
 
-def _validate_dashboard_filename(filename: str) -> str | None:
-    """Validate a YAML-mode dashboard `filename:` value.
-
-    Returns None if valid, otherwise a human-readable error string.
-
-    Rules:
-    - Must be a non-empty string.
-    - Must end in '.yaml'.
-    - Must resolve to a path under 'dashboards/' (no traversal escape).
-    - No absolute paths, no '..' segments.
-    """
-    if not filename or not isinstance(filename, str):
-        return "filename must be a non-empty string"
-    if filename.startswith("/"):
-        return "filename must not be an absolute path"
-    if not filename.endswith(".yaml"):
-        return "filename must end with .yaml"
-
-    normalized = os.path.normpath(filename)
-    if normalized.startswith("..") or normalized.startswith("/"):
-        return "filename must not escape the config directory"
-
-    parts = normalized.split(os.sep)
-    if not parts or parts[0] != "dashboards":
-        return "filename must be under dashboards/"
-    # Reject any '..' segment (defence-in-depth after normpath collapse)
-    if ".." in parts:
-        return "filename must not contain path traversal segments"
-    return None
-
-
 def _list_files_sync(
     target_dir: Path, config_dir: Path, pattern: str | None
 ) -> dict[str, Any]:
@@ -1425,7 +1384,7 @@ def _check_packages_key_gate(
     # configuration.yaml fall through to ``_parse_and_validate_yaml_path``
     # which rejects PACKAGES_ONLY_YAML_KEYS with the storage-mode-
     # tools advisory regardless of this flag.
-    top_segment = yaml_path.split(".", 1)[0] if yaml_path else ""
+    top_segment = config_domain(yaml_path.split(".", 1)[0]) if yaml_path else ""
     if is_package and top_segment in disabled_packages_keys:
         return {
             "success": False,
@@ -1619,20 +1578,15 @@ def _walk_lovelace_dashboards(
 
     Returns (lovelace, dashboards, error). On error the mappings are empty dicts.
     """
-    # filename validation for add/replace
-    if action in ("add", "replace"):
-        if not isinstance(parsed_content, dict):
-            return (
-                {},
-                {},
-                {
-                    "success": False,
-                    "error": "lovelace.dashboards.<url_path> content must be a YAML mapping",
-                },
-            )
-        fn_err = _validate_dashboard_filename(parsed_content.get("filename", ""))
-        if fn_err is not None:
-            return {}, {}, {"success": False, "error": fn_err}
+    if action in ("add", "replace") and not isinstance(parsed_content, dict):
+        return (
+            {},
+            {},
+            {
+                "success": False,
+                "error": "lovelace.dashboards.<url_path> content must be a YAML mapping",
+            },
+        )
 
     # Walk/create lovelace.dashboards
     lovelace = data.setdefault("lovelace", {})
@@ -1879,6 +1833,36 @@ def _maybe_build_confirm_preview(
     return preview
 
 
+async def _edit_refusal(
+    hass: HomeAssistant,
+    kind: str,
+    action: str,
+    path_parts: tuple[str, ...],
+    target_file: Path,
+    new_content: str,
+    parsed_content: Any,
+) -> str | None:
+    """Why the edited content is not written: a YAML dashboard whose file is
+    outside the file tools' write policy, or Core's own refusal.
+
+    The policy needs the path Core will read, so an entry whose ``filename``
+    or any key is a tag (``!secret``, ``!env_var``), which Core's loader would
+    resolve to something else, is refused; a missing one is Core's to refuse.
+    """
+    if kind == "lovelace_dashboard" and isinstance(parsed_content, dict):
+        filename = parsed_content.get("filename")
+        plain = isinstance(filename, str | None) and all(
+            isinstance(key, str) for key in parsed_content
+        )
+        if not plain:
+            return "A YAML dashboard's keys and filename must be plain text, not tags."
+        if filename is not None and (denied := _write_denied(hass, filename)):
+            return f"filename: {denied}"
+    return await core_refusal(
+        hass, kind, action, path_parts[0], target_file, new_content
+    )
+
+
 async def _resolve_post_action(
     hass: HomeAssistant, kind: str, path_parts: tuple[str, ...], platforms: list[str]
 ) -> dict[str, Any]:
@@ -1935,8 +1919,8 @@ async def _apply_yaml_key_edit(
         )
         if ser_err is not None:
             return ser_err
-        if refused := await core_refusal(
-            hass, kind, action, path_parts[0], target_file, new_content
+        if refused := await _edit_refusal(
+            hass, kind, action, path_parts, target_file, new_content, parsed_content
         ):
             return {"success": False, "error": refused}
 
@@ -2034,6 +2018,10 @@ async def _write_edit(
     ):
         await _undo_write(hass, target_file, before)
         return unread
+    if theme is not None and (refused := await theme_refusal(hass, theme[2])):
+        await _undo_write(hass, target_file, before)
+        error = f"Home Assistant refuses theme '{theme[2]}': {refused}"
+        return {"success": False, "error": error}
     return None
 
 
@@ -2159,7 +2147,7 @@ def _build_edit_yaml_config_handler(
 
 
 def _extract_yaml_views(
-    content: str, yaml_path: str, include_parsed: bool = False
+    content: str, yaml_path: str, include_parsed: bool = False, is_theme: bool = False
 ) -> dict[str, Any]:
     """Return the subtree at ``yaml_path`` as round-trip text and, optionally,
     as JSON-safe parsed data — from a SINGLE parse of ``content``.
@@ -2185,7 +2173,8 @@ def _extract_yaml_views(
         # snapshot never inherits another file's indentation.
         apply_seq_indent(ry, None)
         node: Any = ry.load(StringIO(content))
-        for seg in yaml_path.split("."):
+        # A theme's name is one key of its file, dots included.
+        for seg in (yaml_path,) if is_theme else yaml_path.split("."):
             if not isinstance(node, dict) or seg not in node:
                 return views
             node = node[seg]
@@ -2205,17 +2194,6 @@ def _extract_yaml_views(
         )
         return {"subtree": None, "parse_error": f"not valid YAML{where}"}
     return views
-
-
-def _extract_yaml_subtree(content: str, yaml_path: str) -> str | None:
-    """Return the YAML subtree at the dotted ``yaml_path`` as round-trip text.
-
-    Used by ``read_file``'s optional ``yaml_path`` to let ha-mcp's per-edit
-    auto-backup snapshot the prior value of a key before ``edit_yaml_config``
-    changes it (#1579).
-    """
-    subtree: str | None = _extract_yaml_views(content, yaml_path)["subtree"]
-    return subtree
 
 
 def _validate_lovelace_dashboard_path(
@@ -2291,35 +2269,26 @@ def _parse_and_validate_yaml_path(
        overrides neither ``YAML_KEY_DENYLIST`` (filtered out before it gets
        here) nor the packages-only restriction.
     2. Exactly 'lovelace.dashboards.<url_path>' -> kind='lovelace_dashboard'
-    3. Single segment theme name (no dots) when ``is_theme=True`` -> kind='theme'
+    3. A theme name, whole, when ``is_theme=True`` -> kind='theme'
 
     Returns (kind, parts, error). On error, kind is '' and parts is ().
     """
     if not yaml_path or not isinstance(yaml_path, str):
         return "", (), "yaml_path must be a non-empty string"
 
-    parts = tuple(yaml_path.split("."))
-
-    # Shape 3: theme name (single segment, no dots)
+    # Shape 3: a theme name is one key of the file, dots included.
     if is_theme:
-        if len(parts) == 1:
-            return "theme", parts, None
-        return (
-            "",
-            (),
-            (
-                f"Theme name '{yaml_path}' cannot contain dots. "
-                "Provide a simple theme name (e.g., 'my-theme', not 'my.theme')."
-            ),
-        )
+        return "theme", (yaml_path,), None
+
+    parts = tuple(yaml_path.split("."))
 
     # Shape 1: single key
     if len(parts) == 1:
-        key = parts[0]
+        key = config_domain(parts[0])
         # The deny floor is checked before every single-key accept branch, so
         # it holds even if a denied key is ever added to one of the allow
         # sets. It deliberately does not cover the theme branch above: under
-        # ``is_theme`` the segment names a file in themes/, not a top-level
+        # ``is_theme`` it names a key of a file in themes/, not a top-level
         # configuration key, so the same word carries no trust-boundary
         # meaning there.
         if key in YAML_KEY_DENYLIST:
@@ -2656,7 +2625,11 @@ async def _shape_read_file_response(
         # be invalid YAML on its own, which would report the key as absent.
         response.update(
             await hass.async_add_executor_job(
-                _extract_yaml_views, full_content, yaml_path, include_parsed
+                _extract_yaml_views,
+                full_content,
+                yaml_path,
+                include_parsed,
+                Path(normalized).parts[0] == "themes",
             )
         )
     return response
@@ -3357,7 +3330,7 @@ async def _async_setup_tools_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
             supports_response=SupportsResponse.ONLY,
         )
     # Register the in-process ha_mcp_tools/* WebSocket commands (info + search)
-    # the server calls behind a capability gate. Idempotent, and independent of
+    # the server calls when the component's version is its own. Idempotent, and independent of
     # the caller-token gate above — HA core authenticates the WS connection and
     # @require_admin gates each command (see websocket_api.py). The server
     # (embedded) entry registers the same surface (#2289), so a server-only

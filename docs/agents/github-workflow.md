@@ -22,6 +22,9 @@ CodeRabbit reviews drafts. `.coderabbit.yaml` deliberately sets:
 - `reviews.pre_merge_checks.docstrings.mode: "off"`
   (the default 80% repository-wide coverage quota is disabled; ordinary
   guideline-based docstring review remains enabled)
+- `reviews.path_filters`, exclusions only, for the frozen Local stdio files
+  and the two manual stdio workflows (CodeRabbit neither reviews nor checks
+  out an excluded file)
 
 The second setting spends the per-developer hourly review allowance faster. A
 rate-limited push reports that state in a comment and does not block merging;
@@ -81,7 +84,9 @@ adequate author testing solely to satisfy this requirement.
 2. Exercise the PR revision's affected behavior, relevant failure cases, and
    deployment modes. Test HA behavior with an LLM agent through MCP, including
    setup and verification through the tools where they are the subject of the
-   change. Test other executable behavior in its actual runtime, such as a
+   change. Whatever the tools do not show (a frontend page, a log, the
+   instance itself) is read directly; the dev environment guide names the
+   routes. Test other executable behavior in its actual runtime, such as a
    GitHub runner for workflow changes or a browser for website interactions.
    An actual run of a changed workflow can be live evidence; an unrelated
    passing CI suite cannot. Follow changed executable documentation in the
@@ -261,7 +266,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
 | `mirror-python-base.yml` | Push touching a Dockerfile or the workflow, weekly, or manual | Copy the Dockerfiles' pinned `python` base digests unchanged to `ghcr.io/homeassistant-ai/ha-mcp-python-base`, which CI image builds and the HAOS bake pull first. |
 | `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image, including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
-| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. |
+| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. Compare the recorded image pins with the Core image. |
 | `haos-e2e-tests.yml` | Pull request or manual | External, embedded and app HAOS lanes against a baked qcow2; embedded and app cover both tool-entry states. A dispatch picks one `lane` and can keep the tools entry absent (`topology: without-tools`). |
 | `stdio-unit-tests.yml` | Manual | Run the frozen Local stdio tests in `tests/src/manual_stdio/`, kept for reference. |
 | `haos-e2e-stdio.yml` | Manual | Optional diagnostics for deprecated Local stdio over the installed `ha-mcp` command's stdio transport. |
@@ -270,7 +275,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `publish-dev.yml` | Push to `master`, or manual; this repository only | Publish `ha-mcp-dev` and a Marketplace pre-release whose component ZIP is built from the same source. The `dev-version` artifact names that build for the mirror. |
 | `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Publish the stable Marketplace snapshot after semantic-release. It can reach the mirror before the standalone package reaches PyPI. Dev snapshots wait for the matching pre-release, whose ZIP the mirror's release copies. |
 | `notify-dev-channel.yml` | Push to `master` touching `src/` | Development-testing notices. |
-| `semver-release.yml` | Biweekly or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
+| `semver-release.yml` | 1st and 15th of each month, a push to `master` that moves the Core pin in `tests/test_constants.py` to a new monthly release, or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
 | `release-publish.yml` | `workflow_run` after SemVer Release, or manual | Stable container images and MCP registry. |
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
@@ -452,7 +457,9 @@ scope when a change to shipped files should still stay out of user release
 notes, for example:
 `feat(internal): Log package version on startup`.
 Every `master` commit updates the development channel; stable releases are
-normally cut biweekly on Wednesday at 10:00 UTC.
+normally cut on the 1st and 15th of each month at 10:00 UTC, and when the
+Core pin in `tests/test_constants.py` moves to a new monthly Home Assistant
+release.
 
 For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use

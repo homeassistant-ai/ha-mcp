@@ -39,6 +39,7 @@ pytest_plugins = [
     "pytest_homeassistant.plugins",
     "tests.core_stand_in_guard",
     "tests.executor_job_guard",
+    "tests.logger_registry_snapshot",
     "tests.release_finished_core",
     "tests.stale_bundle_guard",
     "tests.sys_path_dedupe",
@@ -220,7 +221,8 @@ def _no_threads_left_by_the_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     """Stop what a test started on its own, before Core's plugin checks threads.
 
     That is a replacement JS harness worker (when the test killed the shared
-    one), quickjs engines created with ``own_executor`` (card definitions) and
+    one), quickjs engines created with ``own_executor`` (card definitions, whose
+    cached build is dropped with them) and
     the usage-log writer. Stopping the writer also keeps the next test's usage
     log in its own config directory. AnyIO stops its worker threads when the
     test's task ends, but does not wait for them to exit; they are joined here.
@@ -247,6 +249,12 @@ def _no_threads_left_by_the_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[No
     finally:
         for pool in pools:
             pool.shutdown(wait=True)
+        if pools:
+            # A cached frontend build runs on the pool just shut down; the
+            # next test builds its own.
+            from custom_components.ha_mcp_tools import card_definitions
+
+            card_definitions.reset_card_definitions_state()
         if _js_harness.current_worker() is not worker:
             _js_harness.stop_worker()
         from ha_mcp.utils.usage_logger import shutdown_usage_logger
@@ -290,6 +298,15 @@ def _ssl_without_truststore_injection() -> None:
     import truststore
 
     truststore.extract_from_ssl()
+
+
+@pytest.fixture(autouse=True)
+def _no_frontend_engine_kept_by_the_test() -> Iterator[None]:
+    """Core's test plugin ends the threads a test started, the frontend
+    engine's among them; no later test may use that dead engine."""
+    yield
+    if cards := sys.modules.get("custom_components.ha_mcp_tools.card_definitions"):
+        cards.reset_card_definitions_state()
 
 
 @pytest.fixture(autouse=True)
@@ -552,7 +569,9 @@ def embedded(core_client: HomeAssistantClient) -> Iterator[None]:
     """The server runs in-process, as the component's server entry starts it."""
     from ha_mcp import config
 
-    config.set_embedded_connection(core_client.base_url, core_client.token)
+    config.set_embedded_connection(
+        core_client.base_url, core_client.token, llm_api_enabled=True
+    )
     try:
         yield
     finally:

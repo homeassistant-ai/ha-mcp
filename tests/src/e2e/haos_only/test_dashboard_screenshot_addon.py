@@ -580,10 +580,10 @@ async def test_app_reaches_supervisor_without_its_token_over_tcp(
     issue for an app in the local repository, once per app version and boot,
     so earlier calls in the session count as well."""
     await _screenshot(mcp_client, DEFAULT_DASHBOARD_PATH)
-    result = await ha_client.send_websocket_message(
+    result = await ha_client.run_ws_command(
         {"type": "supervisor/api", "endpoint": "/resolution/info", "method": "get"}
     )
-    issues = result["result"]["issues"]
+    issues = result["issues"]
     tcp_use = [
         issue
         for issue in issues

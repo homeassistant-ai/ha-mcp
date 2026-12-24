@@ -22,6 +22,10 @@ from .persistence import load_visibility_config
 
 logger = logging.getLogger(__name__)
 
+VISIBILITY_UNLOADED_WARNING = (
+    "Entity visibility config could not be loaded; the filter is disabled."
+)
+
 # HA's EntityCategory enum has exactly these two values (homeassistant.const).
 # Unknown categories are dropped with a warning rather than hard-rejected, so a
 # future HA category can never turn a config into a load failure that fails the
@@ -355,8 +359,7 @@ def hidden_entity_ids(
 ) -> tuple[set[str], list[str]]:
     """Return ``(hidden_entity_ids, warnings)``.
 
-    ``strict`` (default False; the enforcement middleware and the bulk selector set
-    it) flips every fail-open degradation that would produce a degraded-dimension
+    ``strict`` (default False; the enforcement middleware sets it) flips every fail-open degradation that would produce a degraded-dimension
     warning into a :class:`VisibilityDataUnavailable` raise instead, so a degraded
     registry never silently leaks the entities an enforced area/label/allow deny should conceal.
     Benign notes (unknown ``exclude_categories``) still warn, never raise.
@@ -697,7 +700,7 @@ async def load_hidden_set(
     that fails or is outdated raises its own ``ToolError``, unless
     ``legacy_component_fallback`` is on.
 
-    ``strict`` (the enforcement middleware and the bulk selector) fails CLOSED
+    ``strict`` (the enforcement middleware) fails CLOSED
     instead: a config-load failure or any dimension that could not be applied
     raises :class:`VisibilityDataUnavailable` rather than returning a smaller
     set, so the enforcement path never leaks on degraded data.
@@ -712,9 +715,7 @@ async def load_hidden_set(
         logger.warning(
             "entity visibility config load failed; filter disabled", exc_info=True
         )
-        return set(), [
-            "Entity visibility config could not be loaded; the filter is disabled."
-        ]
+        return set(), [VISIBILITY_UNLOADED_WARNING]
     if not config.enabled:
         return set(), []
     if client is not None:

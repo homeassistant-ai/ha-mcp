@@ -21,6 +21,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .card_page import CardCheck, CardToCheck
 from .card_runtime import async_ensure_runtime
 from .custom_cards import (
@@ -37,17 +39,19 @@ from .frontend_build import (
     _local_definition,
     _module_id,
 )
+from .search_page import FrontendSearch
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_DASHBOARD_CARDS = "ha_mcp_tools/dashboard_cards"
-CAPABILITIES = ("dashboard_cards",)
-
-# The element registration, ``(0,x.EM)("hui-tile-card")``; never a createElement.
-_TAG_RE = re.compile(r'\)\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)')
+# The element registration, ``(0,x.EM)("hui-tile-card")`` or ``x.EM("hui-tile-card")``;
+# never a createElement.
+_TAG_RE = re.compile(
+    r"(?:\)|(?<![\w$.])[\w$]+\.(?!createElement\b)[\w$]+)"
+    r'\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)'
+)
 _EDITOR_REF_RE = re.compile(r'"(hui-[a-z0-9-]+-card-editor)"')
 # The editor asserts its struct on the raw config; an editor that migrates the
 # config first is skipped, since the raw config would draw false warnings.
@@ -142,6 +146,7 @@ class CardDefinitions(FrontendBuild):
         self._card_types: set[str] = set()
         self._struct_keys: dict[str, list[str] | None] = {}
         super().__init__(root)
+        self.search = FrontendSearch(self)
         for tag in self._tag_module:
             if not tag.endswith("-card-editor"):
                 self._card_types.add(tag[len("hui-") : -len("-card")])
@@ -641,6 +646,8 @@ def _cards(
 _definitions: CardDefinitions | None = None
 _build_task: asyncio.Task[CardDefinitions | None] | None = None
 _build_failed_at: float | None = None
+# How long a command waits for the frontend index that is being built.
+INDEX_WAIT_SECONDS = 15
 BUILD_RETRY_SECONDS = 600
 
 
@@ -697,6 +704,21 @@ async def async_get_definitions(
     return _definitions
 
 
+async def async_frontend_build(
+    hass: HomeAssistant, timeout: float = INDEX_WAIT_SECONDS
+) -> CardDefinitions:
+    """The shared frontend index for a command that runs the frontend's own
+    code, or the command's error saying why there is none."""
+    definitions = await async_get_definitions(hass, timeout=timeout)
+    if definitions is not None:
+        return definitions
+    if _build_task is not None and _build_task.done():
+        raise HomeAssistantError("The installed frontend's code could not be loaded")
+    raise HomeAssistantError(
+        "The installed frontend's code is still being indexed; ask again in a minute"
+    )
+
+
 def _starting(status: dict[str, Any]) -> bool:
     """The card index or the custom-card refresh is still being built."""
     building = _build_task is not None and not _build_task.done()
@@ -727,7 +749,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
     deadline = time.monotonic() + CARD_WORK_SECONDS
     try:
         async with asyncio.timeout(CARD_WORK_SECONDS):
-            definitions = await async_get_definitions(hass, timeout=15)
+            definitions = await async_get_definitions(hass, timeout=INDEX_WAIT_SECONDS)
             if definitions is None:
                 status = custom_load_status(None)
                 if _starting(status):

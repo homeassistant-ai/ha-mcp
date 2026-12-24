@@ -162,7 +162,7 @@ async def test_delayed_registration_returns_actual_entity_after_three_misses(
     assert result == f"{domain}.friendly_name"
     assert clock.now == pytest.approx(0.6)
     assert lookup.await_count == 4
-    lookup.assert_awaited_with(client, KEY, domain=domain)
+    lookup.assert_awaited_with(client, KEY, domain=domain, config_item=True)
     if _uses_component(hass):
         send.assert_not_awaited()
     else:

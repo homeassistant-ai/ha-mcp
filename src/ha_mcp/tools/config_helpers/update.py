@@ -1,7 +1,7 @@
 """Update path for simple (non-flow) helper types.
 
 The input_*, counter and timer collections replace the whole item on update
-(zone, person and tag merge into it), so every update is the stored item plus
+(person and tag merge into it), so every update is the stored item plus
 the caller's changes (:func:`merged_update`), validated by Core itself. The
 component writes it in-process; without the component the item is read from
 ``<type>/list`` and sent to ``<type>/update``.
@@ -20,6 +20,7 @@ from ..component_helper_collections import (
 )
 from ..config_write_helpers import apply_entity_category
 from ..helpers import raise_tool_error, ws_failure_code
+from ..no_component import no_component_only
 from ..ws_waiters import wait_for_entity_registered
 from .core_payload import merged_update
 from .icon_route import icon_targets, note_hidden_icon
@@ -32,6 +33,7 @@ from .schemas import (
 )
 
 
+@no_component_only
 async def stored_item(
     client: Any, helper_type: str, entity_id: str, unique_id: str
 ) -> dict[str, Any]:
@@ -61,6 +63,7 @@ async def stored_item(
     return existing
 
 
+@no_component_only
 async def _execute_legacy_update(
     client: Any,
     helper_type: str,
@@ -92,6 +95,7 @@ async def _execute_legacy_update(
     return result.get("result", {})  # type: ignore[no-any-return]
 
 
+@no_component_only
 async def _resolve_update_unique_id(
     client: Any,
     helper_type: str,
@@ -252,7 +256,6 @@ async def _execute_update_simple_helper(
     )
     if native is not None:
         updated_data, entity, warnings = native
-        _note_kept_icon(helper_type, item_icon, updated_data, warnings)
     else:
         stored = await stored_helper_target(client, helper_type, helper_id, name)
         if stored is not None:
@@ -265,7 +268,6 @@ async def _execute_update_simple_helper(
         updated_data = await _execute_legacy_update(
             client, helper_type, entity or helper_id, unique_id, name, item_icon, fields
         )
-        _note_kept_icon(helper_type, item_icon, updated_data, warnings)
         if entity is None:
             given = [
                 field
@@ -369,18 +371,3 @@ async def _update_via_component(
         error_context=_simple_helper_error_context(helper_type, entity_id=entity_id),
     )
     return None if result is None else native_result(result)
-
-
-def _note_kept_icon(
-    helper_type: str,
-    item_icon: str | None,
-    updated_data: dict[str, Any],
-    warnings: list[str],
-) -> None:
-    """Say so when the item Core's update returned still has an icon the
-    caller cleared."""
-    if item_icon == "" and updated_data.get("icon"):
-        warnings.append(
-            f"The icon was cleared, but Home Assistant's update reply still has "
-            f"{updated_data['icon']} for the {helper_type}."
-        )

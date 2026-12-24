@@ -15,13 +15,13 @@ from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+import ha_mcp.tools.config_helpers.schemas as hc_schemas
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_helper_collections import (
     collection_payload as client_payload,
 )
-from ha_mcp.tools.config_helpers import schemas as hc_schemas
 from ha_mcp.tools.config_helpers import update as hc_update
 from ha_mcp.tools.tools_config_helpers import (
     HelperConfigTools,
@@ -36,10 +36,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _create_tag(client: HomeAssistantClient, **fields: Any) -> None:
-    created = await client.send_websocket_message(
-        {"type": "tag/create", "tag_id": "abc-1", **fields}
-    )
-    assert created["success"], created
+    await client.run_ws_command({"type": "tag/create", "tag_id": "abc-1", **fields})
 
 
 async def _registered_tool(client: HomeAssistantClient) -> tuple[FastMCP, Any]:
@@ -258,10 +255,9 @@ async def test_schedule_update_keeps_unpassed_days(
     assert stored["monday"] == [{"from": "07:00:00", "to": "08:00:00"}]
     assert stored["tuesday"][0]["from"].startswith("09:00")
     # Removing the schedule cancels the timer for its next block.
-    removed = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "schedule/delete", "schedule_id": item_id}
     )
-    assert removed["success"], removed
 
 
 async def test_websocket_update_of_a_person_reads_its_storage_items(
@@ -278,36 +274,10 @@ async def test_websocket_update_of_a_person_reads_its_storage_items(
     await tools.ha_config_set_helper(
         helper_type="person", helper_id=item_id, name="Pat"
     )
-    listed = await core_client.send_websocket_message({"type": "person/list"})
-    stored = next(i for i in listed["result"]["storage"] if i["id"] == item_id)
+    listed = await core_client.run_ws_command({"type": "person/list"})
+    stored = next(i for i in listed["storage"] if i["id"] == item_id)
     assert stored["device_trackers"] == ["device_tracker.a"]
     assert stored["name"] == "Pat"
-
-
-async def test_zone_update_without_icon_keeps_a_stored_icon(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tools: HelperConfigTools
-) -> None:
-    await set_up(hass, "zone")
-    # Another zone with an icon comes first, so the lookup must match by id.
-    await tools.ha_config_set_helper(
-        helper_type="zone",
-        name="Other",
-        icon="mdi:map",
-        config={"latitude": 3.0, "longitude": 4.0, "radius": 100.0},
-    )
-    created = await tools.ha_config_set_helper(
-        helper_type="zone",
-        name=fresh_name(),
-        icon="mdi:school",
-        config={"latitude": 1.0, "longitude": 2.0, "radius": 100.0},
-    )
-    item_id = created["data"]["id"]
-    await tools.ha_config_set_helper(
-        helper_type="zone", helper_id=item_id, config={"radius": 50.0}
-    )
-    stored = await stored_item(core_client, "zone", item_id)
-    assert stored["icon"] == "mdi:school"
-    assert stored["radius"] == 50.0
 
 
 async def test_collection_payload_keeps_tag_id_on_create() -> None:
@@ -618,11 +588,11 @@ class TestCatalogTransform:
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
     ) -> None:
         # The component describes a type only once its domain is loaded.
-        for helper_type in hc_schemas.SIMPLE_HELPER_TYPES:
-            assert await async_setup_component(hass, helper_type, {})
+        assert await async_setup_component(hass, "input_number", {})
         # The helper tools' registration installs the transform.
         _, tool = await _registered_tool(component_core_client)
         properties = tool.parameters["properties"]
+        assert properties["helper_type"]["type"] == "string"
         assert "wait" in properties  # flow helpers and fallback writes use it
         description = properties["config"]["description"]
         assert hc_schemas.SIMPLE_CONFIG_KEYS_DESCRIPTION not in description

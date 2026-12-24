@@ -7,8 +7,10 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from ..visibility.model import VisibilityWire
 from .component_advice import component_unusable_warning, failed_component_remedies
 from .component_api import (
+    _fallback_allowed,
     component_failed,
     component_probe_auth_kind,
     component_supports,
@@ -98,14 +100,41 @@ async def energy_suggestions(client: Any) -> dict[str, Any]:
     )
 
 
+async def overview_insights(
+    client: Any, visibility: VisibilityWire | None
+) -> dict[str, Any]:
+    """The overview's ai_insights and Home summaries, from the installed
+    frontend, without the entities the ``visibility`` wire hides."""
+    return await _contract_bridge(
+        client,
+        "overview_insights",
+        {"visibility": visibility} if visibility else {},
+        "the frontend's answer for ai_insights and home_summaries",
+        absent_note="",
+    )
+
+
+async def statistics_issues(client: Any, issue_ids: list[str]) -> dict[str, Any]:
+    """For Core's sensor statistics repairs among ``issue_ids``, the Statistics
+    tab's issue text and the title, text and fixes of the frontend's statistics
+    dialog."""
+    return await _contract_bridge(
+        client,
+        "statistics_issues",
+        {"issue_ids": issue_ids},
+        "the frontend's text and fixes for statistics repairs",
+        absent_note="",
+    )
+
+
 async def _contract_bridge(
     client: Any,
-    capability: str,
+    command: str,
     params: dict[str, Any],
     feature: str,
     absent_note: str = "Core still validates actual requests.",
 ) -> dict[str, Any]:
-    """Ask the component's ``capability`` bridge; ``feature`` names it in
+    """Ask the component's ``command`` bridge; ``feature`` names it in
     the reason and error texts."""
     unavailable = {"status": "unavailable", "reason": ""}
     try:
@@ -114,14 +143,14 @@ async def _contract_bridge(
             component_unusable_warning(caps, f"{feature} is unavailable")
             + f" {absent_note}"
         ).rstrip()
-        if not component_supports(caps, capability):
+        if not component_supports(caps):
             return unavailable
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
-        response = await ws.send_command(f"ha_mcp_tools/{capability}", **params)
+        response = await ws.send_command(f"ha_mcp_tools/{command}", **params)
         result = response.get("result")
         if isinstance(result, dict) and result.get("status") in (
             "available",
@@ -129,14 +158,18 @@ async def _contract_bridge(
             "unavailable",
         ):
             return result
-        component_failed(f"ha_mcp_tools/{capability}", "malformed response")
+        component_failed(f"ha_mcp_tools/{command}", "malformed response")
         return unavailable
     except ToolError:
         raise
     except Exception as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-            component_failed(f"ha_mcp_tools/{capability}", str(exc), exc)
+            component_failed(f"ha_mcp_tools/{command}", str(exc), exc)
+            return unavailable
+        if unavailable["reason"] and _fallback_allowed():
+            component_failed(f"ha_mcp_tools/{command}", str(exc), exc)
+            unavailable["reason"] = f"{feature} failed: {exc}. {absent_note}".rstrip()
             return unavailable
         logger.warning("%s failed", feature, exc_info=True)
         advice = (

@@ -16,15 +16,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
 from .flow_strings import format_form
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-
-WS_FLOW_OUTLINE = "ha_mcp_tools/flow_outline"
-# Advertised by websocket_api's info; without it the server describes only
-# the form a flow is at.
-CAPABILITY = "flow_outline"
 
 
 async def _step(
@@ -86,25 +84,13 @@ async def async_flow_outline(
     return {"supported": True, "steps": described}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_flow_outline(hass, msg)}
-
-    def do_flow_outline(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_FLOW_OUTLINE,
-                vol.Required("domain"): str,
-                vol.Required("flow"): vol.In(("config", "options")),
-            },
-            do_flow_outline,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="flow_outline",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("flow"): vol.In(("config", "options")),
+        },
+        handler=async_flow_outline,
+    ),
+)

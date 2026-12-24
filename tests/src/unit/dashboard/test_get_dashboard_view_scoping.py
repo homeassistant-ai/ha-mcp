@@ -54,10 +54,7 @@ async def _save_default(
 ) -> None:
     """Save ``config`` as the default (storage) dashboard in Core."""
     assert await async_setup_component(hass, "lovelace", {})
-    saved = await client.send_websocket_message(
-        {"type": "lovelace/config/save", "config": config}
-    )
-    assert saved["success"], saved
+    await client.run_ws_command({"type": "lovelace/config/save", "config": config})
 
 
 async def _get_tool(hass: HomeAssistant, client: HomeAssistantClient) -> Any:

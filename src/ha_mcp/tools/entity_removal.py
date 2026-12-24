@@ -16,8 +16,8 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from .component_helper_collections import removal_call, stored_collection_types
 from .config_helpers.listing import listed_items
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .helpers import (
     core_error_message,
     exception_to_structured_error,
@@ -49,7 +49,7 @@ async def _stored_helper_note(client: Any, entity_id: str) -> list[str]:
             return _unread(entity_id, entry.get("error", "registry read failed"))
         result = entry.get("result") or {}
         platform, storage_id = result.get("platform"), result.get("unique_id")
-        if platform not in SIMPLE_HELPER_TYPES or not storage_id:
+        if not storage_id or platform not in await stored_collection_types(client):
             return []
         listed = await client.send_websocket_message({"type": f"{platform}/list"})
     except HomeAssistantError as err:
@@ -60,10 +60,7 @@ async def _stored_helper_note(client: Any, entity_id: str) -> list[str]:
         str(item.get("id")) == storage_id for item in listed_items(listed["result"])
     ):
         return []
-    remove = (
-        f"ha_remove_helpers_integrations(helper_type={platform!r}, "
-        f"target={storage_id!r}, confirm=True)"
-    )
+    remove = removal_call(platform, storage_id)
     return [
         (
             f"{entity_id} is the entity of the stored {platform} {storage_id!r}, "

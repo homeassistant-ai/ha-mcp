@@ -31,10 +31,14 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.tools.tools_search import SearchTools
 
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._client_spies import sent_commands
 from ._core_setup import with_config_component
 from ._routing_core import pooled_socket, sent_types
 from ._search_tool import search_tools_on
+
+# The helper listing runs the installed frontend's Helpers page code.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
 @pytest.fixture
@@ -123,18 +127,17 @@ async def test_overview_counts_the_entities_of_an_area_created_without_a_name(
     assert overview["area_analysis"][area_id]["count"] == 1
 
 
-async def test_search_names_a_child_device_entitys_inherited_area_and_floor(
+async def test_search_finds_a_child_device_entity_by_its_inherited_area_and_floor(
     hass: HomeAssistant, search_tools: SearchTools
 ) -> None:
     area_id, floor_id = _office_upstairs(hass)
     entity_id = _child_device_sensor(hass, area_id)
-    area, floor = _names(hass, area_id, floor_id)
 
-    found = await search_tools.ha_search(
-        query="child sensor", result_fields=["entity_id", "area", "floor"]
-    )
-
-    assert found["entities"] == [{"entity_id": entity_id, "area": area, "floor": floor}]
+    for location in _names(hass, area_id, floor_id):
+        found = await search_tools.ha_search(
+            area_filter=location, result_fields=["entity_id"]
+        )
+        assert found["entities"] == [{"entity_id": entity_id}]
 
 
 # --- helpers ---------------------------------------------------------------------
@@ -146,10 +149,10 @@ async def test_a_renamed_storage_helper_lists_its_current_name_beside_its_item(
     """Core's item keeps the storage id an update needs; the name shown now is
     in the registry row beside it."""
     assert await async_setup_component(hass, "input_boolean", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_boolean/create", "name": f"Guest {uuid.uuid4().hex[:8]}"}
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     entity_id = er.async_get(hass).async_get_entity_id(
         "input_boolean", "input_boolean", storage_id
     )
@@ -205,7 +208,7 @@ async def test_tags_come_from_cores_tag_list(
     """The component does not cover tags: an empty component answer must not
     read as "no tags exist"."""
     assert await async_setup_component(hass, "tag", {})
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
+    await client.run_ws_command({"type": "tag/create", "tag_id": "tag-42"})
 
     with sent_commands(await pooled_socket(client)) as sent:
         listed = await HelperConfigTools(client).ha_config_list_helpers(

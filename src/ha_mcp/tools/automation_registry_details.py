@@ -21,20 +21,25 @@ from .util_helpers import search_related
 
 REFERENCES_NEED_COMPONENT = (
     "references need the ha_mcp_tools component's automation_config lookup, "
-    "which gave no usable answer (component absent, too old or failing); "
+    "which gave no usable answer (component absent, outdated or failing); "
     "related holds Core's broader Related set instead (also the devices, "
     "areas and integrations of what the automation uses)"
 )
 REFERENCES_OMITTED_WITHOUT_COMPONENT = (
     "references need the ha_mcp_tools component's automation_config lookup, "
-    "which gave no usable answer (component absent, too old or failing); "
+    "which gave no usable answer (component absent, outdated or failing); "
     "references are omitted"
 )
 
 
-def references_not_loaded(domain: str) -> str:
+def references_not_loaded(domain: str, blueprint_only: bool = False) -> str:
+    what = (
+        "references hold only the blueprint"
+        if blueprint_only
+        else "references unavailable"
+    )
     return (
-        f"references unavailable: Home Assistant has not loaded this {domain} "
+        f"{what}: Home Assistant has not loaded this {domain} "
         "(disabled, or it failed to load)"
     )
 
@@ -56,12 +61,13 @@ async def registry_details(
     """
     if lookup is not None:
         references = lookup.get("references")
-        if (
-            references is None
-            and lookup.get("loaded") is False
-            and lookup.get("found") is not False
+        blueprint_only = references is not None
+        # An item without a registry row is one Core holds when it names a
+        # blueprint; otherwise there is nothing to say about it here.
+        if lookup.get("loaded") is False and (
+            blueprint_only or lookup.get("found") is not False
         ):
-            warnings.append(references_not_loaded(domain))
+            warnings.append(references_not_loaded(domain, blueprint_only))
         return lookup.get("entity"), lookup.get("validation"), references
     warnings.append(
         REFERENCES_NEED_COMPONENT

@@ -8,8 +8,8 @@ the Marketplace) contains the embedded server; external servers install separate
 ## Version cycle
 
 The Marketplace component contains the server and shares its release version.
-Semantic-release stamps the manifest, `COMPONENT_VERSION` and the server's
-`MIN_COMPONENT_VERSION` from `pyproject.toml` before building the release ZIP.
+Semantic-release stamps the manifest and `COMPONENT_VERSION` from
+`pyproject.toml` before building the release ZIP.
 The Component Version Gate checks the manifest and component versions. Never
 edit the stamped versions by hand. Git ignores the dependency wheels,
 `server.whl` and `private-imports.zip`: CI builds them for tests, and a
@@ -22,11 +22,11 @@ Publish Dev Channel stamps the server and component with the same version,
 snapshot and ZIP as a pre-release. The manifest, the `ha_mcp_tools/info`
 handshake and the File & YAML Tools bootstrap all report the full version.
 
-`MIN_COMPONENT_VERSION` holds the release's own version, which the File & YAML
-Tools entry's services (the file and YAML tools, their backups and the settings
-UI's file handlers) need like every other call to the component; see
+The server compares the component's version with its own; see
 [Compatibility](#compatibility). An unstamped branch, E2E build or dev
-environment reports the last release's number for both server and component.
+environment reports the last release's number for both server and component;
+the HAOS test harness builds its dev app's server with the component's
+version, and Supervisor's app version still carries the commit.
 
 ## Compatibility
 
@@ -98,6 +98,8 @@ component or a failed command then takes an existing no-component route with
 its notice. The embedded server does not
 offer the setting and ignores it. Those routes are frozen (see the
 [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+A case that arises only with the setting on, on any route, gets no fix, test
+or review finding.
 
 `ha_report_issue` works in any state. Its first warning describes the
 problem, and each section includes what Core can supply or says why the
@@ -192,6 +194,13 @@ Privileged filesystem and YAML services remain tools-entry-only. The
 `ha_mcp_tools/info` command answers for either entry, so the server gates
 those services on Home Assistant's live service registry, not the
 handshake.
+
+Add a `ComponentCommand` to the feature module's `COMMANDS` tuple. Give it
+the short name, schema without `type` and async handler. Run blocking work in
+the executor. List new modules in `websocket_api.FEATURE_MODULES`. The
+registry supplies the prefix, admin gate, and caller context. A command needs
+no capability: the server calls any command of a component whose version
+equals its own.
 
 When changing component-backed behavior:
 

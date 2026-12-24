@@ -43,9 +43,8 @@ def _name(base: str) -> str:
 
 async def _stored(client: HomeAssistantClient) -> dict[str, str]:
     """Core's stored input_booleans, id to name."""
-    listed = await client.send_websocket_message({"type": "input_boolean/list"})
-    assert listed["success"], listed
-    return {item["id"]: item["name"] for item in listed["result"]}
+    listed = await client.run_ws_command({"type": "input_boolean/list"})
+    return {item["id"]: item["name"] for item in listed}
 
 
 async def test_name_with_helper_id_renames_the_helper(

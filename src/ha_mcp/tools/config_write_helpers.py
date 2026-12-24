@@ -597,18 +597,19 @@ async def config_reload_waiter(
     async def handler(event: dict[str, Any]) -> None:
         reloaded.set()
 
-    ws_client = await _get_waiter_ws_client(client) if enabled else None
+    ws_client = None
     attached_handlers: list[str] = []
     sub_ids: list[int] = []
-    subscribed = ws_client is not None and await _ws_subscribe_all(
-        ws_client,
-        (event_type,),
-        handler,
-        attached_handlers,
-        sub_ids,
-        "config reload",
-        event_type,
-    )
+    subscribed = False
+    if enabled:
+        try:
+            ws_client = await _get_waiter_ws_client(client)
+            await _ws_subscribe_all(
+                ws_client, (event_type,), handler, attached_handlers, sub_ids
+            )
+            subscribed = True
+        except HomeAssistantConnectionError as e:
+            logger.debug("Cannot watch %s: %s", event_type, e)
 
     async def wait_for_reload() -> bool | None:
         if not subscribed:

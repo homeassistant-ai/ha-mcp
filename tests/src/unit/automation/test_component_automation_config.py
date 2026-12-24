@@ -21,7 +21,6 @@ from homeassistant.components.automation import config as automation_core_config
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import condition, trigger
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -91,7 +90,7 @@ async def _load(hass: HomeAssistant, *automations: dict[str, Any]) -> None:
 
 async def _command(client: MockHAClientWebSocket, **fields: Any) -> dict[str, Any]:
     result: dict[str, Any] = await ws_result(
-        client, automation_config.WS_AUTOMATION_CONFIG, **fields
+        client, "ha_mcp_tools/automation_config", **fields
     )
     return result
 
@@ -253,7 +252,7 @@ async def test_unexpected_core_failure_reaches_the_caller_as_a_command_error(
     monkeypatch.setattr(automation_config, "core_parts", lambda: parts)
     reply = await ws_call(
         component_ws,
-        automation_config.WS_AUTOMATION_CONFIG,
+        "ha_mcp_tools/automation_config",
         action="validate",
         config={},
     )
@@ -400,13 +399,16 @@ async def test_issue_of_an_automation_whose_id_extends_this_one_is_ignored(
     assert got["validation"] is None
 
 
-@pytest.mark.parametrize("load_registries", [False])
 async def test_stored_issue_from_an_earlier_run_is_ignored(
-    hass: HomeAssistant, hass_storage: dict[str, Any]
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    component_ws: MockHAClientWebSocket,
+    issue_registry: ir.IssueRegistry,
 ) -> None:
     """Core keeps a non-persistent issue across a restart only as an inactive
     record; reading it as current reported an automation fixed since then as
     still failing."""
+    issue_id = f"{MORNING}_validation_failed_actions"
     # The record Core saved for the issue before the restart.
     hass_storage[ir.STORAGE_KEY] = {
         "version": ir.STORAGE_VERSION_MAJOR,
@@ -420,28 +422,18 @@ async def test_stored_issue_from_an_earlier_run_is_ignored(
                     "dismissed_version": None,
                     "domain": "automation",
                     "is_persistent": False,
-                    "issue_id": f"{MORNING}_validation_failed_actions",
+                    "issue_id": issue_id,
                 }
             ]
         },
     }
     await ir.async_load(hass)
-    dr.async_setup(hass)
-    await dr.async_load(hass)
-    await er.async_load(hass)
-    er.async_get(hass).async_get_or_create(
-        "automation", "automation", "1700", suggested_object_id="morning"
-    )
-    stored = ir.async_get(hass).async_get_issue(
-        "automation", f"{MORNING}_validation_failed_actions"
-    )
-    assert stored is not None
+    await _load(hass, _MORNING)
+    assert issue_registry.async_get_issue("automation", issue_id) is not None
 
-    got = await automation_config.async_automation_config(
-        hass, {"action": "lookup", "entity_id": MORNING}
-    )
+    got = await _command(component_ws, action="lookup", entity_id=MORNING)
 
-    assert got["found"] is True
+    assert got["loaded"] is True
     assert got["validation"] is None
 
 
@@ -512,6 +504,49 @@ async def test_references_are_absent_while_the_automation_is_not_loaded(
     assert got["references"] is None
 
 
+async def test_lookup_answers_for_an_automation_written_without_an_id(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """An automation written without an ``id`` has no registry row. The lookup
+    answered nothing for it, though Core holds its entity and reads what it
+    references."""
+    await _load(
+        hass,
+        {
+            "alias": "no id",
+            "triggers": [],
+            "actions": [
+                {"action": "light.turn_on", "target": {"entity_id": "light.porch"}}
+            ],
+        },
+    )
+
+    got = await _command(component_ws, action="lookup", entity_id="automation.no_id")
+
+    assert (got["found"], got["entity"]) == (False, None)
+    assert got["loaded"] is True
+    assert got["validation"] is None
+    assert got["references"]["entities"] == ["light.porch"]
+
+
+async def test_a_blueprint_automation_that_failed_to_load_keeps_its_blueprint(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core still names the blueprint of an automation whose inputs made it
+    fail; with all references dropped, the blueprint appeared nowhere."""
+    inputs = {**_MORNING["use_blueprint"]["input"], "motion": "not an entity id"}
+    await _load(
+        hass,
+        {**_MORNING, "use_blueprint": {"path": _BLUEPRINT_PATH, "input": inputs}},
+    )
+
+    got = await _command(component_ws, action="lookup", entity_id=MORNING)
+
+    assert got["loaded"] is False
+    assert got["validation"] is not None
+    assert got["references"] == {"blueprint": _BLUEPRINT_PATH}
+
+
 # --- lookup of a script -------------------------------------------------------
 
 _SCRIPT_BLUEPRINT_PATH = "ha_mcp_test/flash.yaml"
@@ -577,7 +612,8 @@ async def test_a_script_lookup_reports_the_validation_issue_core_filed(
     issue_registry: ir.IssueRegistry,
 ) -> None:
     """A blueprint script missing a required input fails to load; Core files
-    a repair issue for it under the script domain."""
+    a repair issue for it under the script domain and still names its
+    blueprint."""
     await _load_scripts(
         hass, {"flash": {"use_blueprint": {"path": _SCRIPT_BLUEPRINT_PATH}}}
     )
@@ -597,7 +633,7 @@ async def test_a_script_lookup_reports_the_validation_issue_core_filed(
         "error": issue.translation_placeholders["error"],
     }
     assert got["loaded"] is False
-    assert got["references"] is None
+    assert got["references"] == {"blueprint": _SCRIPT_BLUEPRINT_PATH}
 
 
 async def test_a_script_lookup_does_not_answer_for_an_automation(
@@ -612,12 +648,19 @@ async def test_a_script_lookup_does_not_answer_for_an_automation(
     assert got["found"] is False
 
 
-async def test_only_the_lookup_takes_the_script_domain(hass: HomeAssistant) -> None:
+async def test_only_the_lookup_takes_the_script_domain(
+    component_ws: MockHAClientWebSocket,
+) -> None:
     """Answered, a script validate would run Core's automation validator."""
-    with pytest.raises(HomeAssistantError):
-        await automation_config.async_automation_config(
-            hass, {"action": "validate", "domain": "script", "config": {}}
-        )
+    reply = await ws_call(
+        component_ws,
+        "ha_mcp_tools/automation_config",
+        action="validate",
+        domain="script",
+        config={},
+    )
+    assert not reply["success"]
+    assert "validate is for automations" in reply["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -636,13 +679,14 @@ async def test_only_the_lookup_takes_the_script_domain(hass: HomeAssistant) -> N
     ],
 )
 async def test_request_without_its_input_is_refused_not_answered(
-    hass: HomeAssistant, msg: dict[str, Any]
+    component_ws: MockHAClientWebSocket, msg: dict[str, Any]
 ) -> None:
     """Answered, a validate without a config or a describe without a kind
     would read as Core's verdict on nothing, and a lookup without a key or of
     ``""`` as an automation that does not exist."""
-    with pytest.raises(HomeAssistantError):
-        await automation_config.async_automation_config(hass, msg)
+    reply = await ws_call(component_ws, "ha_mcp_tools/automation_config", **msg)
+    assert not reply["success"]
+    assert f"{msg['action']} needs" in reply["error"]["message"]
 
 
 async def test_references_are_the_readers_core_lists(
@@ -694,10 +738,8 @@ async def test_command_is_admin_gated(
 ) -> None:
     frame = {"action": "validate", "config": {"triggers": [], "actions": []}}
     refused = await ws_call(
-        component_ws_read_only, automation_config.WS_AUTOMATION_CONFIG, **frame
+        component_ws_read_only, "ha_mcp_tools/automation_config", **frame
     )
     assert refused["error"]["code"] == "unauthorized"
-    answered = await ws_call(
-        component_ws, automation_config.WS_AUTOMATION_CONFIG, **frame
-    )
+    answered = await ws_call(component_ws, "ha_mcp_tools/automation_config", **frame)
     assert answered["success"], answered

@@ -14,13 +14,13 @@ import dataclasses
 import functools
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-WS_RECORDER_STATUS = "ha_mcp_tools/recorder_status"
-# Advertised by websocket_api's info; without it a short or empty history read
-# says only what Core's own commands tell, and a recorder write is not waited for.
-CAPABILITY = "recorder_status"
 # The longest a caller may ask the bridge to wait for the recorder.
 _MAX_WAIT_SECONDS = 120
 _WAITS_KEY = "ha_mcp_tools_recorder_waits"
@@ -139,7 +139,7 @@ def _first_statistics(hass: HomeAssistant, ids: list[str]) -> dict[str, float]:
         }
 
 
-async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+async def _recorder_status(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     from homeassistant.helpers.recorder import get_instance
 
     result = await _settle(hass, msg)
@@ -147,22 +147,19 @@ async def _prepare(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         result["first_statistics"] = await get_instance(hass).async_add_executor_job(
             _first_statistics, hass, ids
         )
-    return result
+    return recorder_status(hass, msg, **result)
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_RECORDER_STATUS,
-                vol.Required("entity_ids"): [str],
-                vol.Optional("statistic_ids"): [str],
-                vol.Optional("wait"): vol.All(
-                    vol.Coerce(float), vol.Range(min=0, max=_MAX_WAIT_SECONDS)
-                ),
-            },
-            recorder_status,
-            _prepare,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="recorder_status",
+        schema={
+            vol.Required("entity_ids"): [str],
+            vol.Optional("statistic_ids"): [str],
+            vol.Optional("wait"): vol.All(
+                vol.Coerce(float), vol.Range(min=0, max=_MAX_WAIT_SECONDS)
+            ),
+        },
+        handler=_recorder_status,
+    ),
+)

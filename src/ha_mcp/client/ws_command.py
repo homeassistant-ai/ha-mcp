@@ -13,6 +13,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from ..error_wording import names_exception_class
 from .exceptions import (
     NO_ANSWER_ERRORS,
     HomeAssistantCommandError,
@@ -39,12 +40,6 @@ RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS = (
 )
 
 
-def _is_typed_template_error(error: str) -> bool:
-    """True for ``"UndefinedError: ..."``-style messages that name the class."""
-    name = error.partition(": ")[0]
-    return name.isidentifier() and name.endswith(("Error", "Exception"))
-
-
 def _pick_render_error(first: str, queue: asyncio.Queue[dict[str, Any]]) -> str:
     """Choose the clearest of the ERROR events already queued after ``first``.
 
@@ -61,7 +56,7 @@ def _pick_render_error(first: str, queue: asyncio.Queue[dict[str, Any]]) -> str:
         error = event.get("error")
         if event.get("level") == "ERROR" and isinstance(error, str):
             candidates.append(error)
-    return next((e for e in candidates if _is_typed_template_error(e)), first)
+    return next((e for e in candidates if names_exception_class(e)), first)
 
 
 async def _read_render_verdict(

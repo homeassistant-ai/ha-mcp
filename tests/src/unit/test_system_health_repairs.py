@@ -1,37 +1,39 @@
-"""``ha_get_system_health``'s repairs: Core's list, with Core's own strings.
+"""``ha_get_system_health``'s repairs: Core's own answer, with Core's data.
 
-The issues are created in Core's issue registry and the strings come from
-Core's ``homeassistant`` translations, so every reply is Core's own.
+With the component the repairs are Core's ``repairs__get_issues`` answer;
+without it, Core's ``repairs/list_issues`` rows and a warning that they carry
+no texts. The issues are created in Core's issue registry, so every reply is
+Core's own.
 """
 
 import re
-from pathlib import Path
 from typing import Any
 
+import pytest
+from homeassistant.auth.models import User
 from homeassistant.config_entries import ConfigEntryDisabler
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, MockModule, mock_integration
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_system import SystemTools
+
+from ._repairs_tool_core import cores_issues
+from ._repairs_tool_core import either_route as either_route
+from ._tool_errors import error_body
 
 _UNFILLED_PLACEHOLDER = re.compile(r"\{\w+\}")
 
 
-async def _set_up_repairs(
-    hass: HomeAssistant, tmp_path: Path, *, strings: bool = True
-) -> None:
-    """Core's repairs, and the frontend that serves translations when ``strings``.
-
-    The development-repo path keeps the frontend off its package files.
-    """
-    assert await async_setup_component(hass, "system_health", {})
-    assert await async_setup_component(hass, "repairs", {})
-    if strings:
-        config = {"frontend": {"development_repo": str(tmp_path)}}
-        assert await async_setup_component(hass, "frontend", config)
+async def _set_up_repairs(hass: HomeAssistant) -> None:
+    """Core's repairs, and the ``llm`` that serves its ``repairs__get_issues``
+    to the component."""
+    for domain in ("system_health", "repairs", "llm"):
+        assert await async_setup_component(hass, domain, {})
 
 
 def _create_issue(hass: HomeAssistant, issue_id: str, **kwargs: Any) -> None:
@@ -52,26 +54,61 @@ async def _repairs(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]
     return await SystemTools(client).ha_get_system_health(include="repairs", **kwargs)
 
 
-async def test_repairs_carry_the_title_and_description_the_repairs_page_shows(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+def _without_data(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in issue.items() if k != "data"} for issue in issues]
+
+
+async def test_with_the_component_repairs_are_cores_own_answer(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    component_core_client: HomeAssistantClient,
 ) -> None:
-    await _set_up_repairs(hass, tmp_path)
+    """Core's ``repairs__get_issues`` answer, the title and description Core
+    translates included; the tool adds only Core's ``data`` and no warning."""
+    await _set_up_repairs(hass)
     _create_issue(hass, "deprecated_yaml_probe")
 
-    result = await _repairs(core_client)
+    result = await _repairs(component_core_client)
 
-    (issue,) = result["repairs"]["issues"]
+    issues = result["repairs"]["issues"]
+    assert _without_data(issues) == await cores_issues(
+        hass, hass_admin_user, include_ignored=False
+    )
+    (issue,) = issues
     for field in ("title", "description"):
         assert "Probe" in issue[field]
         assert not _UNFILLED_PLACEHOLDER.search(issue[field])
-    assert issue["translation_placeholders"]["integration_title"] == "Probe"
+    assert "dismissed_count" not in result["repairs"]
+    assert "warnings" not in result
+
+
+@pytest.mark.parametrize("include_dismissed", [False, True])
+async def test_with_the_component_core_decides_on_the_dismissed_repairs(
+    hass: HomeAssistant,
+    hass_admin_user: User,
+    component_core_client: HomeAssistantClient,
+    include_dismissed: bool,
+) -> None:
+    await _set_up_repairs(hass)
+    _create_issue(hass, "kept")
+    _create_issue(hass, "dismissed")
+    ir.async_ignore_issue(hass, "homeassistant", "dismissed", True)
+
+    result = await _repairs(
+        component_core_client, include_dismissed_repairs=include_dismissed
+    )
+
+    assert _without_data(result["repairs"]["issues"]) == await cores_issues(
+        hass, hass_admin_user, include_ignored=include_dismissed
+    )
+    assert result["repairs"]["count"] == (2 if include_dismissed else 1)
     assert "dismissed_count" not in result["repairs"]
 
 
-async def test_dismissed_repairs_are_left_out_unless_asked_for(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+async def test_without_the_component_dismissed_repairs_are_left_out_unless_asked_for(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    await _set_up_repairs(hass, tmp_path)
+    await _set_up_repairs(hass)
     _create_issue(hass, "kept")
     _create_issue(hass, "dismissed")
     ir.async_ignore_issue(hass, "homeassistant", "dismissed", True)
@@ -88,9 +125,9 @@ async def test_dismissed_repairs_are_left_out_unless_asked_for(
 
 
 async def test_a_disabled_entrys_repairs_stay_hidden_with_the_component(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    await _set_up_repairs(hass, tmp_path)
+    await _set_up_repairs(hass)
     mock_integration(hass, MockModule("repairs_probe"))
     entry = MockConfigEntry(
         domain="repairs_probe", disabled_by=ConfigEntryDisabler.USER
@@ -104,17 +141,20 @@ async def test_a_disabled_entrys_repairs_stay_hidden_with_the_component(
     assert [i["issue_id"] for i in result["repairs"]["issues"]] == ["shown"]
 
 
-async def test_repairs_stay_listed_with_a_warning_when_core_strings_are_unreadable(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+async def test_without_the_component_repairs_carry_no_texts_and_a_warning_says_so(
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    await _set_up_repairs(hass, tmp_path, strings=False)
+    await _set_up_repairs(hass)
     _create_issue(hass, "deprecated_yaml_probe")
 
     result = await _repairs(core_client)
 
     (issue,) = result["repairs"]["issues"]
     assert "title" not in issue
-    assert any("repair strings" in warning for warning in result["warnings"])
+    assert issue["translation_placeholders"]["integration_title"] == "Probe"
+    (warning,) = result["warnings"]
+    assert "repairs carry no title or description" in warning
+    assert COMPONENT_INSTALL_HINT in warning
 
 
 async def test_a_failed_repairs_read_is_reported_in_the_section(
@@ -128,35 +168,72 @@ async def test_a_failed_repairs_read_is_reported_in_the_section(
     assert result["repairs"]["issues"] == []
 
 
-async def test_repairs_carry_the_data_the_repairs_page_reads(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+async def test_a_refusal_of_cores_repairs_tool_is_the_section_error(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    await _set_up_repairs(hass, tmp_path)
+    """Without the repairs integration Core has no ``repairs__get_issues``; its
+    refusal is the section's error, not zero repairs."""
+    for domain in ("system_health", "llm"):
+        assert await async_setup_component(hass, domain, {})
+
+    result = await _repairs(component_core_client)
+
+    assert "repairs__get_issues" in result["repairs"]["error"]
+    assert result["repairs"]["issues"] == []
+
+
+async def test_a_component_that_dropped_llm_tool_call_is_the_tools_error(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A component that no longer knows ``llm_tool_call`` fails the
+    tool, as any failed component command does: not a repairs error."""
+    await _set_up_repairs(hass)
+    _create_issue(hass, "deprecated_yaml_probe")
+    monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/llm_tool_call")
+
+    with pytest.raises(ToolError) as exc_info:
+        await _repairs(component_core_client)
+
+    assert "llm_tool_call" in error_body(exc_info)["component_path"]
+
+
+async def test_without_the_component_no_repairs_need_no_warning(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await _set_up_repairs(hass)
+
+    result = await _repairs(core_client)
+
+    assert "error" not in result["repairs"]
+    assert result["repairs"]["count"] == 0
+    assert not any("repairs carry" in w for w in result.get("warnings", []))
+
+
+async def test_a_repair_whose_data_core_refuses_is_named_in_a_warning(
+    hass: HomeAssistant,
+    either_route: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _set_up_repairs(hass)
+    _create_issue(hass, "deprecated_yaml_probe")
+    monkeypatch.delitem(hass.data["websocket_api"], "repairs/get_issue_data")
+
+    result = await _repairs(either_route)
+
+    assert result["repairs"]["count"] == 1
+    assert any("homeassistant.deprecated_yaml_probe" in w for w in result["warnings"])
+
+
+async def test_repairs_carry_the_data_the_repairs_page_reads(
+    hass: HomeAssistant, either_route: HomeAssistantClient
+) -> None:
+    await _set_up_repairs(hass)
     _create_issue(hass, "with_data", data={"flow_id": "reauth-flow"})
     _create_issue(hass, "without_data")
 
-    result = await _repairs(core_client)
+    result = await _repairs(either_route)
 
     data = {i["issue_id"]: i["data"] for i in result["repairs"]["issues"]}
     assert data == {"with_data": {"flow_id": "reauth-flow"}, "without_data": None}
-
-
-async def test_a_repair_without_core_strings_is_named_in_a_warning(
-    hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
-) -> None:
-    await _set_up_repairs(hass, tmp_path)
-    mock_integration(hass, MockModule("repairs_probe"))
-    ir.async_create_issue(
-        hass,
-        "repairs_probe",
-        "untranslated",
-        is_fixable=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key="missing",
-    )
-
-    result = await _repairs(core_client)
-
-    (issue,) = result["repairs"]["issues"]
-    assert "title" not in issue
-    assert any("repairs_probe.untranslated" in w for w in result["warnings"])

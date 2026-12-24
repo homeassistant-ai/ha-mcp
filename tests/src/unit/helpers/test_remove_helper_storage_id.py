@@ -49,10 +49,7 @@ async def _create_buttons(
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(hass, "input_button", {})
     for name in names:
-        created = await client.send_websocket_message(
-            {"type": "input_button/create", "name": name}
-        )
-        assert created["success"], created
+        await client.run_ws_command({"type": "input_button/create", "name": name})
     await hass.async_block_till_done()
 
 

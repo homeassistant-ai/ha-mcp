@@ -15,14 +15,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import probatio
+import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+
+from .component_command import ComponentCommand
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
-
-WS_ENTITY_ENTRY = "ha_mcp_tools/entity_entry"
-WS_ENTITY_RESTORE = "ha_mcp_tools/entity_restore"
-# Advertised by websocket_api's info; the server's entity backup restore uses
-# these and falls back to Core's config/entity_registry commands.
-CAPABILITIES = ("entity_entry", "entity_restore")
 
 
 def _failure(code: str, message: str, **extra: Any) -> dict[str, Any]:
@@ -35,7 +36,7 @@ def _live_entry(registry: Any, entry_id: str) -> Any:
     return entry if entry is not None and entry.id == entry_id else None
 
 
-def _deleted(registry: Any, er: Any, entry_id: str) -> dict[str, Any] | None:
+def _deleted(registry: Any, entry_id: str) -> dict[str, Any] | None:
     """What Core keeps of a removed entry: while its config entry exists, or
     for 30 days after it was orphaned (``kept_until``, the earliest Core purges
     it). None when Core keeps nothing."""
@@ -55,40 +56,42 @@ def _deleted(registry: Any, er: Any, entry_id: str) -> dict[str, Any] | None:
     return None
 
 
-def read_entry(registry: Any, er: Any, entry_id: str) -> dict[str, Any]:
-    """The entry's current entity_id, or what Core keeps of it once removed."""
-    entry = _live_entry(registry, entry_id)
-    if entry is not None:
-        return {"entry": {"id": entry.id, "entity_id": entry.entity_id}}
-    return {"entry": None, "deleted": _deleted(registry, er, entry_id)}
-
-
-def _parent_disabled(hass: HomeAssistant, entry: Any, disabler: str) -> bool:
-    if disabler == "device":
-        from homeassistant.helpers import device_registry as dr
-
-        device = dr.async_get(hass).async_get(entry.device_id or "")
-        return bool(device and device.disabled)
-    config_entry = hass.config_entries.async_get_entry(entry.config_entry_id or "")
-    return bool(config_entry and config_entry.disabled_by)
-
-
-def _fields(er: Any, settings: dict[str, Any]) -> dict[str, Any]:
-    """The saved fields in the types ``async_update_entity`` takes."""
-    update: dict[str, Any] = {
-        key: settings[key]
-        for key in ("name", "icon", "area_id", "device_class")
-        if key in settings
+def _settings_schema(hass: HomeAssistant, entry: er.RegistryEntry) -> dict[str, Any]:
+    """Core's editable registry fields, apart from identity and per-domain options."""
+    _, schema = hass.data["websocket_api"]["config/entity_registry/update"]
+    fields = {
+        str(key): validator
+        for key, validator in schema.schema.items()
+        if str(key) in entry.extended_dict
     }
-    if "aliases" in settings:
-        update["aliases"] = [
-            er.COMPUTED_NAME if alias is None else alias
-            for alias in settings["aliases"]
-        ]
-    if "labels" in settings:
-        update["labels"] = set(settings["labels"])
-    if "categories" in settings:
-        update["categories"] = dict(settings["categories"])
+    # The transport id also names a registry field, the immutable entry id.
+    fields.pop("id", None)
+    fields.pop("entity_id")
+    fields.pop("options")
+    return fields
+
+
+def _fields(
+    hass: HomeAssistant, entry: er.RegistryEntry, settings: dict[str, Any]
+) -> dict[str, Any]:
+    """The saved fields in the types ``async_update_entity`` takes."""
+    fields = _settings_schema(hass, entry)
+    # The registry can restore enum values the user-facing command cannot set.
+    registry_types = {
+        "hidden_by": probatio.Any(None, probatio.Coerce(er.RegistryEntryHider)),
+        "disabled_by": probatio.Any(None, probatio.Coerce(er.RegistryEntryDisabler)),
+    }
+    validate = probatio.Schema(
+        {
+            probatio.Optional(key): registry_types.get(key, validator)
+            for key, validator in fields.items()
+        }
+    )
+    update: dict[str, Any] = validate(settings)
+    if "aliases" in update:
+        update["aliases"] = er._deserialize_aliases(update["aliases"])
+    if "labels" in update:
+        update["labels"] = set(update["labels"])
     return update
 
 
@@ -111,102 +114,93 @@ def _write_options(
     return entry
 
 
-def write_entry(
-    hass: HomeAssistant, registry: Any, er: Any, msg: dict[str, Any]
-) -> dict[str, Any]:
+async def _entity_restore(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Write the saved settings onto the entry ``entry_id`` names.
 
-    One ``async_update_entity`` carries the rename and every field, so a value
+    ``derive_disabled_by`` tells the server the saved disabler was omitted
+    so Core's update command can derive it and report a reload or restart.
+    One ``async_update_entity`` carries the rename and remaining settings, so a value
     Core refuses (a taken entity_id, an area on an entity without a name of its
     own) leaves the entry as it was. Options follow one domain at a time.
     """
+    registry = er.async_get(hass)
     entry_id = msg["entry_id"]
     entry = _live_entry(registry, entry_id)
     if entry is None:
         return _failure(
             "entry_deleted",
             f"No entity registry entry has the id {entry_id}",
-            deleted=_deleted(registry, er, entry_id),
+            deleted=_deleted(registry, entry_id),
         )
     if entry.entity_id != msg["entity_id"]:
         return _failure(
             "entity_identity_mismatch",
             f"The entry is {entry.entity_id} now, not {msg['entity_id']}",
         )
-    settings = msg["settings"]
-    warnings: list[str] = []
-    update = _fields(er, settings)
-    disabled_by = settings.get("disabled_by")
-    if disabled_by in ("device", "config_entry") and not _parent_disabled(
-        hass, entry, disabled_by
-    ):
-        # Core sets and clears these itself as the device or config entry
-        # changes; written while it is enabled, the entity would stay
-        # disabled for a reason that no longer holds.
-        warnings.append(
-            f"disabled_by stays {_value(entry.disabled_by)!r}: the backup holds "
-            f"{disabled_by!r}, and the {disabled_by.replace('_', ' ')} is not disabled now"
-        )
-        disabled_by = None
     try:
-        if "hidden_by" in settings:
-            update["hidden_by"] = _enum(er.RegistryEntryHider, settings["hidden_by"])
-        if disabled_by is not None:
-            update["disabled_by"] = _enum(er.RegistryEntryDisabler, disabled_by)
+        update = _fields(hass, entry, msg["settings"])
+        derive_disabled_by = (
+            "disabled_by" in update and update["disabled_by"] in er._DERIVED_DISABLED_BY
+        )
+        if derive_disabled_by:
+            del update["disabled_by"]
         if msg.get("new_entity_id"):
             update["new_entity_id"] = msg["new_entity_id"]
         entry = registry.async_update_entity(entry.entity_id, **update)
-    except ValueError as err:
+    except (ValueError, probatio.Invalid) as err:
         return _failure("invalid", str(err))
     entry = _write_options(hass, registry, entry, msg.get("options") or {})
-    return {"success": True, "entity_entry": entry.extended_dict, "warnings": warnings}
-
-
-def _enum(kind: Any, value: str | None) -> Any:
-    return None if value is None else kind(value)
-
-
-def _value(value: Any) -> Any:
-    return getattr(value, "value", value)
-
-
-def command_specs(vol: Any, er: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers."""
-
-    def do_entry(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return read_entry(er.async_get(hass), er, msg["entry_id"])
-
-    def do_restore(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return write_entry(hass, er.async_get(hass), er, msg)
-
-    text = vol.Any(str, None)
-    settings = {
-        vol.Optional("name"): text,
-        vol.Optional("icon"): text,
-        vol.Optional("area_id"): text,
-        vol.Optional("device_class"): text,
-        vol.Optional("aliases"): [text],
-        vol.Optional("labels"): [str],
-        vol.Optional("categories"): {str: str},
-        vol.Optional("hidden_by"): text,
-        vol.Optional("disabled_by"): text,
+    return {
+        "success": True,
+        "entity_entry": entry.extended_dict,
+        "warnings": [],
+        "derive_disabled_by": derive_disabled_by,
     }
-    return [
-        (
-            {vol.Required("type"): WS_ENTITY_ENTRY, vol.Required("entry_id"): str},
-            do_entry,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): WS_ENTITY_RESTORE,
-                vol.Required("entry_id"): str,
-                vol.Required("entity_id"): str,
-                vol.Optional("new_entity_id"): str,
-                vol.Required("settings"): settings,
-                vol.Optional("options"): {str: vol.Any(dict, None)},
-            },
-            do_restore,
-            None,
-        ),
-    ]
+
+
+async def _entity_entry(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """Look up an immutable id for a restore, or snapshot a named entity."""
+    registry = er.async_get(hass)
+    if "entry_id" in msg:
+        entry_id = msg["entry_id"]
+        entry = _live_entry(registry, entry_id)
+        if entry is not None:
+            return {"entry": {"id": entry.id, "entity_id": entry.entity_id}}
+        return {"entry": None, "deleted": _deleted(registry, entry_id)}
+    if "entity_id" not in msg:
+        raise vol.Invalid("Specify entry_id or entity_id")
+    if (entry := registry.async_get(msg["entity_id"])) is None:
+        return {"entry": None}
+    row = entry.extended_dict
+    settings = {key: row[key] for key in _settings_schema(hass, entry)}
+    return {
+        "entry": {
+            "id": entry.id,
+            "entity_id": entry.entity_id,
+            **settings,
+            "options": row["options"],
+        }
+    }
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="entity_entry",
+        schema={
+            vol.Exclusive("entry_id", "target"): str,
+            vol.Exclusive("entity_id", "target"): cv.entity_id,
+        },
+        handler=_entity_entry,
+    ),
+    ComponentCommand(
+        name="entity_restore",
+        schema={
+            vol.Required("entry_id"): str,
+            vol.Required("entity_id"): str,
+            vol.Optional("new_entity_id"): str,
+            vol.Required("settings"): dict,
+            vol.Optional("options"): {str: vol.Any(dict, None)},
+        },
+        handler=_entity_restore,
+    ),
+)

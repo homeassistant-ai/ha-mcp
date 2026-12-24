@@ -35,6 +35,7 @@ from .._backup_target_identity_core import (
     move_entity,
     rename_item,
 )
+from .._core_setup import started_from_yaml
 from .._receipt_faults import on_receipt, revoke
 from .._zone_icon_core import icon_of
 
@@ -58,16 +59,12 @@ async def create_zone(
 
 async def stored_zones(client: HomeAssistantClient) -> dict[str, Any]:
     """Core's stored zones by id."""
-    listed = await client.send_websocket_message({"type": "zone/list"})
-    assert listed["success"], listed
-    return {zone["id"]: zone for zone in listed["result"]}
+    listed = await client.run_ws_command({"type": "zone/list"})
+    return {zone["id"]: zone for zone in listed}
 
 
 async def remove_zone(client: HomeAssistantClient, zone_id: str) -> None:
-    removed = await client.send_websocket_message(
-        {"type": "zone/delete", "zone_id": zone_id}
-    )
-    assert removed["success"], removed
+    await client.run_ws_command({"type": "zone/delete", "zone_id": zone_id})
 
 
 async def restore(
@@ -175,6 +172,27 @@ async def test_a_home_zone_write_is_backed_up_and_restored(
 
     after = (hass.config.latitude, hass.config.longitude, hass.config.radius)
     assert after == before != (48.1, before[1], 250)
+
+
+async def test_a_home_zone_restore_after_a_write_still_warns_about_yaml(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    zones: bm.BackupManager,
+) -> None:
+    """The write made Core report its settings as stored."""
+    assert await async_setup_component(hass, "config", {})
+    started_from_yaml(hass)
+    before = hass.config.radius
+    await ZoneTools(core_client).ha_set_zone(
+        zone_id="zone.home", radius=250, wait=False
+    )
+    (row,) = zones.list_snapshots(domain="zone")
+
+    restored = await zones.restore_snapshot(row["name"])
+
+    assert hass.config.radius == before
+    (warning,) = restored["result"]["warnings"]
+    assert "YAML" in warning
 
 
 async def test_a_home_zone_restore_is_not_backed_up_as_a_stored_zone_named_home(
@@ -501,10 +519,9 @@ async def test_an_icon_stored_after_the_snapshot_is_a_warning(
     """Core's zone/update merges, so it cannot remove the newer stored icon."""
     await create_zone(core_client)
     snapshot = await held_by(zones, core_client, "zone", "office")
-    updated = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "zone/update", "zone_id": "office", "icon": "mdi:school"}
     )
-    assert updated["success"], updated
 
     result = await restore(zones, core_client, snapshot)
 

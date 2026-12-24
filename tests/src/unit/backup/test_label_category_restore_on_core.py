@@ -20,7 +20,6 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
 from custom_components.ha_mcp_tools.websocket_api import registries
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_REGISTRY_FIELDS
 from ha_mcp.backup_manager import BackupManager, BackupRestoreError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -329,7 +328,7 @@ async def test_a_second_restore_creates_the_area_again_when_core_dropped_the_fir
 
     create = "config/area_registry/create"
     with (
-        before_handling(hass, WS_REGISTRY_FIELDS, drop),
+        before_handling(hass, "ha_mcp_tools/registry_fields", drop),
         received(hass, create) as seen,
     ):
         await backup_manager.restore_snapshot(snapshot)
@@ -362,7 +361,7 @@ async def test_a_second_restore_creates_the_floor_again_when_core_dropped_it_mea
         if registry.async_get_floor(first.floor_id) is not None:
             registry.async_delete(first.floor_id)
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, drop):
+    with before_handling(hass, "ha_mcp_tools/registry_fields", drop):
         await backup_manager.restore_snapshot(snapshot)
 
     assert [(f.name, f.level) for f in registry.async_list_floors()] == [("Base", 0)]
@@ -387,7 +386,7 @@ async def test_a_restore_creates_the_floor_again_when_core_dropped_it_meanwhile(
         if registry.async_get_floor(floor.floor_id) is not None:
             registry.async_delete(floor.floor_id)
 
-    with before_handling(hass, WS_REGISTRY_FIELDS, drop):
+    with before_handling(hass, "ha_mcp_tools/registry_fields", drop):
         await backup_manager.restore_snapshot(snapshot)
 
     assert [(f.name, f.level) for f in registry.async_list_floors()] == [("Ground", 0)]
@@ -699,7 +698,9 @@ async def test_an_area_restore_waits_for_the_registry_update_lock(
             asked.set()
         return registry_update_lock(registry_name, resource_id)
 
-    monkeypatch.setattr("ha_mcp.backup_manager.registry_update_lock", watched_lock)
+    monkeypatch.setattr(
+        "ha_mcp.backup_registry_items.registry_update_lock", watched_lock
+    )
     async with registry_update_lock("area", area.id):
         restore = asyncio.ensure_future(backup_manager.restore_snapshot(snapshot))
         try:
@@ -735,7 +736,9 @@ async def test_a_restore_reads_areas_and_categories_through_the_component(
         answers.append(await reads(*args, **kwargs))
         return answers[-1]
 
-    monkeypatch.setattr(component_registries, "fetch_registries_via_component", spied)
+    monkeypatch.setattr(
+        "ha_mcp.backup_registry_items.fetch_registries_via_component", spied
+    )
     areas = ar.async_get(hass)
     area = areas.async_create("Hall", icon="mdi:door")
     areas.async_update(area.id, name="Corridor")

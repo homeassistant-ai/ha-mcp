@@ -144,6 +144,7 @@ updates:
       - dependency-name: "mutagen"
       - dependency-name: "numpy"
       - dependency-name: "openai"
+      - dependency-name: "paho-mqtt"
       - dependency-name: "pygbl"
       - dependency-name: "pymicro-vad"
       - dependency-name: "pyotp"

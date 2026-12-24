@@ -186,11 +186,11 @@ async def test_an_update_that_leaves_the_key_out_applies_and_keeps_it(
         monkeypatch,
         "ha_call_service",
         "backup/config/update",
-        {"retention": {"copies": 5, "days": None}},
+        {"create_backup": {"include_database": False}},
     )
 
     stored = (await backup.command("backup/config/info"))["config"]
-    assert stored["retention"]["copies"] == 5
+    assert stored["create_backup"]["include_database"] is False
     assert stored["create_backup"]["password"] == KEY
 
 

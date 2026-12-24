@@ -11,7 +11,7 @@ filed for it and the references Core's search integration reads; with
 ``domain: "script"`` it reads the same three for a script, whose entities Core
 validates, repairs and references the same way.
 
-A Core without one of these parts answers
+A Core without a part an action needs (``core_parts``) answers
 ``status: "unavailable"``, which the server reports as the tool's error.
 """
 
@@ -22,9 +22,11 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.validation_errors import validation_errors_as_dicts
 
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
@@ -32,12 +34,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_AUTOMATION_CONFIG = "ha_mcp_tools/automation_config"
-# Advertised by websocket_api's info; the server's automation tools require it.
-CAPABILITY = "automation_config"
-# Advertised once lookup takes ``domain: "script"``; a component without it
-# refuses the field, so the server asks it for automations only.
-SCRIPT_LOOKUP_CAPABILITY = "script_lookup"
 _DOMAINS = ("automation", "script")
 # The field each action reads; lookup takes either key.
 _NEEDS: dict[str, tuple[str, ...]] = {
@@ -70,13 +66,11 @@ def _reference_readers(module: Any, domain: str) -> dict[str, Any] | None:
 def _script_parts() -> SimpleNamespace:
     """Core's script parts the lookup uses; a script has no validate or describe."""
     from homeassistant.components import script
-    from homeassistant.components.script import config
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers import issue_registry as ir
 
     return SimpleNamespace(
         domain="script",
-        statuses=getattr(config, "ValidationStatus", None),
         entity_registry=getattr(er, "async_get", None),
         issue_registry=getattr(ir, "async_get", None),
         # Core keeps the script EntityComponent under its bare domain key.
@@ -111,7 +105,6 @@ def core_parts() -> SimpleNamespace:
             *(e for e in _INVALID_ERRORS if e is not ValueError),
             HomeAssistantError,
         ),
-        statuses=getattr(config, "ValidationStatus", None),
         descriptions={
             "trigger": getattr(trigger, "async_get_all_descriptions", None),
             "condition": getattr(condition, "async_get_all_descriptions", None),
@@ -195,32 +188,42 @@ def _registry_entry(registry: Any, domain: str, msg: dict[str, Any]) -> Any:
     return registry.async_get(entity_id) if entity_id else None
 
 
+def _entity(hass: HomeAssistant, core: SimpleNamespace, entity_id: str) -> Any:
+    """The entity Core's EntityComponent for the domain holds, or None."""
+    component = hass.data.get(core.component_key)
+    return component.get_entity(entity_id) if component is not None else None
+
+
 def _validation(
-    hass: HomeAssistant, core: SimpleNamespace, entity_id: str
+    hass: HomeAssistant, core: SimpleNamespace, entity: Any
 ) -> dict[str, Any] | None:
     """The validation repair issue Core keeps for an item it could not load.
 
-    Read by its exact id: an id prefix can match another item's entity_id.
-    An inactive issue is a stored record from an earlier run.
+    Core's placeholder entity for such an item names its own issue and holds
+    the status it failed with.
     """
-    issues = core.issue_registry(hass)
-    for status in core.statuses:
-        issue = issues.async_get_issue(core.domain, f"{entity_id}_validation_{status}")
-        if issue is not None and issue.active:
-            placeholders = issue.translation_placeholders or {}
-            return {"status": str(status), "error": placeholders.get("error")}
-    return None
+    if not isinstance(entity, core.unavailable_entity):
+        return None
+    issue = core.issue_registry(hass).async_get_issue(
+        core.domain, entity.repair_issue_id
+    )
+    if issue is None:
+        return None
+    placeholders = issue.translation_placeholders or {}
+    # Private, but Core keeps the bare status nowhere public.
+    return {
+        "status": str(entity._validation_status),
+        "error": placeholders.get("error"),
+    }
 
 
-def _loaded(hass: HomeAssistant, core: SimpleNamespace, entity_id: str) -> bool:
-    """Whether Core's EntityComponent for the domain holds a working entity.
+def _loaded(core: SimpleNamespace, entity: Any) -> bool:
+    """Whether ``entity`` is a working one.
 
     Core also adds an entity for an item that failed validation, an
     unavailable placeholder whose reference readers answer empty sets; that
     one does not count as loaded.
     """
-    component = hass.data.get(core.component_key)
-    entity = component.get_entity(entity_id) if component is not None else None
     return entity is not None and not isinstance(entity, core.unavailable_entity)
 
 
@@ -242,13 +245,25 @@ def _references(
     return found
 
 
+def _held_references(
+    hass: HomeAssistant, core: SimpleNamespace, entity_id: str, entity: Any
+) -> dict[str, Any] | None:
+    """What Core reads from the entity it holds: every reference of a working
+    one. Core's readers answer empty sets for the placeholder of an item that
+    failed to load, so that one gives only the blueprint it still names."""
+    if _loaded(core, entity):
+        return _references(hass, core, entity_id)
+    if entity is not None and (blueprint := core.blueprint(hass, entity_id)):
+        return {"blueprint": blueprint}
+    return None
+
+
 async def _lookup(
     hass: HomeAssistant, core: SimpleNamespace, msg: dict[str, Any]
 ) -> dict[str, Any]:
     needed = (
         core.entity_registry,
         core.issue_registry,
-        core.statuses,
         core.component_key,
         core.blueprint,
         core.unavailable_entity,
@@ -259,23 +274,22 @@ async def _lookup(
             f"This Home Assistant lacks part of the {core.domain} lookup"
         )
     entry = _registry_entry(core.entity_registry(hass), core.domain, msg)
-    if entry is None:
-        return {
-            "found": False,
-            "entity": None,
-            "loaded": False,
-            "validation": None,
-            "references": None,
-        }
-    loaded = _loaded(hass, core, entry.entity_id)
+    # An automation written without an id has no registry row, yet Core holds
+    # its entity under the entity_id asked for.
+    entity_id: str | None = (
+        entry.entity_id if entry is not None else msg.get("entity_id")
+    )
+    entity = references = None
+    if entity_id:
+        entity = _entity(hass, core, entity_id)
+        references = _held_references(hass, core, entity_id, entity)
     return {
-        "found": True,
+        "found": entry is not None,
         # The row Core's config/entity_registry/get sends.
-        "entity": entry.extended_dict,
-        "loaded": loaded,
-        "validation": _validation(hass, core, entry.entity_id),
-        # Core's helpers read the loaded entity; without it they find nothing.
-        "references": _references(hass, core, entry.entity_id) if loaded else None,
+        "entity": entry.extended_dict if entry is not None else None,
+        "loaded": _loaded(core, entity),
+        "validation": _validation(hass, core, entity),
+        "references": references,
     }
 
 
@@ -288,17 +302,21 @@ def _require(msg: dict[str, Any]) -> None:
     action = msg["action"]
     needs = _NEEDS[action]
     if all(msg.get(field) in (None, "") for field in needs):
-        raise HomeAssistantError(
-            f"{WS_AUTOMATION_CONFIG} {action} needs {' or '.join(needs)}"
-        )
+        raise HomeAssistantError(f"{msg['type']} {action} needs {' or '.join(needs)}")
     if msg.get("domain") == "script" and action != "lookup":
-        raise HomeAssistantError(f"{WS_AUTOMATION_CONFIG} {action} is for automations")
+        raise HomeAssistantError(f"{msg['type']} {action} is for automations")
+
+
+async def _automation_config(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    _require(msg)
+    return await async_automation_config(hass, msg)
 
 
 async def async_automation_config(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    _require(msg)
     core = _script_parts() if msg.get("domain") == "script" else core_parts()
     try:
         return await _HANDLERS[msg["action"]](hass, core, msg)
@@ -307,35 +325,21 @@ async def async_automation_config(
     except Exception as err:
         # Core hides unexpected exception text behind unknown_error. Report
         # the exception's text as the command's error instead.
-        _LOGGER.warning(
-            "%s %s raised", WS_AUTOMATION_CONFIG, msg["action"], exc_info=True
-        )
+        _LOGGER.warning("%s %s raised", msg["type"], msg["action"], exc_info=True)
         raise HomeAssistantError(str(err) or type(err).__name__) from err
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_automation_config(hass, msg)}
-
-    def do_automation_config(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_AUTOMATION_CONFIG,
-                vol.Required("action"): vol.In(tuple(_NEEDS)),
-                vol.Optional("config"): dict,
-                vol.Optional("kind"): vol.In(_KINDS),
-                vol.Optional("entity_id"): str,
-                vol.Optional("unique_id"): str,
-                vol.Optional("domain"): vol.In(_DOMAINS),
-            },
-            do_automation_config,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="automation_config",
+        schema={
+            vol.Required("action"): vol.In(tuple(_NEEDS)),
+            vol.Optional("config"): dict,
+            vol.Optional("kind"): vol.In(_KINDS),
+            vol.Optional("entity_id"): str,
+            vol.Optional("unique_id"): str,
+            vol.Optional("domain"): vol.In(_DOMAINS),
+        },
+        handler=_automation_config,
+    ),
+)

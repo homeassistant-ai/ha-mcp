@@ -57,17 +57,13 @@ async def fetch_states_via_component(
 
     Returns ``{states, missing}``: ``states`` maps each id as requested (Core
     also finds a differently cased one) to ``State.as_dict()`` with the live
-    ``last_reported``. ``None`` when the component lacks the ``states``
-    capability, was downgraded (``unknown_command`` → invalidate the cached
-    caps), or errored or returned a malformed payload (both logged at warning
-    level, as the caller's REST read hides them). A WS transport failure
-    (``HomeAssistantConnectionError``: a pooled-WS drop or a failed connect)
-    returns ``None`` too: REST rides a separate transport, so an install whose
-    REST API still works keeps answering, and if REST is down too the caller's
-    REST read raises the same connection error itself.
+    ``last_reported``. ``None`` when no component answers. An outdated
+    component, a refused or unanswered command and a malformed payload are the
+    tool's error (``component_failed``), and ``None`` only with
+    ``legacy_component_fallback`` on.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "states"):
+    if not component_supports(caps):
         return None
     try:
         raw = await _send_component_states(client, entity_ids)
@@ -78,9 +74,7 @@ async def fetch_states_via_component(
         return None
     except Exception as exc:  # noqa: BLE001
         # Mostly HomeAssistantConnectionError (a pooled-WS drop or a failed
-        # (re)connect); a WS auth failure or a raw socket error lands here
-        # too. Legacy REST rides a separate transport, so an install whose
-        # REST API still works keeps answering.
+        # (re)connect); a WS auth failure or a raw socket error lands here too.
         component_failed("ha_mcp_tools/states", f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")

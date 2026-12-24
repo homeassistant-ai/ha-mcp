@@ -167,16 +167,16 @@ async def test_round_limit_returns_existing_manual_approval_fallback(
 
 
 @pytest.mark.asyncio
-async def test_dynamic_selector_resumes_only_its_original_row(
+async def test_area_target_resumes_only_its_original_row(
     gate: SimpleNamespace,
 ) -> None:
-    args = {"selector": {"domain": "light"}, "action": "turn_off"}
+    args = {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}}
     first = await gate.middleware.on_call_tool(
-        context(name="ha_bulk_control", arguments=args), gate.execute
+        context(name="ha_call_service", arguments=args), gate.execute
     )
     original = gate.queue.list_pending()[0]
     await gate.middleware.on_call_tool(
-        context(name="ha_bulk_control", arguments=args), gate.execute
+        context(name="ha_call_service", arguments=args), gate.execute
     )
     assert len(gate.queue.list_pending()) == 2
     gate.queue.approve(original.token)
@@ -184,7 +184,7 @@ async def test_dynamic_selector_resumes_only_its_original_row(
         await gate.middleware.on_call_tool(
             context(
                 first.input_required.request_state,
-                name="ha_bulk_control",
+                name="ha_call_service",
                 arguments=args,
                 answer="accept",
             ),
@@ -193,7 +193,7 @@ async def test_dynamic_selector_resumes_only_its_original_row(
         == "saved"
     )
     assert len(gate.queue.list_pending()) == 1
-    assert gate.executed == ["ha_bulk_control"]
+    assert gate.executed == ["ha_call_service"]
 
 
 @pytest.mark.asyncio
@@ -202,8 +202,12 @@ async def test_abandoned_dynamic_continuation_expires_at_original_wait_deadline(
 ) -> None:
     await gate.middleware.on_call_tool(
         context(
-            name="ha_bulk_control",
-            arguments={"selector": {"domain": "light"}, "action": "turn_off"},
+            name="ha_call_service",
+            arguments={
+                "domain": "light",
+                "service": "turn_off",
+                "target": {"area_id": "hall"},
+            },
         ),
         gate.execute,
     )
@@ -253,7 +257,10 @@ async def test_concurrent_resumes_cannot_reuse_remembered_approval(
 @pytest.mark.parametrize(
     ("name", "arguments"),
     [
-        ("ha_bulk_control", {"selector": {"domain": "light"}, "action": "turn_off"}),
+        (
+            "ha_call_service",
+            {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}},
+        ),
         (
             "ha_config_set_scene",
             {"scene_id": "movie", "config": {}, "capture_devices": ["tv"]},
@@ -598,19 +605,19 @@ async def test_late_accept_without_approval_gets_the_normal_recall_error(
 
 
 @pytest.mark.asyncio
-async def test_late_accept_on_an_expired_selector_row_says_the_window_ended(
+async def test_late_accept_on_an_expired_area_row_says_the_window_ended(
     gate: SimpleNamespace,
 ) -> None:
-    args = {"selector": {"domain": "light"}, "action": "turn_off"}
+    args = {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}}
     first = await gate.middleware.on_call_tool(
-        context(name="ha_bulk_control", arguments=args), gate.execute
+        context(name="ha_call_service", arguments=args), gate.execute
     )
     gate.clock[0] += 70
     with pytest.raises(ToolError, match="approval window for this call has ended"):
         await gate.middleware.on_call_tool(
             context(
                 first.input_required.request_state,
-                name="ha_bulk_control",
+                name="ha_call_service",
                 arguments=args,
                 answer="accept",
             ),
@@ -620,18 +627,18 @@ async def test_late_accept_on_an_expired_selector_row_says_the_window_ended(
 
 
 @pytest.mark.asyncio
-async def test_dismissed_form_on_a_selector_call_says_it_was_dismissed(
+async def test_dismissed_form_on_an_area_call_says_it_was_dismissed(
     gate: SimpleNamespace,
 ) -> None:
-    args = {"selector": {"domain": "light"}, "action": "turn_off"}
+    args = {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}}
     first = await gate.middleware.on_call_tool(
-        context(name="ha_bulk_control", arguments=args), gate.execute
+        context(name="ha_call_service", arguments=args), gate.execute
     )
     with pytest.raises(ToolError) as exc:
         await gate.middleware.on_call_tool(
             context(
                 first.input_required.request_state,
-                name="ha_bulk_control",
+                name="ha_call_service",
                 arguments=args,
                 answer="cancel",
             ),
@@ -652,6 +659,137 @@ async def test_accepted_call_denied_in_the_tab_is_denied(gate: SimpleNamespace) 
         )
     assert gate.queue.list_pending() == []
     assert gate.executed == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", ["decline", "cancel", "accept"])
+@pytest.mark.parametrize("denied_in_the_tab", [True, False])
+async def test_switching_policies_off_does_not_run_a_call_the_user_refused(
+    gate: SimpleNamespace, answer: str, denied_in_the_tab: bool
+) -> None:
+    switch = [True]
+    middleware = PolicyMiddleware(
+        policy_provider=lambda: gate.policy,
+        queue=gate.queue,
+        is_enabled=lambda: switch[0],
+    )
+    first = await middleware.on_call_tool(context(), gate.execute)
+    if denied_in_the_tab:
+        gate.queue.deny(gate.queue.list_pending()[0].token)
+    switch[0] = False
+    retry = middleware.on_call_tool(
+        context(first.input_required.request_state, answer=answer), gate.execute
+    )
+
+    if answer == "accept" and not denied_in_the_tab:
+        assert await retry == "saved"
+    else:
+        with pytest.raises(ToolError, match="USER_DENIED"):
+            await retry
+        assert gate.executed == []
+    assert gate.queue.list_pending() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ended", ["denied", "used"])
+async def test_a_second_form_on_an_ended_approval_does_not_run_once_policies_are_off(
+    gate: SimpleNamespace, ended: str
+) -> None:
+    """Two identical calls share one row, and the first retry ends it."""
+    switch = [True]
+    middleware = PolicyMiddleware(
+        policy_provider=lambda: gate.policy,
+        queue=gate.queue,
+        is_enabled=lambda: switch[0],
+    )
+    first = await middleware.on_call_tool(context(), gate.execute)
+    second = await middleware.on_call_tool(context(), gate.execute)
+    [row] = gate.queue.list_pending()
+    if ended == "used":
+        gate.queue.approve(row.token)
+        await middleware.on_call_tool(
+            context(first.input_required.request_state, answer="accept"), gate.execute
+        )
+        switch[0] = False
+    else:
+        gate.queue.deny(row.token)
+        switch[0] = False
+        with pytest.raises(ToolError, match="USER_DENIED"):
+            await middleware.on_call_tool(
+                context(first.input_required.request_state, answer="accept"),
+                gate.execute,
+            )
+    ran = list(gate.executed)
+
+    with pytest.raises(ToolError, match="no longer valid"):
+        await middleware.on_call_tool(
+            context(second.input_required.request_state, answer="accept"), gate.execute
+        )
+
+    assert gate.executed == ran
+
+
+@pytest.mark.asyncio
+async def test_a_decline_after_the_switch_off_refuses_a_call_still_waiting(
+    gate: SimpleNamespace,
+) -> None:
+    """The user refused this very action, whichever call's form they answered."""
+    switch = [True]
+    middleware = PolicyMiddleware(
+        policy_provider=lambda: gate.policy,
+        queue=gate.queue,
+        is_enabled=lambda: switch[0],
+    )
+    first = await middleware.on_call_tool(context(), gate.execute)
+    second = await middleware.on_call_tool(context(), gate.execute)
+    beating = asyncio.Event()
+
+    async def progress(*_args: Any, **_kwargs: Any) -> None:
+        beating.set()
+
+    waiting = asyncio.create_task(
+        middleware.on_call_tool(
+            context(
+                first.input_required.request_state, answer="accept", progress=progress
+            ),
+            gate.execute,
+        )
+    )
+    await asyncio.wait_for(beating.wait(), 5)
+    switch[0] = False
+    with pytest.raises(ToolError, match="USER_DENIED"):
+        await middleware.on_call_tool(
+            context(second.input_required.request_state, answer="decline"),
+            gate.execute,
+        )
+
+    with pytest.raises(ToolError, match="USER_DENIED"):
+        await asyncio.wait_for(waiting, 5)
+    assert gate.executed == []
+
+
+@pytest.mark.asyncio
+async def test_a_proxied_call_is_released_when_policies_go_off(
+    gate: SimpleNamespace,
+) -> None:
+    """The proxy's own pass through the gate carries the same retry state."""
+    switch = [True]
+    middleware = PolicyMiddleware(
+        policy_provider=lambda: gate.policy,
+        queue=gate.queue,
+        is_enabled=lambda: switch[0],
+    )
+    first = await middleware.on_call_tool(context(), gate.execute)
+    switch[0] = False
+    state = first.input_required.request_state
+
+    async def dispatch(_context: Any) -> str:
+        return await middleware.on_call_tool(
+            context(state, answer="accept"), gate.execute
+        )
+
+    outer = context(state, answer="accept", name="ha_call_write_tool")
+    assert await middleware.on_call_tool(outer, dispatch) == "saved"
 
 
 @pytest.mark.asyncio

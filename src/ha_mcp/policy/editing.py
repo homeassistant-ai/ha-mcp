@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 from ..errors import ErrorCode, create_error_response
+from ..policy_status import policies_enabled, policies_live
 from ..tools.helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,6 @@ async def get_policy(server: Any) -> dict[str, Any]:
     """Return the full tool-security policy plus its enforcement status."""
     import asyncio
 
-    from ..config import get_global_settings
     from ..utils.data_paths import get_data_dir
     from .persistence import load_policy
 
@@ -74,8 +74,8 @@ async def get_policy(server: Any) -> dict[str, Any]:
         "success": True,
         "data": {
             "policy": policy.model_dump(mode="json"),
-            "policies_enabled": (get_global_settings().enable_tool_security_policies),
-            "policies_live": getattr(server, "approval_queue", None) is not None,
+            "policies_enabled": policies_enabled(),
+            "policies_live": policies_live(server),
         },
     }
 
@@ -149,8 +149,6 @@ def _pre_save_warnings(
     write would surface as INTERNAL_ERROR on a save that actually landed —
     the caller would then retry and hit a spurious version mismatch.
     """
-    from ..config import get_global_settings
-
     warnings: list[str] = []
     if expected is None:
         warnings.append(
@@ -199,27 +197,20 @@ def _pre_save_warnings(
     # is moot; an empty allow list gates every call and still needs it.
     if not new_policy.rules and new_policy.rule_effect == "require_approval":
         return warnings
-    policies_enabled = get_global_settings().enable_tool_security_policies
-    if not policies_enabled:
-        # Same "won't enforce" signal set_tool(gated=True) gives, so authoring
-        # rules while the engine is off doesn't look like a live gate.
-        warnings.append(
+    return warnings + enforcement_warnings()
+
+
+def enforcement_warnings() -> list[str]:
+    """Say when stored rules are not enforced, which plain success would hide."""
+    if policies_enabled():
+        return []
+    return [
+        (
             "Tool security policies are disabled "
             "(enable_tool_security_policies=false); these rules are stored "
-            "but won't enforce until policies are enabled and the server "
-            "restarts."
+            "but won't enforce until policies are enabled."
         )
-    elif getattr(server, "approval_queue", None) is None:
-        # Flag on but no queue: the enabled-but-not-yet-live window (a
-        # restart is pending) or the middleware failed to load. Either way
-        # nothing is gated right now, which plain success would hide.
-        warnings.append(
-            "The approval engine is NOT running in this process (a restart is "
-            "pending, or the policy middleware failed to load — check the "
-            "server log); these rules are stored but nothing is gated until "
-            "it is live."
-        )
-    return warnings
+    ]
 
 
 def _commit_policy(

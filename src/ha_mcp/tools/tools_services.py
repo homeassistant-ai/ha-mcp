@@ -60,8 +60,7 @@ from .tool_hints import read_only_hints
 logger = logging.getLogger(__name__)
 
 # WS command name for the component's service catalog read (domain-scoped; see
-# ``component_api`` module docstring for the capability-negotiation pattern this
-# consumer follows).
+# ``component_api`` module docstring for the handshake this consumer follows).
 WS_SERVICES_LIST = "ha_mcp_tools/services_list"
 
 
@@ -406,9 +405,8 @@ async def _fetch_catalog_and_translations(
 ) -> tuple[Any, dict[str, Any]]:
     """The ``(rest_services, translations)`` pair ``_process_services`` consumes.
 
-    Tries the component (``domain``-scoped, one frame) first; falls back to the
-    legacy REST ``get_services()`` + WS ``frontend/get_translations`` pair on any
-    capability miss or fallback-eligible error. Both sources are Core's own
+    The component answers (``domain``-scoped, one frame); without one, the REST
+    ``get_services()`` + WS ``frontend/get_translations`` pair does. Both sources are Core's own
     ``async_get_all_descriptions`` output, so the server's shaping runs unchanged
     over either; the component has already filled ``description_placeholders``.
     """
@@ -450,23 +448,15 @@ async def _fetch_services_list_via_component(
     the full domain-scoped catalog, so ``domains`` still lists every domain that
     passes ``domain_filter``. ``language`` is not sent either — the component
     resolves ``hass.config.language`` itself, and an explicit wire value would
-    override the instance's configured language. ``None`` on capability
-    miss, downgrade (``unknown_command`` → invalidate the cached caps), or
-    command error/timeout (logged) — the caller falls back to the legacy REST +
-    WS translations fetch.
+    override the instance's configured language.
 
-    Per the uniform transport-fallback taxonomy, a connection-establishment
-    failure IS caught here and mapped to ``None`` (legacy fallback), like every
-    component fetch helper. This tool's legacy path is the REST ``get_services()`` +
-    a per-request WS bridge for translations, NOT the shared pooled WS — so a WS
-    outage must not kill the tool when REST can still serve the catalog. The
-    catch stays broad so no unexpected fault escapes and kills the tool; routing
-    any
-    non-command component failure back to the REST catalog fetch is safe here
-    (mirrors ``get_component_caps``' own broad-catch precedent).
+    ``None`` when no component answers: the caller then reads the catalog over
+    REST and the translations over WS. An outdated or failing component is the
+    tool's error (``component_failed``); only with ``legacy_component_fallback``
+    on is it ``None`` too.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "services_list"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {}
     if domain is not None:
@@ -484,10 +474,6 @@ async def _fetch_services_list_via_component(
         component_failed(WS_SERVICES_LIST, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # DEVIATION (see docstring): the legacy path is REST + a per-request WS
-        # bridge, NOT the shared pooled WS. A pooled-WS drop or a failed
-        # (re)connect, both HomeAssistantConnectionError since #1947, must fall
-        # back to REST rather than kill the tool.
         component_failed(WS_SERVICES_LIST, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")

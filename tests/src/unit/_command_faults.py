@@ -38,7 +38,7 @@ HELD_WAIT_S = 1.0
 
 
 async def pooled_socket(client: HomeAssistantClient) -> HomeAssistantWebSocketClient:
-    """The pooled WebSocket the component reads and the capability probe share."""
+    """The pooled WebSocket the component reads and the handshake share."""
     return await get_websocket_client(
         url=client.base_url, token=client.token, verify_ssl=client.verify_ssl
     )

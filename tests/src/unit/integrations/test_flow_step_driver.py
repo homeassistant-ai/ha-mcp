@@ -205,29 +205,6 @@ async def test_an_options_edit_reports_the_entry_after_cores_reload(
     assert outcome.entry_updated is True
 
 
-async def test_an_outdated_component_is_told_to_update_not_bypassed(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> None:
-    """A component that answers without the flow command does not send the
-    call down the route for installs without the component."""
-    from custom_components.ha_mcp_tools.websocket_api.constants import CAPABILITIES
-
-    served = list(CAPABILITIES)
-    CAPABILITIES[:] = [cap for cap in served if cap != "flow_step"]
-    try:
-        with pytest.raises(ToolError) as refused:
-            await advance_flow(
-                component_core_client, FlowTarget("config", "derivative")
-            )
-    finally:
-        CAPABILITIES[:] = served
-
-    body = error_body(refused)
-    assert body["error"]["code"] == "COMPONENT_OUTDATED"
-    assert body["capability"] == "flow_step"
-    assert open_flow_ids(hass) == []
-
-
 async def test_a_flow_opened_for_another_target_is_refused_unanswered(
     hass: HomeAssistant, flow_client: HomeAssistantClient
 ) -> None:
@@ -265,7 +242,7 @@ async def test_a_start_whose_answer_was_lost_may_have_been_applied(
     hass: HomeAssistant, flow_client: HomeAssistantClient
 ) -> None:
     target = FlowTarget("config", "derivative")
-    await advance_flow(flow_client, target)  # reads the component's capabilities first
+    await advance_flow(flow_client, target)  # runs the handshake first
 
     with (
         patch.object(

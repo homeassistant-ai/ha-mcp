@@ -4,7 +4,7 @@ AI assistant integration for Home Assistant via Model Context Protocol (MCP).
 
 ## About
 
-This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 86+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
+This app enables AI assistants (Claude, ChatGPT, etc.) to control your Home Assistant installation through the Model Context Protocol (MCP). It provides 84+ tools for device control, automation management, entity search, calendars, todo lists, dashboards, backup/restore, history/statistics, camera snapshots, and system queries.
 
 **Key Features:**
 - **Zero Configuration** - Automatically discovers Home Assistant connection
@@ -312,8 +312,8 @@ Assistant. Edit backups remain available. Deletion is only available through
 
 **Make backup management read-only.** Allows edit-backup list, view, and diff,
 and snapshot list when snapshot actions are enabled. Blocks manual create,
-restore (including edit restores), and delete. Automatic pre-edit backups
-continue.
+restore (including edit restores), delete, and changes to Home Assistant's
+backup settings. Automatic pre-edit backups continue.
 
 ### enable_settings_transfer_actions
 
@@ -333,7 +333,8 @@ assistant imports one.
 `enable_snapshot_actions` and `backup_read_only` restrict AI calls to `ha_manage_backup` and the equivalent
 backup services and commands sent through `ha_call_service`
 (`hassio.backup_*`, `hassio.restore_*`, `backup.create*`, `backup/` snapshot
-commands, and Supervisor `/backups` requests). Full snapshot deletion through
+and backup settings commands, and Supervisor `/backups` and `/mounts/options`
+requests). Full snapshot deletion through
 `ha_call_service` is refused; use `ha_manage_backup`. Code Mode is a beta
 escape hatch and is not fully covered by these options. Scripts and
 automations that call these services run inside Home Assistant and are not
@@ -385,7 +386,7 @@ Requires app restart to take effect; clients see the new text after they reconne
 
 **Default:** `false`
 
-Replaces the full tool catalog (~86 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
+Replaces the full tool catalog (~84 tools) with search-based discovery (~4 proxy tools). When enabled, tools are found via `ha_search_tools` and executed through categorized proxies (read/write/delete).
 
 > ⚠️ **Do NOT enable this if your client has its own built-in tool search / deferred tools (claude.ai, Claude Desktop, Claude Code).** The two search layers conflict — running both at once does not work — and the client's built-in tool search is the better choice there anyway. Leave this off in those clients. Some Codex models and ChatGPT include deferred tools too — check your client/model directly to confirm its features so you don't leave this enabled unnecessarily.
 
@@ -426,7 +427,7 @@ Gates high-stakes tool calls (lock/alarm control, automation writes, etc.) behin
 - Single-user setups where you're comfortable with the LLM acting autonomously
 - You haven't configured any policy rules yet (with no rules, the toggle has no effect — but the runtime cost is small either way)
 
-Off by default. Requires app restart to take effect.
+Off by default. Switching it in the web UI takes effect right away; changing it on the app's Configuration page takes effect when the app restarts or its web UI is next opened.
 
 **Example Configuration:**
 
@@ -438,9 +439,9 @@ Per-tool rules (including argument conditions like `args.domain in ['lock', 'ala
 
 A tool's conditions are alternatives: a call matches when any one of them holds. **+ AND** adds a sub-condition to one condition, and that condition then holds only when all of its sub-conditions do, so each AND narrows the calls that condition matches. Sub-conditions that no single value can satisfy, such as `args.domain` equals `light` AND `args.domain` equals `lock`, make that condition match nothing for a plain value. The tab refuses to save a condition in which one argument must equal a string and also equal another string, NOT equal it, be one of a list without it, or NOT be one of a list with it (wildcard paths and case-only differences are not checked, although under an allow list they match nothing too); such a condition saved elsewhere is marked on its row. In a require-approval list, to gate a list argument that holds several values, use contains once for each value; under an allow list every item of a list must be approved, so use is one of with every value its items may take.
 
-In a require-approval list, a sub-condition also holds when one item of a list argument, or one part of a comma-separated value, satisfies it (each sub-condition may use a different item), because Home Assistant reads `"light.a, lock.x"` as two entity IDs. So `args.entity_id` equals `lock.x` gates `["lock.x"]` and `"light.a, lock.x"` too. A free-text argument with a comma is split the same way, which can gate a call that would not match as a whole.
+In a require-approval list, a sub-condition also holds when one item of a list argument, or one part of a comma-separated value, satisfies it (each sub-condition may use a different item), because Home Assistant reads `"light.a, lock.x"` as two entity IDs. So `args.entity_id` equals `lock.x` gates `["lock.x"]` and `"light.a, lock.x"` too. A free-text argument with a comma is split the same way, which can gate a call that would not match as a whole. For `ha_call_service`, a condition on `args.entity_id` also reads the entities named in `target` and `data`, and holds for a call that reaches entities without naming them (an area, floor, device or label, `all`, or a template). A group counts as the entity it is, not as its members.
 
-**Allow list.** By default a matching rule requires approval and every other call runs. Setting **Approval mode** to **Require approval unless a rule matches (allow list)** reverses that: the rules list the calls that run without approval, and every other call, reads included, needs approval. Only tool search and managing pending approvals stay exempt. An allow list matches strictly, so neither a case variant nor one listed value among unlisted ones can ride an approval: a condition must hold with exact case, for every value a wildcard path (`args.operations.*.entity_id`) or a list argument reaches, every branch of a wildcard path must hold the field (so a batch operation without it, or an argument that lacks it, needs approval; a plain value such as the `domain` string lacks every field, so `args.*.entity_id` approves no `ha_call_service` call that can run), and an object argument matches only by equals or is one of. Regex and contains still match substrings, so anchor a regex with `^…$`, and does NOT equal / is NOT one of approve everything they do not name. A string value at a condition's path that contains a comma or has leading or trailing whitespace matches no condition except is present, whatever the argument, because Home Assistant splits and strips entity IDs given that way. Approvals given under an allow list are never remembered: each one covers a single call. A rule constrains only the arguments it names, so an approval for `entity_id` equals `lock.shed` also covers a call that adds `area_id` or another target argument. To approve one exact call, match the whole argument object instead: path `args`, is one of, and a list of the approved argument objects.
+**Allow list.** By default a matching rule requires approval and every other call runs. Setting **Approval mode** to **Require approval unless a rule matches (allow list)** reverses that: the rules list the calls that run without approval, and every other call, reads included, needs approval. Only tool search and managing pending approvals stay exempt. An allow list matches strictly, so neither a case variant nor one listed value among unlisted ones can ride an approval: a condition must hold with exact case, for every value a wildcard path (`args.*.entity_id`) or a list argument reaches, every branch of a wildcard path must hold the field (so an argument that lacks it needs approval; a plain value such as the `domain` string lacks every field, so `args.*.entity_id` approves no `ha_call_service` call that can run), and an object argument matches only by equals or is one of. Regex and contains still match substrings, so anchor a regex with `^…$`, and does NOT equal / is NOT one of approve everything they do not name. A string value at a condition's path that contains a comma or has leading or trailing whitespace matches no condition except is present, whatever the argument, because Home Assistant splits and strips entity IDs given that way. Approvals given under an allow list are never remembered: each one covers a single call. A rule constrains only the arguments it names, so an approval for `entity_id` equals `lock.shed` also covers a call with any `service` or `data` for that lock; a `ha_call_service` call that adds an area or another entity to the target needs approval. To approve one exact call, match the whole argument object instead: path `args`, is one of, and a list of the approved argument objects.
 
 **Matching object keys.** A path ending in `*~` reaches the keys of an object argument instead of its values. A scene names the entities it sets as keys (`{"lock.front_door": "unlocked"}`), so for `ha_config_set_scene` the path `args.config.entities.*~` with regex `^(lock|siren|alarm_control_panel)\.` gates every scene whose `config` includes one of them, where `args.config.entities.*` would only reach the target states. Under an allow list every key must satisfy the condition, and an empty or missing `entities` needs approval. `*~` must be the last segment of a path. Such a rule covers only scene definitions written through `ha_config_set_scene`'s `config`: a `python_transform` edit, `activate=True` on an existing scene, and `scene.apply` or `scene.create` through `ha_call_service` each need a rule of their own. The entity IDs in `capture_entities` count as keys of `config.entities`, lowercased as Home Assistant stores them; the rule sees those IDs, not the states captured for them. In a require-approval list a condition on those keys also holds when it holds for the arguments as the call gave them; under an allow list it must hold with the captured IDs added. The captured states, the `entity_only` mark the tool adds to `config.metadata` for a captured entity not already in the call's `config.entities`, and the entities of a device in `capture_devices` are read or written only after the check. So in a require-approval list any rule for `ha_config_set_scene` or for every tool (`*`) whose path can reach `config.entities`, `config.metadata` or the keys of `config` requires approval for every call with a non-empty `capture_entities` or `capture_devices`, whatever its other conditions, and under an allow list such a rule never approves one. Two exceptions: with `capture_entities` alone, a path ending at the entity keys (`config.entities.*~` or `*.entities.*~`) is judged with the captured IDs added, as above; and a rule on the whole argument object (path `args`) is judged as written, like any other call.
 
@@ -483,10 +484,11 @@ read_only_mode: true
 
 Redacts secrets from tool responses before they reach the AI assistant. When enabled:
 
-- **App (add-on) options** (`ha_get_app`, `ha_manage_app`): any option value whose app schema marks it `format: password` is replaced with `<redacted: set>` or `<redacted: empty>` — so "is this credential configured at all?" stays answerable without disclosing the value. Supervisor's check of the saved options (`ha_get_app(include=["options_check"])`) quotes a value that fails the app's schema; a secret option value is replaced in that message as well, whatever its length.
+- **App (add-on) options** (`ha_get_app`, `ha_manage_app`): any option value whose app schema marks it `format: password` is replaced with `<redacted: set>` or `<redacted: empty>` — so "is this credential configured at all?" stays answerable without disclosing the value. The options of an app that is not installed are the defaults its publisher ships, and are shown as they are. When Supervisor refuses an app's options, its message quotes all of them after the reason. In the response of any tool, logs included, that part is replaced with `<redacted: the app's options>`, options that are not secret included. The reason itself stays. When Supervisor refuses a device option, because the device does not exist or is of the wrong kind, the reason holds the device's path. What `ha_call_service` reads from Supervisor's own API (`supervisor/api`), such as an app's info or its options check, keeps the options.
 - **Integration options** (`ha_get_integration`, and the radio entries in `ha_manage_radio` and `ha_get_system_health`): the forms of an integration's setup and options flows mark which fields are passwords. A read opens no flow, because that runs the integration's own code, but many integrations (most helpers) declare their forms, so a read knows those password fields and replaces only them. Where a form cannot be read in advance, every option that no readable form names is replaced as well, and `warnings` says so: Home Assistant has not loaded the integration's configuration flow (a disabled entry, for example), a declared form is built only while the flow runs, or the entry has an options flow whose form is seen only by starting it. The options of an entry that has neither a readable form nor an options flow are returned as stored. `ha_set_integration` opens the options form, and only the fields it marks as passwords get that treatment there.
 - **Webhook ids and the backup encryption key**: whoever knows a webhook trigger's `webhook_id` can run its automation, and the automatic-backup settings' `create_backup.password` is the backup encryption key. Each is replaced with `<redacted: set>` where a tool response holds it as that field: in automation and script configs, traces, search results, per-edit backups, Home Assistant's list of registered webhooks (`webhook/list`), Home Assistant Cloud's webhook links (the `cloudhooks` of `cloud/status`), and `backup/config/info` sent as a `ws_command`. When a template builds a webhook id from the trigger variables, the config's trigger variables are redacted as well; a trace redacts a variable only when it equals the webhook id that fired, so a variable the template changes on its way into the id stays readable there. A config built from a blueprint holds a webhook id as an input, so Home Assistant renders the blueprint to find those inputs; when it cannot render it, or the blueprint builds the id from a template, every input value of that config is redacted and `warnings` says so.
-- **All other tool responses** (logs, file reads, diagnostics, etc.): occurrences of the passwords and keys the server has already seen on the surfaces above are scrubbed to `<redacted>`. Webhook ids are not part of this scrub, since a readable one such as `doorbell` would also hide `binary_sensor.doorbell`.
+- **Lock and alarm panel codes**: Home Assistant keeps the code that opens a lock or disarms an alarm panel as `default_code` in the entity's options, in plain text. It is replaced with `<redacted: set>` (`<redacted: empty>` when empty) where a tool response holds it under a domain of the entity's options, for example in `ha_get_entity` and `ha_set_entity`, and in a backup diff that sets it. Every domain counts, since the server keeps no list of the domains Home Assistant reads a code for. A `default_code` key in any other shape, such as an automation variable, stays readable. `ha_set_entity` refuses options that carry a redaction marker, so a read sent back never replaces the stored code.
+- **All other tool responses** (logs, file reads, diagnostics, etc.): occurrences of the passwords and keys the server has already seen on the surfaces above are scrubbed to `<redacted>`. Webhook ids and lock or alarm panel codes are not part of this scrub, since a readable id such as `doorbell` would also hide `binary_sensor.doorbell`, and a short code such as `1234` would hide that number everywhere.
 
 App and integration fields not marked as passwords by their schema are not detected and are returned as-is until the value scrub has seen them. Three exceptions: integration options that no readable form names, as described above, app option values holding a private key, and app options named in [`redact_app_option_keys`](#redact_app_option_keys). Direct file access tools (`ha_list_files`, `ha_read_file`, `ha_write_file`, `ha_delete_file`, `ha_config_get_yaml`, `ha_config_set_yaml`) may not honor `redact_secrets` or entity visibility consistently, as they are considered escape-hatch style tools: file text is returned as stored, webhook ids included, and only the passwords and keys the server has already seen are scrubbed from it. The value scrub skips secrets shorter than 6 characters (replacing tiny fragments would corrupt unrelated output). Writes through `ha_manage_app` keep working with partial updates (merging uses the real current options server-side), and submitting a redaction marker as a value is rejected so a redacted read can never be written back into a live config. An automation or script config and `ws_command` data carrying a marker are rejected too, whether `redact_secrets` is on or off; `python_transform` edits the stored config with its real values.
 
@@ -505,7 +507,7 @@ redact_secrets: true
 
 **Default:** `""` (empty)
 
-App option names, separated by commas or new lines, that `redact_secrets` treats like password fields, for apps whose schema stores a secret as a plain string. A name applies to every app; `app_slug:name` limits it to one app, and the slug may be written with or without its repository prefix (`cebe7a76_hassio_google_drive_backup` or `hassio_google_drive_backup`). Names match options at any nesting level, and naming an option group covers every option in it. A listed option that the app has since dropped from its schema stays redacted, since Supervisor keeps its saved value. Listed options get the same handling as schema password fields: the value is replaced with a set/empty marker in `ha_get_app` and scrubbed from other tool responses (a marker submitted back through `ha_manage_app` is rejected for every option). If a name scoped to an app matches none of its options, `ha_get_app` says so in its `warnings`. Ignored while `redact_secrets` is off.
+Names, separated by commas or new lines, that `redact_secrets` redacts on top of what it always redacts. A name is an app option to treat like a password field, for apps whose schema stores a secret as a plain string, and also a field of any tool response: `access_token` replaces the value of every `access_token` field with a set/empty marker. Where the field holds a group, each value in the group is replaced and its names stay. `app:name` limits a name to app options, `app_slug:name` to one app, and `entity_id:name` (for example `camera.front_door:access_token`) to one entity. The entity form applies where a response holds the field inside that entity's own record (a state read, a trace's state snapshot); a response that holds it in another shape keeps it. Only the listed field is replaced: the same value in another field stays readable unless that field is listed too, so a camera's token needs both `access_token` and `entity_picture`. A field inside text, such as the content `ha_config_get_yaml` returns, is not matched. While the list names a field, any write whose arguments carry a marker is rejected, whether `redact_secrets` is on or off, so a redacted read is never saved over the real value: to write the field, take it off the list and read it again. Read tools accept a marker, since `ha_report_issue` quotes tool responses. In `app_slug:name` the slug may be written with or without its repository prefix (`cebe7a76_hassio_google_drive_backup` or `hassio_google_drive_backup`). Names match options at any nesting level, and naming an option group covers every option in it. A listed option that the app has since dropped from its schema stays redacted, since Supervisor keeps its saved value. Listed options get the same handling as schema password fields: the value is replaced with a set/empty marker in `ha_get_app` and scrubbed from other tool responses (a marker submitted back through `ha_manage_app` is rejected for every option). A listed device option can still show its path: Supervisor names a device it refuses, and the server recognizes the path only after it has read the app's options. If a name scoped to an app matches none of its options, `ha_get_app` says so in its `warnings`. Nothing is redacted while `redact_secrets` is off; the refusal of a write carrying a marker still applies while the list names a field.
 
 **When to set:**
 - An app keeps a password or token in an option its schema does not mark as a password (for example Google Drive Backup's `backup_password`)
@@ -521,11 +523,18 @@ redact_secrets: true
 redact_app_option_keys: backup_password,snapshot_password
 ```
 
+To keep camera and media player tokens out of tool responses:
+
+```yaml
+redact_secrets: true
+redact_app_option_keys: access_token,entity_picture
+```
+
 ### legacy_component_fallback
 
 **Default:** `false`
 
-Use the limited features available without `ha_mcp_tools` if a required capability is missing or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
+Use the limited features available without `ha_mcp_tools` if the component is not the server's version or a command fails. Enable this to keep the previous behavior or while you cannot update. During startup, tools still ask you to retry. Off by default. Applies only to external servers.
 
 **Example Configuration:**
 
@@ -609,7 +618,7 @@ The most snapshots kept per entity. Each new capture removes the oldest snapshot
 
 **Default:** `false`
 
-Lets `ha_manage_backup` delete full Home Assistant snapshots (`scope='snapshot'`, `action='delete'`). A snapshot may be the last way back after a mistaken change, so a person must turn this on, not the AI. Even when it is on, scheduled backups, the newest snapshot and snapshots younger than `snapshot_delete_min_age_days` cannot be deleted.
+Lets `ha_manage_backup` delete full Home Assistant snapshots (`scope='snapshot'`, `action='delete'`). A snapshot may be the last way back after a mistaken change, so a person must turn this on, not the AI. Even when it is on, scheduled backups, the newest snapshot and snapshots younger than `snapshot_delete_min_age_days` cannot be deleted. It also lets `ha_manage_backup` change how many automatic backups and app update backups Home Assistant keeps, or for how long; Home Assistant deletes the ones that are no longer kept, scheduled backups included.
 
 ### snapshot_delete_min_age_days
 
@@ -759,9 +768,9 @@ If the app is slow or unresponsive:
 
 <!-- ADDON_TOOLS_START -->
 
-The add-on provides 86+ MCP tools for controlling Home Assistant:
+The add-on provides 84+ MCP tools for controlling Home Assistant:
 
-> **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (biweekly, Wednesdays 10:00 UTC). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.
+> **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (the 1st and 15th of each month, and after each monthly Home Assistant release). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.
 
 > Tools marked **(beta — dev channel only)** are gated behind feature flags and ship with the dev channel add-on only. See [docs/beta.md](https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/beta.md) for setup and caveats.
 
@@ -878,10 +887,8 @@ The add-on provides 86+ MCP tools for controlling Home Assistant:
 - `ha_search` — Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
 
 ### Service & Device Control
-- `ha_bulk_control` — Manage explicit operations or one deterministic structural bulk action.
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
 - `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
-- `ha_get_operation_status` — Get the status of one or more device operations with real-time WebSocket verification.
 - `ha_list_services` — List available Home Assistant services, WebSocket commands or LLM API tools.
 
 ### System

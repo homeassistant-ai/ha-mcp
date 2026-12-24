@@ -59,11 +59,10 @@ async def tools(
 
 async def _button(hass: HomeAssistant, client: HomeAssistantClient) -> tuple[str, str]:
     """A stored input_button, freshly named: its storage id and entity_id."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_button/create", "name": f"Button {uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
-    storage_id = str(created["result"]["id"])
+    storage_id = str(created["id"])
     await hass.async_block_till_done()
     entity_id = er.async_get(hass).async_get_entity_id(
         "input_button", "input_button", storage_id
@@ -82,9 +81,8 @@ async def _disable(hass: HomeAssistant, entity_id: str) -> None:
 
 async def _stored_buttons(client: HomeAssistantClient) -> set[str]:
     """The storage ids Core still holds."""
-    listed = await client.send_websocket_message({"type": "input_button/list"})
-    assert listed["success"], listed
-    return {str(item["id"]) for item in listed["result"]}
+    listed = await client.run_ws_command({"type": "input_button/list"})
+    return {str(item["id"]) for item in listed}
 
 
 async def _remove(tools: IntegrationTools, target: str, **kwargs: Any) -> Any:
@@ -315,11 +313,12 @@ async def test_an_unreadable_registry_entry_is_not_reported_missing(
 async def test_an_entity_with_a_state_but_no_registry_entry_is_not_reported_missing(
     hass: HomeAssistant, tools: IntegrationTools
 ) -> None:
-    """zone.home has a state but no registry entry; the caller learns it is
-    configured elsewhere, not that it is missing."""
-    assert await async_setup_component(hass, "zone", {})
+    """A timer state set through the API has no registry entry; the caller
+    learns that, not that the timer is missing."""
+    assert await async_setup_component(hass, "timer", {})
+    hass.states.async_set("timer.tea", "idle")
 
-    error = await _refusal(tools, "zone.home", helper_type="zone")
+    error = await _refusal(tools, "timer.tea", helper_type="timer")
 
     assert error["code"] == "RESOURCE_NOT_FOUND"
     assert "no entity registry entry" in error["message"]
@@ -422,7 +421,7 @@ async def test_a_flow_helper_missing_from_registry_and_state_is_reported_missing
 
     assert error["code"] == "ENTITY_NOT_FOUND"
     assert "template.ghost" in error["message"]
-    assert "May indicate" in error["message"]
+    assert "It may have been removed" in error["message"]
     assert "ha_search" in error["message"]
 
 

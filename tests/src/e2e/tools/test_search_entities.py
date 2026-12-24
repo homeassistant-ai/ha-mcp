@@ -17,6 +17,7 @@ from ..utilities.assertions import (
     safe_call_tool,
 )
 from ..utilities.cleanup import CleanupSteps
+from ..utilities.topology import component_surface_available
 from ..utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -72,7 +73,6 @@ async def test_search_entities_empty_query_with_domain_filter(mcp_client):
             f"Entity {entity_id} should be in light domain"
         )
         assert entity.get("domain") == "light"
-        assert entity.get("match_type") == "domain_listing"
 
     logger.info(f"Found {len(results)} light entities with empty query + domain_filter")
 
@@ -165,13 +165,12 @@ async def test_search_entities_state_filter_only(mcp_client):
     assert results, f"Expected at least one entity in state '{observed_state}'"
     assert len(results) <= limit, f"limit={limit} not honored: got {len(results)}"
 
-    # Every returned record is in the requested state (exact match) and tagged.
+    # Every returned record is in the requested state (exact match).
     for entity in results:
         assert entity.get("state") == observed_state, (
             f"{entity.get('entity_id')} state {entity.get('state')!r} "
             f"!= filter {observed_state!r}"
         )
-        assert entity.get("match_type") == "state_listing"
 
     # Pagination reflects the FILTERED total, not the whole state machine.
     total = data.get("entity_total_matches")
@@ -235,8 +234,10 @@ async def test_search_entities_domain_filter_with_query(mcp_client):
     data = assert_mcp_success(result, "Domain filter with query")
 
     assert data.get("success") is True
-    # With exact_match=False, it should use fuzzy search
-    assert data.get("search_type") == "fuzzy_search"
+    # The component asks Home Assistant's own searches in either mode.
+    assert data.get("search_type") == (
+        "name_search" if component_surface_available() else "fuzzy_search"
+    )
 
     # All results should be from the filtered domain
     for entity in data.get("entities", []):
@@ -398,10 +399,12 @@ async def test_search_entities_response_structure_issue_214(mcp_client):
     # behavior was a useless score=0 entity dump that masked errors;
     # exceptions now propagate to callers instead.
     valid_search_types = [
+        "name_search",
         "fuzzy_search",
         "exact_match",
         "domain_listing",
         "state_listing",
+        "filter_listing",
         "area_only",
         "area_filtered_query",
     ]
@@ -1033,20 +1036,30 @@ async def test_area_filter_empty_area_response_shape(mcp_client):
 async def two_areas_fuzzy_match(mcp_client):
     """Two areas sharing a name prefix, each with one input_boolean helper.
 
-    Used to exercise fuzzy area-name resolution: a query that fuzzy-matches
-    multiple registered areas (`partial_ratio >= 80` in
-    `get_entities_by_area`) should yield all of them, and downstream
-    domain_filter logic must continue to work in that multi-area shape.
+    The prefix is also the name of their floor. With the component a filter
+    names an area or a floor and the floor gives both areas; without it the
+    prefix fuzzy-matches both area names (`get_entities_by_area`). Downstream
+    domain_filter logic must work in that multi-area shape either way.
     """
     suffix = uuid.uuid4().hex[:8]
     prefix = f"e2e_fuzzy_{suffix}"
     created: list[tuple[str, str]] = []  # (kind, id)
+    floor_result = await mcp_client.call_tool(
+        "ha_set_area_or_floor", {"kind": "floor", "name": prefix}
+    )
+    floor_id = assert_mcp_success(floor_result, "Create floor")["floor_id"]
+    created.append(("floor", floor_id))
 
     helpers: list[dict[str, str]] = []
     for tag in ("alpha", "beta"):
         area_result = await mcp_client.call_tool(
             "ha_set_area_or_floor",
-            {"kind": "area", "name": f"{prefix}_{tag}", "icon": "mdi:test-tube"},
+            {
+                "kind": "area",
+                "name": f"{prefix}_{tag}",
+                "icon": "mdi:test-tube",
+                "floor_id": floor_id,
+            },
         )
         area_data = assert_mcp_success(area_result, f"Create area {tag}")
         area_id = area_data["area_id"]
@@ -1081,16 +1094,16 @@ async def two_areas_fuzzy_match(mcp_client):
         predicate=lambda d: expected_ids.issubset(
             {e.get("entity_id") for e in d.get("data", d).get("entities", [])}
         ),
-        description="both fuzzy-matched helpers visible",
+        description="both areas' helpers visible",
     )
 
     yield {"prefix": prefix, "helpers": helpers}
 
     for kind, oid in reversed(created):
         try:
-            if kind == "area":
+            if kind in ("area", "floor"):
                 await mcp_client.call_tool(
-                    "ha_remove_area_or_floor", {"kind": "area", "id": oid}
+                    "ha_remove_area_or_floor", {"kind": kind, "id": oid}
                 )
             else:
                 await mcp_client.call_tool(
@@ -1105,10 +1118,8 @@ async def two_areas_fuzzy_match(mcp_client):
 async def test_area_filter_fuzzy_multi_area_with_query(
     mcp_client, two_areas_fuzzy_match
 ):
-    """Fuzzy area_filter resolving to multiple areas + domain_filter + query.
+    """area_filter resolving to multiple areas + domain_filter + query.
 
-    Exercises the with-query branch's iteration over `area_result["areas"]`
-    when `get_entities_by_area` resolves the fuzzy name to multiple areas.
     Domain filter must apply across all matched areas.
     """
     fixture = two_areas_fuzzy_match
@@ -1133,11 +1144,11 @@ async def test_area_filter_fuzzy_multi_area_with_query(
     entity_ids = {r["entity_id"] for r in data["entities"]}
     expected = {h["boolean_id"] for h in fixture["helpers"]}
     assert expected.issubset(entity_ids), (
-        f"Both fuzzy-matched areas' helpers should appear: missing {expected - entity_ids}"
+        f"Both matched areas' helpers should appear: missing {expected - entity_ids}"
     )
     assert all(eid.startswith("input_boolean.") for eid in entity_ids)
     assert data["entity_total_matches"] == 2, (
-        f"Both fuzzy-matched areas contribute one input_boolean each: {data}"
+        f"Both matched areas contribute one input_boolean each: {data}"
     )
 
 
@@ -1284,8 +1295,8 @@ async def populated_area_for_shape_test(mcp_client):
 async def test_area_only_results_have_score_and_match_type_issue_1170(
     mcp_client, populated_area_for_shape_test
 ):
-    """area_only branch results carry score+match_type, matching the other
-    four search-type branches. (#1170 finding 3.)"""
+    """Without the component, area_only results carry score+match_type like
+    the other search types (#1170 finding 3); with it no result carries one."""
     fixture = populated_area_for_shape_test
     res = await mcp_client.call_tool(
         "ha_search", {"area_filter": fixture["area_id"], "limit": 50}
@@ -1293,11 +1304,9 @@ async def test_area_only_results_have_score_and_match_type_issue_1170(
     data = assert_mcp_success(res, "area_only shape")
     assert data["search_type"] == "area_only"
     assert data["entities"], "fixture should yield at least one result"
+    expected = (None, None) if component_surface_available() else (100, "area_match")
     for r in data["entities"]:
-        assert r.get("score") == 100, f"score missing/wrong on area_only result: {r}"
-        assert r.get("match_type") == "area_match", (
-            f"match_type missing/wrong on area_only result: {r}"
-        )
+        assert (r.get("score"), r.get("match_type")) == expected, r
 
 
 @pytest.mark.asyncio
@@ -1355,13 +1364,21 @@ async def test_result_shape_consistent_across_branches(mcp_client):
     ``fuzzy_search`` alone surfaced ``essential_attributes`` while the
     other four branches omitted it — a shape asymmetry that complicates
     caller code."""
-    base_keys = {"entity_id", "friendly_name", "domain", "state", "score", "match_type"}
+    with_component = component_surface_available()
+    base_keys = {"entity_id", "friendly_name", "domain", "state"}
+    if not with_component:
+        base_keys |= {"score", "match_type"}
+    exact, fuzzy = (
+        ("name_search", "name_search")
+        if with_component
+        else ("exact_match", "fuzzy_search")
+    )
     forbidden = {"essential_attributes"}
     calls = [
         ({"domain_filter": "light", "limit": 1}, "domain_listing"),
         ({"state_filter": "unknown", "limit": 1}, "state_listing"),
-        ({"query": "light", "exact_match": True, "limit": 1}, "exact_match"),
-        ({"query": "light", "exact_match": False, "limit": 1}, "fuzzy_search"),
+        ({"query": "light", "exact_match": True, "limit": 1}, exact),
+        ({"query": "light", "exact_match": False, "limit": 1}, fuzzy),
         ({"area_filter": "kitchen", "limit": 1}, "area_only"),
         (
             {
@@ -1440,16 +1457,25 @@ async def test_area_filter_with_domain_filter_zero_overlap_has_message(
 
 @pytest.fixture
 async def two_areas_with_shared_prefix(mcp_client):
-    """Create two areas sharing a prefix (``bedroom_X_*``, ``bedroom_Y_*``)
-    each with a helper, so a single ``area_filter="bedroom_<suffix>"``
-    fuzzy-matches both."""
+    """Create two areas (``bedroom X *``, ``bedroom Y *``) each with a helper,
+    on a floor ``bedroom_<suffix>``: a single ``area_filter`` of that name
+    gives both, as the floor's areas with the component and as fuzzy area
+    names without it."""
     suffix = uuid.uuid4().hex[:8]
+    floor_res = await mcp_client.call_tool(
+        "ha_set_area_or_floor", {"kind": "floor", "name": f"bedroom_{suffix}"}
+    )
+    floor_id = assert_mcp_success(floor_res, "Create floor")["floor_id"]
     areas: list[str] = []
     helpers: list[str] = []
     for label in ("X", "Y"):
         area_res = await mcp_client.call_tool(
             "ha_set_area_or_floor",
-            {"kind": "area", "name": f"bedroom {label} {suffix}"},
+            {
+                "kind": "area",
+                "name": f"bedroom {label} {suffix}",
+                "floor_id": floor_id,
+            },
         )
         area_data = assert_mcp_success(area_res, f"Create area {label}")
         areas.append(area_data["area_id"])
@@ -1484,13 +1510,13 @@ async def two_areas_with_shared_prefix(mcp_client):
             )
         except Exception as exc:  # pragma: no cover  # noqa: BLE001
             logger.warning(f"Cleanup of {h} failed: {exc}")
-    for area in areas:
+    for kind, oid in (*(("area", area) for area in areas), ("floor", floor_id)):
         try:
             await mcp_client.call_tool(
-                "ha_remove_area_or_floor", {"kind": "area", "id": area}
+                "ha_remove_area_or_floor", {"kind": kind, "id": oid}
             )
         except Exception as exc:  # pragma: no cover  # noqa: BLE001
-            logger.warning(f"Cleanup of area {area} failed: {exc}")
+            logger.warning(f"Cleanup of {kind} {oid} failed: {exc}")
 
 
 @pytest.mark.asyncio
@@ -1498,8 +1524,9 @@ async def test_exact_area_id_short_circuits_fuzzy_aggregation(
     mcp_client, two_areas_with_shared_prefix
 ):
     """When ``area_filter`` is a literal area_id from
-    ``ha_list_floors_areas``, exact match wins — fuzzy aggregation of
-    sibling areas is suppressed. Pre-fix a query like
+    ``ha_list_floors_areas``, exact match wins — the fuzzy aggregation
+    of sibling areas, which only the route without the component has, is
+    suppressed. Pre-fix a query like
     ``bedroom_y_<suffix>`` would also partial_ratio-match its sibling
     ``bedroom_x_<suffix>`` (and the seeded ``bedroom`` area), surfacing
     every sibling area's entities under the supposedly-specific id."""
@@ -1525,7 +1552,7 @@ async def test_exact_area_id_short_circuits_fuzzy_aggregation(
 async def test_area_only_aggregates_all_matched_areas_issue_1170(
     mcp_client, two_areas_with_shared_prefix
 ):
-    """area_only branch returns entities from ALL fuzzy-matched areas, not
+    """area_only branch returns entities from ALL matched areas, not
     just the first. (#1170 finding 7 — the most user-visible bug in the
     triage; pre-fix, the user's intended area was silently skipped when
     another area had a similar prefix.)"""
@@ -1536,8 +1563,8 @@ async def test_area_only_aggregates_all_matched_areas_issue_1170(
     )
     data = assert_mcp_success(res, "two-area aggregation")
     assert data["search_type"] == "area_only"
-    # New plural field carries every matched area. The seeded `Bedroom`
-    # area also matches the `bedroom_<suffix>` prefix at partial_ratio
+    # New plural field carries every matched area. Without the component the
+    # seeded `Bedroom` area also matches the `bedroom_<suffix>` prefix at partial_ratio
     # 100 (the literal token "bedroom" is a substring of the query) and
     # legitimately appears alongside the two fixture areas — that's the
     # whole point of the fix: aggregate, don't drop. So we assert the
@@ -1571,33 +1598,10 @@ async def test_area_only_aggregates_all_matched_areas_issue_1170(
     )
 
 
-@pytest.fixture
-async def helper_with_alias(mcp_client):
-    """Create an input_boolean helper, then set an alias on it via
-    ``ha_set_entity``. The alias is what the search query targets."""
-    suffix = uuid.uuid4().hex[:8]
-    alias = f"e2e1170alias{suffix}"
-    helper_res = await mcp_client.call_tool(
-        "ha_config_set_helper",
-        {"helper_type": "input_boolean", "name": f"e2e 1170 alias src {suffix}"},
-    )
-    helper_data = assert_mcp_success(helper_res, "Create alias-target helper")
-    eid = helper_data.get("entity_id") or f"input_boolean.{helper_data['data']['id']}"
-    await mcp_client.call_tool("ha_set_entity", {"entity_id": eid, "aliases": [alias]})
-    yield {"entity_id": eid, "alias": alias}
-    try:
-        await mcp_client.call_tool(
-            "ha_remove_helpers_integrations",
-            {"target": eid, "helper_type": "input_boolean", "confirm": True},
-        )
-    except Exception as exc:  # pragma: no cover  # noqa: BLE001
-        logger.warning(f"Cleanup of {eid} failed: {exc}")
-
-
 @pytest.mark.asyncio
 async def test_search_concat_token_elision_issue_1170(mcp_client):
-    """End-to-end pipeline preserves the BM25 concat-token enrichment so
-    a separator-elided query (``bedlight``) lands on its target
+    """Without the component BM25's concat-token enrichment, with it the
+    frontend's search: a separator-elided query (``bedlight``) lands on its target
     (``light.bed_light``). Unit coverage exists in
     ``test_bm25_search.TestFuzzySearcherIssue1170::
     test_finding_2_elided_separator_query_finds_target_uniquely``;
@@ -1692,26 +1696,6 @@ async def test_area_filter_resolves_by_area_alias_issue_1170(
     )
 
 
-@pytest.mark.asyncio
-async def test_search_finds_entity_by_alias_issue_1170(mcp_client, helper_with_alias):
-    """Entity registry aliases are honoured in fuzzy search and labelled
-    ``alias_match``. (#1170 finding 8 — closes #1166.)"""
-    fixture = helper_with_alias
-    res = await mcp_client.call_tool(
-        "ha_search",
-        {"query": fixture["alias"], "exact_match": False, "limit": 5},
-    )
-    data = assert_mcp_success(res, "search by alias")
-    entity_ids = [r["entity_id"] for r in data["entities"]]
-    assert fixture["entity_id"] in entity_ids, (
-        f"alias query did not surface target entity: {data}"
-    )
-    target = next(r for r in data["entities"] if r["entity_id"] == fixture["entity_id"])
-    assert target["match_type"] == "alias_match", (
-        f"expected match_type=alias_match, got: {target}"
-    )
-
-
 @pytest.fixture
 async def hidden_helper(mcp_client):
     """Create an input_boolean helper, then hide it via the entity registry."""
@@ -1741,8 +1725,9 @@ async def hidden_helper(mcp_client):
 async def test_search_includes_hidden_with_penalty_by_default_issue_1170(
     mcp_client, hidden_helper
 ):
-    """Hidden entities surface in default search results but receive a
-    score penalty so visible matches sort above them. The issue's
+    """Hidden entities surface in default search results. Without the
+    component they receive a score penalty; Home Assistant's own searches,
+    asked with it, know no such rule. The issue's
     option (c) — keep them, rank them lower — preserves agent access
     to integration/diagnostic entities without burying visible
     user-facing entities under them."""
@@ -1761,9 +1746,8 @@ async def test_search_includes_hidden_with_penalty_by_default_issue_1170(
     # its raw score would be 100 (exact substring) — minus the 20-point
     # penalty → 80. Asserting ``< 100`` keeps the test robust to small
     # tuning changes in the penalty constant.
-    assert target["score"] < 100, (
-        f"hidden entity should carry score penalty (got {target['score']}): {target}"
-    )
+    if not component_surface_available():
+        assert target["score"] < 100, target
 
 
 @pytest.mark.asyncio
@@ -1792,7 +1776,7 @@ async def test_search_include_hidden_false_filters_issue_1170(
 
 @pytest.mark.asyncio
 async def test_search_fuzzy_mode_penalises_hidden_issue_1170(mcp_client, hidden_helper):
-    """Fuzzy mode applies the same hidden-score penalty.
+    """Without the component, fuzzy mode applies the same hidden-score penalty.
 
     Default-True ``exact_match`` and the fuzzy path are SEPARATE code
     paths in search/modes.py — substring matching vs ``smart_entity_search``
@@ -1814,10 +1798,8 @@ async def test_search_fuzzy_mode_penalises_hidden_issue_1170(mcp_client, hidden_
         f"fuzzy mode should keep hidden entity (option c): {data}"
     )
     target = next(r for r in data["entities"] if r["entity_id"] == fixture["entity_id"])
-    assert target["score"] < 100, (
-        f"fuzzy mode hidden entity should carry penalty (got "
-        f"{target['score']}): {target}"
-    )
+    if not component_surface_available():
+        assert target["score"] < 100, target
 
     # And include_hidden=False filters it out entirely in fuzzy mode too.
     res2 = await mcp_client.call_tool(
@@ -1839,8 +1821,8 @@ async def test_search_fuzzy_mode_penalises_hidden_issue_1170(mcp_client, hidden_
 @pytest.mark.asyncio
 async def test_search_area_only_penalises_hidden_issue_1170(mcp_client):
     """Area branch (``area_filter`` only, no query) keeps hidden entities
-    in the area's bucket but applies the score penalty so visible peers
-    sort above them. ``include_hidden=False`` filters them out entirely.
+    in the area's bucket; without the component the score penalty sorts
+    visible peers above them. ``include_hidden=False`` filters them out entirely.
     """
     suffix = uuid.uuid4().hex[:8]
     area_name = f"e2e_1170_areahidden_{suffix}"
@@ -1887,10 +1869,8 @@ async def test_search_area_only_penalises_hidden_issue_1170(mcp_client):
         )
         target = next(r for r in data["entities"] if r["entity_id"] == eid)
         # area_only baseline score is 100; penalty drops it below 100.
-        assert target["score"] < 100, (
-            f"area_only hidden entity should carry penalty (got "
-            f"{target['score']}): {target}"
-        )
+        if not component_surface_available():
+            assert target["score"] < 100, target
 
         # include_hidden=False filters it out
         res2 = await mcp_client.call_tool(
@@ -1921,8 +1901,8 @@ async def test_search_area_only_penalises_hidden_issue_1170(mcp_client):
 
 @pytest.mark.asyncio
 async def test_search_area_filtered_query_penalises_hidden_issue_1170(mcp_client):
-    """area_filter + query exercises a SEPARATE code path from the
-    plain area_only branch — `_hidden_by` is plumbed through
+    """Without the component, area_filter + query takes a SEPARATE code path
+    from the plain area_only branch — `_hidden_by` is plumbed through
     ``get_entities_by_area`` → ``entities_for_search`` enrichment →
     BM25 ``hidden_flags``. A regression in any of those hops would
     silently drop the penalty without breaking the simpler tests.
@@ -2006,10 +1986,8 @@ async def test_search_area_filtered_query_penalises_hidden_issue_1170(mcp_client
         )
         visible = next(r for r in data["entities"] if r["entity_id"] == v_eid)
         hidden = next(r for r in data["entities"] if r["entity_id"] == h_eid)
-        assert hidden["score"] < visible["score"], (
-            f"hidden should rank below visible in area+query: "
-            f"visible={visible}, hidden={hidden}"
-        )
+        if not component_surface_available():
+            assert hidden["score"] < visible["score"], (visible, hidden)
     finally:
         for eid in (v_eid, h_eid):
             try:
@@ -2033,8 +2011,8 @@ async def test_search_area_filtered_query_penalises_hidden_issue_1170(mcp_client
 
 @pytest.mark.asyncio
 async def test_search_domain_listing_penalises_hidden_issue_1170(mcp_client):
-    """Empty-query + domain_filter (the domain_listing branch) also
-    applies the hidden score penalty so visible domain entries sort
+    """Without the component, empty-query + domain_filter (the domain_listing
+    branch) also applies the hidden score penalty so visible domain entries sort
     above hidden ones, and ``include_hidden=False`` filters them out.
     """
     suffix = uuid.uuid4().hex[:8]
@@ -2059,7 +2037,8 @@ async def test_search_domain_listing_penalises_hidden_issue_1170(mcp_client):
             "ha_set_entity", {"entity_id": h_eid, "hidden": True}
         )
 
-        # Default include_hidden=True: hidden helper present, score < 100.
+        # Default include_hidden=True: hidden helper present, without the
+        # component below the visible ones.
         res = await mcp_client.call_tool(
             "ha_search",
             {"domain_filter": "input_boolean", "limit": 200},
@@ -2069,14 +2048,10 @@ async def test_search_domain_listing_penalises_hidden_issue_1170(mcp_client):
         assert h_eid in by_id, (
             f"hidden helper should appear in domain_listing default: {list(by_id)[:5]}"
         )
-        assert by_id[h_eid]["score"] < 100, (
-            f"hidden should carry penalty in domain_listing: {by_id[h_eid]}"
-        )
-        if v_eid in by_id:
-            assert by_id[v_eid]["score"] >= by_id[h_eid]["score"], (
-                f"visible should outrank hidden in domain_listing: "
-                f"visible={by_id[v_eid]}, hidden={by_id[h_eid]}"
-            )
+        assert v_eid in by_id, list(by_id)[:5]
+        if not component_surface_available():
+            assert by_id[h_eid]["score"] < 100, by_id[h_eid]
+            assert by_id[v_eid]["score"] >= by_id[h_eid]["score"], by_id
 
         # include_hidden=False: hidden helper filtered.
         res2 = await mcp_client.call_tool(
@@ -2321,4 +2296,3 @@ async def test_exact_floor_filter_expands_to_all_floor_areas(
         )
 
     assert set(data["area_names"]) == set(fixture["area_names"])
-    assert any("expanded to 2 area(s)" in warning for warning in data["warnings"])

@@ -1,9 +1,9 @@
-"""Capability-aware search catalogs preserve the callable legacy signature.
+"""Component-aware search catalogs preserve the callable legacy signature.
 
-The transform asks the client's component for its capabilities: here the
+The transform asks the client's component for its handshake: here the
 server's own client on a real ``hass``, with the ha_mcp_tools commands
 registered (``component_core_client``) or not (``core_client``), so every
-capability answer is the real component's.
+answer is the real component's.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import websocket_api
-from custom_components.ha_mcp_tools.websocket_api import system
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.experimental.transforms.code_mode import GetSchemas
 from ha_mcp._vendor.fastmcp.tools import Tool
@@ -33,15 +32,25 @@ from ha_mcp.transforms import (
     component_search,
 )
 
-_HIDDEN = {"search_types", "include_config", "config_time_budget"}
+from .._component_frames import older_component
+
+_HIDDEN = {"search_types", "include_config", "config_time_budget", "exact_match"}
 _RETAINED = {
     "query",
     "domain_filter",
     "area_filter",
     "state_filter",
-    "exact_match",
     "include_hidden",
     "include_disabled",
+    "disabled_by",
+    "device_filter",
+    "device_class_filter",
+    "integration_filter",
+    "label_filter",
+    "voice_assistant_filter",
+    "status_filter",
+    "search_timeout",
+    "reply_timeout",
     "registry_type",
     "limit",
     "offset",
@@ -50,14 +59,6 @@ _RETAINED = {
     "group_by_domain",
     "per_domain_limit",
 }
-
-
-def _advertise_without(monkeypatch: pytest.MonkeyPatch, *missing: str) -> None:
-    """The component advertises its capabilities less ``missing``, as an older
-    component does."""
-    monkeypatch.setattr(
-        system, "CAPABILITIES", [c for c in system.CAPABILITIES if c not in missing]
-    )
 
 
 @pytest.fixture
@@ -113,12 +114,12 @@ async def test_install_without_the_component_keeps_original_catalog(
     await _assert_original_catalog(core_client, search_tool)
 
 
-async def test_component_without_search_keeps_original_catalog(
+async def test_an_older_component_keeps_original_catalog(
     monkeypatch: pytest.MonkeyPatch,
     component_core_client: HomeAssistantClient,
     search_tool: Tool,
 ) -> None:
-    _advertise_without(monkeypatch, "search")
+    older_component(monkeypatch)
 
     await _assert_original_catalog(component_core_client, search_tool)
 
@@ -157,7 +158,7 @@ async def test_unrelated_or_missing_tools_do_not_probe(
         probe.assert_awaited_with(component_core_client)
 
 
-async def test_capabilities_are_rechecked_without_mutating_catalog(
+async def test_the_component_is_rechecked_without_mutating_catalog(
     hass: HomeAssistant,
     monkeypatch: pytest.MonkeyPatch,
     core_client: HomeAssistantClient,
@@ -175,7 +176,7 @@ async def test_capabilities_are_rechecked_without_mutating_catalog(
         (await transform.list_tools([search_tool]))[0].parameters["properties"]
     )
 
-    _advertise_without(monkeypatch, "search")
+    older_component(monkeypatch)
     invalidate_caps(core_client)
     assert (await transform.list_tools([search_tool]))[0] is search_tool
     assert search_tool.parameters == original
@@ -187,7 +188,7 @@ async def _unified(client: HomeAssistantClient, tool: Tool) -> bool:
     return listed is not tool and _HIDDEN.isdisjoint(listed.parameters["properties"])
 
 
-async def test_capability_cache_is_kept_per_ha_client(
+async def test_the_handshake_cache_is_kept_per_ha_client(
     monkeypatch: pytest.MonkeyPatch,
     component_core_client: HomeAssistantClient,
     second_client: HomeAssistantClient,
@@ -203,7 +204,7 @@ async def test_capability_cache_is_kept_per_ha_client(
     with patch.object(socket, "send_command", wraps=socket.send_command) as sent:
         assert await _unified(component_core_client, search_tool)
         # The second client meets an older component.
-        _advertise_without(monkeypatch, "search")
+        older_component(monkeypatch)
         assert not await _unified(second_client, search_tool)
         # Asked again, each keeps the answer it was given.
         assert await _unified(component_core_client, search_tool)

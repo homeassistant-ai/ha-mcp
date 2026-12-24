@@ -24,6 +24,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.logbook.helpers import (
     async_determine_event_types,
     async_filter_entities,
@@ -34,16 +35,13 @@ from homeassistant.components.websocket_api import messages
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.json import json_bytes
 from homeassistant.util import dt as dt_util
 
+from ..component_command import ComponentCommand
 from .logbook_page import read_logbook_page
 from .seam import PreSerializedResult
-
-CAPABILITIES = (
-    "logbook_events",
-    "logbook_scoped_pages",
-)
 
 
 def _parse_time(value: str, label: str) -> datetime:
@@ -96,9 +94,9 @@ def _serialize_logbook_result(
     return payload
 
 
-async def _logbook_events_prep(
+async def _logbook_events(
     hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
+) -> PreSerializedResult:
     """Validate the request and run Core's query + encoding in the executor."""
     start_time = _parse_time(msg["start_time"], "start_time")
     if end_time_str := msg.get("end_time"):
@@ -123,10 +121,10 @@ async def _logbook_events_prep(
         entity_ids = async_filter_entities(hass, entity_ids)
         if not entity_ids and not device_ids:
             # Everything has been filtered away
-            return {"payload": _empty_result(msg["id"], page)}
+            return PreSerializedResult(payload=_empty_result(msg["id"], page))
 
     if start_time > dt_util.utcnow():
-        return {"payload": _empty_result(msg["id"], page)}
+        return PreSerializedResult(payload=_empty_result(msg["id"], page))
 
     if "logbook" not in hass.data:
         # Core's processor reads its config from ``hass.data[DOMAIN]``; without
@@ -161,11 +159,31 @@ async def _logbook_events_prep(
         event_processor,
         page,
     )
-    return {"payload": payload}
-
-
-def _do_logbook_events(
-    hass: HomeAssistant, msg: dict[str, Any], *, payload: bytes
-) -> PreSerializedResult:
-    """Return Core's pre-encoded result message (built in the prep)."""
     return PreSerializedResult(payload=payload)
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="logbook_events",
+        schema={
+            vol.Optional("action_calls"): bool,
+            vol.Required("start_time"): str,
+            vol.Optional("end_time"): str,
+            vol.Optional("entity_ids"): [cv.entity_id],
+            vol.Optional("device_ids"): [str],
+            vol.Optional("context_id"): str,
+            vol.Optional("page"): {
+                vol.Required("order"): vol.In(("oldest", "newest")),
+                vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
+                vol.Required("skip"): vol.All(int, vol.Range(min=0)),
+                vol.Optional("search"): str,
+                vol.Optional("count_only"): bool,
+                vol.Optional("after"): vol.ExactSequence(
+                    [vol.Coerce(float), vol.In((0, 1)), int]
+                ),
+                vol.Optional("used_bytes"): vol.All(int, vol.Range(min=0)),
+            },
+        },
+        handler=_logbook_events,
+    ),
+)

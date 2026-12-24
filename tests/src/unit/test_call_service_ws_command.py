@@ -27,7 +27,7 @@ from ._tool_errors import error_body, error_of
 
 @pytest.fixture
 def tools(core_client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(core_client, None)
+    return ServiceTools(core_client)
 
 
 @pytest.fixture
@@ -260,6 +260,14 @@ class TestWsCommandRefusedBeforeSending:
 
         assert "ws_command data must be a JSON object" in error["error"]["message"]
         sent.assert_not_awaited()
+
+
+def test_clearing_a_config_is_not_sent_to_the_tool_that_deletes_the_dashboard() -> None:
+    """``lovelace/config/delete`` keeps the dashboard; following the refusal must too."""
+    refusal = raw_ws_refusal("lovelace/config/delete", {"url_path": "rv-dash"})
+
+    assert refusal is not None
+    assert refusal.suggestions == ["Use ha_config_set_dashboard instead."]
 
 
 @pytest.mark.parametrize("command", sorted(BLOCKED_WS_WRITE_COMMANDS))

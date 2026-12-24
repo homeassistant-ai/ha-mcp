@@ -22,7 +22,7 @@ If you run the app, you don't also need `uvx`: that would start a second, separa
 
 | Feature | Built-in HA MCP | ha-mcp |
 |---------|-----------------|--------|
-| Tools | ~15 basic tools | 86 comprehensive tools |
+| Tools | ~15 basic tools | 84 comprehensive tools |
 | Focus | Device control | Full system administration |
 | Automations | Limited | Create, edit, debug, trace |
 | Dashboards | No | Full dashboard management |
@@ -44,7 +44,7 @@ ha-mcp ships a web settings page where you can enable, disable, and pin individu
 - **`ha-mcp-web` / Docker (HTTP):** append `/settings` to your MCP secret-path URL. The default `MCP_SECRET_PATH` is `/mcp`, so the page is at `http://<host>:8086/mcp/settings`; if you set a custom secret path, use that instead (e.g. `http://<host>:8086/private_xxx/settings`).
 - **Remote (Cloudflare Tunnel / reverse proxy):** same as Docker/HTTP. The page sits under your secret path wherever the MCP endpoint is reachable, e.g. `https://<your-host>/<secret-path>/settings`.
 
-Tool enable/disable and the server-wide feature flags apply on the next MCP-server restart, after which your client needs its tool list refreshed. Entity Visibility edits apply on the next call, and tool-approval decisions apply immediately. To stop the stdio sidecar entirely, click the "Permanently disable settings server" button on the page, set `HA_MCP_DISABLE_SETTINGS_UI=1` in your MCP client config, or create an empty `~/.ha-mcp/settings_ui_disabled` file.
+Tool enable/disable and most server-wide feature flags apply on the next MCP-server restart, after which your client needs its tool list refreshed. Entity Visibility edits and the Tool Security Policies switch apply on the next call, and tool-approval decisions apply immediately. To stop the stdio sidecar entirely, click the "Permanently disable settings server" button on the page, set `HA_MCP_DISABLE_SETTINGS_UI=1` in your MCP client config, or create an empty `~/.ha-mcp/settings_ui_disabled` file.
 
 ### My settings reset every time I re-create the Docker container
 
@@ -787,7 +787,7 @@ The app remains a fully supported alternative on Home Assistant OS and Supervise
 | `HOMEASSISTANT_URL` | Your Home Assistant URL | - | Yes |
 | `HOMEASSISTANT_TOKEN` | Long-lived access token from your Home Assistant profile | - | Yes |
 | `ENABLE_SNAPSHOT_ACTIONS` | Allow full HA snapshot actions through `ha_manage_backup`; deletion also requires `ENABLE_SNAPSHOT_DELETE`. `false` blocks listing too | `true` | No |
-| `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, and delete through `ha_manage_backup` | `false` | No |
+| `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, delete and backup settings changes through `ha_manage_backup` | `false` | No |
 | `HA_MCP_DISABLE_SETTINGS_UI` | Set to `1` to skip the localhost settings-page sidecar that stdio installs spawn by default ([details](#how-do-i-open-the-ha-mcp-settings-page)) | - | No |
 
 ### Backup permissions
@@ -800,16 +800,20 @@ its actions:
   every `scope="snapshot"` action, including listing; `scope="edits"` remains
   available. Deletion is only available through `ha_manage_backup`, also
   requires **Allow snapshot deletion**, and remains subject to its snapshot
-  protections.
+  protections. The same switch decides whether AI assistants can change how
+  many automatic backups and app update backups are kept, or for how long,
+  because Home Assistant deletes the ones that are no longer kept.
 - **Make backup management read-only** is off by default. Turning it on allows
   edit-backup list, view, and diff, plus snapshot list while snapshot actions
   are enabled. It blocks manual create, restore (including edit restores),
-  and delete. Automatic pre-edit backups continue.
+  delete, and changes to Home Assistant's backup settings. Automatic pre-edit
+  backups continue.
 
 These settings restrict AI calls to `ha_manage_backup` and the equivalent
 backup services and commands sent through `ha_call_service`
 (`hassio.backup_*`, `hassio.restore_*`, `backup.create*`, `backup/` snapshot
-commands, and Supervisor `/backups` requests). Full snapshot deletion through
+and backup settings commands, and Supervisor `/backups` and `/mounts/options`
+requests). Full snapshot deletion through
 `ha_call_service` is refused; use `ha_manage_backup`. Code Mode is a beta
 escape hatch and is not fully covered by these settings. Scripts and
 automations that call these services run inside Home Assistant and are not
@@ -969,7 +973,9 @@ dimension. What it covers:
 - **Writes naming a hidden entity are concealed too.** The inbound argument scan
   applies to *every* tool, including service calls: a `ha_call_service` targeting
   a hidden entity_id is concealed as not-found, so an agent cannot confirm the
-  entity by trying to control it.
+  entity by trying to control it. A `target` that reaches a hidden entity without
+  naming it (an area, floor, device or label, `all`, or a template) leaves it out
+  and acts on the rest. A visible group still acts on all its members.
 - **Bare script, scene and automation keys are concealed as well.** The
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
@@ -1146,9 +1152,11 @@ How the wait looks depends on the client:
   telling it to wait for your approval and call again.
 
 Nested calls inside custom scripts always use the blocking wait, because
-resuming a script could repeat earlier actions. Selector-based bulk calls
-and scene writes with `capture_devices` can only use their own approval
-within the original wait window; a fresh call requires a fresh approval.
+resuming a script could repeat earlier actions. A service call whose target
+Home Assistant works out while it runs (an area, floor, device or label, or
+`all`) or with a template in any argument, and a scene write with
+`capture_devices`, can only use their own approval within the original wait
+window; a fresh call requires a fresh approval.
 
 A rule in **Tool Security Policies** holds the call and shows it in the
 settings UI, which only helps while that tab is open. Every held request is
@@ -1195,9 +1203,8 @@ The event data carries `token`, `tool_name`, `args`, `created_at` and
 `tool_name` and `when`, and a `reason` when the rule reads an argument its tool
 no longer takes, so it holds every call of that tool. A policy
 can also gate a call no rule matched, through one of the fail-safes for raw
-WebSocket commands, for selector-based bulk calls and for scene writes with
-`capture_entities` or `capture_devices`. Then there is no
-rule to name and the key is absent.
+WebSocket commands and for scene writes with `capture_entities` or
+`capture_devices`. Then there is no rule to name and the key is absent.
 
 Two things to know about `args`: each value is capped, so a long one is
 shortened with an `omitted` marker and the settings UI stays the place to
@@ -1214,8 +1221,8 @@ single-use requests below, where each fresh call gets its own. Only a request
 that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
-A selector-based `ha_bulk_control` request, and a `ha_config_set_scene`
-request with `capture_devices`, is announced with `single_use: true` and
+A `ha_call_service` request whose target Home Assistant works out while it
+runs or that holds a template, and a `ha_config_set_scene` request with `capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
 TTL. Approving it later does nothing, and the agent has to call the tool
@@ -1379,8 +1386,7 @@ long one is cut short; to see it whole, open the request in the settings UI.
 
 The PIN in these is plain text, so an agent with enough access can read it.
 It can only use it by firing `ha_mcp_approval_response`, and these are the
-tools that can make that happen: `ha_call_event`, `ha_call_service`,
-`ha_bulk_control` (it runs scripts), `ha_config_set_automation` and
+tools that can make that happen: `ha_call_event`, `ha_call_service`, `ha_config_set_automation` and
 `ha_config_set_script` (an automation or script it writes can fire the event),
 plus `ha_write_file` if you added `automations.yaml` or `scripts.yaml` as a
 custom write path. The safest setup gates every one of them unconditionally:

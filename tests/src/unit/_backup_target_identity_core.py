@@ -18,14 +18,12 @@ from homeassistant.helpers import entity_registry as er
 from starlette.requests import Request
 
 from ha_mcp import backup_manager as bm
-from ha_mcp import config
+from ha_mcp import backup_yaml, config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.errors import ErrorCode, create_error_response
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.settings_ui import build_settings_handlers
-from ha_mcp.tools import tools_filesystem
-from ha_mcp.tools.helpers import raise_tool_error
+from ha_mcp.tools.component_api import raise_component_outdated
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from ._backup_core import manage_backup, place_snapshot
@@ -143,22 +141,16 @@ async def yaml_snapshot_whose_write_is_refused(
     await write_config_files(
         hass, {"packages/alerts.yaml": "alert2:\n  defaults: {}\n"}
     )
-    call = tools_filesystem.call_mcp_tools_service
+    call = backup_yaml.call_mcp_tools_service
 
     async def refuse_the_write(
         client: Any, service: str, data: dict[str, Any], **kw: Any
     ) -> Any:
         if service == "edit_yaml_config":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.COMPONENT_NOT_INSTALLED,
-                    "The installed ha_mcp_tools custom component is too old.",
-                    suggestions=["Update it and restart Home Assistant"],
-                )
-            )
+            raise_component_outdated("0.0.0")
         return await call(client, service, data, **kw)
 
-    monkeypatch.setattr(tools_filesystem, "call_mcp_tools_service", refuse_the_write)
+    monkeypatch.setattr(backup_yaml, "call_mcp_tools_service", refuse_the_write)
     return place_snapshot(
         manager.backup_dir,
         "yaml.alerts.20260521_120000.yaml",

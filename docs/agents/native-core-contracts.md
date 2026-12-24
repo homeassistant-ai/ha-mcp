@@ -226,11 +226,15 @@ that happen to match statistic IDs into asserted references.
 Some rules and data exist only in the frontend's JavaScript. Read them from
 the installed build (`hass_frontend`) through the component's
 `frontend_build.py` instead of rewriting them in Python: find the webpack
-module by strings its source must hold, run that module's own factory so its
-exports keep their closures, and call the export on Core's data. The module's
-imports are resolved one export at a time, so browser-only dependencies never
-start. A build that lacks the module (an older frontend) answers that it lacks
-it.
+module by the path of its source file in the frontend repository
+(`FrontendBuild.module_at`, from the build's source maps), run that module's own
+factory so its exports keep their closures, and call the export on Core's data.
+The module's imports are resolved one export at a time, so browser-only
+dependencies never start. A build that lacks the module (an older frontend)
+answers that it lacks it. Frontend code that needs a DOM or `Intl` (a custom
+element, the message formatter `computeLocalize`) does not run in that engine
+but does run in the component: on the page `card_page.py` builds, which
+installs the frontend's own polyfills.
 
 ## Frontend and custom-card semantics
 

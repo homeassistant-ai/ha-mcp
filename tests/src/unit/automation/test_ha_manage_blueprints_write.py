@@ -61,10 +61,8 @@ async def _listed_source_url(
     client: HomeAssistantClient, path: str, domain: str = "automation"
 ) -> Any:
     """The ``source_url`` Core lists for the blueprint at ``path``."""
-    listing = await client.send_websocket_message(
-        {"type": "blueprint/list", "domain": domain}
-    )
-    return listing["result"][path]["metadata"].get("source_url")
+    listing = await client.run_ws_command({"type": "blueprint/list", "domain": domain})
+    return listing[path]["metadata"].get("source_url")
 
 
 # ------------------------------------------------------------------------ save
@@ -190,9 +188,8 @@ async def test_missing_blueprint_input_named_already_exists_is_validation_failed
 async def test_save_invalid_yaml_classifies_by_cores_error_code(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """The client flattens Core's error to a string and carries its structured
-    code in a sibling ``error_code`` key: that key, not the message text, must
-    drive the mapping (a YAML parse error mentions no "invalid")."""
+    """The code Core refuses with, not the message text, drives the mapping
+    (a YAML parse error mentions no "invalid")."""
     await set_up_core(hass)
 
     body = await rejected_call_body(

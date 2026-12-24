@@ -12,14 +12,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
+
 if TYPE_CHECKING:
     from homeassistant.components.update import UpdateEntity
     from homeassistant.core import HomeAssistant, State
-
-WS_UPDATE_ENTITIES = "ha_mcp_tools/update_entities"
-# Advertised by websocket_api's info; without it ha_manage_updates reads the
-# states and the entity registry and cannot say which updates can be installed.
-CAPABILITY = "update_entities"
 
 
 def _hassio_kind(entity: UpdateEntity) -> str | None:
@@ -86,15 +85,28 @@ def update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-    return [
-        (
-            {
-                vol.Required("type"): WS_UPDATE_ENTITIES,
-                vol.Optional("entity_id"): str,
-            },
-            update_entities,
-            None,
-        )
-    ]
+async def _update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """The update states and, with ``page``, the Updates page made of the same
+    states (``updates_page``)."""
+    from homeassistant.components.update import DOMAIN
+
+    from .updates_page import updates_page
+
+    # No await between the two reads: the page is of the states listed.
+    states = hass.states.async_all(DOMAIN)
+    reply = update_entities(hass, msg)
+    if msg.get("page"):
+        reply["page"] = await updates_page(hass, states)
+    return reply
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="update_entities",
+        schema={
+            vol.Exclusive("entity_id", "scope"): str,
+            vol.Exclusive("page", "scope"): bool,
+        },
+        handler=_update_entities,
+    ),
+)

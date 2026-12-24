@@ -125,7 +125,7 @@ class EnergyTools:
                 description=(
                     "If True, preview without saving. With the component, validates "
                     "the complete proposal through Core's registered save schema. "
-                    "Without that capability, explicitly reports proposal validation "
+                    "Without the component, explicitly reports proposal validation "
                     "unavailable. Semantic energy/validate checks persisted state only."
                 ),
                 default=False,

@@ -1,4 +1,4 @@
-"""Advertise Core's own simple-helper fields when the component serves helper writes."""
+"""Show Core's own simple-helper fields when the component serves helper writes."""
 
 from __future__ import annotations
 
@@ -10,15 +10,8 @@ from typing import TYPE_CHECKING, Any
 from ha_mcp._vendor.fastmcp.server.transforms import Transform
 from ha_mcp._vendor.fastmcp.tools import Tool
 
-from ..tools.component_api import component_supports, get_component_caps
-from ..tools.component_helper_collections import (
-    HELPER_CAPABILITIES,
-    fetch_helper_schemas,
-)
-from ..tools.config_helpers.schemas import (
-    SIMPLE_CONFIG_KEYS_DESCRIPTION,
-    SIMPLE_HELPER_TYPES,
-)
+from ..tools.component_helper_collections import fetch_helper_schemas
+from ..tools.config_helpers.schemas import SIMPLE_CONFIG_KEYS_DESCRIPTION
 
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp.server.transforms import GetToolNext
@@ -82,15 +75,12 @@ class ComponentHelperSchemaTransform(Transform):
 
     async def _core_schemas(self) -> dict[str, Any] | None:
         try:
-            caps = await get_component_caps(self._client)
-            if not all(component_supports(caps, c) for c in HELPER_CAPABILITIES):
-                return None
             schemas = await fetch_helper_schemas(self._client)
         except Exception:
             # Catalog discovery is best-effort; keep the static contract.
-            logger.debug("Helper schema capability probe failed", exc_info=True)
+            logger.debug("Helper schema probe failed", exc_info=True)
             return None
-        if not schemas or not schemas.keys() >= SIMPLE_HELPER_TYPES:
+        if not schemas:
             return None
         return schemas
 

@@ -52,8 +52,7 @@ configuration:
       etc.) behind user approval. When a guarded tool is called, the agent tells the
       user to open the Tool Security Policies tab in the web UI and click Approve
       before the call proceeds. Per-tool rules with optional argument conditions are
-      configured in the Tool Security Policies tab. Off by default. Requires restart
-      to take effect.
+      configured in the Tool Security Policies tab. Off by default.
   enable_security_policy_tool:
     name: Let AI agents edit tool security policies
     description: 'Registers the ha_manage_security_policy tool, which lets connected
@@ -75,29 +74,44 @@ configuration:
     description: 'Redacts secrets from tool responses before they reach the AI assistant.
       These are replaced with a set/empty marker (so "is this credential configured?"
       stays answerable): app (add-on) options and integration fields marked as passwords,
-      private keys in app options, the app option names listed below, webhook ids
-      and the Home Assistant backup encryption key. No other secret is detected. Integration
-      options that are no secrets can be replaced as well, with a warning in the response,
-      when the form that marks the password fields cannot be read in advance. A password
-      or key redacted this way is also removed from every later tool response (values
-      shorter than 6 characters are skipped, since replacing tiny fragments would
-      corrupt unrelated output). Direct file access tools may not honor "Redact Secrets"
-      or entity visibility consistently, as they are considered escape-hatch style
-      tools. A file read returns file text as stored, webhook ids included, minus
-      the passwords and keys the server has already redacted. Off by default.'
+      private keys in app options, the names listed below, webhook ids, the Home Assistant
+      backup encryption key and the default code of a lock or alarm panel. When Supervisor
+      refuses an app''s options, its message quotes all of them; they are replaced
+      as a whole, options that are not secret included. No other secret is detected.
+      These are always redacted while this setting is on; the list below only adds
+      to them. Integration options that are no secrets can be replaced as well, with
+      a warning in the response, when the form that marks the password fields cannot
+      be read in advance. A password or key redacted this way, though not a webhook
+      id or a code, is also removed from every later tool response (values shorter
+      than 6 characters are skipped, since replacing tiny fragments would corrupt
+      unrelated output). Direct file access tools may not honor "Redact Secrets" or
+      entity visibility consistently, as they are considered escape-hatch style tools.
+      A file read returns file text as stored, webhook ids included, minus the passwords
+      and keys the server has already redacted. Off by default.'
   redact_app_option_keys:
-    name: Extra app option keys to redact
-    description: App (add-on) option names to redact like password fields, for apps
-      whose schema stores a secret as plain text (for example backup_password). Separate
-      names with commas or new lines. A name applies to every app; write app_slug:name
-      to limit it to one app. Naming an option group covers every option in it. Used
-      only while Redact Secrets is on. Empty by default.
+    name: Extra names to redact
+    description: 'Names to redact, separated by commas or new lines. A name is an
+      app (add-on) option to redact like a password field, for apps whose schema stores
+      a secret as plain text (for example backup_password), and also a field of any
+      tool response (for example access_token). Write app:name for app options only,
+      app_slug:name for one app, or entity_id:name (for example camera.front_door:access_token)
+      for one entity: that applies where a response holds the field inside that entity''s
+      own record, and a response that holds it in another shape keeps it. Only the
+      listed field is replaced: the same value in another field, such as the token
+      in a camera''s entity_picture, stays readable unless that field is listed too.
+      A field inside text, such as a YAML file''s content, is not matched. While the
+      list names a field, a write that sends a redaction marker back is refused, so
+      a redacted value is never saved over the real one; to write the field, take
+      it off the list and read it again. Naming an option group covers every option
+      in it. This list only adds to the built-in redactions, which cannot be turned
+      off here. Redacts only while Redact Secrets is on; the refusal of such a write
+      applies whenever a field is listed. Empty by default.'
   legacy_component_fallback:
     name: Legacy component fallback
-    description: Use the limited features available without ha_mcp_tools if a required
-      capability is missing or a command fails. Enable this to keep the previous behavior
-      or while you cannot update. During startup, tools still ask you to retry. Off
-      by default. Applies only to external servers.
+    description: Use the limited features available without ha_mcp_tools if the component
+      is not the server's version or a command fails. Enable this to keep the previous
+      behavior or while you cannot update. During startup, tools still ask you to
+      retry. Off by default. Applies only to external servers.
   ipv6_allowed_networks:
     name: Extra IPv6 networks allowed
     description: 'IPv6 clients reach this server''s own port only from the local network:
@@ -155,9 +169,10 @@ configuration:
     name: Make backup management read-only
     description: Allow AI assistants to list, view, and diff edit backups, and list
       full HA snapshots when snapshot actions are enabled. Block manual backup create,
-      restore (including edit restores), and delete, including the equivalent backup
-      services and commands in ha_call_service. Automatic pre-edit backups continue.
-      The backup actions a person takes in the web settings UI remain available.
+      restore (including edit restores), delete, and changes to Home Assistant's backup
+      settings, including the equivalent backup services and commands in ha_call_service.
+      Automatic pre-edit backups continue. The backup actions a person takes in the
+      web settings UI remain available.
   enable_settings_transfer_actions:
     name: Allow ha_manage_backup to export and import settings
     description: Allow AI assistants to download this server's settings file and import
@@ -173,7 +188,9 @@ configuration:
     description: Allow ha_manage_backup to delete full Home Assistant snapshots. A
       snapshot may be the last way back after a mistaken change, so a person must
       turn this on. Scheduled backups, the newest snapshot and snapshots younger than
-      the minimum age stay protected.
+      the minimum age stay protected. This also allows it to change how many backups
+      Home Assistant keeps, or for how long; Home Assistant deletes the ones that
+      are no longer kept, scheduled backups included.
   snapshot_delete_min_age_days:
     name: Minimum snapshot age to delete (days)
     description: How old a snapshot must be, in days, before it can be deleted. 0

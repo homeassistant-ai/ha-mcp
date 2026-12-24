@@ -2,24 +2,15 @@
 
 An entity that reports an unchanged state moves ``last_reported`` on Core's live
 ``State`` only; Core's cached serialization keeps the first value it rendered
-(home-assistant/core#181392). The system snapshot and the ``call_service`` /
-``bulk_call_service`` transitions read states through the same serializer as
+(home-assistant/core#181392). The system snapshot and ``call_action`` read states through the same serializer as
 ``ha_get_state``.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from pytest_homeassistant.typing import MockHAClientWebSocket
-
-from custom_components.ha_mcp_tools.websocket_api.constants import (
-    WS_BULK_CALL_SERVICE,
-    WS_CALL_SERVICE,
-    WS_SYSTEM_SNAPSHOT,
-)
 
 from ._component_core import ws_result
 
@@ -59,46 +50,25 @@ async def test_the_snapshot_serves_the_live_last_reported(
 ) -> None:
     live = _re_reported(hass)
 
-    result = await ws_result(component_ws, WS_SYSTEM_SNAPSHOT)
+    result = await ws_result(component_ws, "ha_mcp_tools/system_snapshot")
 
     (state,) = [s for s in result["states"] if s["entity_id"] == ENTITY_ID]
     assert state["last_reported"] == live
 
 
 @pytest.mark.usefixtures("noop")
-async def test_a_call_transition_carries_the_live_last_reported(
+async def test_a_call_carries_the_live_last_reported(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
     live = _re_reported(hass)
 
     result = await ws_result(
         component_ws,
-        WS_CALL_SERVICE,
-        domain="test",
-        service="noop",
-        entity_ids=[ENTITY_ID],
-        wait=False,
+        "ha_mcp_tools/call_action",
+        action="test.noop",
+        target={"entity_id": ENTITY_ID},
+        timeout=0,
     )
 
-    (transition,) = result["transitions"]
-    assert transition["old_state"]["last_reported"] == live
-    assert transition["new_state"]["last_reported"] == live
-
-
-@pytest.mark.usefixtures("noop")
-async def test_a_bulk_transition_carries_the_live_last_reported(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    live = _re_reported(hass)
-
-    result: dict[str, Any] = await ws_result(
-        component_ws,
-        WS_BULK_CALL_SERVICE,
-        operations=[{"domain": "test", "service": "noop", "entity_ids": [ENTITY_ID]}],
-        wait=False,
-    )
-
-    (op,) = result["operations"]
-    (transition,) = op["transitions"]
-    assert transition["old_state"]["last_reported"] == live
-    assert transition["new_state"]["last_reported"] == live
+    (state,) = result["states"]
+    assert state["last_reported"] == live

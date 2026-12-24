@@ -22,9 +22,11 @@ import pytest
 import yaml
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import label_registry as lr
+from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
+from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -275,6 +277,22 @@ async def test_a_missing_file_tools_entry_is_reported_as_that_not_as_a_backup_fa
         await tool(path="www/x.css")
 
     assert _error_code(exc.value) == "COMPONENT_NOT_INSTALLED"
+    assert ran == []
+
+
+async def test_an_outdated_component_is_reported_as_that_not_as_a_backup_failure(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    file_snapshot_manager: bm.BackupManager,
+) -> None:
+    """The capture's read meets the version gate first; the remedy is the update."""
+    (await async_get_integration(hass, DOMAIN)).manifest["version"] = "0.0.0"
+    tool, ran = _tool(core_client, mandatory=True)
+
+    with pytest.raises(ToolError) as exc:
+        await tool(path="www/x.css")
+
+    assert _error_code(exc.value) == "COMPONENT_OUTDATED"
     assert ran == []
 
 

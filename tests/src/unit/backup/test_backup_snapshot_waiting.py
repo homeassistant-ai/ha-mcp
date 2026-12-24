@@ -9,7 +9,8 @@ tests also cover restore.
 
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import contextlib
 from unittest.mock import AsyncMock
 
 import pytest
@@ -23,7 +24,6 @@ from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools import backup_snapshot
 from ha_mcp.tools.backup_snapshot import create_backup
-from ha_mcp.tools.backup_snapshot_restore import restore_backup
 
 from .._backup_snapshot_core import (
     PASSWORD,
@@ -38,7 +38,8 @@ from .._backup_snapshot_core import (
 )
 from .._backup_snapshot_core import backup_install as backup_install
 from .._backup_snapshot_core import tool_sockets as tool_sockets
-from .._ws_transport import abort_transport
+from .._held_command import held_command
+from .._ws_transport import abort_transport, answers_unread, until
 
 AUTOMATIC = f"Automatic backup {HA_VERSION}"
 NO_ANSWER = [
@@ -253,6 +254,68 @@ class TestTheResult:
 
 
 class TestBusyOrSlow:
+    async def test_a_backup_that_ends_as_this_one_starts_is_not_taken_for_it(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+    ) -> None:
+        """The scheduled backup's end was read as this one's, which still ran:
+        the scheduled one was returned as the new backup."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(agent_ids=["hassio.local"], password=PASSWORD)
+        supervisor.hold = True
+        command = "backup/generate_with_automatic_settings"
+        await backup_install.command(command)
+
+        async with held_command(hass, command) as held:
+            call = asyncio.create_task(create_backup(core_client))
+            await held.reached_by(call)
+            supervisor.release()
+            await hass.async_block_till_done()
+            held.release.set()
+            await until(lambda: len(supervisor.jobs) == 2)
+            # Time for the call to list the backups, if it took that end for its own.
+            ended_early, _ = await asyncio.wait({call}, timeout=0.5)
+            supervisor.release()
+            assert not ended_early
+            with pytest.raises(ToolError, match="lists 2 new backups"):
+                await call
+
+    async def test_an_earlier_backup_whose_end_is_already_queued_is_over(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+        tool_sockets: list[HomeAssistantWebSocketClient],
+    ) -> None:
+        """Its last events arrived together with the subscription's answer. Taken
+        as still running, it made the call skip its own backup's end and wait
+        until the timeout."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(agent_ids=["hassio.local"], password=PASSWORD)
+        supervisor.hold = True
+        await backup_install.command("backup/generate_with_automatic_settings")
+        subscribed = asyncio.Event()
+
+        with contextlib.ExitStack() as unread:
+
+            def stop_reading() -> None:
+                unread.enter_context(answers_unread(tool_sockets[0]))
+                subscribed.set()
+
+            with after_core_receives(hass, "backup/subscribe_events", stop_reading):
+                call = asyncio.create_task(
+                    create_backup(core_client, "Mine", locations=["hassio.local"])
+                )
+                await asyncio.wait_for(subscribed.wait(), timeout=10)
+                supervisor.hold = False
+                supervisor.release()
+                await hass.async_block_till_done()
+        result = await asyncio.wait_for(call, timeout=10)
+
+        assert result["name"] == "Mine"
+
     async def test_another_running_backup_is_reported_before_starting(
         self,
         hass: HomeAssistant,
@@ -339,14 +402,12 @@ class TestBusyOrSlow:
         supervisor.release()
         await hass.async_block_till_done()
 
-    @pytest.mark.parametrize("tool", ["create", "restore"])
     async def test_long_backup_sends_progress_heartbeats(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         backup_install: BackupInstall,
         monkeypatch: pytest.MonkeyPatch,
-        tool: str,
     ) -> None:
         """#1861: without heartbeats a client drops a long-running call.
 
@@ -354,7 +415,6 @@ class TestBusyOrSlow:
         """
         supervisor = await backup_install.supervisor()
         await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old")
         supervisor.hold = True
         monkeypatch.setattr(backup_snapshot, "BACKUP_PROGRESS_INTERVAL_S", 0.01)
 
@@ -364,12 +424,7 @@ class TestBusyOrSlow:
                 supervisor.release()
 
         ctx = Heartbeats(finish_after_three).context
-        if tool == "create":
-            result: dict[str, Any] = await create_backup(core_client, ctx=ctx)
-        else:
-            result = await restore_backup(
-                core_client, target, ctx=ctx, safety_backup=True
-            )
+        result = await create_backup(core_client, ctx=ctx)
 
         assert result["success"] is True
         await hass.async_block_till_done()

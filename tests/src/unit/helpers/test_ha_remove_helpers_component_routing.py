@@ -82,10 +82,10 @@ async def _button(hass: HomeAssistant, client: HomeAssistantClient) -> Button:
     """A stored input_button whose entity was renamed away from its storage id,
     so deleting it by entity_id needs the registry's unique_id."""
     suffix = uuid.uuid4().hex[:8]
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_button/create", "name": f"My Button {suffix}"}
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id("input_button", "input_button", storage_id)
     assert entity_id is not None
@@ -135,8 +135,8 @@ async def _remove_flow(client: HomeAssistantClient, target: str) -> dict[str, An
 
 
 async def _stored_buttons(client: HomeAssistantClient) -> list[str]:
-    listed = await client.send_websocket_message({"type": "input_button/list"})
-    return [item["id"] for item in listed["result"]]
+    listed = await client.run_ws_command({"type": "input_button/list"})
+    return [item["id"] for item in listed]
 
 
 async def _assert_deleted_by_the_legacy_resolve(
@@ -202,7 +202,7 @@ async def test_a_component_without_the_command_is_invalidated_and_core_resolves(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_component_read_falls_back_and_keeps_the_capability(
+async def test_a_timed_out_component_read_falls_back_and_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     button = await _button(hass, client)
@@ -273,14 +273,15 @@ async def test_a_registered_entity_without_a_unique_id_is_never_deleted_by_guess
 async def test_an_entity_the_component_misses_but_core_has_is_not_reported_missing(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
-    """zone.home has a state but no registry entry: the caller learns it is
-    not registry-managed, not that it was already deleted."""
-    assert await async_setup_component(hass, "zone", {})
+    """A timer state set through the API has no registry entry: the caller
+    learns it is not registry-managed, not that it was already deleted."""
+    assert await async_setup_component(hass, "timer", {})
+    hass.states.async_set("timer.tea", "idle")
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent, pytest.raises(ToolError) as exc:
         await IntegrationTools(client).ha_remove_helpers_integrations(
-            target="zone.home", helper_type="zone", confirm=True, wait=False
+            target="timer.tea", helper_type="timer", confirm=True, wait=False
         )
 
     assert error_of(exc)["code"] == "RESOURCE_NOT_FOUND"
@@ -405,7 +406,7 @@ async def test_a_component_without_the_command_is_invalidated(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_timed_out_config_entry_read_keeps_the_capability(
+async def test_a_timed_out_config_entry_read_keeps_the_handshake(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     helper = _flow_helper(hass)

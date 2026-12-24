@@ -19,6 +19,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
+from ..redaction import mark_listed_entity
 from .coercion import parse_string_list_param
 from .component_api import get_component_caps
 from .helpers import (
@@ -84,7 +85,9 @@ def project_entity_record(
         return record, None
     if fields is not None:
         keep = set(fields)
-        record = {k: v for k, v in record.items() if k in keep}
+        record = mark_listed_entity(
+            record, {k: v for k, v in record.items() if k in keep}
+        )
     attr_warn: str | None = None
     if attribute_keys is not None:
         attrs = record.get("attributes")
@@ -239,7 +242,10 @@ def project_records(
     if fields is None:
         return records
     keep = set(fields)
-    return [{k: v for k, v in r.items() if k in keep} for r in records]
+    return [
+        mark_listed_entity(r, {k: v for k, v in r.items() if k in keep})
+        for r in records
+    ]
 
 
 def result_fields_warning(
@@ -309,7 +315,7 @@ async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
     additive ``info`` field — see ``ComponentCaps.timezone``), return it
     directly with NO REST call. Otherwise falls back to the legacy
     ``client.get_config()`` fetch exactly as before — the path taken when the
-    component is absent, predates the ``timezone`` field, or reports it empty.
+    component is absent or reports it empty.
 
     Staleness trade-off: the component route reads a cached probe, so an HA
     timezone change mid-session keeps serving the value from the last

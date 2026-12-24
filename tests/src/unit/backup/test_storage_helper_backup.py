@@ -1,7 +1,8 @@
-"""Pre-write backups for the zone, person and tag helpers (#2632).
+"""Pre-write backups for the person and tag helpers (#2632).
 
 ha_config_set_helper snapshots every helper it edits under
-``helper_<helper_type>``. Zone, person and tag are storage collections like the
+``helper_<helper_type>``. It once wrote zones too, so ``helper_zone`` snapshots
+may exist and still restore. Person, tag and zone are storage collections like the
 input_* helpers, so they share the same ``<type>/list`` capture and
 ``<type>/update`` restore, which writes the whole stored item back. A tag's
 name lives in the entity registry, so its snapshot records the registry's own
@@ -26,6 +27,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_handlers import register_default_handlers
+from ha_mcp.client.exceptions import HomeAssistantCommandError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.config import get_global_settings
@@ -39,7 +42,7 @@ async def manager(
     for domain in ("config", "zone", "person", "tag"):
         assert await async_setup_component(hass, domain, {})
     mgr = bm.BackupManager(get_global_settings(), core_client)
-    bm.register_default_handlers(mgr, core_client)
+    register_default_handlers(mgr)
     yield mgr
     await hass.async_block_till_done()
 
@@ -110,13 +113,25 @@ def _registry_name(entity_registry: er.EntityRegistry, entity_id: str) -> str | 
     return entry.name
 
 
-@pytest.mark.parametrize("helper_type", ["zone", "person", "tag"])
-def test_ha_config_set_helper_edits_have_a_backup_handler(
+async def test_backup_domains_include_only_loaded_storage_collections(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "counter", {})
+    mgr = bm.BackupManager(get_global_settings(), component_core_client)
+    register_default_handlers(mgr)
+
+    domains = await mgr.supported_domains()
+    assert "helper_counter" in domains
+    assert "helper_timer" not in domains
+
+
+@pytest.mark.parametrize("helper_type", ["person", "tag"])
+async def test_ha_config_set_helper_edits_have_a_backup_handler(
     core_client: HomeAssistantClient, helper_type: str
 ) -> None:
     mgr = bm.BackupManager(get_global_settings(), core_client)
-    bm.register_default_handlers(mgr, core_client)
-    assert f"helper_{helper_type}" in mgr.supported_domains()
+    register_default_handlers(mgr)
+    assert f"helper_{helper_type}" in await mgr.supported_domains()
 
 
 @pytest.mark.parametrize("helper_type", ["zone", "person"])
@@ -242,3 +257,57 @@ async def test_restoring_a_named_tag_sends_its_name(
     assert update["name"] == "Front"
     assert _registry_names_sent(spy) == []
     assert _registry_name(entity_registry, entity_id) == "Front"
+
+
+async def test_capturing_one_helper_type_keeps_the_other_types_parsed_snapshots(
+    manager: bm.BackupManager, core_client: HomeAssistantClient
+) -> None:
+    """Rotation of one helper type's history keeps what it learnt of another
+    type's unchanged snapshots: alternating captures do not re-read them."""
+    zone = await _create(core_client, "zone")
+    person = await _create(core_client, "person")
+    first = await manager.maybe_snapshot("helper_zone", zone, force=True)
+    await manager.maybe_snapshot("helper_zone", zone, force=True)  # parses ``first``
+    await manager.maybe_snapshot("helper_person", person, force=True)
+    assert first is not None
+
+    with patch.object(
+        bm.BackupManager,
+        "read_snapshot",
+        autospec=True,
+        wraps=bm.BackupManager.read_snapshot,
+    ) as read:
+        await manager.maybe_snapshot("helper_zone", zone, force=True)
+
+    assert first.name not in [c.args[1] for c in read.call_args_list]
+
+
+async def test_a_storage_type_not_loaded_is_not_restored_as_a_flow_helper(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """A timer snapshot kept from before a restart without ``timer`` configured
+    is a storage snapshot still: the restore says what Core answers, not that
+    the snapshot is invalid."""
+    import yaml
+
+    for domain in ("config", "counter"):
+        assert await async_setup_component(hass, domain, {})
+    mgr = bm.BackupManager(get_global_settings(), component_core_client)
+    register_default_handlers(mgr)
+    created = await _send(
+        component_core_client, {"type": "counter/create", "name": "Kept counter"}
+    )
+    counter = str(created["id"])
+    path = await mgr.maybe_snapshot("helper_counter", counter, force=True)
+    assert path is not None
+    data = mgr.read_snapshot(path.name)
+    data["domain"] = "helper_timer"
+    data["config"] = {"id": "kept", "name": "Kept", "duration": "0:01:00"}
+    data["entity_id"] = "kept"
+    timer = path.with_name(path.name.replace("helper_counter", "helper_timer"))
+    timer.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    with pytest.raises(HomeAssistantCommandError, match="Unknown command") as caught:
+        await mgr.restore_snapshot(timer.name)
+
+    assert vars(caught.value)["restore_outcome"]["domain"] == "helper_timer"

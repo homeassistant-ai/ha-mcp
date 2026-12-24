@@ -261,8 +261,7 @@ class LogsManageTools:
             settled: bool = status["settled"]
             if not settled:
                 warnings.append(_still_working())
-            # A component released before these two fields came answers without them.
-            if status.get("migration_in_progress"):
+            if status["migration_in_progress"]:
                 warnings.append(MIGRATING)
             oldest = status["oldest_state"]
             return {
@@ -457,8 +456,10 @@ class LogsManageTools:
         WHEN TO USE:
         To purge or pause the recorder, to list the recorder's statistics and
         Core's issues with them, to fix a statistic (clear it, adjust a sum,
-        change its unit, import rows), and to write to or clear the system
-        log, set log levels or add a logbook entry.
+        change its unit, import rows), to run the fixes a statistics repair
+        lists (statistics_issue.fixes in the repairs of ha_get_system_health
+        and ha_get_overview), and to write to or clear the system log, set
+        log levels or add a logbook entry.
 
         CAVEATS:
         Each call runs one Core operation; Core validates its fields and its

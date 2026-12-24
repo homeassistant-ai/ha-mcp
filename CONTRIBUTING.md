@@ -24,7 +24,7 @@ On a first pull request, a `Fork CI` status shows on your latest commit, and the
 
 ## Local stdio support
 
-Local stdio (the client-launched server with a separate settings UI) is deprecated and unsupported. Maintainers may decline changes specific to this mode. A Local stdio regression alone does not block a release. Docker, the PyPI packages and standalone Python HTTP server, the embedded integration, the Home Assistant app (add-on), and client connections through `mcp-remote` remain supported.
+Local stdio (the client-launched server with a separate settings UI) is deprecated and unsupported. Maintainers may decline changes specific to this mode. A Local stdio regression alone does not block a release. Its own files are frozen: `tests/src/unit/local_stdio_frozen.json` lists them with their hashes, and a unit test fails when one changes. Change one only when a change to supported code would break it otherwise, and put its new hash in the list in the same pull request. Docker, the PyPI packages and standalone Python HTTP server, the embedded integration, the Home Assistant app (add-on), and client connections through `mcp-remote` remain supported.
 
 ## 🧪 Testing
 

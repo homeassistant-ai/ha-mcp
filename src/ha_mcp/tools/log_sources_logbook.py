@@ -9,8 +9,8 @@ Transport order (best first), all fetching from Home Assistant's own code:
 
 1. ``ha_mcp_tools/logbook_events`` — Core's own ``EventProcessor`` run in the
    live HA process through the component (see
-   ``docs/agents/native-core-contracts.md``), when the capability is
-   advertised. Rows carry Core's names and ISO ``when``.
+   ``docs/agents/native-core-contracts.md``), when the component answers.
+   Rows carry Core's names and ISO ``when``.
    Every read is a bounded recorder page.
 2. ``/api/logbook`` — Core's REST view, the component-absent fallback for
    requests it can serve (no device filter, no action calls).
@@ -51,10 +51,8 @@ from .logbook_cursor import (
 )
 from .response_helpers import add_timezone_metadata, require_ha_timezone
 
-# The component command serving Core's own logbook processor in-process, and
-# the capability that gates it.
+# The component command serving Core's own logbook processor in-process.
 LOGBOOK_EVENTS_COMMAND = "ha_mcp_tools/logbook_events"
-LOGBOOK_EVENTS_CAPABILITY = "logbook_events"
 
 
 def _wrapped_timeout(exc: BaseException) -> bool:
@@ -304,10 +302,7 @@ class LogbookLogSourceMixin:
         A failed page must never be repeated as a whole-window read.
         """
         caps = await get_component_caps(self._client)
-        if not (
-            component_supports(caps, LOGBOOK_EVENTS_CAPABILITY)
-            and component_supports(caps, "logbook_scoped_pages")
-        ):
+        if not component_supports(caps):
             return None
         message = {**command, "type": LOGBOOK_EVENTS_COMMAND, "page": page}
         try:
@@ -443,7 +438,7 @@ class LogbookLogSourceMixin:
 
         ``send_websocket_message`` reports Home Assistant's own failures as a
         soft envelope carrying Core's code; only an unknown command (Core's
-        logbook not set up, or an older component) or a code-less transport
+        logbook not set up) or a code-less transport
         envelope (for example a proxy 403) may fall back. Any other rejection
         is authoritative and reaches the caller unchanged.
         """

@@ -48,7 +48,7 @@ from .helpers import raise_tool_error
 if TYPE_CHECKING:
     from ..visibility.identifier_aliases import IdentifierAliases
 
-_CAPABILITY = "config_file_items"
+_COMMAND = "config_file_items"
 _LOAD_ERROR_SUGGESTIONS = [
     (
         "Fix the error in details: a whole-file ha_write_file, a confirmed "
@@ -101,7 +101,7 @@ async def refuse_reading_hidden_definitions(
         caps = await get_component_caps(client, strict=True)
     except ComponentDiscoveryError as exc:
         _refuse_unchecked(tool_name, ErrorCode.CONNECTION_FAILED, str(exc))
-    if not component_supports(caps, _CAPABILITY):
+    if not component_supports(caps):
         raise_tool_error(
             create_error_response(
                 ErrorCode.COMPONENT_NOT_INSTALLED,
@@ -111,7 +111,7 @@ async def refuse_reading_hidden_definitions(
                 context={"tool": tool_name},
             )
         )
-    items = await ask_component(client, _CAPABILITY, paths=paths)
+    items = await ask_component(client, _COMMAND, paths=paths)
     if items is None:
         _refuse_unchecked(
             tool_name,

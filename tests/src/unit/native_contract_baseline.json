@@ -1,121 +1,12 @@
 {
-  "custom_components/ha_mcp_tools/entity_restore.py": [
-    {
-      "expr": "('name', 'icon', 'area_id', 'device_class')",
-      "line": 80,
-      "rule": "core-value",
-      "symbol": "_fields",
-      "why": "every value is a RegistryEntry value"
-    },
-    {
-      "expr": "disabled_by in ('device', 'config_entry')",
-      "line": 140,
-      "rule": "core-value",
-      "symbol": "write_entry",
-      "why": "DeviceEntryDisabler value compared with 'disabled_by'; RegistryEntryDisabler value compared with 'disabled_by'"
-    },
-    {
-      "expr": "warnings.append(f\"disabled_by stays {_value(entry.disabled_by)!r}: the backup holds {disabled_by!r}, and the {disabled_by.replace('_', ' ')} is not disabled now\")",
-      "line": 146,
-      "rule": "result-prose",
-      "symbol": "write_entry"
-    }
-  ],
-  "custom_components/ha_mcp_tools/helper_collections.py": [
-    {
-      "expr": "('input_boolean', 'input_button', 'input_text', 'input_number', 'input_datetime', 'input_select', 'counter', 'timer', 'schedule')",
-      "line": 28,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "FRONTEND_HELPER_DOMAINS = ('input_boolean', 'input_button', 'input_text', 'input_number', 'input_datetime', 'input_select', 'counter', 'timer', 'schedule')",
-      "line": 28,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "('icon', 'area_id')",
-      "line": 273,
-      "rule": "core-value",
-      "symbol": "_apply_registry",
-      "why": "every value is a RegistryEntry value"
-    }
-  ],
-  "custom_components/ha_mcp_tools/websocket_api/services.py": [
-    {
-      "expr": "('name', 'description')",
-      "line": 84,
-      "rule": "core-value",
-      "symbol": "_fill_texts",
-      "why": "every value is a LabelEntry value"
-    },
-    {
-      "expr": "('device', 'area', 'floor', 'label')",
-      "line": 219,
-      "rule": "core-value",
-      "symbol": "_target_ids",
-      "why": "every value is a Selector value"
-    }
-  ],
   "src/ha_mcp/backup_entities.py": [
-    {
-      "expr": "('id', 'entity_id', 'name', 'icon', 'area_id', 'device_class', 'aliases', 'labels', 'categories', 'hidden_by', 'disabled_by', 'options')",
-      "line": 47,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a RegistryEntry value"
-    },
-    {
-      "expr": "('name', 'icon', 'area_id', 'device_class', 'aliases', 'labels')",
-      "line": 61,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a RegistryEntry value"
-    },
     {
       "expr": "('hidden_by', 'disabled_by')",
       "frozen": true,
-      "line": 322,
+      "line": 350,
       "rule": "core-value",
       "symbol": "_write_back",
       "why": "every value is a RegistryEntry value"
-    }
-  ],
-  "src/ha_mcp/backup_manager.py": [
-    {
-      "expr": "frozenset({'created_at', 'modified_at'})",
-      "line": 2191,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a RegistryEntry value"
-    }
-  ],
-  "src/ha_mcp/client/rest_client.py": [
-    {
-      "expr": "'hassio' in components",
-      "line": 880,
-      "rule": "core-value",
-      "symbol": "HomeAssistantClient._is_supervised_install",
-      "why": "integration domain value compared with 'components'"
-    }
-  ],
-  "src/ha_mcp/storage_helper_types.py": [
-    {
-      "expr": "('input_button', 'input_boolean', 'input_select', 'input_number', 'input_text', 'input_datetime', 'counter', 'timer', 'schedule', 'zone', 'person', 'tag')",
-      "line": 15,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    }
-  ],
-  "src/ha_mcp/tools/app_supervisor_calls.py": [
-    {
-      "expr": "create_validation_error(f'{parameter!r} must be a valid Supervisor slug.', parameter=parameter, details=\"Use only ASCII letters, numbers, hyphens, underscores, and periods; the complete value cannot be '.' or '..'.\")",
-      "line": 83,
-      "rule": "refusal",
-      "symbol": "_validate_supervisor_slug"
     }
   ],
   "src/ha_mcp/tools/blueprint_substitute.py": [
@@ -125,21 +16,6 @@
       "rule": "core-value",
       "symbol": "take_control_config",
       "why": "every value is a automation config value"
-    }
-  ],
-  "src/ha_mcp/tools/bulk_selector.py": [
-    {
-      "expr": "_NON_AGGREGATE_ROOT_DOMAINS = frozenset({'scene'})",
-      "line": 38,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "row.get('hidden_by') is not None",
-      "line": 617,
-      "rule": "core-value",
-      "symbol": "_load_hidden_entities",
-      "why": "'hidden_by' tested against None"
     }
   ],
   "src/ha_mcp/tools/config_entry_flow.py": [
@@ -182,72 +58,12 @@
       "symbol": "raise_registry_read_error"
     }
   ],
-  "src/ha_mcp/tools/device_control.py": [
-    {
-      "expr": "create_error_response(ErrorCode.ENTITY_INVALID_ID, f'Invalid entity ID format: {entity_id}', suggestions=[\"Entity ID must be in format 'domain.entity_name'\", 'Use ha_search to find the correct entity ID'], context={'entity_id': entity_id, 'action': action})",
-      "line": 136,
-      "rule": "refusal",
-      "symbol": "DeviceControlTools.control_device_smart"
-    },
-    {
-      "expr": "create_error_response(ErrorCode.SERVICE_INVALID_ACTION, f\"Invalid action '{action}' for domain '{domain}'\", suggestions=[f\"Valid actions for {domain}: {', '.join(valid_actions)}\", \"Use 'toggle' for simple on/off control\"], context={'entity_id': entity_id, 'action': action, 'valid_actions': valid_actions})",
-      "line": 159,
-      "rule": "refusal",
-      "symbol": "DeviceControlTools.control_device_smart"
-    }
-  ],
-  "src/ha_mcp/tools/entity_registration.py": [
-    {
-      "expr": "('scene', 'script')",
-      "line": 37,
-      "rule": "core-value",
-      "symbol": "_matching_entity_id",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('scene', 'script')",
-      "line": 100,
-      "rule": "core-value",
-      "symbol": "lookup_entity_id",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('scene', 'script')",
-      "frozen": true,
-      "line": 115,
-      "rule": "core-value",
-      "symbol": "_core_lookup_entity_id",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('scene', 'script')",
-      "line": 143,
-      "rule": "core-value",
-      "symbol": "resolve_entity_id_after_write",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "('scene', 'script')",
-      "line": 260,
-      "rule": "core-value",
-      "symbol": "post_write_entity",
-      "why": "every value is a integration domain value"
-    }
-  ],
   "src/ha_mcp/tools/entity_update_fields.py": [
     {
       "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"{unit!r} is not among the units Home Assistant lists for {entity_id}'s {option}\", context=context, suggestions=[f\"Use one of: {', '.join(named)}\" if named else 'Home Assistant lists no units this entity converts to'])",
       "line": 206,
       "rule": "refusal",
       "symbol": "_refuse_unit"
-    }
-  ],
-  "src/ha_mcp/tools/flow_catalog.py": [
-    {
-      "expr": "warnings.append(f\"{helper_type} is not in Home Assistant's Create helper dialog; ha_config_set_helper creates it all the same.\")",
-      "line": 112,
-      "rule": "result-prose",
-      "symbol": "helper_catalog"
     }
   ],
   "src/ha_mcp/tools/flow_steps_rest.py": [
@@ -352,27 +168,11 @@
       "why": "integration domain value compared with 'platform'"
     }
   ],
-  "src/ha_mcp/tools/scene_discovery.py": [
-    {
-      "expr": "platform != 'homeassistant'",
-      "line": 152,
-      "rule": "core-value",
-      "symbol": "_inventory",
-      "why": "integration domain value compared with 'platform'"
-    },
-    {
-      "expr": "platform == 'homeassistant'",
-      "line": 167,
-      "rule": "core-value",
-      "symbol": "_inventory",
-      "why": "integration domain value compared with 'platform'"
-    }
-  ],
   "src/ha_mcp/tools/search/notes.py": [
     {
       "expr": "{'automation', 'script'}",
       "frozen": true,
-      "line": 19,
+      "line": 22,
       "rule": "core-value",
       "symbol": "_check_editor_body_support",
       "why": "every value is a integration domain value"
@@ -382,7 +182,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 473,
+      "line": 478,
       "rule": "core-value",
       "symbol": "_build_hidden_ids",
       "why": "'hidden_by' tested against None"
@@ -432,22 +232,6 @@
       "why": "'hidden_by' tested against None"
     }
   ],
-  "src/ha_mcp/tools/smart_search/_overview.py": [
-    {
-      "expr": "['light', 'switch', 'climate', 'media_player', 'cover']",
-      "line": 390,
-      "rule": "core-value",
-      "symbol": "SystemOverviewMixin._build_ai_insights",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "['sensor', 'binary_sensor', 'camera']",
-      "line": 395,
-      "rule": "core-value",
-      "symbol": "SystemOverviewMixin._build_ai_insights",
-      "why": "every value is a integration domain value"
-    }
-  ],
   "src/ha_mcp/tools/smart_search/_scenes.py": [
     {
       "expr": "entry.get('platform') == 'homeassistant'",
@@ -483,14 +267,14 @@
     {
       "expr": "{'error': f'Matter integration not available or error: {exc}'}",
       "frozen": true,
-      "line": 460,
+      "line": 418,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "e.get('disabled_by') is None",
       "frozen": true,
-      "line": 466,
+      "line": 424,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "'disabled_by' tested against None"
@@ -498,7 +282,7 @@
     {
       "expr": "e.get('source') != 'ignore'",
       "frozen": true,
-      "line": 467,
+      "line": 425,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "ConfigEntrySource value compared with 'source'"
@@ -506,14 +290,14 @@
     {
       "expr": "{'error': 'No enabled Matter config entry found'}",
       "frozen": true,
-      "line": 472,
+      "line": 430,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "entry.get('state') != 'loaded'",
       "frozen": true,
-      "line": 474,
+      "line": 432,
       "rule": "core-value",
       "symbol": "_read_matter_network_directly",
       "why": "ConfigEntryState value compared with 'state'"
@@ -521,14 +305,14 @@
     {
       "expr": "{'error': f'Matter network topology not available: {exc}'}",
       "frozen": true,
-      "line": 479,
+      "line": 437,
       "rule": "result-prose",
       "symbol": "_read_matter_network_directly"
     },
     {
       "expr": "entry.get('disabled_by') is None",
       "frozen": true,
-      "line": 544,
+      "line": 502,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "'disabled_by' tested against None"
@@ -536,7 +320,7 @@
     {
       "expr": "entry.get('source') != 'ignore'",
       "frozen": true,
-      "line": 545,
+      "line": 503,
       "rule": "core-value",
       "symbol": "_read_zwave_network_directly",
       "why": "ConfigEntrySource value compared with 'source'"
@@ -544,28 +328,28 @@
     {
       "expr": "zwave_network['error'] = 'No enabled Z-Wave JS config entry found'",
       "frozen": true,
-      "line": 551,
+      "line": 509,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zwave_network['error'] = f'Z-Wave JS integration not available or error: {e}'",
       "frozen": true,
-      "line": 563,
+      "line": 521,
       "rule": "result-prose",
       "symbol": "_read_zwave_network_directly"
     },
     {
       "expr": "zha_network['hint'] = f\"Showing {device_limit} of {total} devices. Use ha_get_device(integration='zha') for full device list.\"",
       "frozen": true,
-      "line": 654,
+      "line": 612,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
     },
     {
       "expr": "zha_network['error'] = f'ZHA integration not available or error: {e}'",
       "frozen": true,
-      "line": 661,
+      "line": 619,
       "rule": "result-prose",
       "symbol": "_read_zha_devices_directly"
     }
@@ -574,50 +358,9 @@
     {
       "expr": "create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Failed to retrieve area or floor registry', context={'areas_success': areas_result.get('success'), 'floors_success': floors_result.get('success'), 'areas_response_keys': sorted(areas_result.keys()), 'floors_response_keys': sorted(floors_result.keys())}, suggestions=['Check Home Assistant connection', 'Verify WebSocket connection is active'])",
       "frozen": true,
-      "line": 323,
+      "line": 324,
       "rule": "result-prose",
       "symbol": "AreaTools._core_area_floor_registries"
-    }
-  ],
-  "src/ha_mcp/tools/tools_config_automations.py": [
-    {
-      "expr": "_ROOT_LIST_KEYS = ('triggers', 'trigger', 'conditions', 'condition', 'actions', 'action')",
-      "line": 120,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_error_response(code=ErrorCode.VALIDATION_INVALID_PARAMETER, message='Empty trigger paired with a scene.create action — this automation can never fire. For a state snapshot of one or more entities, use ha_config_set_scene directly instead of wrapping scene.create in an automation.', suggestions=[\"ha_config_set_scene(scene_id='...', config={'name': '...', 'entities': {'<entity_id>': {...}}}) creates a scene without a trigger.\", 'If the snapshot really should be the result of an event, add the trigger that should fire it and keep the automation.', \"For a state-derived value that recomputes when its inputs change, use ha_config_set_helper(helper_type='template') instead.\"], context={'scene_create_action_indices': scene_create_indices, 'entity_id': entity_id})",
-      "line": 1387,
-      "rule": "refusal",
-      "symbol": "AutomationConfigTools._check_scene_create_misroute"
-    }
-  ],
-  "src/ha_mcp/tools/tools_service.py": [
-    {
-      "expr": "_STATE_CHANGING_SERVICES = {'turn_on', 'turn_off', 'toggle', 'open', 'close', 'lock', 'unlock', 'set_temperature', 'set_hvac_mode', 'set_fan_mode', 'set_percentage', 'set_preset_mode', 'select_option', 'set_value', 'set_datetime', 'set_cover_position', 'set_position', 'play_media', 'media_play', 'media_pause', 'media_stop'}",
-      "line": 614,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "{'automation', 'script', 'scene', 'homeassistant', 'notify', 'tts', 'persistent_notification', 'logbook', 'system_log'}",
-      "line": 646,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "_NON_STATE_CHANGING_DOMAINS = {'automation', 'script', 'scene', 'homeassistant', 'notify', 'tts', 'persistent_notification', 'logbook', 'system_log'}",
-      "line": 646,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_validation_error(message, parameter=next(iter(errors)), context={'parameters': errors})",
-      "line": 729,
-      "rule": "refusal",
-      "symbol": "ServiceTools._validate_service_call_params"
     }
   ],
   "src/ha_mcp/tools/tools_traces.py": [
@@ -654,34 +397,10 @@
     {
       "expr": "platform == 'hassio'",
       "frozen": true,
-      "line": 39,
+      "line": 34,
       "rule": "core-value",
       "symbol": "categorize_update",
       "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/tools/util_helpers.py": [
-    {
-      "expr": "_REPAIR_PROJECTION_FIELDS = ('issue_id', 'domain', 'severity', 'translation_key', 'ignored', 'dismissed_version', 'is_fixable', 'breaks_in_ha_version', 'created', 'issue_domain')",
-      "line": 385,
-      "rule": "string-list",
-      "symbol": "<module>"
-    }
-  ],
-  "src/ha_mcp/utils/domain_handlers.py": [
-    {
-      "expr": "['state', 'unit_of_measurement']",
-      "line": 182,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a Selector value"
-    },
-    {
-      "expr": "['state', 'device_class']",
-      "line": 190,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a Selector value"
     }
   ],
   "src/ha_mcp/utils/fuzzy_search.py": [
@@ -698,7 +417,7 @@
     {
       "expr": "entry.get('entity_category') is not None",
       "frozen": true,
-      "line": 170,
+      "line": 174,
       "rule": "core-value",
       "symbol": "_is_assist_exposed",
       "why": "'entity_category' tested against None"
@@ -706,7 +425,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 170,
+      "line": 174,
       "rule": "core-value",
       "symbol": "_is_assist_exposed",
       "why": "'hidden_by' tested against None"
@@ -714,7 +433,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 230,
+      "line": 234,
       "rule": "core-value",
       "symbol": "_excluded_by_dimensions",
       "why": "'hidden_by' tested against None"

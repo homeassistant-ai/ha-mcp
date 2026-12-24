@@ -16,12 +16,14 @@ import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
 from . import card_definitions as cd
+from .component_command import ComponentCommand
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -29,42 +31,34 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-WS_CONFIG_ENTRY_HEALTH = "ha_mcp_tools/config_entry_health"
-CAPABILITY = "config_entry_health"
-# The module that holds the health function: its attention sources and its
-# entry state ratings. The function is the export that reads Repairs issues.
-_MARKERS = ('["reauth","reconfigure"]', 'migration_error:"error"')
+# The file of the health function, which is its export that reads Repairs issues.
+_SOURCE = "src/data/config_entry_health.ts"
 # The dialog's inputs that Core's WebSocket API serves, each read through the
 # frontend's own fetch helper for that command (it lowercases log levels, for
-# one), as the dialog reads them.
+# one), as the dialog reads them: the helper's source file and its command.
 _FETCHED = {
-    "issues": "repairs/list_issues",
-    "log": "system_log/list",
-    "flows": "config_entries/flow/progress",
-    "setups": "integration/setup_info",
+    "issues": ("src/data/repairs.ts", "repairs/list_issues"),
+    "log": ("src/data/system_log.ts", "system_log/list"),
+    "flows": ("src/data/config_flow.ts", "config_entries/flow/progress"),
+    "setups": ("src/data/integration.ts", "integration/setup_info"),
 }
 _NOT_FOUND = "The installed frontend's config entry health was not found"
 
 
 def _export_with(build: FrontendBuild, module_id: str | None, marker: str) -> str:
     """The one export of ``module_id`` whose code holds ``marker``."""
-    names = (
-        [n for n, d in build.export_definitions(module_id).items() if marker in d]
-        if module_id
-        else []
-    )
-    if len(names) != 1:
+    name = build.export_where(module_id, lambda d: marker in d) if module_id else None
+    if name is None:
         # The frontend changed its layout; a component update reads it.
         raise HomeAssistantError(_NOT_FOUND)
-    return names[0]
+    return name
 
 
 def _fetched(build: FrontendBuild, replies: dict[str, Any]) -> dict[str, Any]:
     out = {}
-    for key, command in _FETCHED.items():
-        marker = f'type:"{command}"'
-        module_id = build.module_containing(marker)
-        helper = _export_with(build, module_id, marker)
+    for key, (source, command) in _FETCHED.items():
+        module_id = build.module_at(source)
+        helper = _export_with(build, module_id, f'type:"{command}"')
         out[key] = build.run_fetch(str(module_id), helper, replies[key])
     out["issues"] = out["issues"]["issues"]
     return out
@@ -73,7 +67,7 @@ def _fetched(build: FrontendBuild, replies: dict[str, Any]) -> dict[str, Any]:
 def _rate(
     build: FrontendBuild, entries: list[dict[str, Any]], replies: dict[str, Any]
 ) -> dict[str, Any]:
-    module_id = build.module_containing(*_MARKERS)
+    module_id = build.module_at(_SOURCE)
     if module_id is None:
         return {
             "status": "unavailable",
@@ -125,46 +119,36 @@ async def _entry_inputs(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, An
     }
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        if entry_id := msg.get("entry_id"):
-            entry = hass.config_entries.async_get_entry(entry_id)
-            if entry is None:
-                raise HomeAssistantError(f"Config entry not found: {entry_id}")
-            entries = [entry]
-        else:
-            entries = hass.config_entries.async_entries()
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_get_definitions(hass, timeout=15)
-            if build is None:
-                raise HomeAssistantError(
-                    "The installed frontend's code could not be loaded"
-                )
-            inputs = [await _entry_inputs(hass, entry) for entry in entries]
-            replies = {key: msg[key] for key in _FETCHED}
-            result: dict[str, Any] = await hass.async_add_executor_job(
-                _rate, build, inputs, replies
-            )
-        return {"result": result}
-
-    def do_config_entry_health(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_ENTRY_HEALTH,
-                vol.Optional("entry_id"): str,
-                vol.Required("issues"): dict,
-                vol.Required("log"): list,
-                vol.Required("flows"): list,
-                vol.Required("setups"): list,
-            },
-            do_config_entry_health,
-            prep,
+async def _config_entry_health(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    if entry_id := msg.get("entry_id"):
+        entry = hass.config_entries.async_get_entry(entry_id)
+        if entry is None:
+            raise HomeAssistantError(f"Config entry not found: {entry_id}")
+        entries = [entry]
+    else:
+        entries = hass.config_entries.async_entries()
+    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+        build = await cd.async_frontend_build(hass)
+        inputs = [await _entry_inputs(hass, entry) for entry in entries]
+        replies = {key: msg[key] for key in _FETCHED}
+        result: dict[str, Any] = await hass.async_add_executor_job(
+            _rate, build, inputs, replies
         )
-    ]
+    return result
+
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_entry_health",
+        schema={
+            vol.Optional("entry_id"): str,
+            vol.Required("issues"): dict,
+            vol.Required("log"): list,
+            vol.Required("flows"): list,
+            vol.Required("setups"): list,
+        },
+        handler=_config_entry_health,
+    ),
+)

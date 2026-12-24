@@ -12,7 +12,7 @@ way today:
   to exist is absorbing the registry-registration LAG between a helper's creation
   and its entity landing in the registry index.
 
-When the component advertises the ``registry_lookup`` capability, both collapse
+With the component, both collapse
 to a single in-process read: ``registry_lookup(config_entry_id=...)`` returns
 every entity for one entry, ``registry_lookup(entity_ids=[...])`` returns the
 rows for a set of ids (with a ``missing`` list for ids with no registry entry).
@@ -28,20 +28,13 @@ resolves a bare id as a storage id first), and any stale/missing resolve is
 reported, never turned into a delete by a guessed id.
 
 This module owns the caps-gated fetch so the routing discipline — probe caps,
-send one frame, invalidate on ``unknown_command``, fall back to the legacy path
-on any component error — lives in one place (the pattern ``component_devices``
-established for the ``device_get`` / ``device_list`` capabilities). Both helpers
-return ``None`` to mean "component unavailable — use the legacy path"; a component
-that answers returns its payload. Per the uniform transport-fallback taxonomy, a
-``HomeAssistantConnectionError`` — a pooled-WS drop, or a failed (re)connect —
-is caught and mapped to ``None`` so the legacy path runs: the consumers' legacy reads (the whole-registry
-``config/entity_registry/list`` dump and the per-id ``config/entity_registry/get``
-retry loop) ride the ``send_websocket_message`` bridge, which answers a
-command HA rejected with ``{"success": False}`` - so a component-side fault
-does not kill them, and letting it escape would skip the
-``resolve_entities_via_component`` consumer's legacy retry loop entirely. The
-bridge uses the SAME pooled connection, so a dead transport raises there too
-(#1947) rather than degrading.
+send one frame, invalidate on ``unknown_command`` — lives in one place (the
+pattern ``component_devices`` established for ``device_get`` / ``device_list``).
+Both helpers return ``None`` to mean "no component answers — use the legacy
+path"; a component that answers returns its payload. An outdated component, a
+refused or unanswered command and a malformed reply are the tool's error
+(``component_failed``); only with ``legacy_component_fallback`` on are they
+``None`` too.
 """
 
 from __future__ import annotations
@@ -76,22 +69,20 @@ async def fetch_entities_for_config_entry_via_component(
     ``entities`` list — each row the raw ``RegistryEntry.as_partial_dict`` shape,
     byte-identical to a ``config/entity_registry/list`` element and ALREADY
     filtered to the entry server-side (so the caller drops its client-side
-    ``config_entry_id`` filter). Returns ``None`` — the caller falls back to the
-    legacy whole-registry dump — when the component lacks the ``registry_lookup``
-    capability, was downgraded (``unknown_command`` → invalidate the cached caps),
-    errored (logged), or answered with a shape that is not an ``entities`` list.
+    ``config_entry_id`` filter). Returns ``None`` when no component answers
+    (see the module docstring): the caller then filters the whole-registry dump.
     An AUTHORITATIVE empty result (the entry genuinely has no entities) comes back
     as a present empty list, kept distinct from that ``None`` miss.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )
@@ -102,9 +93,6 @@ async def fetch_entities_for_config_entry_via_component(
         component_failed(WS_REGISTRY_LOOKUP, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # HomeAssistantConnectionError or any other error → legacy (the
-        # legacy entity_registry/list dump rides the bridge; see module
-        # docstring). Never propagate a transport failure out of the read.
         component_failed(WS_REGISTRY_LOOKUP, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
@@ -124,20 +112,18 @@ async def resolve_entities_via_component(
     ``{"entities": [...], "missing": [...]}`` payload — ``entities`` are the raw
     ``RegistryEntry.as_partial_dict`` rows for the ids that resolved,
     ``missing`` lists the ids with no registry entry (never silently dropped).
-    Returns ``None`` — the caller falls back to its legacy per-id read — on
-    capability miss, downgrade (``unknown_command`` → invalidate caps), error
-    (logged), or a reply whose ``entities`` is not a list. Same error taxonomy and
-    silent fallback as :func:`fetch_entities_for_config_entry_via_component`.
+    Returns ``None`` when no component answers (see the module docstring): the
+    caller then runs its legacy per-id read.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registry_lookup"):
+    if not component_supports(caps):
         return None
     try:
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )
@@ -148,9 +134,6 @@ async def resolve_entities_via_component(
         component_failed(WS_REGISTRY_LOOKUP, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # HomeAssistantConnectionError or any other error → legacy. The
-        # simple-delete consumer's legacy per-id retry loop only runs when this
-        # returns None, so an escaping transport failure would skip it entirely.
         component_failed(WS_REGISTRY_LOOKUP, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")

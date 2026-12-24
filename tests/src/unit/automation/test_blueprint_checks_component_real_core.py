@@ -14,13 +14,6 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.blueprint_checks import (
-    WS_BLUEPRINT_CONSUMERS,
-    WS_BLUEPRINT_DOMAINS,
-    WS_BLUEPRINT_VALIDATE,
-    WS_BLUEPRINT_YAML,
-)
-
 from .._component_core import ws_result
 from .._config_dir_yaml import write_config_files
 from ._blueprint_actions_core import (
@@ -36,7 +29,7 @@ from ._blueprint_actions_core import (
 
 async def _validate(ws: MockHAClientWebSocket, yaml_text: str) -> Any:
     return await ws_result(
-        ws, WS_BLUEPRINT_VALIDATE, domain="automation", yaml=yaml_text
+        ws, "ha_mcp_tools/blueprint_validate", domain="automation", yaml=yaml_text
     )
 
 
@@ -77,7 +70,10 @@ async def test_the_template_entities_built_on_a_blueprint_are_listed(
     await set_up_template_consumer(hass)
 
     result = await ws_result(
-        component_ws, WS_BLUEPRINT_CONSUMERS, domain="template", path=INVERTED
+        component_ws,
+        "ha_mcp_tools/blueprint_consumers",
+        domain="template",
+        path=INVERTED,
     )
 
     assert result == {"entity_ids": ["binary_sensor.door_closed"]}
@@ -87,7 +83,7 @@ async def test_a_domain_without_a_consumer_lookup_is_unknown_not_unused(
     component_ws: MockHAClientWebSocket,
 ) -> None:
     result = await ws_result(
-        component_ws, WS_BLUEPRINT_CONSUMERS, domain="light", path=INVERTED
+        component_ws, "ha_mcp_tools/blueprint_consumers", domain="light", path=INVERTED
     )
 
     assert result == {"entity_ids": None}
@@ -99,7 +95,7 @@ async def test_the_domains_are_the_blueprint_stores_core_keeps(
     """Core's ``blueprint/*`` commands look a domain up in the same dict."""
     await set_up_template_consumer(hass)
 
-    result = await ws_result(component_ws, WS_BLUEPRINT_DOMAINS)
+    result = await ws_result(component_ws, "ha_mcp_tools/blueprint_domains")
 
     assert "template" in result["domains"]
     assert result == {"domains": sorted(hass.data["blueprint"])}
@@ -118,7 +114,7 @@ async def test_a_blueprint_is_served_as_core_loaded_it_not_as_since_edited(
     )
 
     result = await ws_result(
-        component_ws, WS_BLUEPRINT_YAML, domain="automation", path=PATH
+        component_ws, "ha_mcp_tools/blueprint_yaml", domain="automation", path=PATH
     )
 
     assert result == {"yaml": loaded.yaml()}
@@ -131,7 +127,10 @@ async def test_a_blueprint_core_could_not_load_has_no_yaml(
     await set_up_core(hass, {"automation/user/broken.yaml": "x: 1\n"})
 
     result = await ws_result(
-        component_ws, WS_BLUEPRINT_YAML, domain="automation", path="user/broken.yaml"
+        component_ws,
+        "ha_mcp_tools/blueprint_yaml",
+        domain="automation",
+        path="user/broken.yaml",
     )
 
     assert result == {"yaml": None}
@@ -148,5 +147,5 @@ async def test_only_a_listed_blueprint_of_a_store_has_yaml(
         ("automation", "../configuration.yaml"),
     ]:
         assert await ws_result(
-            component_ws, WS_BLUEPRINT_YAML, domain=domain, path=path
+            component_ws, "ha_mcp_tools/blueprint_yaml", domain=domain, path=path
         ) == {"yaml": None}

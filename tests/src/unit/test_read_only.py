@@ -247,7 +247,7 @@ class TestExemptionRules:
             ({"action": "list"}, True),
             ({"action": "list", "include_skipped": True}, True),
             ({"action": "get", "entity_ids": ["update.core"]}, True),
-            ({"action": "install", "categories": ["addons"]}, False),
+            ({"action": "install", "groups": ["demo"]}, False),
             ({"action": "install", "entity_ids": ["update.x"]}, False),
             ({"action": "skip", "entity_ids": ["update.x"]}, False),
             ({"action": "clear_skipped", "entity_ids": ["update.x"]}, False),
@@ -749,27 +749,27 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # carry no mutation capability of their own in read-only mode.
         "value",
         "expected_current",
-        # Unconditional-overwrite escape hatch on set_engine_theme, itself a
-        # blocked action in read-only mode.
+        # Unconditional overwrite on set_engine_theme, itself a blocked action.
         "force",
+        "detail_level",  # how much of Core's answer the 'list' read returns
     },
     "ha_manage_backup": {
         # Consumed only under the (scope, action) dispatch the predicate
         # inspects: snapshot create/restore payloads...
         *("name", "backup_id", "restore_database", "restore_addons"),
-        *("restore_folders", "safety_backup", "include_homeassistant"),
+        *("restore_folders", "restore_homeassistant", "include_homeassistant"),
         *("include_database", "include_addons", "include_all_addons"),
-        "include_folders",
+        *("include_folders", "locations"),
         # snapshot delete confirmation flag — the dispatch blocks (snapshot,
         # delete) outright, so confirm has no mutation capability of its own.
         "confirm",
-        # ...edits create payload / list filters (list is an allowed read),
-        *("domain", "entity_id"),
-        # ...edits view selector (read) / delete target (blocked),
-        "backup_name",
-        # ...edits delete filter (blocked), list pagination (read), and the
+        # ...edits create payload / list filters and folder (list is a read),
+        *("domain", "entity_id", "from_previous_dir"),
+        # ...edits view selector (read) / delete target (blocked), edits
+        # delete filter (blocked), list pagination (read), and the
         # snapshot configure and settings import payloads (both blocked).
-        *("older_than_days", "limit", "update_backup_settings", "settings_file"),
+        *("backup_name", "older_than_days", "limit", "settings_file"),
+        *("update_backup_settings", "backup_settings", "default_backup_mount"),
     },
     "ha_manage_app": {
         # Read-path selectors/modifiers of the allowed GET proxy.
@@ -817,7 +817,7 @@ _EXEMPT_GATED_OR_READ_ARGS = {
     },
     "ha_manage_updates": {
         # Write-action targets and payloads: the inspected ``action`` blocks them...
-        *("entity_ids", "categories", "backup", "version", "channel"),
+        *("entity_ids", "groups", "backup", "version", "channel"),
         *("repairs", "flow_id", "config", "menu_choice", "abort"),
         # ...and read-path modifiers of the allowed list/get actions.
         *("include_skipped", "include_release_notes", "language"),

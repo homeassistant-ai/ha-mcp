@@ -32,18 +32,16 @@ async def save_dashboard(
     if "lovelace" not in hass.config.components:
         assert await async_setup_component(hass, "lovelace", {})
     if url_path is not None:
-        created = await client.send_websocket_message(
+        await client.run_ws_command(
             {
                 "type": "lovelace/dashboards/create",
                 "url_path": url_path,
                 "title": "Wall",
             }
         )
-        assert created["success"], created
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {"type": "lovelace/config/save", "config": config, **_addressed(url_path)}
     )
-    assert saved["success"], saved
 
 
 async def stored_config(
@@ -55,11 +53,9 @@ async def stored_config(
 ) -> dict[str, Any]:
     """``config`` saved through Core, as Core gives it back."""
     await save_dashboard(hass, client, config, url_path=url_path)
-    loaded = await client.send_websocket_message(
+    result: dict[str, Any] = await client.run_ws_command(
         {"type": "lovelace/config", "force": True, **_addressed(url_path)}
     )
-    assert loaded["success"], loaded
-    result: dict[str, Any] = loaded["result"]
     return result
 
 

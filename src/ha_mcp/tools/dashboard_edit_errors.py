@@ -37,6 +37,14 @@ _EDIT_SUGGESTIONS = {
         "Check that HA-MCP and the custom component support the same command format",
     ],
     "strategy_conversion": [
+        (
+            "This is Home Assistant's own notice. Show it to the user; once "
+            "they accept, repeat the call with take_control=True"
+        ),
+        "Keep a strategy configuration when updating this dashboard",
+    ],
+    # The route without the component, which cannot read that notice.
+    "strategy_needs_component": [
         "Use 'Take Control' in the Home Assistant interface to convert it",
         "Keep a strategy configuration when updating this dashboard",
     ],
@@ -81,6 +89,7 @@ def raise_dashboard_edit_error(
         "yaml_not_supported": ErrorCode.VALIDATION_FAILED,
         "unsupported_mode": ErrorCode.VALIDATION_FAILED,
         "strategy_conversion": ErrorCode.VALIDATION_FAILED,
+        "strategy_needs_component": ErrorCode.VALIDATION_FAILED,
         "not_found": ErrorCode.RESOURCE_NOT_FOUND,
         "unauthorized": ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
         "invalid_format": ErrorCode.VALIDATION_FAILED,
@@ -122,7 +131,7 @@ def raise_dashboard_edit_unsent(
     """Raise for an edit that failed before anything was sent; a token rejected
     on connect (the error itself or its ``__cause__``) is reported as that auth
     error instead of under the code ``reason`` maps to. That includes a token
-    rejected on this call's capability probe; a probe failure cached by an
+    rejected on this call's handshake; a probe failure cached by an
     earlier call arrives without a cause and keeps ``reason``'s code."""
     auth = exc if isinstance(exc, HomeAssistantAuthError) else exc.__cause__
     if isinstance(auth, HomeAssistantAuthError):

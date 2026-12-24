@@ -313,8 +313,7 @@ async function _probeAddonRestarted(previousInstanceId) {
   // proves a NEW process is serving, not the same OLD one (which
   // would happen if supervisor silently failed to restart and the
   // probe just saw the still-running upstream answer 200). When
-  // ``previousInstanceId`` is null (couldn't capture pre-restart,
-  // or server is on an older build that doesn't expose the field)
+  // ``previousInstanceId`` is null (couldn't capture pre-restart)
   // fall back to "any 200 means it's back" — same behavior as
   // before this fix landed, so we degrade gracefully.
   const deadline = Date.now() + RESTART_PROBE_MAX_TOTAL_MS;

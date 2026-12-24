@@ -137,24 +137,15 @@ async def test_custom_helper_integrations_reach_search(
     assert _MARKER not in json.dumps(res)
 
 
-@pytest.mark.parametrize(
-    ("command", "params"),
-    [
-        ("ha_mcp_tools/helpers_list", {"include_flow_helpers": False}),
-        ("ha_mcp_tools/search", {"query": "sun", "search_types": ["automation"]}),
-    ],
-    ids=["listing-without-flow-helpers", "search-without-helpers"],
-)
-async def test_requests_without_flow_helpers_do_not_wait_on_the_loader(
-    component_ws: MockHAClientWebSocket,
-    monkeypatch: pytest.MonkeyPatch,
-    command: str,
-    params: dict[str, Any],
+async def test_a_search_without_helpers_does_not_wait_on_the_loader(
+    component_ws: MockHAClientWebSocket, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     loader = AsyncMock(wraps=flow_domains.async_get_config_flows)
     monkeypatch.setattr(flow_domains, "async_get_config_flows", loader)
 
-    await ws_result(component_ws, command, **params)
+    await ws_result(
+        component_ws, "ha_mcp_tools/search", query="sun", search_types=["automation"]
+    )
 
     loader.assert_not_awaited()
 
@@ -208,7 +199,7 @@ async def test_search_matches_custom_only_helpers_on_title_only(
     by_option = await _helper_search(component_ws, _MARKER)
 
     (record,) = _flow(by_title)
-    assert (record["helper_type"], record["options"]) == (_CUSTOM, None)
+    assert (record["helper_type"], record["config"]) == (_CUSTOM, None)
     assert record["options_withheld"] == "custom_integration"
     assert _MARKER not in json.dumps(by_title)
     assert _flow(by_option) == []
@@ -227,7 +218,7 @@ async def test_search_scrubs_resolved_secrets_from_flow_helper_options(
 
     res = await _helper_search(component_ws, "sun helper")
 
-    assert _flow(res)[0]["options"] == {
+    assert _flow(res)[0]["config"] == {
         "state": "{{ 1 }}",
         "nested": {"url": "**redacted**"},
     }

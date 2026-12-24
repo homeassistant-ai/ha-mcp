@@ -129,7 +129,7 @@ def ha_error_code_field(code: object) -> dict[str, str]:
     return {"ha_error_code": code} if isinstance(code, str) and code else {}
 
 
-def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
+def structured_error_body(exc: BaseException) -> dict[str, Any] | None:
     """The response a ToolError raised by :func:`raise_tool_error` carries."""
     try:
         payload = json.loads(str(exc))
@@ -142,7 +142,7 @@ def _structured_error_body(exc: BaseException) -> dict[str, Any] | None:
 
 def tool_error_code(exc: ToolError) -> str | None:
     """The server's error code, distinct from Core's optional ha_error_code."""
-    body = _structured_error_body(exc)
+    body = structured_error_body(exc)
     code = body["error"].get("code") if body else None
     return code if isinstance(code, str) else None
 
@@ -169,7 +169,7 @@ def extract_structured_error_reason(exc: BaseException) -> str | None:
     one-suggestion errors (the plural ``suggestions`` list needs two or
     more), so both keys are honored.
     """
-    payload = _structured_error_body(exc)
+    payload = structured_error_body(exc)
     if payload is None:
         return None
     error = payload["error"]
@@ -516,7 +516,7 @@ def exception_to_structured_error(
         # Already a structured error with its own code (a component that is
         # outdated or failed, a validation refusal): a broad handler that
         # caught it must not recode it as an unexpected one.
-        body = _structured_error_body(error)
+        body = structured_error_body(error)
         if body is not None:
             if raise_error:
                 raise error
@@ -678,6 +678,16 @@ def core_error_message(error: object) -> str:
     return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
 
 
+def core_refusal_fields(result: dict[str, Any]) -> dict[str, Any]:
+    """What Core sent with a refused WebSocket command, for an error's
+    context: its code as ``ha_error_code`` and, where it sent them, its
+    translation key, domain and placeholders, which the frontend localizes
+    the message from."""
+    fields = HomeAssistantCommandError.from_reply(result).refusal_fields()
+    fields.pop("empty_error_message", None)
+    return {"ha_error_code": fields.pop("error_code"), **fields}
+
+
 def raise_core_refusal(
     what: str,
     result: dict[str, Any],
@@ -687,13 +697,13 @@ def raise_core_refusal(
 ) -> NoReturn:
     """Raise a failed WebSocket command as ``{what}: <error>{suffix}``, the
     error without the client's prefix, coded by :func:`ws_failure_code` with
-    Core's own code kept as ``ha_error_code``."""
+    Core's own code and translation fields kept (:func:`core_refusal_fields`)."""
     raise_tool_error(
         create_error_response(
             ws_failure_code(result),
             f"{what}: {core_error_message(result.get('error', 'Unknown error'))}{suffix}",
             suggestions=suggestions,
-            context={**(context or {}), "ha_error_code": result.get("error_code")},
+            context={**(context or {}), **core_refusal_fields(result)},
         )
     )
 

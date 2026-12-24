@@ -75,17 +75,28 @@ def dashboard_save_in_recovery_mode(message: str) -> bool:
     return message == "Saving not supported in recovery mode"
 
 
-def hyphenated_url_path(message: str, url_path: str) -> str | None:
+def hyphen_refused(message: str) -> bool:
     """lovelace/dashboard.py DashboardsCollection._process_create_data: "Url
-    path needs to contain a hyphen (-)".
-    The path with hyphens for its underscores, when that is a different path."""
+    path needs to contain a hyphen (-)"."""
+    return "needs to contain a hyphen" in message
+
+
+def hyphenated_url_path(message: str, url_path: str) -> str | None:
+    """The path with hyphens for its underscores, when Core refused it for
+    having no hyphen and that is a different path."""
     hyphenated = url_path.replace("_", "-")
-    refused = "needs to contain a hyphen" in message
-    return hyphenated if refused and hyphenated != url_path else None
+    return hyphenated if hyphen_refused(message) and hyphenated != url_path else None
 
 
 # --- Core: automation and script validation (voluptuous text) --------------
 _INVALID_KEY = re.compile(r"Invalid (trigger|condition) ['\"]([^'\"]+)['\"] specified")
+_REJECTED_KEY = re.compile(r" at '(\w+)")
+
+
+def rejected_key(text: str) -> str | None:
+    """The config's own key in Core's "<reason> at 'actions[0].data'"."""
+    match = _REJECTED_KEY.search(text)
+    return match.group(1) if match else None
 
 
 def variables_not_a_mapping(text: str) -> bool:
@@ -131,6 +142,14 @@ def render_timed_out(message: str, timeout: float) -> bool:
     return message == f"{RENDER_TIMEOUT_TEXT} of {float(timeout)}s"
 
 
+def names_exception_class(message: str) -> bool:
+    """Whether ``message`` is the render's TemplateError, which exceptions.py
+    writes as ``<ExceptionClass>: <message>``. The same failed render also
+    sends the template logger's bare message as an equal ``error`` event."""
+    name = message.partition(": ")[0]
+    return name.isidentifier() and name.endswith(("Error", "Exception"))
+
+
 # --- Core: config/view.py ---------------------------------------------------
 
 
@@ -163,9 +182,28 @@ def config_key_malformed(text: str) -> bool:
 _JOB_COLLISION = re.compile(r"Another job is running for job group \S+", re.IGNORECASE)
 
 
-def supervisor_invalid_options(reason: str, slug: str) -> bool:
-    """AppConfigurationInvalidError after Core's bridge dropped its key."""
-    return reason.startswith(f"App {slug} has invalid options: ")
+# AppConfigurationInvalidError, after Core dropped its key.
+_INVALID_OPTIONS = r"App \S+ has invalid options: "
+
+
+def supervisor_invalid_options(text: str) -> bool:
+    return re.match(_INVALID_OPTIONS, text.removeprefix(COMMAND_FAILED)) is not None
+
+
+# Where the options begin in a refusal of them: Supervisor's ``humanize_error``
+# ends in the refused value's ``repr``, and options fail without a path, so it is
+# all of them. Only for a text already known to refuse an app's options.
+REFUSED_MAPPING = re.compile(r"(?<=\. Got )\{.*")
+# The same inside any text, such as a service error or a log. The reason can hold a
+# line break, since Supervisor quotes the name of a missing secret as saved. It
+# reaches neither past options already replaced nor into the next refusal.
+QUOTED_REFUSED_OPTIONS = re.compile(
+    rf"({_INVALID_OPTIONS}(?s:(?!Got <redacted: |{_INVALID_OPTIONS}).)*?\. Got )\{{.*"
+)
+
+
+def quotes_refused_options(text: str) -> bool:
+    return QUOTED_REFUSED_OPTIONS.search(text) is not None
 
 
 def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:

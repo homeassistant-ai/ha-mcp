@@ -28,11 +28,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.config_file_items import WS_CONFIG_FILE_ITEMS
 from custom_components.ha_mcp_tools.config_flow import HaMcpToolsConfigFlow
 from custom_components.ha_mcp_tools.const import DOMAIN, TOOLS_ENTRY_TITLE
-from custom_components.ha_mcp_tools.websocket_api import system
-from custom_components.ha_mcp_tools.websocket_api.constants import WS_INFO
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_api import invalidate_caps
@@ -422,19 +419,6 @@ async def test_a_log_stays_readable_while_the_configuration_does_not_load(
     assert "Segmentation fault" in result.content[0].text
 
 
-async def test_a_component_without_the_check_refuses_the_read_as_outdated(
-    client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    advertised = [c for c in system.CAPABILITIES if c != "config_file_items"]
-    monkeypatch.setattr(system, "CAPABILITIES", advertised)
-
-    with pytest.raises(ToolError) as exc:
-        await _call_through_enforcement(
-            client, _read_file_tool, {"path": "www/presence.yaml"}
-        )
-    assert error_code(exc) == "COMPONENT_OUTDATED"
-
-
 @pytest.mark.legacy_component_fallback
 async def test_a_read_while_the_component_cannot_be_reached_is_refused(
     hass: HomeAssistant, client: HomeAssistantClient
@@ -445,7 +429,7 @@ async def test_a_read_while_the_component_cannot_be_reached_is_refused(
     )
     invalidate_caps(client)
     socket = await pooled_socket(client)
-    with pytest.raises(ToolError) as exc, dropped_on(hass, WS_INFO, socket):
+    with pytest.raises(ToolError) as exc, dropped_on(hass, "ha_mcp_tools/info", socket):
         await _call_through_enforcement(
             client, _read_file_tool, {"path": "www/presence.yaml"}
         )
@@ -461,7 +445,7 @@ async def test_a_read_the_component_cannot_answer_is_refused(
 
     with (
         pytest.raises(ToolError) as exc,
-        before_handling(hass, WS_CONFIG_FILE_ITEMS, fail),
+        before_handling(hass, "ha_mcp_tools/config_file_items", fail),
     ):
         await _call_through_enforcement(
             client, _read_file_tool, {"path": "www/presence.yaml"}

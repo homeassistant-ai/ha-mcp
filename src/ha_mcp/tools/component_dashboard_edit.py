@@ -1,4 +1,4 @@
-"""Capability-negotiated dashboard writes with no retry after a sent command."""
+"""Dashboard writes through the component, with no retry after a sent command."""
 
 from __future__ import annotations
 
@@ -99,7 +99,8 @@ def _validate_edit_result(
 def _handle_command_failure(
     exc: BaseException, client: Any, url_path: str | None, action: str
 ) -> None:
-    """Only a missing command allows fallback; other failures terminate the edit."""
+    """Return for a missing command, which the caller hands to
+    ``component_failed``; every other failure ends the edit here."""
     if isinstance(exc, HomeAssistantCommandNotSent):
         raise_dashboard_edit_error(url_path, "write_not_sent", str(exc), False, action)
     if isinstance(exc, Exception) and is_unknown_command(exc):
@@ -130,12 +131,17 @@ async def edit_dashboard_via_component(
     expected_hash: str | None = None,
     config: dict[str, Any] | None = None,
     patch: list[dict[str, Any]] | None = None,
+    take_control: bool = False,
 ) -> dict[str, Any] | None:
-    """Return an authoritative edit result, or None for an unavailable command.
+    """Return an authoritative edit result, or None when no component answers.
 
-    Legacy fallback requires confirmed absence of a compatible capability or
-    HA's definitive unknown_command. Never use the REST client's retrying
-    WebSocket bridge for a native write.
+    ``take_control`` lets a config without a strategy replace a strategy
+    dashboard's, which the component otherwise refuses with the frontend's
+    own "Take control" notice.
+
+    An outdated component or HA's definitive unknown_command is the tool's error
+    (``component_failed``), and None only with ``legacy_component_fallback`` on.
+    Never use the REST client's retrying WebSocket bridge for a native write.
     ``action`` labels local error responses only; it is not a command argument.
     """
     # Clients without connection credentials cannot probe the component.
@@ -143,7 +149,7 @@ async def edit_dashboard_via_component(
         return None
     try:
         caps = await get_component_caps(client, strict=True)
-        if not component_supports(caps, "dashboard_edit"):
+        if not component_supports(caps):
             return None
         ws = await get_websocket_client(
             url=client.base_url,
@@ -165,6 +171,8 @@ async def edit_dashboard_via_component(
         kwargs["config"] = config
     if patch is not None:
         kwargs["patch"] = patch
+    if take_control:
+        kwargs["take_control"] = True
     try:
         raw = await ws.send_command(WS_DASHBOARD_EDIT, **kwargs)
     except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
