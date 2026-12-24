@@ -131,6 +131,14 @@ def render_timed_out(message: str, timeout: float) -> bool:
     return message == f"{RENDER_TIMEOUT_TEXT} of {float(timeout)}s"
 
 
+def names_exception_class(message: str) -> bool:
+    """Whether ``message`` is the render's TemplateError, which exceptions.py
+    writes as ``<ExceptionClass>: <message>``. The same failed render also
+    sends the template logger's bare message as an equal ``error`` event."""
+    name = message.partition(": ")[0]
+    return name.isidentifier() and name.endswith(("Error", "Exception"))
+
+
 # --- Core: config/view.py ---------------------------------------------------
 
 

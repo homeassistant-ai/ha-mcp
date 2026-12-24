@@ -212,6 +212,19 @@ async def test_integration_read_keeps_its_whole_traceback(
     assert result["log"] == text
 
 
+async def test_integration_read_holds_the_lines_of_its_library(
+    log_file: Path, hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """An integration's manifest names the loggers of the libraries it uses."""
+    await set_up_core_logs(hass)
+    line = "2026-11-12 10:00:01.123+00:00 ERROR (MainThread) [holidays.registry] failed"
+    await serve_log(log_file, line + "\n" + numbered_log(1))
+    result = await call_logs(
+        component_core_client, source="error_log", integration="workday"
+    )
+    assert result["log"] == line
+
+
 async def test_disabled_reason_reaches_the_tool_without_a_log_file(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:

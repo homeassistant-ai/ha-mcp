@@ -27,12 +27,14 @@ from .backup_snapshot import (
     BACKUP_PROGRESS_INTERVAL_S,
     _automatic_backup_settings,
     _backup_contents,
+    _component_agent,
     _dedicated_ws,
     _default_agent,
     _generate_backup,
     _require_idle,
 )
 from .helpers import exception_to_structured_error, raise_tool_error, safe_progress
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +51,23 @@ def _backup_protected(entry: dict[str, Any]) -> bool:
     return any(a.get("protected") for a in agents.values() if isinstance(a, dict))
 
 
-def _restore_agent(target: dict[str, Any]) -> str:
-    """An agent that holds ``target``; local and Supervisor locations need no download."""
+async def _restore_agent(client: HomeAssistantClient, target: dict[str, Any]) -> str:
+    """The agent to restore ``target`` from, among those that hold it: the
+    one the frontend's restore dialog reads it from, as the component runs the
+    installed frontend's own pick. A single agent leaves nothing to pick, so
+    that restore also works in safe mode, where no component is loaded."""
     agent_ids: list[str] = list(target.get("agents") or {})
+    if len(agent_ids) == 1:
+        return agent_ids[0]
+    picked = await _component_agent(client, "backup_restore_agent", agent_ids=agent_ids)
+    if picked is not None:
+        return picked
+    return _restore_agent_without_component(agent_ids)
+
+
+@no_component_only
+def _restore_agent_without_component(agent_ids: list[str]) -> str:
+    """Local and Supervisor locations need no download."""
     return next(
         (a for a in agent_ids if a.startswith(("hassio.", "backup."))),
         agent_ids[0],
@@ -330,7 +346,7 @@ async def restore_backup(
             )
             restore_params: dict[str, Any] = {
                 "backup_id": backup_id,
-                "agent_id": _restore_agent(target),
+                "agent_id": await _restore_agent(client, target),
                 "restore_homeassistant": True,
                 "restore_database": restore_database,
                 "restore_addons": addons,

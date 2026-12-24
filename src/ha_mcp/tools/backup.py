@@ -111,6 +111,8 @@ def register_backup_tools(
 - `scope="edits"`: ha-mcp's own per-entity YAML backups of automations, scripts, scenes, dashboards and helpers. Use them to undo a recent edit by the agent. Lightweight, fast, no restart.
 - `scope="snapshot"`: Home Assistant's own backups — a full backup (`create` without `include_*`), or a custom backup of some parts, such as one or more apps (`include_addons`). Restore one only for system-wide recovery (mass config corruption, a broken app update with that app in `restore_addons`, etc.).
 
+**Downloading or uploading a snapshot's file** is done by the user in the Home Assistant UI (Settings > System > Backups); this tool has no action for either.
+
 **A snapshot backup is the user's call:** before a change that cannot be undone, you may ask the user whether they want one first; make it only when they say so. A full backup is large, and an unrequested one can push an older backup out of retention.
 
 **`(snapshot, delete)` is off by default and layered even when enabled:** a human must
@@ -221,8 +223,7 @@ survives an agent's own mistakes.
             Field(
                 default=None,
                 description="(snapshot.restore) Folders in the backup to restore, from its "
-                "`folders` in the snapshot list (`share`, `addons/local`, `ssl`, `media`). "
-                "Default: none. Supervisor installs only.",
+                "`folders` in the snapshot list. Default: none. Supervisor installs only.",
             ),
         ] = None,
         include_homeassistant: Annotated[
@@ -238,7 +239,7 @@ survives an agent's own mistakes.
             Field(
                 default=None,
                 description="(snapshot.create) Custom backup: include the database "
-                "(history); needs include_homeassistant=True.",
+                "(history).",
             ),
         ] = None,
         include_addons: Annotated[
@@ -263,8 +264,9 @@ survives an agent's own mistakes.
             JSON_STRING_COERCION,
             Field(
                 default=None,
-                description="(snapshot.create) Custom backup: folders to include "
-                "(`share`, `addons/local`, `ssl`, `media`). Supervisor installs only.",
+                description="(snapshot.create) Custom backup: folders to include; "
+                "Home Assistant's refusal of a name lists the ones it takes. "
+                "Supervisor installs only.",
             ),
         ] = None,
         safety_backup: Annotated[
@@ -290,10 +292,8 @@ survives an agent's own mistakes.
             Field(
                 default=None,
                 description="(snapshot.configure) The backup-before-update settings "
-                "to change, sent to Home Assistant as given; Home Assistant "
-                "validates them. It currently takes `core_backup_before_update` "
-                "and `add_on_backup_before_update` (true/false) and "
-                "`add_on_backup_retain_copies` (app update backups kept per app).",
+                "to change, under the keys the snapshot list returns; sent to "
+                "Home Assistant as given, which validates them.",
             ),
         ] = None,
         # edits scope params
