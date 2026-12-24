@@ -44,6 +44,7 @@ def service_call_view(call: dict[str, Any]) -> dict[str, Any]:
         not all(map(_names_entities, named))
         or blocks.get("target", {}).keys() - _SEEN_TARGET_KEYS
         or blocks.get("data", {}).keys() & _EXPANDED_KEYS
+        or hides_what_it_holds(blocks.get("data"))
     ):
         named.append(_UNSEEN)
     if not named:
@@ -67,16 +68,19 @@ def _names_entities(value: Any) -> bool:
     return isinstance(value, str) and all("." in part for part in value.split(","))
 
 
+def hides_what_it_holds(value: Any) -> bool:
+    """Whether a path cannot be followed into ``value``: a stand-in, or a
+    template, which text with a brace may be, in its place or as one of its keys."""
+    if isinstance(value, dict):
+        return any("{" in key for key in value)
+    return "{" in value if isinstance(value, str) else value is _UNSEEN
+
+
 def holds_unseen(values: Iterable[Any]) -> bool:
-    """Whether a value is only known once the call runs: such a stand-in, or
-    text with a brace, which Home Assistant may render as a template."""
+    """Whether a value, or one inside it, is only known once the call runs."""
     return any(
-        "{" in value
-        if isinstance(value, str)
-        else holds_unseen(value.values())
-        if isinstance(value, dict)
-        else holds_unseen(value)
-        if isinstance(value, (list, tuple))
-        else value is _UNSEEN
+        hides_what_it_holds(value)
+        or (isinstance(value, dict) and holds_unseen(value.values()))
+        or (isinstance(value, (list, tuple)) and holds_unseen(value))
         for value in values
     )

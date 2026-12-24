@@ -72,5 +72,7 @@ async def test_an_area_is_switched_except_what_the_target_excludes(
         untouched = await mcp.call_tool_success("ha_get_state", {"entity_id": spared})
 
     assert reply["targets"] == sorted([first, second])
-    assert {record["state"] for record in reply["result"]} == {"on"}
+    assert sorted((r["entity_id"], r["state"]) for r in reply["result"]) == [
+        (entity_id, "on") for entity_id in sorted([first, second])
+    ]
     assert untouched["data"]["state"] == "off"

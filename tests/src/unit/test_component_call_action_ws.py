@@ -6,9 +6,11 @@ so the services, targets, contexts and state events are Core's.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
+from homeassistant.components.homeassistant import llm
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -19,6 +21,8 @@ from pytest_homeassistant.common import (
     MockUser,
     async_capture_events,
 )
+
+from custom_components.ha_mcp_tools.websocket_api import call_service
 
 from ._component_core import ws_call, ws_result
 from ._switched_states import (
@@ -261,6 +265,58 @@ async def test_a_target_found_by_core_is_confirmed_like_a_named_one(
 
     assert seen["targets"] == ["light.a", "light.b"]
     assert seen["unconfirmed"] == ["light.b"]
+
+
+@pytest.mark.parametrize("source", ["target", "data"])
+async def test_a_template_that_changes_is_followed_to_the_light_it_picked(
+    hass: HomeAssistant, component_ws: Any, source: str
+) -> None:
+    """Rendered a second time, ``random`` switched one light and had another
+    one reported and waited for."""
+    lights = [f"light.l{number}" for number in range(12)]
+    devices = await set_up_devices(hass, dict.fromkeys(lights, "off"))
+
+    seen = await _run(
+        component_ws,
+        action="light.turn_on",
+        **{source: {"entity_id": f"{{{{ {lights} | random }}}}"}},
+        confirm=True,
+        expected_state="on",
+    )
+
+    assert seen["targets"] == devices.targets()
+    assert seen["unconfirmed"] == []
+
+
+async def test_a_slow_target_template_does_not_stop_home_assistant(
+    hass: HomeAssistant,
+    component_ws: Any,
+    devices: Devices,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for module in (call_service, llm):
+        monkeypatch.setattr(module, "TEMPLATE_RENDER_TIMEOUT", 0.05)
+    longest = 0.0
+
+    async def watch() -> None:
+        nonlocal longest
+        while True:
+            before = hass.loop.time()
+            await asyncio.sleep(0)
+            longest = max(longest, hass.loop.time() - before)
+
+    watcher = hass.async_create_background_task(watch(), "watch the loop")
+    loops = "{% for i in range(1000) %}{% for j in range(20000) %}{% endfor %}"
+    seen = await _run(
+        component_ws,
+        action="light.turn_on",
+        target={"entity_id": loops + "{% endfor %}light.a"},
+    )
+    watcher.cancel()
+
+    assert "exceeded the maximum time" in seen["answer"]["error"]
+    assert longest < 0.5
+    assert devices.calls == []
 
 
 @pytest.mark.usefixtures("devices")

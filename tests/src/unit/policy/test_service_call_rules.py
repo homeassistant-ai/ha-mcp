@@ -85,7 +85,9 @@ def test_an_entity_reached_without_its_name_is_gated_and_never_approved(
     assert not _approved(args, ON_THE_LOCK)
 
 
-@pytest.mark.parametrize("path", ["args.*.entity_id", "args.target.entity_id"])
+@pytest.mark.parametrize(
+    "path", ["args.*.entity_id", "args.target.entity_id", "args.target.entity_id.*"]
+)
 def test_a_rule_on_the_target_block_cannot_see_an_areas_entities(path: str) -> None:
     rule = Predicate(path=path, op="eq", value=LOCK)
     assert _gated(_call(target={"area_id": "hall"}), rule)
@@ -109,6 +111,15 @@ def test_a_template_in_place_of_a_block_is_gated_by_the_rule_that_reads_in_it() 
     rule = Predicate(path="args.data.entities.*~", op="regex", value="^lock[.]")
     assert _gated(_call("scene", data={"entities": "{{ saved }}"}), rule)
     assert not _gated(_call("scene", data={"entities": {"light.a": "on"}}), rule)
+
+
+def test_a_templated_field_name_is_gated_by_the_rules_that_read_a_field() -> None:
+    """Home Assistant renders the names in ``data`` too."""
+    bright = Predicate(path="args.data.brightness", op="gt", value=100)
+    data = {"{{ 'brightness' }}": 255}
+    assert _gated(_call("light", data=data), bright)
+    assert _gated(_call("light", data=data), ON_THE_LOCK)
+    assert not _gated(_call("light", data={"brightness": 5}), bright)
 
 
 def test_a_rule_the_gate_can_judge_keeps_its_condition_for_an_area() -> None:

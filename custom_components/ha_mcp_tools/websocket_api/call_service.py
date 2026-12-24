@@ -11,12 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import probatio
 import voluptuous as vol
+from homeassistant.components.homeassistant.llm import TEMPLATE_RENDER_TIMEOUT
 from homeassistant.const import (
     CONF_EXCLUDE,
     ENTITY_MATCH_ALL,
@@ -50,6 +51,7 @@ from homeassistant.helpers.target import (
     async_extract_excluded_entity_ids,
     async_extract_referenced_entity_ids,
 )
+from homeassistant.helpers.template import Template
 
 from ..component_command import ComponentCommand
 from ..const import DOMAIN
@@ -165,7 +167,7 @@ def _refuse_reserved_domain(domain: str) -> None:
 async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> _Target:
     """Resolve the call's target with Core's helpers, leaving ``hidden`` out."""
     try:
-        wanted, every = _selection(hass, call.args)
+        wanted, every = await _selection(hass, call.args)
         if not every and not wanted.has_any_target:
             return _Target()
         found = async_extract_referenced_entity_ids(hass, wanted)
@@ -209,10 +211,12 @@ async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> 
     )
 
 
-def _selection(
+async def _selection(
     hass: HomeAssistant, args: dict[str, Any]
 ) -> tuple[TargetSelection, bool]:
-    """The target as Core reads it, templates rendered, and whether it is "all"."""
+    """The target as Core reads it, and whether it is "all". Its templates are
+    rendered in ``args`` too: one like ``random`` would give Core another target
+    than the one judged here."""
     # Only the target is prepared: templates elsewhere are Core's tool's to render.
     config: dict[str, Any] = {
         "action": args["action"],
@@ -224,14 +228,35 @@ def _selection(
     }
     if target := args.get("target"):
         config["target"] = target
+    for text in _texts([config["data"], target]):
+        # In a thread first, as Core's tool does: a slow one stops Home Assistant.
+        if await Template(text, hass).async_render_will_timeout(
+            TEMPLATE_RENDER_TIMEOUT, strict=True
+        ):
+            raise HomeAssistantError(f"{text} takes too long to render")
     prepared = async_prepare_call_from_config(hass, config, validate_config=True)
-    selection = {**(prepared["service_data"] or {}), **(prepared["target"] or {})}
+    selection: dict[str, Any] = {}
+    for source, rendered in (
+        ("data", prepared["service_data"]),
+        ("target", prepared["target"]),
+    ):
+        if rendered:
+            args[source] = {**args[source], **rendered}
+            selection |= rendered
     if TargetKey.ENTITY_ID in selection:
         selection[TargetKey.ENTITY_ID] = cv.comp_entity_ids(
             selection[TargetKey.ENTITY_ID]
         )
     every = selection.get(TargetKey.ENTITY_ID) == ENTITY_MATCH_ALL
     return TargetSelection(selection), every
+
+
+def _texts(value: Any) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _texts(item)
 
 
 async def _declares_target(hass: HomeAssistant, action: str) -> bool:

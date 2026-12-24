@@ -8,7 +8,12 @@ from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
 from .model import Policy, Predicate, Rule
-from .service_calls import SERVICE_TOOL, holds_unseen, service_call_view
+from .service_calls import (
+    SERVICE_TOOL,
+    hides_what_it_holds,
+    holds_unseen,
+    service_call_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -384,11 +389,11 @@ def _match_service_rule(rule: Rule, args: dict[str, Any], *, strict: bool) -> bo
     def holds(predicate: Predicate) -> bool:
         # Only the whole argument object is compared as the caller sent it.
         judged = args if predicate.path == "args" else view
-        # A template in place of a container hides whatever the path reads in it.
-        steps = predicate.path.split(".")
+        # What stands on the way to the path can hide all it would read.
+        steps = _arg_segments(predicate.path)
         unseen = holds_unseen(iter_path_values(judged, predicate.path)) or any(
-            isinstance(value, str) and "{" in value
-            for end in range(2, len(steps))
+            hides_what_it_holds(value)
+            for end in range(1, len(steps))
             for value in iter_path_values(judged, ".".join(steps[:end]))
         )
         if strict:

@@ -592,6 +592,7 @@ async def test_a_socket_that_drops_after_the_send_is_unanswered_and_never_posted
 
 
 async def test_a_call_that_outlasts_the_wait_for_its_answer_is_partial(
+    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     devices: Devices,
     monkeypatch: pytest.MonkeyPatch,
@@ -611,6 +612,8 @@ async def test_a_call_that_outlasts_the_wait_for_its_answer_is_partial(
             )
         finally:
             release.set()
+            # The call goes on without the client; let it end with the test.
+            await hass.async_block_till_done(wait_background_tasks=True)
 
     assert (resp["success"], resp["partial"]) == (True, True)
     assert resp["target"] == {"entity_id": "light.a"}
