@@ -24,6 +24,7 @@ from ha_mcp.tools.helpers import core_error_message
 from ._card_definitions_core import CardIndex
 from ._card_definitions_core import card_index as card_index
 from ._card_definitions_core import fresh_card_state as fresh_card_state
+from ._command_faults import before_handling
 from ._hassio_updates_core import (
     OTHER_APP,
     OTHER_SLUG,
@@ -737,6 +738,34 @@ class TestInstallTarget:
             core.value.translation_placeholders,
         )
         assert current.installs == []
+
+    async def test_an_update_gone_before_its_install_leaves_the_others(
+        self, hass: HomeAssistant, component_core_client: HomeAssistantClient
+    ) -> None:
+        """Its integration was unloaded between the tool's two reads; the
+        updates that are still there are installed."""
+        gone = SoftwareUpdate("update.gone", features=INSTALL)
+        stays = SoftwareUpdate("update.stays", features=INSTALL)
+        await set_up_updates(hass, gone, stays)
+
+        def unload(msg: dict[str, object]) -> None:
+            hass.states.async_remove("update.gone")
+
+        with before_handling(hass, "ha_mcp_tools/update_installs", unload):
+            result = await manage_updates(
+                component_core_client,
+                action="install",
+                entity_ids=["update.gone", "update.stays"],
+            )
+
+        [missing, installed] = result["results"]
+        assert missing["error"]["code"] == "ENTITY_NOT_FOUND"
+        assert (missing["entity_id"], installed["entity_id"]) == (
+            "update.gone",
+            "update.stays",
+        )
+        assert (gone.installs, stays.installs) == ([], [(None, False)])
+        assert (result["requested"], result["succeeded"], result["failed"]) == (2, 1, 1)
 
     async def test_a_dialog_the_component_cannot_run_installs_nothing(
         self,

@@ -248,7 +248,7 @@ async def read_dialog_installs(
     """What the frontend's update dialog sends to install each of
     ``entity_ids`` (``sends``), with its backup toggle as it loads (``backup``
     None) or switched on or off, and whether its install button is disabled;
-    None without the component."""
+    an update that is gone by now has no entry. None without the component."""
     if not entity_ids:
         return {}
     reply = await ask_component(client, _INSTALLS, entity_ids=entity_ids, backup=backup)
@@ -256,10 +256,10 @@ async def read_dialog_installs(
         return None
     installs = reply.get("installs")
     if not isinstance(installs, dict) or not all(
-        isinstance(item := installs.get(entity_id), dict)
+        isinstance(item, dict)
         and isinstance(item.get("sends"), dict)
         and isinstance(item.get("button_disabled"), bool)
-        for entity_id in entity_ids
+        for item in installs.values()
     ):
         component_failed(f"ha_mcp_tools/{_INSTALLS}", "answered without the installs")
         return None

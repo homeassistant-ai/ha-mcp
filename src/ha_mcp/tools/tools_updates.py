@@ -404,7 +404,8 @@ class UpdateTools:
     async def _install_sends(
         self, targets: list[dict[str, Any]], by_button: set[str], backup: bool | None
     ) -> dict[str, dict[str, Any]]:
-        """What the install of each target sends. A group's button sends no
+        """What the install of each target sends, without the targets that are
+        gone by now. A group's button sends no
         data; every other install sends what its dialog sends, and so does a
         group's once the caller sets the dialog's backup toggle."""
         ids = [row["entity_id"] for row in targets]
@@ -416,11 +417,10 @@ class UpdateTools:
         ids = [entity_id for entity_id in ids if entity_id not in sends]
         dialogs = await read_dialog_installs(self._client, ids, backup)
         for entity_id in ids:
-            sends[entity_id] = (
-                _sends_without_component(backup)
-                if dialogs is None
-                else _dialog_sends(dialogs[entity_id])
-            )
+            if dialogs is None:
+                sends[entity_id] = _sends_without_component(backup)
+            elif entity_id in dialogs:
+                sends[entity_id] = _dialog_sends(dialogs[entity_id])
         return sends
 
     async def _send_update_call(
@@ -536,6 +536,12 @@ class UpdateTools:
         if action == "install":
             await self._send_restarting_last(targets, warnings)
             sends = await self._install_sends(targets, by_button, backup)
+            # An update whose integration was unloaded meanwhile sends nothing.
+            targets, gone = _resolve_targets(
+                [row for row in targets if row["entity_id"] in sends],
+                [row["entity_id"] for row in targets],
+            )
+            results.extend(gone)
         call_results = await self._call_update_service(action, targets, version, sends)
         results.extend(call_results)
         if any(r["success"] for r in call_results):
@@ -726,7 +732,8 @@ class UpdateTools:
                 description="For install: the update dialog's backup toggle. "
                 "Omitted, an update named in entity_ids gets the toggle as the "
                 "dialog loads it (Home Assistant's backup-before-update "
-                "settings) and a group gets what its button sends, no backup. "
+                "settings), and so does a group without an update button; one "
+                "with a button gets what the button sends, no backup. "
                 "Each result item says whether a backup was asked for. Without "
                 "the component it is sent only when given, and Home Assistant "
                 "refuses it where unsupported.",
