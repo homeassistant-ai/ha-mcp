@@ -12,16 +12,19 @@ from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .component_config_reads import fetch_entity_lookup_via_component
+from .core_refusals import later_write_warning
 from .helpers import (
     exception_to_structured_error,
     extract_structured_error_reason,
     extract_tool_error_message,
     raise_tool_error,
 )
+from .integration_ws_commands import raise_unanswered
 from .no_component import no_component_only
 from .scene_checks import turn_on_scene
 from .ws_waiters import REGISTER_TIMEOUT
@@ -228,27 +231,47 @@ async def scene_entity_to_activate(client: Any, scene_id: str) -> str:
 async def activate_scene(
     client: Any, response: dict[str, Any], entity_id: str, *, standalone: bool
 ) -> None:
-    """Turn the scene on; raise when standalone, warn after a config write."""
+    """Turn the scene on; raise when standalone, warn after a config write.
+    ``activated`` is None when the call got no answer and may have run."""
+    activated: bool | None = False
     try:
-        await turn_on_scene(client, entity_id)
+        warnings = await turn_on_scene(client, entity_id)
+        activated = True
     except ToolError as exc:
         if standalone:
             raise
-        reason: str | None = extract_structured_error_reason(exc) or str(exc)
+        reason = extract_structured_error_reason(exc) or str(exc)
+        warnings = [_not_activated(reason)]
     except LOOKUP_ERRORS as exc:
-        if standalone:
-            exception_to_structured_error(
-                exc, context={"action": "activate", "entity_id": entity_id}
-            )
-        logger.warning("Scene %s not activated after config write: %s", entity_id, exc)
-        reason = str(exc)
-    else:
-        reason = None
-    response["activated"] = reason is None
-    if reason is not None:
-        response.setdefault("warnings", []).append(
-            f"Scene config was written, but the scene could not be activated: {reason}"
+        unanswered = isinstance(exc, HomeAssistantConnectionError) and not isinstance(
+            exc, HomeAssistantCommandNotSent
         )
+        if standalone:
+            context = {"action": "activate", "entity_id": entity_id}
+            if unanswered:
+                raise_unanswered(
+                    "scene.turn_on",
+                    exc,
+                    read=False,
+                    context=context,
+                    hint="ha_get_state shows when the scene last ran",
+                )
+            exception_to_structured_error(exc, context=context)
+        logger.warning("Scene %s not activated after config write: %s", entity_id, exc)
+        if unanswered:
+            activated = None
+            warnings = [
+                later_write_warning("The scene was saved", "its activation", exc)
+            ]
+        else:
+            warnings = [_not_activated(str(exc))]
+    response["activated"] = activated
+    if warnings:
+        response.setdefault("warnings", []).extend(warnings)
+
+
+def _not_activated(reason: str) -> str:
+    return f"Scene config was written, but the scene could not be activated: {reason}"
 
 
 async def post_write_entity(

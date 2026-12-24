@@ -1744,11 +1744,6 @@ exceptions:
   symbol: replace_hash_problems
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{kind.capitalize()} {identifier!r} already exists. {detail}Replacing it with config requires its current config_hash. Nothing was written.'', suggestions=[*([create_instead] if create_instead else []), f''Read the full config with {read}, apply your change to that config, and submit it with its config_hash'', f''For a targeted edit, use {edit_modes} instead of resending the whole config'', ''Set force_replace=true only to overwrite it deliberately''], context={id_key: identifier, ''action'': ''set'', ''parameter'': ''config_hash'', ''write_committed'': False})'
   reason: 'HA-MCP optimistic lock (config_hash): a stale or missing hash never replaces an item (native-core-contracts.md).'
-- path: src/ha_mcp/tools/config_write_errors.py
-  rule: refusal
-  symbol: reject_enabled_in_config
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "''enabled'' is a runtime-only tool parameter, not a valid automation config key", suggestions=[ENABLED_REMOVE_SUGGESTION, ENABLED_UNCHANGED_SUGGESTION], context={''action'': ''set'', ''invalid_key'': ''enabled''})'
-  reason: HA-MCP keeps the enabled parameter out of the stored config (native-core-contracts.md).
 - path: src/ha_mcp/tools/config_write_helpers.py
   rule: refusal
   symbol: refuse_write_by_bare_id_of_another_key
@@ -2303,12 +2298,12 @@ exceptions:
   rule: judged-read
   symbol: require_helper_type
   expr: helper_type not in flow_types
-  reason: The list is read from Home Assistant on this call; helper_type is this tool's own parameter, which no Home Assistant command takes.
+  reason: The list is read from Home Assistant on this call; Home Assistant would start a flow for any integration named here, helper or not.
 - path: src/ha_mcp/tools/helper_flows.py
   rule: refusal
   symbol: _raise_unknown_helper_type
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types)), ''Zones: ha_get_zone, ha_set_zone and ha_remove_zone''])'
-  reason: The list is read from Home Assistant on this call; helper_type is this tool's own parameter, which no Home Assistant command takes.
+  reason: The list is read from Home Assistant on this call; Home Assistant would start a flow for any integration named here, helper or not.
 - path: src/ha_mcp/tools/helpers.py
   rule: refusal
   symbol: _parse_json_dict_param
@@ -2837,13 +2832,13 @@ exceptions:
 - path: src/ha_mcp/tools/scene_capture.py
   rule: judged-read
   symbol: read_captures
-  expr: empty
-  reason: 'Home Assistant serves no capture command: an entity or device without a state has nothing to save, and nothing was written.'
+  expr: '[e for e in entity_ids if e.lower() not in captured]'
+  reason: Home Assistant's own capture (scene.create) only logs an entity without a state and answers success, and the scene it makes cannot be edited.
 - path: src/ha_mcp/tools/scene_capture.py
   rule: judged-read
   symbol: read_captures
-  expr: missing
-  reason: 'Home Assistant serves no capture command: an entity or device without a state has nothing to save, and nothing was written.'
+  expr: '[d for d, members in devices.items() if not any((m in captured for m in members))]'
+  reason: Home Assistant's own capture (scene.create) only logs an entity without a state and answers success, and the scene it makes cannot be edited.
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
   symbol: _device_members
@@ -2880,6 +2875,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, f"config[''id''] {config[''id'']!r} differs from the scene''s storage key {storage_key!r}; Core would store the scene under the new id", suggestions=[f"Keep config[''id''] as {storage_key!r}, or leave it out", ''To rename a scene, use ha_config_remove_scene + ha_config_set_scene''], context={''action'': action, ''scene_id'': storage_key, ''attempted_id'': config[''id'']})'
   reason: 'HA-MCP config-id guard (native-core-contracts.md): a write never lands on another item than the one named.'
 - path: src/ha_mcp/tools/scene_checks.py
+  rule: refusal
+  symbol: turn_on_scene
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''scene_id takes one scene by its literal id to activate it, not a template or a list; nothing was activated'', suggestions=[''Call once per scene''], context={''scene_id'': entity_id})'
+  reason: 'HA-MCP safeguard: a tool policy judges scene_id as written, and Home Assistant''s action tool would render or split it.'
+- path: src/ha_mcp/tools/scene_checks.py
   rule: result-prose
   symbol: raise_bare_id_of_another_key
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"No scene is stored under key ''{scene_id}'', so nothing was deleted; scene.{scene_id} is the scene stored under ''{storage_key}''", suggestions=[f"Pass ''scene.{scene_id}'' to delete that scene", "Use ha_search(domain_filter=''scene'') to find storage keys"], context={''scene_id'': scene_id, ''storage_key'': storage_key})'
@@ -2889,6 +2889,11 @@ exceptions:
   symbol: raise_scene_not_storage_error
   expr: 'create_error_response(ErrorCode.CONFIG_NOT_FOUND, f"{_lead(core)}Scene ''{entity_id}'' {status} has no editable Home Assistant storage configuration.{platform_note}", suggestions=suggestions, context={''scene_id'': scene_id, ''platform'': platform})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/scene_checks.py
+  rule: result-prose
+  symbol: _refuse_skipped_scene
+  expr: 'create_error_response(ErrorCode.ENTITY_UNAVAILABLE, f''Scene {entity_id} is unavailable, so nothing was activated'', context={''entity_id'': entity_id}, suggestions=[leftover_step(entity_id) if restored else ''Retry once the integration that provides the scene is available''])'
+  reason: 'Says what Home Assistant''s answer showed: it skipped the scene, although its action tool answers success.'
 - path: src/ha_mcp/tools/script_sequence_run.py
   rule: refusal
   symbol: _guard_actions
@@ -3763,7 +3768,7 @@ exceptions:
   rule: judged-read
   symbol: BlueprintTools._require_installed
   expr: path not in blueprints_data
-  reason: The list is read from Home Assistant on this call; no Home Assistant command reads one blueprint, so its list says which exist.
+  reason: The list is read from Home Assistant on this call; no command reads one blueprint, and Home Assistant answers the delete of a missing one with unknown_error and a file path.
 - path: src/ha_mcp/tools/tools_blueprints.py
   rule: refusal
   symbol: BlueprintTools._delete_blueprint
@@ -4757,7 +4762,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_labels.py
   rule: judged-read
   symbol: LabelTools._require_areas_exist
-  expr: unknown
+  expr: '[area_id for area_id in unique if area_id not in known]'
   reason: The list is read from Home Assistant on this call; Home Assistant answers an unknown area with 'Unknown error', and only once the label is already written.
 - path: src/ha_mcp/tools/tools_labels.py
   rule: refusal

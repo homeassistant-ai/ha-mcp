@@ -138,8 +138,7 @@ def _no_answer(message: dict[str, Any], error: BaseException) -> NoReturn:
 def _log_refusal(
     message: dict[str, Any], error: Exception, expected_error_codes: frozenset[str]
 ) -> None:
-    # Name the command in the log line: a bare "Command failed: Unknown
-    # command." is undiagnosable from a user's log (issue #1889 took a live
+    # Name the command in the log line: a bare "Unknown command." is undiagnosable from a user's log (issue #1889 took a live
     # reproduction to attribute).
     code = getattr(error, "code", None)
     logger.log(

@@ -23,7 +23,9 @@ them fail.
 - ``judged-read``: an ``if`` that compares the input with something the
   function read (a value from an ``await``) and then refuses it, itself or
   through a function of the same file: the verdict is the server's even though
-  the list is Core's. It is keyed by the comparison, apart from the refusal.
+  the list is Core's. It is keyed by the ``if`` test, or by the comparison that
+  a name in the test holds, apart from the refusal. A refusal after an ``if``
+  that returned is not matched.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
   server builds; text joined with ``+`` or ``%`` or built with ``.format``
@@ -367,6 +369,17 @@ def _refuses(node: ast.AST) -> bool:
     )
 
 
+def _only_refuses(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether a call of ``function`` is a refusal: it never returns."""
+    branches = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Return)
+    never_returns = function.returns is not None and (
+        _decorator_name(function.returns) == "NoReturn"
+    )
+    return _refuses(function) and (
+        never_returns or not any(isinstance(s, branches) for s in function.body)
+    )
+
+
 def _names(node: ast.AST) -> set[str]:
     return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
 
@@ -420,14 +433,16 @@ def _against_read(node: ast.AST, read: set[str]) -> bool:
         if not isinstance(test, ast.Compare):
             continue
         # "x is None" beside another such test only counts the parameters given.
-        sides = [
-            set() if isinstance(side, ast.Compare) else _inputs(side)
-            for side in (test.left, *test.comparators)
-        ]
-        for operator, left, right in zip(test.ops, sides, sides[1:], strict=False):
+        operands = (test.left, *test.comparators)
+        sides = [set() if isinstance(o, ast.Compare) else _inputs(o) for o in operands]
+        # A side that awaits is read as a whole, whatever it is called with.
+        awaits = [any(isinstance(n, ast.Await) for n in ast.walk(o)) for o in operands]
+        for index, operator in enumerate(test.ops):
             if isinstance(operator, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) and any(
-                one & read and other - read
-                for one, other in ((left, right), (right, left))
+                (awaits[one] or sides[one] & read)
+                and not awaits[other]
+                and sides[other] - read
+                for one, other in ((index, index + 1), (index + 1, index))
             ):
                 return True
     return False
@@ -447,10 +462,11 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
-        # This file's functions that refuse, and the names each function read.
+        # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
-        # With them, the names that hold a comparison of an input with those.
-        self.read: list[tuple[set[str], set[str]]] = []
+        # Per enclosing function: the names holding something it read, and the
+        # comparisons of an input with those, by the name each is kept under.
+        self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
 
     def _add(self, rule: Rule, node: ast.AST, detail: str = "") -> None:
         self.findings.append(
@@ -477,7 +493,7 @@ class _Scanner(ast.NodeVisitor):
             self._constants(node.body)
         read = set() if isinstance(node, ast.ClassDef) else _read_names(node)
         mismatches = {
-            name
+            name: value
             for targets, value in (_assigned(node) if read else ())
             if _against_read(value, read)
             for name in targets
@@ -499,7 +515,7 @@ class _Scanner(ast.NodeVisitor):
                 child.name
                 for child in ast.walk(node)
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and _refuses(child)
+                and _only_refuses(child)
             }
         self.generic_visit(node)
 
@@ -592,22 +608,27 @@ class _Scanner(ast.NodeVisitor):
     # judged-read, refusal and result-prose
 
     def visit_If(self, node: ast.If) -> None:
-        if self.results and self.read and self._judges_read(node):
-            self._add(JUDGED_READ, node.test)
+        if self.results and self.read and (judged := self._judges_read(node)):
+            self._add(JUDGED_READ, judged)
         self.generic_visit(node)
 
-    def _judges_read(self, node: ast.If) -> bool:
+    def _judges_read(self, node: ast.If) -> ast.expr | None:
+        """The comparison ``node`` refuses on, when it is with something read."""
+        # An ``if`` inside the ``else`` refuses on its own test.
+        otherwise = [s for s in node.orelse if not isinstance(s, ast.If)]
+        if not any(map(self._refuses_here, (*node.body, *otherwise))):
+            return None
         read, mismatches = self.read[-1]
-        return (
-            _against_read(node.test, read) or bool(_names(node.test) & mismatches)
-        ) and any(
-            _refuses(statement)
-            or any(
-                _decorator_name(call.func) in self.refusers
-                for call in ast.walk(statement)
-                if isinstance(call, ast.Call)
-            )
-            for statement in node.body
+        if _against_read(node.test, read):
+            return node.test
+        held = sorted(_names(node.test) & mismatches.keys())
+        return mismatches[held[0]] if held else None
+
+    def _refuses_here(self, statement: ast.stmt) -> bool:
+        return _refuses(statement) or any(
+            _decorator_name(call.func) in self.refusers
+            for call in ast.walk(statement)
+            if isinstance(call, ast.Call)
         )
 
     def visit_Call(self, node: ast.Call) -> None:

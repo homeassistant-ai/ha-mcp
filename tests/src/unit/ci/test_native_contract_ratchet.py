@@ -172,7 +172,16 @@ _JUDGED_BY_CORE = (
                 "if kind not in known:",
                 "if kind != known[0]:",
                 "unknown = [k for k in kind if k not in known]\n    if unknown:",
+                "if kind not in await client.kinds():",
+                "if kind in known:\n        return\n    else:",
             )
+        ),
+        (
+            "judged-read",
+            (
+                "async def f(client, kind):\n    known = await client.kinds()\n"
+                "    if kind not in known:\n        raise create_validation_error(kind)\n"
+            ),
         ),
         ("result-prose", "def f():\n    return {'error': 'No entry found'}\n"),
         ("result-prose", "def f():\n    return {'warnings': ['not loaded']}\n"),
@@ -208,6 +217,9 @@ _JUDGED_BY_CORE = (
         "not-in-read",
         "not-equal-read",
         "listed-first",
+        "awaited-in-the-test",
+        "refused-in-else",
+        "refused-directly",
         "dict",
         "dict-list",
         "assign",
@@ -308,8 +320,15 @@ def test_single_core_value_literal_is_found(
         "def f(kind: Literal['alpha']) -> None:\n    pass\n",
         "__all__ = ('name_by_user', 'manufacturer')\n",
         _JUDGED_BY_CORE,
+        _JUDGED.format(judged="if LIMIT not in known:"),
     ],
-    ids=["own-literal", "own-single-literal", "dunder-all", "cores-verdict"],
+    ids=[
+        "own-literal",
+        "own-single-literal",
+        "dunder-all",
+        "cores-verdict",
+        "constant",
+    ],
 )
 def test_own_words_and_python_lists_are_not_findings(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str

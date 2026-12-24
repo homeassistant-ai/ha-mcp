@@ -237,7 +237,7 @@ class TestSupervisorRefusals:
         levels = {
             record.levelname
             for record in caplog.records
-            if record.name.startswith("ha_mcp") and "failed" in record.message
+            if record.name.startswith("ha_mcp") and INFO in record.message
         }
         assert levels == {"ERROR"}
 

@@ -263,7 +263,7 @@ async def _supervisor_api_call_via_core(
     """Call Supervisor through Core and preserve ambiguous write outcomes."""
     verb = method.upper()
     try:
-        return await client.run_ws_command(
+        data = await client.run_ws_command(
             {
                 "type": "supervisor/api",
                 "_wait_timeout": wait_timeout,
@@ -305,6 +305,7 @@ async def _supervisor_api_call_via_core(
                 verb,
             )
         raise
+    return data
 
 
 async def _supervisor_api_call_once(

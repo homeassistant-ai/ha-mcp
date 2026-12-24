@@ -211,7 +211,7 @@ async def _get_dashboard_config_internal(
         )
     except HomeAssistantCommandError as refusal:
         # HA's code is kept so downstream safety decisions do not have to
-        # infer an absent config from a multiply-prefixed message alone.
+        # infer an absent config from the message alone.
         raise_core_refusal(
             DASHBOARD_FETCH_FAILED,
             refusal,
@@ -1020,32 +1020,13 @@ async def _resolve_dashboard(
 ) -> tuple[dict[str, str] | None, list[dict[str, Any]]]:
     """Resolve a dashboard identifier (url_path or internal id) to both forms.
 
-    Calls ``lovelace/dashboards/list`` and returns a 2-tuple
-    ``(match, dashboards)``:
+    Returns ``(match, dashboards)``:
 
     - ``match`` is ``{"url_path": ..., "id": ...}`` when the identifier
       matches either field on a registry entry that has both fields
       populated; otherwise ``None``.
-    - ``dashboards`` is the raw list as returned by HA.
-
-    Returning ``dashboards`` alongside ``match`` lets callers reuse the
-    list for follow-on checks (existence, id lookup) instead of paying
-    a second ``lovelace/dashboards/list`` round-trip.
-
-    Three call sites:
-    - **Lazy fallback** (``_read_config_resolving``): only invoked after
-      ``lovelace/config`` rejected the identifier with
-      ``UNKNOWN_CONFIG_PREFIX`` — the round-trip is gated by the caller.
-      Discards ``dashboards``.
-    - **Eager pre-resolve** (``_resolve_set_dashboard_url_path``, called
-      from ``ha_config_set_dashboard``): lets callers pass either form;
-      gated on a cheap heuristic ("no hyphen, not 'lovelace'") rather than
-      an error from HA. Reuses
-      ``dashboards`` for the existence-check in ``_lookup_existing_dashboards``
-      (threaded through as ``pre_fetched_dashboards``).
-    - **Delete** (``ha_config_delete_dashboard``): resolves either form
-      to the registry id before issuing the delete; ``dashboards`` names
-      a YAML-mode match or the available paths on a miss.
+    - ``dashboards`` is the whole list (:func:`fetch_dashboards_list`), so a
+      caller's follow-on checks need no second read.
     """
     dashboards = await fetch_dashboards_list(client)
     # The url_path first: ``floor_plan`` may be one dashboard's path and the id
@@ -1069,7 +1050,7 @@ async def _is_existing_dashboard(client: Any, kwargs: dict[str, Any]) -> bool:
 
 async def _read_config_resolving(
     client: Any, url_path: str | None, ws_data: dict[str, Any]
-) -> tuple[str | None, Any]:
+) -> tuple[str | None, dict[str, Any] | HomeAssistantCommandError]:
     """Send a ``lovelace/config`` read; when Core does not know the identifier,
     resolve it once and read again.
 

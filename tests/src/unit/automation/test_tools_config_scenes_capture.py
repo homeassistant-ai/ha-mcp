@@ -549,6 +549,7 @@ class TestDeviceCapture:
             capture_entities=["light.nope_missing"],
         )
 
+        assert body["error"]["code"] == body["problems"][0]["code"]
         assert [p["code"] for p in body["problems"]] == [
             "ENTITY_NOT_FOUND" if known else "RESOURCE_NOT_FOUND",
             "ENTITY_NOT_FOUND",

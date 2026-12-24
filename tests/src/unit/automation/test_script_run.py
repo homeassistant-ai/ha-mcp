@@ -268,7 +268,6 @@ async def test_run_sequence_reports_cores_refusal_and_what_ran(
     error = body["error"]
     assert error["code"] == "VALIDATION_INVALID_PARAMETER"
     assert body["ha_error_code"] == ha_error_code
-    assert "Command failed" not in error["message"]
     assert len(ran) == ran_before_failure
     assert "may already have run" in error["suggestions"][0]
 

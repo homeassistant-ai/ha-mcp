@@ -202,7 +202,7 @@ def _outcome(reply: dict[str, Any]) -> FlowOutcome:
         # Core's flow managers hold a flow until it ends.
         flow_id=flow_id if "flow" in reply and isinstance(flow_id, str) else None,
         step=step,
-        aborted=reply.get("aborted") is True,
+        aborted=reply["aborted"],
         entry_id=reply.get("entry_id"),
         subentry_id=reply.get("subentry_id"),
         entry_state=entry.get("state"),
@@ -275,7 +275,7 @@ _FAILED_IN_HOME_ASSISTANT = (
 
 
 def _raise_with_progress(
-    refused: ToolError, *, applied: int, step: dict[str, Any], is_open: bool
+    refused: ToolError, *, applied: int, step: dict[str, Any]
 ) -> NoReturn:
     """Re-raise a refusal met after earlier answers of the same call went
     through, saying how many did and which step the refused one was sent to:
@@ -291,7 +291,7 @@ def _raise_with_progress(
         f"The first {applied} of this call's answers were applied; the refused "
         f"one was sent to step {step.get('step_id')!r}."
     )
-    if is_open:
+    if body.get("flow_id"):  # Core still holds the flow.
         progress += " With flow_id, send only the answers from that one on."
     error = body["error"]
     error["suggestions"] = [
@@ -360,9 +360,7 @@ async def advance_flow(
             _judged(target, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
-            _raise_with_progress(
-                refused, applied=applied, step=current, is_open=outcome.is_open
-            )
+            _raise_with_progress(refused, applied=applied, step=current)
     outcome.new_flows = opened
     outcome.warnings = [*route.warnings, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
@@ -402,6 +400,7 @@ async def preview_flow(
     return FlowOutcome(
         flow_id=None,
         step=redacted_step(outcome.step),
+        aborted=outcome.aborted,
         warnings=[*route.warnings, *outcome.warnings],
     )
 

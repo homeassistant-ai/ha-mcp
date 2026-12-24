@@ -383,8 +383,7 @@ async def test_radio_refusal_warns_in_cores_words(
     warning: str,
 ) -> None:
     """A radio read Core refuses (the radio integration is not loaded) leaves
-    the device without its radio fields and warns with Core's own message,
-    without the client's ``Command failed:`` prefix."""
+    the device without its radio fields and warns with Core's own message."""
     # Core records a ZHA device's IEEE as its ``zigbee`` connection.
     connections = {(dr.CONNECTION_ZIGBEE, identifier)} if domain == "zha" else set()
     dev = _device(

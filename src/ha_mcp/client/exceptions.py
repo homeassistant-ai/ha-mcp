@@ -219,7 +219,8 @@ class HomeAssistantCommandError(HomeAssistantError):
         """Core's refusal in its own words, with the native fields it sent."""
         if not isinstance(error, dict):
             return cls(str(error) or _NO_REASON)
-        message = str(error.get("message", error))
+        sent = error.get("message")
+        message = sent if isinstance(sent, str) else ""
         key, domain, placeholders = (
             error.get(field)
             for field in (
@@ -236,7 +237,7 @@ class HomeAssistantCommandError(HomeAssistantError):
             translation_placeholders=(
                 placeholders if isinstance(placeholders, dict) else None
             ),
-            empty_error_message=not message.strip(),
+            empty_error_message=isinstance(sent, str) and not sent.strip(),
         )
 
 

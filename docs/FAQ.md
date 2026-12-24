@@ -301,7 +301,9 @@ source ~/.zshrc
    events) from a non-admin with a 401 that its `http.ban` counts as a
    failed login, so ha-mcp refuses those without sending them, and it calls
    services over WebSocket, where a refused admin-only service is not
-   counted.
+   counted. With the `ha_mcp_tools` component installed, calling an action or
+   activating a scene also needs an administrator's token: the component
+   answers administrators only.
 
 ### Claude says it can't see Home Assistant
 

@@ -179,7 +179,7 @@ def raise_known_dashboard_save_rejection(
         raise_dashboard_edit_error(url_path, code, message, False, action)
     if code == CONFIG_NOT_FOUND_CODE:
         raise_dashboard_edit_error(url_path, "not_found", message, False, action)
-    if code == "error" and dashboard_save_not_supported(str(message)):
+    if code == "error" and dashboard_save_not_supported(message):
         raise_dashboard_edit_error(
             url_path,
             "unsupported_mode",
@@ -187,7 +187,7 @@ def raise_known_dashboard_save_rejection(
             False,
             action,
         )
-    if code == "error" and dashboard_save_in_recovery_mode(str(message)):
+    if code == "error" and dashboard_save_in_recovery_mode(message):
         # LovelaceStorage checks recovery mode before changing its live config.
         raise_dashboard_edit_error(url_path, "recovery_mode", message, False, action)
 

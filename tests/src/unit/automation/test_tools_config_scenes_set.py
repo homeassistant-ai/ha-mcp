@@ -243,6 +243,28 @@ class TestConfigValidation:
 
 
 class TestConfigWrite:
+    @pytest.mark.parametrize("transform", [False, True])
+    async def test_a_write_core_no_longer_loads_as_the_scene_says_so(
+        self, hass: HomeAssistant, tools: ConfigSceneTools, transform: bool
+    ) -> None:
+        """Core accepts a list of scenes under a scene's key, and then the
+        scene that was there is gone."""
+        stanza = {"platform": "homeassistant", "states": []}
+        if transform:
+            change: dict[str, Any] = {
+                "python_transform": f"config.update({stanza!r})",
+                "config_hash": await config_hash(tools, "test_scene"),
+            }
+        else:
+            change = {"config": {"name": "x", **stanza}, "force_replace": True}
+
+        result = await tools.ha_config_set_scene(
+            scene_id="test_scene", MandatoryBPS=False, **change
+        )
+
+        assert result["success"] is True
+        assert any("no longer loads" in w for w in result["warnings"]), result
+
     async def test_new_scene_is_created_without_a_precheck_read(
         self,
         hass: HomeAssistant,

@@ -39,15 +39,15 @@ class FlowTarget:
 @dataclass
 class FlowOutcome:
     """Where a flow stands after a call: Core's ``step``, ``flow_id`` while the
-    flow is open, and whether it ended in an abort (``aborted``). Once a flow of an existing entry has ended,
-    ``entry_state`` is the entry's state after the reload Core ran and
-    ``entry_updated`` whether the flow changed it. ``new_flows`` are Core's
-    records of the flows Core opened during the call beside this one (the
-    flow a result's ``next_flow`` names)."""
+    flow is open, and whether it ended in an abort (``aborted``). Once a flow of
+    an existing entry has ended, ``entry_state`` is the entry's state after the
+    reload Core ran and ``entry_updated`` whether the flow changed it.
+    ``new_flows`` are Core's records of the flows Core opened during the call
+    beside this one (the flow a result's ``next_flow`` names)."""
 
     flow_id: str | None
     step: dict[str, Any]
-    aborted: bool = False
+    aborted: bool
     unsent: int = 0
     entry_id: str | None = None
     subentry_id: str | None = None

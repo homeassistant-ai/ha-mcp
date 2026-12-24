@@ -19,23 +19,17 @@ from ..client.rest_client import (
 from ..errors import (
     ErrorCode,
     create_entity_not_found_error,
-    create_entity_unavailable_after_dispatch_error,
     create_error_response,
 )
 from ..policy.service_calls import hides_what_it_holds
 from .config_helpers.registry import validate_registry_ids
-from .helpers import (
-    raise_tool_error,
-    structured_error_body,
-    tool_error_code,
-    tool_error_from_response,
-)
+from .helpers import raise_tool_error
 from .no_component import no_component_only
 from .service_calls import ServiceCall, send_service_call, service_call_reply
 from .util_helpers import is_single_entity_target
 
-# Core writes a scene's state before it applies the scene, so a write still
-# missing this long after the call means Core skipped it.
+# How long to wait for the scene's activation state once Core has answered. Most
+# scenes write it before they apply; some (KNX) only once the device reports.
 _SCENE_WRITE_S = 1.0
 
 
@@ -225,57 +219,86 @@ async def _restored(client: Any, entity_id: str) -> bool:
     return bool(state.get("attributes", {}).get("restored"))
 
 
-def _enable_step(entity_id: str) -> str:
-    return (
-        "If it is disabled, enable it with "
-        f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
-    )
-
-
-async def turn_on_scene(client: Any, entity_id: str) -> None:
-    """Activate the scene with Core's own action tool. Core answers success for
-    a scene it does not have or cannot reach; its target resolution and events
-    show both, and either raises.
+async def turn_on_scene(client: Any, entity_id: str) -> list[str]:
+    """Activate the scene with Core's own action tool and return its warnings.
+    Core answers success for a scene it does not have or cannot reach; its
+    target resolution and events show both, and either raises.
 
     Core's tool renders a template and splits a list, and a tool policy judges
     the ``scene_id`` as written, so only one literal id is sent."""
     if hides_what_it_holds(entity_id) or not is_single_entity_target(entity_id):
-        raise_tool_error(create_entity_not_found_error(entity_id))
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                "scene_id takes one scene by its literal id to activate it, not a "
+                "template or a list; nothing was activated",
+                suggestions=["Call once per scene"],
+                context={"scene_id": entity_id},
+            )
+        )
     call = ServiceCall("scene", "turn_on", entity_id=entity_id, confirm=True)
     seen = await send_service_call(client, call, timeout=_SCENE_WRITE_S)
     if seen is None:
         await refuse_unactivatable_scene(client, entity_id)
         await client.call_service("scene", "turn_on", {"entity_id": entity_id})
-        return
-    try:
-        service_call_reply(call, seen, lambda states, _targets: (states, []))
-        if seen["not_applicable"]:  # only a restored state, no scene behind it
-            raise_tool_error(create_entity_unavailable_after_dispatch_error(entity_id))
-        if not seen["targets"]:  # a hidden scene, which the call left out
-            raise_tool_error(create_entity_not_found_error(entity_id))
-    except ToolError as refused:
-        raise await _with_next_step(client, entity_id, refused) from None
+        return []
+    if seen.get("ok"):
+        await _refuse_skipped_scene(client, entity_id, seen)
+    service_call_reply(call, seen, lambda states, _targets: (states, []))
+    if not seen["unconfirmed"]:
+        return []
+    warning = (
+        f"Home Assistant took the activation, but {entity_id} reported no "
+        f"activation within {_SCENE_WRITE_S:g} s; it may not have run"
+    )
+    return [warning]
 
 
-async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> ToolError:
-    """``refused`` with what to do about this scene as its first suggestion."""
-    body, code = structured_error_body(refused), tool_error_code(refused)
-    if body is None or code not in (
-        ErrorCode.ENTITY_NOT_FOUND,
-        ErrorCode.ENTITY_UNAVAILABLE,
+async def _refuse_skipped_scene(
+    client: Any, entity_id: str, seen: dict[str, Any]
+) -> None:
+    """Raise when Core's answer shows it ran no scene: the entity only has a
+    restored state, is unavailable, or is not there (disabled or hidden too)."""
+    states = {state["entity_id"]: state["state"] for state in seen["states"]}
+    if seen["not_applicable"] or (
+        seen["unconfirmed"] and states.get(entity_id) == "unavailable"
     ):
-        return refused
-    if code == ErrorCode.ENTITY_NOT_FOUND:
-        step = f"{_enable_step(entity_id)}; otherwise find the scene with ha_search"
-    elif await _restored(client, entity_id):
-        step = leftover_step(entity_id)
-    else:
-        step = "Retry once the integration that provides the scene is available"
-    error = body["error"]
-    others = error.get("suggestions") or [error.get("suggestion")]
-    error["suggestion"] = step
-    error["suggestions"] = [step, *(s for s in others if s)]
-    return tool_error_from_response(body)
+        restored = await _restored(client, entity_id)
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.ENTITY_UNAVAILABLE,
+                f"Scene {entity_id} is unavailable, so nothing was activated",
+                context={"entity_id": entity_id},
+                suggestions=[
+                    leftover_step(entity_id)
+                    if restored
+                    else "Retry once the integration that provides the scene is available"
+                ],
+            )
+        )
+    if not seen["targets"]:
+        missing = create_entity_not_found_error(entity_id)
+        step = (
+            "If it is disabled, enable it with "
+            f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
+        )
+        error = missing["error"]
+        error["suggestions"] = [step, *error["suggestions"]]
+        error["suggestion"] = step
+        raise_tool_error(missing)
+
+
+def not_one_scene_warnings(config: dict[str, Any], storage_key: str) -> list[str]:
+    """For a config Core stored although it is not the scene under
+    ``storage_key``. A later Core refuses the key itself."""
+    if "platform" not in config:
+        return []
+    warning = (
+        "Home Assistant stored this, but a config with 'platform' holds a list "
+        f"of scenes: it no longer loads a scene under key '{storage_key}'. Write "
+        "the scene's name and entities without 'platform' to get it back"
+    )
+    return [warning]
 
 
 @no_component_only

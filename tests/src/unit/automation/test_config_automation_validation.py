@@ -2,8 +2,7 @@
 
 Core validates the automation (required keys, root forms, trigger and
 condition keys); these are HA-MCP's own checks, which reject before anything is
-written: the runtime-only ``enabled`` key, the
-scene.create misroute, the duplicate-id guard and the JSON parse error. A config
+written: the scene.create misroute, the duplicate-id guard and the JSON parse error. A config
 they let through is written to Core.
 """
 
@@ -15,6 +14,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
@@ -74,18 +74,28 @@ async def test_config_core_accepts_is_written_without_an_alias(
     assert stored["triggers"] == [_TRIGGER]
 
 
-@pytest.mark.parametrize("more", [{}, {"triggers": []}], ids=["bare", "triggers"])
+@pytest.mark.parametrize("with_component", [False, True])
+@pytest.mark.parametrize(
+    "config",
+    [{"alias": "x"}, {"alias": "x", "triggers": []}, {"alias": "x", "icon": "mdi:bed"}],
+    ids=["bare", "triggers", "another-script-key-first"],
+)
 async def test_a_script_as_automation_gets_cores_refusal_and_a_hint(
-    tools: AutomationConfigTools, more: dict[str, Any]
+    hass: HomeAssistant,
+    tools: AutomationConfigTools,
+    config: dict[str, Any],
+    with_component: bool,
 ) -> None:
     """Core refuses the 'sequence' key itself; the hint names the script tool."""
+    if with_component:
+        websocket_api.async_register_commands(hass)
+
     exc_info = await _rejected(
-        tools, {"alias": "x", "sequence": [{"action": "light.turn_off"}], **more}
+        tools, {**config, "sequence": [{"action": "light.turn_off"}]}
     )
 
     error = error_of(exc_info)
     assert error["code"] == "VALIDATION_FAILED"
-    assert "at 'sequence'" in error["message"]
     assert "ha_config_set_script" in error["suggestion"]
 
 
@@ -135,17 +145,30 @@ async def test_a_transform_that_makes_a_script_gets_the_same_hint(
     assert "ha_config_set_script" in error["suggestion"]
 
 
-async def test_enabled_in_config_alone_still_rejected(
+async def test_enabled_in_config_alone_is_refused_by_core(
     tools: AutomationConfigTools,
 ) -> None:
-    """The runtime-only key is a tool parameter, not config."""
+    """The key is a tool parameter, not config; Core refuses it itself."""
     exc_info = await _rejected(
         tools, {"alias": "x", "triggers": [], "actions": [], "enabled": True}
     )
 
     error = error_of(exc_info)
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "runtime-only" in error["message"]
+    assert error["code"] == "VALIDATION_FAILED"
+    assert "'enabled'" in error["message"]
+    assert "pass enabled=True or False" in error["suggestion"]
+
+
+async def test_a_script_with_a_misplaced_enabled_gets_both_hints_at_once(
+    tools: AutomationConfigTools,
+) -> None:
+    exc_info = await _rejected(
+        tools, {"sequence": [{"action": "light.turn_on"}], "enabled": True}
+    )
+
+    hints = " ".join(error_of(exc_info)["suggestions"])
+    assert "ha_config_set_script" in hints
+    assert "pass enabled=True or False" in hints
 
 
 async def test_config_id_without_entity_id_is_refused_as_a_duplicate(

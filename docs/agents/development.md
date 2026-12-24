@@ -232,7 +232,8 @@ five kinds:
   (`create_validation_error`, or an input code such as `VALIDATION_*` or
   `ENTITY_INVALID_ID`).
 - `judged-read`: an `if` that compares the input with something the function
-  read from an `await` and then refuses it. The list may be Home Assistant's,
+  read from an `await` and then refuses it, itself or through a function of the
+  same file; `ENTITY_NOT_FOUND` and `RESOURCE_NOT_FOUND` count here too. The list may be Home Assistant's,
   but the verdict is the server's; what Home Assistant judges itself is sent and
   its answer passed on. It is a separate finding from the refusal, so its
   exception says why Home Assistant cannot give the verdict.

@@ -49,8 +49,8 @@ def raise_core_refusal(
     entity_id: str | None = None,
     code: ErrorCode | None = None,
 ) -> NoReturn:
-    """Raise a refused WebSocket command as ``{what}: <error>{suffix}``, the
-    error without the client's prefix, coded by :func:`refusal_code`, with
+    """Raise a refused WebSocket command as ``{what}: <Core's text>{suffix}``,
+    coded by :func:`refusal_code`, with
     Core's own code and translation fields kept (:func:`core_refusal_fields`).
 
     ``code`` replaces the mapped code: where the command gives Core's code a

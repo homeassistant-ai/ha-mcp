@@ -65,9 +65,6 @@ from .config_replace_guard import (
     reject_force_without_config,
     require_replace_hash,
 )
-from .config_write_errors import (
-    reject_enabled_in_config,
-)
 from .config_write_helpers import (
     apply_entity_category,
     attach_skill_content,
@@ -1297,12 +1294,10 @@ class AutomationConfigTools:
 
     @staticmethod
     def _check_input_guards(config_dict: dict[str, Any], entity_id: str | None) -> None:
-        """Reject the misplaced 'enabled' and duplicate creation HA-MCP guards against.
+        """Reject the duplicate creation HA-MCP guards against.
 
         Core validates the automation itself; these are HA-MCP's own checks.
         """
-        reject_enabled_in_config(config_dict)
-
         # Prevent duplicate creation when config contains an existing automation id
         if entity_id is None and "id" in config_dict:
             existing_id = config_dict["id"]

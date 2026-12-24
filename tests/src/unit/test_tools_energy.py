@@ -316,7 +316,7 @@ async def test_core_save_refusal_keeps_cores_code_and_saves_nothing(
     core_client: HomeAssistantClient,
 ) -> None:
     """Core's refusal reaches the caller with Core's code and message, not as a
-    generic service failure behind the client's "Command failed:" prefix."""
+    generic service failure."""
     tool = EnergyTools(core_client)
     before = await _core_prefs(core_client)
     with sent_messages(core_client) as spy, pytest.raises(ToolError) as exc_info:
@@ -326,7 +326,6 @@ async def test_core_save_refusal_keeps_cores_code_and_saves_nothing(
     assert "Got 'future'" in error  # Core's own refusal text
     assert "VALIDATION_INVALID_PARAMETER" in error
     assert '"ha_error_code": "invalid_format"' in error
-    assert "Command failed" not in error
     assert _sent(spy, "energy/save_prefs")
     assert not _sent(spy, "energy/validate")
     assert await _core_prefs(core_client) == before
