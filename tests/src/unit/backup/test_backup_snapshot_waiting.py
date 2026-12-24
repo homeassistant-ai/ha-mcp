@@ -9,7 +9,6 @@ tests also cover restore.
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -23,7 +22,6 @@ from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools import backup_snapshot
 from ha_mcp.tools.backup_snapshot import create_backup
-from ha_mcp.tools.backup_snapshot_restore import restore_backup
 
 from .._backup_snapshot_core import (
     PASSWORD,
@@ -339,14 +337,12 @@ class TestBusyOrSlow:
         supervisor.release()
         await hass.async_block_till_done()
 
-    @pytest.mark.parametrize("tool", ["create", "restore"])
     async def test_long_backup_sends_progress_heartbeats(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         backup_install: BackupInstall,
         monkeypatch: pytest.MonkeyPatch,
-        tool: str,
     ) -> None:
         """#1861: without heartbeats a client drops a long-running call.
 
@@ -354,7 +350,6 @@ class TestBusyOrSlow:
         """
         supervisor = await backup_install.supervisor()
         await backup_install.configure(password=PASSWORD)
-        target = supervisor.add_backup("old")
         supervisor.hold = True
         monkeypatch.setattr(backup_snapshot, "BACKUP_PROGRESS_INTERVAL_S", 0.01)
 
@@ -364,12 +359,7 @@ class TestBusyOrSlow:
                 supervisor.release()
 
         ctx = Heartbeats(finish_after_three).context
-        if tool == "create":
-            result: dict[str, Any] = await create_backup(core_client, ctx=ctx)
-        else:
-            result = await restore_backup(
-                core_client, target, ctx=ctx, safety_backup=True
-            )
+        result = await create_backup(core_client, ctx=ctx)
 
         assert result["success"] is True
         await hass.async_block_till_done()

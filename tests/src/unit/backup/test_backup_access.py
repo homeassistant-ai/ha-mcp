@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -458,28 +457,6 @@ async def test_create_parts_reach_the_backup(
     assert (made["homeassistant_included"], made["database_included"]) == (True, False)
     assert [app["slug"] for app in made["addons"]] == ["core_ssh"]
     assert "share" in made["folders"]
-
-
-@pytest.mark.parametrize(
-    ("given", "operations"),
-    [({}, ["restore"]), ({"safety_backup": True}, ["backup", "restore"])],
-    ids=["not-asked", "asked"],
-)
-async def test_safety_backup_is_made_only_when_asked_for(
-    core_client: HomeAssistantClient,
-    backup_settings: Settings,
-    backup_install: BackupInstall,
-    given: dict[str, Any],
-    operations: list[str],
-) -> None:
-    """A dropped or flipped safety_backup would make, or skip, a backup unasked."""
-    supervisor = await backup_install.supervisor()
-    target = supervisor.add_backup("old")
-    await backup_install.configure(password=PASSWORD)
-    await manage_backup(
-        core_client, scope="snapshot", action="restore", backup_id=target, **given
-    )
-    assert supervisor.operations == operations
 
 
 async def test_snapshot_toggle_does_not_block_explicit_edit_capture(

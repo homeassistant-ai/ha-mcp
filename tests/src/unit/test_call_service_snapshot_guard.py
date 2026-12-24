@@ -345,6 +345,38 @@ class TestCodeModeBridges:
         assert "ha_manage_backup(scope='snapshot'" in result["error"]
         sent.ws.assert_not_awaited()
 
+    @pytest.mark.parametrize(
+        "message",
+        [
+            {
+                "type": "backup/config/update",
+                "retention": {"copies": 1, "days": None},
+            },
+            {
+                "type": "hassio/update/config/update",
+                "add_on_backup_retain_copies": 1,
+            },
+        ],
+        ids=["automatic-backups", "app-update-backups"],
+    )
+    async def test_ws_send_refuses_a_retention_change_while_deletion_is_off(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+        message: dict[str, Any],
+    ) -> None:
+        """Home Assistant deletes the backups a lower number no longer keeps."""
+        monkeypatch.setattr(settings, "enable_snapshot_delete", False)
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({message!r})"
+        )
+
+        assert "enable_snapshot_delete" in result["error"]
+        sent.ws.assert_not_awaited()
+
     async def test_ws_send_allows_snapshot_listing_under_backup_read_only(
         self,
         settings: Settings,
