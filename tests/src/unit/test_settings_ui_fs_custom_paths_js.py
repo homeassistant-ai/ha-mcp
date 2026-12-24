@@ -39,12 +39,15 @@ def test_save_names_the_status_of_a_proxy_error_page(
 
 
 @pytest.mark.parametrize(
-    ("step", "expected"),
-    [("", "www\ntyped"), ("await saveFsCustomPaths();", "www")],
-    ids=["unsaved", "saved"],
+    ("steps", "expected"),
+    [
+        ("await saveFsCustomPaths(); type();", "www\ntyped"),
+        ("type(); await saveFsCustomPaths();", "www"),
+    ],
+    ids=["typed-after-save", "saved"],
 )
 def test_a_rerender_keeps_only_unsaved_paths(
-    step: str, expected: str, settings_script: str
+    steps: str, expected: str, settings_script: str
 ) -> None:
     flags = {
         name: {"value": True, "origin": "default", "editable": True, "type": "bool"}
@@ -72,9 +75,11 @@ def test_a_rerender_keeps_only_unsaved_paths(
         invoke=f"""
             await new Promise(r => setTimeout(r, 300));
             const editor = () => document.getElementById('fsCustomPathsInput');
-            editor().value = 'www\\ntyped';
-            editor().dispatchEvent(new Event('input'));
-            {step}
+            const type = () => {{
+              editor().value = 'www\\ntyped';
+              editor().dispatchEvent(new Event('input'));
+            }};
+            {steps}
             document.querySelector('[name="feature:enable_code_mode"]').click();
             console.log('editor', JSON.stringify(editor().value));
         """,

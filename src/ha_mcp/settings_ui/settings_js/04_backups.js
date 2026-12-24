@@ -223,9 +223,9 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
     const ta = document.createElement('textarea');
     ta.id = 'fsCustomPathsInput';
     ta.rows = 4;
+    ta.value = (d.paths || []).join('\n');
     // A re-render keeps text that is not saved yet.
-    ta.value = d.draft ?? (d.paths || []).join('\n');
-    ta.addEventListener('input', () => { d.draft = ta.value; });
+    ta.addEventListener('input', () => { _fsCustomPathsData.paths = ta.value.split('\n'); });
     const btn = document.createElement('button');
     btn.id = 'fsCustomPathsSave';
     btn.className = 'adv-save-btn';
@@ -283,7 +283,6 @@ async function saveFsCustomPaths() {
       ...(_fsCustomPathsData || {}),
       available: true,
       paths: data.paths || [],
-      draft: undefined,
     };
     ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
