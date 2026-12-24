@@ -31,8 +31,8 @@ from .backup_manager import (
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.component_api import component_supports, get_component_caps
-from .tools.config_entry_flow import OptionsFlowError
 from .tools.config_subentry_restore import (
+    SubentryRecreationError,
     recreate_config_subentry,
     restore_config_subentry,
 )
@@ -261,24 +261,6 @@ def _subentry_expectation(
     return {"data": data}, ("data",)
 
 
-async def _created_unanswered(client: Any, found: _Checked) -> str | None:
-    """The subentry a create added although its answer never came: the only new
-    one of the snapshot's type."""
-    known = {row.get("subentry_id") for row in found.siblings}
-    try:
-        rows = await _list_config_subentries(client, found.entry_id)
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        log_flow_failure("subentry_recreation", err)
-        return None
-    added = [
-        row["subentry_id"]
-        for row in rows
-        if row.get("subentry_type") == found.snapshot["subentry_type"]
-        and row.get("subentry_id") not in known
-    ]
-    return added[0] if len(added) == 1 else None
-
-
 async def _recreate_config_subentry(
     client: Any, entity_id: str, config: Any, replacement: Replacement
 ) -> dict[str, Any]:
@@ -336,13 +318,8 @@ async def _recreate_config_subentry(
         result = await recreate_config_subentry(
             client, entry_id, snapshot["subentry_type"], data, snapshot.get("title")
         )
-    except OptionsFlowError as err:
+    except SubentryRecreationError as err:
         log_flow_failure("subentry_recreation", err)
-        added = (
-            await _created_unanswered(client, found)
-            if err.apply_status != "not_applied"
-            else None
-        )
         raise BackupRestoreError(
             str(err)
             if err.reason or err.apply_status == "not_applied"
@@ -351,7 +328,7 @@ async def _recreate_config_subentry(
             apply_status=err.apply_status,
             reason=err.reason,
             fields=list(err.fields),
-            **(await recreated_as(added) if added else {}),
+            **(await recreated_as(err.subentry_id) if err.subentry_id else {}),
         ) from err
     named = await recreated_as(result["subentry_id"])
     target = named["entity_id"]

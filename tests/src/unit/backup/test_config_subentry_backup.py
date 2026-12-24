@@ -65,8 +65,9 @@ class PlaneFlow(ConfigSubentryFlow):
     for ``last_step``, a stored ``model`` the integration keeps for
     ``keeps_model``, a reconfigure that ends with its own abort reason for
     ``own_reason``, and one that refuses without saving for ``refuses``. A
-    create stores a ``model`` of its own for ``adds_model``, and fails once the
-    plane is added for ``crashes_after_adding``."""
+    create stores a ``model`` of its own for ``adds_model``, fails once the
+    plane is added for ``crashes_after_adding``, and before it is added for
+    ``crashes_for_900_w`` when the plane has that power."""
 
     def _form(self) -> str:
         form: str = self._get_entry().data.get("form", "named")
@@ -89,6 +90,8 @@ class PlaneFlow(ConfigSubentryFlow):
         if self._form() == "adds_model":
             data["model"] = "B"
         title = data.pop("name", "Default name")
+        if self._form() == "crashes_for_900_w" and data["modules_power"] == 900:
+            raise RuntimeError("the flow got nowhere")
         if self._form() == "crashes_after_adding":
             plane = ConfigSubentry(
                 data=MappingProxyType(data),
@@ -584,6 +587,39 @@ async def test_a_create_whose_answer_is_lost_is_not_repeated(
     assert lost.value.outcome["apply_status"] == "unknown"
     assert lost.value.outcome["entity_id"] == f"e1/{kept}"
     assert again.value.outcome["reason"] == "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_failed_create_does_not_claim_another_restores_subentry(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Two deleted planes restored at once: the one Home Assistant failed was
+    not created, so it can be restored again."""
+    small = {**PLANE, "modules_power": 900}
+    _entry(hass, form="crashes_for_900_w", s1=("Big", PLANE), s2=("Small", small))
+    manager = _manager(component_core_client, tmp_path)
+    names = []
+    for subentry_id in ("s1", "s2"):
+        path = await manager.maybe_snapshot(DOMAIN_KEY, f"e1/{subentry_id}", force=True)
+        assert path is not None
+        names.append(path.name)
+    entry = hass.config_entries.async_get_entry("e1")
+    assert entry is not None
+    for subentry_id in ("s1", "s2"):
+        assert hass.config_entries.async_remove_subentry(entry, subentry_id)
+
+    created, failed = await asyncio.gather(
+        *(manager.restore_snapshot(name) for name in names), return_exceptions=True
+    )
+
+    assert [data for _, data in _planes(hass).values()] == [PLANE]
+    assert not isinstance(created, BaseException)
+    assert created["restore_mode"] == "recreated"
+    assert isinstance(failed, bm.BackupRestoreError)
+    assert failed.outcome["entity_id"] == "e1/s2"
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(names[1])
+    assert again.value.outcome.get("reason") != "already_recreated"
 
 
 @pytest.mark.usefixtures("planes")

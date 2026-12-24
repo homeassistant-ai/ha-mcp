@@ -24,6 +24,12 @@ from .config_entry_flow import (
 from .config_entry_flow_introspect import _FlowType, abort_failed_flow
 
 
+class SubentryRecreationError(OptionsFlowError):
+    """A failed create; ``subentry_id`` is the subentry it added all the same."""
+
+    subentry_id: str | None = None
+
+
 @dataclass
 class _SubentryFlowProgress(_OptionsFlowProgress):
     """Track a subentry flow; a reconfigure ends in an abort either way."""
@@ -44,6 +50,10 @@ class _SubentryFlowProgress(_OptionsFlowProgress):
         return await super().submit(
             client, flow_id, payload, submit_fn=client.submit_config_subentry_flow_step
         )
+
+
+class _RecreationProgress(_SubentryFlowProgress):
+    error_type = SubentryRecreationError
 
 
 def _feed_title_as_name(
@@ -150,16 +160,22 @@ async def recreate_config_subentry(
 ) -> dict[str, Any]:
     """Create a deleted subentry again from its data; a field no form takes is
     refused before a form Home Assistant marks as last."""
-    progress = _SubentryFlowProgress(entry_id, config=dict(data), fixed={})
+    progress = _RecreationProgress(entry_id, config=dict(data), fixed={})
     async with subentry_create_lock(entry_id):
         before = await _subentry_ids(client, entry_id)
         if before is None:
             # Without the listing the new subentry could not be identified.
             raise progress.failure()
-        await _walk_snapshot(client, progress, subentry_type, None, title)
+        try:
+            await _walk_snapshot(client, progress, subentry_type, None, title)
+        except SubentryRecreationError as err:
+            if err.apply_status != "not_applied":
+                # Under the lock, so not another create's subentry.
+                err.subentry_id = await _created_subentry_id(client, entry_id, before)
+            raise
         subentry_id = await _created_subentry_id(client, entry_id, before)
     if subentry_id is None:
-        raise OptionsFlowError(
+        raise SubentryRecreationError(
             "Subentry recreation returned no new identity",
             apply_status="applied",
             entry_id=entry_id,
