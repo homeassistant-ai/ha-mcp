@@ -21,7 +21,7 @@ from ..error_wording import hyphen_refused, hyphenated_url_path
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
 from .core_refusals import raise_core_refusal, refusal_code
-from .helpers import core_error_message, extract_tool_error_message, raise_tool_error
+from .helpers import extract_tool_error_message, raise_tool_error
 
 # The built-in Overview: its panel, and the frontend system data key that
 # holds its display preferences.
@@ -121,7 +121,7 @@ async def create_dashboard(
             }
         )
     except HomeAssistantCommandError as refusal:
-        text = core_error_message(refusal)
+        text = str(refusal)
         hyphenated = hyphenated_url_path(text, url_path)
         hints = [f"Try '{hyphenated}' instead"] if hyphenated else []
         if hyphen_refused(text):

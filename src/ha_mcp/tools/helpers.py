@@ -655,18 +655,6 @@ async def get_entity_state_or_none(
     return state
 
 
-_CLIENT_REFUSAL_PREFIX = re.compile(
-    r"^(?:Command failed|subscribe_command\('[^']*'\) failed): "
-)
-
-
-def core_error_message(error: object) -> str:
-    """Core's error text without the prefix the WebSocket client puts on a
-    refused command or subscription (a result's ``error`` or the raised
-    ``HomeAssistantCommandError``)."""
-    return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
-
-
 async def read_or_warn[T](
     read: Awaitable[T], default: T, warnings: list[str], what: str
 ) -> T:
@@ -680,8 +668,7 @@ async def read_or_warn[T](
         return await read
     except HomeAssistantCommandError as err:
         warnings.append(
-            f"Could not read {what}: {core_error_message(err)} "
-            f"(Core code: {err.code or 'none'})"
+            f"Could not read {what}: {err} (Core code: {err.code or 'none'})"
         )
         return default
 

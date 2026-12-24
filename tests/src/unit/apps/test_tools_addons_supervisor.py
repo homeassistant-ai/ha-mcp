@@ -404,8 +404,8 @@ class TestBoundedText:
         body = await rejected_call_body(read(route.client, slug=SLUG))
 
         message = body["error"]["message"]
-        assert message.startswith("Command failed: y")
-        _bounded(message.removeprefix("Command failed: "))
+        assert message.startswith("y")
+        _bounded(message)
 
     async def test_a_huge_plain_text_error_is_bounded(self, app_route: Route) -> None:
         app_route.supervisor.reply("GET", INFO, status=502, text="x" * (TEXT_LIMIT + 1))
@@ -413,7 +413,7 @@ class TestBoundedText:
         body = await rejected_call_body(read(app_route.client, slug=SLUG))
 
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-        _bounded(body["error"]["message"].removeprefix("Command failed: "))
+        _bounded(body["error"]["message"])
 
     async def test_a_huge_reply_that_is_not_an_object_is_bounded(
         self, app_route: Route

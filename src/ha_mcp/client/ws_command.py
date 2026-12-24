@@ -187,7 +187,7 @@ async def render_verdict(ws_client: Any, message: dict[str, Any]) -> dict[str, A
         # A rejection of the command itself: the render exceeded its
         # timeout, or the template/variables failed HA's schema.
         raise TemplateRenderError(
-            str(e).removeprefix("subscribe_command('render_template') failed: "),
+            str(e),
             e.code,
             translation_key=e.translation_key,
             translation_domain=e.translation_domain,

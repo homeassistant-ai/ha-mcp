@@ -20,7 +20,7 @@ from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
 from .core_refusals import core_refusal_fields, refusal_code
-from .helpers import core_error_message, raise_tool_error
+from .helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +226,7 @@ def _raise_save_failure(
     raise_tool_error(
         create_error_response(
             mapped,
-            core_error_message(refusal),
+            str(refusal),
             context={"domain": domain, "path": path, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
@@ -329,7 +329,7 @@ def _raise_import_failure(url: str, refusal: HomeAssistantCommandError) -> NoRet
     raise_tool_error(
         create_error_response(
             refusal_code(refusal),
-            core_error_message(refusal),
+            str(refusal),
             context={"url": url, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
@@ -364,7 +364,7 @@ def _raise_import_save_failure(
             ErrorCode.RESOURCE_ALREADY_EXISTS
             if already_exists
             else ErrorCode.SERVICE_CALL_FAILED,
-            core_error_message(refusal),
+            str(refusal),
             context={"url": url, "path": path, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )

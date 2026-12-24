@@ -27,7 +27,6 @@ from .core_contract import command_payload, integration_commands, transport_keys
 from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
-    core_error_message,
     extract_tool_error_message,
     raise_tool_error,
 )
@@ -589,7 +588,7 @@ async def send_integration_command(
         raise_tool_error(
             create_error_response(
                 refusal_code(refusal),
-                core_error_message(refusal),
+                str(refusal),
                 context={**context, **core_refusal_fields(refusal)},
                 suggestions=await _refusal_suggestions(
                     refusal, list_suggestion, where_to_look

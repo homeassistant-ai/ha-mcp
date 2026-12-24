@@ -38,7 +38,6 @@ from .component_api import (
 )
 from .core_refusals import refusal_code
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
@@ -87,7 +86,7 @@ def _raise_refusal(
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_FAILED if is_config else refusal_code(exc),
-            core_error_message(exc),
+            str(exc),
             context={**context, "ha_error_code": exc.code},
             suggestions=config_suggestions if is_config else None,
         )

@@ -148,6 +148,10 @@ def http_failure_status(error: BaseException) -> int | None:
     return None
 
 
+# Stands in for the text of a refusal that came without one.
+_NO_REASON = "Home Assistant refused the command without giving a reason"
+
+
 class HomeAssistantCommandError(HomeAssistantError):
     """WebSocket command returned success=False.
 
@@ -211,11 +215,11 @@ class HomeAssistantCommandError(HomeAssistantError):
         return fields
 
     @classmethod
-    def from_ws_error(cls, error: Any, prefix: str) -> HomeAssistantCommandError:
-        """Preserve the native fields in a WebSocket refusal."""
+    def from_ws_error(cls, error: Any) -> HomeAssistantCommandError:
+        """Core's refusal in its own words, with the native fields it sent."""
         if not isinstance(error, dict):
-            return cls(f"{prefix}: {error}")
-        message = error.get("message", error)
+            return cls(str(error) or _NO_REASON)
+        message = str(error.get("message", error))
         key, domain, placeholders = (
             error.get(field)
             for field in (
@@ -225,14 +229,14 @@ class HomeAssistantCommandError(HomeAssistantError):
             )
         )
         return cls(
-            f"{prefix}: {message}",
+            message if message.strip() else _NO_REASON,
             error.get("code"),
             translation_key=key if isinstance(key, str) else None,
             translation_domain=domain if isinstance(domain, str) else None,
             translation_placeholders=(
                 placeholders if isinstance(placeholders, dict) else None
             ),
-            empty_error_message=isinstance(message, str) and not message.strip(),
+            empty_error_message=not message.strip(),
         )
 
 

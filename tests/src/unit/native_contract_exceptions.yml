@@ -944,11 +944,6 @@ exceptions:
   symbol: _raise_supervisor_api_failure
   expr: 'create_error_response(ErrorCode.AUTH_INVALID_TOKEN, f"{error_text}. Supervisor rejected the app''s managed token.", context={''endpoint'': endpoint, ''status_code'': 401}, suggestions=[''Restart the ha-mcp app to obtain a fresh Supervisor-managed token'', ''Check Supervisor logs for token validation failures''])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/app_supervisor_calls.py
-  rule: result-prose
-  symbol: _supervisor_rest_failure
-  expr: 'result[''error''] = f''Command failed: {error_text}'''
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/area_messages.py
   rule: refusal
   symbol: validate_cross_kind_params
@@ -1787,7 +1782,7 @@ exceptions:
 - path: src/ha_mcp/tools/core_refusals.py
   rule: result-prose
   symbol: raise_core_refusal
-  expr: 'create_error_response(code or refusal_code(refusal, entity_id), f''{what}: {core_error_message(refusal)}{suffix}'', suggestions=suggestions, context={**context, **core_refusal_fields(refusal)})'
+  expr: 'create_error_response(code or refusal_code(refusal, entity_id), f''{what}: {refusal}{suffix}'', suggestions=suggestions, context={**context, **core_refusal_fields(refusal)})'
   reason: Passes on the refusal Home Assistant gave, after what the tool was doing.
 - path: src/ha_mcp/tools/core_release_analysis.py
   rule: result-prose
@@ -2342,7 +2337,7 @@ exceptions:
 - path: src/ha_mcp/tools/helpers.py
   rule: result-prose
   symbol: read_or_warn
-  expr: 'warnings.append(f"Could not read {what}: {core_error_message(err)} (Core code: {err.code or ''none''})")'
+  expr: 'warnings.append(f"Could not read {what}: {err} (Core code: {err.code or ''none''})")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/history_coverage.py
   rule: result-prose

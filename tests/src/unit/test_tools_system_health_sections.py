@@ -28,7 +28,6 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._command_faults import arrival
@@ -386,7 +385,7 @@ async def test_without_the_health_baseline_config_check_still_returns(
     assert result["baseline_available"] is False
     assert "result" in result["config_check"]
     # Core's refusal of the baseline, not a sentence of the tool's own.
-    reason = core_error_message(refused.value)
+    reason = str(refused.value)
     assert any(reason in w for w in result["warnings"])
     assert not any("baseline unavailable" in w for w in result["warnings"])
 

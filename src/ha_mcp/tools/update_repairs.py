@@ -9,7 +9,7 @@ from ..client.exceptions import (
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .core_refusals import failure_text, refusal_code
-from .helpers import core_error_message, raise_tool_error, validate_identifier_not_empty
+from .helpers import raise_tool_error, validate_identifier_not_empty
 from .integration_flow_steps import (
     FlowOutcome,
     FlowTarget,
@@ -78,7 +78,7 @@ async def set_repairs_ignored(
             results.append(
                 create_error_response(
                     ErrorCode.RESOURCE_NOT_FOUND if unknown else refusal_code(refusal),
-                    core_error_message(refusal),
+                    str(refusal),
                     context={**context, "ha_error_code": refusal.code},
                     suggestions=["Use ha_get_overview() to list Repairs issues"]
                     if unknown

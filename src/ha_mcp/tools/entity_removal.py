@@ -21,7 +21,6 @@ from .component_helper_collections import removal_call, stored_collection_types
 from .config_helpers.listing import listed_items
 from .core_refusals import failure_text, refusal_code
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     ha_error_code_field,
 )
@@ -98,7 +97,7 @@ async def remove_registry_entries(client: Any, entity_ids: list[str]) -> dict[st
                 {
                     "entity_id": eid,
                     "code": refusal_code(refusal, eid).value,
-                    "message": core_error_message(refusal),
+                    "message": str(refusal),
                     **ha_error_code_field(refusal.code),
                 }
             )

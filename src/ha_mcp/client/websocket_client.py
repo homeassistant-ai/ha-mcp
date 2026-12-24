@@ -597,9 +597,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         if response.get("type") == "result" and response.get("success"):
             return message_id
 
-        raise HomeAssistantCommandError.from_ws_error(
-            response.get("error", {}), "subscribe_events failed"
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def unsubscribe_events(self, subscription_id: int) -> None:
         """Release a subscription previously returned by ``subscribe_events``.
@@ -861,9 +859,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             return message_id, queue
 
         self._state.unregister_subscription_queue(message_id)
-        raise HomeAssistantCommandError.from_ws_error(
-            response.get("error", {}), f"subscribe_command({command_type!r}) failed"
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def release_subscription(self, subscription_id: int) -> None:
         """Release a subscription by its command's id, from a ``finally``.

@@ -88,7 +88,7 @@ async def test_cores_refusal_raises_with_its_reason(
         with pytest.raises(HomeAssistantCommandError) as exc:
             await client.subscribe_events(EVENT)
 
-    assert str(exc.value) == "subscribe_events failed: Unauthorized"
+    assert str(exc.value) == "Unauthorized"
     assert exc.value.code == "unauthorized"
 
 

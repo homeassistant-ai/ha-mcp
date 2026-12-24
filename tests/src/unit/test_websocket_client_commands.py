@@ -57,7 +57,7 @@ async def test_a_rejected_command_raises_with_cores_message_and_code(
         with pytest.raises(HomeAssistantCommandError) as exc:
             await client.send_command("no_such/command")
 
-    assert str(exc.value) == "Command failed: Unknown command."
+    assert str(exc.value) == "Unknown command."
     assert exc.value.code == "unknown_command"
 
 

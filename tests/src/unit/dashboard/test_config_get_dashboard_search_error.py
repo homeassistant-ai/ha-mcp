@@ -32,7 +32,6 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools import tools_config_dashboards
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 
 from .._dashboard_search_helpers import SEARCH_URL_PATH, store_dashboard
@@ -131,7 +130,7 @@ class TestGetDashboardListOnlyRefused:
         assert body["success"] is False
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert "dashboard registry" in body["error"]["message"]
-        assert core_error_message(refused.value) in body["error"]["message"]
+        assert str(refused.value) in body["error"]["message"]
         assert body["ha_error_code"] == refused.value.code
         assert body["action"] == "list"
         assert "dashboards" not in body

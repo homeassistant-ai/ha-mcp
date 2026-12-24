@@ -25,7 +25,6 @@ from ..client.rest_client import (
 )
 from ..client.supervisor_client import make_supervisor_httpx_client
 from ..error_wording import (
-    has_command_failed_prefix,
     supervisor_invalid_options,
     supervisor_job_collision,
     supervisor_unserved_endpoint,
@@ -98,8 +97,6 @@ def _supervisor_rest_failure(
             result["_response_data"] = response_data
         return result
 
-    if not has_command_failed_prefix(error_text):
-        result["error"] = f"Command failed: {error_text}"
     return result
 
 
@@ -474,8 +471,6 @@ def _raise_supervisor_api_failure(
                 ],
             )
         )
-    if isinstance(status_code, int) and not has_command_failed_prefix(error_text):
-        error_text = f"Command failed: {error_text}"
     raise HomeAssistantCommandError(
         error_text,
         result.get("error_code") or key,  # Supervisor's own key

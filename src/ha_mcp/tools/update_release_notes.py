@@ -11,7 +11,6 @@ from ..client.exceptions import (
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
-from .helpers import core_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +107,7 @@ async def release_notes_fields(
         if refusal.code not in _NO_NOTES_CODES:
             fields["release_notes_error"] = {
                 "code": refusal.code,
-                "message": core_error_message(refusal),
+                "message": str(refusal),
             }
     else:
         if answer:

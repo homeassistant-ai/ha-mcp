@@ -285,7 +285,7 @@ class TestEntityWithoutRegistryEntry:
         error = error_of(exc_info)
         assert error["code"] == "SERVICE_CALL_FAILED"
         assert "boom" in error["message"]
-        assert error["message"].count("Command failed:") == 1
+        assert "Command failed" not in error["message"]
 
     async def test_a_failed_state_reply_is_not_a_not_found(
         self, hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tools: EntityTools

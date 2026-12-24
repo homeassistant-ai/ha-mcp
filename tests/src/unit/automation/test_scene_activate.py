@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant import config as conf_util
-from homeassistant.components.scene import Scene
+from homeassistant.components.scene import DATA_COMPONENT, Scene
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
@@ -39,6 +39,7 @@ from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._command_faults import registry_lookup_failing
 from .._config_dir_yaml import remove_yaml_only_scenes, setup_scenes, write_config_files
+from .._core_setup import add_test_entry
 from .._receipt_faults import at_entity_wait
 from .._switched_states import set_up_call_action
 from .._tool_errors import error_body, error_of
@@ -339,8 +340,9 @@ async def test_an_unreachable_scene_is_not_reported_as_activated(
     """Core's action tool answers success although it skipped the scene."""
     await set_up_call_action(hass)
     scene = _FarScene()
-    setup_test_component_platform(hass, "scene", [scene])
-    assert await async_setup_component(hass, "scene", {"scene": {"platform": "test"}})
+    setup_test_component_platform(hass, "scene", [scene], from_config_entry=True)
+    assert await async_setup_component(hass, "scene", {})
+    assert await hass.data[DATA_COMPONENT].async_setup_entry(add_test_entry(hass))
     await hass.async_block_till_done()
 
     error = await _refusal(component_core_client, "scene.far")

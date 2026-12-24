@@ -100,7 +100,6 @@ from .dashboard_read_errors import (
     read_failure_code,
 )
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
@@ -1011,8 +1010,7 @@ async def _core_dashboards_list(client: Any) -> list[dict[str, Any]]:
         )
     except HomeAssistantCommandError as refusal:
         raise refusal.reworded(
-            "Failed to read the Home Assistant dashboard registry: "
-            + core_error_message(refusal)
+            "Failed to read the Home Assistant dashboard registry: " + str(refusal)
         ) from refusal
     return rows
 

@@ -23,7 +23,6 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools.helpers import core_error_message
 
 from ._card_definitions_core import CardIndex
 from ._card_definitions_core import card_index as card_index
@@ -335,7 +334,7 @@ class TestBatchActions:
         with pytest.raises(ToolError) as exc_info:
             await manage_updates(core_client, **batch)
 
-        assert core_error_message(refused.value) in error_of(exc_info)["message"]
+        assert str(refused.value) in error_of(exc_info)["message"]
 
     async def test_a_version_on_a_skip_is_refused_by_core(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -887,7 +886,7 @@ class TestInstallTarget:
                 {"type": "ha_mcp_tools/update_installs", "entity_ids": ["update.thing"]}
             )
 
-        assert core_error_message(refused.value) in error_of(exc_info)["message"]
+        assert str(refused.value) in error_of(exc_info)["message"]
         assert update.installs == []
 
     async def test_a_skipped_version_is_still_installed_at_that_version(

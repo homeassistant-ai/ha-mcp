@@ -58,7 +58,6 @@ from .entity_registration import (
     scene_entity_to_activate,
 )
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
@@ -1249,7 +1248,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             )
         except HomeAssistantCommandError as refusal:
             key = refusal.translation_domain == "scene" and refusal.translation_key
-            core = core_error_message(refusal)
+            core = str(refusal)
             if key == "entity_not_scene" and isinstance(
                 target, SceneIdNotAnEntityError
             ):
