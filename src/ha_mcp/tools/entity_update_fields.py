@@ -3,10 +3,9 @@
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_entity_not_found_error, create_error_response
-from .component_api import ask_component, core_tool_answer
-from .core_refusals import failure_warning, raise_core_refusal
+from .core_refusals import raise_core_refusal
 from .entity_registry_reads import NotInRegistry
 from .helpers import clearable_value, raise_tool_error
 
@@ -46,94 +45,6 @@ async def automatic_entity_id(
             )
         )
     return str(automatic)
-
-
-async def check_options(
-    client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
-) -> dict[str, dict[str, Any]]:
-    """Refuse a value the UI's entity settings do not offer, which the component
-    reads from the installed frontend. Returns the options it did not judge; a
-    sensor's are left to :func:`write_sensor_options`."""
-    rest: dict[str, dict[str, Any]] = {}
-    for domain, values in (options or {}).items():
-        verdict = domain != "sensor" and await ask_component(
-            client,
-            "ui_option_check",
-            entity_id=entity_id,
-            domain=domain,
-            options=values,
-        )
-        if verdict and verdict["refusal"]:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    verdict["refusal"],
-                    context={"entity_id": entity_id, "options": {domain: values}},
-                )
-            )
-        checked = verdict["checked"] if verdict else []
-        if left := {key: v for key, v in values.items() if key not in checked}:
-            rest[domain] = left
-    return rest
-
-
-async def write_sensor_options(
-    client: Any,
-    entity_id: str,
-    options: dict[str, dict[str, Any]] | None,
-    updates_made: list[str],
-) -> dict[str, dict[str, Any]]:
-    """The sensor options Core's own settings tool wrote, which the component
-    calls; what that tool refuses raises before anything is written. Empty when
-    there are none, or no component to call it."""
-    sensor = (options or {}).get("sensor")
-    if not sensor:
-        return {}
-    reply = await ask_component(
-        client, "sensor_options", entity_id=entity_id, options=sensor
-    )
-    if reply is None:
-        return {}
-    if not reply["registered"]:
-        details = reply["error"].get("error_text")
-        raise_tool_error(create_entity_not_found_error(entity_id, details=details))
-    core_tool_answer(reply)
-    updates_made.append(f"options[sensor]={sensor}")
-    return {"sensor": sensor}
-
-
-async def read_options_back(
-    client: Any, entity_id: str, options: dict[str, dict[str, Any]]
-) -> dict[str, Any]:
-    """What the entity's state says of stored options: ``options_not_applied``
-    with what it shows instead, and ``options_not_checked`` for those it does
-    not show.
-
-    ``config/entity_registry/update`` stores any option, and the entity decides
-    whether it can use one, such as a unit it cannot convert to. A state Core
-    restored for an entity that is not loaded still shows the old options, so it
-    counts as showing none. A state that cannot be read, or that a disabled
-    entity does not have, is a warning: the options are stored.
-    """
-    if not options:
-        return {}
-    try:
-        shown = (await client.get_entity_state(entity_id))["attributes"]
-    except HomeAssistantError as unread:
-        what = "The options were stored, but reading what the entity shows failed"
-        return {"warnings": [failure_warning(what, unread)]}
-    if shown.get("restored"):
-        shown = {}
-    result: dict[str, Any] = {}
-    for domain, values in options.items():
-        given = {key: value for key, value in values.items() if value is not None}
-        if ignored := {
-            k: shown[k] for k in given if shown.get(k, given[k]) != given[k]
-        }:
-            result.setdefault("options_not_applied", {})[domain] = ignored
-        if unseen := [key for key in given if key not in shown]:
-            result.setdefault("options_not_checked", {})[domain] = unseen
-    return result
 
 
 def reject_name_with_use_device_name(

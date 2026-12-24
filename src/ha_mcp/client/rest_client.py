@@ -1589,7 +1589,6 @@ class HomeAssistantClient:
 
     async def list_config_subentries(self, entry_id: str) -> list[dict[str, Any]]:
         """List subentries for a config entry."""
-        logger.debug("Listing config subentries for entry: %s", entry_id)
         rows: list[dict[str, Any]] = await self.run_ws_command(
             {"type": "config_entries/subentries/list", "entry_id": entry_id}
         )
@@ -1630,8 +1629,7 @@ class HomeAssistantClient:
             entry's connection settings and credentials are not in it.
 
         Raises:
-            HomeAssistantAPIError: 404 if not found.
-            HomeAssistantCommandError: Core's other refusals.
+            HomeAssistantAPIError: 404 if not found; else HomeAssistantCommandError.
         """
         from .config_entry_read import read_config_entry
 
