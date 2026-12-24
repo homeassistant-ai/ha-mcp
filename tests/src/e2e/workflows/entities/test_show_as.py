@@ -311,20 +311,16 @@ class TestShowAsOnIntegrationEntity:
                         {"entity_id": self.TARGET, "device_class": restore_dc},
                     )
                 with cleanup.step():
-                    # Restore the sensor sub-options to their pre-test value so any
-                    # demo-platform default we overwrote is put back intact. Skip the
-                    # round-trip when there was nothing captured — sending an empty
-                    # sub-dict would otherwise emit a no-op options={"sensor": {}} call.
-                    if original_sensor_options:
-                        await MCPAssertions(mcp_client).call_tool_success(
-                            "ha_set_entity",
-                            {
-                                "entity_id": self.TARGET,
-                                "options": {
-                                    "sensor": {
-                                        "display_precision": None,
-                                        **original_sensor_options,
-                                    }
-                                },
+                    # Put the sensor options back to their pre-test value.
+                    await MCPAssertions(mcp_client).call_tool_success(
+                        "ha_set_entity",
+                        {
+                            "entity_id": self.TARGET,
+                            "options": {
+                                "sensor": {
+                                    "display_precision": None,
+                                    **original_sensor_options,
+                                }
                             },
-                        )
+                        },
+                    )

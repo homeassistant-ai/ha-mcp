@@ -1,4 +1,4 @@
-"""What Core stores and accepts for an entity's settings, read in process.
+"""An entity's settings in Core, read, checked and written in process.
 
 ``ha_mcp_tools/exposure_settings`` returns Core's assistants with their
 "expose new entities" flag and Core's exposure settings of single entities:
@@ -38,7 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _EDITOR = "src/panels/config/entities/entity-registry-settings-editor.ts"
 _EDITOR_JS = r"""
-var __editor = null, __saved = null;
+var __editor = null, __saved = null, __selects = [], __failed = null;
 function __openEditor(p) {
   var key = function (k) { return k; };
   var hass = { states: p.states, devices: p.devices, areas: p.areas, entities: {}, floors: {}, labels: {},
@@ -56,8 +56,14 @@ function __openEditor(p) {
   var app = document.createElement('home-assistant');
   document.body.appendChild(app);
   __editor = document.createElement('entity-registry-settings-editor');
-  // Older editors call Core through hass, newer ones through api.
-  __editor.hass = __editor.api = hass;
+  __editor.hass = hass;
+  // From frontend 20261223 the editor asks for its inputs instead: groups named
+  // hass..., each some of hass's fields, or one field by its name.
+  __editor.addEventListener('context-request', function (event) {
+    var name = String(event.context);
+    if (name in hass) event.callback(hass[name], function () {});
+    else if (name.indexOf('hass') === 0) event.callback(hass, function () {});
+  });
   __editor.entry = p.entry;
   app.attachShadow({ mode: 'open' }).appendChild(__editor);
 }
@@ -76,16 +82,18 @@ function __bound(result, out) {
   return out;
 }
 // Each select is set to a mark; the save message says which option holds it.
-function __offered() {
-  var selects = __bound(__editor.render(), []).filter(function (e) {
+function __save() {
+  __selects = __bound(__editor.render(), []).filter(function (e) {
     return Array.isArray(e['.options']) && typeof e['@selected'] === 'function'; });
-  selects.forEach(function (s, i) {
+  __selects.forEach(function (s, i) {
     s['@selected'].call(__editor, { detail: { value: 'ha-mcp-' + i } }); });
-  __editor.updateEntry().catch(function () {});
-  if (!__saved) throw new Error('the editor saved nothing');
+  __editor.updateEntry().catch(function (e) { __failed = String(e); });
+}
+function __offered() {
+  if (!__saved) throw new Error(__failed || 'the editor saved nothing');
   var offered = {}, options = __saved.options || {};
   Object.keys(options).forEach(function (key) {
-    selects.forEach(function (s, i) {
+    __selects.forEach(function (s, i) {
       if (options[key] === 'ha-mcp-' + i) offered[key] = s['.options'].map(function (o) {
         return o && typeof o === 'object' ? o.value : o; }); }); });
   return { domain: __saved.options_domain || null, offered: offered };
@@ -141,8 +149,9 @@ async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     entry, which it refuses too.
 
     The tool also takes the entry's other settings, so the options are first
-    held to the part of its own schema for a sensor's. One the entry stores
-    already, like the precision Core suggests, may be sent back unchanged."""
+    held to the part of its own schema for a sensor's. Of those it does not
+    take, one the entry stores already, like the precision Core suggests, may be
+    sent back unchanged, and null drops it."""
     import probatio
     from homeassistant.components.config.llm import (
         _SENSOR_OPTIONS,
@@ -158,8 +167,11 @@ async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     options = {
         key: value
         for key, value in msg["options"].items()
-        if key in _SENSOR_OPTIONS or key not in stored or stored[key] != value
+        if key in _SENSOR_OPTIONS
+        or key not in stored
+        or value not in (None, stored[key])
     }
+    dropped = [k for k in stored if k in msg["options"] and msg["options"][k] is None]
     schema = UpdateEntitySettingsTool.parameters.schema.items()
     try:
         probatio.Schema({k: v for k, v in schema if str(k) in _SENSOR_OPTIONS})(options)
@@ -174,6 +186,12 @@ async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
         )
     reply = {"ok": ok, "answer" if ok else "error": answer, "registered": bool(entry)}
     if ok and (saved := registry.async_get(entity_id)):
+        left = dict(saved.options.get("sensor", {}))
+        if dropped and any(key in left for key in dropped):
+            kept = {k: v for k, v in left.items() if k not in dropped}
+            saved = registry.async_update_entity_options(
+                entity_id, "sensor", kept or None
+            )
         reply["entity_entry"] = saved.extended_dict
     return reply
 
@@ -191,8 +209,8 @@ def offered_by_ui(
     build: FrontendBuild, data: dict[str, Any], core: Callable[[str], str]
 ) -> dict[str, Any]:
     """``{domain, offered: {option: [values]}}``: the selects the entity settings
-    editor of ``build`` shows for ``data`` (``entry`` and, of what the browser holds, its state, device and
-    area); ``core`` answers what the editor asks Core."""
+    editor of ``build`` shows for ``data`` (``entry`` and, of what the browser
+    holds, its state, device and area); ``core`` answers what it asks Core."""
     page = FrontendPage(build)
     try:
         modules = page._start(
@@ -202,8 +220,9 @@ def offered_by_ui(
         page._run("eval", _EDITOR_JS)
         page._run("require", modules["editor"])
         page._settle_page()
-        page._run("call", {"name": "__openEditor", "argument": data})
-        page._settle_page()
+        for step, argument in (("__openEditor", data), ("__save", None)):
+            page._run("call", {"name": step, "argument": argument})
+            page._settle_page()
         offered: dict[str, Any] = page._run(
             "call", {"name": "__offered", "argument": None}
         )
@@ -214,10 +233,10 @@ def offered_by_ui(
 
 async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """``{refusal, checked: [keys], save}`` for the options of ``domain``. Where
-    the editor has selects for them, an option or value it does not offer is
-    refused, but for an option the entry already stores. It has no opinion on a
-    domain it shows none for, nor on an entity without a state or a registry
-    entry. ``save`` is what to store: Core's update replaces the options of a
+    the editor has selects for them, a value it does not offer is refused, and an
+    option it lacks, unless the entry already stores one by that name. It has no
+    opinion on a domain it shows none for, nor on an entity without a state or a
+    registry entry. ``save`` is what to store: Core's update replaces the options of a
     domain, so it holds the stored ones too, as the UI sends them back; null
     drops one and no options at all clear them."""
     from homeassistant.exceptions import HomeAssistantError
@@ -236,22 +255,26 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     if not given or entry is None or state is None or entry.domain != domain:
         return {"refusal": None, "checked": [], "save": save}
 
+    unread: list[str] = []
+
     async def ask(message: dict[str, Any]) -> Any:
-        # The editor's own lists; it may read nothing else through this.
-        if not message["type"].endswith("convertible_units"):
-            return None
         handler, _ = hass.data["websocket_api"][message["type"]]
         answer = _Answer()
         handler(hass, answer, {"id": 1, **message})
         return answer.result
 
-    def core(message: str) -> str:
-        asked = asyncio.run_coroutine_threadsafe(ask(json.loads(message)), hass.loop)
+    def core(sent: str) -> str:
+        message = json.loads(sent)
+        # The editor's own lists; it may read nothing else through this.
+        if not message["type"].endswith("convertible_units"):
+            return "null"
+        asked = asyncio.run_coroutine_threadsafe(ask(message), hass.loop)
         try:
             return json.dumps(asked.result(cd.CARD_WORK_SECONDS))
         except Exception:
-            # QuickJS cannot carry it; the editor's request is then rejected.
-            _LOGGER.warning("Core did not answer %s", message, exc_info=True)
+            # QuickJS cannot carry it: the page gets no answer, the caller an error.
+            _LOGGER.warning("Core did not answer %s", sent, exc_info=True)
+            unread.append(message["type"])
             return "null"
 
     device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
@@ -268,14 +291,20 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
         else {},
         "areas": areas,
     }
-    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_frontend_build(hass)
-        try:
+    try:
+        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+            build = await cd.async_frontend_build(hass)
             ui = await hass.async_add_executor_job(offered_by_ui, build, data, core)
-        except ValueError as err:
-            raise HomeAssistantError(
-                f"The installed frontend's entity settings did not open: {err}"
-            ) from err
+    except (ValueError, TimeoutError) as err:
+        raise HomeAssistantError(
+            "The installed frontend's entity settings did not open, so nothing was "
+            f"changed: {str(err) or 'they took too long'}"
+        ) from err
+    if unread:
+        raise HomeAssistantError(
+            f"Home Assistant did not answer {unread[0]}, which its entity settings "
+            "read, so nothing was changed"
+        )
     offered = ui["offered"] if ui["domain"] == domain else {}
     checked = [key for key in given if key in offered]
     refused = [

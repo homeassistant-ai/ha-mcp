@@ -17,6 +17,7 @@ from homeassistant.components.config import view as config_view
 from homeassistant.core import HomeAssistant
 from homeassistant.util.yaml import dump
 
+from custom_components.ha_mcp_tools.blueprint_take_control import take_control
 from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_manager import get_backup_manager
@@ -24,6 +25,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
+from .._card_definitions_core import real_definitions
 from .._config_dir_yaml import setup_from_configuration, write_config_files
 from .._tool_errors import error_of
 
@@ -179,6 +181,12 @@ async def test_a_frontend_without_the_editor_is_an_error_not_a_guess(
 
     assert "Take control did not run" in error_of(exc)["message"]
     upsert.assert_not_awaited()
+
+
+def test_an_editor_that_shows_an_error_is_one() -> None:
+    """The editor shows it as a toast and keeps the blueprint config."""
+    with pytest.raises(ValueError, match="path"):
+        take_control(real_definitions(), "automation", {"alias": "x"}, {})
 
 
 async def test_response_names_the_blueprint_it_detached_from(

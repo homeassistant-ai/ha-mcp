@@ -86,9 +86,9 @@ def take_control(
 async def _blueprint_take_control(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_frontend_build(hass)
-        try:
+    try:
+        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+            build = await cd.async_frontend_build(hass)
             config = await hass.async_add_executor_job(
                 take_control,
                 build,
@@ -96,10 +96,11 @@ async def _blueprint_take_control(
                 msg["config"],
                 msg["substituted_config"],
             )
-        except ValueError as err:
-            raise HomeAssistantError(
-                f"The installed frontend's Take control did not run: {err}"
-            ) from err
+    except (ValueError, TimeoutError) as err:
+        raise HomeAssistantError(
+            "The installed frontend's Take control did not run, so nothing was "
+            f"changed: {str(err) or 'it took too long'}"
+        ) from err
     return {"config": config}
 
 

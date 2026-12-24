@@ -585,8 +585,8 @@ class AutomationConfigTools:
         automation; to change an input value, update 'use_blueprint.input'
         instead. Home Assistant can still count the automation as a user of the
         blueprint, and refuse to delete that one, while its config runs exactly
-        as the blueprint's did: until the automation is edited or removed (a
-        reload does not clear it). The response names the blueprint in
+        as the blueprint's did: until it is edited or removed or Home Assistant
+        restarts, not on a reload. The response names the blueprint in
         `took_control_of_blueprint`. To preview the rendering without writing
         anything, use ha_manage_blueprints(action="substitute", path=..., input=...).
         """

@@ -1120,27 +1120,31 @@ class TestBlueprintManagement:
                     "entity_id": automation_id,
                     "take_control_of_blueprint": True,
                 }
-                if not component_surface_available():
+                if component_surface_available():
+                    took = await mcp.call_tool_success(
+                        "ha_config_set_automation", convert
+                    )
+                    assert took["took_control_of_blueprint"] == path, took
+
+                    fetched = await mcp.call_tool_success(
+                        "ha_config_get_automation", {"entity_id": automation_id}
+                    )
+                    config = fetched["config"]
+                    assert "use_blueprint" not in config, (
+                        f"the automation must no longer reference the blueprint: {config}"
+                    )
+                    assert config["alias"] == alias, config
+                    assert config["description"] == "must survive the conversion", (
+                        config
+                    )
+                    actions = config.get("actions") or config.get("action")
+                    assert actions, config
+                    assert actions[0]["target"]["entity_id"] == _STABLE_ENTITY, config
+                else:
                     refused = await mcp.call_tool_failure(
                         "ha_config_set_automation", convert
                     )
                     assert refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-                    return
-                took = await mcp.call_tool_success("ha_config_set_automation", convert)
-                assert took["took_control_of_blueprint"] == path, took
-
-                fetched = await mcp.call_tool_success(
-                    "ha_config_get_automation", {"entity_id": automation_id}
-                )
-                config = fetched["config"]
-                assert "use_blueprint" not in config, (
-                    f"the automation must no longer reference the blueprint: {config}"
-                )
-                assert config["alias"] == alias, config
-                assert config["description"] == "must survive the conversion", config
-                actions = config.get("actions") or config.get("action")
-                assert actions, config
-                assert actions[0]["target"]["entity_id"] == _STABLE_ENTITY, config
 
                 await mcp.call_tool_success(
                     "ha_config_remove_automation", {"entity_id": automation_id}

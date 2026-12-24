@@ -1629,7 +1629,7 @@ class HomeAssistantClient:
             entry's connection settings and credentials are not in it.
 
         Raises:
-            HomeAssistantAPIError: 404 if not found; else HomeAssistantCommandError.
+            HomeAssistantAPIError: with status 404 only when it is not found.
         """
         from .config_entry_read import read_config_entry
 

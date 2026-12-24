@@ -612,6 +612,7 @@ async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
         return search_definitions.search.use(time.monotonic() + 30, lambda page: page)
 
     before = current()
+    find(hass.states.async_all()[:1], 30)  # loads the translations
     # A fast runner needs about half a second for all of them.
     with pytest.raises(TimeoutError):
         find(hass.states.async_all(), 0.1)

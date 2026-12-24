@@ -615,8 +615,8 @@ class ConfigScriptTools:
         to change an input value, update 'use_blueprint.input' instead. Home
         Assistant can still count the script as a user of the blueprint, and
         refuse to delete that one, while its config runs exactly as the
-        blueprint's did: until the script is edited or removed. To preview the
-        rendering without writing anything, use ha_manage_blueprints(action="substitute", domain="script", path=..., input=...).
+        blueprint's did: until it is edited or removed or Home Assistant restarts.
+        To preview the rendering without writing, use ha_manage_blueprints(action="substitute", domain="script", path=..., input=...).
         """
         bp_warnings: BestPracticeCheckResult = BestPracticeCheckResult()
         try:

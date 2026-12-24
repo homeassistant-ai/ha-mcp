@@ -926,9 +926,10 @@ class EntityTools:
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
                     'e.g. {"sensor": {"display_precision": 2}}. The other options of the '
-                    "domain are kept; null clears one (without the ha_mcp_tools component "
-                    "a non-empty dict replaces them all). A value the UI does not "
-                    "offer is refused with the ones it does. One stored unchecked that "
+                    "domain are kept, null clears one and {} clears them all; a value the "
+                    "UI does not offer is refused with the ones it does. Without the "
+                    "ha_mcp_tools component the dict replaces them all, unchecked. One "
+                    "stored unchecked that "
                     "the entity does not use is in options_not_applied with what it "
                     "shows; options_not_checked names those nothing could confirm. "
                     "For 'Show As' use device_class; for voice-assistant exposure use "

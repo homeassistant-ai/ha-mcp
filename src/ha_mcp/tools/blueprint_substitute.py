@@ -2,10 +2,11 @@
 
 ``blueprint/substitute`` is the single core command behind two user-facing
 shapes: ``ha_manage_blueprints(action="substitute")``, which returns the
-rendered config and writes nothing, and ``ha_config_set_automation(
-take_control_of_blueprint=True)``, which renders an existing blueprint
-automation and saves the result over itself. Both go through here so the
-frame and the failure classification stay identical.
+rendered config and writes nothing, and ``take_control_of_blueprint=True`` of
+``ha_config_set_automation`` and ``ha_config_set_script``, which has the
+installed frontend's editor take control of an existing one with its rendering
+and saves the result over it. Both go through here so the frame and the failure
+classification stay identical.
 """
 
 from __future__ import annotations
@@ -244,7 +245,7 @@ def validate_write_modes(
                     ),
                     (
                         "Preview the rendering with ha_manage_blueprints"
-                        f'(action="substitute", domain="{domain}") if you only '
+                        f'(action="substitute", domain="{domain}", path=..., input=...) if you only '
                         "want to see it"
                     ),
                 ],
