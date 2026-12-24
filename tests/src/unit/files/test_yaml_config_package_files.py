@@ -353,3 +353,16 @@ async def test_a_package_file_home_assistant_loads_is_written(
     assert (await _loaded(hass, "packages/lights.yaml"))["script"] == yaml.safe_load(
         SCRIPT
     )
+
+
+async def test_a_labelled_key_names_the_helper_of_its_domain(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    """Core reads ``utility_meter 2`` as ``utility_meter``, which has a helper."""
+    result = await tool.ha_config_set_yaml(
+        yaml_path="utility_meter 2",
+        action="add",
+        content="power:\n  source: sensor.power\n",
+    )
+
+    assert result["helper_equivalent"] == "utility_meter"

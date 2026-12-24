@@ -10,10 +10,14 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.frontend import VALUE_NO_THEME
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandNotSent
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_themes import ThemesTools
 
@@ -84,30 +88,22 @@ class TestManageThemeList:
 
         assert result["success"] is True
         data = result["data"]
-        assert data["themes"] == ["iceberg", "nord"]
-        assert data["count"] == 2
+        assert set(data["themes"]) == {"iceberg", "nord"}
         assert data["default_theme"] == "nord"
         assert data["default_dark_theme"] == "iceberg"
 
-    async def test_list_shows_which_modes_a_theme_declares(
+    async def test_list_returns_each_themes_definition_as_core_holds_it(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
     ) -> None:
-        """Without the modes a caller cannot tell which theme has a dark variant."""
-        await _set_up_frontend(
-            hass,
-            tmp_path,
-            themes={
-                **_THEMES,
-                "both": {"modes": {"light": {"a": "b"}, "dark": {"a": "c"}}},
-            },
-        )
+        """The list is Core's own answer, whole: a theme's variables and its
+        dark block are there, not only its name."""
+        await _set_up_frontend(hass, tmp_path)
 
         result = await ThemesTools(core_client).ha_manage_theme(action="list")
 
-        assert result["data"]["modes"] == {
-            "both": ["dark", "light"],
-            "nord": ["dark"],
-        }
+        assert result["data"] == await _core_defaults(core_client)
+        nord = result["data"]["themes"]["nord"]
+        assert nord["modes"]["dark"]["primary-color"] == "#88c0d0"
 
     async def test_list_with_no_themes_installed(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
@@ -117,8 +113,7 @@ class TestManageThemeList:
         result = await ThemesTools(core_client).ha_manage_theme(action="list")
 
         assert result["success"] is True
-        assert result["data"]["themes"] == []
-        assert result["data"]["count"] == 0
+        assert result["data"]["themes"] == {}
 
     async def test_list_refused_by_core_raises_tool_error(
         self, core_client: HomeAssistantClient
@@ -130,6 +125,88 @@ class TestManageThemeList:
         assert payload["success"] is False
         assert "Failed to list themes" in payload["error"]["message"]
         assert "Unknown command" in payload["error"]["message"]
+
+
+class TestManageThemeNoThemeName:
+    """action='list' passes on Core's theme name for no theme."""
+
+    async def test_the_listed_name_clears_the_dark_default(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        tmp_path: Path,
+    ) -> None:
+        """Without it a caller cannot learn how to undo a dark default."""
+        await _set_up_frontend(hass, tmp_path)
+        tools = ThemesTools(component_core_client)
+        await tools.ha_manage_theme(action="set", theme_name_dark="nord")
+
+        listed = await tools.ha_manage_theme(action="list")
+        result = await tools.ha_manage_theme(
+            action="set", theme_name_dark=listed["value_no_theme"]
+        )
+
+        assert "warnings" not in listed
+        assert result["data"]["default_dark_theme"] is None
+
+    async def test_the_name_is_the_running_cores_own(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A Core that renames the value is followed, not contradicted."""
+        await _set_up_frontend(hass, tmp_path)
+        monkeypatch.setattr(
+            "homeassistant.components.frontend.VALUE_NO_THEME", "renamed"
+        )
+
+        result = await ThemesTools(component_core_client).ha_manage_theme(action="list")
+
+        assert result["value_no_theme"] == "renamed"
+
+    async def test_without_the_component_the_list_says_the_name_needs_it(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+    ) -> None:
+        await _set_up_frontend(hass, tmp_path)
+
+        result = await ThemesTools(core_client).ha_manage_theme(action="list")
+
+        assert "value_no_theme" not in result
+        (warning,) = result["warnings"]
+        assert "value_no_theme" in warning
+        assert COMPONENT_INSTALL_HINT in warning
+
+    async def test_a_non_admin_still_gets_the_themes(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        read_only_client: HomeAssistantClient,
+        tmp_path: Path,
+    ) -> None:
+        """The component refuses a non-admin; Core's theme list does not."""
+        await _set_up_frontend(hass, tmp_path)
+
+        result = await ThemesTools(read_only_client).ha_manage_theme(action="list")
+
+        assert set(result["data"]["themes"]) == set(_THEMES)
+        assert "value_no_theme" in result["warnings"][0]
+
+    async def test_a_starting_component_does_not_hide_the_themes(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+    ) -> None:
+        """An enabled entry whose commands Core has not registered yet."""
+        await _set_up_frontend(hass, tmp_path)
+        assert await async_setup_component(hass, "config", {})
+        MockConfigEntry(
+            domain="ha_mcp_tools", state=ConfigEntryState.SETUP_IN_PROGRESS
+        ).add_to_hass(hass)
+
+        result = await ThemesTools(core_client).ha_manage_theme(action="list")
+
+        assert set(result["data"]["themes"]) == set(_THEMES)
+        assert "still starting" in result["warnings"][0]
 
 
 class TestManageThemeSet:
@@ -181,14 +258,15 @@ class TestManageThemeSet:
     async def test_set_reports_the_default_core_stored_not_the_name_sent(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
     ) -> None:
-        """Core stores 'none' as no dark override; the result is what Core holds."""
+        """Core stores its no-theme name as no dark override; the result is what
+        Core holds."""
         await _set_up_frontend(hass, tmp_path)
         await hass.services.async_call(
             "frontend", "set_theme", {"name_dark": "nord"}, blocking=True
         )
 
         result = await ThemesTools(core_client).ha_manage_theme(
-            action="set", theme_name_dark="none"
+            action="set", theme_name_dark=VALUE_NO_THEME
         )
 
         assert result["data"]["default_dark_theme"] is None

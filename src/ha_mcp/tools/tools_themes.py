@@ -22,17 +22,27 @@ from ..client.rest_client import (
 from ..error_wording import service_call_unauthorized
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
+from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_api import (
+    ComponentDiscoveryError,
+    ask_component,
+    get_component_caps,
+)
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
+    tool_error_code,
 )
 from .tool_hints import write_hints
-from .util_helpers import summarize_theme_listing, websocket_error_message
+from .util_helpers import websocket_error_message
 
 ThemeAction = Literal["list", "set", "get_engine_theme", "set_engine_theme"]
+
+_WITHOUT_NO_THEME = "Core's theme name for no theme (value_no_theme) is not listed"
 
 
 class ThemesTools:
@@ -175,7 +185,8 @@ class ThemesTools:
         return {"success": True, "data": {"theme": value}}
 
     async def _list_themes(self) -> dict[str, Any]:
-        """Fetch installed theme names and defaults via websocket."""
+        """Core's ``frontend/get_themes`` answer, whole: every theme with its
+        definition, and the defaults."""
         result = await self._client.send_websocket_message(
             {"type": "frontend/get_themes"}
         )
@@ -188,7 +199,32 @@ class ThemesTools:
                     context={"action": "list"},
                 )
             )
-        return summarize_theme_listing(result.get("result") or {})
+        return dict(result.get("result") or {})
+
+    async def _list_with_no_theme_name(self) -> dict[str, Any]:
+        """Core's themes, and beside them its name for no theme, which only the
+        component can read (``theme_values.py``)."""
+        response: dict[str, Any] = {"success": True, "data": await self._list_themes()}
+        try:
+            caps = await get_component_caps(self._client, strict=True)
+            values = await ask_component(self._client, "theme_values")
+        except (ToolError, ComponentDiscoveryError) as exc:
+            if (
+                isinstance(exc, ToolError)
+                and tool_error_code(exc) != ErrorCode.COMPONENT_STARTING
+            ):
+                raise
+            # Core has answered with the themes; only the name is missing.
+            reason = extract_tool_error_message(str(exc))
+            response["warnings"] = [
+                component_unasked_warning(reason, _WITHOUT_NO_THEME)
+            ]
+            return response
+        if values is None:
+            response["warnings"] = [component_unusable_warning(caps, _WITHOUT_NO_THEME)]
+        else:
+            response["value_no_theme"] = values["value_no_theme"]
+        return response
 
     async def _set_theme(
         self, theme_name: str | None, theme_name_dark: str | None
@@ -263,8 +299,8 @@ class ThemesTools:
         return {
             "success": True,
             "data": {
-                "default_theme": listing["default_theme"],
-                "default_dark_theme": listing["default_dark_theme"],
+                "default_theme": listing.get("default_theme"),
+                "default_dark_theme": listing.get("default_dark_theme"),
             },
         }
 
@@ -307,8 +343,8 @@ class ThemesTools:
             Field(
                 description=(
                     "action='set': the dark-mode default theme, sent as "
-                    "frontend.set_theme's 'name_dark'; 'none' removes the "
-                    "dark-mode override."
+                    "frontend.set_theme's 'name_dark'. For no dark theme, send "
+                    "the value_no_theme that action='list' returns."
                 ),
                 default=None,
             ),
@@ -361,8 +397,9 @@ class ThemesTools:
         reload themes after the edit. After any other change to theme files,
         ha_reload_core(target='themes') loads them.
 
-        When to use: action='list' discovers installed theme names, the modes
-        each theme declares and the current defaults; action='set' selects
+        When to use: action='list' returns Home Assistant's installed themes,
+        each with its definition, the current defaults and value_no_theme, Home
+        Assistant's theme name for no theme; action='set' selects
         the backend default theme, the dark-mode one, or both in one call,
         and returns the defaults Home Assistant then holds. Home Assistant
         describes frontend.set_theme's fields in
@@ -399,7 +436,7 @@ class ThemesTools:
         """
         try:
             if action == "list":
-                return {"success": True, "data": await self._list_themes()}
+                return await self._list_with_no_theme_name()
 
             if action == "get_engine_theme":
                 return await self._get_engine_theme()
