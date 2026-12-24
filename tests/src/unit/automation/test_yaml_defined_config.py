@@ -92,6 +92,12 @@ _FILES = {
         "        event_data:\n"
         "          level: 5\n"
     ),
+    "packages/broken.yaml": (
+        "automation:\n"
+        "  - alias: Broken No Id\n"
+        "    use_blueprint:\n"
+        "      path: homeassistant/gone.yaml\n"
+    ),
     "automations/office.yaml": (
         "- id: office_lights\n"
         "  alias: Office Lights\n"
@@ -229,15 +235,46 @@ class TestRead:
         assert result["config"]["actions"] == [{"event": "no_id_only"}]
         assert result["source"]["kind"] == "yaml"
         assert result["entity"] is None
+        if routing == "component":
+            assert result["references"]["entities"] == []
 
-    async def test_blueprint_automation_names_its_own_file_not_the_blueprints(
+    async def test_automation_without_an_id_that_failed_to_load_says_so(
         self, automations: AutomationConfigTools
     ) -> None:
+        """Its references hold only the blueprint, which looked complete."""
+        result = await automations.ha_config_get_automation(
+            entity_id="automation.broken_no_id"
+        )
+
+        assert "homeassistant/gone.yaml" in str(result["references"])
+        assert any("only the blueprint" in warning for warning in result["warnings"])
+
+    async def test_blueprint_automation_reads_as_written_from_its_own_file(
+        self, automations: AutomationConfigTools
+    ) -> None:
+        """A package automation on a blueprint reads as it is written, with its
+        ``use_blueprint`` inputs, as Core's own ``automation__get_config``
+        returns it; it came back as the blueprint's expanded triggers and
+        actions, its inputs gone."""
         result = await automations.ha_config_get_automation(
             entity_id="automation.packaged_motion"
         )
 
-        assert result["source"]["file"] == "packages/night.yaml"
+        assert result["config"] == {
+            "id": "packaged_motion",
+            "alias": "Packaged Motion",
+            "use_blueprint": {
+                "path": "homeassistant/motion_light.yaml",
+                "input": {
+                    "motion_entity": "binary_sensor.hall",
+                    "light_target": {"entity_id": "light.hall"},
+                },
+            },
+        }
+        assert (result["source"]["file"], result["source"]["line"]) == (
+            "packages/night.yaml",
+            14,
+        )
         assert result["references"]["blueprint"] == "homeassistant/motion_light.yaml"
 
     async def test_secret_value_is_not_returned(

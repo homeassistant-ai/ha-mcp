@@ -504,6 +504,49 @@ async def test_references_are_absent_while_the_automation_is_not_loaded(
     assert got["references"] is None
 
 
+async def test_lookup_answers_for_an_automation_written_without_an_id(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """An automation written without an ``id`` has no registry row. The lookup
+    answered nothing for it, though Core holds its entity and reads what it
+    references."""
+    await _load(
+        hass,
+        {
+            "alias": "no id",
+            "triggers": [],
+            "actions": [
+                {"action": "light.turn_on", "target": {"entity_id": "light.porch"}}
+            ],
+        },
+    )
+
+    got = await _command(component_ws, action="lookup", entity_id="automation.no_id")
+
+    assert (got["found"], got["entity"]) == (False, None)
+    assert got["loaded"] is True
+    assert got["validation"] is None
+    assert got["references"]["entities"] == ["light.porch"]
+
+
+async def test_a_blueprint_automation_that_failed_to_load_keeps_its_blueprint(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Core still names the blueprint of an automation whose inputs made it
+    fail; with all references dropped, the blueprint appeared nowhere."""
+    inputs = {**_MORNING["use_blueprint"]["input"], "motion": "not an entity id"}
+    await _load(
+        hass,
+        {**_MORNING, "use_blueprint": {"path": _BLUEPRINT_PATH, "input": inputs}},
+    )
+
+    got = await _command(component_ws, action="lookup", entity_id=MORNING)
+
+    assert got["loaded"] is False
+    assert got["validation"] is not None
+    assert got["references"] == {"blueprint": _BLUEPRINT_PATH}
+
+
 # --- lookup of a script -------------------------------------------------------
 
 _SCRIPT_BLUEPRINT_PATH = "ha_mcp_test/flash.yaml"
@@ -569,7 +612,8 @@ async def test_a_script_lookup_reports_the_validation_issue_core_filed(
     issue_registry: ir.IssueRegistry,
 ) -> None:
     """A blueprint script missing a required input fails to load; Core files
-    a repair issue for it under the script domain."""
+    a repair issue for it under the script domain and still names its
+    blueprint."""
     await _load_scripts(
         hass, {"flash": {"use_blueprint": {"path": _SCRIPT_BLUEPRINT_PATH}}}
     )
@@ -589,7 +633,7 @@ async def test_a_script_lookup_reports_the_validation_issue_core_filed(
         "error": issue.translation_placeholders["error"],
     }
     assert got["loaded"] is False
-    assert got["references"] is None
+    assert got["references"] == {"blueprint": _SCRIPT_BLUEPRINT_PATH}
 
 
 async def test_a_script_lookup_does_not_answer_for_an_automation(
