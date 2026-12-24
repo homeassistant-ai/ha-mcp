@@ -132,6 +132,26 @@ async def test_core_refuses_an_unknown_area_before_the_label_is_created(
     assert not label_registry.labels
 
 
+async def test_the_label_goes_to_the_area_core_found(
+    hass: HomeAssistant,
+    config_commands: None,
+    component_core_client: HomeAssistantClient,
+    area_registry: ar.AreaRegistry,
+) -> None:
+    """Core's area tool trims the ID it is given; the update takes it exactly."""
+    await set_up_call_action(hass)
+    kitchen = area_registry.async_create("Kitchen")
+
+    result = await LabelTools(component_core_client).ha_config_set_label(
+        name="Site Home", areas=[f" {kitchen.id} "]
+    )
+
+    assert result["assigned_areas"] == [kitchen.id]
+    stored = area_registry.async_get_area(kitchen.id)
+    assert stored is not None
+    assert stored.labels == {"site_home"}
+
+
 async def test_without_the_component_an_unknown_area_is_named_after_the_label(
     labels: LabelTools, area_registry: ar.AreaRegistry
 ) -> None:

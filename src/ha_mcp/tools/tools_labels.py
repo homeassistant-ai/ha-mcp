@@ -160,15 +160,16 @@ class LabelTools:
                 unique.append(area_id)
         return unique
 
-    async def _require_areas_exist(self, area_ids: list[str]) -> None:
-        """Refuse empty area IDs, and have Core's own area tool refuse each
-        unknown one, before the label is written. Without the component nothing
-        is asked here: ``_add_label_to_one_area`` names an unknown area once the
-        label is written."""
+    async def _areas_core_knows(self, area_ids: list[str]) -> list[str]:
+        """The IDs Core has the areas under. Refuse empty ones, and have Core's
+        own area tool refuse each unknown one, before the label is written.
+        Without the component nothing is asked here: ``_add_label_to_one_area``
+        names an unknown area once the label is written."""
+        known: list[str] = []
         problems: list[dict[str, Any]] = []
         for area_id in self._unique_area_ids(area_ids):
             try:
-                await ask_core_tool(
+                answer = await ask_core_tool(
                     self._client,
                     "config__get_area_settings",
                     {"area_id": area_id},
@@ -180,7 +181,10 @@ class LabelTools:
                 if problem is None:
                     raise
                 problems.append(problem)
+            else:  # Core finds an ID with spaces around it too
+                known.append(answer["result"]["area_id"] if answer else area_id)
         raise_problems(problems)
+        return known
 
     async def _snapshot_areas_before_assign(self, area_ids: list[str]) -> None:
         """Best-effort pre-write snapshot of each target area (label restore
@@ -463,7 +467,7 @@ class LabelTools:
             await self._require_existing_label(label_id, name)
         parsed_areas = self._parse_areas_param(areas)
         if parsed_areas:
-            await self._require_areas_exist(parsed_areas)
+            parsed_areas = await self._areas_core_knows(parsed_areas)
         return parsed_areas
 
     def _build_label_set_message(
