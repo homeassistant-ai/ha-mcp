@@ -32,10 +32,10 @@ from ..errors import ErrorCode, create_error_response
 from ..read_only import PIPELINE_READS
 from .coercion import JSON_STRING_COERCION
 from .core_contract import command_payload
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
@@ -214,7 +214,7 @@ class AssistPipelineTools:
         except HomeAssistantCommandError as exc:
             raise_core_refusal(
                 "Failed to run Assist pipeline",
-                {"error": str(exc), **exc.refusal_fields()},
+                exc,
                 context,
                 suggestions=await self._where_to_look(_RUN),
             )
@@ -299,17 +299,18 @@ class AssistPipelineTools:
         if "pipeline_id" not in data:
             return None  # Core refuses the delete's schema
         command = "assist_pipeline/pipeline/get"
-        read = await self._client.send_websocket_message(
-            {"type": command, "pipeline_id": data["pipeline_id"]}
-        )
-        if not read.get("success"):
+        try:
+            stored = await self._client.run_ws_command(
+                {"type": command, "pipeline_id": data["pipeline_id"]}
+            )
+        except HomeAssistantCommandError as refusal:
             raise_core_refusal(
                 f"{command} failed, so the delete was not sent",
-                read,
+                refusal,
                 context,
                 suggestions=await self._where_to_look(command),
             )
-        return read.get("result")
+        return stored
 
     @tool(
         name="ha_manage_pipeline",

@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..client.exceptions import HomeAssistantCommandError
 from .component_api import ask_component, component_failed, component_serves
+from .core_refusals import failure_text
 
 # The dialog's inputs that only Core's WebSocket API serves, by argument name.
 _CORE_INPUTS = {
@@ -35,14 +37,14 @@ async def read_entry_health(client: Any, entry_id: str | None = None) -> dict[st
         return {"status": "unavailable", "reason": NEEDS_COMPONENT}
     inputs: dict[str, Any] = {}
     for name, command in _CORE_INPUTS.items():
-        reply = await client.send_websocket_message({"type": command})
-        if not reply.get("success"):
+        try:
+            inputs[name] = await client.run_ws_command({"type": command})
+        except HomeAssistantCommandError as refusal:
             return {
                 "status": "unavailable",
                 "reason": f"Config entry health was not read: {command} failed: "
-                f"{reply.get('error')}",
+                f"{failure_text(refusal)}",
             }
-        inputs[name] = reply.get("result")
     if entry_id is not None:
         inputs["entry_id"] = entry_id
     rated = await ask_component(client, "config_entry_health", **inputs)

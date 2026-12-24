@@ -333,7 +333,7 @@ class TestTraceFetchFailures:
         """The client getting no answer is the one failure Core cannot answer."""
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
         )
 

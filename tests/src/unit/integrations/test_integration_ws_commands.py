@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -73,8 +73,20 @@ def _bridge_spy() -> Any:
     )
 
 
-def _sent_types(send: AsyncMock) -> list[str]:
-    return [call.args[0]["type"] for call in send.await_args_list]
+@contextmanager
+def _ws_spies(client: HomeAssistantClient) -> Iterator[tuple[AsyncMock, AsyncMock]]:
+    """Spy on both ways the client sends a WebSocket command; Core answers."""
+    with (
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as run,
+        patch.object(
+            client, "collect_ws_command", wraps=client.collect_ws_command
+        ) as collect,
+    ):
+        yield run, collect
+
+
+def _sent_types(*spies: AsyncMock) -> list[str]:
+    return [call.args[0]["type"] for spy in spies for call in spy.await_args_list]
 
 
 class TestListing:
@@ -277,8 +289,8 @@ class TestSend:
 
         with patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "collect_ws_command",
+            wraps=core_client.collect_ws_command,
         ) as send:
             await IntegrationTools(core_client).ha_set_integration(
                 entry_id=entry.entry_id, ws_command="knx/get_base_data", ws_timeout=7
@@ -305,11 +317,7 @@ class TestSend:
         entry = await _add_entry(hass, monkeypatch)
 
         with (
-            patch.object(
-                core_client,
-                "send_websocket_message",
-                wraps=core_client.send_websocket_message,
-            ) as send,
+            _ws_spies(core_client) as spies,
             pytest.raises(ToolError) as exc_info,
         ):
             await IntegrationTools(core_client).ha_set_integration(
@@ -321,7 +329,7 @@ class TestSend:
         assert error_of(exc_info)["code"] == "VALIDATION_FAILED"
         assert "reserved" in error_of(exc_info)["message"]
         # Reading the entry's domain is the only message sent.
-        assert set(_sent_types(send)) <= {"config_entries/get_single"}
+        assert set(_sent_types(*spies)) <= {"config_entries/get_single"}
 
     @pytest.mark.parametrize(
         ("ws_command", "ws_data", "code", "fragment", "suggests_listing"),
@@ -394,7 +402,7 @@ class TestSend:
         else:
             no_answer = patch.object(
                 core_client,
-                "send_websocket_message",
+                "collect_ws_command",
                 side_effect=HomeAssistantCommandNotSent("WebSocket not authenticated"),
             )
 
@@ -489,11 +497,7 @@ class TestSend:
         entry = await _add_entry(hass, monkeypatch, domain)
 
         with (
-            patch.object(
-                core_client,
-                "send_websocket_message",
-                wraps=core_client.send_websocket_message,
-            ) as send,
+            _ws_spies(core_client) as spies,
             pytest.raises(ToolError) as exc_info,
         ):
             await IntegrationTools(core_client).ha_set_integration(
@@ -502,7 +506,7 @@ class TestSend:
 
         assert fragment in error_of(exc_info)["message"]
         # Reading the entry's domain is the only message sent.
-        assert set(_sent_types(send)) <= {"config_entries/get_single"}
+        assert set(_sent_types(*spies)) <= {"config_entries/get_single"}
 
     @pytest.mark.parametrize(
         ("listen", "warning"),

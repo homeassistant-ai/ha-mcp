@@ -13,6 +13,7 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from ..utils.config_hash import compute_config_hash
 from .coercion import JSON_STRING_COERCION
@@ -21,6 +22,7 @@ from .core_contract import (
     include_core_contract,
     validate_energy_proposal,
 )
+from .core_refusals import failure_text, raise_core_refusal
 from .energy_preferences import (
     compute_per_key_hashes,
     get_energy_prefs,
@@ -30,7 +32,6 @@ from .energy_preferences import (
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
@@ -282,10 +283,13 @@ class EnergyTools:
             ]
             self._check_config_hash(config, config_hash, current_prefs)
 
-            save_result = await self._client.send_websocket_message(save_payload)
-            if not save_result.get("success"):
+            # Core returns its full normalized preferences, including defaults
+            # and coercions. Never predict the persisted state from the request.
+            try:
+                new_prefs = await self._client.run_ws_command(save_payload)
+            except HomeAssistantCommandError as refusal:
                 raise_core_refusal(
-                    "Failed to save energy prefs", save_result, context={"mode": "set"}
+                    "Failed to save energy prefs", refusal, context={"mode": "set"}
                 )
 
             (
@@ -294,9 +298,6 @@ class EnergyTools:
                 native_validation,
             ) = await self._post_save_validate()
 
-            # Core returns its full normalized preferences, including defaults
-            # and coercions. Never predict the persisted state from the request.
-            new_prefs = save_result.get("result")
             if not isinstance(new_prefs, dict):
                 new_prefs = (await get_energy_prefs(self._client))["config"]
 
@@ -444,24 +445,15 @@ class EnergyTools:
         native_validation: Any = None
         post_save_validate_error: str | None = None
         try:
-            validate_result = await self._client.send_websocket_message(
+            native_validation = await self._client.run_ws_command(
                 {"type": "energy/validate"}
             )
-            if validate_result.get("success"):
-                native_validation = validate_result.get("result")
-                post_save_errors = _flatten_validation_errors(native_validation)
-            else:
-                post_save_validate_error = (
-                    validate_result.get("error") or "unknown error"
-                )
-                logger.warning(
-                    f"energy/validate (post-save) failed: {post_save_validate_error}"
-                )
-        except Exception as e:
+            post_save_errors = _flatten_validation_errors(native_validation)
+        except HomeAssistantError as e:
             # Post-save validate failure is non-fatal — the save itself
             # succeeded. Log and continue.
             logger.warning("Post-save energy/validate failed", exc_info=True)
-            post_save_validate_error = str(e)
+            post_save_validate_error = failure_text(e)
         return post_save_errors, post_save_validate_error, native_validation
 
 

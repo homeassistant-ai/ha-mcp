@@ -348,7 +348,7 @@ async def test_device_filter_without_the_websocket_is_a_connection_error(
         rest_reads(core_client) as rest,
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("no WS")),
         ),
     ):

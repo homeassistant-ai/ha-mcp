@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Any, Literal, NoReturn, cast
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
 from .component_advice import COMPONENT_INSTALL_HINT, component_unusable_warning
 from .component_api import (
@@ -11,7 +12,8 @@ from .component_api import (
     component_failed,
     get_component_caps,
 )
-from .helpers import raise_core_refusal, raise_tool_error
+from .core_refusals import raise_core_refusal
+from .helpers import raise_tool_error
 
 _TRACE_CONTEXT = "trace_context"
 TRACE_CONTEXT_COMMAND = f"ha_mcp_tools/{_TRACE_CONTEXT}"
@@ -163,18 +165,18 @@ async def _core_context_trace(
 ) -> ContextTraceMatch:
     """Core's ``trace/contexts`` for the item: each run's own context only. Also the
     answer where Core has no trace store, with the component present."""
-    result = await client.send_websocket_message(
-        {"type": "trace/contexts", "domain": domain, "item_id": item_id}
-    )
-    if not result.get("success"):
+    try:
+        contexts = await client.run_ws_command(
+            {"type": "trace/contexts", "domain": domain, "item_id": item_id}
+        )
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
             "trace/contexts failed",
-            result,
+            refusal,
             {"context_id": context_id, "domain": domain, "item_id": item_id},
         )
 
-    contexts = result.get("result")
-    entry = contexts.get(context_id) if isinstance(contexts, dict) else None
+    entry = contexts.get(context_id)
     if not isinstance(entry, dict) or not entry.get("run_id"):
         _raise_context_not_found(
             context_id,
@@ -228,15 +230,15 @@ async def _core_global_context(
 ) -> ContextTraceMatch:
     """Core's ``trace/contexts`` map: each run's own context only. Also the
     answer where Core has no trace store, with the component present."""
-    result = await client.send_websocket_message({"type": "trace/contexts"})
-    if not result.get("success"):
+    try:
+        contexts = await client.run_ws_command({"type": "trace/contexts"})
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
             "trace/contexts failed",
-            result,
+            refusal,
             {"context_id": context_id},
         )
-    contexts = result.get("result")
-    entry = contexts.get(context_id) if isinstance(contexts, dict) else None
+    entry = contexts.get(context_id)
     if (
         not isinstance(entry, dict)
         or not entry.get("run_id")

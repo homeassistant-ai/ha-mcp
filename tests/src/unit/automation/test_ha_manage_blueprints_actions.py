@@ -495,11 +495,10 @@ async def test_delete_in_use_names_consumers(
         }
     ]
     joined = " ".join(error["suggestions"])
-    # Removal is what actually frees a blueprint. Taking control converts a
-    # consumer but does NOT release it, so the refusal must not send the caller
-    # down that path as a fix (#2329).
+    # Removal always frees a blueprint. A converted consumer can still count
+    # while it runs as before, so the refusal says when that ends (#2329).
     assert "ha_config_remove_automation" in joined
-    assert "does NOT release the blueprint" in joined
+    assert "until it is edited or removed" in joined
     assert "ha_config_set_automation(entity_id=" in joined
     assert 'action="delete"' in joined
 

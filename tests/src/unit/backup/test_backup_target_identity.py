@@ -90,10 +90,7 @@ async def _tag_front_is_xyzs(hass: HomeAssistant, client: HomeAssistantClient) -
     await set_up(hass, "tag")
     await create_tag(client, "xyz", "Front")
     await create_tag(client, "front")
-    deleted = await client.send_websocket_message(
-        {"type": "tag/delete", "tag_id": "front"}
-    )
-    assert deleted["success"], deleted
+    await client.run_ws_command({"type": "tag/delete", "tag_id": "front"})
 
 
 # -- the safety backup of a restore ------------------------------------------

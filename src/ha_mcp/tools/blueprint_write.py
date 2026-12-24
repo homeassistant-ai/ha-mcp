@@ -14,43 +14,15 @@ import logging
 from typing import Any, NoReturn
 
 from ..backup_manager import _CAPTURE_TRANSIENT_ERRORS, get_backup_manager
-from ..client_error_responses import core_error_code
+from ..client.exceptions import HomeAssistantCommandError
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning
 from .component_api import ask_component, component_failed, get_component_caps
-from .helpers import raise_tool_error
+from .core_refusals import core_refusal_fields, refusal_code
+from .helpers import core_error_message, raise_tool_error
 
 logger = logging.getLogger(__name__)
-
-
-def error_text(response: dict[str, Any], fallback: str) -> str:
-    """Render Home Assistant's WebSocket error payload as a message string.
-
-    ``send_websocket_message`` surfaces the error either as a plain string or
-    as core's ``{"code": ..., "message": ...}`` envelope.
-    """
-    error = response.get("error", fallback)
-    if isinstance(error, dict):
-        return str(error.get("message", error) or fallback)
-    return str(error or fallback)
-
-
-def error_code(response: dict[str, Any]) -> str:
-    """Home Assistant's WebSocket error ``code``, or ``""`` when it sent none.
-
-    ``send_websocket_message`` flattens the error to a string and carries
-    core's structured code in a sibling ``error_code`` key; a raw
-    ``{"code": ..., "message": ...}`` envelope is honoured too. With neither,
-    the caller matches on the message text.
-    """
-    code = response.get("error_code")
-    if isinstance(code, str) and code:
-        return code
-    error = response.get("error")
-    if isinstance(error, dict):
-        return str(error.get("code") or "")
-    return ""
 
 
 async def _save_blueprint(
@@ -62,12 +34,12 @@ async def _save_blueprint(
     *,
     source_url: str | None,
 ) -> dict[str, Any]:
-    """Send ``blueprint/save`` and return Home Assistant's raw response.
+    """Send ``blueprint/save`` and return Home Assistant's result.
 
     ``source_url`` is sent only when given: core marks the key
     ``vol.Optional`` and stamps it into the saved blueprint's metadata, so
     forwarding ``None`` would attribute a hand-authored blueprint to a
-    source it never came from. Failure mapping belongs to the caller — an
+    source it never came from. The caller maps the refusal this raises — an
     import and a direct save fail for different reasons and offer different
     remedies.
     """
@@ -84,8 +56,8 @@ async def _save_blueprint(
     if overwrite:
         save_message["allow_override"] = True
 
-    response: dict[str, Any] = await client.send_websocket_message(save_message)
-    return response
+    result: dict[str, Any] = await client.run_ws_command(save_message)
+    return result
 
 
 # --- save ---------------------------------------------------------------------
@@ -115,15 +87,14 @@ async def write_blueprint(
     """Write caller-supplied YAML to a blueprint path via blueprint/save."""
     path = normalize_blueprint_path(path)
     warning = await _check_save_compatible(client, domain, path, yaml_text)
-    response = await _save_blueprint(
-        client, domain, path, yaml_text, overwrite, source_url=source_url
-    )
-    if not response.get("success"):
-        _raise_save_failure(domain, path, response)
+    try:
+        saved = await _save_blueprint(
+            client, domain, path, yaml_text, overwrite, source_url=source_url
+        )
+    except HomeAssistantCommandError as refusal:
+        _raise_save_failure(domain, path, refusal)
 
-    overrides_existing = bool(
-        (response.get("result") or {}).get("overrides_existing", False)
-    )
+    overrides_existing = bool(saved.get("overrides_existing", False))
     result: dict[str, Any] = {
         "success": True,
         "data": {
@@ -213,7 +184,9 @@ async def snapshot_before_overwrite(client: Any, domain: str, path: str) -> None
         )
 
 
-def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoReturn:
+def _raise_save_failure(
+    domain: str, path: str, refusal: HomeAssistantCommandError
+) -> NoReturn:
     """Map a failed blueprint/save onto a structured error.
 
     Core answers ``already_exists`` when the path is taken and
@@ -222,8 +195,7 @@ def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoR
     domain. A filesystem failure raises Core's ``os_write_error``, which
     reaches the client as ``home_assistant_error``.
     """
-    message = error_text(response, "Failed to save blueprint")
-    code = error_code(response)
+    code = refusal.code
     if code == "already_exists":
         mapped = ErrorCode.RESOURCE_ALREADY_EXISTS
         suggestions = [
@@ -254,8 +226,8 @@ def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoR
     raise_tool_error(
         create_error_response(
             mapped,
-            message,
-            context={"domain": domain, "path": path},
+            core_error_message(refusal),
+            context={"domain": domain, "path": path, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
     )
@@ -266,13 +238,13 @@ def _raise_save_failure(domain: str, path: str, response: dict[str, Any]) -> NoR
 
 async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, Any]:
     """Validate a blueprint URL through core, then persist it to disk."""
-    response = await client.send_websocket_message(
-        {"type": "blueprint/import", "url": url}
-    )
-    if not response.get("success"):
-        _raise_import_failure(url, response)
+    try:
+        result_data = await client.run_ws_command(
+            {"type": "blueprint/import", "url": url}
+        )
+    except HomeAssistantCommandError as refusal:
+        _raise_import_failure(url, refusal)
 
-    result_data = response.get("result", {}) or {}
     suggested_filename = result_data.get("suggested_filename", "")
     raw_data = result_data.get("raw_data", "")
     blueprint_meta = (result_data.get("blueprint") or {}).get("metadata") or {}
@@ -307,14 +279,13 @@ async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, 
         await snapshot_before_overwrite(client, domain, suggested_filename)
 
     # Save the blueprint to disk (blueprint/import only validates)
-    save_response = await _save_blueprint(
-        client, domain, suggested_filename, raw_data, overwrite, source_url=url
-    )
-    if not save_response.get("success"):
-        _raise_import_save_failure(url, suggested_filename, save_response)
-    overrides_existing = (save_response.get("result") or {}).get(
-        "overrides_existing", False
-    )
+    try:
+        saved = await _save_blueprint(
+            client, domain, suggested_filename, raw_data, overwrite, source_url=url
+        )
+    except HomeAssistantCommandError as refusal:
+        _raise_import_save_failure(url, suggested_filename, refusal)
+    overrides_existing = saved.get("overrides_existing", False)
 
     return {
         "success": True,
@@ -339,7 +310,7 @@ async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, 
     }
 
 
-def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
+def _raise_import_failure(url: str, refusal: HomeAssistantCommandError) -> NoReturn:
     """Raise a rejected blueprint/import, coded by Core's own error code.
 
     The last two suggestions are the network-side remedies the old
@@ -348,8 +319,6 @@ def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
     belong here rather than on the consolidated tool's generic handler,
     where they would be offered for a failed list or delete too.
     """
-    error_msg = error_text(response, "Failed to import blueprint")
-    code = error_code(response) or None
     suggestions = [
         "Verify the URL is accessible",
         "Ensure the URL points to a valid blueprint YAML file",
@@ -359,24 +328,22 @@ def _raise_import_failure(url: str, response: dict[str, Any]) -> NoReturn:
     ]
     raise_tool_error(
         create_error_response(
-            core_error_code(code),
-            error_msg,
-            context={"url": url, "ha_error_code": code},
+            refusal_code(refusal),
+            core_error_message(refusal),
+            context={"url": url, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
     )
 
 
 def _raise_import_save_failure(
-    url: str, path: str, response: dict[str, Any]
+    url: str, path: str, refusal: HomeAssistantCommandError
 ) -> NoReturn:
     """Map a blueprint/save failure on the import path onto a structured error.
 
     Import validated the blueprint through core before writing it, so the
     remaining failure is about the destination, not the content.
     """
-    save_error = error_text(response, "Failed to save blueprint")
-
     suggestions = [
         "The blueprint was validated but could not be saved to disk",
         'Use ha_manage_blueprints(action="list") to check if it already exists',
@@ -385,7 +352,7 @@ def _raise_import_save_failure(
     # Reachable despite the early exists check: a race between
     # import and save, or an installed file that failed to load
     # (core reports exists=false for those)
-    already_exists = error_code(response) == "already_exists"
+    already_exists = refusal.code == "already_exists"
     if already_exists:
         suggestions.insert(
             0,
@@ -397,8 +364,8 @@ def _raise_import_save_failure(
             ErrorCode.RESOURCE_ALREADY_EXISTS
             if already_exists
             else ErrorCode.SERVICE_CALL_FAILED,
-            save_error,
-            context={"url": url, "path": path},
+            core_error_message(refusal),
+            context={"url": url, "path": path, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
     )

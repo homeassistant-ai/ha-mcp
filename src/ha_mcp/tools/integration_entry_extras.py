@@ -13,7 +13,9 @@ import asyncio
 import logging
 from typing import Any
 
+from ..client.exceptions import HomeAssistantError
 from .config_flows_in_progress import flows_of_entry, read_flows_in_progress
+from .core_refusals import failure_warning
 from .integration_entry_health import read_entry_health
 
 logger = logging.getLogger(__name__)
@@ -22,15 +24,11 @@ logger = logging.getLogger(__name__)
 async def _ws_result(client: Any, message: dict[str, Any], warnings: list[str]) -> Any:
     """One WebSocket read; its failure becomes a warning naming the command."""
     try:
-        result = await client.send_websocket_message(message)
-    except Exception as exc:
+        return await client.run_ws_command(message)
+    except HomeAssistantError as exc:
         logger.warning("%s failed", message["type"], exc_info=True)
-        warnings.append(f"{message['type']} failed: {exc}")
+        warnings.append(failure_warning(f"{message['type']} failed", exc))
         return None
-    if not result.get("success"):
-        warnings.append(f"{message['type']} failed: {result.get('error')}")
-        return None
-    return result.get("result")
 
 
 async def _attach_related(

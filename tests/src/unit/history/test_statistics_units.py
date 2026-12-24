@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import statistics_reads, tools_history
 from ha_mcp.tools.statistics_helpers import fetch_statistics_metadata
 
@@ -75,7 +75,7 @@ async def test_labels_core_converted_values_with_display_unit(
 ) -> None:
     hass.states.async_set(STATISTIC_ID, "1", {"unit_of_measurement": display})
     await import_hour(hass, stored, 1250.0 if stored == "kWh" else 1.25)
-    direct = await core_client.send_websocket_message(
+    direct = await core_client.run_ws_command(
         {
             "type": "recorder/statistics_during_period",
             "start_time": START.isoformat(),
@@ -85,7 +85,6 @@ async def test_labels_core_converted_values_with_display_unit(
             "types": ["sum", "change"],
         }
     )
-    assert direct["success"] is True
 
     result = await query(core_client)
     entity = result["entities"][0]
@@ -93,7 +92,7 @@ async def test_labels_core_converted_values_with_display_unit(
     assert entity["unit_source"] == "recorder_metadata"
     assert entity["statistics_metadata"]["statistics_unit_of_measurement"] == stored
     # Core's rows as Core sent them, in the display unit.
-    assert entity["statistics"] == direct["result"][STATISTIC_ID]
+    assert entity["statistics"] == direct[STATISTIC_ID]
     assert entity["statistics"][0]["sum"] == 1250.0
 
 
@@ -123,7 +122,7 @@ async def test_converted_values_keep_the_stored_reset_timestamp(
     await async_wait_recording_done(hass)
 
     with patch.object(
-        core_client, "send_websocket_message", wraps=core_client.send_websocket_message
+        core_client, "run_ws_command", wraps=core_client.run_ws_command
     ) as sent:
         response = await tools_history.HistoryTools(core_client).ha_get_history(
             entity_ids=STATISTIC_ID,
@@ -171,10 +170,9 @@ async def test_missing_metadata_keeps_values_and_explains_unknown_unit(
     async def clear_then_read(
         client: Any, statistic_ids: list[str]
     ) -> tuple[dict[str, dict[str, Any]], str | None]:
-        cleared = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {"type": "recorder/clear_statistics", "statistic_ids": statistic_ids}
         )
-        assert cleared["success"] is True
         await async_wait_recording_done(hass)
         return await fetch_statistics_metadata(client, statistic_ids)
 
@@ -202,8 +200,8 @@ async def test_metadata_failure_does_not_discard_numeric_results(
     ) -> tuple[dict[str, dict[str, Any]], str | None]:
         with patch.object(
             client,
-            "send_websocket_message",
-            AsyncMock(side_effect=TimeoutError("metadata timeout")),
+            "run_ws_command",
+            AsyncMock(side_effect=HomeAssistantConnectionError("metadata timeout")),
         ):
             return await fetch_statistics_metadata(client, statistic_ids)
 
@@ -225,7 +223,11 @@ async def test_metadata_failure_does_not_discard_numeric_results(
     assert entity["statistics"][0]["sum"] == 2.0
     assert entity["unit_of_measurement"] is None
     assert entity["unit_reason"] == "statistics_metadata_unavailable"
-    assert result["warnings"]
+    named = [w for w in result["warnings"] if "metadata was not read" in w]
+    assert len(named) == 1
+    assert (
+        "metadata unavailable" if failure == "rejected" else "metadata timeout"
+    ) in named[0]
 
 
 @pytest.mark.parametrize("stored", [None, "%"])

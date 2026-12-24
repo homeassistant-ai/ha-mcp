@@ -15,22 +15,26 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
+from homeassistant.helpers import entity_registry as er
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_traces import TraceTools
 from ha_mcp.tools.trace_lookup import resolve_global_context
 
+from .._command_faults import registry_lookup_failing
+from .._tool_errors import rejected_call_body
 from .._trace_fixtures import automation_run, store_runs
+from .._trace_fixtures import trace_store as trace_store
 
-
-@pytest.fixture(autouse=True)
-async def trace_store(hass: HomeAssistant) -> None:
-    """Set up Core's trace store, which serves the ``trace/*`` commands."""
-    assert await async_setup_component(hass, "trace", {})
+pytestmark = pytest.mark.usefixtures("trace_store")
 
 
 class TestNoComponentContextLookup:
@@ -128,7 +132,7 @@ class TestNoComponentContextLookup:
 
 
 class TestTraceSelectorValidation:
-    """Invalid selectors are refused before the tool reads anything."""
+    """Selector combinations are checked before the tool reads anything."""
 
     @pytest.mark.parametrize(
         "selectors",
@@ -159,7 +163,6 @@ class TestTraceSelectorValidation:
             ),
             pytest.param({"run_id": "r1"}, id="run-without-target"),
             pytest.param({}, id="no-selector"),
-            pytest.param({"entity_id": "sensor.test"}, id="invalid-entity-prefix"),
         ],
     )
     async def test_a_rejected_selector_never_reaches_the_client(
@@ -172,7 +175,7 @@ class TestTraceSelectorValidation:
         proves no request was made."""
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
         )
 
@@ -181,6 +184,24 @@ class TestTraceSelectorValidation:
 
         error = json.loads(str(exc_info.value))
         assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+
+    async def test_an_entity_of_a_domain_without_traces_gets_cores_refusal(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """Core, not the tool, knows which domains keep traces."""
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {"type": "trace/list", "domain": "sensor", "item_id": "test"}
+            )
+
+        with pytest.raises(ToolError) as exc_info:
+            await TraceTools(core_client).ha_get_automation_traces(
+                entity_id="sensor.test"
+            )
+
+        error = json.loads(str(exc_info.value))
+        assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+        assert error["ha_error_code"] == refused.value.code
 
 
 class TestDetailLogbook:
@@ -216,3 +237,37 @@ class TestDetailLogbook:
         assert result["trace"]["action/0"][0]["path"] == "action/0"
         assert result["logbook_entries"] == []
         assert any("logbook unavailable" in warning for warning in result["warnings"])
+
+
+@pytest.mark.parametrize("selector", [{}, {"run_id": "r1"}], ids=["list", "detail"])
+async def test_a_failed_registry_read_is_not_an_entity_without_traces(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    selector: dict[str, str],
+) -> None:
+    """Core keeps the runs under the unique_id: asked under the object id it
+    answers an empty list, which tells the user the automation never ran."""
+    entity_registry.async_get_or_create(
+        "automation", "automation", "uid_1", suggested_object_id="morning"
+    )
+    await store_runs(hass, automation_run("r1", context_id="ctx-1"))
+
+    with registry_lookup_failing(hass):
+        body = await rejected_call_body(
+            TraceTools(core_client).ha_get_automation_traces(
+                entity_id="automation.morning", **selector
+            )
+        )
+
+    assert body["ha_error_code"] == ERR_HOME_ASSISTANT_ERROR
+
+
+async def test_an_empty_domain_is_refused_not_read_as_automations(
+    core_client: HomeAssistantClient,
+) -> None:
+    body = await rejected_call_body(
+        TraceTools(core_client).ha_get_automation_traces(domain="")
+    )
+
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"

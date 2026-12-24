@@ -269,6 +269,19 @@ or the Core version (`uv.lock`) and so matches code already on `master`, it
 runs `python scripts/native_contract_ratchet.py --rebaseline`; `--base`
 accepts only those added entries.
 
+`scripts/native_command_coverage.py` reports the opposite gap: what Home
+Assistant offers and no dedicated tool sends (#2632). It reads Core's WebSocket
+commands from the installed Core, the installed frontend's calls from its
+build and Supervisor's routes from its published source, and follows the
+commands and Supervisor requests in the tools' source through constants,
+f-strings and callers. Commands named by a tool's caller (`ha_call_service` with
+`ws_command`, Code Mode, the integration command bridge) do not count.
+`tests/src/unit/native_command_gaps.yml` lists the rest: `omitted` groups are
+left out on purpose, each with a one-line reason; `open` groups are capabilities
+no tool offers, and that list only shrinks. `native-command-coverage.yml` writes
+the report to its job summary every week and fails on no gap; it is not a
+pull-request check. A tool that covers a listed command removes its entry.
+
 `BLE001` (a handler that catches `Exception` without re-raising it or logging
 its traceback) is enabled. Each handler that existed before carries
 `# noqa: BLE001`. Do not add that comment to a new handler: catch the specific

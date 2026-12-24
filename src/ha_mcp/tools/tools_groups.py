@@ -15,6 +15,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
@@ -23,15 +24,14 @@ from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
 from .component_advice import rest_last_reported_warning
 from .component_api import ask_component, component_failed
+from .core_refusals import raise_core_refusal
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     get_entity_state_or_none,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
 from .no_component import no_component_only
 from .response_helpers import build_pagination_metadata
@@ -72,7 +72,7 @@ class GroupTools:
         its text; the REST endpoint answers it with a bare 400."""
         object_id = service_data["object_id"]
         try:
-            result = await self._client.send_websocket_message(
+            await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": "group",
@@ -82,6 +82,25 @@ class GroupTools:
             )
         except HomeAssistantCommandNotSent:
             raise
+        except HomeAssistantCommandError as refusal:
+            code: ErrorCode | None = None
+            suggestions: list[str] | None = None
+            if refusal.code == "not_found":
+                # Core's call_service answers not_found only for an unknown service.
+                code = ErrorCode.SERVICE_NOT_FOUND
+                suggestions = ["The group integration is not loaded in Home Assistant"]
+            elif refusal.code == "invalid_format" and object_id.startswith("group."):
+                # Core's slug hint ("try group_x") names a different group.
+                suggestions = [
+                    f"Drop the 'group.' prefix: object_id={object_id.removeprefix('group.')!r}"
+                ]
+            raise_core_refusal(
+                f"group.{service} failed",
+                refusal,
+                {"object_id": object_id},
+                suggestions,
+                code=code,
+            )
         except HomeAssistantConnectionError as e:
             raise_tool_error(
                 create_error_response(
@@ -92,29 +111,6 @@ class GroupTools:
                     suggestions=["Check with ha_config_list_groups() before retrying"],
                 )
             )
-        if result.get("success"):
-            return
-        error = core_error_message(result.get("error", "Unknown error"))
-        error_code = result.get("error_code")
-        code = ws_failure_code(result)
-        suggestions: list[str] | None = None
-        if error_code == "not_found":
-            # Core's call_service answers not_found only for an unknown service.
-            code = ErrorCode.SERVICE_NOT_FOUND
-            suggestions = ["The group integration is not loaded in Home Assistant"]
-        elif error_code == "invalid_format" and object_id.startswith("group."):
-            # Core's slug hint ("try group_x") names a different group.
-            suggestions = [
-                f"Drop the 'group.' prefix: object_id={object_id.removeprefix('group.')!r}"
-            ]
-        raise_tool_error(
-            create_error_response(
-                code,
-                f"group.{service} failed: {error}",
-                context={"object_id": object_id, "ha_error_code": error_code},
-                suggestions=suggestions,
-            )
-        )
 
     @tool(
         name="ha_config_list_groups",

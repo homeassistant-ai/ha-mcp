@@ -18,7 +18,11 @@ from homeassistant.helpers import entity_registry as er
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.exceptions import HomeAssistantCommandNotSent
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.helpers import core_error_message
 
 from ._card_definitions_core import CardIndex
@@ -323,14 +327,15 @@ class TestBatchActions:
         batch: dict[str, str],
     ) -> None:
         await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
-        core = await core_client.send_websocket_message(
-            {"type": "call_service", "domain": "update", "service": batch["action"]}
-        )
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {"type": "call_service", "domain": "update", "service": batch["action"]}
+            )
 
         with pytest.raises(ToolError) as exc_info:
             await manage_updates(core_client, **batch)
 
-        assert core_error_message(core["error"]) in error_of(exc_info)["message"]
+        assert core_error_message(refused.value) in error_of(exc_info)["message"]
 
     async def test_a_version_on_a_skip_is_refused_by_core(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -477,7 +482,7 @@ class TestLostConnection:
         await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
         with patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
         ):
             result = await manage_updates(
@@ -495,7 +500,7 @@ class TestLostConnection:
         with (
             patch.object(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantCommandNotSent("socket not ready")),
             ),
             pytest.raises(ToolError) as exc_info,
@@ -515,7 +520,7 @@ class TestLostConnection:
         with (
             patch.object(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
             ) as send,
             pytest.raises(ToolError) as exc_info,
@@ -840,7 +845,7 @@ class TestInstallTarget:
         )
 
         def disconnect(msg: dict[str, object]) -> None:
-            for method in ("send_websocket_message", "get_entity_state"):
+            for method in ("run_ws_command", "get_entity_state"):
                 monkeypatch.setattr(
                     component_core_client,
                     method,
@@ -877,11 +882,12 @@ class TestInstallTarget:
             await manage_updates(
                 component_core_client, action="install", entity_ids=["update.thing"]
             )
-        refusal = await component_core_client.send_websocket_message(
-            {"type": "ha_mcp_tools/update_installs", "entity_ids": ["update.thing"]}
-        )
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await component_core_client.run_ws_command(
+                {"type": "ha_mcp_tools/update_installs", "entity_ids": ["update.thing"]}
+            )
 
-        assert core_error_message(refusal["error"]) in error_of(exc_info)["message"]
+        assert core_error_message(refused.value) in error_of(exc_info)["message"]
         assert update.installs == []
 
     async def test_a_skipped_version_is_still_installed_at_that_version(

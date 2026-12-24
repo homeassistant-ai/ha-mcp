@@ -1,0 +1,98 @@
+"""Code Mode's ``ws_send`` answers sandbox code with a flag, not an exception.
+
+Every answer is Core's: the sandbox sends the command through the real tool.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
+
+from ha_mcp.client.rest_client import HomeAssistantClient
+
+from ._code_mode import run_custom_tool
+
+
+async def _ws_send(
+    client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch, **message: Any
+) -> dict[str, Any]:
+    reply: dict[str, Any] = await run_custom_tool(
+        client, monkeypatch, f"await ws_send({message!r})"
+    )
+    return reply
+
+
+async def test_an_answer_is_under_result(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = await _ws_send(core_client, monkeypatch, type="get_config")
+
+    assert reply["success"] is True
+    assert reply["result"]["state"] == "RUNNING"
+
+
+async def test_a_refusal_keeps_cores_code_beside_the_flag(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = await _ws_send(core_client, monkeypatch, type="no_such/command")
+
+    assert reply["success"] is False
+    assert "Unknown command" in reply["error"]
+    assert reply["error_code"] == ERR_UNKNOWN_COMMAND
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ({"template": "{{ 1 + 1 }}"}, {"success": True, "result": 2}),
+        (
+            {"template": "{{ 1 / 0 }}"},
+            {"success": False, "error_code": "template_error"},
+        ),
+        (
+            {"template": "{{ 1 / 0 }}", "report_errors": False, "timeout": 1},
+            {"success": False, "no_verdict": True},
+        ),
+    ],
+    ids=["rendered", "failed", "no verdict"],
+)
+async def test_a_render_names_its_template_beside_the_verdict(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    message: dict[str, Any],
+    expected: dict[str, Any],
+) -> None:
+    reply = await _ws_send(core_client, monkeypatch, type="render_template", **message)
+
+    assert reply["template"] == message["template"]
+    assert {key: reply.get(key) for key in expected} == expected
+
+
+async def test_a_message_that_cannot_be_sent_has_the_flag_too(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = await _ws_send(core_client, monkeypatch, type="get_states", filter={1, 2})
+
+    assert reply["success"] is False
+    assert "JSON serializable" in reply["error"]
+
+
+async def test_a_render_that_cannot_be_sent_is_no_template_error(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = {"type": "render_template", "template": "{{ 1 }}", "timeout": "abc"}
+    reply = await _ws_send(core_client, monkeypatch, **message)
+
+    assert reply["success"] is False
+    assert reply["client_error"] is True
+    assert reply["template"] == "{{ 1 }}"
+
+
+async def test_a_ping_is_answered_with_cores_pong(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reply = await _ws_send(core_client, monkeypatch, type="ping")
+
+    assert reply == {"success": True, "type": "pong"}

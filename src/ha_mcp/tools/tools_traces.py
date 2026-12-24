@@ -14,13 +14,16 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..client.rest_client import HomeAssistantError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantError,
+)
 from ..errors import ErrorCode, create_error_response
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     safe_progress,
@@ -41,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 def _validate_trace_request(
     entity_id: str | None,
-    domain: Literal["automation", "script"] | None,
+    domain: str | None,
     item_id: str | None,
     context_id: str | None,
     run_id: str | None,
@@ -130,26 +133,10 @@ def _validate_trace_request(
         )
 
 
-def _entity_domain(entity_id: str) -> Literal["automation", "script"]:
-    if entity_id.startswith("automation."):
-        return "automation"
-    if entity_id.startswith("script."):
-        return "script"
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            f"Invalid entity_id format: {entity_id}",
-            details="Entity ID must start with 'automation.' or 'script.'",
-            context={"entity_id": entity_id},
-        )
-    )
-    raise AssertionError("unreachable")
-
-
 async def _resolve_trace_target(
     client: Any,
     entity_id: str | None,
-    domain: Literal["automation", "script"] | None,
+    domain: str | None,
     item_id: str | None,
     context_id: str | None,
     run_id: str | None,
@@ -159,9 +146,10 @@ async def _resolve_trace_target(
     context_match: ContextTraceMatch | None = None
     resolved_run_id = run_id
     resolved_item_id: str | None = item_id
-    domain_name: str = domain or "automation"
+    # Core refuses a domain it keeps no traces for.
+    domain_name: str = "automation" if domain is None else domain
     if entity_id is not None:
-        entity_domain = _entity_domain(entity_id)
+        entity_domain, _, object_id = entity_id.partition(".")
         if domain is not None and domain != entity_domain:
             raise_tool_error(
                 create_error_response(
@@ -171,7 +159,7 @@ async def _resolve_trace_target(
                 )
             )
         domain_name = entity_domain
-        object_id = entity_id.split(".", 1)[1]
+
         resolved_item_id = await _resolve_trace_item_id(client, entity_id, object_id)
         if context_id is not None:
             context_match = await resolve_context_trace(
@@ -216,10 +204,10 @@ class TraceTools:
             ),
         ] = None,
         domain: Annotated[
-            Literal["automation", "script"] | None,
+            str | None,
             Field(
                 description=(
-                    "List recent traces across every automation or script when "
+                    "'automation' or 'script': list recent traces across all of them when "
                     "entity_id is omitted. Required with item_id."
                 ),
                 default=None,
@@ -481,18 +469,19 @@ class TraceTools:
         if fallback_trace is not None:
             trace_data = fallback_trace
         else:
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "trace/get",
-                    "domain": domain,
-                    "item_id": item_id,
-                    "run_id": run_id,
-                }
-            )
-            if not result.get("success"):
+            try:
+                trace_data = await self._client.run_ws_command(
+                    {
+                        "type": "trace/get",
+                        "domain": domain,
+                        "item_id": item_id,
+                        "run_id": run_id,
+                    }
+                )
+            except HomeAssistantCommandError as refusal:
                 raise_core_refusal(
                     "trace/get failed",
-                    result,
+                    refusal,
                     {
                         "entity_id": entity_id,
                         "domain": domain,
@@ -500,7 +489,6 @@ class TraceTools:
                         "run_id": run_id,
                     },
                 )
-            trace_data = result.get("result", {})
 
         requested = _requested_sections(sections)
         logbook: TraceLogbook | None = None
@@ -547,16 +535,15 @@ class TraceTools:
         message: dict[str, Any] = {"type": "trace/list", "domain": domain}
         if item_id is not None:
             message["item_id"] = item_id
-        result = await self._client.send_websocket_message(message)
-
-        if not result.get("success"):
+        try:
+            traces_data = await self._client.run_ws_command(message)
+        except HomeAssistantCommandError as refusal:
             raise_core_refusal(
                 "trace/list failed",
-                result,
+                refusal,
                 {"entity_id": entity_id, "domain": domain, "item_id": item_id},
             )
 
-        traces_data = result.get("result", [])
         list_warnings: list[str] = []
         if not traces_data and item_id is not None and entity_id is None:
             list_warnings.append(
@@ -634,43 +621,32 @@ async def _resolve_trace_item_id(
 
     Home Assistant stores traces using the automation/script's unique_id,
     not the entity_id. This function looks up the unique_id from the
-    entity registry and falls back to object_id if not found.
+    entity registry and falls back to object_id if not found. Any other
+    failure raises: Core answers a key it does not hold with an empty list,
+    which would read as "never ran".
 
     Args:
-        client: Pooled REST client exposing ``send_websocket_message``
+        client: Pooled REST client exposing ``run_ws_command``
         entity_id: Full entity_id (e.g., 'automation.morning_routine')
-        fallback_object_id: Object ID to use if unique_id lookup fails
+        fallback_object_id: Object ID to use when the entity is not registered
 
     Returns:
         The unique_id for trace lookup, or fallback_object_id
     """
     try:
-        # Query entity registry to get unique_id. Best-effort: the pooled client
-        # collapses a failure into ``{"success": False, ...}`` (or, for a
-        # programming bug, raises) — either way we fall back to object_id and let
-        # the subsequent trace fetch surface the real error.
-        result = await client.send_websocket_message(
-            {"type": "config/entity_registry/get", "entity_id": entity_id}
+        entry = await client.run_ws_command(
+            {"type": "config/entity_registry/get", "entity_id": entity_id},
+            expected_error_codes=frozenset({"not_found"}),
         )
+        logger.debug(f"Resolved {entity_id} to unique_id: {entry['unique_id']}")
+        return str(entry["unique_id"])
 
-        if result.get("success") and result.get("result"):
-            unique_id = result["result"].get("unique_id")
-            if unique_id:
-                logger.debug(f"Resolved {entity_id} to unique_id: {unique_id}")
-                return str(unique_id)
-
-        # Fallback to object_id if no unique_id found
-        logger.debug(
-            f"No unique_id found for {entity_id}, using object_id: {fallback_object_id}"
-        )
-        return fallback_object_id
-
-    except Exception as e:  # noqa: BLE001
-        # On any error, fall back to object_id
-        logger.warning(
-            f"Failed to resolve unique_id for {entity_id}: {e}, "
-            f"using object_id: {fallback_object_id}"
-        )
+    except HomeAssistantCommandError as refusal:
+        if refusal.code != "not_found":
+            raise_core_refusal(
+                f"Could not look up {entity_id}", refusal, {"entity_id": entity_id}
+            )
+        logger.debug("%s is not registered, using its object_id", entity_id)
         return fallback_object_id
 
 

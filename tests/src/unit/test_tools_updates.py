@@ -34,7 +34,7 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools.helpers import core_error_message
 
 from ._card_definitions_core import CardIndex
@@ -667,8 +667,8 @@ class TestRefresh:
         await set_up_updates(hass)
         with patch.object(
             core_client,
-            "send_websocket_message",
-            AsyncMock(wraps=core_client.send_websocket_message),
+            "run_ws_command",
+            AsyncMock(wraps=core_client.run_ws_command),
         ) as send:
             result = await manage_updates(core_client, action="refresh")
 
@@ -686,16 +686,17 @@ class TestRefresh:
         with pytest.raises(ToolError) as exc_info:
             await manage_updates(core_client, action="refresh")
 
-        reply = await core_client.send_websocket_message(
-            {
-                "type": "call_service",
-                "domain": "homeassistant",
-                "service": "update_entity",
-                "service_data": {"entity_id": "update.thing"},
-            }
-        )
-        assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
-        assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": "homeassistant",
+                    "service": "update_entity",
+                    "service_data": {"entity_id": "update.thing"},
+                }
+            )
+        assert error_body(exc_info)["ha_error_code"] == refused.value.code
+        assert core_error_message(refused.value) in error_of(exc_info)["message"]
 
 
 class TestReleaseChannel:
@@ -756,16 +757,21 @@ class TestReleaseChannel:
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
         """Core has no Supervisor relay here; its own refusal reaches the caller."""
-        reply = await core_client.send_websocket_message(
-            {"type": "supervisor/api", "endpoint": "/supervisor/info", "method": "get"}
-        )
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {
+                    "type": "supervisor/api",
+                    "endpoint": "/supervisor/info",
+                    "method": "get",
+                }
+            )
 
         with pytest.raises(ToolError) as exc_info:
             await manage_updates(core_client, action="set_channel", channel="beta")
 
         assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
-        assert error_body(exc_info)["ha_error_code"] == reply["error_code"]
-        assert core_error_message(reply["error"]) in error_of(exc_info)["message"]
+        assert error_body(exc_info)["ha_error_code"] == refused.value.code
+        assert core_error_message(refused.value) in error_of(exc_info)["message"]
 
     async def test_list_carries_the_channel_supervisor_reports(
         self,
@@ -811,8 +817,9 @@ async def test_a_page_the_component_cannot_run_is_the_error(
 
     with pytest.raises(ToolError) as exc_info:
         await manage_updates(component_core_client)
-    refusal = await component_core_client.send_websocket_message(
-        {"type": "ha_mcp_tools/update_entities", "page": True}
-    )
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await component_core_client.run_ws_command(
+            {"type": "ha_mcp_tools/update_entities", "page": True}
+        )
 
-    assert core_error_message(refusal["error"]) in error_of(exc_info)["message"]
+    assert core_error_message(refused.value) in error_of(exc_info)["message"]

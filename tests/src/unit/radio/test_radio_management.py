@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
 from matter_server.client.models.node import NetworkType, NodeDiagnostics, NodeType
 
@@ -27,9 +28,9 @@ from ha_mcp.tools.tools_radio import RadioTools
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
-from .._command_faults import dropped_on, pooled_socket
+from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from .._device_lookup_core import set_up_device_lookup
-from .._tool_errors import error_body, error_of
+from .._tool_errors import error_body, error_of, rejected_call_body
 from ._matter_radio_core import (
     LOCK_ATTRIBUTES,
     NODE_ID,
@@ -443,3 +444,32 @@ async def test_a_service_that_only_returns_data_is_asked_for_it(
         )
 
     assert out["result"]["response"][lock]["supports_user_management"] is False
+
+
+async def test_a_service_is_not_called_when_core_refuses_its_description(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    radio: RadioTools,
+    config: None,
+) -> None:
+    """Without the description the call would go out as one that returns
+    nothing, and Core would refuse it for a reason of its own."""
+    with matter_server_client(LOCK_ATTRIBUTES):
+        await set_up_matter(hass)
+        (lock,) = hass.states.async_entity_ids("lock")
+
+        with (
+            registry_lookup_failing(hass, "get_services"),
+            sent_messages(core_client) as sent,
+        ):
+            body = await rejected_call_body(
+                radio.ha_manage_radio(
+                    radio="matter",
+                    command="matter.get_lock_info",
+                    data={"entity_id": lock},
+                )
+            )
+
+    assert body["ha_error_code"] == ERR_HOME_ASSISTANT_ERROR
+    assert "get_services" in body["error"]["message"]
+    assert "call_service" not in [c.args[0]["type"] for c in sent.await_args_list]
