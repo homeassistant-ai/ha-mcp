@@ -41,6 +41,7 @@ from homeassistant.core import (
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity import ToggleEntity
+from homeassistant.helpers.entity_platform import async_get_platforms
 from homeassistant.helpers.group import get_entity_ids, get_group_entities
 from homeassistant.helpers.service import (
     async_get_all_descriptions,
@@ -176,7 +177,15 @@ async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> 
         return _Target()  # Core's tool refuses the same target, in its own words
     domain = call.args["action"].partition(".")[0]
     if every:
-        indirect = set(hass.states.async_entity_ids(domain)) - excluded
+        # An integration's own action runs on its entities in other domains.
+        indirect = {
+            *hass.states.async_entity_ids(domain),
+            *(
+                entity_id
+                for platform in async_get_platforms(hass, domain)
+                for entity_id in platform.entities
+            ),
+        } - excluded
         if not indirect:
             return _Target()
     else:

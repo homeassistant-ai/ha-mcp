@@ -19,6 +19,7 @@ from homeassistant.const import (
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.service import async_register_platform_entity_service
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -215,6 +216,32 @@ async def test_no_target_reaches_a_hidden_entity(
     assert devices.targets() == ["light.a"]
     assert "light.b" not in (seen["targets"] or [])
     assert hass.states.is_state("light.b", "off")
+
+
+async def test_all_of_an_integrations_own_action_leaves_a_hidden_entity_out(
+    hass: HomeAssistant, component_ws: Any, devices: Devices
+) -> None:
+    """Such an action, ``sonos.set_sleep_timer`` for one, runs on entities of
+    another domain than its own."""
+    async_register_platform_entity_service(
+        hass,
+        "test",
+        "beep",
+        entity_domain="light",
+        func="async_turn_on",
+        schema=None,
+    )
+
+    seen = await _run(
+        component_ws,
+        action="test.beep",
+        target={"entity_id": "all"},
+        hidden=["light.b"],
+    )
+
+    assert seen["ok"], seen
+    assert devices.targets() == ["light.a"]
+    assert "light.b" not in seen["targets"]
 
 
 @pytest.mark.parametrize("domain", ["ha_mcp_tools", "HA_MCP_Tools", " ha_mcp_tools"])
