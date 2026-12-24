@@ -294,8 +294,8 @@ function flagReported(flag) {
   return !!flag && !flag.unknown && flag.value !== undefined && flag.value !== null;
 }
 
-// When the newest answered read of the flags was asked for. The answer to an older
-// request is not used at all: a save of one flag can change what others report.
+// When the newest answered read in loadPolicyState was asked for. The answer to an
+// older request is not used at all: a save of one flag can change what others report.
 let _latestFlagsRead = 0;
 
 // Reset every flag-backed switch to "unknown". Shared by loadPolicyState's

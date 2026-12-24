@@ -499,9 +499,6 @@ def test_paths_typed_during_a_save_stay(
     ]
 
 
-# ``held`` is what the server has; a POST changes it and a GET reports it.
-
-
 @pytest.mark.parametrize("parent", ["enable_beta_features", "enable_filesystem_tools"])
 @pytest.mark.parametrize(
     ("answer", "expected"),

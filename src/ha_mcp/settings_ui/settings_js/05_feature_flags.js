@@ -196,7 +196,6 @@ async function loadFeatureFlags() {
   }
   // A later read was answered first. Only this one draws the rows, so ask again.
   if (asked < _latestFlagsRead) return loadFeatureFlags();
-  _latestFlagsRead = asked;
   if (Array.isArray(data.beta_sub_flags)) {
     BETA_SUB_FLAGS = new Set(data.beta_sub_flags);
   }

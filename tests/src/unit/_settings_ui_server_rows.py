@@ -104,6 +104,7 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
 
 
 _LOST = "throw new Error('offline');"
+# ``held`` is what the server has; a POST changes it and a GET reports it.
 _SERVER = f"""
     const held = {json.dumps(_FLAGS)};
     let paths = {{available: false, reason: 'Filesystem tools are disabled.'}};

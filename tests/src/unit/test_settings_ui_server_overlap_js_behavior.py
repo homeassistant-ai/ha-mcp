@@ -111,6 +111,35 @@ def test_the_page_keeps_the_newest_answer_about_the_flags(
     )
 
 
+def test_the_first_read_does_not_hide_a_save_on_another_tab(
+    settings_script: str,
+) -> None:
+    """The first read asks again and is answered before the read after the save."""
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_SERVER}
+            slow = 60;
+            const first = redraw();
+            slow = 0;
+            await loadPolicyState();
+            await wait(20);
+            slow = 80;
+            const toggle = document.getElementById('read-only-mode-toggle');
+            toggle.click();
+            await wait(10);
+            slow = 0;
+            await first;
+            await wait(100);
+            shown = [
+              held.read_only_mode.value, toggle.checked, flag('read_only_mode').checked];
+            """,
+        )
+        == [True] * 3
+    )
+
+
 def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
     settings_script: str,
 ) -> None:
