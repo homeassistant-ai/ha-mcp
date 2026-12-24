@@ -21,7 +21,6 @@ import pytest
 from freezegun import freeze_time
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
@@ -33,7 +32,10 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from .._tool_errors import error_of
 from .._trace_fixtures import automation_run, script_run, store_runs
+from .._trace_fixtures import trace_store as trace_store
 from ._chained_enforcement import _ChainedEnforcement, _returns, make_context
+
+pytestmark = pytest.mark.usefixtures("trace_store")
 
 _HIDDEN_AUTOMATION = "automation.private"
 _HIDDEN_AUTOMATION_KEY = "1700000000001"
@@ -51,13 +53,6 @@ _LOOKALIKE_VISIBLE_KEY = "other"
 # A visible config id that literally starts with its own domain, so a
 # domain-prefix strip would make it collide with the hidden item's key.
 _DOMAIN_PREFIXED_KEY = f"automation.{_HIDDEN_AUTOMATION_KEY}"
-
-
-@pytest.fixture(autouse=True)
-async def trace_api(hass: HomeAssistant) -> None:
-    """Set up Core's trace store and the registry API the tools read."""
-    assert await async_setup_component(hass, "trace", {})
-    assert await async_setup_component(hass, "config", {})
 
 
 def _register(
@@ -115,10 +110,10 @@ def _tool_calls(client: HomeAssistantClient, **args: Any) -> Any:
 
 
 def _raw_trace_calls(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
-    """A ``call_next`` that returns the raw trace command reply Core sends."""
+    """A ``call_next`` that returns Core's answer to a raw trace command."""
 
     async def _call(_context: Any) -> Any:
-        return _tool_result(await client.send_websocket_message(message))
+        return _tool_result({"result": await client.run_ws_command(message)})
 
     return _call
 
@@ -281,7 +276,6 @@ class TestRawTraceCommandTargets:
             ),
         )
 
-        assert result.structured_content["success"] is True
         assert result.structured_content["result"]["run_id"] == "visible-run"
 
 
@@ -362,9 +356,11 @@ class TestHiddenTraceResults:
 
         async def _raw_list(_context: Any) -> Any:
             return _tool_result(
-                await core_client.send_websocket_message(
-                    {"type": "trace/list", "domain": "automation"}
-                )
+                {
+                    "result": await core_client.run_ws_command(
+                        {"type": "trace/list", "domain": "automation"}
+                    )
+                }
             )
 
         with pytest.raises(ToolError) as exc_info:
@@ -660,8 +656,8 @@ class TestTraceQueryRefreshesTheHiddenSet:
         )
         with patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as send:
             await mw.on_call_tool(
                 make_context("ha_get_state", {"entity_id": "sensor.visible"}),

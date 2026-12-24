@@ -34,9 +34,7 @@ def _routes(
     """Spies on the three routes a search can take; each calls through."""
     with (
         patch.object(client, "get_states", wraps=client.get_states) as states,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as legacy,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as legacy,
         patch.object(
             component_socket, "send_command", wraps=component_socket.send_command
         ) as component,

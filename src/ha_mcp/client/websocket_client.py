@@ -1124,7 +1124,7 @@ class WebSocketManager:
             ws_url = settings.homeassistant_url
             ws_token = settings.homeassistant_token
         # Key on the EFFECTIVE verification mode: a caller passing the
-        # resolved settings default (send_websocket_message) must share
+        # resolved settings default (run_ws_command) must share
         # the pooled connection with callers that omit the argument
         # (listener, store, installer) — only a genuine override such as
         # verify_ssl=False gets its own isolated connection.

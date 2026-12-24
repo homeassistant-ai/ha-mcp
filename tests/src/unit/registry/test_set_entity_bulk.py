@@ -281,7 +281,7 @@ class TestBulk:
         if fault == "update_not_sent":
             monkeypatch.setattr(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantCommandNotSent("not sent")),
             )
         else:

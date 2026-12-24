@@ -14,7 +14,7 @@ import logging
 from typing import Any
 
 from ..tools.component_api import ask_component
-from ..tools.component_devices import device_areas, device_list_reply, entity_area
+from ..tools.component_devices import device_areas, device_list_rows, entity_area
 from ..tools.no_component import no_component_only
 from ..utils.data_paths import get_data_dir
 from .model import VisibilityConfig
@@ -120,19 +120,16 @@ def _normalize_labels(raw: object) -> list[str]:
 def _parse_device_registry(
     device_registry_result: object,
 ) -> tuple[dict[str, str | None], dict[str, list[str]]]:
-    """Parse ``device_list_reply`` into device_id -> effective area / labels.
+    """Parse ``device_list_rows`` into device_id -> effective area / labels.
 
     Tolerates a missing/degraded payload (returns empty maps) so the area/label
     dimensions simply fall back to entity-level matching instead of failing.
     """
-    rows = (
-        device_registry_result.get("result")
-        if isinstance(device_registry_result, dict)
-        else None
-    )
-    if not isinstance(rows, list):
+    if not isinstance(device_registry_result, list):
         return {}, {}
-    devices = [row for row in rows if isinstance(row, dict) and row.get("id")]
+    devices = [
+        row for row in device_registry_result if isinstance(row, dict) and row.get("id")
+    ]
     return device_areas(devices), {
         row["id"]: _normalize_labels(row.get("labels")) for row in devices
     }
@@ -319,32 +316,25 @@ def _usable_registry_entries(
     """Return the registry entries list, or None to degrade to registry-independent
     dimensions only.
 
-    A degraded registry (not a success dict, or a non-list ``result``) fails OPEN
+    ``registry_result`` is the registry's rows, or the error its read raised.
+    Anything but a list of rows is a degraded registry and fails OPEN
     for search callers — logs, appends ``_REGISTRY_UNAVAILABLE_WARNING``, and
     returns None so the caller honors just the denylist and an explicit
     ``allow_entity_ids`` list. Under ``strict`` it raises
     :class:`VisibilityDataUnavailable` instead (enforcement fails closed).
     """
-    if not isinstance(registry_result, dict) or not registry_result.get("success"):
+    if not isinstance(registry_result, list):
         if strict:
             raise VisibilityDataUnavailable(_REGISTRY_UNAVAILABLE_WARNING)
         logger.warning(
-            "entity visibility filter enabled but the registry payload was "
-            "unusable; only registry-independent dimensions apply for this request"
+            "entity visibility filter enabled but the entity registry could not "
+            "be read (%r); only registry-independent dimensions apply for this "
+            "request",
+            registry_result,
         )
         warnings.append(_REGISTRY_UNAVAILABLE_WARNING)
         return None
-    entries = registry_result.get("result", [])
-    if not isinstance(entries, list):
-        if strict:
-            raise VisibilityDataUnavailable(_REGISTRY_UNAVAILABLE_WARNING)
-        logger.warning(
-            "entity visibility filter enabled but the registry 'result' was not "
-            "a list; only registry-independent dimensions apply for this request"
-        )
-        warnings.append(_REGISTRY_UNAVAILABLE_WARNING)
-        return None
-    return entries
+    return registry_result
 
 
 def hidden_entity_ids(
@@ -379,7 +369,7 @@ def hidden_entity_ids(
     not the registry) for the Assist default-exposure check. Without it, both
     dimensions degrade to registry-only.
 
-    ``device_registry_result`` (``device_list_reply``) supplies the device
+    ``device_registry_result`` (``device_list_rows``) supplies the device
     area/labels an entity inherits: HA resolves an entity's effective area as its
     own ``area_id`` falling back to its device's effective area, and a device's
     labels apply to its entities. The area/label exclude and allow dimensions match on
@@ -568,51 +558,25 @@ async def _fetch_assist_exposure(
     applies the other dimensions) rather than the whole filter failing.
     """
     try:
-        exposed_res, new_res = await asyncio.gather(
-            client.send_websocket_message({"type": "homeassistant/expose_entity/list"}),
-            client.send_websocket_message(
+        exposed, new_entities = await asyncio.gather(
+            client.run_ws_command({"type": "homeassistant/expose_entity/list"}),
+            client.run_ws_command(
                 {
                     "type": "homeassistant/expose_new_entities/get",
                     "assistant": "conversation",
                 }
             ),
         )
-        if not (isinstance(exposed_res, dict) and exposed_res.get("success")):
-            logger.warning(
-                "assist exposure fetch: expose_entity/list unsuccessful (%s); "
-                "dimension skipped",
-                exposed_res,
-            )
-            return None, False
-        if not (isinstance(new_res, dict) and new_res.get("success")):
-            logger.warning(
-                "assist exposure fetch: expose_new_entities/get unsuccessful (%s); "
-                "dimension skipped",
-                new_res,
-            )
-            # Without the expose_new flag the default-exposure branch can't be
-            # computed; degrade the whole dimension (skip + warn) rather than
-            # assume a value - assuming False would wrongly hide default-domain
-            # entities whenever the instance actually exposes new entities.
-            return None, False
-        overrides: dict[str, bool] = {}
-        result = exposed_res.get("result", {})
-        exposed = result.get("exposed_entities") if isinstance(result, dict) else None
-        if isinstance(exposed, dict):
-            for eid, assistants in exposed.items():
-                if (
-                    isinstance(assistants, dict)
-                    and assistants.get("conversation") is True
-                ):
-                    overrides[eid] = True
-        new_result = new_res.get("result", {})
-        expose_new = (
-            bool(new_result.get("expose_new", False))
-            if isinstance(new_result, dict)
-            else False
-        )
-        return overrides, expose_new
+        overrides = {
+            eid: True
+            for eid, assistants in exposed["exposed_entities"].items()
+            if assistants.get("conversation") is True
+        }
+        return overrides, bool(new_entities["expose_new"])
     except Exception:
+        # Without the expose_new flag the default-exposure branch can't be
+        # computed, so either read failing skips the whole dimension: assuming
+        # False would wrongly hide default-domain entities.
         # No warning appended here: returning ``None`` is exactly the state
         # ``hidden_entity_ids`` already reports as _ASSIST_UNAVAILABLE_WARNING,
         # so recording a second one would double-warn on one root cause.
@@ -649,17 +613,12 @@ def _allowlist_degrades_without_registry(
     """
     if config.allow_entity_ids or not (config.allow_areas or config.allow_labels):
         return False
-    if not isinstance(registry_result, dict) or not registry_result.get("success"):
-        return False
-    entries = registry_result.get("result", [])
-    # A successful response with no ``result`` key is an empty registry, not a
-    # malformed payload; keep this in sync with ``_usable_registry_entries``.
-    if not isinstance(entries, list):
+    if not isinstance(registry_result, list):
         return False
     return _registry_allowlist_degrades(
         set(config.allow_areas),
         set(config.allow_labels),
-        _index_registry_by_id(entries),
+        _index_registry_by_id(registry_result),
         _index_state_device_class(states_result),
     )
 
@@ -742,8 +701,7 @@ async def _needed_device_list(
     if client is None or not config_needs_device_registry(config):
         return None
     try:
-        reply = await device_list_reply(client)
-        rows = reply["result"] if reply.get("success") else None
+        rows = await device_list_rows(client)
     except Exception as exc:
         if strict:
             raise VisibilityDataUnavailable("device registry unusable") from exc
@@ -754,7 +712,7 @@ async def _needed_device_list(
         and all(isinstance(row, dict) and row.get("id") for row in rows)
     ):
         raise VisibilityDataUnavailable("device registry unusable")
-    return reply
+    return rows
 
 
 @no_component_only

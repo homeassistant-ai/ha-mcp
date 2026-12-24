@@ -30,7 +30,8 @@ from .component_api import (
     is_unknown_command,
     raise_malformed_reply,
 )
-from .helpers import raise_core_refusal, raise_tool_error
+from .core_refusals import raise_core_refusal
+from .helpers import raise_tool_error
 from .service_response import SERVICE_FAILED_AFTER_DISPATCH_HINT
 
 WS_CALL_ACTION = "ha_mcp_tools/call_action"
@@ -127,7 +128,7 @@ async def send_service_call(
             invalidate_caps(client)
             component_failed(WS_CALL_ACTION, f"refused: {exc}", exc)
             return None
-        raise_core_refusal(WS_CALL_ACTION, {"error": str(exc), **exc.refusal_fields()})
+        raise_core_refusal(WS_CALL_ACTION, exc)
     if not isinstance(seen, dict) or not {"ok", "overreach"} & seen.keys():
         raise_malformed_reply(WS_CALL_ACTION, "answered without a result")
     if matcher and "states" in seen:

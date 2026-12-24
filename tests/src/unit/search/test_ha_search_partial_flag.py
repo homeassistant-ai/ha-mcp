@@ -313,7 +313,7 @@ async def test_timed_out_and_failed_configs_of_one_type_are_reported_apart(
     )
     # One real command opens the client's socket under the normal wait; the
     # wait is then cut so only the held lookup runs out of it.
-    await core_client.send_websocket_message({"type": "config/entity_registry/list"})
+    await core_client.run_ws_command({"type": "config/entity_registry/list"})
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 1.0)
     try:
         reason = await _reason(search, "script")
@@ -324,7 +324,7 @@ async def test_timed_out_and_failed_configs_of_one_type_are_reported_apart(
             async with asyncio.timeout(5):
                 await answered.wait()
             # Core writes replies in order: the pong means the held reply is out.
-            await core_client.send_websocket_message({"type": "ping"})
+            await core_client.run_ws_command({"type": "ping"})
 
     assert held.is_set()
     timed_out = _fragment(reason, "1 script(s) not scanned (per-id fetch timed out")
@@ -389,7 +389,7 @@ async def test_unreachable_helper_backend_is_not_a_clean_zero(
     """Helper lists that give no answer are reported as not scanned, not as no matches."""
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection dropped")),
     ):
         reason = await _reason(search, "helper")

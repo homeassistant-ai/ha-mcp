@@ -38,8 +38,9 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools.component_config_entries import WS_CONFIG_ENTRIES
+from ha_mcp.tools.core_refusals import failure_text
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._component_core import ws_result
@@ -146,8 +147,8 @@ async def test_an_entry_carries_the_level_core_reports(
     one = await tools.ha_get_integration(entry_id="cfg1")
     (row,) = (await tools.ha_get_integration())["entries"]
 
-    core = await client.send_websocket_message({"type": "logger/log_info"})
-    (level,) = [r["level"] for r in core["result"] if r["domain"] == "shopping_list"]
+    core = await client.run_ws_command({"type": "logger/log_info"})
+    (level,) = [r["level"] for r in core if r["domain"] == "shopping_list"]
     assert one["log_level_raw"] == row["log_level_raw"] == level
     assert one["log_level"] == row["log_level"] == "WARNING"
 
@@ -167,7 +168,9 @@ async def test_a_level_core_cannot_report_is_a_warning(
 
     shown = resp["entry"] if single else resp["entries"][0]
     assert "log_level" not in shown and "log_level" not in resp
-    assert "log levels unavailable: logger/log_info failed" in resp["warnings"]
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await component_core_client.run_ws_command({"type": "logger/log_info"})
+    assert f"log levels unavailable: {failure_text(refused.value)}" in resp["warnings"]
 
 
 async def test_subentries_are_cores_own_list(

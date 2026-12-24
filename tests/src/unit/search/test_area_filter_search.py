@@ -593,7 +593,7 @@ async def test_unreachable_registries_return_no_entities_and_say_why(
     )
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("WebSocket unavailable")),
     )
 

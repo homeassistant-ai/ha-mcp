@@ -61,7 +61,7 @@ class SceneSearchMixin(ConfigFetchMixin):
         missing from the response would be misclassified as
         integration-managed and never fetched. Detecting a truncated
         registry response is not generally possible from its shape — the
-        function trusts ``success: True`` as a completeness signal.
+        function trusts an answered read as a completeness signal.
         """
         homeassistant_scene_uids: set[str] = set()
         # Issue #1168 R7 blocker 17/21: registry-derived slug->storage map.
@@ -70,40 +70,22 @@ class SceneSearchMixin(ConfigFetchMixin):
         slug_to_storage_id: dict[str, str] = {}
         try:
             # The ha_search orchestrator may hand us the registry list it already
-            # fetched for the entity branch (one list instead of two). A
-            # pre-fetched non-success payload flows through the same else-branch
-            # below → registry_failed=True, matching a self-fetched soft failure.
+            # fetched for the entity branch (one list instead of two).
             if prefetched_registry is not None:
-                reg_resp = prefetched_registry
+                rows = prefetched_registry
             else:
-                reg_resp = await asyncio.wait_for(
-                    self.client.send_websocket_message(
-                        {"type": "config/entity_registry/list"}
-                    ),
+                rows = await asyncio.wait_for(
+                    self.client.run_ws_command({"type": "config/entity_registry/list"}),
                     timeout=ENTITY_REGISTRY_TIMEOUT,
                 )
-            if isinstance(reg_resp, dict) and reg_resp.get("success"):
-                for entry in reg_resp.get("result") or []:
-                    self._index_scene_registry_entry(
-                        entry, homeassistant_scene_uids, slug_to_storage_id
-                    )
-            else:
-                # Soft-failure path: `send_websocket_message` returns
-                # `{"success": False, "error": ...}` for a command HA rejected,
-                # including a post-retry 403 that is not transport death (a
-                # dead transport raises instead since #1947). Treat it the same as
-                # the raise branch — without the platform filter we cannot
-                # tell HA-managed from integration-managed scenes, so route
-                # to attempt-all + registry_failed=True. Falling through to
-                # `return ..., False` here would produce a fully-complete-
-                # looking response with no scene configs.
-                logger.warning(
-                    "Scene entity-registry list returned non-success: %r; "
-                    "integration-platform filter unavailable, attempting all scenes",
-                    reg_resp,
+            for entry in rows:
+                self._index_scene_registry_entry(
+                    entry, homeassistant_scene_uids, slug_to_storage_id
                 )
-                return homeassistant_scene_uids, slug_to_storage_id, True
         except Exception as e:  # noqa: BLE001
+            # Without the platform filter we cannot tell HA-managed from
+            # integration-managed scenes, so a refused read routes to
+            # attempt-all like an unanswered one.
             # Issue #1168 R5 blocker 11: promote DEBUG -> WARNING and signal the
             # fallback so partial_reason can explain why the count looks
             # elevated. A true registry outage previously looked identical to

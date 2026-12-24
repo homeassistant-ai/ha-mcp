@@ -49,7 +49,7 @@ async def _store_run(hass: HomeAssistant) -> str:
 
 
 def _sent(client: HomeAssistantClient) -> list[dict[str, Any]]:
-    send = cast(AsyncMock, client.send_websocket_message)
+    send = cast(AsyncMock, client.run_ws_command)
     return [call.args[0] for call in send.call_args_list]
 
 
@@ -62,7 +62,7 @@ async def test_a_component_that_gives_no_answer_still_tries_core(
     the lookup goes on to Core after asking the component."""
     monkeypatch.setattr(
         component_core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("socket closed")),
     )
 
@@ -87,8 +87,8 @@ async def test_an_unknown_component_command_falls_back_and_drops_the_handshake(
     remove_commands(hass, trace_lookup.TRACE_CONTEXT_COMMAND)
     monkeypatch.setattr(
         component_core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=component_core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=component_core_client.run_ws_command),
     )
 
     match = await resolve_context_trace(
@@ -137,8 +137,8 @@ async def test_home_assistant_without_a_trace_store_reports_core_s_answer(
     lookup reports what Core says instead."""
     monkeypatch.setattr(
         component_core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=component_core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=component_core_client.run_ws_command),
     )
 
     with pytest.raises(ToolError):

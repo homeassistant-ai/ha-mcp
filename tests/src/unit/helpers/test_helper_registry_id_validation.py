@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import area_registry as ar
@@ -144,7 +145,8 @@ async def test_a_registry_core_cannot_list_refuses_the_write(
     with pytest.raises(ToolError) as exc:
         await create_helper(core_client, **reference(kind, "any_id"))
 
-    assert error_of(exc)["code"] == "CONNECTION_FAILED"
+    assert error_of(exc)["code"] == "SERVICE_CALL_FAILED"
+    assert error_body(exc)["ha_error_code"] == ERR_UNKNOWN_COMMAND
     assert hass.states.async_entity_ids("input_boolean") == []
 
 

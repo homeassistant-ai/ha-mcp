@@ -36,11 +36,10 @@ async def _stored_counter(hass: HomeAssistant, client: HomeAssistantClient) -> s
     # ``config`` serves the entity-registry read the update resolves the id by.
     for domain in ("config", "counter"):
         assert await async_setup_component(hass, domain, {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "counter/create", "name": name, "minimum": 0, "maximum": 10}
     )
-    assert created["success"], created
-    return str(created["result"]["id"])
+    return str(created["id"])
 
 
 # --- merged_update: Core's update writes the whole item ---------------------
@@ -124,8 +123,8 @@ async def test_update_path_sends_a_step_core_accepts(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
-        wraps=core_client.send_websocket_message,
+        "run_ws_command",
+        wraps=core_client.run_ws_command,
     ) as sent:
         result = await HelperConfigTools(core_client).ha_config_set_helper(
             helper_type="counter",
@@ -148,18 +147,17 @@ async def test_item_vanishing_before_the_update_reports_like_the_read(
     """Core's not_found on <type>/update is the same missing item the stored
     read reports as CONFIG_NOT_FOUND, so the caller sees one code for it."""
     counter_id = await _stored_counter(hass, core_client)
-    deletions: list[dict[str, Any]] = []
+    deleted: list[str] = []
     read = update.stored_item
 
     async def delete_after_the_read(*args: Any) -> dict[str, Any]:
         # The tool has read the stored item; Core deletes it before the update
         # is sent, so Core itself answers the update.
         stored = await read(*args)
-        deletions.append(
-            await core_client.send_websocket_message(
-                {"type": "counter/delete", "counter_id": counter_id}
-            )
+        await core_client.run_ws_command(
+            {"type": "counter/delete", "counter_id": counter_id}
         )
+        deleted.append(counter_id)
         return stored
 
     with (
@@ -172,5 +170,5 @@ async def test_item_vanishing_before_the_update_reports_like_the_read(
             name="Renamed",
             wait=False,
         )
-    assert [deleted["success"] for deleted in deletions] == [True]
+    assert deleted == [counter_id]
     assert json.loads(str(exc_info.value))["error"]["code"] == "CONFIG_NOT_FOUND"

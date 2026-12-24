@@ -44,7 +44,7 @@ class _ServerLike(Protocol):
 
     Only ``client`` is narrowed to its real type: it is the one attribute
     every ``register_*_tools(mcp, client, **kwargs)`` plugin function reads
-    ``.get_states()``/``.send_websocket_message()``/etc. from, and a
+    ``.get_states()``/``.run_ws_command()``/etc. from, and a
     dict-shaped response from the WRONG client implementation (e.g.
     ``HomeAssistantWebSocketClient.get_states() -> dict[str, Any]``, vs.
     the REST client's ``list[dict[str, Any]]``) silently fails open

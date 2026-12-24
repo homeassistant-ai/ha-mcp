@@ -854,10 +854,10 @@ async def test_restart_precheck_reads_the_real_core_status(ha_client) -> None:
     this reads the live ``recorder/info`` and ``backup/info`` replies that the
     embedded database-upgrade and running-backup refusals depend on.
     """
-    recorder = await system_restart._core_info(ha_client, "recorder/info")
-    assert recorder is not None
+    warnings: list[str] = []
+    recorder = await system_restart._core_info(ha_client, "recorder/info", warnings)
     assert isinstance(recorder["migration_in_progress"], bool)
 
-    backup = await system_restart._core_info(ha_client, "backup/info")
-    assert backup is not None
+    backup = await system_restart._core_info(ha_client, "backup/info", warnings)
     assert isinstance(backup["state"], str)
+    assert warnings == []

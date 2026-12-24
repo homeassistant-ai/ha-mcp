@@ -809,11 +809,6 @@ exceptions:
   symbol: <module>
   expr: _SUBSCRIPTION_GONE_CODES = frozenset({'not_found'})
   reason: 'Core''s own error code: routing on the code.'
-- path: src/ha_mcp/client/ws_command.py
-  rule: result-prose
-  symbol: render_verdict
-  expr: '{''error'': ''Event timeout - template result not received''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/redaction_configs.py
   rule: core-value
   symbol: <module>
@@ -849,11 +844,6 @@ exceptions:
   symbol: ask_app_ingress
   expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Home Assistant reports no Supervisor, so it has no ingress.', context=context)
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/addon_ingress_bridge.py
-  rule: result-prose
-  symbol: ask_app_ingress
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"The ha_mcp_tools component refused the request to {name!r}: {reply.get(''error'')}", context=context)'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/addon_ingress_bridge.py
   rule: result-prose
   symbol: ask_app_ingress
@@ -1038,11 +1028,6 @@ exceptions:
   rule: result-prose
   symbol: repair_validation
   expr: 'warnings.append(f''validation status unavailable: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/automation_registry_details.py
-  rule: result-prose
-  symbol: repair_validation
-  expr: 'warnings.append(f''validation status unavailable: {reason}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/automation_runtime.py
   rule: refusal
@@ -1440,11 +1425,6 @@ exceptions:
   expr: 'response[''message''] = f"Successfully deleted {response[''helper_type'']}: {response[''target'']}."'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/component_helper_collections.py
-  rule: result-prose
-  symbol: stored_helper_target
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {listed.get(''error'', ''Unknown error'')}", context={''helper_type'': helper_type, ''target'': target})'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/component_helper_collections.py
   rule: string-list
   symbol: <module>
   expr: _OWN_TOOLS = frozenset({'zone'})
@@ -1581,16 +1561,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: config''s type, the request-addressing keys kept out of the item (protected command envelope), and name or icon given twice; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_helpers/create.py
   rule: result-prose
-  symbol: _apply_create_entity_registry
-  expr: 'warnings.append(f''Helper created but entity registry update failed: {_ws_error_msg(update_result)}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/create.py
-  rule: result-prose
-  symbol: _execute_create_simple_helper
-  expr: 'create_error_response(ws_failure_code(result), f"Failed to create helper: {result.get(''error'', ''Unknown error'')}", context=_simple_helper_error_context(helper_type, name=name))'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/create.py
-  rule: result-prose
   symbol: _execute_create_simple_helper
   expr: 'warnings.append(f''Helper created but verification failed: {e}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
@@ -1712,21 +1682,6 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/registry.py
   rule: result-prose
   symbol: _get_entities_for_config_entry
-  expr: 'warnings.append(f''entity_registry/list failed for config_entry_id={entry_id}: {_ws_error_msg(result)}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: result-prose
-  symbol: _get_entities_for_config_entry
-  expr: 'warnings.append(f''entity_registry/list failed for config_entry_id={entry_id}: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: result-prose
-  symbol: _get_entities_for_config_entry
-  expr: warnings.append(f'entity_registry/list returned unexpected shape for config_entry_id={entry_id}')
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: result-prose
-  symbol: _get_entities_for_config_entry
   expr: 'warnings.append(f''registry_lookup failed for config_entry_id={entry_id}: {reason}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/config_helpers/registry.py
@@ -1737,23 +1692,8 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/registry.py
   rule: result-prose
   symbol: _process_reg_update_result
-  expr: 'warnings.append(f''{entity_id}: entity registry update failed{field_note}: {_ws_error_msg(reg_result)}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: result-prose
-  symbol: _process_reg_update_result
   expr: 'warnings.append(f''{entity_id}: entity registry update raised: {reg_result}'')'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: result-prose
-  symbol: _raise_if_lookup_failed
-  expr: create_error_response(ErrorCode.CONNECTION_FAILED, f'Could not validate {param} because the {registry_name} registry is unavailable.', context=_registry_check_context(kind, scope, value))
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/registry.py
-  rule: string-list
-  symbol: <module>
-  expr: _AUTH_WS_ERROR_CODES = frozenset({'unauthorized'})
-  reason: 'Core''s own error code: routing on the code.'
 - path: src/ha_mcp/tools/config_helpers/schemas.py
   rule: string-list
   symbol: <module>
@@ -1764,16 +1704,6 @@ exceptions:
   symbol: _execute_update_simple_helper
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'helper_id is required for update action', context=_simple_helper_error_context(helper_type))
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: _apply_update_icon_area_labels
-  expr: 'warnings.append(f''Config updated but entity registry update failed: {_ws_error_msg(reg_result)}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: _execute_legacy_update
-  expr: 'create_error_response(code, f"Failed to update {helper_type} config: {result.get(''error'', ''Unknown error'')}", context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/config_helpers/update.py
   rule: result-prose
   symbol: _execute_update_simple_helper
@@ -1796,23 +1726,8 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/config_helpers/update.py
   rule: result-prose
-  symbol: _resolve_update_unique_id
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Could not find {helper_type} entity: {entity_id}'', context=_simple_helper_error_context(helper_type, entity_id=entity_id, helper_id=helper_id, name=name), suggestions=suggestions)'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: _resolve_update_unique_id
-  expr: create_error_response(ErrorCode.INTERNAL_ERROR, f'Unexpected registry response for {entity_id}', context=_simple_helper_error_context(helper_type, entity_id=entity_id))
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
   symbol: stored_item
   expr: 'create_error_response(ErrorCode.CONFIG_NOT_FOUND, f''{helper_type} config not found for id: {unique_id}'', context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/config_helpers/update.py
-  rule: result-prose
-  symbol: stored_item
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Failed to fetch {helper_type} config list: {list_result.get(''error'', ''Unknown'')}", context=_simple_helper_error_context(helper_type, entity_id=entity_id))'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
@@ -1854,16 +1769,6 @@ exceptions:
   symbol: reject_malformed_config
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"config carries redaction placeholders at: {'', ''.join(paths)}. Home Assistant would store them over the real values.{also}", context=context, suggestions=[suggestion])'
   reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
-- path: src/ha_mcp/tools/config_write_helpers.py
-  rule: result-prose
-  symbol: fetch_registry_entry
-  expr: 'warnings.append(f''{purpose} unavailable for {entity_id}: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/config_write_helpers.py
-  rule: result-prose
-  symbol: fetch_registry_entry
-  expr: 'warnings.append(f''{purpose} unavailable for {entity_id}: {reason}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/core_contract.py
   rule: refusal
   symbol: command_payload
@@ -1884,6 +1789,11 @@ exceptions:
   symbol: _contract_bridge
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Could not obtain {feature}: {exc}. {advice}'', context={**{k: v for k, v in params.items() if k != ''payload''}, **ha_error_code_field(getattr(exc, ''code'', None))})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/core_refusals.py
+  rule: result-prose
+  symbol: raise_core_refusal
+  expr: 'create_error_response(code or refusal_code(refusal, entity_id), f''{what}: {core_error_message(refusal)}{suffix}'', suggestions=suggestions, context={**context, **core_refusal_fields(refusal)})'
+  reason: Passes on the refusal Home Assistant gave, after what the tool was doing.
 - path: src/ha_mcp/tools/core_release_analysis.py
   rule: result-prose
   symbol: _Releases.unverified_release
@@ -1989,11 +1899,6 @@ exceptions:
   symbol: import_settings_file
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Importing needs settings_file: an export''s settings_file, or a file downloaded from a settings page.")'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: _core_answer
-  expr: 'warnings.append(f''{label} unavailable: {reason}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/diagnostics_helpers.py
   rule: result-prose
   symbol: _fetch_raw_diagnostics
@@ -2131,7 +2036,7 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/entity_update_fields.py
   rule: refusal
-  symbol: reject_unusable_options
+  symbol: reject_sensor_options
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, verdict[''refusal''], context={''entity_id'': entity_id, ''options'': {''sensor'': sensor}})'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
 - path: src/ha_mcp/tools/entity_update_fields.py
@@ -2229,11 +2134,6 @@ exceptions:
   symbol: _raise_unexpected_registry_reply
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Reading the entity registry for {entity_id} returned no entry ({type(reply).__name__}). Nothing was changed.'', context={''entity_id'': entity_id})'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
-- path: src/ha_mcp/tools/flow_helper_lookup.py
-  rule: result-prose
-  symbol: _read_registry_entry
-  expr: 'create_error_response(ws_failure_code(result), f"Reading the entity registry for {entity_id} failed: {result.get(''error'') or ''unknown error''}", context={''entity_id'': entity_id}, suggestions=result.get(''suggestions''))'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_flow_helper_lookup_error
@@ -3862,11 +3762,6 @@ exceptions:
 - path: src/ha_mcp/tools/tools_areas.py
   rule: result-prose
   symbol: AreaTools.ha_remove_area_or_floor
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{kind.capitalize()} not found: {id}'', context={**context, ''ha_error_code'': result.get(''error_code'')}, suggestions=[''Use ha_list_floors_areas() to see the existing areas and floors''])'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_areas.py
-  rule: result-prose
-  symbol: AreaTools.ha_remove_area_or_floor
   expr: '{''message'': f''Successfully removed {kind}: {id}''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_assist_pipeline.py
@@ -4002,18 +3897,8 @@ exceptions:
 - path: src/ha_mcp/tools/tools_categories.py
   rule: result-prose
   symbol: CategoryTools.ha_config_remove_category
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Category not found: {category_id}'', context={**context, ''ha_error_code'': result.get(''error_code'')}, suggestions=[f"Use ha_config_get_category(''{scope}'') without category_id to see all categories"])'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_categories.py
-  rule: result-prose
-  symbol: CategoryTools.ha_config_remove_category
   expr: '{''message'': f''Successfully deleted category: {category_id}''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_categories.py
-  rule: result-prose
-  symbol: CategoryTools.ha_config_set_category
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Category {category_id!r} not found in scope {scope!r}: {reason}'', context={**context, ''ha_error_code'': result.get(''error_code'')}, suggestions=[f"Use ha_config_get_category(''{scope}'') without category_id to see all categories", ''Check the scope: a category exists only in the scope it was created in''])'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/tools_categories.py
   rule: result-prose
   symbol: CategoryTools.ha_config_set_category
@@ -4721,11 +4606,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_entities.py
   rule: result-prose
-  symbol: EntityTools._apply_device_rename
-  expr: '{''warnings'': [f''Entity updated but device rename failed: {_extract_ws_error(device_result)}'']}'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_entities.py
-  rule: result-prose
   symbol: EntityTools.ha_remove_entity
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"Entity ''{entity_id}'' not found in registry", context={''entity_id'': entity_id, ''ha_error_code'': ''not_found''}, suggestions=[''Use ha_search() to find valid entity IDs'', ''The entity may have already been removed''])'
   reason: HA-MCP's own report of what the tool did.
@@ -4991,16 +4871,6 @@ exceptions:
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_labels.py
   rule: result-prose
-  symbol: LabelTools._list_area_registry
-  expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Failed to retrieve area registry while assigning label', details=details, context=context, suggestions=['Check Home Assistant connection', 'Use ha_list_floors_areas() to list areas'])
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_labels.py
-  rule: result-prose
-  symbol: LabelTools._list_labels
-  expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Label registry returned a missing or non-list result', context=context)
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_labels.py
-  rule: result-prose
   symbol: LabelTools._require_existing_label
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Label not found: {label_id}'', context={''name'': name, ''label_id'': label_id, ''available_label_ids'': [lbl.get(''label_id'') for lbl in existing[:10]]}, suggestions=[''To create a new label, omit label_id — Home Assistant '' + "derives the id from the name (e.g. ''vendor:tapo'' becomes " + "''vendor_tapo'')", ''To update an existing label, pass its exact current '' + ''label_id (list all with ha_config_get_label())''])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -5019,11 +4889,6 @@ exceptions:
   symbol: LabelTools.ha_config_get_label
   expr: '{''message'': f''Found {len(labels)} label(s)''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_labels.py
-  rule: result-prose
-  symbol: LabelTools.ha_config_remove_label
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''Label not found: {label_id}'', context={**context, ''ha_error_code'': result.get(''error_code'')}, suggestions=[''Use ha_config_get_label() without label_id to see all labels''])'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_labels.py
   rule: result-prose
   symbol: LabelTools.ha_config_remove_label
@@ -5929,26 +5794,6 @@ exceptions:
   symbol: refuse_redacted_values
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, refusal.message, context=context, suggestions=refusal.suggestions)
   reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
-- path: src/ha_mcp/tools/util_helpers.py
-  rule: result-prose
-  symbol: get_logger_levels
-  expr: 'warnings.append(''log levels unavailable: logger/log_info failed'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/util_helpers.py
-  rule: result-prose
-  symbol: get_logger_levels
-  expr: 'warnings.append(f''log levels unavailable: {exc}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/util_helpers.py
-  rule: result-prose
-  symbol: search_related
-  expr: 'warnings.append(f''related unavailable: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/util_helpers.py
-  rule: result-prose
-  symbol: search_related
-  expr: 'warnings.append(f''related unavailable: {reason}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/util_helpers.py
   rule: string-list
   symbol: <module>

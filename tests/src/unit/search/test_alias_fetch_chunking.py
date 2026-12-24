@@ -76,7 +76,7 @@ async def test_a_large_registry_reads_aliases_in_bounded_requests(
     entity_ids = _add_lights(hass, entity_registry, 1201)
 
     with patch.object(
-        core_client, "send_websocket_message", wraps=core_client.send_websocket_message
+        core_client, "run_ws_command", wraps=core_client.run_ws_command
     ) as spy:
         first = await _search(core_client, "nickname0000")
     last = await _search(core_client, f"nickname{len(entity_ids) - 1:04d}")
@@ -104,7 +104,7 @@ async def test_a_small_registry_reads_aliases_in_one_request(
     entity_ids = _add_lights(hass, entity_registry, 3)
 
     with patch.object(
-        core_client, "send_websocket_message", wraps=core_client.send_websocket_message
+        core_client, "run_ws_command", wraps=core_client.run_ws_command
     ) as spy:
         result = await _search(core_client, "nickname0001")
 
@@ -122,7 +122,7 @@ async def test_no_survivors_sends_no_alias_request(
     _add_lights(hass, entity_registry, 3)
 
     with patch.object(
-        core_client, "send_websocket_message", wraps=core_client.send_websocket_message
+        core_client, "run_ws_command", wraps=core_client.run_ws_command
     ) as spy:
         result = await _search(core_client, "nickname0001", domain_filter="switch")
 
@@ -144,14 +144,12 @@ async def test_no_answer_to_the_alias_requests_degrades_to_a_warning(
     assert await async_setup_component(hass, "config", {})
     entity_ids = _add_lights(hass, entity_registry, 3)
     states = await core_client.get_states()
-    registry = await core_client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
+    registry = await core_client.run_ws_command({"type": "config/entity_registry/list"})
 
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             side_effect=HomeAssistantConnectionError("connection dropped"),
         ) as dropped,
         caplog.at_level(logging.WARNING, logger=SEARCH_LOGGER),
@@ -207,7 +205,7 @@ async def test_one_unanswered_chunk_keeps_the_other_chunks_aliases(
     )
     # One real command opens the client's socket under the normal wait; the
     # wait is then cut so only the held request runs out of it.
-    await core_client.send_websocket_message({"type": "config/entity_registry/list"})
+    await core_client.run_ws_command({"type": "config/entity_registry/list"})
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 1.0)
     try:
         result = await _search(core_client, "nickname0000")
@@ -218,7 +216,7 @@ async def test_one_unanswered_chunk_keeps_the_other_chunks_aliases(
             async with asyncio.timeout(5):
                 await answered.wait()
             # Core writes replies in order: the pong means the held reply is out.
-            await core_client.send_websocket_message({"type": "ping"})
+            await core_client.run_ws_command({"type": "ping"})
 
     assert held.is_set()
     top = result["matches"][0]
@@ -234,7 +232,7 @@ async def test_core_refusing_the_alias_request_degrades_to_a_warning(
 ) -> None:
     """Without the ``config`` integration Core rejects ``get_entries``.
 
-    The rejection is Core's own non-success reply; the search still answers
+    The refusal is Core's own; the search still answers
     from the states and says the alias part is missing.
     """
     entity_ids = _add_lights(hass, entity_registry, 3)
