@@ -1,0 +1,45 @@
+"""What a policy rule can judge of an ``ha_call_assist`` call.
+
+A target is whatever Assist matches: a friendly name, an area, a floor or no
+target at all reaches entities the arguments do not name. As with
+``ha_call_service``, a condition on the entity then holds in a require-approval
+list and never in an allow list. The other fields are judged as sent.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..tools.smart_search.graph import is_entity_id_shaped
+from .service_calls import UNSEEN
+
+ASSIST_TOOL = "ha_call_assist"
+
+
+def _named_entity(args: dict[str, Any]) -> str | None:
+    """The entity ID the call targets, if it names one. The component matches a
+    name of that form to that entity only (``assist_control.py``), so a friendly
+    name such as "node.js" cannot pass for one."""
+    data = args.get("data")
+    name = data.get("name") if isinstance(data, dict) else None
+    return name if isinstance(name, str) and is_entity_id_shaped(name) else None
+
+
+def reaches_unseen(args: dict[str, Any]) -> bool:
+    """Whether the call acts on entities it does not name by ID."""
+    return bool(args.get("tool")) and _named_entity(args) is None
+
+
+def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` with the entity they target under ``entity_id`` too, where a
+    rule for every tool reads it, or a stand-in there and in ``data.name`` for
+    the entities only Assist knows."""
+    if not reaches_unseen(args):
+        named = _named_entity(args)
+        return {**args, "entity_id": named} if named else args
+    data = args.get("data") or {}
+    return {
+        **args,
+        "entity_id": UNSEEN,
+        "data": {**data, "name": UNSEEN} if isinstance(data, dict) else UNSEEN,
+    }

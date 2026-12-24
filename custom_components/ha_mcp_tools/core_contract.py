@@ -19,7 +19,10 @@ from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers import llm
 
 _LOGGER = logging.getLogger(__name__)
 # This is a bridge permission boundary, not a copy of the commands' fields.
@@ -168,6 +171,25 @@ async def _tools(instance: Any, only: str | None) -> list[Any]:
     return named
 
 
+def tool_row(
+    tool: llm.Tool, custom_serializer: Callable[[Any], Any] | None
+) -> dict[str, Any]:
+    """An LLM API's tool as Core describes it to a model."""
+    return {
+        "name": tool.name,
+        "title": tool.title,
+        "description": tool.description,
+        "integration": tool.integration,
+        "annotations": dataclasses.asdict(tool.annotations),
+        # The rendering Core's own LLM integrations start from.
+        "schema": to_openapi(
+            tool.parameters,
+            custom_serializer=custom_serializer,
+            openapi_version="3.1.0",
+        ),
+    }
+
+
 async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Build an instance of each LLM API but ha-mcp's own; no tool is called.
 
@@ -195,19 +217,7 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         try:
             instance = await llm.async_get_api(hass, api_id, context)
             row["tools"] = [
-                {
-                    "name": tool.name,
-                    "title": tool.title,
-                    "description": tool.description,
-                    "integration": tool.integration,
-                    "annotations": dataclasses.asdict(tool.annotations),
-                    # The rendering Core's own LLM integrations start from.
-                    "schema": to_openapi(
-                        tool.parameters,
-                        custom_serializer=instance.custom_serializer,
-                        openapi_version="3.1.0",
-                    ),
-                }
+                tool_row(tool, instance.custom_serializer)
                 for tool in await _tools(instance, msg.get("tool"))
             ]
             if only is not None:

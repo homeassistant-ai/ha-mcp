@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
+from .assist_calls import ASSIST_TOOL, assist_call_view, reaches_unseen
 from .model import Policy, Predicate, Rule
 from .service_calls import (
     SERVICE_TOOL,
@@ -86,9 +87,11 @@ def _normalize_stringified_containers(value: Any) -> Any:
 def has_unseen_targets(name: str, args: dict[str, Any]) -> bool:
     """Whether identical arguments can reach other entities or values later.
 
-    Such a service call never shares or remembers an approval; which parts of
-    it a rule cannot judge is ``service_calls``'s to say.
+    Such a call never shares or remembers an approval; which parts of it a
+    rule cannot judge is ``service_calls``'s and ``assist_calls``'s to say.
     """
+    if name == ASSIST_TOOL:
+        return reaches_unseen(args)
     return name == SERVICE_TOOL and holds_unseen([service_call_view(args)])
 
 
@@ -364,7 +367,9 @@ def match_rule(
     if rule.tool_name not in ("*", tool_name):
         return False
     if tool_name == SERVICE_TOOL:
-        return _match_service_rule(rule, args, strict=strict)
+        return _match_viewed_rule(rule, args, service_call_view(args), strict=strict)
+    if tool_name == ASSIST_TOOL:
+        return _match_viewed_rule(rule, args, assist_call_view(args), strict=strict)
     captured = _with_captured_entities(tool_name, args)
     if captured is args:
         return all(match_predicate(p, args, strict=strict) for p in rule.when)
@@ -381,10 +386,12 @@ def match_rule(
     )
 
 
-def _match_service_rule(rule: Rule, args: dict[str, Any], *, strict: bool) -> bool:
-    """``match_rule`` for ``ha_call_service``: a value the gate cannot see gates
-    the call, and never approves it (``strict``)."""
-    view = service_call_view(args)
+def _match_viewed_rule(
+    rule: Rule, args: dict[str, Any], view: dict[str, Any], *, strict: bool
+) -> bool:
+    """``match_rule`` for a call that acts on more than ``args`` name, judged by
+    its ``view``: a value the gate cannot see gates the call, and never approves
+    it (``strict``)."""
 
     def holds(predicate: Predicate) -> bool:
         # Only the whole argument object is compared as the caller sent it.

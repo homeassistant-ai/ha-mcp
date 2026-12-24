@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 # ``set_fan_mode`` / …) — a ``None`` hint keeps today's any-first-event
 # confirmation. The verifier without the component
 # (``tools_service._verify_state_change``) reads it too.
-_SERVICE_TO_STATE: dict[str, str] = {
+SERVICE_TO_STATE: dict[str, str] = {
     "turn_on": "on",
     "turn_off": "off",
     "open": "open",

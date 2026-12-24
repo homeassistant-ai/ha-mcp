@@ -30,6 +30,7 @@ VALUE_SOURCE_REGISTRY: dict[tuple[str, str], str] = {
     ("ha_call_service", "args.domain"): "ha_domains",
     ("ha_call_service", "args.service"): "ha_services",
     ("ha_call_service", "args.entity_id"): "ha_entities",
+    ("ha_call_assist", "args.data.name"): "ha_entities",
     ("ha_set_entity", "args.entity_id"): "ha_entities",
     ("ha_get_state", "args.entity_id"): "ha_entities",
     ("ha_get_entity", "args.entity_id"): "ha_entities",

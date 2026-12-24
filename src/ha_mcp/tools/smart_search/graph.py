@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 # validator.
 _OBJECT_ID = r"(?!_)[\da-z_]+(?<!_)"
 _DOMAIN = r"(?!.+__)" + _OBJECT_ID
-_VALID_ENTITY_ID = re.compile(r"^" + _DOMAIN + r"\." + _OBJECT_ID + r"$")
+_VALID_ENTITY_ID = re.compile(r"^" + _DOMAIN + r"\." + _OBJECT_ID + r"\Z")
 
 # ``search/related`` item types that map onto a config-body bucket. Of the others,
 # the ones that are entities themselves (``group``, ``person``) are references

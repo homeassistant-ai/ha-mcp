@@ -581,7 +581,7 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
       <div class="space-y-6">
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">What is the custom component and why do I need it?</h3>
-          <p class="text-slate-300 mb-3">Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access or YAML config editing. This component provides both.</p>
+          <p class="text-slate-300 mb-3">Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access, YAML config editing or Assist's device control tools. This component provides them.</p>
           <p class="text-slate-300 mb-2"><strong class="text-white">Tools that require the component:</strong></p>
           <ul class="list-disc list-inside text-slate-300 space-y-1 ml-2">
             <li><code class="bg-slate-800 px-1 rounded">ha_config_set_yaml</code> — Safely add, replace, or remove top-level YAML keys in configuration.yaml and package files (automatic backup, validation, and config check)</li>
@@ -592,7 +592,7 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
             <li><code class="bg-slate-800 px-1 rounded">ha_delete_file</code> — Delete files from the allowed directories</li>
           </ul>
           <p class="text-slate-400 text-sm mt-3">The allowed directories are not repeated here — they differ between read and write, are extensible per install, and each tool's own description carries the current list.</p>
-          <p class="text-slate-400 text-sm mt-3">Template helper edit backups and restores also require the component, using either its Server entry or File &amp; YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.</p>
+          <p class="text-slate-400 text-sm mt-3"><code class="bg-slate-800 px-1 rounded">ha_call_assist</code> and template helper edit backups and restores also require the component, using either its Server entry or File &amp; YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.</p>
         </div>
 
         <div class="faq-item">

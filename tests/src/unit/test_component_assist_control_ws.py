@@ -1,0 +1,623 @@
+"""``ha_mcp_tools/assist_control`` on a real Home Assistant.
+
+The devices are entities below Core's own integrations (``_switched_states``),
+so the tools, their schemas, their matching and their errors are Core's.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.components.llm import LLMTools
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import intent, llm
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import (
+    MockModule,
+    async_capture_events,
+    mock_integration,
+    mock_platform,
+)
+
+from ha_mcp.tools.util_helpers import SERVICE_TO_STATE
+
+from ._component_core import ws_result
+from ._llm_api_helpers import llm_context
+from ._switched_states import (
+    RANG,
+    SECOND_PHASE_S,
+    Devices,
+    set_up_call_action,
+    set_up_devices,
+    set_up_ringing_automation,
+)
+
+COMMAND = "ha_mcp_tools/assist_control"
+WAIT_S = 0.3
+
+
+def expose(hass: HomeAssistant, *entity_ids: str) -> None:
+    for entity_id in entity_ids:
+        async_expose_entity(hass, "conversation", entity_id, True)
+
+
+def in_kitchen(hass: HomeAssistant, *entity_ids: str) -> None:
+    area = ar.async_get(hass).async_get_or_create("Kitchen")
+    for entity_id in entity_ids:
+        er.async_get(hass).async_update_entity(entity_id, area_id=area.id)
+
+
+async def _call(client: Any, tool: str, /, **call: Any) -> dict[str, Any]:
+    args = call.pop("args")
+    reply: dict[str, Any] = await ws_result(
+        client,
+        COMMAND,
+        tool=tool,
+        args=args,
+        **{
+            "confirm": True,
+            "timeout": WAIT_S,
+            "service_states": SERVICE_TO_STATE,
+            **call,
+        },
+    )
+    return reply
+
+
+def _acted_on(reply: dict[str, Any]) -> list[str]:
+    return sorted(
+        row["id"]
+        for row in reply["result"]["data"]["success"]
+        if row["type"] == "entity"
+    )
+
+
+@pytest.fixture(autouse=True)
+async def _assist(hass: HomeAssistant) -> None:
+    await set_up_call_action(hass)
+    for domain in ("intent", "conversation"):
+        assert await async_setup_component(hass, domain, {})
+
+
+@pytest.fixture
+async def devices(hass: HomeAssistant) -> Devices:
+    devices = await set_up_devices(
+        hass, {"light.a": "off", "light.b": "off", "switch.c": "off"}
+    )
+    expose(hass, "light.a", "light.b", "switch.c")
+    in_kitchen(hass, "light.a", "light.b", "switch.c")
+    return devices
+
+
+async def _assist_beyond_devices(hass: HomeAssistant) -> None:
+    """An exposed script and to-do list, for which Assist has tools too."""
+    assert await async_setup_component(
+        hass, "script", {"script": {"bedtime": {"sequence": []}}}
+    )
+    assert await async_setup_component(hass, "todo", {})
+    hass.states.async_set("todo.shopping", "0")
+    expose(hass, "script.bedtime", "todo.shopping")
+
+
+async def test_only_device_tools_are_offered(
+    hass: HomeAssistant, component_ws: Any, devices: Devices
+) -> None:
+    """Assist also hands out tools for scripts, to-do lists and timers."""
+    await _assist_beyond_devices(hass)
+
+    offered = await ws_result(component_ws, COMMAND)
+
+    names = {tool["name"] for tool in offered["described"]}
+    assert {"intent__HassTurnOn", "light__HassLightSet"} <= names
+    assert {tool["integration"] for tool in offered["described"]} == {"intent", "light"}
+    assert "intent__HassCancelAllTimers" not in names
+
+
+@pytest.mark.parametrize(
+    "tool",
+    ["script__bedtime", "todo__HassListAddItem", "homeassistant__GetLiveContext"],
+)
+async def test_another_assist_tool_is_not_called(
+    hass: HomeAssistant, component_ws: Any, devices: Devices, tool: str
+) -> None:
+    await _assist_beyond_devices(hass)
+    api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, llm_context())
+    assert tool in {offered.name for offered in api.tools}
+
+    reply = await _call(component_ws, tool, args={"name": "light.a"})
+
+    assert tool not in reply["offered"]
+    assert "result" not in reply
+
+
+@pytest.mark.parametrize(
+    ("built_in", "open_world"),
+    [
+        pytest.param(False, False, id="custom-integration"),
+        pytest.param(True, True, id="reaches-outside-the-home"),
+    ],
+)
+async def test_only_cores_tools_for_this_home_are_offered(
+    hass: HomeAssistant,
+    component_ws: Any,
+    devices: Devices,
+    built_in: bool,
+    open_world: bool,
+) -> None:
+    """Assist hands an integration's own tools to agents beside its own, and
+    they could run anything, ha-mcp's tools included."""
+    turn_on = next(h for h in intent.async_get(hass) if h.intent_type == "HassTurnOn")
+    tool = llm.IntentTool(
+        "made_up__Party",
+        turn_on,
+        integration="made_up",
+        annotations=llm.ToolAnnotations(open_world=open_world),
+    )
+    mock_integration(hass, MockModule("made_up"), built_in=built_in)
+    mock_platform(
+        hass, "made_up.llm", Mock(async_get_tools=lambda *_: LLMTools(tools=[tool]))
+    )
+    assert await async_setup_component(hass, "made_up", {})
+    api = await llm.async_get_api(hass, llm.LLM_API_ASSIST, llm_context())
+    assert "made_up__Party" in {tool.name for tool in api.tools}
+
+    reply = await _call(component_ws, "made_up__Party", args={"name": "light.a"})
+
+    assert {name.partition("__")[0] for name in reply["offered"]} == {"intent", "light"}
+
+
+async def test_an_intent_script_in_the_place_of_a_core_tool_is_not_offered(
+    hass: HomeAssistant, component_ws: Any, devices: Devices
+) -> None:
+    ran = async_capture_events(hass, RANG)
+    script = {"intent_script": {"HassLightSet": {"action": {"event": RANG}}}}
+    assert await async_setup_component(hass, "intent_script", script)
+
+    reply = await _call(component_ws, "light__HassLightSet", args={"name": "light.a"})
+
+    assert "light__HassLightSet" not in reply["offered"]
+    assert ran == []
+
+
+async def test_an_undeclared_field_does_not_switch_the_whole_domain(
+    component_ws: Any, devices: Devices
+) -> None:
+    """Core drops a field it does not know, and the domain alone is every light."""
+    reply = await _call(
+        component_ws,
+        "intent__HassTurnOn",
+        args={"entity_id": "light.a", "domain": ["light"]},
+    )
+
+    assert reply["problems"]
+    assert devices.calls == []
+
+
+async def test_every_broken_field_is_named_at_once(
+    component_ws: Any, devices: Devices
+) -> None:
+    reply = await _call(
+        component_ws,
+        "light__HassLightSet",
+        args={"name": "light.a", "brightness": 300, "colour": "red"},
+    )
+
+    assert "brightness" in str(reply["problems"])
+    assert "colour" in str(reply["problems"])
+    assert "color" in reply["fields"]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        {"name": "", "domain": ["light"]},
+        {"name": None, "domain": ["light"]},
+        {"name": "", "area": "Kitchen"},
+        {"area": "Kitchen", "domain": ""},
+    ],
+)
+async def test_a_blank_field_does_not_widen_the_target(
+    component_ws: Any, devices: Devices, target: dict[str, Any]
+) -> None:
+    """An agent whose lookup found nothing passes on the empty result."""
+    reply = await _call(component_ws, "intent__HassTurnOn", args=target)
+
+    assert "result" not in reply
+    assert devices.calls == []
+
+
+async def test_an_area_leaves_out_its_hidden_entity(
+    component_ws: Any, devices: Devices
+) -> None:
+    reply = await _call(
+        component_ws,
+        "intent__HassTurnOn",
+        args={"area": "Kitchen", "domain": ["light"]},
+        hidden=["light.b"],
+    )
+
+    assert devices.targets() == ["light.a"]
+    assert "light.b" not in str(reply)
+
+
+@pytest.mark.parametrize(
+    ("target", "reached"),
+    [
+        ({"area": "Kitchen"}, ["light.a"]),
+        # Core takes this name as no name.
+        ({"name": "all", "area": "Kitchen"}, ["light.a"]),
+        # As with ha_call_service, a group acts on all its members when named.
+        ({"name": "light.room"}, ["light.room"]),
+    ],
+)
+async def test_only_a_named_group_reaches_its_hidden_member(
+    hass: HomeAssistant,
+    component_ws: Any,
+    target: dict[str, str],
+    reached: list[str],
+) -> None:
+    devices = await set_up_devices(
+        hass,
+        {"light.a": "off", "light.room": "off", "light.kept": "off"},
+        members={"light.room": ["light.kept"]},
+    )
+    expose(hass, "light.a", "light.room")
+    in_kitchen(hass, "light.a", "light.room")
+
+    await _call(component_ws, "intent__HassTurnOn", args=target, hidden=["light.kept"])
+
+    assert devices.targets() == reached
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+async def test_an_area_leaves_out_its_automation(
+    hass: HomeAssistant, component_ws: Any, devices: Devices, hidden: bool
+) -> None:
+    """Assist would switch an exposed automation of the area off with its lights."""
+    automation = await set_up_ringing_automation(hass)
+    expose(hass, automation)
+    in_kitchen(hass, automation)
+
+    reply = await _call(
+        component_ws,
+        "intent__HassTurnOff",
+        args={"area": "Kitchen"},
+        hidden=[automation] if hidden else [],
+    )
+
+    assert reply["left_out"] == ([] if hidden else [automation])
+    assert (automation in str(reply)) is not hidden
+    state = hass.states.get(automation)
+    assert state is not None and state.state == "on"
+    assert _acted_on(reply) == ["light.a", "light.b", "switch.c"]
+
+
+@pytest.mark.parametrize("name", ["scene.movie", "Movie"])
+async def test_a_named_scene_is_not_activated(
+    hass: HomeAssistant, component_ws: Any, devices: Devices, name: str
+) -> None:
+    assert await async_setup_component(
+        hass, "scene", {"scene": {"name": "Movie", "entities": {"light.a": "on"}}}
+    )
+    await hass.async_block_till_done()
+    expose(hass, "scene.movie")
+
+    reply = await _call(component_ws, "intent__HassTurnOn", args={"name": name})
+
+    assert reply == {"withheld": {"left_out": ["scene.movie"]}}
+    assert devices.calls == []
+
+
+async def test_a_group_holding_a_script_is_left_out(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    ran = async_capture_events(hass, RANG)
+    assert await async_setup_component(
+        hass, "script", {"script": {"ring": {"sequence": [{"event": RANG}]}}}
+    )
+    assert await async_setup_component(
+        hass, "group", {"group": {"evening": {"entities": ["script.ring"]}}}
+    )
+    await hass.async_block_till_done()
+    expose(hass, "group.evening")
+
+    reply = await _call(
+        component_ws, "intent__HassTurnOn", args={"name": "group.evening"}
+    )
+    await hass.async_block_till_done()
+
+    assert reply["withheld"]["left_out"] == ["group.evening"]
+    assert ran == []
+
+
+async def test_a_name_shaped_like_an_entity_id_matches_no_friendly_name(
+    hass: HomeAssistant, component_ws: Any, devices: Devices
+) -> None:
+    """The policy gate judged it as the entity ``node.js``, not this switch."""
+    er.async_get(hass).async_update_entity("switch.c", name="Node.js")
+
+    reply = await _call(component_ws, "intent__HassTurnOn", args={"name": "node.js"})
+
+    assert reply == {"withheld": {"left_out": []}}
+    assert devices.calls == []
+
+    er.async_get(hass).async_update_entity("switch.c", name="node__1.js")
+    await _call(component_ws, "intent__HassTurnOn", args={"name": "node__1.js"})
+    assert devices.targets() == ["switch.c"]
+
+
+async def test_a_thermostat_beside_a_hidden_one_has_to_be_named(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Core picks the thermostat itself, so the call cannot leave one out."""
+    devices = await set_up_devices(
+        hass, {"climate.hall": "heat", "climate.kept": "heat"}
+    )
+    expose(hass, "climate.hall", "climate.kept")
+    in_kitchen(hass, "climate.hall", "climate.kept")
+    call = {"hidden": ["climate.kept"]}
+    tool = "climate__HassClimateSetTemperature"
+
+    reply = await _call(
+        component_ws, tool, args={"area": "Kitchen", "temperature": 21}, **call
+    )
+    assert reply["withheld"]["entities"] == ["climate.hall"]
+    assert devices.calls == []
+
+    reply = await _call(
+        component_ws, tool, args={"name": "climate.kept", "temperature": 21}, **call
+    )
+    assert reply["withheld"] == {"left_out": [], "entities": []}
+    assert devices.calls == []
+
+    await _call(
+        component_ws, tool, args={"name": "climate.hall", "temperature": 21}, **call
+    )
+    assert devices.targets() == ["climate.hall"]
+
+
+@pytest.mark.parametrize(
+    ("target", "reason"),
+    [
+        ({}, "MULTIPLE_TARGETS"),
+        ({"name": "climate.hal"}, "NAME"),
+        ({"name": "climate.kept"}, "ASSISTANT"),
+    ],
+)
+async def test_a_thermostat_core_did_not_find_reads_as_refused(
+    hass: HomeAssistant, component_ws: Any, target: dict[str, str], reason: str
+) -> None:
+    await set_up_devices(
+        hass, {"climate.hall": "heat", "climate.attic": "heat", "climate.kept": "heat"}
+    )
+    expose(hass, "climate.hall", "climate.attic")
+    async_expose_entity(hass, "conversation", "climate.kept", False)
+
+    reply = await _call(
+        component_ws,
+        "climate__HassClimateSetTemperature",
+        args={**target, "temperature": 21},
+    )
+
+    assert (reply["refused"], reply["raised"]["no_match_reason"]) == (True, reason)
+
+
+async def test_a_thermostat_beside_a_hidden_light_is_set(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    devices = await set_up_devices(hass, {"climate.hall": "heat", "light.kept": "on"})
+    expose(hass, "climate.hall", "light.kept")
+    in_kitchen(hass, "climate.hall", "light.kept")
+
+    await _call(
+        component_ws,
+        "climate__HassClimateSetTemperature",
+        args={"area": "Kitchen", "temperature": 21},
+        hidden=["light.kept"],
+    )
+
+    assert devices.targets() == ["climate.hall"]
+
+
+@pytest.mark.parametrize(
+    ("behaviour", "temperature", "unconfirmed"),
+    [("follow", 21, []), ("follow", 19, []), ("stay", 21, ["climate.hall"])],
+)
+async def test_a_thermostat_is_waited_for(
+    hass: HomeAssistant,
+    component_ws: Any,
+    behaviour: str,
+    temperature: int,
+    unconfirmed: list[str],
+) -> None:
+    """It starts at 19, so that one repeats what is set."""
+    devices = await set_up_devices(hass, {"climate.hall": "heat"})
+    devices.behaviour["climate.hall"] = behaviour
+    expose(hass, "climate.hall")
+
+    reply = await _call(
+        component_ws,
+        "climate__HassClimateSetTemperature",
+        args={"name": "climate.hall", "temperature": temperature},
+    )
+
+    assert reply["unconfirmed"] == unconfirmed
+
+
+async def test_a_vacuum_in_another_room_that_is_hidden_is_not_sent_to_clean(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """The room is the one to clean, not where the vacuum is."""
+    devices = await set_up_devices(
+        hass, {"vacuum.seen": "docked", "vacuum.kept": "docked"}
+    )
+    expose(hass, "vacuum.seen", "vacuum.kept")
+    ar.async_get(hass).async_get_or_create("Kitchen")
+
+    reply = await _call(
+        component_ws,
+        "vacuum__HassVacuumCleanArea",
+        args={"area": "Kitchen"},
+        hidden=["vacuum.kept"],
+    )
+
+    assert reply["withheld"]["entities"] == ["vacuum.seen"]
+    assert devices.calls == []
+
+
+async def test_a_humidifier_turned_on_before_it_refused_does_not_read_as_refused(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    devices = await set_up_devices(hass, {"humidifier.a": "off"})
+    expose(hass, "humidifier.a")
+    tool = "humidifier__HassHumidifierSetpoint"
+
+    reply = await _call(
+        component_ws, tool, args={"name": "humidifier.a", "humidity": 90}
+    )
+
+    assert "turn_on" in [call.command for call in devices.calls]
+    assert reply["refused"] is False
+
+    reply = await _call(
+        component_ws, tool, args={"name": "humidifier.a", "humidity": 40}
+    )
+
+    # Core's result names no entity for this tool.
+    assert [state["entity_id"] for state in reply["states"]] == ["humidifier.a"]
+
+
+async def test_a_setpoint_ignored_after_the_turn_on_is_unconfirmed(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Core turns an off humidifier on first, which says nothing about the rest."""
+    devices = await set_up_devices(hass, {"humidifier.a": "off"})
+    expose(hass, "humidifier.a")
+
+    def ignore_what_follows() -> None:
+        if len(devices.calls) > 1:
+            devices.behaviour["humidifier.a"] = "stay"
+
+    devices.on_call = ignore_what_follows
+
+    reply = await _call(
+        component_ws,
+        "humidifier__HassHumidifierSetpoint",
+        args={"name": "humidifier.a", "humidity": 40},
+    )
+
+    assert [call.command for call in devices.calls] == ["turn_on", "set_humidity"]
+    assert reply["unconfirmed"] == ["humidifier.a"]
+
+
+async def test_a_late_failure_comes_back_with_its_reason(
+    component_ws: Any, devices: Devices
+) -> None:
+    """Core stops listening after 0.2 s and would list the light as done."""
+    devices.behaviour["light.a"] = "fail_late"
+    call = {"args": {"area": "Kitchen", "domain": ["light"]}, "timeout": 2}
+
+    reply = await _call(component_ws, "intent__HassTurnOn", **call)
+
+    assert reply["failed"] == {"light.a": "light.a gave up"}
+    assert _acted_on(reply) == ["light.b"]
+
+
+async def test_only_the_player_that_resumes_is_waited_for(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    devices = await set_up_devices(
+        hass, {"media_player.a": "playing", "media_player.b": "paused"}
+    )
+    expose(hass, "media_player.a", "media_player.b")
+    await _call(
+        component_ws, "media_player__HassMediaPause", args={"name": "media_player.a"}
+    )
+    await asyncio.sleep(2 * SECOND_PHASE_S)
+
+    reply = await _call(
+        component_ws,
+        "media_player__HassMediaUnpause",
+        args={"domain": ["media_player"]},
+    )
+
+    assert _acted_on(reply) == ["media_player.a"]
+    assert devices.targets() == ["media_player.a", "media_player.a"]
+    assert reply["unconfirmed"] == []
+
+
+async def test_a_lock_is_confirmed_when_it_is_locked_not_while_it_is_locking(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    await set_up_devices(hass, {"lock.front": "unlocked"})
+    expose(hass, "lock.front")
+
+    reply = await _call(component_ws, "intent__HassTurnOn", args={"name": "lock.front"})
+
+    assert [state["state"] for state in reply["states"]] == ["locked"]
+
+
+async def test_a_dimmed_light_is_waited_for_though_it_is_on(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    devices = await set_up_devices(hass, {"light.a": "on"})
+    devices.behaviour["light.a"] = "stay"
+    expose(hass, "light.a")
+
+    reply = await _call(
+        component_ws, "light__HassLightSet", args={"name": "light.a", "brightness": 40}
+    )
+
+    assert reply["unconfirmed"] == ["light.a"]
+
+
+async def test_a_call_without_a_target_reads_as_refused(
+    component_ws: Any, devices: Devices
+) -> None:
+    reply = await _call(component_ws, "intent__HassTurnOn", args={})
+
+    assert reply["refused"] is True
+
+
+async def test_a_light_already_on_is_not_waited_for(
+    component_ws: Any, hass: HomeAssistant
+) -> None:
+    devices = await set_up_devices(hass, {"light.a": "on"})
+    devices.behaviour["light.a"] = "stay"
+    expose(hass, "light.a")
+
+    reply = await _call(component_ws, "intent__HassTurnOn", args={"name": "light.a"})
+
+    assert reply["unconfirmed"] == []
+
+
+async def test_a_closed_cover_is_confirmed_by_the_state_it_reports(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Turning a cover off closes it: it never reports "off"."""
+    await set_up_devices(hass, {"cover.door": "open"})
+    expose(hass, "cover.door")
+
+    reply = await _call(
+        component_ws, "intent__HassTurnOff", args={"name": "cover.door"}
+    )
+
+    assert reply["unconfirmed"] == []
+    assert [state["state"] for state in reply["states"]] == ["closed"]
+
+
+async def test_a_call_leaves_no_intent_behind(
+    hass: HomeAssistant, component_ws: Any, devices: Devices
+) -> None:
+    before = {handler.intent_type for handler in intent.async_get(hass)}
+
+    await _call(component_ws, "intent__HassTurnOn", args={"name": "light.a"})
+    await _call(component_ws, "intent__HassTurnOn", args={"name": "nothing"})
+
+    assert {handler.intent_type for handler in intent.async_get(hass)} == before

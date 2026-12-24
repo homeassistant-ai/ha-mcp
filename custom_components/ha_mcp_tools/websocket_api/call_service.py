@@ -95,6 +95,8 @@ class _Call:
     pending: dict[str, str | None] = field(default_factory=dict)
     settled: asyncio.Event = field(default_factory=asyncio.Event)
     reached_action: bool = False
+    # Core may act under another context, so any report of a target counts.
+    any_context: bool = False
     changed: dict[str, State] = field(default_factory=dict)
 
     def saw_write(self, state: State) -> None:
@@ -381,7 +383,6 @@ def _confirming_state(
 
 def _observe(hass: HomeAssistant, call: _Call) -> Callable[[], None]:
     """Watch the call's context and targets until the returned stop is called."""
-    awaited = set(call.pending)
 
     @callback
     def reached(event: Event[Any]) -> None:
@@ -394,13 +395,13 @@ def _observe(hass: HomeAssistant, call: _Call) -> Callable[[], None]:
             return
         if event.context.id == call.context.id:
             call.changed[state.entity_id] = state
-        elif event.event_type == EVENT_STATE_REPORTED:
+        elif event.event_type == EVENT_STATE_REPORTED and not call.any_context:
             return  # a poll that found nothing new says nothing about the call
         call.saw_write(state)
 
     @callback
     def is_awaited(data: Any) -> bool:
-        return data["entity_id"] in awaited
+        return data["entity_id"] in call.pending
 
     stops = [
         hass.bus.async_listen(EVENT_CALL_SERVICE, reached),
