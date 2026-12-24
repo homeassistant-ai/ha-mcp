@@ -21,7 +21,12 @@ from ..component_helper_collections import storage_helper_types
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category
-from ..core_refusals import failure_warning, raise_core_refusal, refused_read
+from ..core_refusals import (
+    failure_warning,
+    later_write_warning,
+    raise_core_refusal,
+    refused_read,
+)
 from ..helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
@@ -620,19 +625,27 @@ def _process_reg_update_result(
     warnings: list[str],
 ) -> None:
     """Update applied dict and warnings list based on entity_registry/update outcome."""
+    # area_id/labels/icon share one WS message, so a rejection of any
+    # one sinks the others. Name the batched fields so the caller can
+    # tell which touchups didn't land instead of guessing.
+    sent_fields = [
+        f
+        for f, v in (("area_id", area_id), ("labels", labels), ("icon", icon))
+        if v is not None
+    ]
+    field_note = f" (fields: {', '.join(sent_fields)})" if sent_fields else ""
     if isinstance(reg_result, HomeAssistantCommandError):
-        # area_id/labels/icon share one WS message, so a rejection of any
-        # one sinks the others. Name the batched fields so the caller can
-        # tell which touchups didn't land instead of guessing.
-        sent_fields = [
-            f
-            for f, v in (("area_id", area_id), ("labels", labels), ("icon", icon))
-            if v is not None
-        ]
-        field_note = f" (fields: {', '.join(sent_fields)})" if sent_fields else ""
         warnings.append(
             failure_warning(
                 f"{entity_id}: entity registry update failed{field_note}", reg_result
+            )
+        )
+    elif isinstance(reg_result, HomeAssistantError):
+        warnings.append(
+            later_write_warning(
+                f"{entity_id}: helper saved",
+                f"entity registry update{field_note}",
+                reg_result,
             )
         )
     elif isinstance(reg_result, BaseException):

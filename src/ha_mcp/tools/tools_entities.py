@@ -982,7 +982,7 @@ class EntityTools:
                     'e.g. {"sensor": {"display_precision": 2}}. An option Home Assistant '
                     "stored but the entity does not use, such as a unit it cannot convert "
                     "to, is in options_not_applied with what the entity shows; "
-                    "options_not_checked names those its state does not show. "
+                    "options_not_checked names those nothing could confirm. "
                     "For 'Show As' use device_class; for voice-assistant exposure use "
                     "expose_to, not options.<assistant>.should_expose."
                 ),

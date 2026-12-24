@@ -18,9 +18,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.config_helpers.registry import NAME_CHECK_SKIPPED_WARNING
-from ha_mcp.tools.core_refusals import failure_text
+from ha_mcp.tools.core_refusals import failure_text, later_write_warning
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
 from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
@@ -118,6 +123,20 @@ async def test_registry_fields_lost_after_the_helper_is_saved_are_a_warning(
     assert any("may have been applied" in w for w in result["warnings"])
     listed = await core_client.run_ws_command({"type": "input_boolean/list"})
     assert [item["name"] for item in listed] == [name]
+
+
+@pytest.mark.parametrize(
+    ("lost", "outcome"),
+    [
+        (HomeAssistantCommandNotSent("no connection"), "failed"),
+        (HomeAssistantConnectionError("closed"), "may have been applied"),
+    ],
+    ids=["never-sent", "sent"],
+)
+def test_only_a_write_that_was_sent_may_have_been_applied(
+    lost: Exception, outcome: str
+) -> None:
+    assert outcome in later_write_warning("Helper created", "registry update", lost)
 
 
 # Revoking the token closes the server socket, leaving its heartbeat timer.

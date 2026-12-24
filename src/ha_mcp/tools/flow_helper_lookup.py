@@ -63,8 +63,8 @@ async def _read_registry_entry(
     ``not_registry_managed`` and ``not_in_registry``. Any other refusal, and a
     reply without an entry, raise a ToolError: neither proves the entity is
     absent. A registry read that got no answer (HomeAssistantConnectionError,
-    HomeAssistantAuthError) and a non-404 HomeAssistantAPIError from the state
-    read propagate to the caller's except chain.
+    whose ``__cause__`` is the rejection for a refused token), and any failure
+    of the state read but a 404, propagate to the caller's except chain.
     """
     try:
         entry = await client.run_ws_command(

@@ -145,8 +145,6 @@ async def test_without_the_component_a_sensors_unused_unit_is_named_too(
         ("number", {"unit_of_measurement": "°F"}),
         ("number", {"unit_of_measurement": None}),
         ("sensor", {"unit_of_measurement": "°F"}),
-        # Not in the state, so there is nothing to compare.
-        ("sensor", {"display_precision": 1}),
         ("weather", {"temperature_unit": "°F"}),
     ],
 )
@@ -160,8 +158,7 @@ async def test_an_option_the_entity_uses_is_a_plain_success(
         entity_id=f"{domain}.target", options={domain: options}
     )
 
-    assert "options_not_applied" not in result
-    assert "warnings" not in result
+    assert not {"options_not_applied", "options_not_checked", "warnings"} & set(result)
     # Core adds a sensor's suggested precision beside them.
     stored = _options(entity_registry, f"{domain}.target")[domain]
     assert {key: stored[key] for key in options} == options
@@ -187,6 +184,25 @@ async def test_stored_options_are_no_failure_when_the_state_cannot_be_read(
     assert result["success"] is True
     assert "closed" in result["warnings"][0]
     assert _options(entity_registry, "number.target")["number"] == options["number"]
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize(
+    ("core_client", "unconfirmed"),
+    [("component", ["precision"]), ("core", ["display_precision", "precision"])],
+    indirect=["core_client"],
+)
+async def test_a_sensor_option_core_does_not_check_is_named(
+    core_client: HomeAssistantClient, unconfirmed: list[str]
+) -> None:
+    """Core's own check, which the component runs, covers ``display_precision``
+    and says nothing of a misspelled key, which Core stores all the same."""
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="sensor.target",
+        options={"sensor": {"display_precision": 1, "precision": 2}},
+    )
+
+    assert result["options_not_checked"] == {"sensor": unconfirmed}
 
 
 class _Unitless(NumberEntity):
@@ -252,7 +268,7 @@ async def test_options_set_with_a_rename_are_read_back_under_the_new_id(
 
 
 @pytest.mark.usefixtures("targets")
-async def test_a_disabled_entitys_options_are_reported_as_not_checked(
+async def test_a_disabled_entitys_options_get_a_warning(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,

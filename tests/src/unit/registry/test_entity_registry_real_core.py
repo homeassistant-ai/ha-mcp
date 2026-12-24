@@ -252,7 +252,8 @@ async def test_a_failed_device_rename_keeps_the_saved_entity_change(
 
     stored = er.async_get(hass).async_get(entry.entity_id)
     assert stored is not None and stored.name == "Dawn time"
-    assert any("device rename" in w for w in result["warnings"])
+    [warning] = [w for w in result["warnings"] if "device rename" in w]
+    assert ("may have been applied" in warning) is not answered
 
 
 async def test_options_without_an_answer_say_what_was_already_saved(

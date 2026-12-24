@@ -70,7 +70,9 @@ async def check_sensor_options(
                 context={"entity_id": entity_id, "options": {"sensor": sensor}},
             )
         )
-    return {domain: values for domain, values in options.items() if domain != "sensor"}
+    rest = {key: v for key, v in sensor.items() if key not in verdict["checked"]}
+    others = {domain: v for domain, v in options.items() if domain != "sensor"}
+    return {**others, "sensor": rest} if rest else others
 
 
 async def read_options_back(
@@ -82,9 +84,9 @@ async def read_options_back(
 
     ``config/entity_registry/update`` stores any option, and the entity decides
     whether it can use one, such as a unit it cannot convert to. A state Core
-    restored for an entity that is not loaded still shows the old options. One
-    that cannot be read, or that a disabled entity does not have, is a warning:
-    the options are stored.
+    restored for an entity that is not loaded still shows the old options, so it
+    counts as showing none. A state that cannot be read, or that a disabled
+    entity does not have, is a warning: the options are stored.
     """
     if not options:
         return {}

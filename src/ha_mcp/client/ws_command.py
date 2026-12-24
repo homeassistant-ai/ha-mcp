@@ -230,7 +230,7 @@ async def _answer(
         _no_answer(message, e)
     except TemplateRenderError as e:
         # A failed render or Core's refusal of the command: every caller
-        # reports either.
+        # reports either, so the log has it at debug only.
         logger.debug("render_template failed: %s", e)
         raise
     except HomeAssistantCommandError as e:
@@ -276,8 +276,8 @@ async def send_enveloped(
 ) -> dict[str, Any]:
     """:func:`send_ws_command` with Core's refusal, or a local bug, returned as
     ``{"success": False, "error": ..., "error_code": ...}``. A render without a
-    verdict has ``no_verdict`` in place of the code, and a local bug in one
-    ``client_error``, so the tool does not blame the template."""
+    verdict has ``no_verdict`` in place of the code. A local bug in one has
+    ``client_error``, so the tool does not blame the template for it."""
     is_render = message.get("type") == "render_template"
     template = {"template": message.get("template")} if is_render else {}
     options: dict[str, Any] = {}

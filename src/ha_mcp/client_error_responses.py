@@ -67,7 +67,7 @@ def _request_timeout(
     error: Exception, context: dict[str, Any] | None
 ) -> dict[str, Any]:
     if isinstance(error, TemplateRenderTimeout):
-        # Its message says why; no request timed out.
+        # The render's own wait ran out, not a request's: keep its message.
         return create_error_response(
             ErrorCode.TIMEOUT_OPERATION, str(error), context=context
         )
