@@ -1,4 +1,4 @@
-"""What the Server Settings tab shows after a toggle rebuilt its rows (#3387)."""
+"""What the Server Settings tab shows after toggles and saves (#3387)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,9 @@ _FLAGS = {
     "tool_search_max_results": _flag(5, "int"),
     "enable_beta_features": _flag(True),
     "enable_code_mode": _flag(True),
+    "enable_mandatory_bps": _flag(True),
+    "enable_strict_mandatory_bps": _flag(False),
+    "enable_tool_security_policies": _flag(False),
     "enable_filesystem_tools": _flag(True),
 }
 
@@ -68,7 +71,7 @@ def _run(settings_script: str, invoke: str) -> Any:
               '[data-adv-field="code_mode_max_duration"]');
             const edit = (el, value, event) => {
               el.value = value;
-              el.dispatchEvent(new Event(event));
+              el.dispatchEvent(new Event(event, {bubbles: true}));
             };
             const editor = () => document.getElementById('fsCustomPathsInput');
             const status = () => document.getElementById('fsCustomPathsStatus');
@@ -82,75 +85,67 @@ def _run(settings_script: str, invoke: str) -> Any:
     return json.loads(logged[1])
 
 
+_REFUSED = "return answer(400, {error: {message: 'no'}});"
+_LOST = "throw new Error('offline');"
+_SAVED = "return answer(200, {});"
+
+
 @pytest.mark.parametrize("parent", ["enable_code_mode", "enable_filesystem_tools"])
-def test_saved_values_survive_a_rebuild(parent: str, settings_script: str) -> None:
+def test_a_toggle_leaves_other_edits_alone(parent: str, settings_script: str) -> None:
     assert _run(
         settings_script,
         f"""
+        const field = duration();
+        field.focus();
+        field.value = '12';
+        flag('enable_tool_search').click();
+        flag('{parent}').click();
+        flag('{parent}').click();
+        await wait(10);
+        shown = [flag('enable_tool_search').checked, duration().value,
+                 document.activeElement === field];
+        """,
+    ) == [True, "12", True]
+
+
+def test_saved_values_survive_a_reload_of_the_advanced_settings(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        """
         flag('enable_tool_search').click();
         edit(flag('tool_search_max_results'), '7', 'change');
         await wait(10);
-        flag('{parent}').click();
+        await loadAdvancedSettings();
         shown = [flag('enable_tool_search').checked,
                  flag('tool_search_max_results').value];
         """,
     ) == [True, "7"]
 
 
-def test_a_flag_saved_on_another_tab_survives_a_rebuild(settings_script: str) -> None:
+def test_a_control_redrawn_during_its_save_shows_the_saved_value(
+    settings_script: str,
+) -> None:
     assert _run(
         settings_script,
-        """
-        await saveFeatureFlag('enable_tool_search', true);
+        f"""
+        reply = async () => {{ await wait(100); {_SAVED} }};
         flag('enable_code_mode').click();
-        shown = flag('enable_tool_search').checked;
+        await loadAdvancedSettings();
+        await wait(150);
+        shown = [flag('enable_code_mode').checked, duration().disabled];
         """,
-    )
-
-
-@pytest.mark.parametrize("saved", [False, True], ids=["pending", "saved"])
-def test_a_nested_number_survives_a_rebuild(saved: bool, settings_script: str) -> None:
-    # Focus in another advanced field keeps the save from reloading the values.
-    assert (
-        _run(
-            settings_script,
-            f"""
-            edit(duration(), '120', 'change');
-            document.getElementById('other').focus();
-            if ({json.dumps(saved)}) await wait(2000);
-            flag('enable_filesystem_tools').click();
-            shown = duration().value;
-            """,
-        )
-        == "120"
-    )
-
-
-def test_an_edit_during_a_save_is_saved_next(settings_script: str) -> None:
-    assert _run(
-        settings_script,
-        """
-        shown = [];
-        let release;
-        reply = () => new Promise(r => { release = () => r(answer(200, {})); });
-        document.getElementById('other').focus();
-        edit(duration(), '120', 'change');
-        await wait(1000);
-        edit(duration(), '180', 'change');
-        release();
-        await wait(10);
-        shown = _advancedDirty;
-        """,
-    ) == {"code_mode_max_duration": 180}
+    ) == [False, True]
 
 
 @pytest.mark.parametrize(
     ("reply", "expected"),
     [
-        ("answer(400, {error: {message: 'no'}})", [True, False]),
+        (_REFUSED, [True, False, False]),
         # No answer: the server is asked, and it still has the toggle on.
-        ("{throw new Error('offline')}", [True, False]),
-        ("answer(200, {success: true})", [False, True]),
+        (_LOST, [True, False, False]),
+        (_SAVED, [False, True, True]),
     ],
     ids=["refused", "unanswered", "saved"],
 )
@@ -164,30 +159,130 @@ def test_an_edit_during_a_save_is_saved_next(settings_script: str) -> None:
 def test_nested_rows_follow_the_value_the_server_holds(
     parent: str, nested: str, reply: str, expected: list[bool], settings_script: str
 ) -> None:
-    body = reply if reply.startswith("{") else f"({reply})"
     assert (
         _run(
             settings_script,
             f"""
-            reply = async () => {body};
+            reply = async () => {{ {reply} }};
             flag('{parent}').click();
-            await wait(10);
-            shown = [flag('{parent}').checked,
-                     document.querySelector('{nested}').classList.contains('dimmed')];
+            await wait(20);
+            const row = document.querySelector('{nested}');
+            shown = [flag('{parent}').checked, row.classList.contains('dimmed'),
+                     row.querySelector('input, textarea').disabled];
             """,
         )
         == expected
     )
 
 
-_SAVE_THEN_FLIP = """
+@pytest.mark.parametrize(
+    ("field", "values", "replies", "expected"),
+    [
+        ("enable_strict_mandatory_bps", [True], [_REFUSED], False),
+        ("tool_search_max_results", [999], [_REFUSED], 5),
+        ("enable_filesystem_tools", [False, True], [_REFUSED, _REFUSED], True),
+        ("enable_tool_search", [True, False], [_REFUSED, _REFUSED], False),
+        ("enable_tool_search", [True, False], [_SAVED, _REFUSED], True),
+        ("tool_search_max_results", [999, 7], [_REFUSED, _SAVED], 7),
+        ("tool_search_max_results", [7, 999], [_SAVED, _REFUSED], 7),
+    ],
+)
+def test_the_control_ends_on_the_value_the_server_holds(
+    field: str,
+    values: list[bool | int],
+    replies: list[str],
+    expected: bool | int,
+    settings_script: str,
+) -> None:
+    change = (
+        f"flag('{field}').click()"
+        if isinstance(expected, bool)
+        else f"edit(flag('{field}'), String(value), 'change')"
+    )
+    answers = ", ".join(f"async () => {{ {reply} }}" for reply in replies)
+    assert (
+        _run(
+            settings_script,
+            f"""
+            const replies = [{answers}];
+            reply = async () => {{
+              const next = replies.shift();
+              await wait(20);
+              return next();
+            }};
+            for (const value of {json.dumps(values)}) {{ {change}; await wait(5); }}
+            await wait(80);
+            const el = flag('{field}');
+            shown = el.type === 'checkbox' ? el.checked : Number(el.value);
+            """,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "server_holds", "expected"),
+    [
+        # Without a re-read the toggle goes back and the rows stay.
+        ("enable_filesystem_tools", None, [True, "Could not confirm", False, 0]),
+        (
+            "enable_filesystem_tools",
+            False,
+            [False, "Saved. Restart required.", True, 0],
+        ),
+        ("enable_tool_security_policies", True, [True, "Saved.", False, 1]),
+    ],
+    ids=["unknown", "landed", "landed-live"],
+)
+def test_a_save_without_an_answer_reports_what_the_server_holds(
+    field: str, server_holds: bool | None, expected: list, settings_script: str
+) -> None:
+    checked, toast, banner, policy_loads = _run(
+        settings_script,
+        f"""
+        let policyLoads = 0;
+        loadPolicyState = async () => {{ policyLoads += 1; }};
+        window.fetch = globalThis.fetch = async (url, init) => {{
+          if (init && init.method === 'POST') throw new Error('offline');
+          const held = {json.dumps(server_holds)};
+          if (held === null) throw new Error('offline');
+          return answer(200, {{flags: {{'{field}': {{value: held}}}}}});
+        }};
+        flag('{field}').click();
+        await wait(20);
+        shown = [flag('{field}').checked,
+                 document.querySelector('.ha-toast-msg').textContent,
+                 document.getElementById('restartNotice').classList.contains('show'),
+                 policyLoads];
+        """,
+    )
+    assert [checked, banner, policy_loads] == [expected[0], *expected[2:]]
+    assert toast.startswith(expected[1])
+
+
+def test_switching_the_security_policies_updates_the_other_tabs(
+    settings_script: str,
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            """
+            shown = 0;
+            loadPolicyState = async () => { shown += 1; };
+            flag('enable_tool_security_policies').click();
+            await wait(10);
+            """,
+        )
+        == 1
+    )
+
+
+_SAVE_PATHS = """
     let release;
     reply = (url) => url.includes('fs-custom-paths')
       ? new Promise(r => { release = (...args) => r(answer(...args)); })
       : Promise.resolve(answer(200, {}));
     button().click();
-    flag('enable_code_mode').click();
-    shown = [button().disabled, status().textContent];
 """
 
 
@@ -205,13 +300,16 @@ _SAVE_THEN_FLIP = """
     ],
     ids=["failed", "rejected"],
 )
-def test_a_paths_save_reports_into_the_rebuilt_editor(
+def test_a_paths_save_reports_after_its_toggle_was_flipped(
     reply: str, expected: list[str], settings_script: str
 ) -> None:
     assert _run(
         settings_script,
         f"""
-        {_SAVE_THEN_FLIP}
+        {_SAVE_PATHS}
+        flag('enable_filesystem_tools').click();
+        flag('enable_filesystem_tools').click();
+        shown = [button().disabled, status().textContent];
         release({reply});
         await wait(10);
         shown.push(button().disabled, editor().value, status().textContent,
@@ -220,31 +318,22 @@ def test_a_paths_save_reports_into_the_rebuilt_editor(
     ) == [True, "Saving…", False, *expected]
 
 
-@pytest.mark.parametrize("flip", ["", "flag('enable_code_mode').click();"])
-def test_paths_typed_during_a_save_stay(flip: str, settings_script: str) -> None:
+@pytest.mark.parametrize(
+    ("rejected", "message"),
+    [("[]", ""), ("['/etc']", "Saved. Rejected (blocked or invalid): /etc")],
+)
+def test_paths_typed_during_a_save_stay(
+    rejected: str, message: str, settings_script: str
+) -> None:
     assert _run(
         settings_script,
         f"""
-        {_SAVE_THEN_FLIP}
+        {_SAVE_PATHS}
         edit(editor(), 'www\\ntyped', 'input');
-        shown = [status().textContent];
-        release(200, {{success: true, paths: ['www']}});
+        release(200, {{success: true, paths: ['www'], rejected: {rejected}}});
         await wait(10);
-        {flip}
-        shown.push(editor().value, status().textContent, button().disabled);
+        shown = [editor().value, status().textContent, button().disabled];
+        await loadAdvancedSettings();
+        shown.push(editor().value);
         """,
-    ) == ["Saving…", "www\ntyped", "", False]
-
-
-def test_typing_after_a_save_clears_its_result(settings_script: str) -> None:
-    assert _run(
-        settings_script,
-        """
-        reply = async () => answer(200, {success: true, paths: ['www']});
-        button().click();
-        await wait(10);
-        shown = [status().textContent];
-        edit(editor(), 'www\\ntyped', 'input');
-        shown.push(status().textContent);
-        """,
-    ) == ["Saved.", ""]
+    ) == ["www\ntyped", message, False, "www\ntyped"]

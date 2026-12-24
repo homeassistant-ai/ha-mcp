@@ -153,19 +153,6 @@ async function saveBackupConfig() {
 // Consumed fields of the GET response: {available, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
-// What the editor says about its last save. Kept here because a toggle can
-// rebuild the editor while the save is running.
-let _fsCustomPathsSave = {saving: false, text: '', isError: false};
-
-function setFsCustomPathsSave(state) {
-  _fsCustomPathsSave = {saving: false, text: '', isError: false, ...state};
-  const btn = document.getElementById('fsCustomPathsSave');
-  const statusEl = document.getElementById('fsCustomPathsStatus');
-  if (!btn || !statusEl) return;
-  btn.disabled = _fsCustomPathsSave.saving;
-  setStatusAlert(statusEl, _fsCustomPathsSave.isError);
-  statusEl.textContent = _fsCustomPathsSave.text;
-}
 
 async function loadFsCustomPaths() {
   try {
@@ -196,13 +183,12 @@ async function loadFsCustomPaths() {
 
 // Injected beneath the enable_filesystem_tools row in renderFeatureFlags.
 // Second-level nested (under filesystem tools, itself beta-sub-nested under
-// the master), dimmed when either the master beta or filesystem tools is off.
-function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
-  const lockedByGate = !masterOn || !fsOn;
+// the master); applyNestedLocks swaps the editor for a note while either is off.
+function renderFsCustomPathsSubForm(parentEl) {
   const d = _fsCustomPathsData;
   const row = document.createElement('div');
-  row.className =
-    'feature-row fs-custom-paths-sub' + (lockedByGate ? ' dimmed' : '');
+  row.className = 'feature-row fs-custom-paths-sub';
+  row.dataset.gates = 'enable_beta_features enable_filesystem_tools';
 
   const info = document.createElement('div');
   info.className = 'feature-info';
@@ -218,12 +204,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
   const control = document.createElement('div');
   control.className = 'feature-control';
 
-  if (lockedByGate) {
-    const note = document.createElement('div');
-    note.className = 'feature-locked-note';
-    note.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
-    control.appendChild(note);
-  } else if (!d) {
+  if (!d) {
     const note = document.createElement('div');
     note.className = 'feature-help';
     note.textContent = t('status.loading_ellipsis', {}, 'Loading…');
@@ -241,11 +222,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
     ta.rows = 4;
     ta.value = (d.paths || []).join('\n');
     // A re-render keeps text that is not saved yet.
-    ta.addEventListener('input', () => {
-      _fsCustomPathsData.paths = ta.value.split('\n');
-      // The last result no longer describes this text.
-      if (!_fsCustomPathsSave.saving) setFsCustomPathsSave({});
-    });
+    ta.addEventListener('input', () => { _fsCustomPathsData.paths = ta.value.split('\n'); });
     const btn = document.createElement('button');
     btn.id = 'fsCustomPathsSave';
     btn.className = 'adv-save-btn';
@@ -254,32 +231,45 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
     const status = document.createElement('div');
     status.id = 'fsCustomPathsStatus';
     status.className = 'feature-help';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
     control.appendChild(ta);
     control.appendChild(btn);
     control.appendChild(status);
   }
 
+  const lockNote = document.createElement('div');
+  lockNote.className = 'feature-locked-note';
+  lockNote.id = 'fsCustomPathsLock';
+
   row.appendChild(info);
   row.appendChild(control);
+  row.appendChild(lockNote);
   parentEl.appendChild(row);
-  setFsCustomPathsSave(_fsCustomPathsSave);
 }
 
 async function saveFsCustomPaths() {
   const ta = document.getElementById('fsCustomPathsInput');
-  if (!ta) return;
-  // Typing during the save replaces this list, which marks a newer draft.
-  const sent = ta.value.split('\n');
-  _fsCustomPathsData = {...(_fsCustomPathsData || {}), paths: sent};
-  setFsCustomPathsSave({saving: true, text: t('status.saving', {}, 'Saving…')});
+  const btn = document.getElementById('fsCustomPathsSave');
+  const statusEl = document.getElementById('fsCustomPathsStatus');
+  if (!ta || !btn || !statusEl) return;
+  const sent = ta.value;
+  const paths = sent
+    .split('\n')
+    .map(s => s.trim())
+    .filter(s => s.length);
+  btn.disabled = true;
+  setStatusAlert(statusEl, false);
+  statusEl.textContent = t('status.saving', {}, 'Saving…');
   try {
     const resp = await fetch('./api/settings/fs-custom-paths', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: sent.map(s => s.trim()).filter(s => s.length) }),
+      body: JSON.stringify({ paths }),
     });
     // A proxy's error page is not JSON.
     const data = await resp.json().catch(() => null);
+    btn.disabled = false;
     if (!resp.ok || !data || !data.success) {
       let msg = t('errors.save_failed', {}, 'Save failed');
       if (!data) msg += ` (HTTP ${resp.status})`;
@@ -287,31 +277,31 @@ async function saveFsCustomPaths() {
         if (typeof data.error === 'string') msg = data.error;
         else if (data.error.message) msg = data.error.message;
       }
-      setFsCustomPathsSave({text: msg, isError: true});
+      setStatusAlert(statusEl, true);
+      statusEl.textContent = msg;
       return;
     }
-    const newerDraft = _fsCustomPathsData.paths !== sent;
-    if (!newerDraft) {
-      // Reflect the component's canonical normalized list; drop any rejected.
-      _fsCustomPathsData = {..._fsCustomPathsData, available: true, paths: data.paths || []};
-      const current = document.getElementById('fsCustomPathsInput');
-      if (current) current.value = _fsCustomPathsData.paths.join('\n');
-    }
+    // Text typed during the save is not saved yet; leave it alone.
+    const unchanged = ta.value === sent;
+    // Reflect the component's canonical normalized list; drop any rejected.
+    _fsCustomPathsData = {
+      ...(_fsCustomPathsData || {}),
+      available: true,
+      paths: unchanged ? data.paths || [] : ta.value.split('\n'),
+    };
+    if (unchanged) ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
-    let text = newerDraft ? '' : t('status.saved', {}, 'Saved.');
-    if (rejected.length) {
-      text = t(
-        'filesystem.custom.saved_rejected',
-        {paths: rejected.join(', ')},
-        `Saved. Rejected (blocked or invalid): ${rejected.join(', ')}`
-      );
-    }
-    setFsCustomPathsSave({text});
+    statusEl.textContent = rejected.length
+      ? t(
+          'filesystem.custom.saved_rejected',
+          {paths: rejected.join(', ')},
+          `Saved. Rejected (blocked or invalid): ${rejected.join(', ')}`
+        )
+      : unchanged ? t('status.saved', {}, 'Saved.') : '';
   } catch (err) {
-    setFsCustomPathsSave({
-      text: t('errors.network', {message: String(err)}, 'Network error: ' + String(err)),
-      isError: true,
-    });
+    btn.disabled = false;
+    setStatusAlert(statusEl, true);
+    statusEl.textContent = t('errors.network', {message: String(err)}, 'Network error: ' + String(err));
   }
 }
 

@@ -111,16 +111,6 @@ const MANDATORY_BPS_SUB_FLAGS = [
   'enable_strict_mandatory_bps',
 ];
 
-// Non-master toggles with rows nested under them; flipping one re-renders
-// the panel so those rows dim or undim at once.
-const PARENTS_WITH_SUB_ROWS = new Set([
-  'enable_code_mode',
-  'enable_filesystem_tools',
-  'enable_yaml_config_editing',
-  'enable_mandatory_bps',
-  'redact_secrets',
-]);
-
 // Advanced text settings edited as a one-per-line list and saved
 // comma-joined.
 const LIST_EDITOR_FIELDS = new Set(['extra_yaml_write_keys', 'redact_app_option_keys']);
@@ -212,10 +202,33 @@ async function loadFeatureFlags() {
   renderFeatureFlags(data.flags || {});
 }
 
-// Cache of last-fetched flags so we can re-render synchronously when
-// the user flips the master beta toggle (without round-tripping to the
-// server). Server-side master-off rejection still applies on save.
+// The flags as the server last confirmed them: what a re-render shows and what
+// a failed save goes back to.
 let _lastFeatureFlags = {};
+
+// Dims and disables the rows nested under a switched-off toggle. It works on the
+// rows in place, so their values, typed text and messages stay. The nested
+// toggles keep their values too: switching a parent off and on again restores
+// the user's selections. Server-side rejection stays the authoritative guard.
+function applyNestedLocks() {
+  document.querySelectorAll('[data-gates]').forEach(row => {
+    const locked = row.dataset.gates.split(' ')
+      .some(gate => !document.getElementsByName('feature:' + gate)[0]?.checked);
+    row.classList.toggle('dimmed', locked);
+    row.querySelectorAll('input, textarea').forEach(el => {
+      el.disabled = locked || 'readonly' in el.dataset;
+    });
+  });
+  const note = document.getElementById('fsCustomPathsLock');
+  if (!note) return;
+  const locked = note.parentElement.classList.contains('dimmed');
+  note.previousElementSibling.classList.toggle('hidden', locked);
+  note.classList.toggle('hidden', !locked);
+  // Text of a hidden note would still match a search.
+  note.textContent = locked
+    ? t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.')
+    : '';
+}
 
 function renderFeatureFlags(flags) {
   _lastFeatureFlags = flags;
@@ -223,10 +236,6 @@ function renderFeatureFlags(flags) {
   const betaBody = document.getElementById('betaBody');
   body.innerHTML = '';
   if (betaBody) betaBody.innerHTML = '';
-  // Master beta state — drives the .dimmed class on sub-rows. Read
-  // from the live cache so we get the post-flip value if the user
-  // just toggled the master.
-  const masterOn = !!(flags.enable_beta_features && flags.enable_beta_features.value);
   // Render in the order FEATURE_META declares — gives consistent
   // grouping (Tool Search rows together, master then beta sub-rows
   // together) regardless of dict iteration order returned by the
@@ -252,7 +261,10 @@ function renderFeatureFlags(flags) {
     const row = document.createElement('div');
     let cls = 'feature-row' + (f.editable ? '' : ' locked');
     if (isMaster) cls += ' beta-master-row';
-    if (isBetaSub) cls += ' beta-sub' + (masterOn ? '' : ' dimmed');
+    if (isBetaSub) {
+      cls += ' beta-sub';
+      row.dataset.gates = 'enable_beta_features';
+    }
     row.className = cls;
 
     const info = document.createElement('div');
@@ -275,11 +287,6 @@ function renderFeatureFlags(flags) {
 
     const control = document.createElement('div');
     control.className = 'feature-control';
-    // Beta sub-flags are disabled at the input level when the master
-    // is off, in addition to the .dimmed class on the row. Server-
-    // side rejection (409 in apply_feature_flags) is the
-    // authoritative guard; this is UX feedback.
-    const lockedByMaster = isBetaSub && !masterOn;
     if (f.type === 'bool') {
       const label = document.createElement('label');
       label.className = 'switch';
@@ -287,25 +294,11 @@ function renderFeatureFlags(flags) {
       input.type = 'checkbox';
       input.name = 'feature:' + fieldName;
       input.checked = !!f.value;
-      input.disabled = !f.editable || lockedByMaster;
+      input.disabled = !f.editable;
+      if (!f.editable) input.dataset.readonly = '';
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
-        // Master flip → re-render the panel synchronously so the
-        // sub-row dimming reflects the new state immediately. The
-        // save POST still proceeds in the background.
-        //
-        // Sub-flag VALUES are intentionally NOT flipped here. Neither
-        // is the server's persisted state — the runtime gate in
-        // ``_apply_feature_flag_overrides`` is the only thing that
-        // forces sub-flags off when master is off, and it does so
-        // without mutating the saved file values. Result: turning the
-        // master off then back on restores the user's prior sub-flag
-        // selections automatically, which is the intended UX for an
-        // opt-in beta surface.
-        //
-        // The other parents with nested rows re-render the same way, so
-        // their sub-rows dim/undim immediately.
-        commitFeatureFlag(fieldName, input.checked).then(saved => {
+        commitFeatureFlag(input, fieldName, input.checked).then(saved => {
           // It applies right away, so the other tabs have to follow it.
           if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
         });
@@ -323,10 +316,11 @@ function renderFeatureFlags(flags) {
       if (typeof f.min === 'number') input.min = f.min;
       if (typeof f.max === 'number') input.max = f.max;
       input.disabled = !f.editable;
+      if (!f.editable) input.dataset.readonly = '';
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         const parsed = parseInt(input.value, 10);
-        if (Number.isFinite(parsed)) commitFeatureFlag(fieldName, parsed);
+        if (Number.isFinite(parsed)) commitFeatureFlag(input, fieldName, parsed);
       });
       control.appendChild(input);
     }
@@ -335,71 +329,49 @@ function renderFeatureFlags(flags) {
     row.appendChild(control);
     targetBody.appendChild(row);
 
-    // Chunk 3b — after rendering the enable_code_mode row, inject the
-    // 5 code_mode_* sub-numeric rows from the advanced cache. These
-    // are second-level-nested (under enable_code_mode, which is itself
-    // beta-sub-nested under the master), dimmed when either the master
-    // is off or code_mode itself is off. Sub-rows go into the same
-    // target body as the parent so the beta block stays grouped at
-    // bottom.
+    // Second-level rows follow their parent toggle in the same target body.
     if (fieldName === 'enable_code_mode') {
-      const codeModeOn = !!f.value;
       renderAdvancedSubRows(
-        targetBody, 'beta_codemode', 'codemode-sub', !masterOn || !codeModeOn
+        targetBody, 'beta_codemode', 'codemode-sub', 'enable_beta_features enable_code_mode'
       );
     }
-    // After rendering the enable_yaml_config_editing parent, inject
-    // its 3 per-key sub-rows (automation/script/scene). Dimmed when
-    // either the master beta is off (parent forced off) or the parent
-    // itself is off.
     if (fieldName === 'enable_yaml_config_editing') {
-      const parentOn = !!f.value;
+      const gates = 'enable_beta_features enable_yaml_config_editing';
       renderSubFlagRows(flags, targetBody, YAML_PACKAGES_SUB_FLAGS, {
-        cssClass: 'yaml-packages-sub',
-        lockedByGate: !masterOn || !parentOn,
+        cssClass: 'yaml-packages-sub', gates,
       });
       // Extra write keys (#1887) – same nesting depth as the per-key
       // toggles above, but a text value from the advanced cache.
-      renderAdvancedSubRows(
-        targetBody, 'beta_yamlkeys', 'yaml-packages-sub', !masterOn || !parentOn
-      );
+      renderAdvancedSubRows(targetBody, 'beta_yamlkeys', 'yaml-packages-sub', gates);
     }
-    // After the enable_mandatory_bps parent row, inject its strict-mode
-    // sub-row. This whole group is non-beta, so the only gate is the
-    // parent toggle (no master beta involved).
+    // This group is non-beta, so the only gate is the parent toggle.
     if (fieldName === 'enable_mandatory_bps') {
-      const parentOn = !!f.value;
       renderSubFlagRows(flags, targetBody, MANDATORY_BPS_SUB_FLAGS, {
-        cssClass: 'mandatory-bps-sub',
-        lockedByGate: !parentOn,
+        cssClass: 'mandatory-bps-sub', gates: 'enable_mandatory_bps',
       });
     }
-    // Extra app option keys to redact (#2843), nested under redact_secrets
-    // and dimmed while it is off.
+    // Extra app option keys to redact (#2843), nested under redact_secrets.
     if (fieldName === 'redact_secrets') {
-      renderAdvancedSubRows(targetBody, 'redact_keys', 'redact-sub', !f.value);
+      renderAdvancedSubRows(targetBody, 'redact_keys', 'redact-sub', 'redact_secrets');
     }
-    // After the enable_filesystem_tools row, inject the custom-directories
-    // editor (issue #1567). Dimmed when either the master beta is off or
-    // filesystem tools itself is off. The list is component-owned and fetched
-    // separately via loadFsCustomPaths(); this renders from that cache.
+    // The custom-directories editor (issue #1567). The list is component-owned
+    // and fetched separately via loadFsCustomPaths(); this renders from that cache.
     if (fieldName === 'enable_filesystem_tools') {
-      const fsOn = !!f.value;
-      renderFsCustomPathsSubForm(targetBody, masterOn, fsOn);
+      renderFsCustomPathsSubForm(targetBody);
     }
   });
+  applyNestedLocks();
 }
 
 // Shared renderer for bool sub-flag rows nested under a parent toggle
 // (yaml-packages under enable_yaml_config_editing, strict mode under
 // enable_mandatory_bps). Each row is a checkbox+slider whose change
-// handler saves via commitFeatureFlag, dimmed + input-disabled when ``lockedByGate`` is true. Callers precompute
-// lockedByGate from whatever gates apply to their group (yaml-packages:
-// master beta AND parent; mandatory-bps: parent only) and pass the CSS
-// class that carries the group's indent/guide-bar depth. The number/text
+// handler saves via commitFeatureFlag. ``gates`` names the toggles that must
+// all be on for the row to be editable (see applyNestedLocks), ``cssClass``
+// carries the group's indent/guide-bar depth. The number/text
 // code-mode sub-numerics are NOT rendered here — they save through
 // commitAdvancedEdit and live in renderAdvancedSubRows.
-function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByGate }) {
+function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) {
   subFieldNames.forEach(fieldName => {
     const f = flags[fieldName];
     if (!f) return;
@@ -409,7 +381,8 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
       FEATURE_META[fieldName] || { label: fieldName, help: '' }
     );
     const row = document.createElement('div');
-    row.className = 'feature-row ' + cssClass + (lockedByGate ? ' dimmed' : '');
+    row.className = 'feature-row ' + cssClass;
+    row.dataset.gates = gates;
 
     const info = document.createElement('div');
     info.className = 'feature-info';
@@ -437,9 +410,10 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
     input.type = 'checkbox';
     input.name = 'feature:' + fieldName;
     input.checked = !!f.value;
-    input.disabled = !f.editable || lockedByGate;
+    input.disabled = !f.editable;
+    if (!f.editable) input.dataset.readonly = '';
     input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
-    input.addEventListener('change', () => commitFeatureFlag(fieldName, input.checked));
+    input.addEventListener('change', () => commitFeatureFlag(input, fieldName, input.checked));
     const slider = document.createElement('span');
     slider.className = 'slider';
     label.appendChild(input);
@@ -458,14 +432,13 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
 // extra redacted app option keys under redact_secrets).
 // They save through commitAdvancedEdit rather than saveFeatureFlag, which is
 // why renderSubFlagRows (checkbox-only) cannot serve them.
-function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
-  // An edit that is not saved yet wins over the loaded value.
-  const cmRows = (_advancedFields || []).filter(x => x.section === section)
-    .map(x => (x.field in _advancedDirty ? {...x, value: _advancedDirty[x.field]} : x));
+function renderAdvancedSubRows(parentEl, section, cssClass, gates) {
+  const cmRows = (_advancedFields || []).filter(x => x.section === section);
   cmRows.forEach(f => {
     const meta = localizeMeta('advanced', f.field, {});
     const row = document.createElement('div');
-    row.className = 'feature-row ' + cssClass + (lockedByGate ? ' dimmed' : '');
+    row.className = 'feature-row ' + cssClass;
+    row.dataset.gates = gates;
     const multiline = LIST_EDITOR_FIELDS.has(f.field);
     if (multiline) row.classList.add('list-editor');
 
@@ -509,7 +482,6 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
 
     const control = document.createElement('div');
     control.className = 'feature-control';
-    const disabled = !f.editable || lockedByGate;
     let inputEl;
     if (multiline) {
       inputEl = document.createElement('textarea');
@@ -527,7 +499,8 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
       inputEl.type = 'text';
       inputEl.value = String(f.value ?? '');
     }
-    inputEl.disabled = disabled;
+    inputEl.disabled = !f.editable;
+    if (!f.editable) inputEl.dataset.readonly = '';
     inputEl.dataset.advField = f.field;
     inputEl.name = 'adv:' + f.field;
     inputEl.setAttribute('aria-labelledby', 'label-feature-' + f.field);
@@ -547,28 +520,48 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
   });
 }
 
-function cacheFeatureFlag(fieldName, value) {
-  const cached = _lastFeatureFlags[fieldName];
-  if (cached) _lastFeatureFlags[fieldName] = {...cached, value};
-}
-
-// Saves a change made in this panel and keeps the cache the panel re-renders
-// from in step with it. A refused change goes back to the previous value; after
-// an ambiguous one the server is asked which value it holds.
-async function commitFeatureFlag(fieldName, value) {
-  const previous = _lastFeatureFlags[fieldName].value;
-  cacheFeatureFlag(fieldName, value);
-  if (fieldName === 'enable_beta_features' || PARENTS_WITH_SUB_ROWS.has(fieldName)) {
-    renderFeatureFlags(_lastFeatureFlags);
-  }
-  const saved = await saveFeatureFlag(fieldName, value);
-  if (saved === false) {
-    cacheFeatureFlag(fieldName, previous);
-    renderFeatureFlags(_lastFeatureFlags);
-  } else if (saved === null) {
-    await loadFeatureFlags();
+// Saves a change made in this panel. Afterwards the control shows what the
+// server holds, unless the user has changed it again: that change has a save of
+// its own.
+async function commitFeatureFlag(control, fieldName, value) {
+  applyNestedLocks();
+  let saved = await saveFeatureFlag(fieldName, value);
+  if (saved === null) saved = await confirmFeatureFlag(fieldName, value);
+  const held = _lastFeatureFlags[fieldName].value;
+  const current = document.getElementsByName('feature:' + fieldName)[0];
+  const prop = current.type === 'checkbox' ? 'checked' : 'value';
+  // A re-render during the save drew a new control from the older value.
+  if (current !== control || String(current[prop]) === String(value)) {
+    current[prop] = held;
+    applyNestedLocks();
   }
   return saved;
+}
+
+// Asks the server after a save without a usable answer. Returns like
+// saveFeatureFlag; null means the outcome is still unknown.
+async function confirmFeatureFlag(fieldName, value) {
+  let held;
+  try {
+    const resp = await fetch('./api/settings/features');
+    held = (await resp.json()).flags[fieldName].value;
+  } catch (err) {
+    console.error('confirmFeatureFlag failed:', err);
+    updateStatus(t('errors.save_outcome_unknown', {},
+      'Could not confirm the change. It may or may not have been applied — ' +
+      'reload to see what the server has.'), false, true);
+    return null;
+  }
+  _lastFeatureFlags[fieldName].value = held;
+  if (held !== value) return false;
+  // The write landed; only its answer was lost.
+  if (fieldName === 'enable_tool_security_policies') {
+    updateStatus(t('status.saved', {}, 'Saved.'), true);
+  } else {
+    updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
+    markRestartRequired();
+  }
+  return {};
 }
 
 // Three-valued, because "did not succeed" and "did not happen" are not the
@@ -649,8 +642,8 @@ async function saveFeatureFlag(fieldName, value) {
   } else {
     updateStatus(t('status.saved', {}, 'Saved.'), true);
   }
-  // The other tabs save flags too; this panel must not re-render the old value.
-  cacheFeatureFlag(fieldName, value);
+  // The other tabs save flags too, so the cache is kept here.
+  if (_lastFeatureFlags[fieldName]) _lastFeatureFlags[fieldName].value = value;
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what
   // it persisted — which a caller can fall back on when the follow-up

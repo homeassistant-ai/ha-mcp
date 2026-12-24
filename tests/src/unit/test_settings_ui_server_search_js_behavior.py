@@ -171,21 +171,21 @@ def test_a_failed_load_stays_visible_under_a_search() -> None:
         (
             "oauth-callbacks",
             [
-                "Search & matching",
-                "Fuzzy-search threshold",
                 "Remote access",
                 "Allowed OAuth callback URLs",
+                "Search & matching",
+                "Fuzzy-search threshold",
             ],
         ),
         (
             "fs-custom-paths",
             [
+                "Search & matching",
+                "Fuzzy-search threshold",
                 "Beta features (dangerous)",
                 "Enable beta features (master)",
                 "Enable filesystem tools (beta)",
                 "Custom filesystem paths (advanced)",
-                "Search & matching",
-                "Fuzzy-search threshold",
             ],
         ),
     ],
@@ -195,7 +195,7 @@ def test_a_list_that_failed_to_load_stays_visible_under_a_search(
     route: str, expected: list[str], failure: dict
 ) -> None:
     shown = _visible("search('fuzzy');", fetches={f"/api/settings/{route}": failure})
-    assert sorted(shown) == sorted(expected)
+    assert shown == expected
 
 
 def test_paths_that_are_unavailable_by_design_are_filtered() -> None:
@@ -216,23 +216,6 @@ def test_a_load_that_fails_after_typing_shows_its_error() -> None:
         await loadAdvancedSettings();
         """
     ) == ["Search & matching", "Advanced settings unavailable (HTTP 500).", *_NESTED]
-
-
-@pytest.mark.parametrize(
-    ("parent", "nested"),
-    [
-        ("enable_code_mode", "Code-mode max duration (s)"),
-        ("enable_filesystem_tools", "Custom filesystem paths (advanced)"),
-    ],
-    ids=["code-mode", "filesystem"],
-)
-def test_switching_a_parent_off_locks_its_nested_row(parent: str, nested: str) -> None:
-    # Only locked feature rows are left in the page, so a listed one is locked.
-    flip = f"""
-      document.querySelector('[name="feature:{parent}"]').click();
-      document.querySelectorAll('.feature-row:not(.dimmed)').forEach(row => row.remove());
-    """
-    assert nested in _visible(flip)
 
 
 def test_a_section_that_loads_after_typing_shows_its_match() -> None:

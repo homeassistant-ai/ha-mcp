@@ -88,9 +88,10 @@ function applyServerSearch() {
   document.querySelectorAll(
     '#panel-server :is(.feature-row, .adv-row, #settingsTransfer, #sidecarStopRow)'
   ).forEach(row => {
-    // A failed load always shows: as a row without a setting name, or marked.
+    // A row without a setting name reports a failed load; it always shows.
     if (row.matches('.feature-row, .adv-row') && !row.querySelector('.feature-name, .adv-name')) return;
-    const match = row.matches('.load-error') || row.textContent.toLowerCase().includes(q);
+    // So does a named row whose own list failed to load.
+    const match = row.matches('.load-error:not(.dimmed)') || row.textContent.toLowerCase().includes(q);
     row.classList.toggle('hidden', !match);
     // A match keeps the toggles it is nested under in view. Rows directly under
     // a non-beta toggle count as depth 2 too; forEach skips the empty slot.
@@ -288,8 +289,7 @@ async function saveAdvancedSettings() {
   const batches = [];
   if (Object.keys(fileDirty).length) batches.push(fileDirty);
   if (Object.keys(addonDirty).length) batches.push(addonDirty);
-  const sent = {..._advancedDirty};
-  const restartFields = Object.keys(sent);
+  const restartFields = Object.keys(_advancedDirty);
   try {
     for (const payload of batches) {
       const resp = await fetch('./api/settings/advanced', {
@@ -342,12 +342,7 @@ async function saveAdvancedSettings() {
     }
     // Clear only the fields we just saved — an edit that arrived while the
     // POST was in flight stays pending for the next scheduled save.
-    // Rows re-rendered before the next load show the saved value.
-    Object.entries(sent).forEach(([fname, val]) => {
-      if (_advancedDirty[fname] === val) delete _advancedDirty[fname];
-      const f = _advancedFields.find(x => x.field === fname);
-      if (f) f.value = val;
-    });
+    restartFields.forEach(f => { delete _advancedDirty[f]; });
     // Refresh display so origins update (default -> file, etc.) — but ONLY
     // when it is safe to rebuild the panel. renderAdvancedSection does
     // innerHTML='', which drops focus and wipes typing in other fields. Skip

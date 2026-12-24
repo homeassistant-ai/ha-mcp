@@ -6931,7 +6931,7 @@ class TestExtraYamlWriteKeysNesting:
         for row in rows:
             assert "dimmed" in row, f"expected dimmed row: {row}"
         assert re.search(
-            r'<textarea[^>]*disabled[^>]*name="adv:extra_yaml_write_keys"', result.dom
+            r'<textarea[^>]*name="adv:extra_yaml_write_keys"[^>]*disabled', result.dom
         )
 
 
