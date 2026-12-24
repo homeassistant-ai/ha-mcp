@@ -363,20 +363,6 @@
       "symbol": "AreaTools._core_area_floor_registries"
     }
   ],
-  "src/ha_mcp/tools/tools_config_automations.py": [
-    {
-      "expr": "_ROOT_LIST_KEYS = ('triggers', 'trigger', 'conditions', 'condition', 'actions', 'action')",
-      "line": 120,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "create_error_response(code=ErrorCode.VALIDATION_INVALID_PARAMETER, message='Empty trigger paired with a scene.create action — this automation can never fire. For a state snapshot of one or more entities, use ha_config_set_scene directly instead of wrapping scene.create in an automation.', suggestions=[\"ha_config_set_scene(scene_id='...', config={'name': '...', 'entities': {'<entity_id>': {...}}}) creates a scene without a trigger.\", 'If the snapshot really should be the result of an event, add the trigger that should fire it and keep the automation.', \"For a state-derived value that recomputes when its inputs change, use ha_config_set_helper(helper_type='template') instead.\"], context={'scene_create_action_indices': scene_create_indices, 'entity_id': entity_id})",
-      "line": 1387,
-      "rule": "refusal",
-      "symbol": "AutomationConfigTools._check_scene_create_misroute"
-    }
-  ],
   "src/ha_mcp/tools/tools_traces.py": [
     {
       "expr": "('automation', 'script')",
