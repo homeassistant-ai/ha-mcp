@@ -495,15 +495,14 @@ async def _read_zwave_network_directly(ws_client: Any) -> dict[str, Any]:
         # "Z-Wave JS integration not available".
         entries_result = await ws_client.send_command("config_entries/get")
         zwave_entry_id = None
-        if entries_result.get("success"):
-            for entry in entries_result.get("result", []):
-                if (
-                    entry.get("domain") == "zwave_js"
-                    and entry.get("disabled_by") is None
-                    and entry.get("source") != "ignore"
-                ):
-                    zwave_entry_id = entry.get("entry_id")
-                    break
+        for entry in entries_result.get("result", []):
+            if (
+                entry.get("domain") == "zwave_js"
+                and entry.get("disabled_by") is None
+                and entry.get("source") != "ignore"
+            ):
+                zwave_entry_id = entry.get("entry_id")
+                break
 
         if not zwave_entry_id:
             zwave_network["error"] = "No enabled Z-Wave JS config entry found"
@@ -513,8 +512,7 @@ async def _read_zwave_network_directly(ws_client: Any) -> dict[str, Any]:
             "zwave_js/network_status",
             entry_id=zwave_entry_id,
         )
-        if network_result.get("success"):
-            _zwave_status(zwave_network, network_result.get("result", {}))
+        _zwave_status(zwave_network, network_result.get("result", {}))
     except Exception as e:  # noqa: BLE001
         reraise_if_fatal(e)
         logger.warning("Failed to fetch Z-Wave network data: %s", e)
@@ -581,38 +579,37 @@ async def _read_zha_devices_directly(ws_client: Any, *, full: bool) -> dict[str,
     zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
     try:
         zha_result = await ws_client.send_command("zha/devices")
-        if zha_result.get("success"):
-            raw_devices = zha_result.get("result", [])
-            total = len(raw_devices)
-            device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
-            truncated = total > device_limit
-            capped_devices = raw_devices[:device_limit]
-            if full:
-                zha_devices = capped_devices
-            else:
-                zha_devices = [
-                    {
-                        "ieee": d.get("ieee"),
-                        "name": d.get("user_given_name") or d.get("name"),
-                        "manufacturer": d.get("manufacturer"),
-                        "model": d.get("model"),
-                        "lqi": d.get("lqi"),
-                        "rssi": d.get("rssi"),
-                        "available": d.get("available"),
-                    }
-                    for d in capped_devices
-                ]
-            zha_network = {
-                "devices": zha_devices,
-                "count": len(zha_devices),
-                "total_count": total,
-            }
-            if truncated:
-                zha_network["truncated"] = True
-                zha_network["hint"] = (
-                    f"Showing {device_limit} of {total} devices. "
-                    "Use ha_get_device(integration='zha') for full device list."
-                )
+        raw_devices = zha_result.get("result", [])
+        total = len(raw_devices)
+        device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
+        truncated = total > device_limit
+        capped_devices = raw_devices[:device_limit]
+        if full:
+            zha_devices = capped_devices
+        else:
+            zha_devices = [
+                {
+                    "ieee": d.get("ieee"),
+                    "name": d.get("user_given_name") or d.get("name"),
+                    "manufacturer": d.get("manufacturer"),
+                    "model": d.get("model"),
+                    "lqi": d.get("lqi"),
+                    "rssi": d.get("rssi"),
+                    "available": d.get("available"),
+                }
+                for d in capped_devices
+            ]
+        zha_network = {
+            "devices": zha_devices,
+            "count": len(zha_devices),
+            "total_count": total,
+        }
+        if truncated:
+            zha_network["truncated"] = True
+            zha_network["hint"] = (
+                f"Showing {device_limit} of {total} devices. "
+                "Use ha_get_device(integration='zha') for full device list."
+            )
     except Exception as e:  # noqa: BLE001
         reraise_if_fatal(e)
         logger.warning("Failed to fetch ZHA network data: %s", e)

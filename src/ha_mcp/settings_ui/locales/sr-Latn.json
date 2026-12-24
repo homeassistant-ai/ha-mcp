@@ -736,8 +736,7 @@
       "description": "Kreirajte ili ažurirajte grupu Home Assistant entiteta zasnovanu na uslugama preko group.set usluge."
     },
     "ha_config_set_helper": {
-      "title": "Kreiraj ili ažuriraj pomoćnika",
-      "description": "Kreirajte ili ažurirajte Home Assistant pomoćnike: tipove skladištenja, svaki pomoćnik"
+      "title": "Kreiraj ili ažuriraj pomoćnika"
     },
     "ha_config_set_label": {
       "title": "Kreiraj ili ažuriraj oznaku",
@@ -812,8 +811,7 @@
       "description": "Preuzmite pregled sistema pogodan za AI sa inteligentnom kategorizacijom."
     },
     "ha_get_state": {
-      "title": "Preuzmi stanje entiteta",
-      "description": "Preuzmite trenutni status, stanje i atribute jednog ili više entiteta (svetla, prekidači, senzori, klima, roletne, brave, fa"
+      "title": "Preuzmi stanje entiteta"
     },
     "ha_get_system_health": {
       "title": "Preuzmi zdravlje sistema (uklj. ZHA/Z-Wave/Thread/Matter mreže)",
@@ -868,8 +866,7 @@
       "description": "Upravljajte Home Assistant komponentom Recorder, njenom dugoročnom statistikom i zapisima (logovima)."
     },
     "ha_manage_pipeline": {
-      "title": "Upravljaj funkcijom Assist",
-      "description": "Upravljajte funkcijom Assist putem WebSocket komandi i servisa njenih integracija i pozivajte alate iz registratora LLM API-ja"
+      "title": "Upravljaj funkcijom Assist"
     },
     "ha_manage_radio": {
       "title": "Upravljaj radio-uređajima (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Upravljajte Home Assistant temama korisničkog interfejsa."
     },
     "ha_manage_updates": {
-      "title": "Upravljaj ažuriranjima",
-      "description": "Upravljaj ažuriranjima za Home Assistant (lista, preuzimanje, osvežavanje, instalacija, preskakanje, clear_skipped, set_channel) i problemima za popravku (ignore"
+      "title": "Upravljaj ažuriranjima"
     },
     "ha_read_file": {
       "title": "Pročitaj fajl",
@@ -928,8 +924,7 @@
       "description": "Izvršite ponovno pokretanje Home Assistant-a."
     },
     "ha_search": {
-      "title": "Pretraga",
-      "description": "Pretražite entitete (svetla, senzore, prekidače, klimatizaciju itd.) po imenu, domenu ili oblasti — KAO I unutar automatizacija/skripti"
+      "title": "Pretraga"
     },
     "ha_set_area_or_floor": {
       "title": "Kreiranje, ažuriranje ili promena redosleda oblasti ili spratova",

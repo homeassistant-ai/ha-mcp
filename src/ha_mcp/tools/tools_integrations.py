@@ -7,6 +7,7 @@ integrations (config entries) via the REST and WebSocket APIs.
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Annotated, Any, NoReturn
 
 from pydantic import Field
@@ -17,6 +18,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -52,6 +54,7 @@ from .config_flows_in_progress import (
 )
 from .config_helpers.listing import yaml_helper_hint
 from .config_helpers.registry import _get_entities_for_config_entry
+from .core_refusals import raise_core_refusal, refusal_code
 from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
 from .flow_catalog import refuse_without_catalog, search_integrations
 from .flow_helper_lookup import (
@@ -68,7 +71,6 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
 from .integration_entry_extras import attach_entry_extras
 from .integration_entry_list import list_entries
@@ -89,7 +91,7 @@ from .integration_ws_commands import (
 )
 from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import add_log_level, get_logger_levels, websocket_error_message
+from .util_helpers import add_log_level, get_logger_levels
 from .ws_waiters import verify_entity_removed, wait_for_entity_removed
 
 logger = logging.getLogger(__name__)
@@ -106,27 +108,30 @@ def _skip_removal_capture(kwargs: dict[str, Any]) -> bool:
     return helper_type != "config_subentry"
 
 
+@dataclass(frozen=True)
+class _HelperRegistryRead:
+    """What the entity registry says about a helper's entity."""
+
+    unique_id: str | None = None
+    # The registry holds an entry for it, with or without a unique_id.
+    registered: bool = False
+    # Core's refusal of the read, unless it was ``not_found``.
+    refusal: HomeAssistantCommandError | None = None
+    # One authoritative component lookup answered, not the retried Core read.
+    via_component: bool = False
+
+
 def _raise_registry_read_failure(
-    target: str, entity_id: str, result: dict[str, Any] | None
+    target: str, entity_id: str, refusal: HomeAssistantCommandError
 ) -> NoReturn:
     """Report a failed registry read as itself: anything but Core's
     ``not_found`` proves nothing about whether the entity is registered."""
-    failure = result or {}
-    detail = failure.get("error") or "unknown error" if result else "no response"
-    raise_tool_error(
-        create_error_response(
-            ws_failure_code(failure),
-            (
-                f"Reading the entity registry for {entity_id} failed: "
-                f"{detail}. Nothing was deleted."
-            ),
-            context={"target": target, "entity_id": entity_id},
-            # A proxy-blocked read carries its own guidance.
-            suggestions=failure.get("suggestions")
-            or [
-                "Retry; check the Home Assistant connection if it keeps failing.",
-            ],
-        )
+    raise_core_refusal(
+        f"Reading the entity registry for {entity_id} failed",
+        refusal,
+        {"target": target, "entity_id": entity_id},
+        ["Retry; check the Home Assistant connection if it keeps failing."],
+        suffix=". Nothing was deleted.",
     )
 
 
@@ -730,28 +735,15 @@ class IntegrationTools:
 
     async def _fetch_config_subentries(self, entry_id: str) -> list[dict[str, Any]]:
         """Fetch config subentries for a detailed entry response."""
-        result = await self._client.list_config_subentries(entry_id)
-        if not isinstance(result, dict) or not result.get("success"):
-            error_msg = websocket_error_message(result.get("error", "Operation failed"))
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    f"Failed to list config subentries: {error_msg}",
-                    context={"entry_id": entry_id},
-                )
+        try:
+            rows: list[dict[str, Any]] = await self._client.list_config_subentries(
+                entry_id
             )
-
-        subentries = result.get("result")
-        if not isinstance(subentries, list):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Unexpected config subentry list response",
-                    context={"entry_id": entry_id, "details": result},
-                )
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                "Failed to list config subentries", refusal, {"entry_id": entry_id}
             )
-
-        return [subentry for subentry in subentries if isinstance(subentry, dict)]
+        return rows
 
     @tool(
         name="ha_set_integration",
@@ -1469,43 +1461,6 @@ class IntegrationTools:
             }
         except ToolError:
             raise
-        except HomeAssistantAPIError as e:
-            # A missing entry surfaces as HomeAssistantAPIError with
-            # status_code=404 from the own-entry lookup
-            # (RestClient.get_config_entry), before any DELETE is sent, or
-            # from the DELETE itself when the entry vanished in between
-            # (RestClient.delete_config_entry). Surface it as
-            # RESOURCE_NOT_FOUND so callers can distinguish an absent target
-            # from a real failure; the typo case (agent passed the wrong
-            # entry_id) is the failure mode that "absent → success" would
-            # silently mask. Non-404 API errors are real failures and bubble
-            # through exception_to_structured_error below.
-            if e.status_code == 404:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        (
-                            f"Config entry {entry_id} not found. May "
-                            "indicate it was already removed, never "
-                            "existed, or the identifier is a typo. "
-                            "Verify with ha_get_integration() before "
-                            "retrying."
-                        ),
-                        context={"entry_id": entry_id},
-                        suggestions=[
-                            "Use ha_get_integration() without entry_id "
-                            "to see all config entries",
-                        ],
-                    )
-                )
-            exception_to_structured_error(
-                e,
-                context={"entry_id": entry_id},
-                suggestions=[
-                    "Use ha_get_integration() without entry_id to "
-                    "see all config entries",
-                ],
-            )
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
@@ -1515,7 +1470,6 @@ class IntegrationTools:
                     "see all config entries",
                 ],
             )
-            return None  # unreachable: exception_to_structured_error raises
         return None  # py/mixed-returns: explicit terminal; error handlers above always raise (NoReturn), unreachable
 
     # === Path 2: FLOW helper delete via entity_id → entry_id lookup ===
@@ -1653,42 +1607,10 @@ class IntegrationTools:
     async def _delete_flow_config_entry(
         self, entry_id: str, target: str, helper_type: str
     ) -> Any:
-        """Delete the resolved config entry, mapping a delete-time 404 to NOT_FOUND.
-
-        TOCTOU window: entry_id resolved at step 1 may be gone before the DELETE
-        reaches HA. A 404 surfaces as RESOURCE_NOT_FOUND so a concurrent removal
-        is not masked as success; non-404 errors bubble through
-        exception_to_structured_error.
-        """
+        """Delete the resolved config entry; Core's refusal raises. An entry gone
+        since step 1 resolved it is Core's 404, not a success."""
         try:
             return await self._client.delete_config_entry(entry_id)
-        except HomeAssistantAPIError as e:
-            if e.status_code == 404:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        (
-                            f"Config entry {entry_id} for {target} "
-                            "not found at delete time (resolved by "
-                            "registry but absent when DELETE reached "
-                            "Home Assistant). May indicate a "
-                            "concurrent removal."
-                        ),
-                        context={
-                            "entry_id": entry_id,
-                            "target": target,
-                            "helper_type": helper_type,
-                        },
-                    )
-                )
-            exception_to_structured_error(
-                e,
-                context={
-                    "entry_id": entry_id,
-                    "target": target,
-                    "helper_type": helper_type,
-                },
-            )
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
@@ -1704,46 +1626,19 @@ class IntegrationTools:
         self, entry_id: str, subentry_id: str
     ) -> dict[str, Any]:
         """Delete one config subentry under a parent config entry."""
-        result = await self._client.delete_config_subentry(entry_id, subentry_id)
-        if not isinstance(result, dict) or not result.get("success"):
-            error = result.get("error", "Operation failed")
-            error_msg = websocket_error_message(error)
-            # Only Core's own ``not_found`` code means the subentry is absent:
-            # matching "not found" in the message would also catch unrelated
-            # failures ("repository not found"). The client reports the code
-            # beside the message; a dict error carries it inside.
-            error_code = result.get("error_code") or (
-                error.get("code") if isinstance(error, dict) else None
-            )
-            if error_code == "not_found":
-                # Subentry absent under the parent config entry. Surface
-                # as RESOURCE_NOT_FOUND so the caller learns the target
-                # didn't exist — silent success would mask a typo'd
-                # subentry_id (or wrong parent entry_id) until the user
-                # noticed nothing was removed.
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        (
-                            f"Subentry {subentry_id} not found under "
-                            f"config entry {entry_id}. May indicate it "
-                            "was already removed, never existed, or one "
-                            "of the identifiers is a typo. Verify with "
-                            "ha_get_integration(entry_id=..., "
-                            "include_subentries=True) before retrying."
-                        ),
-                        context={
-                            "entry_id": entry_id,
-                            "subentry_id": subentry_id,
-                        },
-                    )
-                )
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    f"Failed to delete config subentry: {error_msg}",
-                    context={"entry_id": entry_id, "subentry_id": subentry_id},
-                )
+        try:
+            await self._client.delete_config_subentry(entry_id, subentry_id)
+        except HomeAssistantCommandError as refusal:
+            # A missing subentry is an error too: a silent success would mask
+            # a typo in either id.
+            listing = "ha_get_integration(entry_id=..., include_subentries=True)"
+            raise_core_refusal(
+                f"Failed to delete config subentry {subentry_id} of {entry_id}",
+                refusal,
+                {"entry_id": entry_id, "subentry_id": subentry_id},
+                [f"List the entry's subentries with {listing}"]
+                if refusal.code == "not_found"
+                else None,
             )
         return {
             "success": True,
@@ -1782,23 +1677,15 @@ class IntegrationTools:
                 return removal_reply(response, entity, reason)
             # stored_helper_target refuses a bare id no stored helper has.
             entity_id = target
-            (
-                unique_id,
-                registry_result,
-                component_used,
-            ) = await self._resolve_helper_unique_id(entity_id)
+            read = await self._resolve_helper_unique_id(entity_id)
 
-            if not unique_id:
+            if not read.unique_id:
                 return await self._delete_simple_helper_fallback(
-                    helper_type,
-                    target,
-                    entity_id,
-                    registry_result,
-                    component_used,
+                    helper_type, target, entity_id, read
                 )
 
             return await self._delete_simple_via_unique_id(
-                helper_type, unique_id, target, entity_id, wait_bool
+                helper_type, read.unique_id, target, entity_id, wait_bool
             )
 
         except ToolError:
@@ -1815,12 +1702,8 @@ class IntegrationTools:
             )
             return None  # unreachable: exception_to_structured_error raises
 
-    async def _resolve_helper_unique_id(
-        self, entity_id: str
-    ) -> tuple[str | None, dict[str, Any] | None, bool]:
-        """Resolve a SIMPLE helper's unique_id from the entity registry.
-
-        Returns ``(unique_id, registry_result, component_used)``. When the
+    async def _resolve_helper_unique_id(self, entity_id: str) -> _HelperRegistryRead:
+        """Resolve a SIMPLE helper's unique_id from the entity registry. When the
         component answers, ONE in-process read replaces the
         3-attempt exponential-backoff loop. That loop absorbed the
         registry-registration LAG between a helper's creation and its entity
@@ -1830,48 +1713,25 @@ class IntegrationTools:
         id before this read, and a stale/missing resolve is classified, never
         turned into a delete by a guessed id.
         Without the component, or with ``legacy_component_fallback`` on its error,
-        the legacy retry loop runs. ``component_used`` records which path served the read so the
-        exhausted-fallback detail can word the "3 attempts" text accurately.
+        the legacy retry loop runs.
         """
         client = self._client
         component = await resolve_entities_via_component(client, [entity_id])
         if component is not None:
             found = component.get("entities") or []
-            if found:
-                # Shape a config/entity_registry/get-style ack so the
-                # exhausted-fallback err_detail below reads registry_result
-                # uniformly across both the component and legacy paths.
-                registry_result: dict[str, Any] = {"success": True, "result": found[0]}
-                unique_id = found[0].get("unique_id")
-                if unique_id:
-                    logger.info(f"Found unique_id: {unique_id} for {entity_id}")
-                return unique_id, registry_result, True
-            # Assignment form (not a dict literal in the return) keeps the
-            # no-return-success-false AST rule scoped to real tool returns:
-            # this is an internal registry-ack shape, not an MCP tool response.
-            miss_result: dict[str, Any] = {
-                "success": False,
-                "error": "not found in entity registry",
-            }
-            return None, miss_result, True
-        unique_id, legacy_result = await self._resolve_unique_id_via_registry_retry(
-            entity_id
-        )
-        return unique_id, legacy_result, False
+            unique_id = found[0].get("unique_id") if found else None
+            if unique_id:
+                logger.info(f"Found unique_id: {unique_id} for {entity_id}")
+            return _HelperRegistryRead(unique_id, bool(found), via_component=True)
+        return await self._resolve_unique_id_via_registry_retry(entity_id)
 
     @no_component_only
     async def _resolve_unique_id_via_registry_retry(
         self, entity_id: str
-    ) -> tuple[str | None, dict[str, Any] | None]:
-        """Legacy 3-retry registry lookup for a helper's unique_id.
-
-        Returns ``(unique_id, registry_result)`` — ``registry_result`` is the
-        last WebSocket response (or None if none arrived), used by the caller's
-        exhausted-fallback detail.
-        """
+    ) -> _HelperRegistryRead:
+        """Legacy 3-retry registry lookup for a helper's unique_id."""
         client = self._client
-        unique_id = None
-        registry_result: dict[str, Any] | None = None
+        read = _HelperRegistryRead()
         max_retries = 3
         for attempt in range(max_retries):
             logger.info(
@@ -1903,37 +1763,30 @@ class IntegrationTools:
                 "entity_id": entity_id,
             }
             try:
-                registry_result = await client.send_websocket_message(registry_msg)
-                if (registry_result or {}).get("success"):
-                    entity_entry = (registry_result or {}).get("result") or {}
-                    unique_id = entity_entry.get("unique_id")
-                    if unique_id:
-                        logger.info(f"Found unique_id: {unique_id} for {entity_id}")
-                        break
-                if attempt < max_retries - 1:
-                    wait_time = REGISTRY_RETRY_BASE_DELAY * (2**attempt)
-                    logger.debug(
-                        f"Registry lookup failed for {entity_id}, "
-                        f"waiting {wait_time}s before retry..."
-                    )
-                    await asyncio.sleep(wait_time)
-            except HomeAssistantAPIError as e:
-                # APIError (e.g. 404) is informational and worth a retry.
-                # Auth/connection errors must propagate so they're not
-                # re-reported as ENTITY_NOT_FOUND in the fallback below.
-                logger.warning(f"Registry lookup attempt {attempt + 1} failed: {e}")
-                if attempt < max_retries - 1:
-                    wait_time = REGISTRY_RETRY_BASE_DELAY * (2**attempt)
-                    await asyncio.sleep(wait_time)
-        return unique_id, registry_result
+                entry = await client.run_ws_command(registry_msg)
+            except HomeAssistantCommandError as refusal:
+                absent = refusal.code == "not_found"
+                read = _HelperRegistryRead(refusal=None if absent else refusal)
+            else:
+                read = _HelperRegistryRead(entry.get("unique_id"), registered=True)
+                if read.unique_id:
+                    logger.info(f"Found unique_id: {read.unique_id} for {entity_id}")
+                    break
+            if attempt < max_retries - 1:
+                wait_time = REGISTRY_RETRY_BASE_DELAY * (2**attempt)
+                logger.debug(
+                    f"No unique_id for {entity_id}, "
+                    f"waiting {wait_time}s before retry..."
+                )
+                await asyncio.sleep(wait_time)
+        return read
 
     async def _delete_simple_helper_fallback(
         self,
         helper_type: str,
         target: str,
         entity_id: str,
-        registry_result: dict[str, Any] | None,
-        component_used: bool,
+        read: _HelperRegistryRead,
     ) -> dict[str, Any]:
         """Classify a SIMPLE-helper target that names no stored helper.
 
@@ -2012,22 +1865,19 @@ class IntegrationTools:
                 )
             )
 
+        if read.refusal is not None:
+            # The state shows the entity exists; report the read failure.
+            _raise_registry_read_failure(target, entity_id, read.refusal)
         # The state is present (an absent state raised above). If the
         # registry definitely has no entry — a component miss, or Core's
         # not_found — the entity is not registry-managed rather than missing.
-        registry_miss = not (registry_result or {}).get("success") and (
-            component_used or (registry_result or {}).get("error_code") == "not_found"
-        )
-        if registry_miss:
+        if not read.registered:
             raise_unregistered_entity_error(target, helper_type, entity_id)
-        if not (registry_result or {}).get("success"):
-            # The state shows the entity exists; report the read failure.
-            _raise_registry_read_failure(target, entity_id, registry_result)
 
         # The registry returned an entry, but without a unique_id. The
         # component path resolves via ONE authoritative in-process lookup (no
         # retry loop), so its text must not claim "3 attempts".
-        if component_used:
+        if read.via_component:
             not_found_detail = (
                 f"Component registry lookup found no unique_id for {entity_id}."
             )
@@ -2061,21 +1911,19 @@ class IntegrationTools:
         """Return True if ``entity_id`` still has an entity-registry entry.
 
         Only Core's ``not_found``, or its ``invalid_format`` for an id that
-        cannot name an entity, confirms absence. Any other failed read, and a
-        reply without an entry, is raised as the read failure, so a disabled
-        helper behind a blocked read is not reported as already removed.
+        cannot name an entity, confirms absence. Any other failed read is
+        raised as the read failure, so a disabled helper behind a blocked read
+        is not reported as already removed.
         """
-        reply = await self._client.send_websocket_message(
-            {"type": "config/entity_registry/get", "entity_id": entity_id}
-        )
-        if (reply or {}).get("success"):
-            if (reply.get("result") or {}).get("entity_id"):
-                return True
-            reply = {"error": "the reply carried no registry entry"}
-        elif (reply or {}).get("error_code") in ("not_found", "invalid_format"):
-            return False
-        _raise_registry_read_failure(target, entity_id, reply)
-        return None  # py/mixed-returns: explicit terminal; error handlers above always raise (NoReturn), unreachable
+        try:
+            await self._client.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": entity_id}
+            )
+        except HomeAssistantCommandError as refusal:
+            if refusal.code in ("not_found", "invalid_format"):
+                return False
+            _raise_registry_read_failure(target, entity_id, refusal)
+        return True
 
     async def _delete_simple_via_unique_id(
         self,
@@ -2093,66 +1941,56 @@ class IntegrationTools:
             f"{helper_type}_id": unique_id,
         }
         logger.info(f"Sending WebSocket delete: {delete_message}")
-        result = await client.send_websocket_message(delete_message)
-        logger.info(f"WebSocket delete response: {result}")
-
-        if result.get("success"):
-            response: dict[str, Any] = {
-                "success": True,
-                "action": "delete",
+        try:
+            await client.run_ws_command(delete_message)
+        except HomeAssistantCommandError as refusal:
+            context = {
                 "target": target,
-                "helper_type": helper_type,
-                "method": "websocket_delete",
-                "entry_id": None,
-                "entity_ids": [entity_id] if entity_id else [],
-                "require_restart": False,
+                "entity_id": entity_id,
                 "unique_id": unique_id,
-                "message": (
-                    f"Successfully deleted {helper_type}: {target} "
-                    f"(entity: {entity_id})."
-                ),
             }
-            if wait_bool and entity_id:
-                await verify_entity_removed(client, entity_id, response)
-            return response
-
-        # Core's storage collection holds only UI-created items; a YAML helper
-        # has a registry entry with a unique_id but no stored item to delete.
-        if ws_failure_code(result) is ErrorCode.RESOURCE_NOT_FOUND:
-            hint = await yaml_helper_hint(client, entity_id) if entity_id else []
-            code, message, suggestion = not_stored_reply(helper_type, unique_id, target)
-            raise_tool_error(
-                create_error_response(
-                    code,
-                    message,
-                    context={
-                        "target": target,
-                        "entity_id": entity_id,
-                        "unique_id": unique_id,
-                    },
-                    suggestions=[*hint, suggestion],
+            # Core's storage collection holds only UI-created items; a YAML helper
+            # has a registry entry with a unique_id but no stored item to delete.
+            if refusal_code(refusal) is ErrorCode.RESOURCE_NOT_FOUND:
+                hint = await yaml_helper_hint(client, entity_id) if entity_id else []
+                code, message, suggestion = not_stored_reply(
+                    helper_type, unique_id, target
                 )
-            )
-
-        error_msg = result.get("error", "Unknown error")
-        if isinstance(error_msg, dict):
-            error_msg = error_msg.get("message", str(error_msg))
-        raise_tool_error(
-            create_error_response(
-                ws_failure_code(result),
-                f"Failed to delete helper: {error_msg}",
-                suggestions=[
+                raise_tool_error(
+                    create_error_response(
+                        code,
+                        message,
+                        context={**context, "ha_error_code": refusal.code},
+                        suggestions=[*hint, suggestion],
+                    )
+                )
+            raise_core_refusal(
+                "Failed to delete helper",
+                refusal,
+                context,
+                [
                     "Make sure the helper exists and is not being used "
                     "by automations or scripts",
                 ],
-                context={
-                    "target": target,
-                    "entity_id": entity_id,
-                    "unique_id": unique_id,
-                },
             )
-        )
-        return None  # py/mixed-returns: explicit terminal; error handlers above always raise (NoReturn), unreachable
+
+        response: dict[str, Any] = {
+            "success": True,
+            "action": "delete",
+            "target": target,
+            "helper_type": helper_type,
+            "method": "websocket_delete",
+            "entry_id": None,
+            "entity_ids": [entity_id] if entity_id else [],
+            "require_restart": False,
+            "unique_id": unique_id,
+            "message": (
+                f"Successfully deleted {helper_type}: {target} (entity: {entity_id})."
+            ),
+        }
+        if wait_bool and entity_id:
+            await verify_entity_removed(client, entity_id, response)
+        return response
 
 
 def register_integration_tools(mcp: Any, client: Any, **kwargs: Any) -> None:

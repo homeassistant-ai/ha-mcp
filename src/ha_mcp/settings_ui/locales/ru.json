@@ -767,8 +767,7 @@
       "description": "Создать или обновить группу сущностей Home Assistant на основе сервиса через сервис group.set."
     },
     "ha_config_set_helper": {
-      "title": "Создать или изменить помощник",
-      "description": "Создание или обновление помощников Home Assistant: типы хранилищ, любые помощники"
+      "title": "Создать или изменить помощник"
     },
     "ha_config_set_label": {
       "title": "Создать или изменить метку",
@@ -899,8 +898,7 @@
       "description": "Управление механизмом записи (recorder) Home Assistant, его долгосрочной статистикой и логами."
     },
     "ha_manage_pipeline": {
-      "title": "Управление Assist",
-      "description": "Управление Assist через собственные команды WebSocket и службы интеграций, а также вызов инструментов, зарегистрированных в LLM API"
+      "title": "Управление Assist"
     },
     "ha_manage_radio": {
       "title": "Управлять радиосетями",
@@ -915,8 +913,7 @@
       "description": "Управлять темами интерфейса Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Управлять обновлениями",
-      "description": "Управление обновлениями Home Assistant (list, get, refresh, install, skip, clear_skipped, set_channel) и проблемами Repairs (ignore"
+      "title": "Управлять обновлениями"
     },
     "ha_read_file": {
       "title": "Прочитать файл",

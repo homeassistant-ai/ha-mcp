@@ -767,8 +767,7 @@
       "description": "Crie ou atualize um grupo de entidades do Home Assistant baseado em serviço via o serviço `group.set`."
     },
     "ha_config_set_helper": {
-      "title": "Criar ou Atualizar Auxiliar",
-      "description": "Crie ou atualize auxiliares do Home Assistant: tipos de armazenamento, todos os auxiliares."
+      "title": "Criar ou Atualizar Auxiliar"
     },
     "ha_config_set_label": {
       "title": "Criar ou Atualizar Rótulo",
@@ -843,8 +842,7 @@
       "description": "Obtenha uma visão geral do sistema amigável à IA com categorização inteligente."
     },
     "ha_get_state": {
-      "title": "Obter Estado da Entidade",
-      "description": "Obtenha o status atual, estado e atributos de uma ou mais entidades (luzes, interruptores, sensores, clima, coberturas, fechaduras, fa"
+      "title": "Obter Estado da Entidade"
     },
     "ha_get_system_health": {
       "title": "Obter Integridade do Sistema (incl. redes ZHA/Z-Wave/Thread/Matter)",
@@ -899,8 +897,7 @@
       "description": "Gerenciar o gravador do Home Assistant, suas estatísticas de longo prazo e seus logs."
     },
     "ha_manage_pipeline": {
-      "title": "Gerenciar o Assist",
-      "description": "Gerencie o Assist por meio dos comandos WebSocket e serviços das integrações dele, e chame as ferramentas do registro de APIs de LLM"
+      "title": "Gerenciar o Assist"
     },
     "ha_manage_radio": {
       "title": "Gerenciar Rádios (Z-Wave / Zigbee / Matter / Thread)",
@@ -915,8 +912,7 @@
       "description": "Gerencie temas de frontend do Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gerenciar Atualizações",
-      "description": "Gerenciar atualizações do Home Assistant (listar, obter, atualizar, instalar, ignorar, clear_skipped, set_channel) e problemas de Repairs (ignore"
+      "title": "Gerenciar Atualizações"
     },
     "ha_read_file": {
       "title": "Ler Arquivo",
@@ -959,8 +955,7 @@
       "description": "Execute uma reinicialização do Home Assistant."
     },
     "ha_search": {
-      "title": "Pesquisar",
-      "description": "Pesquise entidades (luzes, sensores, interruptores, clima, etc.) por nome, domínio ou área — E dentro de automações/scripts."
+      "title": "Pesquisar"
     },
     "ha_set_area_or_floor": {
       "title": "Criar, Atualizar ou Reordenar Áreas ou Andares",

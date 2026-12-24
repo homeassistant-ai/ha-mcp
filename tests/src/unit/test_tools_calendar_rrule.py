@@ -1,7 +1,7 @@
 """Recurring and one-off event creation in ``ha_config_set_calendar_event``.
 
 Both go through the WebSocket command ``calendar/event/create`` on the shared
-pooled client (``client.send_websocket_message``): the ``calendar.create_event``
+pooled client (``client.run_ws_command``): the ``calendar.create_event``
 REST service schema has no ``rrule`` field and answers a refusal with a bare
 status, while the command returns Core's own reason.
 
@@ -213,7 +213,7 @@ async def test_rrule_create_with_no_answer_reports_connection_failure(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("Failed to connect")),
         ),
         pytest.raises(ToolError) as exc_info,

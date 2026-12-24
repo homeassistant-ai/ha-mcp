@@ -56,12 +56,12 @@ sync = _load_sync()
 
 def _version_key(version: str) -> tuple[int, int, int, float]:
     """Sortable key matching the dev version-guard's ordering."""
-    base, dev_n = (
+    (major, minor, patch), dev_n = (
         (sync.parse_dev_version(version))
         if ".dev" in version
         else (sync.parse_stable_version(version), float("inf"))
     )
-    return (*base, dev_n)
+    return (major, minor, patch, dev_n)
 
 
 # ---------------------------------------------------------------------------

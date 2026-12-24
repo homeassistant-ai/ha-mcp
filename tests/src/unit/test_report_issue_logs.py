@@ -22,7 +22,7 @@ from homeassistant.const import KEY_DATA_LOGGING_DISABLED_REASON
 from homeassistant.core import HomeAssistant
 
 from ha_mcp._vendor.fastmcp.utilities.logging import get_logger
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.client.supervisor_client import make_supervisor_httpx_client
 from ha_mcp.tools import bug_report_sources
 from ha_mcp.tools.bug_report_redaction import sanitize_log_text
@@ -208,7 +208,7 @@ class TestComponentLog:
 
         # NOTSET switches it off again: the level is the process's, not this hass's.
         for level in ("DEBUG", "NOTSET"):
-            reply = await core_client.send_websocket_message(
+            await core_client.run_ws_command(
                 {
                     "type": "logger/integration_log_level",
                     "integration": "ha_mcp_tools",
@@ -216,7 +216,6 @@ class TestComponentLog:
                     "persistence": "none",
                 }
             )
-            assert reply["success"], reply
             levels.append(server.getEffectiveLevel())
 
         assert levels[0] == logging.DEBUG
@@ -246,11 +245,9 @@ class TestComponentLog:
 
         with patch.object(system_log.LogEntry, "to_dict", newer_core):
             log = (await report_issue(core_client))["component_log"]
-            reply = await core_client.send_websocket_message(
-                {"type": "system_log/list"}
-            )
+            entries = await core_client.run_ws_command({"type": "system_log/list"})
 
-        [entry] = [e for e in reply["result"] if e["name"] == component.name]
+        [entry] = [e for e in entries if e["name"] == component.name]
         assert entry["thread_name"] == "MainThread"
         assert entry["count"] == 3
         assert len(entry["message"]) == 3
@@ -290,11 +287,12 @@ class TestComponentLog:
         self, core_client: HomeAssistantClient
     ) -> None:
         """Without ``system_log`` Core rejects the read."""
-        rejected = await core_client.send_websocket_message({"type": "system_log/list"})
+        with pytest.raises(HomeAssistantCommandError) as rejected:
+            await core_client.run_ws_command({"type": "system_log/list"})
 
         report = await report_issue(core_client)
 
-        assert rejected["error"] in report["component_log"]
+        assert str(rejected.value) in report["component_log"]
 
     async def test_an_unanswered_system_log_is_not_a_quiet_component(
         self,

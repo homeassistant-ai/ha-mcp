@@ -19,7 +19,10 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ..errors import ErrorCode, create_error_response
 from ..redaction import redaction_enabled
 from .component_advice import COMPONENT_INSTALL_HINT
@@ -28,6 +31,7 @@ from .component_api import (
     component_supports,
     get_component_caps,
     invalidate_caps,
+    is_unknown_command,
 )
 from .config_write_helpers import fetch_registry_entry
 from .entity_registration import script_entity_or_warning
@@ -158,20 +162,19 @@ async def _from_component(client: Any, entity_id: str) -> dict[str, Any] | None:
     if not component_supports(await get_component_caps(client)):
         return None
     try:
-        result = await client.send_websocket_message(
+        reply: dict[str, Any] = await client.run_ws_command(
             {"type": WS_LOADED_CONFIG, "entity_id": entity_id}
         )
     except HomeAssistantConnectionError as exc:
         logger.warning("%s got no answer: %s", WS_LOADED_CONFIG, exc)
         component_failed(WS_LOADED_CONFIG, f"no answer: {exc}", exc)
         return None
-    if not result.get("success"):
-        if result.get("error_code") == "unknown_command":
+    except HomeAssistantCommandError as refusal:
+        if is_unknown_command(refusal):
             invalidate_caps(client)
-        logger.warning("%s failed: %s", WS_LOADED_CONFIG, result.get("error"))
-        component_failed(WS_LOADED_CONFIG, f"refused: {result.get('error')}", result)
+        logger.warning("%s failed: %s", WS_LOADED_CONFIG, refusal)
+        component_failed(WS_LOADED_CONFIG, f"refused: {refusal}", refusal)
         return None
-    reply: dict[str, Any] | None = result.get("result")
     if _well_formed(reply):
         return reply
     component_failed(WS_LOADED_CONFIG, "malformed result")
@@ -214,12 +217,19 @@ async def loaded_definition(
 async def _core_loaded_definition(
     client: Any, domain: str, entity_id: str
 ) -> LoadedDefinition | None:
-    """Core's ``<domain>/config`` read: no file, and the body unredacted."""
-    result = await client.send_websocket_message(
-        {"type": f"{domain}/config", "entity_id": entity_id}
-    )
-    config = (result.get("result") or {}).get("config")
-    if not result.get("success") or not isinstance(config, dict):
+    """Core's ``<domain>/config`` read: no file, and the body unredacted. Its
+    ``not_found`` is no definition; any other refusal raises."""
+    try:
+        loaded = await client.run_ws_command(
+            {"type": f"{domain}/config", "entity_id": entity_id},
+            expected_error_codes=frozenset({"not_found"}),
+        )
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == "not_found":
+            return None
+        raise
+    config = loaded["config"]
+    if not isinstance(config, dict):
         return None
     return _definition(domain, entity_id, config, None, None, True, component=False)
 

@@ -899,8 +899,7 @@
       "description": "يدير recorder في Home Assistant وإحصاءاته طويلة الأمد وسجلاته."
     },
     "ha_manage_pipeline": {
-      "title": "إدارة Assist",
-      "description": "إدارة Assist من خلال أوامر WebSocket والخدمات الخاصة بتكاملاتها، واستدعاء أدوات سجلات واجهات برمجة تطبيقات LLM"
+      "title": "إدارة Assist"
     },
     "ha_manage_radio": {
       "title": "إدارة أجهزة الراديو (Z-Wave / Zigbee / Matter / Thread)",

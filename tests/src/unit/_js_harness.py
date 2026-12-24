@@ -25,7 +25,7 @@ import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
@@ -76,6 +76,17 @@ def _node_available() -> bool:
 
 def _jsdom_installed() -> bool:
     return (JS_DEPS_DIR / "node_modules" / "jsdom" / "package.json").is_file()
+
+
+def missing_dep(message: str) -> NoReturn:
+    """Skip the calling test, or fail it in CI.
+
+    GitHub Actions sets ``CI=true``. A workflow that lost its install step
+    then turns red instead of quietly dropping the coverage.
+    """
+    if os.environ.get("CI", "").lower() in ("1", "true", "yes"):
+        pytest.fail(f"CI: {message}")
+    pytest.skip(message)
 
 
 def skip_if_unsupported() -> None:

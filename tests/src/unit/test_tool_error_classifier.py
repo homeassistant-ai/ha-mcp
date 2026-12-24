@@ -68,5 +68,5 @@ def test_unclassified_exception_keeps_its_own_traceback(
     assert result["error"]["code"] == "INTERNAL_ERROR"
     records = [r for r in caplog.records if r.exc_info]
     assert len(records) == 1
-    assert records[0].exc_info is not None
+    assert records[0].exc_info
     assert records[0].exc_info[1] is problem

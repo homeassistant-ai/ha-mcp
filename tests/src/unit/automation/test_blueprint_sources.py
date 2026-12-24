@@ -124,9 +124,7 @@ def _calls(
     with (
         patch.object(socket, "send_command", wraps=socket.send_command) as component,
         patch.object(client, "call_service", wraps=client.call_service) as services,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as bridge,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as bridge,
     ):
         yield Calls(component, services, bridge)
 

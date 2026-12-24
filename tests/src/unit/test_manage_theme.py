@@ -16,7 +16,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandNotSent
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+)
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_themes import ThemesTools
@@ -48,9 +52,9 @@ async def _set_up_frontend(
 
 
 async def _core_defaults(client: HomeAssistantClient) -> dict[str, Any]:
-    reply = await client.send_websocket_message({"type": "frontend/get_themes"})
-    assert reply["success"], reply
-    result: dict[str, Any] = reply["result"]
+    result: dict[str, Any] = await client.run_ws_command(
+        {"type": "frontend/get_themes"}
+    )
     return result
 
 
@@ -58,16 +62,16 @@ async def _cores_refusal(
     client: HomeAssistantClient, service_data: dict[str, Any]
 ) -> str:
     """Core's own text when it refuses ``frontend.set_theme`` with ``service_data``."""
-    reply = await client.send_websocket_message(
-        {
-            "type": "call_service",
-            "domain": "frontend",
-            "service": "set_theme",
-            "service_data": service_data,
-        }
-    )
-    assert not reply["success"], reply
-    return core_error_message(reply["error"])
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await client.run_ws_command(
+            {
+                "type": "call_service",
+                "domain": "frontend",
+                "service": "set_theme",
+                "service_data": service_data,
+            }
+        )
+    return core_error_message(refused.value)
 
 
 class TestManageThemeList:
@@ -375,7 +379,7 @@ class TestManageThemeSet:
         await _set_up_frontend(hass, tmp_path)
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantCommandNotSent("no connection")),
         )
 

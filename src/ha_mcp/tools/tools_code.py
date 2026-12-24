@@ -44,6 +44,7 @@ from ..errors import ErrorCode, create_error_response
 from ..instance_identifier import canonical_tool_name
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error, redacting_replies
+from .sandbox_ws import sandbox_ws_reply
 from .tool_hints import write_hints
 from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
 
@@ -829,9 +830,8 @@ class _SandboxBridge:
         ``message`` must be a dict with at least a ``type`` field, e.g.
         ``{"type": "config/area_registry/list"}``.  The MCP server's shared
         WebSocket client adds the message ``id`` and handles auth, so the
-        sandbox should not include either. Typed as ``Any`` because sandbox
-        code is dynamic and may pass non-dict values; the runtime guard
-        below converts that into an error dict.
+        sandbox should not include either. Sandbox code may pass a non-dict
+        value, which the guard below answers with an error dict.
 
         Commands that ``raw_ws_refusal`` refuses are rejected: writes that skip their
         wrapping tool or have no sandbox use case, the ha_mcp_tools server-install,
@@ -854,7 +854,7 @@ class _SandboxBridge:
             return {"error": refusal}
         logger.debug("sandbox.ws_send type=%r", msg_type)
         try:
-            return await self.client.send_websocket_message(message)
+            return await sandbox_ws_reply(self.client, message)
         except Exception as exc:
             logger.warning("ws_send(type=%r) failed", msg_type, exc_info=True)
             return {"error": str(exc)[:200]}

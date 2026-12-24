@@ -634,7 +634,7 @@ class TestClient:
         # after it would raise here.
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("must not be sent")),
         )
         assert await component_todo.todo_item(core_client, LIST, "resolve") is None
@@ -648,7 +648,7 @@ class TestClient:
     ) -> None:
         monkeypatch.setattr(
             component_core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantCommandNotSent("down")),
         )
         got = await component_todo.todo_item(

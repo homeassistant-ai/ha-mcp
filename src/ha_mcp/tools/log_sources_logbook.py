@@ -43,6 +43,7 @@ from .component_api import (
     is_unknown_command,
     raise_malformed_reply,
 )
+from .core_refusals import raise_core_refusal
 from .helpers import exception_to_structured_error, raise_tool_error
 from .log_common import _coerce_limit
 from .logbook_cursor import (
@@ -58,7 +59,7 @@ LOGBOOK_EVENTS_COMMAND = "ha_mcp_tools/logbook_events"
 def _wrapped_timeout(exc: BaseException) -> bool:
     """True when ``exc`` is (or wraps) a WebSocket command timeout.
 
-    ``HomeAssistantClient.send_websocket_message`` funnels every no-answer
+    ``HomeAssistantClient.run_ws_command`` funnels every no-answer
     outcome — including ``HomeAssistantCommandTimeout`` — into
     ``HomeAssistantConnectionError`` and re-raises the timeout as its cause
     (``NO_ANSWER_ERRORS`` in ``client.exceptions``), so a timeout must be detected
@@ -306,7 +307,7 @@ class LogbookLogSourceMixin:
             return None
         message = {**command, "type": LOGBOOK_EVENTS_COMMAND, "page": page}
         try:
-            response = await self._client.send_websocket_message(message)
+            result = await self._client.run_ws_command(message)
         except HomeAssistantCommandTimeout:
             self._raise_logbook_timeout(
                 command["start_time"], command.get("end_time") or ""
@@ -314,21 +315,14 @@ class LogbookLogSourceMixin:
         except HomeAssistantConnectionError as exc:
             self._raise_if_logbook_read_failed(exc, command)
             exception_to_structured_error(exc)
-        except HomeAssistantCommandError as exc:
-            if not is_unknown_command(exc):
-                raise
-            invalidate_caps(self._client)
-            component_failed(LOGBOOK_EVENTS_COMMAND, str(exc), exc)
+        except HomeAssistantCommandError as refusal:
+            if is_unknown_command(refusal):
+                invalidate_caps(self._client)
+                component_failed(LOGBOOK_EVENTS_COMMAND, "unknown command", refusal)
+                return None
+            self._raise_logbook_rejection(refusal, LOGBOOK_EVENTS_COMMAND)
+            component_failed(LOGBOOK_EVENTS_COMMAND, "read refused", refusal)
             return None
-        if response.get("error_code") == "unknown_command":
-            invalidate_caps(self._client)
-            component_failed(LOGBOOK_EVENTS_COMMAND, "unknown command", response)
-            return None
-        if not response.get("success"):
-            self._raise_logbook_rejection(response, LOGBOOK_EVENTS_COMMAND)
-            component_failed(LOGBOOK_EVENTS_COMMAND, "read refused", response)
-            return None
-        result = response.get("result")
         if not isinstance(result, dict) or not isinstance(result.get("entries"), list):
             raise_malformed_reply(LOGBOOK_EVENTS_COMMAND, "invalid page")
         return result
@@ -336,7 +330,7 @@ class LogbookLogSourceMixin:
     async def _fetch_logbook_websocket(self, command: dict[str, Any]) -> list[Any]:
         """Core's own WebSocket read, for a device filter or action calls."""
         try:
-            response = await self._client.send_websocket_message(command)
+            entries: list[Any] = await self._client.run_ws_command(command)
         except HomeAssistantCommandTimeout:
             self._raise_logbook_timeout(
                 command["start_time"], command.get("end_time") or ""
@@ -349,24 +343,13 @@ class LogbookLogSourceMixin:
                     exc, context={"device_ids": command.get("device_ids")}
                 )
             self._raise_logbook_ws_required(command, reason=str(exc))
-        except HomeAssistantCommandError as exc:
-            if not is_unknown_command(exc):
-                raise
-            self._raise_logbook_ws_required(command)
-
-        if isinstance(response, dict) and response.get("success"):
-            result = response.get("result")
-            return result if isinstance(result, list) else []
-        self._raise_logbook_rejection(response, command["type"])
-        # No REST fallback exists after this point, so a tolerated
-        # soft failure (``unknown_command`` when Core's logbook is not set up,
-        # or a code-less proxy envelope such as a post-connect 403) must
-        # surface instead of being reported as an empty logbook.
-        reason = response.get("error") if isinstance(response, dict) else None
-        return self._raise_logbook_ws_required(
-            command,
-            reason=str(reason) if reason else None,
-        )
+        except HomeAssistantCommandError as refusal:
+            self._raise_logbook_rejection(refusal, command["type"])
+            # No REST fallback exists here, so a refusal that check lets
+            # through (``unknown_command`` when Core's logbook is not set up)
+            # must surface instead of being reported as an empty logbook.
+            self._raise_logbook_ws_required(command, reason=str(refusal))
+        return entries
 
     def _raise_if_logbook_read_failed(
         self, exc: HomeAssistantConnectionError, command: dict[str, Any]
@@ -433,48 +416,34 @@ class LogbookLogSourceMixin:
             )
         )
 
-    def _raise_logbook_rejection(self, response: Any, command: str) -> None:
+    def _raise_logbook_rejection(
+        self, refusal: HomeAssistantCommandError, command: str
+    ) -> None:
         """Surface Core's own rejection unless it means "unknown command".
 
-        ``send_websocket_message`` reports Home Assistant's own failures as a
-        soft envelope carrying Core's code; only an unknown command (Core's
-        logbook not set up) or a code-less transport
-        envelope (for example a proxy 403) may fall back. Any other rejection
-        is authoritative and reaches the caller unchanged.
+        Only an unknown command (Core's logbook not set up) or a refusal
+        without a code may fall back. Any other rejection is authoritative and
+        reaches the caller unchanged.
         """
-        error_code = response.get("error_code") if isinstance(response, dict) else None
-        if error_code == "invalid_format":
+        if not refusal.code or refusal.code == "unknown_command":
+            return
+        suggestions: list[str] | None = None
+        if refusal.code == "invalid_format":
             # The bridge schema runs Core's own entity-id validator, so a
             # malformed request comes back as HA's format error instead of a
             # handler traceback.
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    str(response.get("error") or "Invalid logbook request"),
-                    context={"error_code": error_code},
-                    suggestions=["Action calls take a time window and no other filter"]
-                    if command == "logbook/get_action_calls"
-                    else [
-                        "Check that 'entity_id' uses 'domain.object_id' form, "
-                        + "e.g. 'light.kitchen'"
-                    ],
-                )
-            )
-        if error_code and error_code != "unknown_command":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    str(response.get("error") or f"{command} failed"),
-                    context={"error_code": error_code},
-                    suggestions=[
-                        "Home Assistant's log has the cause: "
-                        + "ha_get_logs(source='error_log')",
-                        "Pass context_id without entity_id or device_id",
-                    ]
-                    if error_code == "unknown_error"
-                    else None,
-                )
-            )
+            suggestions = [
+                "Action calls take a time window and no other filter"
+                if command == "logbook/get_action_calls"
+                else "Check that 'entity_id' uses 'domain.object_id' form, "
+                "e.g. 'light.kitchen'"
+            ]
+        elif refusal.code == "unknown_error":
+            suggestions = [
+                "Home Assistant's log has the cause: ha_get_logs(source='error_log')",
+                "Pass context_id without entity_id or device_id",
+            ]
+        raise_core_refusal(f"{command} failed", refusal, suggestions=suggestions)
 
     @staticmethod
     def _normalize_logbook_events(events: Any, transport: str) -> Any:

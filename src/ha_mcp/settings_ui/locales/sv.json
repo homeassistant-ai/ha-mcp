@@ -736,8 +736,7 @@
       "description": "Skapa eller uppdatera en tjänstebaserad Home Assistant-entitetsgrupp via tjänsten group.set."
     },
     "ha_config_set_helper": {
-      "title": "Skapa eller Uppdatera Hjälpare",
-      "description": "Skapa eller uppdatera Home Assistant-hjälpare: lagringstyper, alla hjälpare"
+      "title": "Skapa eller Uppdatera Hjälpare"
     },
     "ha_config_set_label": {
       "title": "Skapa eller Uppdatera Etikett",
@@ -812,8 +811,7 @@
       "description": "Hämta AI-vänlig systemöversikt med intelligent kategorisering."
     },
     "ha_get_state": {
-      "title": "Hämta Entitetsstatus",
-      "description": "Hämta aktuell status, tillstånd och attribut för en eller flera entiteter (lampor, strömbrytare, sensorer, klimat, persienner, lås, fläktar"
+      "title": "Hämta Entitetsstatus"
     },
     "ha_get_system_health": {
       "title": "Hämta systemhälsa (inkl. ZHA-/Z-Wave-/Thread-/Matter-nätverk)",
@@ -868,8 +866,7 @@
       "description": "Hantera Home Assistants recorder, dess långtidsstatistik och dess loggar."
     },
     "ha_manage_pipeline": {
-      "title": "Hantera Assist",
-      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster, och anropa verktygen i LLM API-registret"
+      "title": "Hantera Assist"
     },
     "ha_manage_radio": {
       "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Hantera Home Assistant frontend-teman."
     },
     "ha_manage_updates": {
-      "title": "Hantera uppdateringar",
-      "description": "Hantera Home Assistant-uppdateringar (list, get, refresh, install, skip, clear_skipped, set_channel) och reparationsärenden (ignore"
+      "title": "Hantera uppdateringar"
     },
     "ha_read_file": {
       "title": "Läs fil",
@@ -928,8 +924,7 @@
       "description": "Utför en omstart av Home Assistant."
     },
     "ha_search": {
-      "title": "Sök",
-      "description": "Sök efter entiteter (lampor, sensorer, strömbrytare, klimat, etc.) efter namn, domän eller område — OCH inuti automatiseringar/skript"
+      "title": "Sök"
     },
     "ha_set_area_or_floor": {
       "title": "Skapa, uppdatera eller ändra ordning på områden eller våningsplan",

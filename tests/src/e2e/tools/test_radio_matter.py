@@ -48,12 +48,10 @@ async def _matter(mcp_client: Client, command: str, **arguments: Any) -> Any:
 
 async def _light_device_id(ha_client: HomeAssistantClient) -> str | None:
     """The device Home Assistant registered for the light, once it has one."""
-    listed = await ha_client.send_websocket_message(
-        {"type": "config/device_registry/list"}
-    )
+    listed = await ha_client.run_ws_command({"type": "config/device_registry/list"})
     found = [
         device["id"]
-        for device in listed["result"]
+        for device in listed
         if any(domain == "matter" for domain, _ in device.get("identifiers", ()))
     ]
     return found[0] if found else None

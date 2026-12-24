@@ -478,9 +478,8 @@ class TestIntegrationManagement:
 
         Source path: confirm_bool=True bypasses the confirm guard;
         delete_config_entry() reaches the HA REST API which returns 404
-        (HomeAssistantAPIError); _delete_direct_entry catches the 404
-        and raises RESOURCE_NOT_FOUND. Non-404 API errors surface as
-        different structured tool errors via exception_to_structured_error.
+        (HomeAssistantAPIError), and exception_to_structured_error maps
+        each status to its structured tool error.
         """
         data = await safe_call_tool(
             mcp_client,

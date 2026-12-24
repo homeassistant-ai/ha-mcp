@@ -156,7 +156,7 @@ async def test_a_topology_scan_whose_connection_drops_may_have_started(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "collect_ws_command",
             side_effect=HomeAssistantConnectionError("closed while waiting"),
         ),
         pytest.raises(ToolError) as exc,

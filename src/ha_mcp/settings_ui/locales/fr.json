@@ -767,8 +767,7 @@
       "description": "Créer ou mettre à jour un groupe d'entités Home Assistant basé sur un service via le service group.set."
     },
     "ha_config_set_helper": {
-      "title": "Créer/mettre à jour l'assistant",
-      "description": "Créer ou mettre à jour des assistants Home Assistant : types de stockage, chaque assistant"
+      "title": "Créer/mettre à jour l'assistant"
     },
     "ha_config_set_label": {
       "title": "Créer/mettre à jour l'étiquette",
@@ -899,8 +898,7 @@
       "description": "Gérer l'enregistreur de Home Assistant, ses statistiques à long terme et ses journaux."
     },
     "ha_manage_pipeline": {
-      "title": "Gérer Assist",
-      "description": "Gérer Assist via les commandes WebSocket et services de ses propres intégrations, et appeler les outils du registre des API LLM"
+      "title": "Gérer Assist"
     },
     "ha_manage_radio": {
       "title": "Gérer les réseaux radio",
@@ -915,8 +913,7 @@
       "description": "Gère les thèmes d'interface Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gérer les mises à jour",
-      "description": "Gérer les mises à jour de Home Assistant (list, get, refresh, install, skip, clear_skipped, set_channel) et les problèmes de Repairs (ignore"
+      "title": "Gérer les mises à jour"
     },
     "ha_read_file": {
       "title": "Lire le fichier",

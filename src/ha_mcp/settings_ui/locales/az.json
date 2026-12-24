@@ -767,8 +767,7 @@
       "description": "group.set xidməti vasitəsilə xidmətə əsaslanan Home Assistant obyekt qrupu yaradın və ya yeniləyin."
     },
     "ha_config_set_helper": {
-      "title": "Köməkçi yarat və ya yenilə",
-      "description": "Home Assistant köməkçilərini yaradın və ya yeniləyin: yaddaş növləri, hər bir köməkçi"
+      "title": "Köməkçi yarat və ya yenilə"
     },
     "ha_config_set_label": {
       "title": "Etiket yarat və ya yenilə",
@@ -899,8 +898,7 @@
       "description": "Home Assistant-ın recorder-ini, onun uzunmüddətli statistikasını və jurnallarını idarə edin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist-i İdarə Edin",
-      "description": "İnteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə Assist-i idarə edin və LLM API-ləri reyestrinin alətlərini çağırın"
+      "title": "Assist-i İdarə Edin"
     },
     "ha_manage_radio": {
       "title": "Radio qurğularını idarə et (Z-Wave / Zigbee / Matter / Thread)",
@@ -915,8 +913,7 @@
       "description": "Home Assistant interfeys temalarını idarə edin."
     },
     "ha_manage_updates": {
-      "title": "Yeniləmələri idarə et",
-      "description": "Home Assistant yeniləmələrini idarə edin (siyahıya alın, əldə edin, yeniləyin, quraşdırın, ötürün, clear_skipped, set_channel) və Repairs problemləri (ignore"
+      "title": "Yeniləmələri idarə et"
     },
     "ha_read_file": {
       "title": "Faylı oxu",
@@ -959,8 +956,7 @@
       "description": "Home Assistant-ın yenidən başladılmasını icra edin."
     },
     "ha_search": {
-      "title": "Axtarış",
-      "description": "Obyektləri (işıqlar, sensorlar, açarlar, iqlim cihazları və s.) ada, domenə və ya sahəyə görə axtarın — HƏMÇİNİN avtomatlaşdırmaların, skriptlərin və səhnələrin daxilində axtarış edin."
+      "title": "Axtarış"
     },
     "ha_set_area_or_floor": {
       "title": "Zonaları və ya Mərtəbələri Yaradın, Yeniləyin və ya Yenidən Sıralayın",

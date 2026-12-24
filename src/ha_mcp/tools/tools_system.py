@@ -35,12 +35,12 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     get_connected_ws_client,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -86,25 +86,18 @@ WS_SYSTEM_SNAPSHOT = "ha_mcp_tools/system_snapshot"
 
 @dataclass(frozen=True)
 class _SystemSnapshotSlices:
-    """The component's ``system_snapshot`` slices, re-wrapped for the section
-    helpers that already unwrap the legacy ``{success, result}`` WS envelope.
+    """The rows of the component's ``system_snapshot``, as ``_fetch_dead_entities``
+    reads them from Core without it."""
 
-    ``config_entries`` / ``registry`` are wrapped in the ``{success, result}``
-    envelope ``_fetch_dead_entities`` (via ``_ws_result_list``) already unwraps;
-    ``states`` stays the bare list matching ``get_states()``, which
-    ``_fetch_dead_entities`` reads directly.
-    """
-
-    config_entries: dict[str, Any]
+    config_entries: list[dict[str, Any]]
     states: list[dict[str, Any]]
-    registry: dict[str, Any]
+    registry: list[dict[str, Any]]
 
 
 def _build_system_snapshot_slices(
     result: dict[str, Any],
 ) -> _SystemSnapshotSlices | None:
-    """Adapt the component's bare ``system_snapshot`` slices into the envelope
-    shape the section helpers unwrap. Returns ``None`` (the component's
+    """The component's ``system_snapshot`` slices. Returns ``None`` (the component's
     failure) when the payload isn't trustworthy: not a dict, or any of the three
     slices read here (``config_entries`` / ``entities`` / ``states``) missing or
     not a list.
@@ -118,9 +111,9 @@ def _build_system_snapshot_slices(
         if not isinstance(result.get(key), list):
             return None
     return _SystemSnapshotSlices(
-        config_entries={"success": True, "result": result["config_entries"]},
+        config_entries=result["config_entries"],
         states=result["states"],
-        registry={"success": True, "result": result["entities"]},
+        registry=result["entities"],
     )
 
 
@@ -334,7 +327,7 @@ class SystemTools:
         code as well as its text; REST drops the code."""
         wait = max(float(self._client.timeout), RELOAD_WAIT_SECONDS)
         try:
-            reply = await self._client.send_websocket_message(
+            await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": domain,
@@ -344,6 +337,19 @@ class SystemTools:
             )
         except HomeAssistantCommandNotSent:
             raise
+        except HomeAssistantCommandError as refusal:
+            context: dict[str, Any] = {"target": target}
+            suggestions = [
+                "Fix what Home Assistant reported, then reload again",
+                "Check Home Assistant logs for details",
+            ]
+            if target == "all":
+                suggestions.append(RELOAD_ALL_FAILED_HINT)
+            elif refusal.code == "not_found" and target not in NAMED_RELOADS:
+                await self._not_found_hints(target, context, suggestions)
+            raise_core_refusal(
+                f"{domain}.{service} failed", refusal, context, suggestions
+            )
         except HomeAssistantConnectionError as e:
             raise_tool_error(
                 create_error_response(
@@ -357,18 +363,6 @@ class SystemTools:
                     ],
                 )
             )
-        if reply.get("success"):
-            return
-        context: dict[str, Any] = {"target": target}
-        suggestions = [
-            "Fix what Home Assistant reported, then reload again",
-            "Check Home Assistant logs for details",
-        ]
-        if target == "all":
-            suggestions.append(RELOAD_ALL_FAILED_HINT)
-        elif reply.get("error_code") == "not_found" and target not in NAMED_RELOADS:
-            await self._not_found_hints(target, context, suggestions)
-        raise_core_refusal(f"{domain}.{service} failed", reply, context, suggestions)
 
     async def _reload_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Reload a single config entry via the REST config-entries endpoint.
@@ -971,58 +965,23 @@ class SystemTools:
     def _ws_result_list(
         resp: Any,
     ) -> tuple[list[dict[str, Any]] | None, str | None]:
-        """Unwrap a ``send_websocket_message`` response into ``(list, None)``
-        on success or ``(None, error_str)`` on failure.
-
-        ``send_websocket_message`` returns the HA WebSocket envelope
-        (``{"success": bool, "result": [...]}``) on success and
-        ``{"success": False, "error": ...}`` on failure; ``return_exceptions``
-        in the caller's ``gather`` can also hand back a raw exception.
-        Preserves the underlying cause string (envelope error message,
-        exception type, or wrong-shape description) so the caller can
-        attribute the failure rather than substitute a fixed "unavailable"
-        message that hides the root cause (auth vs command error vs
-        malformed envelope). Fatal exceptions (per ``reraise_if_fatal``)
-        unwind instead of being returned as an error string.
-
-        A dead transport never reaches this helper as an envelope:
-        ``send_websocket_message`` raises ``HomeAssistantConnectionError``
-        when no answer came back (#1947), so it arrives either as the raw
-        exception from ``gather(return_exceptions=True)`` below or by
-        propagating out of the await — and dead entities, being a detector
-        whose short list would read as "nothing is dead", fails loud on it
-        via the ordinary ``reraise_if_fatal`` path.
+        """A gathered list read as ``(rows, None)``, or ``(None, why)`` when it
+        raised: Core's refusal with its code. A dead transport and other fatal
+        errors (per ``reraise_if_fatal``) unwind, since a short list from this
+        detector would read as "nothing is dead".
         """
+        if isinstance(resp, HomeAssistantCommandError):
+            return None, failure_text(resp)
         if isinstance(resp, BaseException):
-            # gather(return_exceptions=True) hands back the raw exception; let
-            # truly-fatal ones unwind instead of masking them as "unavailable".
             reraise_if_fatal(resp)
             return None, f"{type(resp).__name__}: {resp}"
-        if not isinstance(resp, dict):
-            return None, f"unexpected response type: {type(resp).__name__}"
-        # Require success truthy before trusting ``result`` — matches the
-        # ``if result.get("success")`` convention used by the other WS handlers
-        # in this file (and treats a malformed envelope missing the key as a
-        # failure rather than reading a half-built result).
-        if not resp.get("success"):
-            err = resp.get("error")
-            if isinstance(err, dict):
-                err_msg = err.get("message") or err.get("code") or str(err)
-            elif err:
-                err_msg = str(err)
-            else:
-                err_msg = "unknown error"
-            return None, str(err_msg)
-        result = resp.get("result")
-        if isinstance(result, list):
-            return result, None
-        return None, f"unexpected result shape: {type(result).__name__}"
+        return resp, None
 
     async def _acquire_dead_entity_sources(
         self,
         prefetched_states: list[dict[str, Any]] | None,
-        prefetched_registry: dict[str, Any] | None,
-        prefetched_entries: dict[str, Any] | None,
+        prefetched_registry: list[dict[str, Any]] | None,
+        prefetched_entries: list[dict[str, Any]] | None,
         dead: dict[str, Any],
         bubble_warnings: list[str],
     ) -> tuple[dict[str, Any], list[dict[str, Any]], set[str] | None] | None:
@@ -1054,10 +1013,8 @@ class SystemTools:
             # overload; mirrors smart_search/_entities.py::_fetch_search_entities.
             results = await asyncio.gather(
                 self._client.get_states(),
-                self._client.send_websocket_message(
-                    {"type": "config/entity_registry/list"}
-                ),
-                self._client.send_websocket_message({"type": "config_entries/get"}),
+                self._client.run_ws_command({"type": "config/entity_registry/list"}),
+                self._client.run_ws_command({"type": "config_entries/get"}),
                 return_exceptions=True,
             )
             states = results[0]
@@ -1078,10 +1035,7 @@ class SystemTools:
             return None
         registry, registry_err = self._ws_result_list(registry_raw)
         if registry is None:
-            # Preserve the underlying cause (envelope error message,
-            # exception type, or wrong-shape description) so the client
-            # can distinguish auth vs command vs malformed envelope
-            # rather than see a fixed "unavailable" substitute.
+            # Core's message or the exception, not a fixed "unavailable".
             dead["error"] = (
                 f"Could not fetch entity registry "
                 f"(config/entity_registry/list: {registry_err})"
@@ -1190,8 +1144,8 @@ class SystemTools:
         self,
         *,
         prefetched_states: list[dict[str, Any]] | None = None,
-        prefetched_registry: dict[str, Any] | None = None,
-        prefetched_entries: dict[str, Any] | None = None,
+        prefetched_registry: list[dict[str, Any]] | None = None,
+        prefetched_entries: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Surface orphaned/stale entity-registry entries.
 
@@ -1226,11 +1180,8 @@ class SystemTools:
 
         ``prefetched_states`` / ``prefetched_registry`` / ``prefetched_entries``
         (the component's ``system_snapshot`` ``states`` / ``entities`` /
-        ``config_entries`` slices — ``registry`` / ``entries`` re-wrapped in
-        the ``{success, result: [...]}`` envelope ``_ws_result_list`` already
-        unwraps, ``states`` as the bare list ``get_states()`` returns) are
-        supplied together by the caller as one unit; when given, all three
-        fetches below are skipped.
+        ``config_entries`` slices) are supplied together by the caller as one
+        unit; when given, all three fetches below are skipped.
         """
         DEAD_ENTITIES_LIMIT = 50
         dead: dict[str, Any] = {

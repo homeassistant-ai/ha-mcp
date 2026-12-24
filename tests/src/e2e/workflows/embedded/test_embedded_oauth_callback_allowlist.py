@@ -45,16 +45,15 @@ async def test_a_saved_callback_is_honoured_by_the_next_sign_in(
     assert "Location" not in refused.headers
 
     try:
-        saved = await ha_client.send_websocket_message(
+        saved = await ha_client.run_ws_command(
             {"type": _UPDATE, "allowlist": [_CALLBACK]}
         )
-        assert saved.get("success") and saved["result"]["saved"], saved
+        assert saved["saved"], saved
 
         allowed = _authorize(base_url, _CALLBACK)
         assert allowed.status_code == 302, allowed.text[:200]
         assert allowed.headers["Location"].startswith(f"{_CALLBACK}?code=")
     finally:
-        reset = await ha_client.send_websocket_message({"type": _UPDATE, "reset": True})
-        assert reset.get("success"), reset
+        await ha_client.run_ws_command({"type": _UPDATE, "reset": True})
 
     assert _authorize(base_url, _CALLBACK).status_code == 400

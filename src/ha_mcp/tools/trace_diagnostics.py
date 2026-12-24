@@ -6,6 +6,7 @@ from typing import Any
 from ..client.rest_client import HomeAssistantError
 from .automation_registry_details import registry_details
 from .component_automation import automation_lookup
+from .core_refusals import failure_warning
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +80,7 @@ async def _gather_diagnostics(
         diagnostics["trace_key_available"] = bool(entity.get("unique_id"))
 
     diagnostics["trace_storage_enabled"] = await _is_trace_storage_enabled(
-        client, entity_id, domain
+        client, entity_id, domain, warnings
     )
     diagnostics["suggestion"] = _diagnostic_suggestion(
         diagnostics, domain, (entity or {}).get("disabled_by")
@@ -91,19 +92,20 @@ async def _is_trace_storage_enabled(
     client: Any,
     entity_id: str,
     domain: str,
+    warnings: list[str],
 ) -> bool | None:
-    """Return whether stored_traces is enabled, or None when it cannot be read."""
+    """Return whether stored_traces is enabled, None when it cannot be read. A
+    failed read is named in ``warnings``, but not the ``not_found`` of an entity
+    that is not loaded, which the diagnostics already report."""
     try:
-        config_result = await client.send_websocket_message(
+        stored = await client.run_ws_command(
             {"type": f"{domain}/config", "entity_id": entity_id}
         )
     except HomeAssistantError as err:
-        logger.debug("Could not get %s config: %s", domain, err)
+        if getattr(err, "code", None) != "not_found":
+            warnings.append(failure_warning("trace storage setting unread", err))
         return None
-    if not isinstance(config_result, dict) or not config_result.get("success"):
-        return None
-    result = config_result.get("result")
-    raw_config = result.get("config") if isinstance(result, dict) else None
+    raw_config = stored.get("config")
     if not isinstance(raw_config, dict):
         return None
     trace_config = raw_config.get("trace")

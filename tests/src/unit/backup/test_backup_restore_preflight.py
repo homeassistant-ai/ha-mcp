@@ -187,11 +187,10 @@ async def test_generic_disabled_restore_confirmation_does_not_promise_safety(
     monkeypatch: pytest.MonkeyPatch,
     settings_script: Any,
 ) -> None:
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": "input_boolean/create", "name": f"Example {uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
-    helper_id = created["result"]["id"]
+    helper_id = created["id"]
     name = _write_snapshot(manager, helper_id)
     response = await response_for(monkeypatch, core_client, name)
     assert response.json()["data"]["safety_backup"] is None

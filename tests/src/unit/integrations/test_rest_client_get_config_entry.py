@@ -15,6 +15,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_UNKNOWN_ERROR
 from homeassistant.config_entries import ConfigEntry, ConfigFlow
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.setup import async_setup_component
@@ -28,6 +29,7 @@ from pytest_homeassistant.common import (
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantClient,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 
@@ -50,9 +52,7 @@ def _add_entry(hass: HomeAssistant, domain: str = "sun") -> MockConfigEntry:
 
 def _spies(client: HomeAssistantClient) -> Any:
     return (
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ),
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command),
         patch.object(client, "list_config_entries", wraps=client.list_config_entries),
     )
 
@@ -173,11 +173,11 @@ async def test_other_core_error_is_raised_not_retried_over_rest(
         mock_config_flow("broken_flow", _BrokenOptionsFlow),
         list_spy as listed,
         caplog.at_level(logging.DEBUG, logger=_REST_LOGGER),
-        pytest.raises(HomeAssistantAPIError) as exc,
+        pytest.raises(HomeAssistantCommandError) as exc,
     ):
         await core_client.get_config_entry(entry.entry_id)
 
-    assert exc.value.status_code != 404
+    assert exc.value.code == ERR_UNKNOWN_ERROR
     assert "get_single failed" in str(exc.value)
     listed.assert_not_awaited()
     assert _get_single_levels(caplog) == ["ERROR"]

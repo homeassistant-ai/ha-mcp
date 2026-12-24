@@ -1,7 +1,8 @@
-"""ha_set_entity leaves every check to Core: Core 2026.12's refusal of an
-unknown area reaches the caller, and an option Core stores without a check is
-judged by what the entity shows after the write. Everything runs on a real
-``hass``.
+"""ha_set_entity leaves every check to Core and the UI: Core 2026.12's refusal
+of an unknown area reaches the caller; with the component Core's own settings
+tool writes a sensor's options and the installed frontend's entity settings judge
+the others; an option nothing judges is read back from what the entity shows.
+Everything runs on a real ``hass``.
 """
 
 from typing import Any
@@ -13,10 +14,13 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.components.weather import WeatherEntity
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import setup_test_component_platform
+from pytest_homeassistant.common import MockConfigEntry, setup_test_component_platform
 
+from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -24,6 +28,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.tools_entities import EntityTools
 
+from .._command_faults import remove_commands, unanswered
 from .._entity_registry_core import core_client as core_client
 from .._entity_registry_core import sent_types
 from .._tool_errors import error_body, rejected_call_body
@@ -98,10 +103,12 @@ async def targets(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["core"], indirect=True)
 @pytest.mark.parametrize(
     ("domain", "options", "shown"),
     [
         ("number", {"unit_of_measurement": "kWh"}, {"unit_of_measurement": "°C"}),
+        ("sensor", {"unit_of_measurement": "kWh"}, {"unit_of_measurement": "°C"}),
         (
             "weather",
             {"temperature_unit": "kWh", "wind_speed_unit": "Beaufort"},
@@ -109,7 +116,7 @@ async def targets(hass: HomeAssistant) -> None:
         ),
     ],
 )
-async def test_a_unit_the_entity_does_not_use_is_named_with_the_one_it_shows(
+async def test_without_the_component_a_unit_not_used_is_named_with_the_one_shown(
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     domain: str,
@@ -122,32 +129,323 @@ async def test_a_unit_the_entity_does_not_use_is_named_with_the_one_it_shows(
     )
 
     assert result["options_not_applied"] == {domain: shown}
-    assert _options(entity_registry, f"{domain}.target")[domain] == options
+    stored = _options(entity_registry, f"{domain}.target")[domain]
+    assert options.items() <= stored.items()
 
 
 @pytest.mark.usefixtures("targets")
-async def test_a_sensors_unused_unit_is_stored_with_cores_objection_beside_it(
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.parametrize(
+    ("domain", "options", "offered"),
+    [
+        # Core's own settings tool refuses these two.
+        ("sensor", {"unit_of_measurement": "kWh"}, "Allowed units: K, °C, °F"),
+        ("sensor", {"precision": 2}, "not a valid option at 'precision'"),
+        # The UI's entity settings offer no such choice for these.
+        ("number", {"unit_of_measurement": "kWh"}, "offer: K, °C, °F"),
+        ("weather", {"temperature_unit": "kWh"}, "offer: °C, °F"),
+        ("weather", {"wind_unit": "mph"}, "have no 'wind_unit'"),
+    ],
+)
+@pytest.mark.parametrize("placed", ["alone", "device", "device-area", "own-area"])
+async def test_what_the_ui_does_not_offer_is_refused_unwritten(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
-    request: pytest.FixtureRequest,
+    domain: str,
+    options: dict[str, Any],
+    offered: str,
+    placed: str,
 ) -> None:
-    """Core's update takes the unit; the component adds what the check of Core's
-    own settings tool says against it."""
-    options = {"unit_of_measurement": "kWh"}
+    """The UI's editor also reads the entity's device and area."""
+    kitchen = ar.async_get(hass).async_create("Kitchen").id
+    if placed != "alone":
+        entry = MockConfigEntry(domain="test")
+        entry.add_to_hass(hass)
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("test", "d")}, name="Box"
+        )
+        if placed == "device-area":
+            dr.async_get(hass).async_update_device(device.id, area_id=kitchen)
+        entity_registry.async_update_entity(
+            f"{domain}.target",
+            device_id=device.id,
+            area_id=kitchen if placed == "own-area" else None,
+        )
+    before = _options(entity_registry, f"{domain}.target")
+
+    body = await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id=f"{domain}.target", name="Renamed", options={domain: options}
+        )
+    )
+
+    assert body["error"]["code"] == (
+        "VALIDATION_FAILED" if domain == "sensor" else "VALIDATION_INVALID_PARAMETER"
+    )
+    assert offered in body["error"]["message"]
+    stored = entity_registry.async_get(f"{domain}.target")
+    assert stored is not None and stored.name is None
+    assert _options(entity_registry, f"{domain}.target") == before
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_cores_tool_keeps_the_sensor_options_not_sent(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    tools = EntityTools(core_client)
+    for options in ({"unit_of_measurement": "°F"}, {"display_precision": 1}):
+        result = await tools.ha_set_entity(
+            entity_id="sensor.target", options={"sensor": options}
+        )
+
+    stored = _options(entity_registry, "sensor.target")["sensor"]
+    assert stored["unit_of_measurement"] == "°F"
+    assert stored["display_precision"] == 1
+    assert result["entity_entry"]["options"]["sensor"] == stored
+    assert not {"options_not_applied", "options_not_checked", "warnings"} & set(result)
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_stored_sensor_options_may_be_sent_back_and_the_entry_is_not_read_again(
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    sent: AsyncMock,
+) -> None:
+    """Core's tool does not take the precision Core itself suggests."""
+    entity_registry.async_update_entity_options(
+        "sensor.target", "sensor", {"suggested_display_precision": 1}
+    )
+    options = {"suggested_display_precision": 1, "display_precision": 3}
 
     result = await EntityTools(core_client).ha_set_entity(
         entity_id="sensor.target", options={"sensor": options}
     )
 
-    assert result["options_not_applied"] == {"sensor": {"unit_of_measurement": "°C"}}
-    # Core adds a sensor's suggested precision beside it.
-    stored = _options(entity_registry, "sensor.target")["sensor"]
-    assert options.items() <= stored.items()
+    assert _options(entity_registry, "sensor.target")["sensor"] == options
     assert result["entity_entry"]["options"]["sensor"] == options
-    hints = result.get("warnings", [])
-    assert ["Allowed units: " in hint for hint in hints] == (
-        [True] if "[component]" in request.node.name else []
+    assert "config/entity_registry/get" not in sent_types(sent)
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_null_clears_a_sensor_option_and_one_cores_tool_does_not_know(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    entity_registry.async_update_entity_options(
+        "sensor.target", "sensor", {"precision": 2, "display_precision": 1, "kept": 3}
     )
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="sensor.target",
+        options={"sensor": {"precision": None, "display_precision": None}},
+    )
+
+    # Core adds the precision it suggests.
+    stored = _options(entity_registry, "sensor.target")["sensor"]
+    assert set(stored) - {"suggested_display_precision"} == {"kept"}
+    assert not {"precision", "display_precision"} & set(
+        result["entity_entry"]["options"]["sensor"]
+    )
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.parametrize("fault", ["no-editor", "no-units"])
+async def test_a_check_the_ui_could_not_make_writes_nothing(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+) -> None:
+    """A frontend whose editor does not open, and Core not answering its units."""
+    if fault == "no-editor":
+        monkeypatch.setattr(FrontendBuild, "module_at", lambda _build, _source: None)
+    else:
+        remove_commands(hass, "number/device_class_convertible_units")
+    before = entity_registry.async_get("number.target")
+
+    body = await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id="number.target",
+            name="Renamed",
+            options={"number": {"unit_of_measurement": "°F"}},
+        )
+    )
+
+    assert "nothing was changed" in body["error"]["message"]
+    assert entity_registry.async_get("number.target") == before
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_an_update_lost_after_the_sensor_options_names_them_as_saved(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    options = {"sensor": {"display_precision": 1}}
+    async with unanswered(hass, "config/entity_registry/update", monkeypatch):
+        body = await rejected_call_body(
+            EntityTools(core_client).ha_set_entity(
+                entity_id="sensor.target", name="Renamed", options=options
+            )
+        )
+
+    assert body["write_outcome_unknown"] is True
+    assert body["options_succeeded"] == options
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_sensor_options_and_a_new_entity_id_are_set_in_one_call(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="sensor.target",
+        new_entity_id="sensor.renamed",
+        options={"sensor": {"display_precision": 1}},
+    )
+
+    assert result["entity_id"] == "sensor.renamed"
+    assert (
+        _options(entity_registry, "sensor.renamed")["sensor"]["display_precision"] == 1
+    )
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_an_unknown_label_is_refused_before_the_sensor_options_are_saved(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    before = entity_registry.async_get("sensor.target")
+
+    await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id="sensor.target",
+            labels=["no_such_label"],
+            options={"sensor": {"display_precision": 1}},
+        )
+    )
+
+    assert entity_registry.async_get("sensor.target") == before
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_sensor_options_sent_without_an_answer_may_have_been_saved(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with unanswered(hass, "ha_mcp_tools/sensor_options", monkeypatch):
+        body = await rejected_call_body(
+            EntityTools(core_client).ha_set_entity(
+                entity_id="sensor.target", options={"sensor": {"display_precision": 1}}
+            )
+        )
+
+    assert body["write_outcome_unknown"] is True
+    assert (body["entity_id"], body["options_domain"]) == ("sensor.target", "sensor")
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.parametrize(
+    "other",
+    [{"name": "Renamed"}, {"new_entity_id": "sensor.other"}, {"disabled_by": "user"}],
+    ids=["name", "entity-id", "disabled"],
+)
+async def test_another_setting_among_the_sensor_options_changes_nothing(
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    other: dict[str, Any],
+) -> None:
+    """Core's tool takes the entry's other settings too."""
+    before = entity_registry.async_get("sensor.target")
+
+    body = await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id="sensor.target",
+            options={"sensor": {"display_precision": 1, **other}},
+        )
+    )
+
+    [key] = other
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert f"'{key}'" in body["error"]["message"]
+    assert entity_registry.async_get("sensor.target") == before
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_another_domains_options_not_sent_are_kept_and_null_clears_one(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    """Core's update replaces them; the UI sends the stored ones back."""
+    tools = EntityTools(core_client)
+
+    async def stored_after(options: dict[str, Any]) -> Any:
+        await tools.ha_set_entity(
+            entity_id="weather.target", options={"weather": options}
+        )
+        return _options(entity_registry, "weather.target").get("weather")
+
+    await stored_after({"temperature_unit": "°F"})
+    both = {"temperature_unit": "°F", "wind_speed_unit": "mph"}
+    assert await stored_after({"wind_speed_unit": "mph"}) == both
+    assert await stored_after({"temperature_unit": None}) == {"wind_speed_unit": "mph"}
+    assert not await stored_after({})
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_a_refused_update_names_the_sensor_options_already_saved(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    options = {"sensor": {"display_precision": 1}}
+
+    body = await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id="sensor.target", area_id="ghost_area", options=options
+        )
+    )
+
+    assert body["ha_error_code"] == "invalid_info"
+    assert body["partial"] is True
+    assert body["options_succeeded"] == options
+    assert (
+        _options(entity_registry, "sensor.target")["sensor"]["display_precision"] == 1
+    )
+
+
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.parametrize(
+    "domain",
+    ["alarm_control_panel", "calendar", "camera", "cover", "device_tracker"]
+    + ["light", "lock", "switch", "vacuum"],
+)
+async def test_an_option_the_editor_shows_no_choices_for_is_written(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    domain: str,
+) -> None:
+    """The UI sets these elsewhere or as free text."""
+    entry = entity_registry.async_get_or_create(domain, "test", "target")
+    hass.states.async_set(entry.entity_id, "on")
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id=entry.entity_id, options={domain: {"default_code": "1234"}}
+    )
+
+    assert result["options_not_checked"] == {domain: ["default_code"]}
+    assert _options(entity_registry, entry.entity_id)[domain] == {
+        "default_code": "1234"
+    }
 
 
 @pytest.mark.usefixtures("targets")
@@ -171,12 +469,13 @@ async def test_an_option_the_entity_uses_is_a_plain_success(
     )
 
     assert not {"options_not_applied", "options_not_checked", "warnings"} & set(result)
-    # Core adds a sensor's suggested precision beside them.
-    stored = _options(entity_registry, f"{domain}.target")[domain]
-    assert {key: stored[key] for key in options} == options
+    # Core adds a sensor's suggested precision beside them; null clears one.
+    stored = _options(entity_registry, f"{domain}.target").get(domain, {})
+    assert {key: stored.get(key) for key in options} == options
 
 
 @pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["core"], indirect=True)
 async def test_stored_options_are_no_failure_when_the_state_cannot_be_read(
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
@@ -199,22 +498,18 @@ async def test_stored_options_are_no_failure_when_the_state_cannot_be_read(
 
 
 @pytest.mark.usefixtures("targets")
-@pytest.mark.parametrize(
-    ("core_client", "unconfirmed"),
-    [("component", ["precision"]), ("core", ["display_precision", "precision"])],
-    indirect=["core_client"],
-)
-async def test_a_sensor_option_core_does_not_check_is_named(
-    core_client: HomeAssistantClient, unconfirmed: list[str]
+@pytest.mark.parametrize("core_client", ["core"], indirect=True)
+async def test_without_the_component_a_sensor_option_not_shown_is_named(
+    core_client: HomeAssistantClient,
 ) -> None:
-    """Core's own check, which the component runs, covers ``display_precision``
-    and says nothing of a misspelled key, which Core stores all the same."""
     result = await EntityTools(core_client).ha_set_entity(
         entity_id="sensor.target",
         options={"sensor": {"display_precision": 1, "precision": 2}},
     )
 
-    assert result["options_not_checked"] == {"sensor": unconfirmed}
+    assert result["options_not_checked"] == {
+        "sensor": ["display_precision", "precision"]
+    }
 
 
 class _Unitless(NumberEntity):
@@ -267,6 +562,7 @@ async def test_a_unit_for_an_entity_not_loaded_is_not_called_unused(
 
 
 @pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["core"], indirect=True)
 async def test_options_set_with_a_rename_are_read_back_under_the_new_id(
     core_client: HomeAssistantClient,
 ) -> None:

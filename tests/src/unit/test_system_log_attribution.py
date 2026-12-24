@@ -27,8 +27,8 @@ async def test_repeated_warning_counts_as_one_row_and_two_occurrences(
         )
     with patch.object(
         component_core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=component_core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=component_core_client.run_ws_command),
     ) as sent:
         result = await LogTools(component_core_client).get_logs(
             **call_kwargs(
