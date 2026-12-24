@@ -241,27 +241,6 @@ class TestConfigValidation:
         assert body["scene_id"] == "bad_scene"
         assert any("entities" in s.lower() for s in body["error"]["suggestions"])
 
-    @pytest.mark.parametrize("mode", ["config", "transform"])
-    async def test_a_platform_stanza_is_refused_unwritten(
-        self, hass: HomeAssistant, tools: ConfigSceneTools, mode: str
-    ) -> None:
-        """Core's config API stores a body with ``platform`` as a scene platform,
-        not as this scene: ``states: []`` passes and no entity appears."""
-        before = await stored_scenes(hass)
-        stanza = {"platform": "homeassistant", "states": []}
-        if mode == "config":
-            kwargs: dict[str, Any] = {"config": {"name": "Test Scene", **stanza}}
-        else:
-            kwargs = {
-                "python_transform": f"config.update({stanza!r})",
-                "config_hash": await config_hash(tools, "test_scene"),
-            }
-        body = await set_refused(tools, **kwargs)
-
-        assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "platform" in body["error"]["message"]
-        assert await stored_scenes(hass) == before
-
 
 class TestConfigWrite:
     async def test_new_scene_is_created_without_a_precheck_read(

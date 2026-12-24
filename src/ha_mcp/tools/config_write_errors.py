@@ -35,52 +35,6 @@ def config_has_enabled(config: Any) -> bool:
     return isinstance(config, dict) and "enabled" in config
 
 
-def reject_sequence_misroute(
-    config_dict: dict[str, Any],
-    entity_id: str | None,
-    source: str = "config",
-) -> None:
-    """Raise when a 'sequence' key without actions shows the config is a script.
-
-    A runtime-only ``enabled`` key folds into the same rejection instead of
-    costing another round trip.
-    """
-    if "sequence" not in config_dict or {"actions", "action"} & config_dict.keys():
-        return
-    context: dict[str, Any] = {"found_key": "sequence"}
-    if entity_id:
-        context["entity_id"] = entity_id
-    message = "Config has 'sequence' and no 'actions'"
-    if source == "python_transform":
-        automation_fix = (
-            "In the python_transform expression, replace 'sequence' with 'actions'"
-        )
-    else:
-        automation_fix = "For an automation, replace 'sequence' with 'actions'"
-    if not {"triggers", "trigger"} & config_dict.keys():
-        automation_fix += " and add 'triggers'"
-    suggestions = [
-        "Did you mean ha_config_set_script? Scripts use 'sequence' directly.",
-        f"{automation_fix}.",
-    ]
-    if config_has_enabled(config_dict):
-        context["invalid_key"] = "enabled"
-        message += f". {ENABLED_MISPLACED_GUIDANCE}"
-        suggestions.extend([ENABLED_REMOVE_SUGGESTION, ENABLED_UNCHANGED_SUGGESTION])
-    raise_tool_error(
-        create_error_response(
-            code=ErrorCode.CONFIG_MISSING_REQUIRED_FIELDS,
-            message=message,
-            details=(
-                "Config contains 'sequence', which belongs to scripts. "
-                "Automations use 'triggers' and 'actions'; scripts use 'sequence'."
-            ),
-            suggestions=suggestions,
-            context=context,
-        )
-    )
-
-
 def reject_enabled_in_config(config_dict: dict[str, Any]) -> None:
     """Raise when the runtime-only ``enabled`` key sits inside the config."""
     if not config_has_enabled(config_dict):

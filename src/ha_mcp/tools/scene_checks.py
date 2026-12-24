@@ -16,9 +16,24 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from ..errors import ErrorCode, create_error_response
+from ..errors import (
+    ErrorCode,
+    create_entity_not_found_error,
+    create_error_response,
+)
 from .config_helpers.registry import validate_registry_ids
-from .helpers import raise_tool_error
+from .helpers import (
+    raise_tool_error,
+    structured_error_body,
+    tool_error_code,
+    tool_error_from_response,
+)
+from .no_component import no_component_only
+from .service_calls import ServiceCall, send_service_call, service_call_reply
+
+# Core writes a scene's state before it applies the scene, so a write still
+# missing this long after the call means Core skipped it.
+_SCENE_WRITE_S = 2.0
 
 
 def scene_body_problems(
@@ -31,21 +46,8 @@ def scene_body_problems(
     the old key is orphaned and the scene reloads as a new entity (#1168).
     Renaming is remove + create. ``id`` is optional and ``None`` means the
     same as leaving it out, but Core refuses ``None``, so it is dropped.
-
-    A ``platform`` key is refused too: Core then stores the body as a scene
-    platform, loading only the scenes its ``states`` lists, not this scene.
     """
     problems = []
-    if "platform" in config:
-        problems.append(
-            create_error_response(
-                ErrorCode.VALIDATION_FAILED,
-                "config is one scene, not a 'platform' stanza; Core would store "
-                "it as a list of scenes under this key instead of as this scene",
-                suggestions=["Drop 'platform' and 'states'; pass name and entities"],
-                context={"action": action, "scene_id": storage_key},
-            )
-        )
     if "id" in config and config["id"] is None:
         del config["id"]
     if "id" in config and config["id"] != storage_key:
@@ -129,37 +131,32 @@ async def category_problems(client: Any, category: str | None) -> list[dict[str,
 
 
 def raise_problems(problems: list[dict[str, Any]]) -> None:
-    """Refuse the call when there are problems: one keeps its own response,
-    several become one VALIDATION_FAILED listing each under ``problems``."""
+    """Refuse the call when there are problems: the first one's response, which
+    with several carries every suggestion and lists each under ``problems``."""
     if not problems:
         return
-    if len(problems) == 1:
-        raise_tool_error(problems[0])
-    errors = [p["error"] for p in problems]
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_FAILED,
-            "; ".join(e["message"] for e in errors),
-            suggestions=[
-                s
-                for e in errors
-                for s in e.get("suggestions") or [e.get("suggestion")]
-                if s
-            ],
-            context={
-                "problems": [
-                    {
-                        "code": p["error"]["code"],
-                        "message": p["error"]["message"],
-                        "context": {
-                            k: v for k, v in p.items() if k not in ("success", "error")
-                        },
-                    }
-                    for p in problems
-                ]
-            },
-        )
-    )
+    first = problems[0]
+    if len(problems) > 1:
+        errors = [p["error"] for p in problems]
+        suggestions = [
+            s
+            for e in errors
+            for s in e.get("suggestions") or [e.get("suggestion")]
+            if s
+        ]
+        listed = [
+            {
+                "code": p["error"]["code"],
+                "message": p["error"]["message"],
+                "context": {
+                    k: v for k, v in p.items() if k not in ("success", "error")
+                },
+            }
+            for p in problems
+        ]
+        error = {**errors[0], "suggestions": suggestions}
+        first = {**first, "error": error, "problems": listed}
+    raise_tool_error(first)
 
 
 def raise_bare_id_of_another_key(scene_id: str, storage_key: str) -> NoReturn:
@@ -224,6 +221,53 @@ async def _restored(client: Any, entity_id: str) -> bool:
     return bool(state.get("attributes", {}).get("restored"))
 
 
+def _enable_step(entity_id: str) -> str:
+    return (
+        "If it is disabled, enable it with "
+        f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
+    )
+
+
+async def turn_on_scene(client: Any, entity_id: str) -> None:
+    """Activate the scene with Core's own action tool. Core answers success for
+    a scene it does not have or cannot reach; its target resolution and events
+    show both, and either raises."""
+    call = ServiceCall("scene", "turn_on", entity_id=entity_id, confirm=True)
+    seen = await send_service_call(client, call, timeout=_SCENE_WRITE_S)
+    if seen is None:
+        await refuse_unactivatable_scene(client, entity_id)
+        await client.call_service("scene", "turn_on", {"entity_id": entity_id})
+        return
+    try:
+        service_call_reply(call, seen, lambda states, _targets: (states, []))
+        if not seen["targets"]:  # a hidden scene, which the call left out
+            raise_tool_error(create_entity_not_found_error(entity_id))
+    except ToolError as refused:
+        raise await _with_next_step(client, entity_id, refused) from None
+
+
+async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> ToolError:
+    """``refused`` with what to do about this scene as its first suggestion."""
+    body, code = structured_error_body(refused), tool_error_code(refused)
+    if body is None or code not in (
+        ErrorCode.ENTITY_NOT_FOUND,
+        ErrorCode.ENTITY_UNAVAILABLE,
+    ):
+        return refused
+    if code == ErrorCode.ENTITY_NOT_FOUND:
+        step = f"{_enable_step(entity_id)}; otherwise find the scene with ha_search"
+    elif await _restored(client, entity_id):
+        step = leftover_step(entity_id)
+    else:
+        step = "Retry once the integration that provides the scene is available"
+    error = body["error"]
+    others = error.get("suggestions") or [error.get("suggestion")]
+    error["suggestion"] = step
+    error["suggestions"] = [step, *(s for s in others if s)]
+    return tool_error_from_response(body)
+
+
+@no_component_only
 async def refuse_unactivatable_scene(client: Any, entity_id: str) -> None:
     """Raise when HA's ``scene.turn_on``, a silent no-op on an unknown or
     unavailable entity, would skip ``entity_id``: ENTITY_NOT_FOUND without a
@@ -284,10 +328,9 @@ async def raise_scene_not_storage_error(
     no entry for it. That is the not-a-storage-scene case (a Hue/vendor scene, a
     scene defined directly in YAML, or one made by ``scene.create``): the entity
     EXISTS, so ``ENTITY_NOT_FOUND`` would be wrong (issue #1971). ``platform``
-    names the owning integration when the registry exposed it; the message stays
-    generic otherwise. With ``remove`` and a bare ``scene_id`` on that generic
-    branch, unless the entry is disabled or only restored, the first suggestion
-    names the entity_id form, by which a
+    names the owning integration when the registry exposed it. With ``remove``, a
+    bare ``scene_id`` and no known integration, unless the scene's state is only
+    restored, the first suggestion names the entity_id form, by which a
     ``scene.create`` scene is deleted. ``core`` is Core's refusal, which then
     leads the message. A ``disabled`` entry has no state and one whose state Core
     only restored (a removed scene, or one its integration has yet to
@@ -312,30 +355,22 @@ async def raise_scene_not_storage_error(
         suggestions = [
             f"Activate it with ha_config_set_scene(scene_id='{entity_id}', activate=True).",
         ]
-    if platform and platform != "homeassistant":
-        platform_note = (
-            f" It is provided by the '{platform}' integration, which manages its "
-            "own scenes outside Home Assistant's editable scene storage."
+    platform_note = f" Its integration is '{platform}'." if platform else ""
+    suggestions.append(
+        "ha_config_get_scene / ha_config_set_scene only read and edit Home "
+        "Assistant UI/storage scenes (Settings > Automations & Scenes > Scenes). "
+        "Edit any other scene where it is defined: in its integration or that "
+        "integration's app, or in YAML. One made by scene.create cannot be edited."
+    )
+    # A scene.create scene has no registry entry, so no integration is known.
+    if remove and not (
+        platform or disabled or leftover or scene_id.startswith("scene.")
+    ):
+        suggestions.insert(
+            0,
+            f"Pass '{entity_id}' to delete it if scene.create made it; a bare "
+            "id names a storage key only.",
         )
-        suggestions.append(
-            f"Edit this scene in the '{platform}' integration or its companion app; "
-            "ha_config_get_scene / ha_config_set_scene only edit Home Assistant "
-            "UI/storage scenes."
-        )
-    else:
-        platform_note = ""
-        suggestions.append(
-            "ha_config_get_scene / ha_config_set_scene only read and edit Home "
-            "Assistant UI/storage scenes (Settings > Automations & Scenes > Scenes). "
-            "Scenes defined directly in YAML or made by scene.create are not "
-            "editable through this API."
-        )
-        if remove and not (disabled or leftover or scene_id.startswith("scene.")):
-            suggestions.insert(
-                0,
-                f"Pass '{entity_id}' to delete it if scene.create made it; a bare "
-                "id names a storage key only.",
-            )
     raise_tool_error(
         create_error_response(
             ErrorCode.CONFIG_NOT_FOUND,

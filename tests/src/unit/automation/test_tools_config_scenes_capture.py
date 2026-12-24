@@ -212,7 +212,7 @@ class TestCapture:
         before = await stored_scenes(hass)
         body = await set_refused(
             tools,
-            config={"id": "other", "platform": "homeassistant", "name": "Test Scene"},
+            config={"id": "other", "name": "Test Scene"},
             capture_entities=["light.nope_missing"],
         )
 
@@ -220,14 +220,12 @@ class TestCapture:
         problems = body["problems"]
         assert [p["code"] for p in problems] == [
             "VALIDATION_FAILED",
-            "VALIDATION_FAILED",
             "ENTITY_NOT_FOUND",
         ]
-        assert "'platform'" in problems[0]["message"]
-        assert "'other'" in problems[1]["message"]
-        assert problems[2]["context"]["entity_ids"] == ["light.nope_missing"]
+        assert "'other'" in problems[0]["message"]
+        assert problems[1]["context"]["entity_ids"] == ["light.nope_missing"]
         suggestions = body["error"]["suggestions"]
-        assert "Drop 'platform' and 'states'; pass name and entities" in suggestions
+        assert any("leave it out" in s for s in suggestions)
         assert "Use ha_search to find the entity_ids" in suggestions
         assert await stored_scenes(hass) == before
 
@@ -551,7 +549,6 @@ class TestDeviceCapture:
             capture_entities=["light.nope_missing"],
         )
 
-        assert body["error"]["code"] == "VALIDATION_FAILED"
         assert [p["code"] for p in body["problems"]] == [
             "ENTITY_NOT_FOUND" if known else "RESOURCE_NOT_FOUND",
             "ENTITY_NOT_FOUND",

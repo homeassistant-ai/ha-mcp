@@ -56,10 +56,22 @@ async def _scene(hass: HomeAssistant, entities: dict[str, Any]) -> None:
 async def _disabled_scene(hass: HomeAssistant, entities: dict[str, Any]) -> None:
     """``_scene``, with ``scene.film_night`` disabled by the user."""
     await _scene(hass, entities)
+    _disable(hass)
+    await hass.async_block_till_done()
+
+
+def _disable(hass: HomeAssistant) -> None:
     er.async_get(hass).async_update_entity(
         "scene.film_night", disabled_by=er.RegistryEntryDisabler.USER
     )
-    await hass.async_block_till_done()
+
+
+def _lose(hass: HomeAssistant) -> None:
+    hass.states.async_set("scene.film_night", "unavailable")
+
+
+def _leave_restored(hass: HomeAssistant) -> None:
+    hass.states.async_set("scene.film_night", "unavailable", {"restored": True})
 
 
 def _tv(hass: HomeAssistant) -> str:
@@ -276,6 +288,53 @@ async def test_activate_an_unavailable_scene_is_entity_unavailable(
     assert error_of(exc)["code"] == "ENTITY_UNAVAILABLE"
     assert "Retry once the integration" in error_of(exc)["suggestions"][0]
     call_service.assert_not_awaited()
+    assert _tv(hass) == "off"
+
+
+async def test_core_activates_a_scene_through_the_component(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await _scene(hass, {"input_boolean.tv": {"state": "on"}})
+
+    result = await ConfigSceneTools(component_core_client).ha_config_set_scene(
+        scene_id="movie_night", activate=True, MandatoryBPS=False
+    )
+
+    assert (result["entity_id"], result["activated"]) == ("scene.film_night", True)
+    assert _tv(hass) == "on"
+
+
+@pytest.mark.parametrize(
+    ("break_scene", "code", "step"),
+    [
+        (_disable, "ENTITY_NOT_FOUND", "enabled=True"),
+        (_lose, "ENTITY_UNAVAILABLE", "Retry once the integration"),
+        (_leave_restored, "ENTITY_UNAVAILABLE", "ha_remove_entity("),
+    ],
+    ids=["disabled", "unavailable", "restored"],
+)
+async def test_a_scene_core_skips_is_not_reported_as_activated(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    break_scene: Callable[[HomeAssistant], object],
+    code: str,
+    step: str,
+) -> None:
+    """Core's action tool answers success although it skipped the scene."""
+    monkeypatch.setattr("ha_mcp.tools.scene_checks._SCENE_WRITE_S", 0.05)
+    await _scene(hass, {"input_boolean.tv": {"state": "on"}})
+    break_scene(hass)
+    await hass.async_block_till_done()
+
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(component_core_client).ha_config_set_scene(
+            scene_id="scene.film_night", activate=True
+        )
+
+    error = error_of(exc)
+    assert error["code"] == code
+    assert step in error["suggestions"][0]
     assert _tv(hass) == "off"
 
 

@@ -23,7 +23,7 @@ from .helpers import (
     raise_tool_error,
 )
 from .no_component import no_component_only
-from .scene_checks import refuse_unactivatable_scene
+from .scene_checks import turn_on_scene
 from .ws_waiters import REGISTER_TIMEOUT
 
 logger = logging.getLogger(__name__)
@@ -195,7 +195,7 @@ async def scene_entity_to_activate(client: Any, scene_id: str) -> str:
     becomes ``scene.<id>`` (an integration scene, or a YAML scene without an
     ``id``), and so does every bare id without an entry for a non-admin token,
     which Core does not let read ``scenes.yaml``. A failed registry or config
-    read raises; then :func:`refuse_unactivatable_scene`.
+    read raises.
     """
     if scene_id.startswith("scene."):
         entity_id: str | None = scene_id
@@ -222,23 +222,18 @@ async def scene_entity_to_activate(client: Any, scene_id: str) -> str:
                 context={"scene_id": scene_id},
             )
         )
-    await refuse_unactivatable_scene(client, entity_id)
     return entity_id
 
 
 async def activate_scene(
     client: Any, response: dict[str, Any], entity_id: str, *, standalone: bool
 ) -> None:
-    """Call scene.turn_on; raise when standalone, warn after a config write.
-
-    After a write, a scene HA would skip (:func:`refuse_unactivatable_scene`)
-    is not activated either; a standalone caller has already refused it.
-    """
+    """Turn the scene on; raise when standalone, warn after a config write."""
     try:
-        if not standalone:
-            await refuse_unactivatable_scene(client, entity_id)
-        await client.call_service("scene", "turn_on", {"entity_id": entity_id})
-    except ToolError as exc:  # the write path's refusal
+        await turn_on_scene(client, entity_id)
+    except ToolError as exc:
+        if standalone:
+            raise
         reason: str | None = extract_structured_error_reason(exc) or str(exc)
     except LOOKUP_ERRORS as exc:
         if standalone:

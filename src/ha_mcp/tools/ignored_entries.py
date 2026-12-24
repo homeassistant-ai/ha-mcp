@@ -1,4 +1,4 @@
-"""HA-MCP policy for ignored config entries (``source == "ignore"``).
+"""Ignored config entries (``source == "ignore"``) without the component.
 
 Core never sets an ignored entry up, so its flows can raise (#2927), while
 Core's ``supports_options`` and ``supports_reconfigure`` ask only the domain's
@@ -13,8 +13,10 @@ from typing import Any
 
 from ..errors import ErrorCode, create_error_response
 from .helpers import raise_tool_error
+from .no_component import no_component_only
 
 
+@no_component_only
 def normalize_ignored_entry(entry: dict[str, Any]) -> None:
     """Report an ignored entry as having no options or reconfigure flow."""
     if entry.get("source") == "ignore":
@@ -22,6 +24,7 @@ def normalize_ignored_entry(entry: dict[str, Any]) -> None:
         entry["supports_reconfigure"] = False
 
 
+@no_component_only
 def refuse_ignored_entry(entry: dict[str, Any], *, action: str, entry_id: str) -> None:
     """Refuse ``action``, which starts a flow, on an ignored entry."""
     if entry.get("source") != "ignore":

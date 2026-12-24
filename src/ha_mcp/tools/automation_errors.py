@@ -226,6 +226,22 @@ def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
     return suggestions
 
 
+def _script_suggestions(
+    core_text: str, config: dict[str, Any], domain: str
+) -> list[str]:
+    """Hints for an automation Core refused over a script's 'sequence'."""
+    if (
+        domain != "automation"
+        or rejected_key(core_text) != "sequence"
+        or {"actions", "action"} & config.keys()
+    ):
+        return []
+    return [
+        "Did you mean ha_config_set_script? Scripts use 'sequence' directly.",
+        "For an automation, use 'triggers' and 'actions' instead of 'sequence'.",
+    ]
+
+
 async def raise_core_rejection(
     client: Any,
     core_text: str,
@@ -239,6 +255,7 @@ async def raise_core_rejection(
     """Raise VALIDATION_FAILED with Core's text and the hints it supports."""
     error_context: dict[str, Any] = {**context, "failed_section": failed_section}
     suggestions = text_suggestions(core_text, config)
+    suggestions += _script_suggestions(core_text, config, domain)
     # Core's message names its first error only; its list names each.
     texts = [core_text] + [
         e["message"]
