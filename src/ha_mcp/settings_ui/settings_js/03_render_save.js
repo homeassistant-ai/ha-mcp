@@ -206,8 +206,7 @@ function render() {
       // exactly the window ha_manage_security_policy must not have.
       const canGate = policyState.enabled && (isEnabled || isFeatureGated);
 
-      const sourceDesc = (t.description || '').split('\n')[0].slice(0, 120);
-      const toolCopy = localizedToolCopy(t, sourceDesc);
+      const toolCopy = localizedToolCopy(t);
       const title = toolCopy.title;
       const desc = toolCopy.description;
 

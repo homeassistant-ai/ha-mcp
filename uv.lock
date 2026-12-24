@@ -1182,15 +1182,15 @@ wheels = [
 
 [[package]]
 name = "email-validator"
-version = "2.3.0"
+version = "2.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dnspython" },
     { name = "idna" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/22/900cb125c76b7aaa450ce02fd727f452243f2e91a61af068b40adba60ea9/email_validator-2.3.0.tar.gz", hash = "sha256:9fc05c37f2f6cf439ff414f8fc46d917929974a82244c20eb10231ba60c54426", size = 51238, upload-time = "2025-08-26T13:09:06.831Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c0/4d/f5e9d9de19f4b8f9e33d802fe3efb0ef96e88d4d6d45d604f335bef2f1ef/email_validator-2.4.0.tar.gz", hash = "sha256:be487bc50bc3bd832a98515a55a15649d9bec06d954fa178663190714b6c4ee1", size = 55168, upload-time = "2026-11-14T20:21:28.125Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/de/15/545e2b6cf2e3be84bc1ed85613edd75b8aea69807a71c26f4ca6a9258e82/email_validator-2.3.0-py3-none-any.whl", hash = "sha256:80f13f623413e6b197ae73bb10bf4eb0908faf509ad8362c5edeb0be7fd450b4", size = 35604, upload-time = "2025-08-26T13:09:05.858Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/8b/99e715c59560afa0bf68f21ed16eec794d94293945f57934b70c5255d741/email_validator-2.4.0-py3-none-any.whl", hash = "sha256:4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684", size = 36810, upload-time = "2026-11-14T20:21:27.14Z" },
 ]
 
 [[package]]
@@ -1543,6 +1543,7 @@ dev = [
     { name = "numpy" },
     { name = "openai" },
     { name = "paho-mqtt" },
+    { name = "playwright" },
     { name = "pygbl" },
     { name = "pymicro-vad" },
     { name = "pyotp" },
@@ -1647,6 +1648,7 @@ dev = [
     { name = "numpy", specifier = "==2.3.2" },
     { name = "openai", specifier = "==3.26.0" },
     { name = "paho-mqtt", specifier = "==2.1.0" },
+    { name = "playwright", specifier = ">=1.66.1" },
     { name = "pygbl", specifier = "==1.2.0" },
     { name = "pymicro-vad", specifier = "==1.0.1" },
     { name = "pyotp", specifier = "==2.10.0" },
@@ -2743,6 +2745,25 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/d5/be/01f40680d6981259c43e296bcd52145da40fdeca1899878df8c744165430/platformdirs-4.14.10.tar.gz", hash = "sha256:4c3da89ceb5c706064290a7c1e38bda618f8efeeecb10b738312a35ed6d9e2f0", size = 88600, upload-time = "2026-12-09T02:06:06.528Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/30/d1/e53f93d1c9aa896c5ac3519fe96f159a04b7f2c141ffe44c5791014ea0ac/platformdirs-4.14.10-py3-none-any.whl", hash = "sha256:07e98f10d92bf06a67da3ed7c0ddaf972b44d2325294e42e63bf7ac56eb98207", size = 94491, upload-time = "2026-12-09T02:06:04.913Z" },
+]
+
+[[package]]
+name = "playwright"
+version = "1.66.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "greenlet" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0f/a8/a59cea22dfb51f0d57fe3c346a01838787bf1ea4be2e7c7aa469e4cc5478/playwright-1.66.1.tar.gz", hash = "sha256:c9a5b33627171be1ad3c917b3712d6fa6d0a8bc18b43159c362da115ee79c231", size = 10316818, upload-time = "2026-12-18T15:23:22.429Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5e/95/68843e42572d0ff91cec511cde39a33c164abca3c74d25f7e6e1346c017d/playwright-1.66.1-py3-none-macosx_10_13_x86_64.whl", hash = "sha256:eaa9ede6f1b3f2c8382717284e5380d0cca778bce853f2226f797a69fc48d1e1", size = 50556292, upload-time = "2026-12-18T15:22:54.444Z" },
+    { url = "https://files.pythonhosted.org/packages/83/95/b4dcab5f199128fe8fadd86e9c28bffdd4125f81a380d1e6da8a9f422980/playwright-1.66.1-py3-none-macosx_11_0_arm64.whl", hash = "sha256:b39d82771387f78de4e8af24663dfe2f521951c0438e2d99288e0a4d4c7585a3", size = 48985742, upload-time = "2026-12-18T15:22:58.442Z" },
+    { url = "https://files.pythonhosted.org/packages/72/57/2ae47f1c7b450c7adba8bb8211c60a191b3f37b32aa78f5c60692350ff81/playwright-1.66.1-py3-none-macosx_11_0_universal2.whl", hash = "sha256:2d92ed205953b6b32005e1a75a1dd73c3a29963ae319bd110e0222bf91c787a5", size = 50556292, upload-time = "2026-12-18T15:23:01.647Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/55/27d1c79fe0f0b9d4049fa74913ae5f27cf5ffddb71d2416b17f532aed987/playwright-1.66.1-py3-none-manylinux1_x86_64.whl", hash = "sha256:e7914239af3b60589b8f6c19ee6fb04a9d65ee094d1be30e7e839f5e71440aa7", size = 54767847, upload-time = "2026-12-18T15:23:05.302Z" },
+    { url = "https://files.pythonhosted.org/packages/8d/32/e331728501b29e696e158c7c98b252c552acbd6080dc504da9f8412207a8/playwright-1.66.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:097918a80904f811c6a7c1f192b6e43c08a9dbd1aa9e9a1c47c0e281659ddc46", size = 53951834, upload-time = "2026-12-18T15:23:08.921Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/72/cbe01c48985b1a22719509b02fbda244f20b0c58412f8b5b63a08caf9c0c/playwright-1.66.1-py3-none-win32.whl", hash = "sha256:19f094b84d1fd6f111e388112013211113a30033a77805d5041663f476f78785", size = 42943587, upload-time = "2026-12-18T15:23:12.303Z" },
+    { url = "https://files.pythonhosted.org/packages/87/ce/8e0ad92509795caa7114e1111afeb4b50ed78d3fbf7481b83c38044663a3/playwright-1.66.1-py3-none-win_amd64.whl", hash = "sha256:da81808829484d9986f571d8cf85781d12e9d747e44a77c2bc2abd5ae13e31db", size = 42943590, upload-time = "2026-12-18T15:23:16.421Z" },
+    { url = "https://files.pythonhosted.org/packages/3c/fb/2a3140b761b0705684b0d7132bd515acfd5ffc206ae0abc71a8ed34af6f3/playwright-1.66.1-py3-none-win_arm64.whl", hash = "sha256:5946c85d1bc1181fc87098c03314e75cb0db9039938f7b2bd10df3146f36ad8e", size = 38398343, upload-time = "2026-12-18T15:23:19.489Z" },
 ]
 
 [[package]]

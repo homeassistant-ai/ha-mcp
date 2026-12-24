@@ -126,11 +126,9 @@ async def test_core_floor_fields_and_an_added_area_field_reach_the_listing(
     floors = fr.async_get(hass)
     ground = floors.async_create("Ground", level=0)
     ar.async_get(hass).async_create("Kitchen", floor_id=ground.floor_id)
-    core_reply = await component_core_client.send_websocket_message(
+    [core_floor] = await component_core_client.run_ws_command(
         {"type": "config/floor_registry/list"}
     )
-    assert core_reply["success"] is True
-    [core_floor] = core_reply["result"]
     assert core_floor["floor_id"] == ground.floor_id
 
     with sent_commands(await pooled_socket(component_core_client)) as sent:
@@ -216,6 +214,7 @@ async def test_updating_an_unknown_id_is_reported_as_not_found(
     )
 
     assert error["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert error["error"]["message"].endswith("'missing' not found: Unknown error")
     assert error[f"{kind}_id"] == "missing"
     assert error["ha_error_code"] == "unknown_error"
 
@@ -537,10 +536,10 @@ async def test_a_reorder_that_was_not_sent_says_nothing_was_reordered(
     ground = floors.async_create("Ground", level=0)
     attic = floors.async_create("Attic", level=2)
     # With the component the order before it is read through the component,
-    # not through this bridge, so this fails the reorder alone.
+    # not through this method, so this fails the reorder alone.
     monkeypatch.setattr(
         component_core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantCommandNotSent("no connection")),
     )
 

@@ -70,7 +70,7 @@ def _spies(client: HomeAssistantClient) -> Iterator[_Sent]:
         patch.object(client, "get_states", wraps=client.get_states) as states,
         patch.object(client, "get_config", wraps=client.get_config) as config,
         patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
+            client, "run_ws_command", wraps=client.run_ws_command
         ) as websocket,
     ):
         yield _Sent(states, config, websocket)
@@ -199,7 +199,7 @@ async def test_fuzzy_domain_filter_fetches_aliases_only_for_survivors(
 # The WS "bulk config list" command types the legacy fetch used to try when
 # the REST bulk endpoint failed. None of them has ever existed in HA core, so
 # every attempt came back ``unknown_command`` and was ERROR-logged by
-# ``send_websocket_message`` — the paired "WebSocket message failed: Command
+# ``run_ws_command`` — the paired "WebSocket message failed: Command
 # failed: Unknown command." spam of issue #1889.
 _PHANTOM_BULK_WS_TYPES = (
     "config/automation/config/list",

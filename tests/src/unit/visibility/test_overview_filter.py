@@ -149,8 +149,8 @@ async def test_overview_reads_states_first_then_optional_slices_together(
         ) as services,
         patch.object(
             core_client,
-            "send_websocket_message",
-            AsyncMock(wraps=core_client.send_websocket_message),
+            "run_ws_command",
+            AsyncMock(wraps=core_client.run_ws_command),
         ) as send,
         patch.object(
             api, "async_services_json", wraps=api.async_services_json
@@ -193,8 +193,8 @@ async def test_overview_stops_when_mandatory_states_read_gets_no_answer(
         ) as services,
         patch.object(
             core_client,
-            "send_websocket_message",
-            AsyncMock(wraps=core_client.send_websocket_message),
+            "run_ws_command",
+            AsyncMock(wraps=core_client.run_ws_command),
         ) as send,
         pytest.raises(ToolError, match="states unavailable"),
     ):

@@ -1,5 +1,8 @@
 """Home Assistant reference-graph (``search/related``) lookups for deep search.
 
+Serves only installations without the component: ``deep_search`` consults the
+graph through ``fetch_related_buckets``, from the legacy ``ha_search`` route.
+
 Discussion #2258. The legacy config-body path has two blind spots that no
 budget can close:
 
@@ -32,8 +35,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ...errors import get_error_code
-from ..component_api import UNKNOWN_COMMAND_CODE
+from ...client.exceptions import HomeAssistantCommandError
+from ..component_api import (
+    is_unknown_command,
+)
+from ..no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -49,41 +55,15 @@ _OBJECT_ID = r"(?!_)[\da-z_]+(?<!_)"
 _DOMAIN = r"(?!.+__)" + _OBJECT_ID
 _VALID_ENTITY_ID = re.compile(r"^" + _DOMAIN + r"\." + _OBJECT_ID + r"$")
 
-# ``search/related`` item types that map onto a config-body bucket.
-#
-# HA also returns ``group`` / ``person`` consumers, and the "up" relations an
-# entity belongs to (``area`` / ``device`` / ``floor`` / ``label`` /
-# ``config_entry``). Neither class is merged: ha_search has no group or person
-# bucket, and the "up" relations answer "what does this entity belong to",
-# not "what breaks if I rename it". Dropping them explicitly (rather than
-# mapping whatever arrives) keeps an added HA item type from silently landing
-# in a bucket whose record shape it does not fit.
+# ``search/related`` item types that map onto a config-body bucket. Of the others,
+# the ones that are entities themselves (``group``, ``person``) are references
+# too and counted (``GraphResult.dropped``); the rest (its device, area,
+# integration...) is what the entity belongs to.
 _ITEM_TYPE_TO_BUCKET: dict[str, str] = {
     "automation": "automations",
     "script": "scripts",
     "scene": "scenes",
 }
-
-# Consumer item types HA reports for an entity that this server does not merge.
-# These break on a rename exactly like an automation does, so they are counted
-# and named in ``partial_reason`` rather than dropped in silence: a response
-# that discards them AND claims the reference list is complete is the worst
-# possible answer for a "is this safe to rename" question.
-_UNMODELLED_CONSUMER_TYPES: frozenset[str] = frozenset({"group", "person"})
-
-# "Up" relations: what the entity BELONGS to, not what would break if it were
-# renamed. Ignored silently because they are not references at all.
-_UP_RELATION_TYPES: frozenset[str] = frozenset(
-    {"area", "device", "floor", "label", "config_entry", "integration", "entity"}
-)
-
-# Every item type this code recognises. A payload naming none of them is a
-# shape we cannot read (see ``_parse_related``), which is the opposite of
-# "Home Assistant knows of no references".
-_KNOWN_ITEM_TYPES: frozenset[str] = (
-    frozenset(_ITEM_TYPE_TO_BUCKET | dict.fromkeys(_UNMODELLED_CONSUMER_TYPES))
-    | _UP_RELATION_TYPES
-)
 
 # Bucket name back to the item type it came from. Callers filtering buckets
 # against ``search_types`` need the singular; deriving it here beats
@@ -100,7 +80,7 @@ class GraphResult:
     """What Home Assistant's reference graph said about one entity.
 
     ``buckets`` maps a config-body bucket name to the entity_ids HA named.
-    ``dropped`` maps an item type this server does not model (``group`` /
+    ``dropped`` maps any other item type whose items are entities (``group``,
     ``person``) to the ids HA named for it. A caller that reports ``buckets``
     while ignoring a non-empty ``dropped`` must not describe its answer as a
     complete reference list.
@@ -114,7 +94,7 @@ class GraphResult:
 # further attempts, per client. The ``search`` integration ships in
 # ``default_config`` so this is near-universal, but an install without it
 # would otherwise pay a rejected frame on every entity_id-shaped search, and
-# ``send_websocket_message`` logs each rejection at ERROR — the log-spam
+# ``run_ws_command`` logs each rejection at ERROR — the log-spam
 # regression of issue #1889. Negative only: a successful graph must be
 # re-read every search, since it changes whenever HA reloads a config.
 # The graph runs ahead of the config scan it exists to improve, so it gets a
@@ -201,21 +181,8 @@ def reset_unsupported_cache(client: Any) -> None:
     _UNSUPPORTED.pop(client, None)
 
 
-def _looks_unsupported(response: dict[str, Any]) -> bool:
-    """True when Core's code says it does not serve this command.
-
-    Both envelope shapes are read: ``send_websocket_message`` flattens a
-    command failure (code as ``error_code``), while ``get_error_code`` handles
-    the nested ``error.code`` form.
-    """
-    return UNKNOWN_COMMAND_CODE in (
-        response.get("error_code"),
-        get_error_code(response),
-    )
-
-
 def _parse_related(payload: Any) -> GraphResult | None:
-    """Map a ``search/related`` result onto buckets plus unmodelled consumers.
+    """Map a ``search/related`` result onto buckets.
 
     HA's ``Searcher.async_search`` returns ``dict[ItemType, set[str]]``, which
     reaches the wire as a JSON object of arrays (its encoder coerces sets to
@@ -223,14 +190,13 @@ def _parse_related(payload: Any) -> GraphResult | None:
     callers that render the result sort it.
 
     Returns ``None`` when the payload could not be understood at all: not a
-    dict, or a dict naming no item type this code recognises. That case must
-    NOT collapse into an empty success, because an empty success reads as
+    dict, or a dict in which no item type holds a list. That case must NOT
+    collapse into an empty success, because an empty success reads as
     "Home Assistant knows of no references" and licenses a completeness claim.
     A shape we cannot read is the opposite of evidence that nothing matched.
 
-    A future item type we do not recognise, arriving ALONGSIDE ones we do, is
-    ignored: the answer is still usable and mis-filing an unknown type into a
-    bucket whose record shape it does not fit would be worse.
+    An item type without a bucket goes to ``dropped`` when its items are
+    entities of that name, and is left out otherwise.
     """
     if not isinstance(payload, dict):
         return None
@@ -241,7 +207,11 @@ def _parse_related(payload: Any) -> GraphResult | None:
         # unintelligible, not as an understood answer with nothing in it.
         if not isinstance(ids, list | set | tuple):
             continue
-        if item_type not in _KNOWN_ITEM_TYPES:
+        understood = True
+        bucket = _ITEM_TYPE_TO_BUCKET.get(item_type)
+        if bucket is None:
+            if entities := {i for i in ids if str(i).startswith(f"{item_type}.")}:
+                result.dropped[item_type] = entities
             continue
         entity_ids = {i for i in ids if isinstance(i, str) and i}
         if ids and not entity_ids:
@@ -255,20 +225,16 @@ def _parse_related(payload: Any) -> GraphResult | None:
                 len(ids),
             )
             return None
-        understood = True
-        if not entity_ids:
-            continue
-        if bucket := _ITEM_TYPE_TO_BUCKET.get(item_type):
+        if entity_ids:
             result.buckets[bucket] = entity_ids
-        elif item_type in _UNMODELLED_CONSUMER_TYPES:
-            result.dropped[item_type] = entity_ids
     # An empty dict is a legitimate answer (HA filters empty sets out), so it
-    # counts as understood; a populated dict naming nothing we know does not.
+    # counts as understood; a populated dict holding no list does not.
     if not understood and payload:
         return None
     return result
 
 
+@no_component_only
 async def fetch_related_buckets(client: Any, entity_id: str) -> GraphResult | None:
     """Ask HA which automations/scripts/scenes reference ``entity_id``.
 
@@ -284,7 +250,7 @@ async def fetch_related_buckets(client: Any, entity_id: str) -> GraphResult | No
     if _unsupported_recently(client):
         return None
     try:
-        response = await client.send_websocket_message(
+        payload = await client.run_ws_command(
             {
                 "type": "search/related",
                 "item_type": "entity",
@@ -296,22 +262,12 @@ async def fetch_related_buckets(client: Any, entity_id: str) -> GraphResult | No
                 "_wait_timeout": _GRAPH_TIMEOUT_S,
             }
         )
-    except Exception as e:  # noqa: BLE001
-        # Transport-class failure: ``send_websocket_message`` raises only when
-        # the socket itself could not carry the frame. Not cached — the next
-        # search may well reconnect.
-        logger.debug(f"search/related transport failure for {entity_id}: {e}")
-        return None
-
-    if not isinstance(response, dict):
-        return None
-    if response.get("success") is False:
-        error = response.get("error")
-        if _looks_unsupported(response):
+    except HomeAssistantCommandError as refusal:
+        if is_unknown_command(refusal):
             # Arm suppression only on a REPEAT rejection, so a command rejected
             # while HA was still loading integrations does not disable the
             # graph for the whole window. Once armed it stops the ERROR line
-            # send_websocket_message emits per call (#1889).
+            # run_ws_command emits per call (#1889).
             state = _UNSUPPORTED.setdefault(client, _Unsupported())
             state.strikes += 1
             strikes = state.strikes
@@ -332,11 +288,16 @@ async def fetch_related_buckets(client: Any, entity_id: str) -> GraphResult | No
                     _UNSUPPORTED_STRIKES_REQUIRED,
                 )
         else:
-            logger.debug(f"search/related failed for {entity_id}: {error}")
+            logger.debug(f"search/related failed for {entity_id}: {refusal}")
+        return None
+    except Exception as e:  # noqa: BLE001
+        # The socket could not carry the frame. Not cached — the next search
+        # may well reconnect.
+        logger.debug(f"search/related transport failure for {entity_id}: {e}")
         return None
 
     _UNSUPPORTED.pop(client, None)
-    parsed = _parse_related(response.get("result"))
+    parsed = _parse_related(payload)
     if parsed is None:
         logger.debug(
             "search/related answered for %s in a shape this code cannot read; "
@@ -452,8 +413,7 @@ def _merge_graph_hits(
     """
     if related is None or not related.buckets:
         # Nothing to merge, so skip building a name map over the whole state
-        # machine. ``skipped`` is derived from ``buckets`` alone, and
-        # ``dropped`` is disclosed by the partial message, not by this merge.
+        # machine. ``skipped`` is derived from ``buckets`` alone.
         return set()
     skipped: set[str] = set()
     name_by_entity_id = {

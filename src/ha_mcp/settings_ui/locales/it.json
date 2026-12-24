@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Modalità di sola lettura",
     "features.read_only_mode.help": "Disattiva tutti gli strumenti di scrittura e rimuove la capacità degli strumenti di effettuare chiamate di scrittura o distruttive. Gli strumenti misti di lettura/scrittura — backup, applicazioni (add-on), preferenze energetiche, pipeline vocali e la modalità codice quando abilitata — rimangono disponibili con le loro operazioni di scrittura bloccate. Stesso interruttore della scheda [%key:tabs.tools%] dell'interfaccia web. Disattivato per impostazione predefinita. Richiede il riavvio per avere effetto.",
     "features.redact_secrets.label": "Rimuovi Segreti",
-    "features.redact_secrets.help": "Rimuove i dati riservati dalle risposte degli strumenti prima che raggiungano l'assistente IA. Questi vengono sostituiti con un marcatore di impostato/vuoto (in modo che \"questa credenziale è configurata?\" rimanga rispondibile): opzioni dell'app (componente aggiuntivo) e campi di integrazione contrassegnati come password, chiavi private nelle opzioni dell'app, i nomi delle opzioni dell'app elencati di seguito, gli ID dei webhook e la chiave di crittografia del backup di Home Assistant. Quando Supervisor rifiuta le opzioni di un'app, il suo messaggio le quota tutte; vengono sostituite in blocco, incluse le opzioni che non sono segrete. Non viene rilevato nessun altro segreto. Le opzioni di integrazione che non sono segreti possono essere sostituite anch'esse, con un avviso nella risposta, quando il modulo che contrassegna i campi password non può essere letto in anticipo. Una password o una chiave oscurata in questo modo viene anche rimossa da ogni successiva risposta dello strumento (i valori più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti minuscoli corromperebbe output non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare \"[%key:features.redact_secrets.label%]\" o la visibilità delle entità in modo coerente, in quanto sono considerati strumenti in stile via di fuga. Una lettura di file restituisce il testo del file così come è memorizzato, ID dei webhook inclusi, meno le password e le chiavi che il server ha già oscurato. Disattivato per impostazione predefinita.",
+    "features.redact_secrets.help": "Rimuove i dati sensibili dalle risposte degli strumenti prima che raggiungano l'assistente AI. Questi vengono sostituiti con un indicatore di impostato/vuoto (in modo che la domanda \"questa credenziale è configurata?\" riceva comunque risposta): opzioni di app (componente aggiuntivo) e campi di integrazione contrassegnati come password, chiavi private nelle opzioni delle app, i nomi elencati di seguito, gli ID webhook, la chiave di crittografia dei backup di Home Assistant e il codice predefinito di una serratura o di un pannello d'allarme. Quando Supervisor rifiuta le opzioni di un'app, il suo messaggio le quota tutte; vengono sostituite in blocco, incluse le opzioni che non sono segreti. Non viene rilevato nessun altro segreto. Questi elementi vengono sempre rimossi quando questa impostazione è attiva; l'elenco sottostante serve solo ad aggiungerne altri. Le opzioni di integrazione che non sono segreti possono anch'esse essere sostituite, con un avviso nella risposta, quando il modulo che contrassegna i campi password non può essere letto in anticipo. Una password o una chiave oscurata in questo modo, sebbene non un ID webhook o un codice, viene anche rimossa da ogni successiva risposta degli strumenti (i valori più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti piccolissimi corromperebbe output non correlati). Gli strumenti di accesso diretto ai file potrebbero non rispettare in modo coerente \"[%key:features.redact_secrets.label%]\" o la visibilità delle entità, poiché sono considerati strumenti del tipo di via di fuga. La lettura di un file restituisce il testo del file così come memorizzato, inclusi gli ID webhook, meno le password e le chiavi che il server ha già oscurato. Disattivato per impostazione predefinita.",
     "features.legacy_component_fallback.label": "Fallback per componenti legacy",
     "features.legacy_component_fallback.help": "Usa le funzionalità limitate disponibili senza ha_mcp_tools se il componente non corrisponde alla versione del server o se un comando fallisce. Abilita questa opzione per mantenere il comportamento precedente o se non puoi aggiornare. All'avvio, gli strumenti chiederanno comunque di riprovare. Disattivata per impostazione predefinita. Si applica solo ai server esterni.",
     "features.enable_mandatory_bps.label": "Allega le skill di buone pratiche alle scritture",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Consenti a ha_manage_backup di esportare e importare le impostazioni",
     "backup.fields.enable_settings_transfer_actions.help": "Consenti agli assistenti IA di scaricare il file delle impostazioni di questo server e di importarne uno tramite ha_manage_backup, come fanno i pulsanti Esporta e Importa nella scheda [%key:tabs.server%]. Un'importazione mantiene le impostazioni riservate agli utenti umani e la modifica del criterio di sicurezza, della visibilità delle entità o delle autorizzazioni File & YAML Tools richiede anche l'accesso ai criteri di sicurezza degli Strumenti di sviluppo. Un'importazione può anche attivare la modalità sviluppatore, strumenti e funzionalità, e disattivare protezioni come l'oscuramento dei segreti, la verifica SSL e l'elenco consentiti IPv6, come indicato dal file; pertanto, controlla le tue impostazioni dopo che un assistente IA ne ha importata una.",
     "backup.fields.backup_read_only.label": "Rendi la gestione dei backup di sola lettura",
-    "backup.fields.backup_read_only.help": "Consente agli assistenti IA di elencare, visualizzare e confrontare i backup delle modifiche e di elencare le istantanee complete di HA quando le azioni sulle istantanee sono abilitate. Blocca la creazione, il ripristino (inclusi i ripristini delle modifiche) e l'eliminazione manuale dei backup, inclusi i servizi e i comandi di backup equivalenti in ha_call_service. I backup automatici pre-modifica continuano. Le azioni di backup eseguite da una persona nell'interfaccia utente delle impostazioni web rimangono disponibili.",
+    "backup.fields.backup_read_only.help": "Consente agli assistenti AI di elencare, visualizzare e confrontare le modifiche dei backup, e di elencare gli snapshot completi di Home Assistant quando le azioni di snapshot sono abilitate. Blocca la creazione, il ripristino (inclusi i ripristini con modifiche), l'eliminazione e le modifiche manuali alle impostazioni di backup di Home Assistant, inclusi i servizi e i comandi di backup equivalenti in ha_call_service. I backup automatici pre-modifica continuano. Le azioni di backup eseguite da una persona nell'interfaccia utente delle impostazioni web rimangono disponibili.",
     "backup.fields.auto_backup_throttle_minutes.label": "Frequenza massima di limitazione del backup automatico (minuti)",
     "backup.fields.auto_backup_throttle_minutes.help": "Con quale frequenza il backup automatico può catturare la stessa entità. 0 effettua la cattura a ogni scrittura; un valore N superiore a 0 cattura al massimo un'istantanea ogni N minuti per entità.",
     "backup.fields.auto_backup_retain_per_entity.label": "Conservazione dei backup automatici (per entità)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Anticipo del calendario (giorni)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Quanti giorni in anticipo interrogare gli eventi del calendario per le istantanee pre-modifica.",
     "backup.fields.enable_snapshot_delete.label": "Consenti l'eliminazione degli snapshot",
-    "backup.fields.enable_snapshot_delete.help": "Consente a ha_manage_backup di eliminare istantanee complete di Home Assistant. Un'istantanea potrebbe essere l'ultima via d'uscita dopo una modifica errata, quindi una persona deve attivare questa opzione. I backup pianificati, l'istantanea più recente e le istantanee più giovani dell'età minima rimangono protetti.",
+    "backup.fields.enable_snapshot_delete.help": "Consente a ha_manage_backup di eliminare gli snapshot completi di Home Assistant. Uno snapshot potrebbe essere l'ultima via d'uscita dopo una modifica errata, quindi una persona deve attivare questa opzione. I backup programmati, lo snapshot più recente e gli snapshot più recenti dell'età minima rimangono protetti. Questo consente anche di modificare il numero di backup che Home Assistant conserva o per quanto tempo; Home Assistant elimina quelli che non vengono più conservati, inclusi i backup programmati.",
     "backup.fields.snapshot_delete_min_age_days.label": "Età minima dello snapshot per l'eliminazione (giorni)",
     "backup.fields.snapshot_delete_min_age_days.help": "L'età minima in giorni che un'istantanea deve avere prima di poter essere eliminata. 0 disattiva il limite di età; l'istantanea più recente e i backup pianificati rimangono protetti.",
     "backup.origins.addon": "Sincronizzato con il Supervisor. Dopo il salvataggio è necessario il riavvio.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant ha interrotto il flusso di ripristino.",
     "backup.restore.fields": "Campi: {fields}",
     "backup.restore.recreated_entry": "Voce di configurazione ricreata: {entry_id}",
+    "backup.restore.recreated_subentry": "Sottoelemento ricreato: {entity_id}",
     "backup.restore.entity_mapping": "ID entità: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Non è stato possibile confermare la rinominazione dell'entità: {created} → {target}. Ispeziona la nuova voce prima di riprovare.",
     "backup.restore.mapping_unavailable": "Questo snapshot non ha alcuna mappatura delle entità; l'helper ricreato potrebbe avere un nuovo ID entità.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Reti IPv6 extra consentite",
     "advanced.ipv6_allowed_networks.help": "I client IPv6 raggiungono la porta di questo server solo dalla rete locale: loopback, link-local, unique local (fc00::/7) e le reti a cui l'host di Home Assistant è direttamente connesso. L'IPv4 non è interessato. Elenca altre reti IPv6 da consentire, separate da virgole o nuove righe (ad esempio 2001:db8:5::/48). L'aggiunta di ::/0 consente qualsiasi client IPv6, anche da Internet se il tuo router lascia passare il traffico IPv6 in ingresso.",
     "advanced.fuzzy_threshold.label": "Soglia della ricerca approssimata",
-    "advanced.fuzzy_threshold.help": "Valori più bassi consentono una corrispondenza delle entità meno rigida.",
+    "advanced.fuzzy_threshold.help": "Valori più bassi consentono una corrispondenza delle entità meno rigorosa. Si applica solo senza il componente HA-MCP; con esso, decide la ricerca nativa di Home Assistant.",
     "advanced.automation_config_time_budget.label": "Tempo massimo per le configurazioni delle automazioni (s)",
     "advanced.automation_config_time_budget.help": "Tempo massimo impiegato dalla ricerca approfondita per recuperare le configurazioni delle automazioni.",
     "advanced.script_config_time_budget.label": "Tempo massimo per le configurazioni degli script (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "File JSON utilizzato per mantenere i strumenti personalizzati tra i riavvii.",
     "advanced.extra_yaml_write_keys.label": "Chiavi YAML scrivibili aggiuntive",
     "advanced.extra_yaml_write_keys.help": "Chiavi di primo livello aggiuntive che ha_config_set_yaml può scrivere oltre a quelle integrate, per le integrazioni YAML-first su questa installazione (ad es. alert2). Inserisci una chiave per riga o separa le chiavi con virgole. Le chiavi che ridefiniscono il limite di sicurezza di Home Assistant non possono mai essere aggiunte e vengono ignorate.",
-    "advanced.redact_app_option_keys.label": "Chiavi opzione app extra da oscurare",
-    "advanced.redact_app_option_keys.help": "Nomi di opzioni dell'app (add-on) da oscurare come i campi password, per le app il cui schema memorizza un segreto come testo in chiaro (ad esempio backup_password). Separa i nomi con virgole o nuove righe. Un nome si applica a ogni app; scrivi app_slug:name per limitarlo a una singola app. Denominare un gruppo di opzioni copre ogni opzione al suo interno. Utilizzato solo quando l'opzione \"[%key:features.redact_secrets.label%]\" è attiva. Vuoto per impostazione predefinita.",
+    "advanced.redact_app_option_keys.label": "Nomi aggiuntivi da oscurare",
+    "advanced.redact_app_option_keys.help": "Nomi da oscurare, separati da virgole o nuove righe. Un nome è un'opzione di app (componente aggiuntivo) da oscurare come un campo password, per le app il cui schema memorizza un segreto come testo in chiaro (ad esempio backup_password), e anche un campo di qualsiasi risposta di uno strumento (ad esempio access_token). Scrivi app:name solo per le opzioni delle app, app_slug:name per una singola app, o entity_id:name (ad esempio camera.front_door:access_token) per una singola entità: questo si applica laddove una risposta contiene il campo all'interno del record di quell'entità, mentre una risposta che lo contiene in un'altra forma lo mantiene. Viene sostituito solo il campo elencato: lo stesso valore in un altro campo, come il token nell'entity_picture di una telecamera, rimane leggibile a meno che anche quel campo non sia elencato. Un campo all'interno del testo, come il contenuto di un file YAML, non viene associato. Finché l'elenco nomina un campo, una scrittura che invia un marcatore di oscuramento viene rifiutata, in modo che un valore oscurato non venga mai salvato sopra quello reale; per scrivere il campo, rimuovilo dall'elenco e leggilo di nuovo. Denominare un gruppo di opzioni copre ogni opzione al suo interno. Questo elenco si limita ad aggiungersi agli oscuramenti predefiniti, che non possono essere disattivati qui. Oscura solo mentre [%key:features.redact_secrets.label%] è attivo; il rifiuto di tale scrittura si applica ogni volta che un campo è elencato. Vuoto per impostazione predefinita.",
     "advanced.sidecar_pin_port.label": "Porta del sidecar dell'interfaccia delle impostazioni",
     "advanced.sidecar_pin_port.help": "0 sceglie una porta libera al primo avvio e la mantiene per i riavvii successivi; una porta nell'intervallo fissa una porta preferita (passa a una libera se occupata).",
     "advanced.enable_dev_mode.label": "Modalità sviluppatore",
@@ -653,10 +654,6 @@
     "Zones": "Zone"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Controllo in blocco",
-      "description": "Gestisci operazioni esplicite o un'azione di gruppo strutturale deterministica."
-    },
     "ha_call_event": {
       "title": "Invia un evento",
       "description": "Esegue un evento personalizzato sul bus degli eventi di Home Assistant."
@@ -770,8 +767,7 @@
       "description": "Crea o aggiorna un gruppo di entità di Home Assistant basato su servizio tramite il servizio group.set."
     },
     "ha_config_set_helper": {
-      "title": "Crea o aggiorna un helper",
-      "description": "Crea o aggiorna gli helper di Home Assistant: tipi di archiviazione, ogni helper"
+      "title": "Crea o aggiorna un helper"
     },
     "ha_config_set_label": {
       "title": "Crea o aggiorna un'etichetta",
@@ -841,10 +837,6 @@
       "title": "Ottieni i log",
       "description": "Ottiene i log di Home Assistant da diverse sorgenti."
     },
-    "ha_get_operation_status": {
-      "title": "Ottieni lo stato di un'operazione",
-      "description": "Controlla lo stato di una o più operazioni sui dispositivi con verifica via WebSocket in tempo reale."
-    },
     "ha_get_overview": {
       "title": "Ottieni la panoramica del sistema",
       "description": "Ottiene una panoramica del sistema adatta all'IA, con una categorizzazione intelligente."
@@ -906,8 +898,7 @@
       "description": "Gestisci il registratore di Home Assistant, le sue statistiche a lungo termine e i suoi log."
     },
     "ha_manage_pipeline": {
-      "title": "Gestisci Assist",
-      "description": "Gestisci Assist tramite i comandi WebSocket e i servizi delle sue stesse integrazioni e richiama gli strumenti del registro delle API LLM"
+      "title": "Gestisci Assist"
     },
     "ha_manage_radio": {
       "title": "Gestisci le radio (Z-Wave / Zigbee / Matter / Thread)",
@@ -922,8 +913,7 @@
       "description": "Gestisce i temi dell'interfaccia di Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gestisci gli aggiornamenti",
-      "description": "Gestisci gli aggiornamenti di Home Assistant (elenco, ottieni, aggiorna, installa, salta, clear_skipped, set_channel) e i problemi di Riparazioni (ignora"
+      "title": "Gestisci gli aggiornamenti"
     },
     "ha_read_file": {
       "title": "Leggi un file",

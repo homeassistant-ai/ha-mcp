@@ -60,7 +60,7 @@ async def expose_fault(
             if len(done) == updates:
                 monkeypatch.setattr(
                     core_client,
-                    "send_websocket_message",
+                    "run_ws_command",
                     AsyncMock(side_effect=HomeAssistantCommandNotSent("not sent")),
                 )
             return result

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "唯讀模式",
     "features.read_only_mode.help": "將所有寫入工具關閉，並移除工具進行任何寫入或具破壞性呼叫的能力。混合讀取／寫入工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）將保持可用，但其寫入操作會被封鎖。與網頁 UI「[%key:tabs.tools%]」分頁中的切換開關相同。預設為關閉。需要重新啟動才能生效。",
     "features.redact_secrets.label": "遮蔽機密資訊",
-    "features.redact_secrets.help": "在工具回應到達 AI 助理之前，將其中的機密資訊進行修訂。這些會被替換為設定/空值標記（以便「此憑證是否已設定？」保持可回答）：標記為密碼的應用程式（附加元件）選項與整合欄位、應用程式選項中的私密金鑰、下方列出的應用程式選項名稱、webhook id 以及 Home Assistant 備份加密金鑰。當 Supervisor 拒絕應用程式的選項時，其訊息會引用所有選項；它們會被整體替換，包含非機密的選項。不會偵測其他機密。當無法預先讀取標記密碼欄位的表單時，不屬於機密的整合選項也可能會被替換，並在回應中顯示警告。以這種方式修訂的密碼或金鑰也會從所有後續的工具回應中移除（長度小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或實體可見性，因為它們被視為逃生艙風格的工具。檔案讀取會傳回儲存的檔案文字，包含 webhook id，但不包含伺服器已修訂的密碼與金鑰。預設為關閉。",
+    "features.redact_secrets.help": "在工具回應到達 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為已設定/空白標記（以便「此憑證是否已設定？」保持可回答）：app（附加元件）選項以及標記為密碼的整合欄位、app 選項中的私密金鑰、下方列出的名稱、webhook id、Home Assistant 備份加密金鑰以及鎖或警報面板的預設密碼。當 Supervisor 拒絕 app 的選項時，其訊息會引用所有這些選項；它們會被整體替換，包含非機密選項。不會偵測其他機密。當此設定開啟時，這些機密一律會被遮蔽；下方的清單僅能加以補充。當無法預先讀取標記密碼欄位的表單時，不屬於機密的整合選項也可能會被替換，並在回應中附帶警告。以這種方式遮蔽的密碼或金鑰（webhook id 或密碼除外）也會從所有後續的工具回應中移除（小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或實體可見性，因為它們被視為緊急出口（escape-hatch）類型的工具。檔案讀取會傳回儲存時的檔案文字，包含 webhook id，但不包含伺服器已經遮蔽的密碼與金鑰。預設為關閉。",
     "features.legacy_component_fallback.label": "舊版元件後備",
     "features.legacy_component_fallback.help": "若元件不是伺服器版本或指令失敗，則使用沒有 ha_mcp_tools 時可用的受限制功能。啟用此項以保留先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。",
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "允許 ha_manage_backup 匯出與匯入設定",
     "backup.fields.enable_settings_transfer_actions.help": "允許 AI 助理下載此伺服器的設定檔案，並透過 ha_manage_backup 匯入檔案，就如同「[%key:tabs.server%]」分頁上的「匯出」與「匯入」按鈕一樣。匯入會保留僅限人類使用的設定，而更改安全性原則、實體能見度或 File & YAML Tools 權限也需要「開發人員工具」安全性原則存取權限。根據檔案內容，匯入也可能會開啟開發人員模式、工具與功能，並關閉諸如密碼隱藏、SSL 驗證與 IPv6 允許清單等保護措施，因此請在 AI 助理匯入後檢查您的設定。",
     "backup.fields.backup_read_only.label": "將備份管理設為唯讀",
-    "backup.fields.backup_read_only.help": "允許 AI 助理列出、檢視及比對（diff）編輯備份，並在啟用快照動作時列出完整的 HA 快照。封鎖手動建立備份、還原（包含編輯還原）與刪除，包含 ha_call_service 中的對應備份服務和指令。自動編輯前備份將繼續運作。使用者在網頁設定介面中進行的備份動作仍然可用。",
+    "backup.fields.backup_read_only.help": "允許 AI 助理列出、檢視、差異編輯備份，並在啟用快照動作時列出完整 HA 快照。封鎖手動建立備份、還原（包含編輯還原）、刪除，以及變更 Home Assistant 的備份設定（包含 ha_call_service 中的對等備份服務與命令）。編輯前的自動備份將會繼續。使用者在網頁設定 UI 中執行的備份動作仍然可用。",
     "backup.fields.auto_backup_throttle_minutes.label": "自動備份節流（分鐘）",
     "backup.fields.auto_backup_throttle_minutes.help": "自動備份擷取同一實體的頻率。0 表示每次寫入時擷取；大於 0 的 N 表示每個實體每 N 分鐘最多擷取一個快照。",
     "backup.fields.auto_backup_retain_per_entity.label": "自動備份保留數量（每個實體）",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "行事曆預先查詢（天）",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "為編輯前快照查詢行事曆事件的預先檢視天數。",
     "backup.fields.enable_snapshot_delete.label": "允許刪除快照",
-    "backup.fields.enable_snapshot_delete.help": "允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是發生錯誤變更後的最後復原手段，因此必須由使用者手動開啟此功能。排程備份、最新快照以及小於最低保留期限的快照將受到保護。",
+    "backup.fields.enable_snapshot_delete.help": "允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是錯誤變更後的最後復原手段，因此必須由使用者手動開啟。排程備份、最新的快照以及小於最小保留期限的快照將會受到保護。這也允許變更 Home Assistant 保留的備份數量或保留時間；Home Assistant 會刪除不再保留的備份（包含排程備份）。",
     "backup.fields.snapshot_delete_min_age_days.label": "允許刪除的最小快照天數（天）",
     "backup.fields.snapshot_delete_min_age_days.help": "快照在可被刪除之前必須保留的天數。0 表示關閉年限限制；最新快照與排程備份將受到保護。",
     "backup.origins.addon": "已與 Supervisor 同步。儲存後需要重新啟動。",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant 已中止還原流程。",
     "backup.restore.fields": "欄位：{fields}",
     "backup.restore.recreated_entry": "已重新建立的設定項目：{entry_id}",
+    "backup.restore.recreated_subentry": "已重新建立子項目：{entity_id}",
     "backup.restore.entity_mapping": "實體 ID：{created} → {restored}",
     "backup.restore.entity_mapping_unknown": "無法確認實體重新命名：{created} → {target}。請在重試之前檢查新項目。",
     "backup.restore.mapping_unavailable": "此快照沒有實體對應；重新建立的輔助程式可能具有新的實體 ID。",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "允許的額外 IPv6 網路",
     "advanced.ipv6_allowed_networks.help": "IPv6 用戶端僅能從本機網路存取此伺服器本身的連接埠：回送（loopback）、鏈路本機（link-local）、唯一本機（fc00::/7）以及 Home Assistant 主機直接連接的網路。IPv4 不受影響。列出要允許的其他 IPv6 網路，以逗號或新行分隔（例如 2001:db8:5::/48）。新增 ::/0 將允許所有 IPv6 用戶端，若您的路由器允許入站 IPv6，也包含來自網際網路的用戶端。",
     "advanced.fuzzy_threshold.label": "模糊搜尋閾值",
-    "advanced.fuzzy_threshold.help": "較低的值允許較寬鬆的實體比對。",
+    "advanced.fuzzy_threshold.help": "較低的值允許更寬鬆的實體比對。僅在沒有 HA-MCP 元件時適用；若有該元件，則由 Home Assistant 自己的搜尋機制決定。",
     "advanced.automation_config_time_budget.label": "自動化設定時間預算（秒）",
     "advanced.automation_config_time_budget.help": "深度搜尋用於擷取自動化設定的最大時間。",
     "advanced.script_config_time_budget.label": "腳本設定時間預算（秒）",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "用於在重新啟動之間保存自訂工具的 JSON 檔案。",
     "advanced.extra_yaml_write_keys.label": "額外的 YAML 寫入金鑰",
     "advanced.extra_yaml_write_keys.help": "此安裝中適用於 YAML 優先整合（例如 alert2）的額外頂層鍵，ha_config_set_yaml 除了內建鍵之外亦可寫入這些鍵。每行輸入一個鍵，或以逗號分隔多個鍵。重新定義 Home Assistant 自身信任邊界的鍵永遠無法新增，並會遭到忽略。",
-    "advanced.redact_app_option_keys.label": "要修訂的額外應用程式選項金鑰",
-    "advanced.redact_app_option_keys.help": "針對其結構描述將機密儲存為純文字（例如 backup_password）的應用程式，指定要像密碼欄位一樣進行修訂的應用程式（附加元件）選項名稱。多個名稱請用逗號或新行分隔。名稱適用於所有應用程式；若要限制為單一應用程式，請寫成 app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「[%key:features.redact_secrets.label%]」時使用。預設為空白。",
+    "advanced.redact_app_option_keys.label": "要遮蔽的額外名稱",
+    "advanced.redact_app_option_keys.help": "要遮蔽的名稱，以逗號或新行分隔。名稱是類似密碼欄位、需要被遮蔽的 app（附加元件）選項，適用於其結構將機密儲存為純文字的 app（例如 backup_password），同時也是任何工具回應的欄位（例如 access_token）。若僅針對 app 選項，請寫成 app:name；若針對某個 app，請寫成 app_slug:name；若針對某個實體（例如 camera.front_door:access_token），請寫成 entity_id:name：這適用於回應將欄位包在該實體自身的記錄中之情況，而以其他格式包覆的回應則會保留。僅會替換列出的欄位：其他欄位中的相同值（例如相機 entity_picture 中的權杖）將保持可讀，除非該欄位也被列出。文字內部的欄位（例如 YAML 檔案的內容）不會被比對。當清單中列出某個欄位時，傳回遮蔽標記的寫入動作將被拒絕，因此遮蔽的值永遠不會覆寫真實的值；若要寫入該欄位，請將其從清單中移除並重新讀取。命名選項群組會涵蓋其中的所有選項。此清單僅會增加內建的遮蔽項目，此處無法將其關閉。僅在 [%key:features.redact_secrets.label%] 開啟時進行遮蔽；只要列出欄位，對此類寫入動作的拒絕就會生效。預設為空白。",
     "advanced.sidecar_pin_port.label": "設定 UI sidecar 連接埠",
     "advanced.sidecar_pin_port.help": "0 會在首次啟動時挑選一個可用連接埠並保留給後續重新啟動使用；範圍內的連接埠會釘選偏好的連接埠（若已被佔用則會改用可用連接埠）。",
     "advanced.enable_dev_mode.label": "開發者模式",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "移除 PIN 碼"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "批次控制",
-      "description": "管理明確的操作或一個具決定性的結構化批次動作。"
-    },
     "ha_call_event": {
       "title": "呼叫事件",
       "description": "在 Home Assistant 事件匯流排上執行自訂事件。"
@@ -739,8 +736,7 @@
       "description": "透過 group.set 服務建立或更新基於服務的 Home Assistant 實體群組。"
     },
     "ha_config_set_helper": {
-      "title": "建立或更新輔助程式",
-      "description": "建立或更新 Home Assistant 輔助程式：儲存類型、每個輔助程式"
+      "title": "建立或更新輔助程式"
     },
     "ha_config_set_label": {
       "title": "建立或更新標籤",
@@ -810,17 +806,12 @@
       "title": "取得記錄",
       "description": "從各種來源取得 Home Assistant 記錄。"
     },
-    "ha_get_operation_status": {
-      "title": "取得作業狀態",
-      "description": "透過即時 WebSocket 驗證取得一個或多個裝置作業的狀態。"
-    },
     "ha_get_overview": {
       "title": "取得系統總覽",
       "description": "取得具備智慧分類的 AI 友善系統總覽。"
     },
     "ha_get_state": {
-      "title": "取得實體狀態",
-      "description": "取得一個或多個實體的目前狀態、狀態與屬性（燈光、開關、感測器、恆溫器、遮陽簾、鎖、fa"
+      "title": "取得實體狀態"
     },
     "ha_get_system_health": {
       "title": "取得系統健康狀態（包含 ZHA/Z-Wave/Thread/Matter 網路）",
@@ -875,8 +866,7 @@
       "description": "管理 Home Assistant 的記錄器、長期統計資料與其日誌。"
     },
     "ha_manage_pipeline": {
-      "title": "管理 Assist",
-      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 LLM API 註冊的工具"
+      "title": "管理 Assist"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",
@@ -891,8 +881,7 @@
       "description": "管理 Home Assistant 前端佈景主題。"
     },
     "ha_manage_updates": {
-      "title": "管理更新",
-      "description": "管理 Home Assistant 更新 (list, get, refresh, install, skip, clear_skipped, set_channel) 與修復問題 (ignore"
+      "title": "管理更新"
     },
     "ha_read_file": {
       "title": "讀取檔案",
@@ -935,8 +924,7 @@
       "description": "執行 Home Assistant 重新啟動。"
     },
     "ha_search": {
-      "title": "搜尋",
-      "description": "透過名稱、網域或區域搜尋實體（燈光、感測器、開關、恆溫器等）— 以及自動化/手稿/s 內部"
+      "title": "搜尋"
     },
     "ha_set_area_or_floor": {
       "title": "建立、更新或重新排序區域或樓層",

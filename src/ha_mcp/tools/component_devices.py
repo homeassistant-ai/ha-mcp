@@ -25,7 +25,7 @@ the tool's error (``component_failed``) unless ``legacy_component_fallback`` is 
 single-device lookup no longer dumps the whole entity registry to list one
 device's entities. ``None`` is the miss when no component answers. Each caller
 decides what that miss means: ``ha_get_device`` reads the full device list
-(:func:`device_list_reply`) and the entity registry, the scene capture refuses.
+(:func:`device_list_rows`) and the entity registry, the scene capture refuses.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .component_registries import core_registry_list_reply
+from .component_registries import core_registry_list_rows
 from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -142,40 +142,35 @@ async def fetch_device_list_via_component(client: Any) -> dict[str, Any] | None:
     return result
 
 
-async def device_list_reply(client: Any) -> dict[str, Any]:
-    """The device registry as a ``config/device_registry/list`` reply, each row
-    with Core's ``effective_area_id``; the component is asked first."""
+async def device_list_rows(client: Any) -> list[dict[str, Any]]:
+    """The rows of ``config/device_registry/list``, each with Core's
+    ``effective_area_id``; the component is asked first. Core's refusal raises."""
     via_component = await fetch_device_list_via_component(client)
     if via_component is not None:
-        return {"success": True, "result": via_component["devices"]}
-    return await _core_device_list_reply(client)
+        rows: list[dict[str, Any]] = via_component["devices"]
+        return rows
+    return await _core_device_list_rows(client)
 
 
 @no_component_only
-async def _core_device_list_reply(client: Any) -> dict[str, Any]:
+async def _core_device_list_rows(client: Any) -> list[dict[str, Any]]:
     """Core's own list, which leaves the effective area out: the device's own
     area, for a child device without one its parent's."""
-    reply = await core_registry_list_reply(client, "device")
-    if not reply.get("success"):
-        return reply
-    rows = reply["result"]
+    rows = await core_registry_list_rows(client, "device")
     own = {row["id"]: row["area_id"] for row in rows}
-    return {
-        **reply,
-        "result": [
-            {
-                **row,
-                "effective_area_id": row["area_id"]
-                if row["area_id"] is not None
-                else own.get(row.get("parent_device_id")),
-            }
-            for row in rows
-        ],
-    }
+    return [
+        {
+            **row,
+            "effective_area_id": row["area_id"]
+            if row["area_id"] is not None
+            else own.get(row.get("parent_device_id")),
+        }
+        for row in rows
+    ]
 
 
 def device_areas(rows: Iterable[Mapping[str, Any]]) -> dict[str, str | None]:
-    """``{device id: effective_area_id}`` of :func:`device_list_reply`'s rows."""
+    """``{device id: effective_area_id}`` of :func:`device_list_rows`' rows."""
     return {row["id"]: row["effective_area_id"] for row in rows}
 
 

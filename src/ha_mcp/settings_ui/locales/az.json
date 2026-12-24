@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Yalnız oxuma rejimi",
     "features.read_only_mode.help": "Bütün yazma alətlərini söndürür və alətlərin hər hansı yazma və ya dağıdıcı əməliyyat çağırışı etmə imkanını aradan qaldırır. Həm oxuma, həm də yazma funksiyası olan alətlər — ehtiyat nüsxələr, tətbiqlər (əlavələr), enerji tərcihləri, səs emalı ardıcıllıqları və aktiv olduqda kod rejimi — yazma əməliyyatları bloklanmaqla istifadəyə açıq qalır. Veb interfeysin [%key:tabs.tools%] bölməsindəki seçimlə eynidir. Standart olaraq deaktivdir. Qüvvəyə minməsi üçün yenidən başlatma tələb olunur.",
     "features.redact_secrets.label": "Məxfi məlumatları gizlət",
-    "features.redact_secrets.help": "Məxfi məlumatları AI köməkçisinə çatmazdan əvvəl alət cavablarından gizlədir. Bunlar təyin edilmiş/boş markerlərlə əvəz olunur (bununla \"bu etimadnamə konfiqurasiya edilibmi?\" sualına cavab vermək mümkün olur): parollar kimi işarələnmiş tətbiq (əlavə) seçimləri və inteqrasiya sahələri, tətbiq seçimlərindəki şəxsi açarlar, aşağıda sadalanan tətbiq seçimi adları, veb-hook ID-ləri və Home Assistant ehtiyat nüsxəsinin şifrələmə açarı. Supervisor tətbiqin seçimlərini rədd etdikdə, onun mesajı hamısını dırnaq arasında göstərir; onlar bütövlükdə, gizli olmayan seçimlər daxil olmaqla əvəz olunur. Başqa heç bir sirr aşkar edilmir. Parol sahələrini işarələyən formanı əvvəlcədən oxumaq mümkün olmadıqda, sirr olmayan inteqrasiya seçimləri də cavabda xəbərdarlıqla əvəz oluna bilər. Bu şəkildə gizlədilmiş parol və ya açar həmçinin hər sonrakı alət cavabından silinir (6 simvoldan qısa dəyərlər ötürülür, çünki kiçik fraqmentlərin əvəz edilməsi əlaqəsiz çıxışı pozardı). Birbaşa fayl giriş alətləri qaçış yolları (escape-hatch) üslublu alətlər hesab edildiyinə görə \"[%key:features.redact_secrets.label%]\" və ya obyektin görünməzliyinə ardıcıl olaraq riayət etməyə bilər. Fayl oxunması serverin artıq gizlətdiyi parollar və açarlar çıxılmaqla, veb-hook ID-ləri daxil olmaqla saxlanıldığı kimi fayl mətnini qaytarır. Susmaya görə söndürüb.",
+    "features.redact_secrets.help": "AI köməkçisinə çatmazdan əvvəl alət cavablarındakı məxfi məlumatları gizlədir. Bunlar təyin edilmiş/boş markerlərlə əvəz olunur (beləliklə, \"bu etimadnamə konfiqurasiya edilibmi?\" sualına cavab vermək mümkün olur): tətbiq (add-on) seçimləri və şifrə kimi qeyd edilmiş İnteqrasiya sahələri, tətbiq seçimlərindəki şəxsi açarlar, aşağıda sadalanan adlar, veb-huk identifikatorları, Home Assistant ehtiyat nüsxəsinin şifrələmə açarı və qıfıl və ya siqnalizasiya panelinin defolt kodu. Supervisor tətbiqin seçimlərindən imtina etdikdə, onun mesajı hamısını dırnaq arasında göstərir; onlar bütövlükdə, məxfi olmayan seçimlər də daxil olmaqla əvəz olunur. Başqa heç bir məxfi məlumat aşkar edilmir. Bu parametr aktiv olduqda bunlar həmişə gizlədilir; aşağıdakı siyahı yalnız onlara əlavə edilir. Şifrə sahələrini qeyd edən forma əvvəlcədən oxuna bilmədikdə, məxfi olmayan inteqrasiya seçimləri də cavabda xəbərdarlıqla birlikdə əvəz oluna bilər. Veb-huk identifikatoru və ya kod olmasa da, bu üsulla gizlədilmiş şifrə və ya açar həm də hər sonrakı alət cavabından silinir (6 simvoldan qısa dəyərlər ötürülür, çünki kiçik fraqmentlərin əvəz edilməsi əlaqəsiz çıxışı zədələyə bilər). Birbaşa fayl giriş alətləri qaçış yolu üslublu (escape-hatch) alətlər hesab edildiyinə görə \"[%key:features.redact_secrets.label%]\" və ya obyektin görünməsini ardıcıl olaraq nəzərə almaya bilər. Fayl oxunması serverin artıq gizlətdiyi şifrələr və açarlar çıxılmaqla, veb-huk identifikatorları daxil olmaqla fayl mətnini saxlandığı kimi qaytarır. Defolt olaraq söndürülüməyib.",
     "features.legacy_component_fallback.label": "Köhnəlmiş komponent ehtiyat nüsxəsi",
     "features.legacy_component_fallback.help": "Komponent server versiyası olmadıqda və ya əmr uğursuz olduqda ha_mcp_tools olmadan mövcud olan məhdud xüsusiyyətlərdən istifadə edin. Əvvəlki davranışınızı qorumaq üçün və ya yeniləyə bilmədiyiniz müddətdə bunu aktivləşdirin. Başlanğıc zamanı alətlər yenə də yenidən cəhd etməyinizi xahiş edəcək. Varsayılan olaraq söndürüldüdür. Yalnız xarici serverlərə tətbiq olunur.",
     "features.enable_mandatory_bps.label": "Yazma zamanı ən yaxşı təcrübələr üzrə bacarıq təlimatlarını əlavə et",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "ha_manage_backup-a ayarları ixrac və idxal etməyə icazə verin",
     "backup.fields.enable_settings_transfer_actions.help": "[%key:tabs.server%] vərəqindəki İxrac və İdxal düymələrində olduğu kimi, süni intellekt köməkçilərinə bu serverin ayarlar faylını yükləməyə və ha_manage_backup vasitəsilə birini idxal etməyə icazə verin. İdxal yalnız insan üçün nəzərdə tutulmuş ayarları saxlayır və təhlükəsizlik siyasətini, obyekt görünürlüyünü və ya File & YAML Tools icazələrini dəyişdirmək həm də Dev tools təhlükəsizlik siyasəti girişini tələb edir. İdxal həmçinin faylda deyildiyi kimi tərtibatçı rejimini, alətləri və funksiyaları işə sala, eləcə də məxfi məlumatların gizlədilməsi, SSL yoxlanılması və IPv6 icazələr siyahısı kimi mühafizələri söndürə bilər, ona görə də süni intellekt köməkçisi idxal etdikdən sonra ayarlarınızı yoxlayın.",
     "backup.fields.backup_read_only.label": "Arxiv idarəetməsini yalnız oxunaqlı edin",
-    "backup.fields.backup_read_only.help": "Ehtiyat nüsxə əməliyyatları aktiv olduqda AI köməkçilərinə redaktə ehtiyat nüsxələrini siyahıya almağa, baxmağa və müqayisə etməyə, həmçinin tam HA ehtiyat nüsxələrini siyahıya almağa icazə verin. ha_call_service-də ekvivalent ehtiyat nüsxə xidmətləri və əmrləri də daxil olmaqla əl ilə ehtiyat nüsxə yaratma, bərpa etmə (redaktə bərpaları daxil olmaqla) və silməni bloklayın. Avtomatik redaktədən əvvəlki ehtiyat nüsxələr davam edir. Veb ayarları interfeysində şəxsin etdiyi ehtiyat nüsxə əməliyyatları əlçatan olaraq qalır.",
+    "backup.fields.backup_read_only.help": "AI köməkçilərinə ehtiyat nüsxələrini siyahıya almağa, baxmağa və fərqləri redaktə etməyə, həmçinin ehtiyat nüsxə əməliyyatları aktiv olduqda tam HA anlıq görüntülərini (snapshots) siyahıya almağa icazə verin. Əl ilə ehtiyat nüsxə yaratmağı, bərpa etməyi (redaktə bərpaları daxil olmaqla), silməyi və Home Assistant-ın ehtiyat nüsxə parametrlərinə dəyişiklikləri, o cümlədən ha_call_service-dəki ekvivalent ehtiyat nüsxə xidmətlərini və əmrlərini bloklayın. Avtomatik redaktədən əvvəlki ehtiyat nüsxələr davam edir. Bir şəxsin veb parametrləri UI-də həyata keçirdiyi ehtiyat nüsxə əməliyyatları əlçatan olaraq qalır.",
     "backup.fields.auto_backup_throttle_minutes.label": "Avtomatik ehtiyat nüsxə məhdudiyyəti (dəqiqə)",
     "backup.fields.auto_backup_throttle_minutes.help": "Avtomatik ehtiyat nüsxənin eyni obyekti nə qədər tez-tez çəkə biləcəyi. 0 hər yazmada çəkir; 0-dan yuxarı N hər obyekt üçün hər N dəqiqədə ən çoxu bir surət çəkir.",
     "backup.fields.auto_backup_retain_per_entity.label": "Avtomatik ehtiyat nüsxənin saxlanılması (obyekt üzrə)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Təqvimdə irəli baxış (gün)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Redaktədən əvvəlki ehtiyat nüsxələr üçün təqvim tədbirlərinin nə qədər irəlidə sorğulanacağı.",
     "backup.fields.enable_snapshot_delete.label": "Anlıq nüsxələrin silinməsinə icazə ver",
-    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup-a tam Home Assistant ehtiyat nüsxələrini silməyə icazə verin. Yanlış dəyişiklikdən sonra ehtiyat nüsxə geri qayıtmağın son yolu ola bilər, ona görə də şəxs bunu yandırmalıdır. Planlaşdırılmış ehtiyat nüsxələr, ən yeni ehtiyat nüsxə və minimum yaşdan kiçik ehtiyat nüsxələr qorunub saxlanılır.",
+    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup-a tam Home Assistant anlıq görüntülərini (snapshots) silməyə icazə verin. Səhv dəyişiklikdən sonra anlıq görüntü geri qayıtmağın son yolu ola bilər, ona görə də bir şəxs bunu aktivləşdirməlidir. Planlaşdırılmış ehtiyat nüsxələr, ən yeni anlıq görüntü və minimum yaşdan kiçik anlıq görüntülər qorunub saxlanılır. Bu, həmçinin Home Assistant-ın neçə ehtiyat nüsxə saxlayacağını və ya nə qədər müddətə saxlayacağını dəyişməyə imkan verir; Home Assistant artıq saxlanılmayanları, planlaşdırılmış ehtiyat nüsxələr də daxil olmaqla silir.",
     "backup.fields.snapshot_delete_min_age_days.label": "Silmək üçün anlıq nüsxənin minimum yaşı (gün)",
     "backup.fields.snapshot_delete_min_age_days.help": "Ehtiyat nüsxənin silinməzdən əvvəl neçə gün yaşında olması lazımdır. 0 yaş həddini söndürür; ən yeni ehtiyat nüsxə və planlaşdırılmış ehtiyat nüsxələr qorunub saxlanılır.",
     "backup.origins.addon": "Supervisor ilə sinxronlaşdırılıb. Yadda saxladıqdan sonra yenidən başlatma tələb olunur.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant bərpa prosesini dayandırdı.",
     "backup.restore.fields": "Sahələr: {fields}",
     "backup.restore.recreated_entry": "Yenidən yaradılmış konfiqurasiya qeydi: {entry_id}",
+    "backup.restore.recreated_subentry": "Alt giriş yenidən yaradıldı: {entity_id}",
     "backup.restore.entity_mapping": "Obyekt ID-si: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Obyektin adının dəyişdirilməsini təsdiqləmək mümkün olmadı: {created} → {target}. Yenidən cəhd etməzdən əvvəl yeni qeydi yoxlayın.",
     "backup.restore.mapping_unavailable": "Bu anlıq nüsxədə obyekt uyğunluğu yoxdur; yenidən yaradılmış köməkçinin obyekt ID-si yeni ola bilər.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "İcazə verilən əlavə IPv6 şəbəkələri",
     "advanced.ipv6_allowed_networks.help": "IPv6 klientləri bu serverin öz portuna yalnız yerli şəbəkədən daxil olur: loopback, link-local, unique local (fc00::/7) və Home Assistant hostunun birbaşa qoşulduğu şəbəkələr. IPv4 təsirlənmir. İcazə vermək üçün digər IPv6 şəbəkələrini vergül və ya yeni sətirlərlə ayıraraq siyahıya daxil edin (məsələn, 2001:db8:5::/48). ::/0 əlavə etmək marşrutlaşdırıcınız daxil olan IPv6 trafikinə icazə verərsə, internetdən gələnlər də daxil olmaqla bütün IPv6 klientlərinə icazə verir.",
     "advanced.fuzzy_threshold.label": "Qeyri-səlis axtarış həddi",
-    "advanced.fuzzy_threshold.help": "Aşağı qiymətlər daha sərbəst obyekt uyğunlaşmasına imkan verir.",
+    "advanced.fuzzy_threshold.help": "Daha aşağı dəyərlər daha sərbəst obyekt uyğunlaşmasına imkan verir. Yalnız HA-MCP komponenti olmadıqda tətbiq olunur; o olduqda Home Assistant-ın öz axtarışı qərar verir.",
     "advanced.automation_config_time_budget.label": "Avtomatlaşdırma konfiqurasiyaları üçün vaxt limiti (s)",
     "advanced.automation_config_time_budget.help": "Dərin axtarışın avtomatlaşdırma konfiqurasiyalarını əldə etməyə sərf etdiyi maksimum vaxt.",
     "advanced.script_config_time_budget.label": "Skript konfiqurasiyaları üçün vaxt limiti (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Fərdi alətləri yenidən başladılmalar arasında saxlamaq üçün istifadə olunan JSON faylı.",
     "advanced.extra_yaml_write_keys.label": "Yazmağa icazə verilən əlavə YAML açarları",
     "advanced.extra_yaml_write_keys.help": "Bu quraşdırmada YAML-first inteqrasiyaları üçün (məsələn, alert2) daxili açarlardan əlavə ha_config_set_yaml tərəfindən yazıla bilən əlavə əsas səviyyəli açarlar. Hər sətirə bir açar daxil edin və ya açarları vergüllə ayırın. Home Assistant-ın öz etibar sərhədini yenidən müəyyən edən açarlar heç vaxt əlavə edilə bilməz və nəzərə alınmır.",
-    "advanced.redact_app_option_keys.label": "Gizlədiləcək əlavə tətbiq seçim açarları",
-    "advanced.redact_app_option_keys.help": "Sxemi sirri düz mətn kimi saxlayan tətbiqlər üçün (məsələn, backup_password) şifrə sahələri kimi gizlədiləcək Tətbiq (əlavə) seçim adları. Adları vergül və ya yeni sətirlərlə ayırın. Ad bütün tətbiqlərə şamil edilir; onu bir tətbiqlə məhdudlaşdırmaq üçün app_slug:name yazın. Seçim qrupunun adlandırılması ondakı hər bir seçimi əhatə edir. Yalnız Məxfiliklərin Gizlədilməsi ([%key:features.redact_secrets.label%]) aktiv olduqda istifadə olunur. Defolt olaraq boşdur.",
+    "advanced.redact_app_option_keys.label": "Gizlədiləcək əlavə adlar",
+    "advanced.redact_app_option_keys.help": "Vergü ilə və ya yeni sətirlərlə ayrılmış gizlədiləcək adlar. Ad sxemi məxfi məlumatı düz mətn kimi saxlayan tətbiqlər (məsələn, backup_password) üçün şifrə sahəsi kimi gizlədiləcək tətbiq (add-on) seçimidir və həmçinin hər hansı alət cavabının sahəsidir (məsələn, access_token). Yalnız tətbiq seçimləri üçün app:name, bir tətbiq üçün app_slug:name və ya bir obyekt üçün entity_id:name (məsələn, camera.front_door:access_token) yazın: bu, cavab sahəni həmin obyektin öz qeydi daxilində saxladıqda tətbiq olunur və onu başqa formada saxlayan cavab onu olduğu kimi saxlayır. Yalnız sadalanan sahə əvəz olunur: kameranın entity_picture-indəki token kimi başqa sahədəki eyni dəyər həmin sahə də sadalanmasa, oxunaqlı qalır. YAML faylının məzmunu kimi mətn daxilindəki sahə uyğunlaşdırılmır. Siyahıda sahə adlandırıldığı müddətcə, gizlətmə markerini geri göndərən yazılmadan imtina edilir, ona görə də gizlədilmiş dəyər heç vaxt real dəyərin üzərinə yazılmır; sahəni yazmaq üçün onu siyahıdan çıxarın və yenidən oxuyun. Seçimlər qrupunun adlandırılması onda olan hər seçimi əhatə edir. Bu siyahı yalnız burada söndürülə bilməyən daxil edilmiş gizlətmələrə əlavə olunur. Yalnız [%key:features.redact_secrets.label%] aktiv olduqda gizlədir; belə yazılmadan imtina sahə siyahıya alındıqda tətbiq olunur. Defolt olaraq boştur.",
     "advanced.sidecar_pin_port.label": "Parametrlər interfeysinin köməkçi proses portu",
     "advanced.sidecar_pin_port.help": "0 ilk işə salınmada boş port seçir və sonrakı yenidən başlatmalar üçün onu saxlayır; aralıqdakı port üstünlük verilən portu sabitləyir (tutulubsa boş olanına keçir).",
     "advanced.enable_dev_mode.label": "Proqramçı rejimi",
@@ -653,10 +654,6 @@
     "Zones": "Zonalar"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Toplu idarə et",
-      "description": "Açıq şəkildə göstərilmiş əməliyyatları və ya nəticəsi əvvəlcədən müəyyən olan, struktura əsaslanan bir toplu əməliyyatı idarə edin."
-    },
     "ha_call_event": {
       "title": "Hadisəni çağır",
       "description": "Home Assistant hadisə şinində fərdi hadisə icra edin."
@@ -770,8 +767,7 @@
       "description": "group.set xidməti vasitəsilə xidmətə əsaslanan Home Assistant obyekt qrupu yaradın və ya yeniləyin."
     },
     "ha_config_set_helper": {
-      "title": "Köməkçi yarat və ya yenilə",
-      "description": "Home Assistant köməkçilərini yaradın və ya yeniləyin: yaddaş növləri, hər bir köməkçi"
+      "title": "Köməkçi yarat və ya yenilə"
     },
     "ha_config_set_label": {
       "title": "Etiket yarat və ya yenilə",
@@ -841,10 +837,6 @@
       "title": "Jurnalları al",
       "description": "Müxtəlif mənbələrdən Home Assistant jurnallarını alın."
     },
-    "ha_get_operation_status": {
-      "title": "Əməliyyatın vəziyyətini al",
-      "description": "WebSocket vasitəsilə real vaxtda yoxlama apararaq bir və ya bir neçə cihaz əməliyyatının vəziyyətini alın."
-    },
     "ha_get_overview": {
       "title": "Sistem icmalını al",
       "description": "Ağıllı kateqoriyalaşdırma ilə AI üçün uyğun sistem icmalını alın."
@@ -906,8 +898,7 @@
       "description": "Home Assistant-ın recorder-ini, onun uzunmüddətli statistikasını və jurnallarını idarə edin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist-i İdarə Edin",
-      "description": "İnteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə Assist-i idarə edin və LLM API-ləri reyestrinin alətlərini çağırın"
+      "title": "Assist-i İdarə Edin"
     },
     "ha_manage_radio": {
       "title": "Radio qurğularını idarə et (Z-Wave / Zigbee / Matter / Thread)",
@@ -922,8 +913,7 @@
       "description": "Home Assistant interfeys temalarını idarə edin."
     },
     "ha_manage_updates": {
-      "title": "Yeniləmələri idarə et",
-      "description": "Home Assistant yeniləmələrini idarə edin (siyahıya alın, əldə edin, yeniləyin, quraşdırın, ötürün, clear_skipped, set_channel) və Repairs problemləri (ignore"
+      "title": "Yeniləmələri idarə et"
     },
     "ha_read_file": {
       "title": "Faylı oxu",
@@ -966,8 +956,7 @@
       "description": "Home Assistant-ın yenidən başladılmasını icra edin."
     },
     "ha_search": {
-      "title": "Axtarış",
-      "description": "Obyektləri (işıqlar, sensorlar, açarlar, iqlim cihazları və s.) ada, domenə və ya sahəyə görə axtarın — HƏMÇİNİN avtomatlaşdırmaların, skriptlərin və səhnələrin daxilində axtarış edin."
+      "title": "Axtarış"
     },
     "ha_set_area_or_floor": {
       "title": "Zonaları və ya Mərtəbələri Yaradın, Yeniləyin və ya Yenidən Sıralayın",

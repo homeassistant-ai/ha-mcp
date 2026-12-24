@@ -18,14 +18,16 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.read_only import read_only_request
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
+from .._command_faults import registry_lookup_failing
 from .._component_core import ws_result
 from .._flow_step_core import assert_is_cores_step, core_formatted_step
 from .._helper_tool_core import create_item, set_up
 from .._template_helper_core import create_template_sensor, state_template
+from .._tool_errors import rejected_call_body
 
 
 def _fields(fields: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -122,6 +124,34 @@ async def test_existing_storage_helper_reports_its_stored_item(
 
     assert result["stored"]["max"] == 40
     assert result["source"] == "core_schema"
+
+
+@pytest.mark.parametrize("read", ["input_number/list", "config/entity_registry/get"])
+async def test_a_read_core_refuses_is_not_a_missing_helper(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tools: HelperConfigTools,
+    entity_registry: er.EntityRegistry,
+    read: str,
+) -> None:
+    item_id = await _pool(hass, core_client)
+    entity_id = entity_registry.async_get_entity_id(
+        "input_number", "input_number", item_id
+    )
+
+    with registry_lookup_failing(hass, read):
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {"type": read}
+                if read == "input_number/list"
+                else {"type": read, "entity_id": entity_id}
+            )
+        body = await rejected_call_body(
+            _describe(tools, helper_type="input_number", helper_id=entity_id)
+        )
+
+    assert body["error"]["code"] != "RESOURCE_NOT_FOUND"
+    assert body["ha_error_code"] == refused.value.code
 
 
 async def test_existing_storage_helper_reports_current_values_without_component(

@@ -30,7 +30,7 @@ from ha_mcp.tools.component_advice import (
 from ha_mcp.tools.component_api import (
     get_component_caps,
 )
-from ha_mcp.tools.component_registries import core_registry_list_reply
+from ha_mcp.tools.component_registries import core_registry_list_rows
 from ha_mcp.tools.core_contract import core_contract
 from ha_mcp.tools.entity_registry_reads import WS_ENTITY_ENRICH
 from ha_mcp.tools.helpers import raise_tool_error
@@ -212,10 +212,10 @@ async def test_guard_fails_a_test_that_took_a_no_component_path_with_the_compone
 ) -> None:
     """A call into a path for installs without the component, while Core serves
     the component and the setting is off, fails the test."""
-    await core_registry_list_reply(component_core_client, "label")
+    await core_registry_list_rows(component_core_client, "label")
 
     assert no_component_guard.taken == [
-        "No-component path ha_mcp.tools.component_registries.core_registry_list_reply"
+        "No-component path ha_mcp.tools.component_registries.core_registry_list_rows"
     ]
     with pytest.raises(pytest.fail.Exception, match="ran while Home Assistant served"):
         no_component_guard.check()
@@ -246,11 +246,11 @@ async def test_guard_fails_a_test_whose_embedded_error_says_to_update_the_compon
 async def test_a_no_component_only_path_raises_in_the_embedded_server(
     core_client: HomeAssistantClient,
 ) -> None:
-    body = await rejected_call_body(core_registry_list_reply(core_client, "label"))
+    body = await rejected_call_body(core_registry_list_rows(core_client, "label"))
 
     assert body["error"]["code"] == "COMPONENT_COMMAND_FAILED"
     assert body["component_path"] == (
-        "ha_mcp.tools.component_registries.core_registry_list_reply"
+        "ha_mcp.tools.component_registries.core_registry_list_rows"
     )
     assert not _says_to_update_or_install(body["error"])
 

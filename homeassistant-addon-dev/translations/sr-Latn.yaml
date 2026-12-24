@@ -88,31 +88,44 @@ configuration:
       Zahteva ponovno pokretanje da bi stupilo na snagu.
   redact_secrets:
     name: Cenzuriši tajne podatke
-    description: 'Uklanja poverljive podatke (tajne) iz odgovora alata pre nego što
-      stignu do AI asistenta. Oni se zamenjuju oznakom za postavljeno/prazno (tako
-      da pitanje „da li su ovi akreditivi konfigurisani?” ostaje odgovoreno): opcije
-      aplikacije (dodatka) i polja integracije označena kao lozinke, privatni ključevi
-      u opcijama aplikacije, imena opcija aplikacije navedena ispod, ID-jevi veb-hook-ova
-      i ključ za šifrovanje rezervnih kopija Home Assistant-a. Kada Supervisor odbije
-      opcije aplikacije, njegova poruka citira sve njih; one se zamenjuju u celosti,
-      uključujući i opcije koje nisu tajne. Nijedna druga tajna se ne detektuje. Opcije
-      integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru,
-      kada se obrazac koji označava polja lozinke ne može pročitati unapred. Lozinka
-      ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora
-      alata (vrednosti kraće od 6 karaktera se preskaču, jer bi zamena malih fragmenata
-      korumpirala nepovezani izlaz). Alati za direktan pristup datotekama možda neće
-      dosledno poštovati opciju „Cenzuriši tajne podatke” ili vidljivost entiteta,
-      pošto se smatraju alatima tipa izlaz u nuždi. Čitanje datoteke vraća tekst datoteke
-      kakav je sačuvan, uključujući ID-jeve veb-hook-ova, minus lozinke i ključeve
-      koje je server već uklonio. Isključeno podrazumevano.'
+    description: 'Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI
+      asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje „da
+      li su ovi akreditivi podešeni?“ ostaje odgovorivo): opcije aplikacije (dodatka)
+      i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije,
+      dole navedena imena, ID-jevi veb-gumica (webhook), ključ za šifrovanje rezervnih
+      kopija Home Assistant-a i podrazumevani kôd brave ili alarmnog panela. Kada
+      Supervisor odbije opcije aplikacije, njegova poruka citira sve njih; one se
+      zamenjuju u celini, uključujući i opcije koje nisu tajne. Nijedna druga tajna
+      se ne detektuje. One se uvek uklanjaju dok je ovo podešavanje uključeno; lista
+      ispod samo dodaje nove na njih. Opcije integracija koje nisu tajne takođe mogu
+      biti zamenjene, uz upozorenje u odgovoru, kada se obrazac koji označava polja
+      lozinki ne može pročitati unapred. Lozinka ili ključ uklonjeni na ovaj način,
+      mada ne i webhook ID ili kôd, takođe se uklanjaju iz svakog kasnijeg odgovora
+      alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena sitnih fragmenata
+      oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće
+      dosledno poštovati „Cenzuriši tajne podatke“ ili vidljivost entiteta, pošto
+      se smatraju alatima u stilu izlaza u nuždi. Čitanje datoteke vraća tekst datoteke
+      kakav je sačuvan, uključujući webhook ID-jeve, minus lozinke i ključeve koje
+      je server već uklonio. Isključeno po podrazumevanom podešavanju.'
   redact_app_option_keys:
-    name: Dodatni ključevi opcija aplikacije za cenzurisanje
-    description: Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja
-      za lozinku, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password).
-      Odvojite nazive zarezima ili novim redovima. Naziv se primenjuje na svaku aplikaciju;
-      napišite app_slug:name da biste ga ograničili na jednu aplikaciju. Imenovanje
-      grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija Cenzuriši
-      tajne podatke uključena. Podrazumevano prazno.
+    name: Dodatna imena za uklanjanje
+    description: 'Imena za uklanjanje, odvojena zarezima ili novim redovima. Ime je
+      opcija aplikacije (dodatka) koja se uklanja kao polje lozinke, za aplikacije
+      čija šema čuva tajnu kao običan tekst (na primer backup_password), kao i polje
+      bilo kog odgovora alata (na primer access_token). Napišite app:name samo za
+      opcije aplikacije, app_slug:name za jednu aplikaciju, ili entity_id:name (na
+      primer camera.front_door:access_token) za jedan entitet: to se primenjuje tamo
+      gde odgovor drži polje unutar zapisa samog tog entiteta, dok odgovor koji ga
+      drži u drugom obliku ostaje nepromenjen. Menja se samo navedeno polje: ista
+      vrednost u drugom polju, kao što je token u entitetu camera''s entity_picture,
+      ostaje čitljiva osim ako i to polje nije navedeno. Polje unutar teksta, kao
+      što je sadržaj YAML datoteke, se ne uparuje. Dok god lista imenuje polje, pisanje
+      koje vraća oznaku za uklanjanje nazad se odbija, tako da se uklonjena vrednost
+      nikada ne sačuva preko prave; da biste upisali polje, uklonite ga sa liste i
+      pročitajte ga ponovo. Imenovanje grupe opcija pokriva svaku opciju u njoj. Ova
+      lista samo dodaje na ugrađene uklonjene podatke, koji se ovde ne mogu isključiti.
+      Uklanja samo dok je Cenzuriši tajne podatke uključeno; odbijanje takvog upisa
+      primenjuje se kad god je polje navedeno. Prazno po podrazumevanom podešavanju.'
   legacy_component_fallback:
     name: Rezervna opcija za zastarelu komponentu
     description: Koristite ograničene funkcije dostupne bez ha_mcp_tools ako komponenta
@@ -287,13 +300,14 @@ configuration:
       dostupne.
   backup_read_only:
     name: Učini upravljanje rezervnim kopijama samo za čitanje
-    description: Dozvolite AI asistentima da listaju, pregledaju i upoređuju rezervne
-      kopije izmena, kao i da listaju pune HA snimke kada su radnje sa snimcima omogućene.
-      Blokirajte ručno kreiranje rezervnih kopija, vraćanje u prethodno stanje (uključujući
-      vraćanje izmena) i brisanje, uključujući ekvivalentne usluge i komande rezervnih
-      kopija u ha_call_service. Automatske rezervne kopije pre izmena se nastavljaju.
-      Radnje sa rezervnim kopijama koje korisnik obavlja u veb interfejsu podešavanja
-      ostaju dostupne.
+    description: Dozvolite AI asistentima da listaju, pregledaju i vrše razliku (diff)
+      pri uređivanju rezervnih kopija, kao i da listaju kompletne HA snimke kada su
+      radnje sa snimcima omogućene. Blokiraj ručno kreiranje rezervnih kopija, vraćanje
+      (uključujući vraćanje izmena), brisanje i promene podešavanja rezervnih kopija
+      u Home Assistant-u, uključujući ekvivalentne usluge rezervnih kopija i komande
+      u ha_call_service. Automatske rezervne kopije pre izmene se nastavljaju. Radnje
+      sa rezervnim kopijama koje korisnik preduzima u korisničkom interfejsu podešavanja
+      veba ostaju dostupne.
   enable_settings_transfer_actions:
     name: Dozvoli da ha_manage_backup izvozi i uvozi podešavanja
     description: Dozvolite AI asistentima da preuzmu datoteku podešavanja ovog servera
@@ -307,10 +321,12 @@ configuration:
       uveze jedno.
   enable_snapshot_delete:
     name: Dozvoli brisanje snimaka
-    description: Dozvolite ha_manage_backup da briše pune Home Assistant snimke. Snimak
-      može biti poslednji način povratka nakon pogrešne izmene, pa korisnik mora ovo
-      da uključi. Zakazane rezervne kopije, najnoviji snimak i snimci mlađi od minimalne
-      starosti ostaju zaštićeni.
+    description: Dozvolite da ha_manage_backup briše kompletne Home Assistant snimke.
+      Snimak može biti poslednji način za povratak nakon pogrešne promene, tako da
+      korisnik mora ovo da uključi. Zakazane rezervne kopije, najnoviji snimak i snimci
+      mlađi od minimalne starosti ostaju zaštićeni. Ovo takođe omogućava promenu broja
+      rezervnih kopija koje Home Assistant čuva, ili perioda čuvanja; Home Assistant
+      briše one koje se više ne čuvaju, uključujući i zakazane rezervne kopije.
   snapshot_delete_min_age_days:
     name: Minimalna starost snimka za brisanje (u danima)
     description: Koliko star snimak mora biti, u danima, pre nego što može biti obrisan.

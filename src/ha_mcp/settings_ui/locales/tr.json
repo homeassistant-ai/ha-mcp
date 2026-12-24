@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Salt Okunur Mod",
     "features.read_only_mode.help": "Tüm yazma araçlarını kapatır ve araçların herhangi bir yazma veya yıkıcı çağrı yapma yeteneğini kaldırır. Karışık okuma/yazma araçları — yedeklemeler, Apps (add-ons), enerji tercihleri, ses işlem hatları ve etkinken kod modu — yazma işlemleri engellenmiş olarak kullanılabilir durumda kalır. Web arayüzü [%key:tabs.tools%] sekmesiyle aynı anahtardır. Varsayılan olarak kapalıdır. Etkili olması için yeniden başlatma gerektirir.",
     "features.redact_secrets.label": "Gizli Bilgileri Maskele",
-    "features.redact_secrets.help": "AI asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri sansürler. Bunlar, ayarlı/boş bir işaretçiyle değiştirilir (böylece \"bu kimlik bilgisi yapılandırılmış mı?\" sorusu yanıtlanabilir kalır): parola olarak işaretlenen uygulama (eklenti) seçenekleri ve entegrasyon alanları, uygulama seçeneklerindeki özel anahtarlar, aşağıda listelenen uygulama seçeneği adları, webhook kimlikleri ve Home Assistant yedekleme şifreleme anahtarı. Supervisor bir uygulamanın seçeneklerini reddettiğinde, mesajı bunların tümünü alıntılar; gizli olmayan seçenekler dahil olmak üzere bir bütün olarak değiştirilirler. Başka hiçbir gizli bilgi algılanmaz. Gizli olmayan entegrasyon seçenekleri de, parola alanlarını işaretleyen form önceden okunamadığında, yanıt içinde bir uyarı ile değiştirilebilir. Bu şekilde sansürlenen bir parola veya anahtar, sonraki her araç yanıtından da kaldırılır (6 karakterden kısa değerler atlanır, çünkü çok küçük parçaları değiştirmek ilgili olmayan çıktıyı bozar). Doğrudan dosya erişim araçları, kaçış kapısı tarzı araçlar olarak kabul edildikleri için \"[%key:features.redact_secrets.label%]\" veya varlık görünürlüğüne tutarlı bir şekilde uymayabilir. Bir dosya okuma işlemi, sunucunun halihazırda sansürlediği parolalar ve anahtarlar hariç, webhook kimlikleri dahil olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan olarak kapalıdır.",
+    "features.redact_secrets.help": "Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri gizler. Bunlar, \"bu kimlik bilgisi yapılandırılmış mı?\" sorusunun yanıtlanabilmesi için bir ayarla/boş işaretçisiyle değiştirilir: app (add-on) seçenekleri ve parola olarak işaretlenen entegrasyon alanları, app seçeneklerindeki özel anahtarlar, aşağıda listelenen adlar, webhook kimlikleri, Home Assistant yedekleme şifreleme anahtarı ve bir kilit veya alarm panelinin varsayılan kodu. Supervisor bir uygulamanın seçeneklerini reddettiğinde, mesajı bunların tümünü alıntılar; gizli olmayan seçenekler dahil olmak üzere bir bütün olarak değiştirilirler. Başka hiçbir gizli bilgi algılanmaz. Bu ayar açıkken bunlar her zaman gizlenir; aşağıdaki liste yalnızca bunlara ekleme yapar. Parola alanlarını işaretleyen form önceden okunamadığında, gizli bilgi olmayan entegrasyon seçenekleri de yanıtta bir uyarı ile değiştirilebilir. Bu şekilde gizlenen bir parola veya anahtar (webhook kimliği veya kod olmasa da), sonraki her araç yanıtından da kaldırılır (6 karakterden kısa değerler atlanır, çünkü küçük parçaları değiştirmek ilgili olmayan çıktıyı bozar). Doğrudan dosya erişim araçları, kaçış kapısı tarzı araçlar olarak kabul edildikleri için \"[%key:features.redact_secrets.label%]\": veya varlık görünürlüğünü tutarlı bir şekilde dikkate almayabilir. Bir dosya okuma, sunucunun zaten gizlediği parolalar ve anahtarlar hariç, depolandığı şekliyle dosya metnini (webhook kimlikleri dahil) döndürür. Varsayılan olarak kapalıdır.",
     "features.legacy_component_fallback.label": "Eski bileşen yedeklemesi",
     "features.legacy_component_fallback.help": "Bileşen sunucu sürümünde değilse veya bir komut başarısız olursa ha_mcp_tools olmadan kullanılabilen sınırlı özelliklerden yararlanın. Önceki davranışı korumak için veya güncelleyemediğiniz durumlarda bunu etkinleştirin. Başlangıç sırasında araçlar yine de yeniden denemenizi ister. Varsayılan olarak kapalıdır. Yalnızca harici sunucular için geçerlidir.",
     "features.enable_mandatory_bps.label": "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "ha_manage_backup ile ayar dışa/içe aktarmaya izin ver",
     "backup.fields.enable_settings_transfer_actions.help": "[%key:tabs.server%] sekmesindeki Dışarı Aktar ve İçeri Aktar düğmelerinde olduğu gibi, yapay zeka asistanlarının bu sunucunun ayarlar dosyasını indirmesine ve ha_manage_backup aracılığıyla bir dosya içe aktarmasına izin verin. İçeri aktarma, yalnızca insana özel ayarları korur ve güvenlik politikasını, varlık görünürlüğünü veya File & YAML Tools izinlerini değiştirmek ayrıca Geliştirici araçları güvenlik politikası erişimi gerektirir. Dosyada belirtildiği gibi, içeri aktarma işlemi ayrıca geliştirici modunu, araçları ve özellikleri açabilir; gizli veri maskeleme, SSL doğrulaması ve IPv6 izin verilenler listesi gibi korumaları kapatabilir, bu nedenle bir yapay zeka asistanı içeri aktarma yaptıktan sonra ayarlarınızı kontrol edin.",
     "backup.fields.backup_read_only.label": "Yedek yönetimini salt okunur yap",
-    "backup.fields.backup_read_only.help": "Yapay zeka asistanlarının düzenleme yedeklerini listelemesine, görüntülemesine ve farkını almasına ve anlık görüntü eylemleri etkinleştirildiğinde tam HA anlık görüntülerini listelemesine izin verin. ha_call_service içindeki eşdeğer yedekleme servisleri ve komutları dahil olmak üzere manuel yedekleme oluşturma, geri yükleme (düzenleme geri yüklemeleri dahil) ve silmeyi engelleyin. Otomatik düzenleme öncesi yedeklemeler devam eder. Web ayarları arayüzünde bir kişinin aldığı yedekleme eylemleri kullanılabilir kalır.",
+    "backup.fields.backup_read_only.help": "Yapay zeka asistanlarının yedeklemeleri listelemesine, görüntülemesine ve fark düzenlemesine (diff) ve anlık görüntü (snapshot) eylemleri etkinleştirildiğinde tam HA anlık görüntülerini listelemesine izin verin. ha_call_service içindeki eşdeğer yedekleme hizmetleri ve komutları dahil olmak üzere manuel yedekleme oluşturma, geri yükleme (düzenleme geri yüklemeleri dahil), silme ve Home Assistant'ın yedekleme ayarlarındaki değişiklikleri engelleyin. Otomatik düzenleme öncesi yedeklemeler devam eder. Bir kişinin web ayarları arayüzünde gerçekleştirdiği yedekleme eylemleri kullanılabilir kalmaya devam eder.",
     "backup.fields.auto_backup_throttle_minutes.label": "Otomatik yedekleme aralığı (dakika)",
     "backup.fields.auto_backup_throttle_minutes.help": "Otomatik yedeklemenin aynı varlığı ne sıklıkla yakalayabileceği. 0 her yazmada yakalar; 0'dan büyük N, varlık başına her N dakikada en fazla bir anlık görüntü yakalar.",
     "backup.fields.auto_backup_retain_per_entity.label": "Otomatik yedek saklama sayısı (varlık başına)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Takvim ileri bakış süresi (gün)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Düzenleme öncesi anlık görüntüler için takvim etkinliklerinin ne kadar süre ilerisinden sorgulanacağı.",
     "backup.fields.enable_snapshot_delete.label": "Anlık görüntü silmeye izin ver",
-    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup özelliğinin tam Home Assistant anlık görüntülerini silmesine izin verin. Bir anlık görüntü, hatalı bir değişiklikten sonra geri dönmenin son yolu olabilir, bu nedenle bir kişinin bunu açması gerekir. Zamanlanmış yedeklemeler, en yeni anlık görüntü ve minimum yaştan küçük anlık görüntüler korundulu kalır.",
+    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup öğesinin tam Home Assistant anlık görüntülerini silmesine izin verin. Hatalı bir değişiklikten sonra anlık görüntü son geri dönüş yolu olabilir, bu nedenle bir kişinin bunu açması gerekir. Zamanlanmış yedeklemeler, en yeni anlık görüntü ve minimum yaştan küçük anlık görüntüler koruma altında kalır. Bu aynı zamanda Home Assistant'ın kaç yedeklemeyi saklayacağını veya ne kadar süreyle saklayacağını değiştirmesine de izin verir; Home Assistant, zamanlanmış yedeklemeler dahil olmak üzere artık saklanmayanları siler.",
     "backup.fields.snapshot_delete_min_age_days.label": "Silinebilecek minimum anlık görüntü yaşı (gün)",
     "backup.fields.snapshot_delete_min_age_days.help": "Bir anlık görüntünün silinebilmesi için gün cinsinden ne kadar eski olması gerektiği. 0 yaş sınırını kapatır; en yeni anlık görüntü ve zamanlanmış yedeklemeler korunur.",
     "backup.origins.addon": "Supervisor ile eşitlendi. Kaydettikten sonra yeniden başlatma gereklidir.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant geri yükleme akışını iptal etti.",
     "backup.restore.fields": "Alanlar: {fields}",
     "backup.restore.recreated_entry": "Yeniden oluşturulan yapılandırma girdisi: {entry_id}",
+    "backup.restore.recreated_subentry": "Yeniden oluşturulan alt girdi: {entity_id}",
     "backup.restore.entity_mapping": "Varlık Kimliği: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Varlık yeniden adlandırması doğrulanamadı: {created} → {target}. Yeniden denemeden önce yeni girdiyi inceleyin.",
     "backup.restore.mapping_unavailable": "Bu anlık görüntünün varlık eşlemesi yok; yeniden oluşturulan yardımcının yeni bir varlık kimliği olabilir.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "İzin verilen ek IPv6 ağları",
     "advanced.ipv6_allowed_networks.help": "IPv6 istemcileri bu sunucunun kendi bağlantı noktasına yalnızca yerel ağdan erişebilir: geri döngü (loopback), bağlantı yerel (link-local), benzersiz yerel (fc00::/7) ve Home Assistant ana bilgisayarının doğrudan bağlı olduğu ağlar. IPv4 bundan etkilenmez. Virgüllerle veya yeni satırlarla ayrılmış olarak izin verilecek diğer IPv6 ağlarını listeleyin (örneğin 2001:db8:5::/48). ::/0 eklemek, yönlendiriciniz gelen IPv6 trafiğine izin veriyorsa internetten gelenler dahil tüm IPv6 istemcilerine izin verir.",
     "advanced.fuzzy_threshold.label": "Bulanık arama eşiği",
-    "advanced.fuzzy_threshold.help": "Daha düşük değerler daha esnek varlık eşleştirmesine izin verir.",
+    "advanced.fuzzy_threshold.help": "Daha düşük değerler daha esnek varlık eşleştirmesine izin verir. Yalnızca HA-MCP bileşeni olmadan geçerlidir; onunla birlikte Home Assistant'ın kendi araması karar verir.",
     "advanced.automation_config_time_budget.label": "Otomasyon yapılandırma zaman bütçesi (s)",
     "advanced.automation_config_time_budget.help": "Derin aramanın otomasyon yapılandırmalarını getirmek için harcadığı maksimum süre.",
     "advanced.script_config_time_budget.label": "Komut dosyası yapılandırma zaman bütçesi (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Özel araçları yeniden başlatmalar arasında kalıcı hale getirmek için kullanılan JSON dosyası.",
     "advanced.extra_yaml_write_keys.label": "Ek YAML yazma anahtarları",
     "advanced.extra_yaml_write_keys.help": "Bu kurulumdaki YAML öncelikli entegrasyonlar için (örn. alert2) yerleşik olanlara ek olarak ha_config_set_yaml'ın yazabileceği ekstra üst düzey anahtarlar. Her satıra bir anahtar girin veya anahtarları virgülle ayırın. Home Assistant'ın kendi güven sınırını yeniden tanımlayan anahtarlar asla eklenemez ve yok sayılır.",
-    "advanced.redact_app_option_keys.label": "Gizlenecek ekstra uygulama seçenek anahtarları",
-    "advanced.redact_app_option_keys.help": "Şeması bir sırrı düz metin olarak saklayan uygulamalar için (örneğin backup_password), parola alanları gibi gizlenecek uygulama (eklenti) seçenek adları. Adları virgülle veya yeni satırlarla ayırın. Bir ad tüm uygulamalar için geçerlidir; bunu tek bir uygulamayla sınırlamak için app_slug:name yazın. Bir seçenek grubunu adlandırmak içindeki her seçeneği kapsar. Yalnızca \"[%key:features.redact_secrets.label%]\" açıkken kullanılır. Varsayılan olarak boştur.",
+    "advanced.redact_app_option_keys.label": "Gizlenecek ek adlar",
+    "advanced.redact_app_option_keys.help": "Virgüllerle veya yeni satırlarla ayrılmış, gizlenecek adlar. Bir ad, şeması bir gizli bilgiyi düz metin olarak saklayan uygulamalar (örneğin backup_password) için parola alanı gibi gizlenecek bir app (add-on) seçeneğidir ve ayrıca herhangi bir araç yanıtının bir alanıdır (örneğin access_token). Yalnızca uygulama seçenekleri için app:name, bir uygulama için app_slug:name veya bir varlık için entity_id:name (örneğin camera.front_door:access_token) yazın: bu, bir yanıtın alanı o varlığın kendi kaydının içinde tuttuğu durumlarda geçerlidir ve bunu başka bir biçimde tutan bir yanıt bunu korur. Yalnızca listelenen alan değiştirilir: bir kameranın entity_picture öğesindeki token gibi başka bir alandaki aynı değer, bu alan da listelenmediği sürece okunabilir kalır. Bir YAML dosyasının içeriği gibi metin içindeki bir alan eşleştirilmez. Liste bir alanı adlandırdığı sürece, geri gizleme işaretçisi gönderen bir yazma işlemi reddedilir; böylece gizlenmiş bir değer asla gerçeğinin üzerine kaydedilmez. Alanı yazmak için listeden çıkarın ve tekrar okuyun. Bir seçenek grubunu adlandırmak, içindeki her seçeneği kapsar. Bu liste yalnızca burada kapatılamayan yerleşik gizlemelere ekleme yapar. Yalnızca [%key:features.redact_secrets.label%] açıkken gizler; böyle bir yazmanın reddedilmesi, bir alan listelendiğinde geçerli olur. Varsayılan olarak boştur.",
     "advanced.sidecar_pin_port.label": "Ayarlar arayüzü sidecar bağlantı noktası",
     "advanced.sidecar_pin_port.help": "0, ilk başlatmada boş bir bağlantı noktası seçer ve sonraki yeniden başlatmalar için bunu korur; aralıktaki bir bağlantı noktası tercih edilen bir bağlantı noktasını sabitler (alınmışsa boş olana geri döner).",
     "advanced.enable_dev_mode.label": "Geliştirici modu",
@@ -653,10 +654,6 @@
     "Zones": "Bölgeler"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Toplu Kontrol",
-      "description": "Açık işlemleri veya tek bir belirleyici yapısal toplu eylemi yönetin."
-    },
     "ha_call_event": {
       "title": "Olay Çağır",
       "description": "Home Assistant olay veriyolunda özel bir olay çalıştırın."
@@ -770,8 +767,7 @@
       "description": "group.set servisi aracılığıyla servis tabanlı bir Home Assistant varlık grubu oluşturun veya güncelleyin."
     },
     "ha_config_set_helper": {
-      "title": "Yardımcı Oluştur veya Güncelle",
-      "description": "Home Assistant yardımcıları oluşturun veya güncelleyin: depolama türleri, her yardımcı"
+      "title": "Yardımcı Oluştur veya Güncelle"
     },
     "ha_config_set_label": {
       "title": "Etiket Oluştur veya Güncelle",
@@ -841,10 +837,6 @@
       "title": "Günlükleri Al",
       "description": "Çeşitli kaynaklardan Home Assistant günlüklerini alın."
     },
-    "ha_get_operation_status": {
-      "title": "İşlem Durumunu Al",
-      "description": "Gerçek zamanlı WebSocket doğrulamasıyla bir veya daha fazla cihaz işleminin durumunu alın."
-    },
     "ha_get_overview": {
       "title": "Sistem Genel Bakışını Al",
       "description": "Akıllı kategorilendirme ile yapay zeka dostu sistem genel bakışını alın."
@@ -906,8 +898,7 @@
       "description": "Home Assistant'ın kaydedicisini, uzun vadeli istatistiklerini ve günlüklerini yönetin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist'i Yönet",
-      "description": "Assist'i entegrasyonlarının kendi WebSocket komutları ve servisleri aracılığıyla yönetin ve LLM API kayıt defterinin araçlarını çağırın"
+      "title": "Assist'i Yönet"
     },
     "ha_manage_radio": {
       "title": "Telsizleri Yönet (Z-Wave / Zigbee / Matter / Thread)",
@@ -922,8 +913,7 @@
       "description": "Home Assistant önyüz temalarını yönetin."
     },
     "ha_manage_updates": {
-      "title": "Güncellemeleri Yönet",
-      "description": "Home Assistant güncellemelerini yönetin (liste, al, yenile, yükle, atla, clear_skipped, set_channel) ve Onarımlar (Repairs) sorunları (ignore"
+      "title": "Güncellemeleri Yönet"
     },
     "ha_read_file": {
       "title": "Dosya Oku",
@@ -966,8 +956,7 @@
       "description": "Home Assistant yeniden başlatması gerçekleştirin."
     },
     "ha_search": {
-      "title": "Ara",
-      "description": "Varlıkları (ışıklar, sensörler, anahtarlar, iklim vb.) ada, etkiye veya alana göre — VE otomasyonların/komut dosyalarının içinde arayın"
+      "title": "Ara"
     },
     "ha_set_area_or_floor": {
       "title": "Alanları veya Katları Oluştur, Güncelle veya Yeniden Sırala",

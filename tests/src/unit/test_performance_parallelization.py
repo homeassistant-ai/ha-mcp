@@ -132,7 +132,7 @@ async def test_unanswered_registry_reads_keep_the_entity_counts(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("ws gone")),
     ):
         result = await tools.get_system_overview(detail_level="minimal")
@@ -438,12 +438,11 @@ async def _five_scripts(hass: HomeAssistant) -> list[str]:
 async def _test_toggle(hass: HomeAssistant, client: HomeAssistantClient) -> str:
     """A stored input_boolean named ``Test toggle <fresh suffix>``."""
     await set_up_domain(hass, "input_boolean", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_boolean/create", "name": f"Test toggle {uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
     await hass.async_block_till_done()
-    return f"input_boolean.{created['result']['id']}"
+    return f"input_boolean.{created['id']}"
 
 
 def _ids(items: list[dict[str, Any]]) -> list[str]:

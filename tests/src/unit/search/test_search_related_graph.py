@@ -184,7 +184,7 @@ def socket_down(client: HomeAssistantClient) -> Any:
     """The WebSocket carries no frame while Core's REST API still answers."""
     return patch.object(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
     )
 
@@ -359,10 +359,10 @@ async def test_no_completeness_claim_when_the_graph_could_not_be_reached(
 @pytest.mark.parametrize(
     "payload",
     [
-        {"frobnicate": ["x"]},
+        {"automation": "automation.foo"},
         {"automation": [{"entity_id": "automation.foo"}]},
     ],
-    ids=["no-known-item-type", "unreadable-elements"],
+    ids=["no-list", "unreadable-elements"],
 )
 async def test_an_answer_that_cannot_be_read_is_not_treated_as_no_references(
     core_client: HomeAssistantClient,
@@ -372,9 +372,9 @@ async def test_an_answer_that_cannot_be_read_is_not_treated_as_no_references(
     """A reply whose shape we cannot parse must not become 'nothing matched'.
 
     An empty success and an unreadable answer are opposite evidence. If HA's
-    payload shape ever changes (item types we do not know, or objects where
-    ids were), collapsing the two would assert full coverage on the basis of
-    zero understood bytes.
+    payload shape ever changes (a value where the list of ids was, or objects
+    where ids were), collapsing the two would assert full coverage on the
+    basis of zero understood bytes.
     """
     graph_answers(monkeypatch, payload)
 

@@ -84,35 +84,51 @@ configuration:
       Désactivé par défaut. Nécessite un redémarrage pour prendre effet.
   redact_secrets:
     name: Masquer les secrets
-    description: 'Masque les secrets des réponses des outils avant qu''ils n''atteignent
-      l''assistant IA. Ceux-ci sont remplacés par un marqueur défini/vide (afin que
-      « ce mot de passe est-il configuré ? » reste traitable) : les options de l''application
+    description: 'Masque les secrets dans les réponses des outils avant qu''ils n''atteignent
+      l''assistant IA. Ils sont remplacés par un marqueur défini/vide (afin que la
+      question « ce secret est-il configuré ? » reste traitable) : les options d''application
       (add-on) et les champs d''intégration marqués comme mots de passe, les clés
-      privées dans les options de l''application, les noms d''options de l''application
-      listés ci-dessous, les ID de webhook et la clé de chiffrement des sauvegardes
-      Home Assistant. Lorsque le Supervisor refuse les options d''une application,
-      son message les cite toutes ; elles sont remplacées dans leur intégralité, y
-      compris les options qui ne sont pas des secrets. Aucun autre secret n''est détecté.
-      Les options d''intégration qui ne sont pas des secrets peuvent également être
-      remplacées, avec un avertissement dans la réponse, lorsque le formulaire qui
-      identifie les champs de mot de passe ne peut pas être lu à l''avance. Un mot
-      de passe ou une clé ainsi masqué est également supprimé de toutes les réponses
-      d''outils ultérieures (les valeurs de moins de 6 caractères sont ignorées, car
-      le remplacement de petits fragments corromprait un affichage sans rapport).
-      Les outils d''accès direct aux fichiers peuvent ne pas respecter « Masquer les
-      secrets » ou la visibilité des entités de manière cohérente, car ils sont considérés
-      comme des outils de type issue de secours. Une lecture de fichier renvoie le
-      texte du fichier tel qu''il est stocké, ID de webhook compris, moins les mots
-      de passe et les clés que le serveur a déjà masqués. Désactivé par défaut.'
+      privées dans les options d''application, les noms listés ci-dessous, les identifiants
+      de webhook, la clé de chiffrement des sauvegardes Home Assistant et le code
+      par défaut d''une serrure ou d''une centrale d''alarme. Lorsque Supervisor refuse
+      les options d''une application, son message les cite toutes ; elles sont remplacées
+      dans leur ensemble, y compris les options qui ne sont pas secrètes. Aucun autre
+      secret n''est détecté. Ceux-ci sont toujours masqués tant que ce paramètre est
+      activé ; la liste ci-dessous ne fait que s''ajouter à eux. Les options d''intégration
+      qui ne sont pas des secrets peuvent également être remplacées, avec un avertissement
+      dans la réponse, lorsque le formulaire marquant les champs de mot de passe ne
+      peut pas être lu à l''avance. Un mot de passe ou une clé ainsi masqué, bien
+      qu''il ne s''agisse pas d''un identifiant de webhook ou d''un code, est également
+      supprimé de toutes les réponses d''outils ultérieures (les valeurs de moins
+      de 6 caractères sont ignorées, car le remplacement de minuscules fragments corromprait
+      des sorties sans rapport). Les outils d''accès direct aux fichiers peuvent ne
+      pas respecter "Masquer les secrets" ou la visibilité des entités de manière
+      cohérente, car ils sont considérés comme des outils de type issue de secours.
+      Une lecture de fichier renvoie le texte du fichier tel qu''il est stocké, identifiants
+      de webhook compris, moins les mots de passe et les clés que le serveur a déjà
+      masqués. Désactivé par défaut.'
   redact_app_option_keys:
-    name: Clés d'options d'application supplémentaires à masquer
-    description: Noms d'options de l'application (add-on) à masquer comme les champs
-      de mot de passe, pour les applications dont le schéma stocke un secret en texte
-      brut (par exemple backup_password). Séparez les noms par des virgules ou des
-      retours à la ligne. Un nom s'applique à toutes les applications ; écrivez app_slug:name
-      pour le limiter à une seule application. Nommer un groupe d'options couvre toutes
-      les options qu'il contient. Utilisé uniquement lorsque l'option Masquer les
-      secrets est active. Vide par défaut.
+    name: Noms supplémentaires à masquer
+    description: 'Noms à masquer, séparés par des virgules ou des retours à la ligne.
+      Un nom est une option d''application (add-on) à masquer comme un champ de mot
+      de passe, pour les applications dont le schéma stocke un secret en texte brut
+      (par exemple backup_password), ainsi qu''un champ de toute réponse d''outil
+      (par exemple access_token). Écrivez app:nom pour les options d''application
+      uniquement, app_slug:nom pour une application, ou entity_id:nom (par exemple
+      camera.front_door:access_token) pour une entité : cela s''applique lorsqu''une
+      réponse contient le champ dans l''enregistrement propre de cette entité, et
+      une réponse qui le contient sous une autre forme le conserve. Seul le champ
+      listé est remplacé : la même valeur dans un autre champ, tel que le jeton dans
+      entity_picture d''une caméra, reste lisible à moins que ce champ ne soit également
+      listé. Un champ situé à l''intérieur d''un texte, tel que le contenu d''un fichier
+      YAML, n''est pas mis en correspondance. Tant que la liste nomme un champ, une
+      écriture renvoyant un marqueur de masquage est refusée, de sorte qu''une valeur
+      masquée n''est jamais enregistrée à la place de la vraie ; pour écrire dans
+      le champ, retirez-le de la liste et lisez-le à nouveau. Nommer un groupe d''options
+      couvre toutes les options qu''il contient. Cette liste ne fait qu''ajouter aux
+      masquages intégrés, qui ne peuvent pas être désactivés ici. Le masquage s''effectue
+      uniquement lorsque Masquer les secrets est activé ; le refus d''une telle écriture
+      s''applique chaque fois qu''un champ est listé. Vide par défaut.'
   legacy_component_fallback:
     name: Solution de repli pour composant obsolète
     description: Utilisez les fonctionnalités limitées disponibles sans ha_mcp_tools
@@ -186,13 +202,13 @@ configuration:
   backup_read_only:
     name: Rendre la gestion des sauvegardes en lecture seule
     description: Permet aux assistants IA de lister, d'afficher et de comparer les
-      sauvegardes de modification, ainsi que de lister les instantanés complets de
-      Home Assistant lorsque les actions d'instantané sont activées. Bloque la création,
-      la restauration (y compris les restaurations de modification) et la suppression
-      manuelles des sauvegardes, y compris les services et commandes de sauvegarde
-      équivalents dans ha_call_service. Les sauvegardes automatiques préalables aux
-      modifications continuent. Les actions de sauvegarde effectuées par une personne
-      dans l'interface des paramètres web restent disponibles.
+      modifications des sauvegardes, ainsi que de lister les instantanés HA complets
+      lorsque les actions d'instantané sont activées. Bloque la création, la restauration
+      manuelle (y compris les restaurations modifiées), la suppression et les modifications
+      des paramètres de sauvegarde de Home Assistant, y compris les services de sauvegarde
+      équivalents et les commandes dans ha_call_service. Les sauvegardes automatiques
+      précédant une modification continuent. Les actions de sauvegarde effectuées
+      par une personne dans l'interface utilisateur des paramètres Web restent disponibles.
   enable_settings_transfer_actions:
     name: Autoriser ha_manage_backup à exporter et importer les paramètres
     description: Permettre aux assistants IA de télécharger le fichier de paramètres
@@ -207,11 +223,13 @@ configuration:
       vos paramètres après qu'un assistant IA en a importé un.
   enable_snapshot_delete:
     name: Autoriser la suppression d'instantanés
-    description: Permet à ha_manage_backup de supprimer des instantanés complets de
-      Home Assistant. Un instantané pouvant être le dernier recours après une modification
+    description: Permet à ha_manage_backup de supprimer des instantanés Home Assistant
+      complets. Un instantané pouvant être le dernier recours après une modification
       erronée, une personne doit activer cette option. Les sauvegardes planifiées,
       l'instantané le plus récent et les instantanés plus récents que l'âge minimal
-      restent protégés.
+      restent protégés. Cela lui permet également de modifier le nombre de sauvegardes
+      conservées par Home Assistant ou leur durée de conservation ; Home Assistant
+      supprime celles qui ne sont plus conservées, y compris les sauvegardes planifiées.
   snapshot_delete_min_age_days:
     name: Âge minimum de l'instantané pour suppression (jours)
     description: Âge minimal d'un instantané, en jours, avant qu'il ne puisse être

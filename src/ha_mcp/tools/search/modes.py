@@ -322,9 +322,7 @@ class EntityModesMixin(EntityEnrichmentMixin):
         registry_result: Any
         states_result, registry_result = await asyncio.gather(
             self._client.get_states(),
-            self._client.send_websocket_message(
-                {"type": "config/entity_registry/list"}
-            ),
+            self._client.run_ws_command({"type": "config/entity_registry/list"}),
             return_exceptions=True,
         )
         if isinstance(states_result, BaseException):

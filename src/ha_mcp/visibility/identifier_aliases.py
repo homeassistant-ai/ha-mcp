@@ -104,10 +104,7 @@ def _collect_registry_aliases(
     """Read hidden keys and every aliased entity's key from the registry rows."""
     storage_keys: dict[str, set[str]] = {}
     entity_unique_ids: dict[str, str] = {}
-    entries = (
-        registry_result.get("result") if isinstance(registry_result, dict) else None
-    )
-    for entry in entries if isinstance(entries, list) else []:
+    for entry in registry_result if isinstance(registry_result, list) else []:
         parsed = _registry_key(entry)
         if parsed is None:
             continue

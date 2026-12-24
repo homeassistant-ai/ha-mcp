@@ -8,8 +8,8 @@ from typing import Any
 from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import calculate_partial_ratio, calculate_ratio
 from ...visibility.resolver import load_hidden_set
-from ..component_devices import device_areas, device_list_reply, entity_area
-from ..component_registries import registry_list_reply
+from ..component_devices import device_areas, device_list_rows, entity_area
+from ..component_registries import registry_list_rows
 from ..entity_registry_reads import GET_ENTRIES_CHUNK_SIZE
 from ..helpers import exception_to_structured_error
 from ..util_helpers import merge_visibility_warnings
@@ -155,13 +155,8 @@ class EntitySearchMixin(_SearchBase):
         Registry-list failure is tolerated: search continues without alias /
         hidden awareness rather than failing the whole call.
         """
-        registry_slim: dict[str, dict[str, Any]] = {}
-        if isinstance(reg_result, dict) and reg_result.get("success"):
-            for entry in reg_result.get("result", []):
-                eid = entry.get("entity_id")
-                if eid:
-                    registry_slim[eid] = entry
-        return registry_slim
+        rows = reg_result if isinstance(reg_result, list) else []
+        return {entry["entity_id"]: entry for entry in rows}
 
     @staticmethod
     def _filter_hidden_entities(
@@ -220,7 +215,7 @@ class EntitySearchMixin(_SearchBase):
         ]
         responses: list[Any] = await asyncio.gather(
             *(
-                self.client.send_websocket_message(
+                self.client.run_ws_command(
                     {
                         "type": "config/entity_registry/get_entries",
                         "entity_ids": chunk,
@@ -232,46 +227,25 @@ class EntitySearchMixin(_SearchBase):
         )
 
         failed_chunks = 0
-        for chunk, entries_resp in zip(chunks, responses, strict=True):
-            if isinstance(entries_resp, BaseException):
+        for chunk, entries in zip(chunks, responses, strict=True):
+            if isinstance(entries, BaseException):
                 failed_chunks += 1
                 logger.warning(
                     "alias_enrichment_failed: get_entries chunk of %d entities "
                     "raised (err=%r)",
                     len(chunk),
-                    entries_resp,
+                    entries,
                 )
                 continue
-            try:
-                if isinstance(entries_resp, dict) and entries_resp.get("success"):
-                    for eid, entry in (entries_resp.get("result", {}) or {}).items():
-                        if isinstance(entry, dict):
-                            # String entries only: HA serializes the
-                            # COMPUTED_NAME alias sentinel ("the computed
-                            # entity name is an alias") as null over the
-                            # websocket API; ingesting it would put None in
-                            # every downstream alias string op.
-                            aliases_map[eid] = [
-                                a
-                                for a in (entry.get("aliases") or [])
-                                if isinstance(a, str)
-                            ]
-                else:
-                    failed_chunks += 1
-                    logger.warning(
-                        "alias_enrichment_failed: get_entries returned non-success "
-                        "for a chunk of %d entities (resp=%r)",
-                        len(chunk),
-                        entries_resp,
-                    )
-            except (KeyError, TypeError, AttributeError) as alias_err:
-                failed_chunks += 1
-                logger.warning(
-                    "alias_enrichment_failed: malformed payload for a chunk of "
-                    "%d entities (err=%r)",
-                    len(chunk),
-                    alias_err,
-                )
+            for eid, entry in entries.items():
+                if entry is not None:
+                    # String entries only: HA serializes the COMPUTED_NAME
+                    # alias sentinel ("the computed entity name is an alias")
+                    # as null over the websocket API; ingesting it would put
+                    # None in every downstream alias string op.
+                    aliases_map[eid] = [
+                        a for a in entry["aliases"] if isinstance(a, str)
+                    ]
         warnings: list[str] = []
         if failed_chunks:
             warnings.append(
@@ -308,9 +282,7 @@ class EntitySearchMixin(_SearchBase):
             fetch_slots.append("states")
         if prefetched_registry is None:
             fetch_coros.append(
-                self.client.send_websocket_message(
-                    {"type": "config/entity_registry/list"}
-                )
+                self.client.run_ws_command({"type": "config/entity_registry/list"})
             )
             fetch_slots.append("registry")
         fetched = (
@@ -450,12 +422,10 @@ class EntitySearchMixin(_SearchBase):
             # Fetch all registries and states in parallel
             results = await asyncio.gather(
                 self.client.get_states(),
-                registry_list_reply(self.client, "area"),
-                self.client.send_websocket_message(
-                    {"type": "config/entity_registry/list"}
-                ),
-                device_list_reply(self.client),
-                registry_list_reply(self.client, "floor"),
+                registry_list_rows(self.client, "area"),
+                self.client.run_ws_command({"type": "config/entity_registry/list"}),
+                device_list_rows(self.client),
+                registry_list_rows(self.client, "floor"),
                 return_exceptions=True,
             )
 

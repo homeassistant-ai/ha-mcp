@@ -13,16 +13,21 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
-from pytest_homeassistant.common import async_capture_events
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockUser, async_capture_events
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.config import Settings
 from ha_mcp.tools import automation_runtime, ws_waiters
+from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._backup_core import backup_settings as backup_settings
+from .._command_faults import before_handling
 from .._config_dir_yaml import write_config_files
 from .._receipt_faults import lose_state_reads, on_receipt
 from .._tool_errors import error_of
@@ -344,6 +349,36 @@ async def test_enabled_and_run_actions_turn_on_before_running(
     assert result["enabled_applied"] is True
     assert result["actions_triggered"] is True
     assert order == ["on", "ran"]
+
+
+async def test_a_run_core_refuses_a_non_admin_after_enabled_landed_is_a_partial_success(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    second_client: HomeAssistantClient,
+    hass_admin_user: MockUser,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-admin's services go over WebSocket, where Core's refusal raises
+    with its code: the automation is on, so the call still succeeds."""
+    await morning_tools(hass, core_client, monkeypatch)
+    await turn_off_in_core(hass)
+    await hass.auth.async_update_user(hass_admin_user, group_ids=[GROUP_ID_USER])
+    assert await async_setup_component(hass, "auth", {})  # names the user's role
+    tools = AutomationConfigTools(second_client)
+
+    def refuse_trigger(msg: dict[str, Any]) -> None:
+        if msg["service"] == "trigger":
+            raise HomeAssistantError("trigger refused")
+
+    with before_handling(hass, "call_service", refuse_trigger):
+        result = await set_automation(
+            tools, entity_id=ENTITY_ID, enabled=True, run_actions=True, wait=False
+        )
+
+    assert state_of(hass) == "on"
+    assert result["enabled_applied"] is True
+    assert result["actions_triggered"] is False
+    assert any("trigger refused" in w for w in result["warnings"]), result
 
 
 async def test_run_lost_after_enabled_landed_is_a_partial_success(

@@ -14,6 +14,7 @@ from typing import Any
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -177,6 +178,7 @@ async def _apply_enabled_state(
     except (
         HomeAssistantAPIError,
         HomeAssistantAuthError,
+        HomeAssistantCommandError,
         HomeAssistantConnectionError,
     ) as exc:
         if response.get("action") in _STANDALONE_RUNTIME_ACTIONS:
@@ -220,6 +222,7 @@ async def _run_automation_actions(
     except (
         HomeAssistantAPIError,
         HomeAssistantAuthError,
+        HomeAssistantCommandError,
         HomeAssistantConnectionError,
     ) as exc:
         # With enabled in the same standalone call, the state change has

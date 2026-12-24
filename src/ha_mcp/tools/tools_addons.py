@@ -82,6 +82,7 @@ from .app_supervisor_calls import (
     _validate_supervisor_slug,
 )
 from .coercion import JSON_STRING_COERCION
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -99,17 +100,15 @@ async def _create_ingress_session(client: HomeAssistantClient, slug: str) -> str
     """Open an ingress session for this client's user. Core first checks that
     the user may open ``slug``'s panel; the session itself is the user's."""
     try:
-        response = await client.send_websocket_message(
+        payload = await client.run_ws_command(
             {"type": "supervisor/ingress/session", "slug": slug}
         )
-        if not response.get("success"):
-            raise HomeAssistantCommandError.from_reply(
-                response,
-                f"Core refused the ingress session for {slug}: {response.get('error')}",
-            )
-    except (HomeAssistantCommandError, HomeAssistantConnectionError) as exc:
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"Core refused the ingress session for {slug}", refusal, {"slug": slug}
+        )
+    except HomeAssistantConnectionError as exc:
         exception_to_structured_error(exc, context={"slug": slug})
-    payload = response.get("result")
     session = payload.get("session") if isinstance(payload, dict) else None
     if not isinstance(session, str) or not session:
         raise_tool_error(
@@ -1476,7 +1475,7 @@ class AddOnTools:
         """Write to the app's standard input through Core's ``hassio.app_stdin``,
         which judges the payload."""
         try:
-            reply = await self._client.send_websocket_message(
+            await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": "hassio",
@@ -1484,10 +1483,6 @@ class AddOnTools:
                     "service_data": {**(options or {}), "app": slug},
                 }
             )
-            if not reply.get("success"):
-                raise HomeAssistantCommandError.from_reply(
-                    reply, str(reply.get("error"))
-                )
         except (HomeAssistantCommandError, HomeAssistantCommandNotSent) as exc:
             exception_to_structured_error(exc, context={"slug": slug})
         except HomeAssistantConnectionError as exc:

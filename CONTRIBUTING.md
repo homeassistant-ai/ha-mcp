@@ -41,6 +41,7 @@ when preparing a PR's Testing section and reviewing its evidence.
 cp .env.example .env    # Edit with your HA details
 uv sync --group dev
 uv run lefthook install    # Install git hooks
+uv run playwright install chromium  # Browser for the viewport tests, skipped without it
 ```
 
 **Code quality:**

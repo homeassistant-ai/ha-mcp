@@ -73,10 +73,11 @@ def _register(
     assert entry.entity_id == entity_id
 
 
-async def _registry(client: HomeAssistantClient) -> dict[str, Any]:
-    reply = await client.send_websocket_message({"type": "config/entity_registry/list"})
-    assert reply["success"] is True
-    return reply
+async def _registry(client: HomeAssistantClient) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": "config/entity_registry/list"}
+    )
+    return rows
 
 
 def _assist_reads(send: AsyncMock) -> list[str]:
@@ -135,14 +136,13 @@ async def test_explicitly_exposed_entity_stays_visible_when_new_entities_are_not
     _register(entity_registry, "light.a")
     _register(entity_registry, "light.b")
     async_expose_entity(hass, "conversation", "light.a", True)
-    reply = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "homeassistant/expose_new_entities/set",
             "assistant": "conversation",
             "expose_new": False,
         }
     )
-    assert reply["success"] is True
 
     hidden, warnings = await load_hidden_set(
         await _registry(core_client), None, core_client
@@ -210,8 +210,8 @@ async def test_entity_allowlist_skips_the_assist_reads(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=core_client.run_ws_command),
     ) as send:
         hidden, warnings = await load_hidden_set(registry, None, core_client)
 
@@ -232,12 +232,12 @@ async def test_area_allowlist_with_empty_registry_still_applies_assist(
     hass.states.async_set("sensor.hidden", "1")
     async_expose_entity(hass, "conversation", "sensor.exposed", True)
     registry = await _registry(core_client)
-    assert registry["result"] == []
+    assert registry == []
 
     with patch.object(
         core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=core_client.run_ws_command),
     ) as send:
         hidden, warnings = await load_hidden_set(
             registry, await core_client.get_states(), core_client
@@ -261,7 +261,7 @@ async def test_unanswered_assist_reads_skip_only_that_dimension(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         side_effect=HomeAssistantConnectionError("ws down"),
     ):
         hidden, warnings = await load_hidden_set(registry, None, core_client)
@@ -283,7 +283,7 @@ async def test_unanswered_assist_reads_fail_closed_in_strict_mode(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             side_effect=HomeAssistantConnectionError("ws down"),
         ),
         pytest.raises(VisibilityDataUnavailable, match="Assist exposure data"),
@@ -305,7 +305,7 @@ async def test_strict_entity_allowlist_does_not_need_assist(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         side_effect=HomeAssistantConnectionError("ws down"),
     ) as send:
         hidden, warnings = await load_hidden_set(

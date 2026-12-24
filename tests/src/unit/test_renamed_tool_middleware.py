@@ -460,7 +460,7 @@ async def test_no_answer_to_the_assistant_check_is_a_structured_error(
 ) -> None:
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
     )
 

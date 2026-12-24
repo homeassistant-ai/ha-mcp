@@ -16,12 +16,14 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.utils.registry_update_lock import registry_update_lock
 
+from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from .._entity_registry_core import assert_cores_refusal as assert_cores_refusal
 from .._entity_registry_core import (
     assert_default_suggestions as assert_default_suggestions,
@@ -30,7 +32,7 @@ from .._entity_registry_core import core_client as core_client
 from .._entity_registry_core import device_entity as device_entity
 from .._entity_registry_core import lamp as lamp
 from .._entity_registry_core import sent_types as sent_types
-from .._tool_errors import error_of
+from .._tool_errors import error_of, rejected_call_body
 
 
 async def test_auto_takes_the_id_core_generates(
@@ -214,6 +216,66 @@ async def test_main_entity_keeps_an_area_core_left_on_it(
     assert result["updates"] == ["already the main entity"]
 
 
+@pytest.mark.parametrize("change", [{"aliases": ["Desk"]}, {"labels": []}])
+async def test_a_change_to_an_unknown_entity_is_coded_like_a_read_of_it(
+    hass: HomeAssistant, core_client: HomeAssistantClient, change: dict[str, Any]
+) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    tools = EntityTools(core_client)
+
+    read = await rejected_call_body(tools.ha_get_entity(entity_id="light.nope"))
+    written = await rejected_call_body(
+        tools.ha_set_entity(entity_id="light.nope", **change)
+    )
+
+    assert written["error"]["code"] == read["error"]["code"] == "ENTITY_NOT_FOUND"
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["refused", "dropped"])
+async def test_a_failed_device_rename_keeps_the_saved_entity_change(
+    hass: HomeAssistant, core_client: HomeAssistantClient, answered: bool
+) -> None:
+    """The entity change is stored: reported as a failure, it would be
+    repeated against an entity that has moved on."""
+    entry = device_entity(hass, "Dawn")
+    command = "config/device_registry/update"
+    fault = (
+        registry_lookup_failing(hass, command)
+        if answered
+        else dropped_on(hass, command, await pooled_socket(core_client))
+    )
+
+    with fault:
+        result = await EntityTools(core_client).ha_set_entity(
+            entity_id=entry.entity_id, name="Dawn time", new_device_name="Sun"
+        )
+
+    stored = er.async_get(hass).async_get(entry.entity_id)
+    assert stored is not None and stored.name == "Dawn time"
+    [warning] = [w for w in result["warnings"] if "device rename" in w]
+    assert ("may have been applied" in warning) is not answered
+
+
+async def test_options_without_an_answer_say_what_was_already_saved(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    entry = device_entity(hass, "Dawn")
+    socket = await pooled_socket(core_client)
+
+    with dropped_on(hass, "config/entity_registry/update", socket, after=1):
+        body = await rejected_call_body(
+            EntityTools(core_client).ha_set_entity(
+                entity_id=entry.entity_id,
+                name="Dawn time",
+                options={"conversation": {"should_expose": True}},
+            )
+        )
+
+    assert body["write_outcome_unknown"] is True
+    assert body["partial"] is True
+    assert body["updates_applied"]
+
+
 async def test_main_entity_on_an_unknown_entity_is_not_found(
     core_client: HomeAssistantClient, sent: AsyncMock
 ) -> None:
@@ -298,13 +360,13 @@ async def test_get_entity_serves_cores_full_entry(
     bulk = (await tools.ha_get_entity(entity_id=[lamp, lamp]))["entity_entries"]
     resolved = (await tools.ha_get_entity(unique_id="lamp"))["entity_entries"]
 
-    core = await core_client.send_websocket_message(
+    core = await core_client.run_ws_command(
         {"type": "config/entity_registry/get", "entity_id": lamp}
     )
     for entry in (single, bulk[0], resolved[0]):
         # Every field of Core's entry, value for value; enrichment is additive.
-        assert entry.items() >= core["result"].items()
-        assert entry.keys() - core["result"].keys() <= {
+        assert entry.items() >= core.items()
+        assert entry.keys() - core.keys() <= {
             "effective_area_id",
             "area",
             "floor",

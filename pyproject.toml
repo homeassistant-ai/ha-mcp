@@ -565,6 +565,7 @@ dev = [
     "zha-quirks==2.5.1",
     "zwave-js-server-python==0.75.0",
     # core-integration-pins:end
+    "playwright>=1.66.1",
 ]
 
 [tool.uv]

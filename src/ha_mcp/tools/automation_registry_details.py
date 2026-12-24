@@ -17,6 +17,7 @@ from typing import Any
 
 from ..client.rest_client import HomeAssistantError
 from .config_write_helpers import fetch_registry_entry
+from .helpers import read_or_warn
 from .util_helpers import search_related
 
 REFERENCES_NEED_COMPONENT = (
@@ -97,16 +98,17 @@ async def repair_validation(
 ) -> dict[str, Any] | None:
     """Core's validation verdict from the repair issue it raises for a failed load."""
     try:
-        result = await client.send_websocket_message({"type": "repairs/list_issues"})
+        repairs = await read_or_warn(
+            client.run_ws_command({"type": "repairs/list_issues"}),
+            {"issues": []},
+            warnings,
+            f"{entity_id}'s validation status",
+        )
     except HomeAssistantError as e:
         warnings.append(f"validation status unavailable: {e}")
         return None
-    if not result.get("success"):
-        reason = result.get("error") or "request failed"
-        warnings.append(f"validation status unavailable: {reason}")
-        return None
     prefix = f"{entity_id}_validation_"
-    for issue in (result.get("result") or {}).get("issues") or []:
+    for issue in repairs["issues"]:
         issue_id = issue.get("issue_id")
         if (
             issue.get("domain") != domain

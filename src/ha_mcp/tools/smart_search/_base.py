@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ...client.rest_client import HomeAssistantClient
+from ..core_refusals import failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +29,7 @@ class _SearchBase:
     def _extract_registry_list(
         result: Any, label: str, warnings: list[str] | None = None
     ) -> list[dict[str, Any]]:
-        """Unwrap a WS registry-list result, returning ``[]`` on error/failure.
+        """The rows of a gathered registry read, ``[]`` when it raised instead.
 
         Every caller treats missing registry data as non-fatal rather than
         raising: the overview degrades its area enrichment, and the area
@@ -37,30 +38,13 @@ class _SearchBase:
         naming what was unavailable and why, so a thinner answer is
         distinguishable from a genuinely empty registry (#1947).
         """
-        cause: str | None = None
-        registry: list[dict[str, Any]] = []
+        if isinstance(result, list):
+            return result
         if isinstance(result, Exception):
             logger.debug(f"Could not fetch {label}: {result}")
-            cause = str(result) or type(result).__name__
-        elif isinstance(result, dict) and result.get("success"):
-            # No default for a missing key: a legitimate empty registry is
-            # "result": [], so an absent result is a malformed envelope and
-            # must degrade loudly, not read as available-and-empty.
-            payload = result.get("result")
-            if isinstance(payload, list):
-                registry = payload
-            elif payload is None and "result" not in result:
-                cause = "malformed result payload: result key missing"
-            else:
-                cause = (
-                    "malformed result payload: expected list, "
-                    f"got {type(payload).__name__}"
-                )
-        elif isinstance(result, dict):
-            cause = str(result.get("error") or "request failed")
+            cause = failure_text(result) or type(result).__name__
         else:
             cause = f"unexpected response type: {type(result).__name__}"
-
-        if cause is not None and warnings is not None:
+        if warnings is not None:
             warnings.append(f"{label} unavailable: {cause}")
-        return registry
+        return []

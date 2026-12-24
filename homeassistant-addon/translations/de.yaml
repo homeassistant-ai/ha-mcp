@@ -81,34 +81,49 @@ configuration:
       einen Neustart, um wirksam zu werden.
   redact_secrets:
     name: Geheimnisse schwärzen
-    description: 'Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
+    description: 'Entfernt Geheimnisse aus Tool-Antworten, bevor sie den KI-Assistenten
       erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
-      „Ist diese Anmeldeinformation konfiguriert?“ beantwortet bleiben kann): App-Optionen
-      (Add-on-Optionen) und Integrationsfelder, die als Passwörter markiert sind,
-      private Schlüssel in App-Optionen, die unten aufgeführten App-Optionen, Webhook-IDs
-      und der Verschlüsselungsschlüssel für Home-Assistant-Backups. Wenn der Supervisor
-      die Optionen einer App ablehnt, zitiert seine Nachricht alle davon; sie werden
-      als Ganzes ersetzt, einschließlich Optionen, die kein Geheimnis sind. Es werden
-      keine anderen Geheimnisse erkannt. Integrationsoptionen, die keine Geheimnisse
-      sind, können ebenfalls ersetzt werden, mit einer Warnung in der Antwort, wenn
-      das Formular, das die Passwortfelder markiert, nicht im Voraus gelesen werden
-      kann. Ein auf diese Weise bereinigtes Passwort oder ein bereinigter Schlüssel
-      wird ebenfalls aus jeder späteren Werkzeugantwort entfernt (Werte, die kürzer
-      als 6 Zeichen sind, werden übersprungen, da das Ersetzen winziger Fragmente
-      eine nicht zusammenhängende Ausgabe beschädigen würde). Direkte Dateizugriffswerkzeuge
-      respektieren "Geheimnisse schwärzen" oder die Entitätssichtbarkeit möglicherweise
-      nicht konsistent, da sie als Werkzeuge im Ausbruchs-Stil gelten. Ein Dateilesevorgang
-      gibt den Dateitext so zurück, wie er gespeichert ist, einschließlich Webhook-IDs,
-      abzüglich der Passwörter und Schlüssel, die der Server bereits bereinigt hat.
-      Standardmäßig aus.'
+      "ist diese Zugangsangabe konfiguriert?" beantwortet werden kann): Add-On-Optionen
+      und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
+      in Add-On-Optionen, die unten aufgeführten Namen, Webhook-IDs, der Verschlüsselungsschlüssel
+      für Home Assistant-Backups sowie der Standardcode eines Schlosses oder Alarmanlagen-Panels.
+      Wenn der Supervisor die Optionen eines Add-Ons ablehnt, zitiert dessen Nachricht
+      alle davon; sie werden als Ganzes ersetzt, einschließlich nicht geheimer Optionen.
+      Es werden keine anderen Geheimnisse erkannt. Diese werden immer entfernt, solange
+      diese Einstellung aktiv ist; die Liste unten ergänzt sie nur. Integrationsoptionen,
+      die keine Geheimnisse sind, können ebenfalls ersetzt werden, mit einer Warnung
+      in der Antwort, wenn das Formular, das die Passwortfelder markiert, nicht im
+      Voraus gelesen werden kann. Ein auf diese Weise bereinigtes Passwort oder ein
+      bereinigter Schlüssel (jedoch keine Webhook-ID und kein Code) wird zudem aus
+      jeder späteren Tool-Antwort entfernt (Werte, die kürzer als 6 Zeichen sind,
+      werden übersprungen, da das Ersetzen winziger Fragmente zusammenhängende Ausgaben
+      beschädigen würde). Tools für direkten Dateizugriff respektieren "Geheimnisse
+      schwärzen" oder die Sichtbarkeit von Entitäten möglicherweise nicht konsistent,
+      da sie als Tools im Notausstiegs-Stil gelten. Ein Dateilesevorgang gibt den
+      Dateitext im gespeicherten Zustand zurück, einschließlich Webhook-IDs, abzüglich
+      der Passwörter und Schlüssel, die der Server bereits bereinigt hat. Standardmäßig
+      aus.'
   redact_app_option_keys:
-    name: Zusätzliche App-Optionsschlüssel zum Schwärzen
-    description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
-      deren Schema ein Geheimnis im Klartext speichert (zum Beispiel backup_password).
-      Trenne Namen mit Kommas oder Zeilenumbrüchen. Ein Name gilt für jede App; schreibe
-      app_slug:name, um ihn auf eine App zu beschränken. Das Benennen einer Optionsgruppe
-      deckt jede Option darin ab. Wird nur verwendet, wenn Geheimnisse schwärzen aktiv
-      ist. Standardmäßig leer.
+    name: Zusätzliche Namen zum Bereinigen
+    description: 'Namen zum Bereinigen, getrennt durch Kommas oder neue Zeilen. Ein
+      Name ist eine Add-On-Option, die wie ein Passwortfeld bereinigt werden soll
+      (bei Add-Ons, deren Schema ein Geheimnis als Klartext speichert, zum Beispiel
+      backup_password), sowie ein Feld jeder Tool-Antwort (zum Beispiel access_token).
+      Schreibe app:name nur für Add-On-Optionen, app_slug:name für ein Add-On oder
+      entity_id:name (zum Beispiel camera.front_door:access_token) für eine Entität:
+      Dies gilt dort, wo eine Antwort das Feld innerhalb des Datensatzes dieser Entität
+      enthält; eine Antwort, die es in einer anderen Form enthält, behält es. Nur
+      das aufgeführte Feld wird ersetzt: derselbe Wert in einem anderen Feld, wie
+      etwa das Token im entity_picture einer Kamera, bleibt lesbar, es sei denn, dieses
+      Feld ist ebenfalls aufgeführt. Ein Feld in Texten, wie etwa dem Inhalt einer
+      YAML-Datei, wird nicht abgeglichen. Solange die Liste ein Feld benennt, wird
+      ein Schreibvorgang, der eine Bereinigungsmarkierung zurücksendet, abgelehnt,
+      sodass ein bereinigter Wert niemals über den echten geschrieben wird; nimm das
+      Feld von der Liste und lies es erneut, um es zu beschreiben. Die Benennung einer
+      Optionsgruppe umfasst jede Option darin. Diese Liste ergänzt nur die integrierten
+      Bereinigungen, die hier nicht ausgeschaltet werden können. Bereinigt nur, solange
+      Geheimnisse schwärzen aktiv ist; die Ablehnung eines solchen Schreibvorgangs
+      gilt immer dann, wenn ein Feld aufgelistet ist. Standardmäßig leer.'
   legacy_component_fallback:
     name: Fallback auf veraltete Komponente
     description: Nutze die begrenzten Funktionen, die ohne ha_mcp_tools verfügbar
@@ -176,13 +191,14 @@ configuration:
       der Einstellungen vornimmt, bleiben verfügbar.
   backup_read_only:
     name: Backup-Verwaltung schreibgeschützt machen
-    description: Erlaube KI-Assistenten, Bearbeitungs-Backups aufzulisten, anzuzeigen
-      und zu vergleichen sowie vollständige HA-Schnappschüsse aufzulisten, wenn Schnappschuss-Aktionen
-      aktiviert sind. Blockiere das manuelle Erstellen, Wiederherstellen (einschließlich
-      Bearbeitungs-Wiederherstellungen) und Löschen von Backups, einschließlich der
-      entsprechenden Backup-Dienste und Befehle in ha_call_service. Automatische Backups
-      vor Bearbeitungen laufen weiter. Die Backup-Aktionen, die eine Person in der
-      Weboberfläche der Einstellungen vornimmt, bleiben verfügbar.
+    description: Erlaubt KI-Assistenten, Backups aufzulisten, anzuzeigen und Diff-Änderungen
+      daran vorzunehmen sowie vollständige HA-Snapshots aufzulisten, wenn Snapshot-Aktionen
+      aktiviert sind. Blockiert das manuelle Erstellen, Wiederherstellen (einschließlich
+      Bearbeitungswiederherstellungen), Löschen von Backups sowie Änderungen an den
+      Backup-Einstellungen von Home Assistant, einschließlich der entsprechenden Backup-Dienste
+      und Befehle in ha_call_service. Automatische Backups vor Bearbeitungen werden
+      weiterhin erstellt. Die Backup-Aktionen, die eine Person in der Web-Einstellungsoberfläche
+      ausführt, bleiben verfügbar.
   enable_settings_transfer_actions:
     name: Erlaube ha_manage_backup das Exportieren und Importieren von Einstellungen
     description: Erlaube KI-Assistenten, die Einstellungsdatei dieses Servers herunterzuladen
@@ -197,11 +213,13 @@ configuration:
       nachdem ein KI-Assistent diese importiert hat.
   enable_snapshot_delete:
     name: Snapshot-Löschung erlauben
-    description: Erlaube ha_manage_backup das Löschen vollständiger Home Assistant-Schnappschüsse.
-      Ein Schnappschuss ist möglicherweise der letzte Ausweg nach einer fehlerhaften
-      Änderung, daher muss eine Person dies aktivieren. Geplante Backups, der neueste
-      Schnappschuss und Schnappschüsse, die jünger als das Mindestalter sind, bleiben
-      geschützt.
+    description: Erlaubt es ha_manage_backup, vollständige Home Assistant-Snapshots
+      zu löschen. Ein Snapshot ist möglicherweise der letzte Ausweg nach einer fehlerhaften
+      Änderung, daher muss diese Option von einer Person aktiviert werden. Geplante
+      Backups, der neueste Snapshot und Snapshots, die jünger als das Mindestalter
+      sind, bleiben geschützt. Dies erlaubt auch, die Anzahl der von Home Assistant
+      aufbewahrten Backups oder die Aufbewahrungsdauer zu ändern; Home Assistant löscht
+      diejenigen, die nicht mehr aufbewahrt werden, einschließlich geplanter Backups.
   snapshot_delete_min_age_days:
     name: Mindestalter des Snapshots zum Löschen (Tage)
     description: Wie alt ein Schnappschuss in Tagen sein muss, bevor er gelöscht werden

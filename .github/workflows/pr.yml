@@ -579,6 +579,11 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Install Chromium for viewport regression tests
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: "0"
+      run: uv run --no-sync playwright install --with-deps chromium
+
     - name: Install JS test dependencies (jsdom, esbuild)
       # `npm ci` enforces package-lock.json — same reproducibility
       # discipline as uv.lock on the Python side. setup-node caches npm's
@@ -594,6 +599,7 @@ jobs:
       # `logical` uses all 4 CPUs.
       env:
         UNIT_TEST_SHARD: ${{ matrix.shard }}
+        PLAYWRIGHT_BROWSERS_PATH: "0"
       run: uv run pytest tests/src/unit/ -n logical --dist worksteal --tb=short -v
 
     - name: Run BAT runner tests
@@ -789,12 +795,19 @@ jobs:
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Install Chromium for viewport regression tests
+      if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
+      env:
+        PLAYWRIGHT_BROWSERS_PATH: "0"
+      run: uv run --no-sync playwright install --with-deps chromium
+
     - name: Run unit tests on the beta Core
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
       env:
         # Tells the pin-sync tests that the Core differs from the pin on purpose.
         BETA_CORE: ${{ steps.beta.outputs.version }}
         UNIT_TEST_SHARD: ${{ matrix.shard }}
+        PLAYWRIGHT_BROWSERS_PATH: "0"
       run: uv run --no-sync pytest tests/src/unit/ -n logical --dist worksteal --tb=short -q -rf
 
     - name: Run app tests on the beta Core

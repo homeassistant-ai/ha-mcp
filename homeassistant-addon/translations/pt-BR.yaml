@@ -82,33 +82,47 @@ configuration:
       Desativado por padrão. Requer reinício para ter efeito.
   redact_secrets:
     name: Ocultar Segredos
-    description: 'Oculta segredos das respostas de ferramentas antes que cheguem ao
-      assistente de IA. Eles são substituídos por um marcador de definidos/vazios
+    description: 'Oculta segredos nas respostas das ferramentas antes que elas cheguem
+      ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios
       (para que "esta credencial está configurada?" continue respondível): opções
-      do aplicativo (add-on) e campos de integração marcados como senhas, chaves privadas
-      em opções do aplicativo, os nomes de opções do aplicativo listados abaixo, IDs
-      de webhook e a chave de criptografia de backup do Home Assistant. Quando o Supervisor
-      recusa as opções de um aplicativo, a mensagem dele cita todas elas; elas são
-      substituídas por inteiro, incluindo as opções que não são segredo. Nenhum outro
-      segredo é detectado. Opções de integração que não são segredos também podem
-      ser substituídas, com um aviso na resposta, quando o formulário que marca os
-      campos de senha não puder ser lido com antecedência. Uma senha ou chave ocultada
-      dessa forma também é removida de todas as respostas de ferramentas posteriores
-      (valores com menos de 6 caracteres são ignorados, pois substituir fragmentos
-      minúsculos corromperia saídas não relacionadas). Ferramentas de acesso direto
-      a arquivos podem não respeitar "Ocultar Segredos" ou a visibilidade de entidades
-      de forma consistente, pois são consideradas ferramentas no estilo de válvula
-      de escape. Uma leitura de arquivo retorna o texto do arquivo conforme armazenado,
+      de app (add-on) e campos de integração marcados como senhas, chaves privadas
+      em opções de app, os nomes listados abaixo, IDs de webhook, a chave de criptografia
+      de backup do Home Assistant e o código padrão de uma fechadura ou painel de
+      alarme. Quando o Supervisor recusa as opções de um app, a mensagem dele cita
+      todas elas; elas são substituídas por completo, incluindo opções que não são
+      segredos. Nenhum outro segredo é detectado. Eles são sempre ocultados enquanto
+      esta configuração estiver ativada; a lista abaixo apenas os complementa. Opções
+      de integração que não são segredos também podem ser substituídas, com um aviso
+      na resposta, quando o formulário que marca os campos de senha não puder ser
+      lido com antecedência. Uma senha ou chave ocultada dessa forma, embora não seja
+      um ID de webhook ou um código, também é removida de todas as respostas de ferramentas
+      posteriores (valores com menos de 6 caracteres são ignorados, pois substituir
+      fragmentos minúsculos corromperia saídas não relacionadas). Ferramentas de acesso
+      direto a arquivos podem não respeitar "Ocultar Segredos" ou a visibilidade de
+      entidades de forma consistente, pois são consideradas ferramentas estilo válvula
+      de escape. A leitura de um arquivo retorna o texto do arquivo como armazenado,
       incluindo IDs de webhook, menos as senhas e chaves que o servidor já ocultou.
       Desativado por padrão.'
   redact_app_option_keys:
-    name: Chaves de opção de aplicativo extras para ocultar
-    description: Nomes de opções de aplicativo (add-on) para ocultar, como campos
-      de senha, para aplicativos cujo esquema armazena um segredo como texto simples
-      (por exemplo, backup_password). Separe os nomes com vírgulas ou novas linhas.
-      Um nome se aplica a cada aplicativo; escreva app_slug:name para limitá-lo a
-      um aplicativo. Nomear um grupo de opções cobre todas as opções nele. Usado apenas
-      enquanto Ocultar Segredos estiver ativado. Vazio por padrão.
+    name: Nomes extras para ocultar
+    description: 'Nomes para ocultar, separados por vírgulas ou novas linhas. Um nome
+      é uma opção de app (add-on) para ocultar como um campo de senha, para apps cujo
+      esquema armazena um segredo como texto simples (por exemplo, backup_password),
+      e também um campo de qualquer resposta de ferramenta (por exemplo, access_token).
+      Escreva app:name apenas para opções de app, app_slug:name para um app ou entity_id:name
+      (por exemplo, camera.front_door:access_token) para uma entidade: isso se aplica
+      quando uma resposta contém o campo dentro do próprio registro da entidade, e
+      uma resposta que o contém em outro formato o mantém. Apenas o campo listado
+      é substituído: o mesmo valor em outro campo, como o token no entity_picture
+      de uma câmera, permanece legível, a menos que esse campo também esteja listado.
+      Um campo dentro de texto, como o conteúdo de um arquivo YAML, não é correspondido.
+      Enquanto a lista nomear um campo, uma gravação que envie um marcador de ocultação
+      de volta será recusada, de modo que um valor ocultado nunca seja salvo por cima
+      do real; para gravar o campo, remova-o da lista e leia-o novamente. Nomear um
+      grupo de opções abrange todas as opções nele contidas. Esta lista apenas complementa
+      as ocultações integradas, que não podem ser desativadas aqui. Oculta apenas
+      enquanto Ocultar Segredos estiver ativado; a recusa de tal gravação se aplica
+      sempre que um campo for listado. Vazio por padrão.'
   legacy_component_fallback:
     name: Fallback de componente legado
     description: Use os recursos limitados disponíveis sem ha_mcp_tools se o componente
@@ -179,11 +193,11 @@ configuration:
     name: Tornar o gerenciamento de backup somente leitura
     description: Permite que assistentes de IA listem, visualizem e comparem edições
       de backups, além de listar snapshots completos do HA quando as ações de snapshot
-      estiverem ativadas. Bloqueia a criação, restauração (incluindo restaurações
-      de edição) e exclusão manual de backups, incluindo os serviços e comandos de
-      backup equivalentes em ha_call_service. Backups automáticos pré-edição continuam
-      funcionando. As ações de backup realizadas por uma pessoa na interface de configurações
-      web continuam disponíveis.
+      estiverem ativadas. Bloqueia a criação, restauração manual (incluindo restaurações
+      de edição), exclusão e alterações nas configurações de backup do Home Assistant,
+      incluindo os serviços e comandos de backup equivalentes em ha_call_service.
+      Os backups automáticos pré-edição continuam. As ações de backup realizadas por
+      uma pessoa na interface de configurações web continuam disponíveis.
   enable_settings_transfer_actions:
     name: Permitir que ha_manage_backup exporte e importe configurações
     description: Permite que assistentes de IA baixem o arquivo de configurações deste
@@ -198,10 +212,13 @@ configuration:
       por um assistente de IA.
   enable_snapshot_delete:
     name: Permitir exclusão de instantâneos
-    description: Permitir que ha_manage_backup exclua instantâneos completos do Home
-      Assistant. Um instantâneo pode ser a última forma de reverter uma alteração
-      equivocada, portanto, uma pessoa deve ativar isso. Backups agendados, o instantâneo
-      mais recente e instantâneos mais recentes que a idade mínima permanecem protegidos.
+    description: Permite que ha_manage_backup exclua snapshots completos do Home Assistant.
+      Um snapshot pode ser a última forma de recuperação após uma alteração incorreta,
+      portanto, uma pessoa deve ativar esta opção. Backups agendados, o snapshot mais
+      recente e snapshots mais recentes que a idade mínima permanecem protegidos.
+      Isso também permite alterar quantos backups o Home Assistant mantém ou por quanto
+      tempo; o Home Assistant exclui aqueles que não são mais mantidos, incluindo
+      backups agendados.
   snapshot_delete_min_age_days:
     name: Idade mínima do instantâneo para exclusão (dias)
     description: Quantos dias um instantâneo deve ter antes de poder ser excluído.

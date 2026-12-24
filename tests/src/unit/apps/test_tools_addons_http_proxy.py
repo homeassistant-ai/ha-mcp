@@ -21,8 +21,10 @@ from aiohasupervisor.models import AddonState
 from aiohasupervisor.models.ingress import Session
 from homeassistant.core import HomeAssistant
 
+from ha_mcp.client.rest_client import HomeAssistantCommandError
 from ha_mcp.redaction import REDACTED_SET
 
+from .._command_faults import registry_lookup_failing
 from .._core_client import free_port
 from .._core_client import routed_client as routed_client
 from .._tool_errors import rejected_call_body
@@ -107,6 +109,24 @@ class TestTheRoute:
         )
         assert "Authorization" not in seen.headers
         assert SESSION in bridge_route.supervisor.requests
+
+    async def test_inside_the_app_a_refused_request_carries_cores_code(
+        self, hass: HomeAssistant, bridge_route: Route
+    ) -> None:
+        bridge_route.supervisor.running()
+        command = "ha_mcp_tools/app_ingress"
+
+        with registry_lookup_failing(hass, command):
+            with pytest.raises(HomeAssistantCommandError) as refused:
+                await bridge_route.client.run_ws_command(
+                    {"type": command, "slug": SLUG, "path": "/x", "timeout": 5}
+                )
+            body = await rejected_call_body(
+                manage(bridge_route.client, slug=SLUG, path="/x")
+            )
+
+        assert body["ha_error_code"] == refused.value.code
+        assert body["slug"] == SLUG
 
     async def test_inside_the_app_a_chunked_answer_arrives_whole(
         self, bridge_route: Route
