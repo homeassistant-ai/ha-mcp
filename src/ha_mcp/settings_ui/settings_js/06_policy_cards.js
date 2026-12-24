@@ -40,7 +40,7 @@ function paintSettingsNotice({settings_file_error: message, warnings}) {
   else if (warnings) text = t(
     'notice.app_options_unread',
     {},
-    'The saved app (add-on) options could not be read. Switches with a dash may be on or off, and numbers are the ones from the last start. Reload the page to try again.'
+    'The saved app (add-on) options could not be read. Switches with a dash may be on or off, and numbers may be the ones from the last start. Reload the page to try again.'
   );
   notice.classList.toggle('show', !!text);
   notice.textContent = text;

@@ -346,7 +346,7 @@ function renderFeatureFlags(flags) {
           if (!saved) return;
           const betaOn = isMaster && input.checked;
           // The policies apply right away, so the other tabs have to follow. With
-          // the master off, the server reports the flags below it as off.
+          // the master off, the flags below it read as off outside the app.
           if (betaOn || fieldName === 'enable_tool_security_policies') loadPolicyState();
           // The paths could not be read before; an editor keeps its text.
           if ((betaOn || (fieldName === 'enable_filesystem_tools' && input.checked))
