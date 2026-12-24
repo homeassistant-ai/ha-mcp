@@ -112,8 +112,8 @@ class TestDashboardFilename:
         self, edit_yaml: EditYaml, filename: str
     ) -> None:
         err = await self._error(edit_yaml, filename)
-        assert err is not None, f"{filename} should be rejected"
-        assert "dashboards" in err
+        # Not the edited file, configuration.yaml, which may be written.
+        assert err is not None and err.startswith("filename: ")
 
     async def test_a_path_added_in_the_permissions_holds_a_dashboard_file(
         self, hass: HomeAssistant, tmp_path: Path

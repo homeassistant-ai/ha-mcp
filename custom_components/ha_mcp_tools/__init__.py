@@ -1857,7 +1857,7 @@ async def _edit_refusal(
         if not plain:
             return "A YAML dashboard's keys and filename must be plain text, not tags."
         if filename is not None and (denied := _write_denied(hass, filename)):
-            return denied
+            return f"filename: {denied}"
     return await core_refusal(
         hass, kind, action, path_parts[0], target_file, new_content
     )

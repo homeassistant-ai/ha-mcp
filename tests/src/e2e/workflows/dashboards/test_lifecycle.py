@@ -266,9 +266,8 @@ class TestDashboardLifecycle:
                     "config": own,
                     "config_hash": read["config_hash"],
                 }
-                await mcp.call_tool_failure(
-                    "ha_config_set_dashboard", edit, expected_error="take_control"
-                )
+                notice = await mcp.call_tool_failure("ha_config_set_dashboard", edit)
+                assert "take_control" in notice["error"]["suggestion"]
                 await mcp.call_tool_success(
                     "ha_config_set_dashboard", {**edit, "take_control": True}
                 )
