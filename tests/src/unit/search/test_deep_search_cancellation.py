@@ -67,7 +67,7 @@ async def test_dashboard_cancellation_propagates(
     ``CancelledError`` is a ``BaseException`` — so it reaches the caller.
     """
     assert await async_setup_component(hass, "lovelace", {})
-    created = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "dash-a",
@@ -75,7 +75,6 @@ async def test_dashboard_cancellation_propagates(
             "mode": "storage",
         }
     )
-    assert created["success"] is True
     tools = SmartSearchTools(client=core_client)
     one_cancelled = _cancel_second(tools.search_one_dashboard)
 

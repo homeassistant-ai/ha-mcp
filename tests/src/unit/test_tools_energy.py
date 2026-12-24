@@ -51,16 +51,13 @@ async def _set_up_energy(
 
 
 async def _core_prefs(client: HomeAssistantClient) -> dict[str, Any]:
-    reply = await client.send_websocket_message({"type": "energy/get_prefs"})
-    assert reply["success"], reply
-    prefs: dict[str, Any] = reply["result"]
+    prefs: dict[str, Any] = await client.run_ws_command({"type": "energy/get_prefs"})
     return prefs
 
 
 async def _save_elsewhere(client: HomeAssistantClient, **prefs: Any) -> None:
     """Another client saves preferences directly in Core."""
-    reply = await client.send_websocket_message({"type": "energy/save_prefs", **prefs})
-    assert reply["success"], reply
+    await client.run_ws_command({"type": "energy/save_prefs", **prefs})
 
 
 def _sent(spy: AsyncMock, command: str) -> list[dict[str, Any]]:

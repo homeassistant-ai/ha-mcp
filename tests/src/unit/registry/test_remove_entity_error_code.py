@@ -183,9 +183,9 @@ async def test_unsent_removal_mid_run_lists_only_the_ids_not_removed(
 
 
 async def test_timed_out_removal_is_reported_as_a_timeout(tools: EntityTools) -> None:
-    """send_websocket_message raises a connection error from the command
-    timeout; the per-id error names it as a timeout by that cause, whatever
-    the timeout's text says."""
+    """run_ws_command raises a connection error from the command timeout; the
+    per-id error names it as a timeout by that cause, whatever the timeout's
+    text says."""
     # No wait at all: Core's reply cannot arrive before the deadline.
     with patch.object(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 0):
         result = await tools.ha_remove_entity(entity_id=["sensor.a", "sensor.b"])

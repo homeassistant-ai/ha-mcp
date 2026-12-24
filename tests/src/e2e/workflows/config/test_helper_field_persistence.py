@@ -716,7 +716,7 @@ async def icon_zone(
     zone gets its own name: Core keeps a removed zone's registry entry, icon
     included, and gives it back to a zone created again under the same id.
     """
-    created = await ha_client.send_websocket_message(
+    created = await ha_client.run_ws_command(
         {
             "type": "zone/create",
             "name": f"E2E Zone Icon Test {uuid.uuid4().hex[:8]}",
@@ -725,7 +725,7 @@ async def icon_zone(
             "longitude": -74.0060,
         }
     )
-    zone_id = (created.get("result") or {}).get("id")
+    zone_id = created.get("id")
     try:
         assert zone_id, f"Missing zone id: {created}"
         async with MCPAssertions(mcp_client) as mcp:
@@ -740,10 +740,8 @@ async def icon_zone(
 
 async def _stored_icon(ha_client: Any, zone_id: str) -> str | None:
     """The icon in the stored zone, read from Core's zone/list."""
-    listed = await ha_client.send_websocket_message({"type": "zone/list"})
-    zone: dict[str, Any] = next(
-        (z for z in listed.get("result") or [] if z.get("id") == zone_id), {}
-    )
+    listed = await ha_client.run_ws_command({"type": "zone/list"})
+    zone: dict[str, Any] = next((z for z in listed if z.get("id") == zone_id), {})
     return zone.get("icon")
 
 

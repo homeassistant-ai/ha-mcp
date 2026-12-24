@@ -44,16 +44,14 @@ def fresh_name() -> str:
 async def stored_item(
     client: HomeAssistantClient, helper_type: str, item_id: str
 ) -> Any:
-    listed = await client.send_websocket_message({"type": f"{helper_type}/list"})
-    assert listed["success"], listed
-    return next(i for i in listed["result"] if i["id"] == item_id)
+    listed = await client.run_ws_command({"type": f"{helper_type}/list"})
+    return next(i for i in listed if i["id"] == item_id)
 
 
 async def create_item(
     client: HomeAssistantClient, helper_type: str, fields: dict[str, Any]
 ) -> str:
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": f"{helper_type}/create", "name": fresh_name(), **fields}
     )
-    assert created["success"], created
-    return str(created["result"]["id"])
+    return str(created["id"])

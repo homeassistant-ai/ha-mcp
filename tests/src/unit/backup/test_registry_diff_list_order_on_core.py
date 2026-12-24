@@ -419,15 +419,15 @@ async def test_a_helper_diff_reports_options_in_another_order(
     order, and another order is a difference."""
     assert await async_setup_component(hass, "input_select", {})
     name = f"Mode {uuid.uuid4().hex[:8]}"
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": "input_select/create", "name": name, "options": ["first", "second"]}
     )
-    item_id = created["result"]["id"]
+    item_id = created["id"]
     path = await backup_manager.maybe_snapshot(
         "helper_input_select", item_id, force=True
     )
     assert path is not None
-    await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "input_select/update",
             "input_select_id": item_id,
@@ -447,7 +447,7 @@ async def test_a_warning_stored_in_the_snapshot_file_is_not_the_diffs(
     """The diff's warnings are what the comparison found, never a key the
     snapshot file carries."""
     assert await async_setup_component(hass, "input_select", {})
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {
             "type": "input_select/create",
             "name": f"Mode {uuid.uuid4().hex[:8]}",
@@ -455,7 +455,7 @@ async def test_a_warning_stored_in_the_snapshot_file_is_not_the_diffs(
         }
     )
     path = await backup_manager.maybe_snapshot(
-        "helper_input_select", created["result"]["id"], force=True
+        "helper_input_select", created["id"], force=True
     )
     assert path is not None
     stored = yaml.safe_load(path.read_text())

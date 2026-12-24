@@ -199,29 +199,21 @@ async def test_beta_image_versions_match_manifest(ha_client: Any) -> None:
     assert expected_core is not None
     assert expected_os is not None
 
-    os_response = await ha_client.send_websocket_message(
+    os_info = await ha_client.run_ws_command(
         {"type": "supervisor/api", "endpoint": "/os/info", "method": "GET"}
     )
-    assert os_response.get("success"), (
-        f"Supervisor integration OS query failed: {os_response}"
-    )
-    os_info = os_response.get("result", {})
     assert isinstance(os_info, dict), f"Invalid OS info: {os_info!r}"
     assert os_info.get("version") == expected_os, (
         f"Expected HAOS {expected_os!r}, got {os_info.get('version')!r}"
     )
 
-    supervisor_response = await ha_client.send_websocket_message(
+    supervisor_info = await ha_client.run_ws_command(
         {
             "type": "supervisor/api",
             "endpoint": "/supervisor/info",
             "method": "GET",
         }
     )
-    assert supervisor_response.get("success"), (
-        f"Supervisor integration version query failed: {supervisor_response}"
-    )
-    supervisor_info = supervisor_response.get("result", {})
     assert isinstance(supervisor_info, dict), (
         f"Supervisor returned invalid info: {supervisor_info!r}"
     )

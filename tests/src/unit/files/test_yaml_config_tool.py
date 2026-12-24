@@ -63,7 +63,7 @@ def _indented(text: str, depth: int) -> str:
 
 
 async def _storage_dashboard(client: HomeAssistantClient, url_path: str) -> None:
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": url_path,
@@ -71,7 +71,6 @@ async def _storage_dashboard(client: HomeAssistantClient, url_path: str) -> None
             "mode": "storage",
         }
     )
-    assert created["success"], created
 
 
 def _helper_advice(result: dict[str, Any]) -> list[str]:

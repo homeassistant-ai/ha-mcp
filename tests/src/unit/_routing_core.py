@@ -84,7 +84,7 @@ async def held_command(
     websocket_api.async_register_command(
         hass, command, websocket_api.async_response(hold), schema
     )
-    await client.send_websocket_message({"type": "ping"})
+    await client.run_ws_command({"type": "ping"})
     try:
         with patch.object(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 0.5):
             yield
@@ -95,7 +95,7 @@ async def held_command(
             async with asyncio.timeout(5):
                 await answered.wait()
             # Core writes replies in order: the pong means the held reply is out.
-            await client.send_websocket_message({"type": "ping"})
+            await client.run_ws_command({"type": "ping"})
     assert held.is_set(), f"{command} was never sent"
 
 

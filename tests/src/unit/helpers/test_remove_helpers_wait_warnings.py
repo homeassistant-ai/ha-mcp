@@ -45,10 +45,7 @@ class TestRemovalCheckAfterSuccessfulDelete:
         """A stored input_button, freshly named; returns its entity_id."""
         name = f"my_button_{uuid.uuid4().hex[:8]}"
         assert await async_setup_component(hass, "input_button", {})
-        created = await core_client.send_websocket_message(
-            {"type": "input_button/create", "name": name}
-        )
-        assert created["success"], created
+        await core_client.run_ws_command({"type": "input_button/create", "name": name})
         await hass.async_block_till_done()
         return f"input_button.{name}"
 

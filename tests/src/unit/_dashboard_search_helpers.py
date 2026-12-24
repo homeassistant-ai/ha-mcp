@@ -24,20 +24,18 @@ async def store_dashboard(
 ) -> None:
     """Save ``config`` as the storage dashboard ``SEARCH_URL_PATH``."""
     assert await async_setup_component(hass, "lovelace", {})
-    listed = await client.send_websocket_message({"type": "lovelace/dashboards/list"})
-    if not any(row["url_path"] == SEARCH_URL_PATH for row in listed["result"]):
-        created = await client.send_websocket_message(
+    listed = await client.run_ws_command({"type": "lovelace/dashboards/list"})
+    if not any(row["url_path"] == SEARCH_URL_PATH for row in listed):
+        await client.run_ws_command(
             {
                 "type": "lovelace/dashboards/create",
                 "url_path": SEARCH_URL_PATH,
                 "title": "Card search",
             }
         )
-        assert created["success"], created
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {"type": "lovelace/config/save", "url_path": SEARCH_URL_PATH, "config": config}
     )
-    assert saved["success"], saved
 
 
 async def search_cards(

@@ -126,19 +126,17 @@ def set_settings(monkeypatch: pytest.MonkeyPatch, **fields: Any) -> None:
 async def wall_panel(hass: HomeAssistant, client: HomeAssistantClient) -> None:
     """A storage dashboard "wall-panel" with a view "home", saved through Core."""
     assert await async_setup_component(hass, "lovelace", {})
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "wall-panel",
             "title": "Wall",
         }
     )
-    assert created["success"], created
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/config/save",
             "url_path": "wall-panel",
             "config": {"views": [{"title": "Home", "path": "home"}]},
         }
     )
-    assert saved["success"], saved

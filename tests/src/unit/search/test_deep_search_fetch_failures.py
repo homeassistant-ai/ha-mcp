@@ -12,7 +12,11 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantAPIError, HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantAPIError,
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+)
 from ha_mcp.tools.smart_search import (
     AUTOMATION_CONFIG_TIME_BUDGET,
     INDIVIDUAL_FETCH_BATCH_SIZE,
@@ -209,10 +213,8 @@ async def test_a_scene_gone_since_the_state_read_stays_a_failure(
     time vanished after the states were read: a real gap, not a structural
     one. The registry list the search was handed had failed, so every scene
     was attempted."""
-    failed_registry = await core_client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    assert failed_registry["success"] is False
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": "config/entity_registry/list"})
     hass.states.async_set("scene.vanished", "scening", {"friendly_name": "Vanished"})
     states = await core_client.get_states()
     hass.states.async_remove("scene.vanished")
@@ -223,7 +225,7 @@ async def test_a_scene_gone_since_the_state_read_stays_a_failure(
         search_types=["scene"],
         limit=10,
         prefetched_states=states,
-        prefetched_registry=failed_registry,
+        prefetched_registry=refused.value,
     )
 
     reason = result["partial_reason"]

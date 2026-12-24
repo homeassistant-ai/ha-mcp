@@ -71,8 +71,8 @@ async def test_websocket_commands_run_as_the_signed_in_user(
     admin_flags = []
     for ha_token in (hass_access_token, hass_read_only_access_token):
         with signed_in(user_token(ha_token)):
-            reply = await proxy.send_websocket_message({"type": "auth/current_user"})
-        admin_flags.append(reply["result"]["is_admin"])
+            reply = await proxy.run_ws_command({"type": "auth/current_user"})
+        admin_flags.append(reply["is_admin"])
 
     assert admin_flags == [True, False]
 

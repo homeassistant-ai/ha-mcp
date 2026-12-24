@@ -140,11 +140,10 @@ async def listed(
     client: HomeAssistantClient, entity_id: str = LIST
 ) -> list[dict[str, Any]]:
     """The rows Core lists for ``entity_id`` over ``todo/item/list``."""
-    reply = await client.send_websocket_message(
+    result = await client.run_ws_command(
         {"type": "todo/item/list", "entity_id": entity_id}
     )
-    assert reply["success"], reply
-    rows: list[dict[str, Any]] = reply["result"]["items"]
+    rows: list[dict[str, Any]] = result["items"]
     return rows
 
 

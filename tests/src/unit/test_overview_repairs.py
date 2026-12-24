@@ -118,8 +118,8 @@ async def _raise_with_cores_strings(
         translation_key="deprecated_yaml",
         translation_placeholders={"domain": "probe", "integration_title": "Probe"},
     )
-    listed = await client.send_websocket_message({"type": "repairs/list_issues"})
-    (core_row,) = listed["result"]["issues"]
+    listed = await client.run_ws_command({"type": "repairs/list_issues"})
+    (core_row,) = listed["issues"]
     return core_row
 
 

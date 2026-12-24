@@ -166,8 +166,8 @@ async def test_thread_dataset_lifecycle_without_border_router(
         health = await mcp.call_tool_success(
             "ha_get_system_health", {"include": "thread_network"}
         )
-        core = await ha_client.send_websocket_message({"type": "thread/list_datasets"})
-        assert health["thread_network"]["datasets"] == core["result"]["datasets"]
+        core = await ha_client.run_ws_command({"type": "thread/list_datasets"})
+        assert health["thread_network"]["datasets"] == core["datasets"]
 
 
 # zwave-js's InclusionState, as ``zwave_js/network_status`` reports it.
@@ -222,12 +222,10 @@ async def _zwave(mcp_client: Client, command: str, **arguments: Any) -> Any:
 
 async def _switch_device_id(ha_client: HomeAssistantClient) -> str:
     """The device Home Assistant registered for the mock switch."""
-    listed = await ha_client.send_websocket_message(
-        {"type": "config/device_registry/list"}
-    )
+    listed = await ha_client.run_ws_command({"type": "config/device_registry/list"})
     (device_id,) = [
         device["id"]
-        for device in listed["result"]
+        for device in listed
         if any(
             domain == "zwave_js" and node.endswith(f"-{NODE_ID}")
             for domain, node in device.get("identifiers", ())
@@ -316,10 +314,9 @@ async def _stop(
     ha_client: HomeAssistantClient, network: ZwaveNetwork, command: str
 ) -> None:
     """Put the controller back to idle for the next test."""
-    reply = await ha_client.send_websocket_message(
+    await ha_client.run_ws_command(
         {"type": f"zwave_js/{command}", "entry_id": network.entry_id}
     )
-    assert reply.get("success"), reply
 
 
 @pytest.mark.container_only

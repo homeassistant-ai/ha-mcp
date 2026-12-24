@@ -537,11 +537,9 @@ class TestOmittedIdentifierStillCreates:
         )
 
         assert result["success"] is True, result
-        listed = await core_client.send_websocket_message(
-            {"type": "lovelace/resources"}
-        )
-        assert [r["url"] for r in listed["result"]] == ["/local/test.js"]
-        assert result["resource_id"] == listed["result"][0]["id"]
+        listed = await core_client.run_ws_command({"type": "lovelace/resources"})
+        assert [r["url"] for r in listed] == ["/local/test.js"]
+        assert result["resource_id"] == listed[0]["id"]
 
     async def test_zone_without_id_is_created(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -553,8 +551,8 @@ class TestOmittedIdentifierStillCreates:
         )
 
         assert result["success"] is True, result
-        listed = await core_client.send_websocket_message({"type": "zone/list"})
-        assert name in [z["name"] for z in listed["result"]]
+        listed = await core_client.run_ws_command({"type": "zone/list"})
+        assert name in [z["name"] for z in listed]
 
     async def test_automation_without_id_is_created(
         self,
@@ -577,10 +575,9 @@ class TestOmittedDashboardStillReads:
     async def test_dashboard_without_url_path_reads_the_default_dashboard(
         self, core_client: HomeAssistantClient
     ) -> None:
-        saved = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {"type": "lovelace/config/save", "config": {"views": [{"title": "Home"}]}}
         )
-        assert saved["success"], saved
 
         result = await DashboardConfigTools(core_client).ha_config_get_dashboard()
 
@@ -590,14 +587,13 @@ class TestOmittedDashboardStillReads:
     async def test_listing_dashboards_needs_no_url_path(
         self, core_client: HomeAssistantClient
     ) -> None:
-        created = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {
                 "type": "lovelace/dashboards/create",
                 "url_path": "test-board",
                 "title": "Test Board",
             }
         )
-        assert created["success"], created
 
         result = await DashboardConfigTools(core_client).ha_config_get_dashboard(
             list_only=True

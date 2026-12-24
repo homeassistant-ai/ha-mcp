@@ -83,7 +83,7 @@ async def test_history_rows_use_readable_names_and_keep_cores_values(
             significant_changes_only=False,
         )
     [request] = _history_requests(sent)
-    core_rows = (await core_client.send_websocket_message(request))["result"][ENTITY_ID]
+    core_rows = (await core_client.run_ws_command(request))[ENTITY_ID]
     rows = result["data"]["entities"][0]["states"]
 
     assert len(rows) == len(core_rows) > 1

@@ -89,7 +89,7 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
 ) -> None:
     """The stored script is Core's rendering of its own inputs, including the
     blueprint's ``mode``, and no longer references the blueprint."""
-    rendered = await core_client.send_websocket_message(
+    rendered = await core_client.run_ws_command(
         {
             "type": "blueprint/substitute",
             "domain": "script",
@@ -97,7 +97,6 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
             "input": _INPUT,
         }
     )
-    assert rendered["success"], rendered
 
     with _spy_upsert(core_client) as upsert:
         result = await tools.ha_config_set_script(
@@ -109,7 +108,7 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
     stored = await _stored(core_client)
     assert "use_blueprint" not in stored
     assert stored["mode"] == "queued"
-    expected = rendered["result"]["substituted_config"]
+    expected = rendered["substituted_config"]
     assert {key: stored[key] for key in expected} == expected
 
 

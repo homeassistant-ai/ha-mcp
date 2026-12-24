@@ -47,7 +47,7 @@ async def test_core_display_conversion_labels_the_converted_values(
     reset = start - timedelta(days=1)
     state_created = False
     try:
-        imported = await ha_client.send_websocket_message(
+        await ha_client.run_ws_command(
             {
                 "type": "recorder/import_statistics",
                 "metadata": {
@@ -70,7 +70,6 @@ async def test_core_display_conversion_labels_the_converted_values(
                 ],
             }
         )
-        assert imported["success"], imported
         # Core acknowledges the queued import before it is committed. Metadata is
         # read after the rows, so the first response with rows carries the unit.
         ready = await wait_for_tool_result(
@@ -136,13 +135,12 @@ async def test_core_display_conversion_labels_the_converted_values(
             if state_created:
                 await ha_client._request("DELETE", f"/states/{entity_id}")
         finally:
-            cleared = await ha_client.send_websocket_message(
+            await ha_client.run_ws_command(
                 {
                     "type": "recorder/clear_statistics",
                     "statistic_ids": [entity_id],
                 }
             )
-            assert cleared["success"], cleared
 
 
 @pytest.mark.component_topology
@@ -169,7 +167,7 @@ async def test_mixed_energy_cost_and_water_keep_unconverted_metadata(
     }
     try:
         for statistic_id, (unit, unit_class) in zip(ids, samples, strict=True):
-            imported = await ha_client.send_websocket_message(
+            await ha_client.run_ws_command(
                 {
                     "type": "recorder/import_statistics",
                     "metadata": {
@@ -191,7 +189,6 @@ async def test_mixed_energy_cost_and_water_keep_unconverted_metadata(
                     ],
                 }
             )
-            assert imported["success"], imported
         await wait_for_tool_result(
             mcp_client,
             tool_name="ha_get_history",
@@ -229,10 +226,9 @@ async def test_mixed_energy_cost_and_water_keep_unconverted_metadata(
         else:
             assert entities[0]["unit_source"] == "unknown"
     finally:
-        cleared = await ha_client.send_websocket_message(
+        await ha_client.run_ws_command(
             {
                 "type": "recorder/clear_statistics",
                 "statistic_ids": ids,
             }
         )
-        assert cleared["success"], cleared
