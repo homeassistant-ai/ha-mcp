@@ -527,8 +527,8 @@ class TestSweepWarningsShape:
         stop = await _restarts(hass)
         assert await async_setup_component(hass, "backup", {})
         await hass.services.async_call("backup", "create", blocking=True)
-        info = await core_client.send_websocket_message({"type": "backup/info"})
-        [backup] = info["result"]["backups"]
+        info = await core_client.run_ws_command({"type": "backup/info"})
+        [backup] = info["backups"]
 
         result = await restore_backup(core_client, backup["backup_id"])
 

@@ -65,21 +65,19 @@ def _types(spy: Any) -> list[str]:
 
 
 async def _stored_button_ids(client: HomeAssistantClient) -> list[str]:
-    listed = await client.send_websocket_message({"type": "input_button/list"})
-    assert listed["success"], listed
-    return [str(item["id"]) for item in listed["result"]]
+    listed = await client.run_ws_command({"type": "input_button/list"})
+    return [str(item["id"]) for item in listed]
 
 
 async def _stored_button(
     hass: HomeAssistant, client: HomeAssistantClient, entity_registry: er.EntityRegistry
 ) -> tuple[str, str]:
     """A stored input_button with a fresh name; returns (storage_id, entity_id)."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_button/create", "name": f"my_button_{uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
     await hass.async_block_till_done()
-    storage_id = str(created["result"]["id"])
+    storage_id = str(created["id"])
     entity_id = entity_registry.async_get_entity_id(
         "input_button", "input_button", storage_id
     )

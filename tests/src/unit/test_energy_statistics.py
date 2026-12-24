@@ -25,7 +25,7 @@ async def test_energy_inspection_resolves_all_referenced_statistics_without_writ
     core_client: HomeAssistantClient,
 ) -> None:
     assert await async_setup_component(hass, "energy", {})
-    saved = await core_client.send_websocket_message(
+    prefs = await core_client.run_ws_command(
         {
             "type": "energy/save_prefs",
             "energy_sources": [
@@ -44,8 +44,6 @@ async def test_energy_inspection_resolves_all_referenced_statistics_without_writ
             "device_consumption_water": [],
         }
     )
-    assert saved["success"] is True
-    prefs = saved["result"]
 
     hass.states.async_set(
         "sensor.solar", "1", {"unit_of_measurement": "kWh", "device_class": "energy"}
@@ -84,8 +82,8 @@ async def test_energy_inspection_resolves_all_referenced_statistics_without_writ
     assert records["sensor.missing"]["unit_reason"] == "statistics_metadata_missing"
     assert inspected["warnings"]
     # Inspection is read-only: Core still holds exactly the saved preferences.
-    after = await core_client.send_websocket_message({"type": "energy/get_prefs"})
-    assert after["result"] == prefs
+    after = await core_client.run_ws_command({"type": "energy/get_prefs"})
+    assert after == prefs
 
 
 async def test_empty_energy_config_does_not_request_all_recorder_metadata(

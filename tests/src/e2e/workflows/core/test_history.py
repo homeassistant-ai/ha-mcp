@@ -326,7 +326,7 @@ class TestGetHistory:
         local_timezone = ZoneInfo(config["time_zone"])
         end = datetime.now(UTC) - timedelta(minutes=1)
         start = end - timedelta(days=1)
-        native = await ha_client.send_websocket_message(
+        native = await ha_client.run_ws_command(
             {
                 "type": "history/history_during_period",
                 "entity_ids": ["sun.sun"],
@@ -337,8 +337,7 @@ class TestGetHistory:
                 "no_attributes": False,
             }
         )
-        assert native["success"], native
-        expected = native["result"]["sun.sun"][:10]
+        expected = native["sun.sun"][:10]
         assert expected, "The recorded sun fixture must provide history rows"
         result = assert_mcp_success(
             await mcp_client.call_tool(
@@ -397,7 +396,7 @@ class TestGetHistory:
         end = datetime.now(UTC) - timedelta(minutes=1)
 
         async def native_rows(start: datetime) -> list[dict[str, Any]]:
-            native = await ha_client.send_websocket_message(
+            native = await ha_client.run_ws_command(
                 {
                     "type": "history/history_during_period",
                     "entity_ids": [target],
@@ -408,8 +407,7 @@ class TestGetHistory:
                     "no_attributes": False,
                 }
             )
-            assert native["success"], native
-            return native["result"][target]
+            return native[target]
 
         seeded = await native_rows(end - timedelta(days=1))
         assert len(seeded) >= 10, "The recorder seed must provide history rows"

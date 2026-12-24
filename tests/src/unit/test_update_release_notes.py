@@ -21,7 +21,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import update_check
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.update_release_notes import MAX_RELEASE_NOTES_LENGTH
 
@@ -352,12 +352,13 @@ class TestReleaseNotes:
 
         result = await get_update(hass, core_client, update)
 
-        refusal = await core_client.send_websocket_message(
-            {"type": "update/release_notes", "entity_id": "update.thing"}
-        )
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(
+                {"type": "update/release_notes", "entity_id": "update.thing"}
+            )
         assert result["release_notes_error"] == {
-            "code": refusal["error_code"],
-            "message": core_error_message(refusal["error"]),
+            "code": refused.value.code,
+            "message": core_error_message(refused.value),
         }
         assert result["release_notes_source"] == "github_api"
 

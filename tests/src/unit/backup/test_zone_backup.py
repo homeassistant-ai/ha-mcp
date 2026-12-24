@@ -59,16 +59,12 @@ async def create_zone(
 
 async def stored_zones(client: HomeAssistantClient) -> dict[str, Any]:
     """Core's stored zones by id."""
-    listed = await client.send_websocket_message({"type": "zone/list"})
-    assert listed["success"], listed
-    return {zone["id"]: zone for zone in listed["result"]}
+    listed = await client.run_ws_command({"type": "zone/list"})
+    return {zone["id"]: zone for zone in listed}
 
 
 async def remove_zone(client: HomeAssistantClient, zone_id: str) -> None:
-    removed = await client.send_websocket_message(
-        {"type": "zone/delete", "zone_id": zone_id}
-    )
-    assert removed["success"], removed
+    await client.run_ws_command({"type": "zone/delete", "zone_id": zone_id})
 
 
 async def restore(
@@ -523,10 +519,9 @@ async def test_an_icon_stored_after_the_snapshot_is_a_warning(
     """Core's zone/update merges, so it cannot remove the newer stored icon."""
     await create_zone(core_client)
     snapshot = await held_by(zones, core_client, "zone", "office")
-    updated = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "zone/update", "zone_id": "office", "icon": "mdi:school"}
     )
-    assert updated["success"], updated
 
     result = await restore(zones, core_client, snapshot)
 

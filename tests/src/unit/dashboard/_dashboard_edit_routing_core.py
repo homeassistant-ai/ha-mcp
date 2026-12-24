@@ -23,7 +23,10 @@ from homeassistant.setup import async_setup_component
 from custom_components.ha_mcp_tools import card_definitions, custom_cards
 from custom_components.ha_mcp_tools import websocket_api as component_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+)
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 from ha_mcp.utils.config_hash import compute_config_hash
 
@@ -78,7 +81,7 @@ async def lovelace(
     Returns Core's id for the dashboard.
     """
     assert await async_setup_component(hass, "lovelace", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": url_path,
@@ -86,30 +89,30 @@ async def lovelace(
             **fields,
         }
     )
-    assert created["success"], created
     if config is not None:
-        saved = await client.send_websocket_message(
+        await client.run_ws_command(
             {"type": SAVE, "url_path": url_path, "config": config}
         )
-        assert saved["success"], saved
-    dashboard_id: str = created["result"]["id"]
+    dashboard_id: str = created["id"]
     return dashboard_id
 
 
 async def stored(client: HomeAssistantClient, url_path: str = URL) -> Any:
     """The config Core holds for ``url_path``; None when it holds none."""
-    reply = await client.send_websocket_message(
-        {"type": READ, "url_path": url_path, "force": True}
-    )
-    return reply["result"] if reply["success"] else None
+    try:
+        return await client.run_ws_command(
+            {"type": READ, "url_path": url_path, "force": True}
+        )
+    except HomeAssistantCommandError:
+        return None
 
 
 async def registry_row(
     client: HomeAssistantClient, url_path: str
 ) -> dict[str, Any] | None:
     """Core's dashboard registry row for ``url_path``."""
-    listed = await client.send_websocket_message({"type": "lovelace/dashboards/list"})
-    return next((r for r in listed["result"] if r["url_path"] == url_path), None)
+    listed = await client.run_ws_command({"type": "lovelace/dashboards/list"})
+    return next((r for r in listed if r["url_path"] == url_path), None)
 
 
 def live_dashboard(hass: HomeAssistant, url_path: str = URL) -> Any:

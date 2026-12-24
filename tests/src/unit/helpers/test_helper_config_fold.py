@@ -36,10 +36,7 @@ pytestmark = pytest.mark.asyncio
 
 
 async def _create_tag(client: HomeAssistantClient, **fields: Any) -> None:
-    created = await client.send_websocket_message(
-        {"type": "tag/create", "tag_id": "abc-1", **fields}
-    )
-    assert created["success"], created
+    await client.run_ws_command({"type": "tag/create", "tag_id": "abc-1", **fields})
 
 
 async def _registered_tool(client: HomeAssistantClient) -> tuple[FastMCP, Any]:
@@ -258,10 +255,9 @@ async def test_schedule_update_keeps_unpassed_days(
     assert stored["monday"] == [{"from": "07:00:00", "to": "08:00:00"}]
     assert stored["tuesday"][0]["from"].startswith("09:00")
     # Removing the schedule cancels the timer for its next block.
-    removed = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "schedule/delete", "schedule_id": item_id}
     )
-    assert removed["success"], removed
 
 
 async def test_websocket_update_of_a_person_reads_its_storage_items(
@@ -278,8 +274,8 @@ async def test_websocket_update_of_a_person_reads_its_storage_items(
     await tools.ha_config_set_helper(
         helper_type="person", helper_id=item_id, name="Pat"
     )
-    listed = await core_client.send_websocket_message({"type": "person/list"})
-    stored = next(i for i in listed["result"]["storage"] if i["id"] == item_id)
+    listed = await core_client.run_ws_command({"type": "person/list"})
+    stored = next(i for i in listed["storage"] if i["id"] == item_id)
     assert stored["device_trackers"] == ["device_tracker.a"]
     assert stored["name"] == "Pat"
 

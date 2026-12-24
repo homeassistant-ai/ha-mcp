@@ -149,10 +149,10 @@ async def test_a_renamed_storage_helper_lists_its_current_name_beside_its_item(
     """Core's item keeps the storage id an update needs; the name shown now is
     in the registry row beside it."""
     assert await async_setup_component(hass, "input_boolean", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_boolean/create", "name": f"Guest {uuid.uuid4().hex[:8]}"}
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     entity_id = er.async_get(hass).async_get_entity_id(
         "input_boolean", "input_boolean", storage_id
     )
@@ -208,7 +208,7 @@ async def test_tags_come_from_cores_tag_list(
     """The component does not cover tags: an empty component answer must not
     read as "no tags exist"."""
     assert await async_setup_component(hass, "tag", {})
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
+    await client.run_ws_command({"type": "tag/create", "tag_id": "tag-42"})
 
     with sent_commands(await pooled_socket(client)) as sent:
         listed = await HelperConfigTools(client).ha_config_list_helpers(

@@ -57,8 +57,8 @@ async def test_store_tools_use_admin_oauth_session_instead_of_global_placeholder
     through OAuth."""
     container = ha_container_with_fresh_config
     await _wait_for_marketplace(container)
-    identity = await ha_client.send_websocket_message({"type": "auth/current_user"})
-    assert identity["result"]["is_admin"] is True
+    identity = await ha_client.run_ws_command({"type": "auth/current_user"})
+    assert identity["is_admin"] is True
     base_url = f"http://127.0.0.1:{unused_tcp_port}"
     env = http_launcher_env(container["base_url"], tmp_path)
     env.update(

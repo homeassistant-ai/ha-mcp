@@ -36,7 +36,7 @@ _DASHBOARD_ID = "fresh_dash"
 async def _fresh_dashboard(hass: HomeAssistant, client: HomeAssistantClient) -> None:
     """A storage dashboard Core knows but holds no saved config for."""
     assert await async_setup_component(hass, "lovelace", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": _URL_PATH,
@@ -44,8 +44,7 @@ async def _fresh_dashboard(hass: HomeAssistant, client: HomeAssistantClient) -> 
             "mode": "storage",
         }
     )
-    assert created["success"], created
-    assert created["result"]["id"] == _DASHBOARD_ID
+    assert created["id"] == _DASHBOARD_ID
 
 
 def _config_reads(spy: Mock) -> list[Any]:

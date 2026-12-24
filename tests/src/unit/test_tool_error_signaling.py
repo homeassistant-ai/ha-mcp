@@ -286,7 +286,7 @@ class TestSchemaAndAuthClassification:
         )
         try:
             with pytest.raises(HomeAssistantConnectionError) as exc_info:
-                await refused.send_websocket_message({"type": "get_states"})
+                await refused.run_ws_command({"type": "get_states"})
         finally:
             await refused.close()
 

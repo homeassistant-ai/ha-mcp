@@ -50,9 +50,9 @@ async def socket(
 async def _core_rows(
     client: HomeAssistantClient, command: str, **params: Any
 ) -> list[dict[str, Any]]:
-    reply = await client.send_websocket_message({"type": command, **params})
-    assert reply["success"], reply
-    rows: list[dict[str, Any]] = reply["result"]
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": command, **params}
+    )
     return rows
 
 

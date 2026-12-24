@@ -42,7 +42,7 @@ async def _select_kept_in(
     snapshot = await manager.maybe_snapshot("helper_input_select", item_id, force=True)
     assert snapshot is not None
     snapshot.rename(folder / snapshot.name)
-    updated = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "input_select/update",
             "input_select_id": item_id,
@@ -50,7 +50,6 @@ async def _select_kept_in(
             "options": ["c"],
         }
     )
-    assert updated["success"], updated
     return item_id, snapshot.name
 
 
@@ -59,8 +58,8 @@ def _names(folder: Path) -> list[str]:
 
 
 async def _options(client: HomeAssistantClient, item_id: str) -> Any:
-    listed = await client.send_websocket_message({"type": "input_select/list"})
-    return next(i for i in listed["result"] if i["id"] == item_id)["options"]
+    listed = await client.run_ws_command({"type": "input_select/list"})
+    return next(i for i in listed if i["id"] == item_id)["options"]
 
 
 async def test_a_snapshot_in_the_previous_folder_is_restored_from_it(
@@ -176,7 +175,7 @@ async def test_restoring_from_the_previous_folder_keeps_its_source(
     item_id = await create_item(core_client, "input_select", {"options": ["a", "b"]})
     names = []
     for n in range(backup_settings.auto_backup_retain_per_entity):
-        step = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {
                 "type": "input_select/update",
                 "input_select_id": item_id,
@@ -184,14 +183,13 @@ async def test_restoring_from_the_previous_folder_keeps_its_source(
                 "options": [f"o{n}"],
             }
         )
-        assert step["success"], step
         path = await manager.maybe_snapshot(
             "helper_input_select", f"input_select.{item_id}", force=True
         )
         assert path is not None
         names.append(path.name)
     oldest = sorted(names)[0]
-    changed = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "input_select/update",
             "input_select_id": item_id,
@@ -199,7 +197,6 @@ async def test_restoring_from_the_previous_folder_keeps_its_source(
             "options": ["c"],
         }
     )
-    assert changed["success"], changed
 
     restored = await manage_backup(
         core_client,

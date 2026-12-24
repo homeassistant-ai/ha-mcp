@@ -411,8 +411,7 @@ async def test_a_replacement_without_a_hash_is_not_told_to_omit_one(
             {"type": "lovelace/dashboards/delete", "dashboard_id": dashboard_id},
             {"type": "lovelace/dashboards/create", "url_path": URL, "title": "Test"},
         ):
-            reply = await client.send_websocket_message(message)
-            assert reply["success"], reply
+            await client.run_ws_command(message)
 
     with after_load(hass, replace), received(hass, EDIT) as seen:
         body = await refused(client, config={"views": []}, force_replace=True)
