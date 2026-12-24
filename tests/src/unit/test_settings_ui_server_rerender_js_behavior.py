@@ -34,6 +34,7 @@ _ADVANCED = [
     ("code_mode_max_memory", "beta_codemode"),
     ("extra_yaml_write_keys", "beta_yamlkeys"),
     ("redact_app_option_keys", "redact_keys"),
+    ("fuzzy_threshold", "search"),
 ]
 
 
@@ -346,23 +347,22 @@ def test_saves_of_one_setting_run_one_after_another(settings_script: str) -> Non
 @pytest.mark.parametrize(
     ("field", "server_holds", "expected"),
     [
-        # Without a re-read the toggle goes back and the rows stay.
         (
             "enable_filesystem_tools",
             None,
-            [True, "Could not confirm", "alert", False, 0],
+            ["unknown", "Could not confirm", "alert", False, 0],
         ),
         # The app could not read its saved options and sends its start values.
         (
             "enable_filesystem_tools",
             "warned",
-            [True, "Could not confirm", "alert", False, 0],
+            ["unknown", "Could not confirm", "alert", False, 0],
         ),
         # A settings file that cannot be read: the server sends defaults.
         (
             "enable_filesystem_tools",
             "unreadable",
-            [True, "Could not confirm", "alert", False, 0],
+            ["unknown", "Could not confirm", "alert", False, 0],
         ),
         ("enable_filesystem_tools", True, [True, "Save failed", "alert", False, 0]),
         (
@@ -394,7 +394,8 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
         }};
         flag('{field}').click();
         await wait(20);
-        shown = [flag('{field}').checked,
+        const toggle = flag('{field}');
+        shown = [toggle.indeterminate ? 'unknown' : toggle.checked,
                  document.querySelector('.ha-toast-msg').textContent,
                  document.querySelector('.ha-toast').getAttribute('role'),
                  document.getElementById('restartNotice').classList.contains('show'),
@@ -403,6 +404,52 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
     )
     assert [checked, *rest] == [expected[0], *expected[2:]]
     assert toast.startswith(expected[1])
+
+
+def test_the_rows_below_a_toggle_stay_locked_while_its_value_is_unknown(
+    settings_script: str,
+) -> None:
+    """The next click on it settles the value."""
+    assert _run(
+        settings_script,
+        """
+        const look = () => [toggle.checked, toggle.indeterminate, duration().disabled];
+        const toggle = flag('enable_code_mode');
+        const online = window.fetch;
+        window.fetch = globalThis.fetch = async () => { throw new Error('offline'); };
+        toggle.click();
+        await wait(20);
+        shown = [look()];
+        window.fetch = globalThis.fetch = online;
+        toggle.click();
+        toggle.click();
+        await wait(20);
+        shown.push(look());
+        """,
+    ) == [[True, True, True], [True, False, False]]
+
+
+@pytest.mark.parametrize(
+    "result", ["load(url)", "answer(500, {})", "Promise.reject(new Error('offline'))"]
+)
+def test_a_load_leaves_an_advanced_field_that_is_being_edited(
+    result: str, settings_script: str
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        window.fetch = globalThis.fetch = async (url) => {{
+          await wait(20);
+          return {result};
+        }};
+        const field = document.querySelector('[data-adv-field="fuzzy_threshold"]');
+        const loading = loadAdvancedSettings();
+        field.focus();
+        field.value = '12';
+        await loading;
+        shown = [field.isConnected, document.activeElement === field, field.value];
+        """,
+    ) == [True, True, "12"]
 
 
 def test_switching_the_security_policies_updates_the_other_tabs(

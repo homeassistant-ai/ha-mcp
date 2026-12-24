@@ -212,7 +212,8 @@ let _lastFeatureFlags = {};
 function applyNestedLocks() {
   document.querySelectorAll('[data-gates]').forEach(row => {
     const locked = row.dataset.gates.split(' ')
-      .some(gate => !document.getElementsByName('feature:' + gate)[0]?.checked);
+      .map(gate => document.getElementsByName('feature:' + gate)[0])
+      .some(toggle => !toggle?.checked || toggle.indeterminate);
     row.classList.toggle('dimmed', locked);
     row.querySelectorAll('input, textarea').forEach(el => {
       el.disabled = locked || 'readonly' in el.dataset;
@@ -522,7 +523,8 @@ const _flagSaves = {};
 
 // Saves a change made in this panel. A save of the same field first waits until
 // the one before it has settled, so answers cannot overtake each other. Then the
-// control shows what the server holds, unless the user has changed it again.
+// control shows what the server holds, unless the user has changed it again. A
+// toggle whose saved value is not known is shown as undecided.
 async function commitFeatureFlag(control, fieldName, value) {
   applyNestedLocks();
   const save = Promise.resolve(_flagSaves[fieldName]).then(async () =>
@@ -532,6 +534,7 @@ async function commitFeatureFlag(control, fieldName, value) {
   const prop = control.type === 'checkbox' ? 'checked' : 'value';
   if (save === _flagSaves[fieldName] && String(control[prop]) === String(value)) {
     control[prop] = _lastFeatureFlags[fieldName].value;
+    control.indeterminate = saved === null;
     applyNestedLocks();
   }
   return saved;

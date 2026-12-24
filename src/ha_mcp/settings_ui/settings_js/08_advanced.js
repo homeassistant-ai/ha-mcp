@@ -2,6 +2,11 @@
 let _advancedFields = [];
 let _advancedDirty = {};  // {field: newValue} for unsaved edits
 
+// Redrawing the rows would discard text that has not fired `change` yet.
+function editingAdvancedField() {
+  return !!document.activeElement?.closest('[data-adv-field]');
+}
+
 async function loadAdvancedSettings() {
   // Mirrors loadFeatureFlags' 3-arm error handling: surface network /
   // HTTP / parse failures in the first section container so the user
@@ -15,14 +20,14 @@ async function loadAdvancedSettings() {
     resp = await fetch('./api/settings/advanced');
   } catch (err) {
     console.error('loadAdvancedSettings fetch failed:', err);
-    if (errSlot) errSlot.innerHTML =
+    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
       '<div class="adv-row"><div class="adv-help">' +
       tHtml('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching <code>/api/settings/advanced</code>).') +
       '</div></div>';
     return;
   }
   if (!resp.ok) {
-    if (errSlot) errSlot.innerHTML =
+    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
       `<div class="adv-row"><div class="adv-help">` +
       `${escapeHtml(t('advanced.errors.http', {status: resp.status}, `Advanced settings unavailable (HTTP ${resp.status}).`))}</div></div>`;
     return;
@@ -32,11 +37,12 @@ async function loadAdvancedSettings() {
     data = await resp.json();
   } catch (err) {
     console.error('loadAdvancedSettings JSON parse failed:', err);
-    if (errSlot) errSlot.innerHTML =
+    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
       '<div class="adv-row"><div class="adv-help">' +
       escapeHtml(t('advanced.errors.json', {}, 'Advanced settings response was not valid JSON.')) + '</div></div>';
     return;
   }
+  if (editingAdvancedField()) return;
   _advancedFields = data.fields || [];
   if (typeof data.is_addon === 'boolean') {
     IS_ADDON_MODE = data.is_addon;
@@ -345,19 +351,11 @@ async function saveAdvancedSettings() {
     // POST was in flight stays pending for the next scheduled save.
     restartFields.forEach(f => { delete _advancedDirty[f]; });
     // Refresh display so origins update (default -> file, etc.) — but ONLY
-    // when it is safe to rebuild the panel. renderAdvancedSection does
-    // innerHTML='', which drops focus and wipes typing in other fields. Skip
-    // the reload while either (a) an edit is still pending in _advancedDirty
-    // (e.g. arrived during the in-flight POST — its re-armed save reloads
-    // later), or (b) the user is actively typing in another advanced field
-    // whose change hasn't fired yet (not in _advancedDirty), which the reload
-    // would otherwise discard. A later save reloads once safe.
-    const editingAdvField = !!(
-      document.activeElement
-      && document.activeElement.closest
-      && document.activeElement.closest('[data-adv-field]')
-    );
-    if (Object.keys(_advancedDirty).length === 0 && !editingAdvField) {
+    // when it is safe to rebuild the panel. Skip the reload while either (a) an
+    // edit is still pending in _advancedDirty (e.g. arrived during the
+    // in-flight POST — its re-armed save reloads later), or (b) the user is in
+    // an advanced field. A later save reloads once safe.
+    if (Object.keys(_advancedDirty).length === 0 && !editingAdvancedField()) {
       // Await so a reload failure surfaces via toast rather than leaving stale data.
       try {
         await loadAdvancedSettings();
