@@ -13,6 +13,7 @@ import json
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -135,27 +136,15 @@ async def test_listing_fails_when_core_refuses_the_registry_reads(
     body = await rejected_call_body(AreaTools(core_client).ha_list_floors_areas())
 
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert body["error"]["message"] == "Failed to retrieve area or floor registry"
-    assert body["areas_success"] is False
+    assert "registry" in body["error"]["message"]
+    assert body["ha_error_code"] == ERR_UNKNOWN_COMMAND
 
 
 @pytest.mark.parametrize(
-    ("registry", "method", "refused", "answered"),
+    ("registry", "method", "refused"),
     [
-        pytest.param(
-            ar.AreaRegistry,
-            "async_list_areas",
-            "areas_success",
-            "floors_success",
-            id="areas",
-        ),
-        pytest.param(
-            fr.FloorRegistry,
-            "async_list_floors",
-            "floors_success",
-            "areas_success",
-            id="floors",
-        ),
+        pytest.param(ar.AreaRegistry, "async_list_areas", "area", id="areas"),
+        pytest.param(fr.FloorRegistry, "async_list_floors", "floor", id="floors"),
     ],
 )
 async def test_listing_fails_when_core_refuses_one_registry_read(
@@ -165,7 +154,6 @@ async def test_listing_fails_when_core_refuses_one_registry_read(
     registry: type,
     method: str,
     refused: str,
-    answered: str,
 ) -> None:
     """Half a home in reply would pass the half Core refused off as empty."""
 
@@ -177,8 +165,8 @@ async def test_listing_fails_when_core_refuses_one_registry_read(
     body = await rejected_call_body(tools.ha_list_floors_areas())
 
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert body[refused] is False
-    assert body[answered] is True
+    assert f"{refused} registry" in body["error"]["message"]
+    assert "registry is not readable" in body["error"]["message"]
 
 
 class TestListFieldsProjection:

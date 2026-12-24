@@ -22,16 +22,12 @@ logger = logging.getLogger(__name__)
 
 async def _core_2026_9_child_fixture(ha_client):
     """Return one real child fixture."""
-    device_reply = await ha_client.send_websocket_message(
+    device_rows = await ha_client.run_ws_command(
         {"type": "config/device_registry/list"}
     )
-    entity_reply = await ha_client.send_websocket_message(
+    entity_rows = await ha_client.run_ws_command(
         {"type": "config/entity_registry/list"}
     )
-    assert device_reply.get("success") is True, device_reply
-    assert entity_reply.get("success") is True, entity_reply
-    device_rows = device_reply.get("result")
-    entity_rows = entity_reply.get("result")
     assert isinstance(device_rows, list)
     assert isinstance(entity_rows, list)
 

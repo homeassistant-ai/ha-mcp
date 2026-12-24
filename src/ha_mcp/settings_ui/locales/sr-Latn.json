@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Režim samo za čitanje",
     "features.read_only_mode.help": "Isključuje sve alate za pisanje i uklanja mogućnost alatima da prave bilo kakve pozive za pisanje ili destruktivne pozive. Mešani alati za čitanje/pisanje — rezervne kopije, aplikacije (dodaci), energetske preference, glasovni cevovodi i režim koda kada je omogućen — ostaju dostupni sa blokiranim operacijama pisanja. Isti prekidač kao na kartici [%key:tabs.tools%] u veb interfejsu. Isključeno podrazumevano. Zahteva ponovno pokretanje da bi stupilo na snagu.",
     "features.redact_secrets.label": "Cenzuriši tajne podatke",
-    "features.redact_secrets.help": "Uklanja poverljive podatke (tajne) iz odgovora alata pre nego što stignu do AI asistenta. Oni se zamenjuju oznakom za postavljeno/prazno (tako da pitanje „da li su ovi akreditivi konfigurisani?” ostaje odgovoreno): opcije aplikacije (dodatka) i polja integracije označena kao lozinke, privatni ključevi u opcijama aplikacije, imena opcija aplikacije navedena ispod, ID-jevi veb-hook-ova i ključ za šifrovanje rezervnih kopija Home Assistant-a. Kada Supervisor odbije opcije aplikacije, njegova poruka citira sve njih; one se zamenjuju u celosti, uključujući i opcije koje nisu tajne. Nijedna druga tajna se ne detektuje. Opcije integracije koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru, kada se obrazac koji označava polja lozinke ne može pročitati unapred. Lozinka ili ključ uklonjeni na ovaj način takođe se uklanjaju iz svakog kasnijeg odgovora alata (vrednosti kraće od 6 karaktera se preskaču, jer bi zamena malih fragmenata korumpirala nepovezani izlaz). Alati za direktan pristup datotekama možda neće dosledno poštovati opciju „[%key:features.redact_secrets.label%]” ili vidljivost entiteta, pošto se smatraju alatima tipa izlaz u nuždi. Čitanje datoteke vraća tekst datoteke kakav je sačuvan, uključujući ID-jeve veb-hook-ova, minus lozinke i ključeve koje je server već uklonio. Isključeno podrazumevano.",
+    "features.redact_secrets.help": "Uklanja tajne podatke iz odgovora alata pre nego što stignu do AI asistenta. One se zamenjuju oznakom za postavljeno/prazno (tako da pitanje „da li su ovi akreditivi podešeni?“ ostaje odgovorivo): opcije aplikacije (dodatka) i polja integracija označena kao lozinke, privatni ključevi u opcijama aplikacije, dole navedena imena, ID-jevi veb-gumica (webhook), ključ za šifrovanje rezervnih kopija Home Assistant-a i podrazumevani kôd brave ili alarmnog panela. Kada Supervisor odbije opcije aplikacije, njegova poruka citira sve njih; one se zamenjuju u celini, uključujući i opcije koje nisu tajne. Nijedna druga tajna se ne detektuje. One se uvek uklanjaju dok je ovo podešavanje uključeno; lista ispod samo dodaje nove na njih. Opcije integracija koje nisu tajne takođe mogu biti zamenjene, uz upozorenje u odgovoru, kada se obrazac koji označava polja lozinki ne može pročitati unapred. Lozinka ili ključ uklonjeni na ovaj način, mada ne i webhook ID ili kôd, takođe se uklanjaju iz svakog kasnijeg odgovora alata (vrednosti kraće od 6 karaktera se preskaču, pošto bi zamena sitnih fragmenata oštetila nepovezani izlaz). Alati za direktan pristup datotekama možda neće dosledno poštovati „[%key:features.redact_secrets.label%]“ ili vidljivost entiteta, pošto se smatraju alatima u stilu izlaza u nuždi. Čitanje datoteke vraća tekst datoteke kakav je sačuvan, uključujući webhook ID-jeve, minus lozinke i ključeve koje je server već uklonio. Isključeno po podrazumevanom podešavanju.",
     "features.legacy_component_fallback.label": "Rezervna opcija za zastarelu komponentu",
     "features.legacy_component_fallback.help": "Koristite ograničene funkcije dostupne bez ha_mcp_tools ako komponenta nije verzija servera ili komanda ne uspe. Omogućite ovo da biste zadržali prethodno ponašanje ili dok ne možete da ažurirate. Tokom pokretanja, alati i dalje traže da pokušate ponovo. Isključeno podrazumevano. Primenjuje se samo na spoljne servere.",
     "features.enable_mandatory_bps.label": "Priloži veštine najbolje prakse pri upisima",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Dozvoli da ha_manage_backup izvozi i uvozi podešavanja",
     "backup.fields.enable_settings_transfer_actions.help": "Dozvolite AI asistentima da preuzmu datoteku podešavanja ovog servera i uvezu je preko ha_manage_backup, kao što to rade dugmad „Preuzmi JSON sa podešavanjima” i „Uvezi podešavanja” na kartici [%key:tabs.server%]. Uvoz zadržava podešavanja samo za ljude, a promena bezbednosne politike, vidljivosti entiteta ili dozvola za File & YAML Tools takođe zahteva pristup bezbednosnoj politici razvojnih alata. Uvoz takođe može da uključi režim za programere, alate i funkcije, i da isključi zaštite kao što su sakrivanje tajni, SSL potvrda i IPv6 dozvoljena lista, kao što datoteka kaže, zato proverite podešavanja nakon što AI asistent uveze jedno.",
     "backup.fields.backup_read_only.label": "Učini upravljanje rezervnim kopijama samo za čitanje",
-    "backup.fields.backup_read_only.help": "Dozvolite AI asistentima da listaju, pregledaju i upoređuju rezervne kopije izmena, kao i da listaju pune HA snimke kada su radnje sa snimcima omogućene. Blokirajte ručno kreiranje rezervnih kopija, vraćanje u prethodno stanje (uključujući vraćanje izmena) i brisanje, uključujući ekvivalentne usluge i komande rezervnih kopija u ha_call_service. Automatske rezervne kopije pre izmena se nastavljaju. Radnje sa rezervnim kopijama koje korisnik obavlja u veb interfejsu podešavanja ostaju dostupne.",
+    "backup.fields.backup_read_only.help": "Dozvolite AI asistentima da listaju, pregledaju i vrše razliku (diff) pri uređivanju rezervnih kopija, kao i da listaju kompletne HA snimke kada su radnje sa snimcima omogućene. Blokiraj ručno kreiranje rezervnih kopija, vraćanje (uključujući vraćanje izmena), brisanje i promene podešavanja rezervnih kopija u Home Assistant-u, uključujući ekvivalentne usluge rezervnih kopija i komande u ha_call_service. Automatske rezervne kopije pre izmene se nastavljaju. Radnje sa rezervnim kopijama koje korisnik preduzima u korisničkom interfejsu podešavanja veba ostaju dostupne.",
     "backup.fields.auto_backup_throttle_minutes.label": "Ograničenje učestalosti automatskih rezervnih kopija (u minutima)",
     "backup.fields.auto_backup_throttle_minutes.help": "Koliko često automatska rezervna kopija može da sačuva isti entitet. 0 čuva pri svakom upisu; N iznad 0 čuva najviše jedan snimak po N minuta za svaki entitet.",
     "backup.fields.auto_backup_retain_per_entity.label": "Zadržavanje automatskih rezervnih kopija (po entitetu)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Unapred pretraživanje kalendara (u danima)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Koliko unapred da se pretražuju kalendarski događaji za snimke pre izmena.",
     "backup.fields.enable_snapshot_delete.label": "Dozvoli brisanje snimaka",
-    "backup.fields.enable_snapshot_delete.help": "Dozvolite ha_manage_backup da briše pune Home Assistant snimke. Snimak može biti poslednji način povratka nakon pogrešne izmene, pa korisnik mora ovo da uključi. Zakazane rezervne kopije, najnoviji snimak i snimci mlađi od minimalne starosti ostaju zaštićeni.",
+    "backup.fields.enable_snapshot_delete.help": "Dozvolite da ha_manage_backup briše kompletne Home Assistant snimke. Snimak može biti poslednji način za povratak nakon pogrešne promene, tako da korisnik mora ovo da uključi. Zakazane rezervne kopije, najnoviji snimak i snimci mlađi od minimalne starosti ostaju zaštićeni. Ovo takođe omogućava promenu broja rezervnih kopija koje Home Assistant čuva, ili perioda čuvanja; Home Assistant briše one koje se više ne čuvaju, uključujući i zakazane rezervne kopije.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimalna starost snimka za brisanje (u danima)",
     "backup.fields.snapshot_delete_min_age_days.help": "Koliko star snimak mora biti, u danima, pre nego što može biti obrisan. 0 isključuje ograničenje starosti; najnoviji snimak i zakazane rezervne kopije ostaju zaštićeni.",
     "backup.origins.addon": "Sinhronizovano sa Supervisor. Ponovno pokretanje je obavezno nakon čuvanja.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant je prekinuo proces vraćanja.",
     "backup.restore.fields": "Polja: {fields}",
     "backup.restore.recreated_entry": "Ponovo kreiran unos konfiguracije: {entry_id}",
+    "backup.restore.recreated_subentry": "Ponovo kreirana podstavka: {entity_id}",
     "backup.restore.entity_mapping": "ID entiteta: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Preimenovanje entiteta nije moguće potvrditi: {created} → {target}. Pregledajte novi unos pre ponovnog pokušaja.",
     "backup.restore.mapping_unavailable": "Ovaj snimak nema mapiranje entiteta; ponovo kreirani pomoćnik možda ima novi ID entiteta.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Dodatne dozvoljene IPv6 mreže",
     "advanced.ipv6_allowed_networks.help": "IPv6 klijenti pristupaju sopstvenom portu ovog servera samo sa lokalne mreže: loopback, link-local, jedinstvene lokalne (fc00::/7) i mreže sa kojima je Home Assistant domaćin direktno povezan. IPv4 nije pogođen. Navedite druge IPv6 mreže koje želite da dozvolite, odvojene zarezima ili novim redovima (na primer 2001:db8:5::/48). Dodavanje ::/0 dozvoljava svakog IPv6 klijenta, uključujući one sa interneta ako vaš ruter propušta dolazni IPv6 saobraćaj.",
     "advanced.fuzzy_threshold.label": "Prag približne pretrage",
-    "advanced.fuzzy_threshold.help": "Niže vrednosti dozvoljavaju opuštenije poklapanje entiteta.",
+    "advanced.fuzzy_threshold.help": "Manje vrednosti dozvoljavaju opuštenije uparivanje entiteta. Primenjuje se samo bez HA-MCP komponente; sa njom, sopstvena pretraga Home Assistant-a odlučuje.",
     "advanced.automation_config_time_budget.label": "Vremenski budžet konfiguracije automatizacije (s)",
     "advanced.automation_config_time_budget.help": "Maksimalno vreme koje duboka pretraga troši na preuzimanje konfiguracija automatizacija.",
     "advanced.script_config_time_budget.label": "Vremenski budžet konfiguracije skripte (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON datoteka koja se koristi za očuvanje prilagođenih alata između ponovnih pokretanja.",
     "advanced.extra_yaml_write_keys.label": "Dodatni ključevi za pisanje u YAML",
     "advanced.extra_yaml_write_keys.help": "Dodatni ključevi najvišeg nivoa koje ha_config_set_yaml može da upisuje pored ugrađenih, za YAML-first integracije na ovoj instalaciji (npr. alert2). Unesite jedan ključ po liniji ili odvojite ključeve zarezima. Ključevi koji redefinišu sopstvenu granicu poverenja Home Assistant-a se nikada ne mogu dodati i biće ignorisani.",
-    "advanced.redact_app_option_keys.label": "Dodatni ključevi opcija aplikacije za cenzurisanje",
-    "advanced.redact_app_option_keys.help": "Nazivi opcija aplikacije (add-on) koje treba sakriti poput polja za lozinku, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password). Odvojite nazive zarezima ili novim redovima. Naziv se primenjuje na svaku aplikaciju; napišite app_slug:name da biste ga ograničili na jednu aplikaciju. Imenovanje grupe opcija obuhvata svaku opciju u njoj. Koristi se samo dok je opcija [%key:features.redact_secrets.label%] uključena. Podrazumevano prazno.",
+    "advanced.redact_app_option_keys.label": "Dodatna imena za uklanjanje",
+    "advanced.redact_app_option_keys.help": "Imena za uklanjanje, odvojena zarezima ili novim redovima. Ime je opcija aplikacije (dodatka) koja se uklanja kao polje lozinke, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password), kao i polje bilo kog odgovora alata (na primer access_token). Napišite app:name samo za opcije aplikacije, app_slug:name za jednu aplikaciju, ili entity_id:name (na primer camera.front_door:access_token) za jedan entitet: to se primenjuje tamo gde odgovor drži polje unutar zapisa samog tog entiteta, dok odgovor koji ga drži u drugom obliku ostaje nepromenjen. Menja se samo navedeno polje: ista vrednost u drugom polju, kao što je token u entitetu camera's entity_picture, ostaje čitljiva osim ako i to polje nije navedeno. Polje unutar teksta, kao što je sadržaj YAML datoteke, se ne uparuje. Dok god lista imenuje polje, pisanje koje vraća oznaku za uklanjanje nazad se odbija, tako da se uklonjena vrednost nikada ne sačuva preko prave; da biste upisali polje, uklonite ga sa liste i pročitajte ga ponovo. Imenovanje grupe opcija pokriva svaku opciju u njoj. Ova lista samo dodaje na ugrađene uklonjene podatke, koji se ovde ne mogu isključiti. Uklanja samo dok je [%key:features.redact_secrets.label%] uključeno; odbijanje takvog upisa primenjuje se kad god je polje navedeno. Prazno po podrazumevanom podešavanju.",
     "advanced.sidecar_pin_port.label": "Port sidecar-a korisničkog interfejsa podešavanja",
     "advanced.sidecar_pin_port.help": "0 bira slobodan port pri prvom pokretanju i čuva ga za kasnija ponovna pokretanja; port u opsegu fiksira željeni port (vraća se na slobodan ako je zauzet).",
     "advanced.enable_dev_mode.label": "Režim za programere",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Ukloni PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Grupna kontrola",
-      "description": "Upravljajte eksplicitnim operacijama ili jednom determinističkom strukturnom grupnom radnjom."
-    },
     "ha_call_event": {
       "title": "Pozovi događaj",
       "description": "Izvršite prilagođeni događaj na magistrali događaja Home Assistant-a."
@@ -739,8 +736,7 @@
       "description": "Kreirajte ili ažurirajte grupu Home Assistant entiteta zasnovanu na uslugama preko group.set usluge."
     },
     "ha_config_set_helper": {
-      "title": "Kreiraj ili ažuriraj pomoćnika",
-      "description": "Kreirajte ili ažurirajte Home Assistant pomoćnike: tipove skladištenja, svaki pomoćnik"
+      "title": "Kreiraj ili ažuriraj pomoćnika"
     },
     "ha_config_set_label": {
       "title": "Kreiraj ili ažuriraj oznaku",
@@ -810,17 +806,12 @@
       "title": "Preuzmi evidencije",
       "description": "Preuzmite Home Assistant evidencije (logove) iz različitih izvora."
     },
-    "ha_get_operation_status": {
-      "title": "Preuzmi status operacije",
-      "description": "Preuzmite status jedne ili više operacija uređaja uz verifikaciju preko WebSocket-a u realnom vremenu."
-    },
     "ha_get_overview": {
       "title": "Preuzmi pregled sistema",
       "description": "Preuzmite pregled sistema pogodan za AI sa inteligentnom kategorizacijom."
     },
     "ha_get_state": {
-      "title": "Preuzmi stanje entiteta",
-      "description": "Preuzmite trenutni status, stanje i atribute jednog ili više entiteta (svetla, prekidači, senzori, klima, roletne, brave, fa"
+      "title": "Preuzmi stanje entiteta"
     },
     "ha_get_system_health": {
       "title": "Preuzmi zdravlje sistema (uklj. ZHA/Z-Wave/Thread/Matter mreže)",
@@ -875,8 +866,7 @@
       "description": "Upravljajte Home Assistant komponentom Recorder, njenom dugoročnom statistikom i zapisima (logovima)."
     },
     "ha_manage_pipeline": {
-      "title": "Upravljaj funkcijom Assist",
-      "description": "Upravljajte funkcijom Assist putem WebSocket komandi i servisa njenih integracija i pozivajte alate iz registratora LLM API-ja"
+      "title": "Upravljaj funkcijom Assist"
     },
     "ha_manage_radio": {
       "title": "Upravljaj radio-uređajima (Z-Wave / Zigbee / Matter / Thread)",
@@ -891,8 +881,7 @@
       "description": "Upravljajte Home Assistant temama korisničkog interfejsa."
     },
     "ha_manage_updates": {
-      "title": "Upravljaj ažuriranjima",
-      "description": "Upravljaj ažuriranjima za Home Assistant (lista, preuzimanje, osvežavanje, instalacija, preskakanje, clear_skipped, set_channel) i problemima za popravku (ignore"
+      "title": "Upravljaj ažuriranjima"
     },
     "ha_read_file": {
       "title": "Pročitaj fajl",
@@ -935,8 +924,7 @@
       "description": "Izvršite ponovno pokretanje Home Assistant-a."
     },
     "ha_search": {
-      "title": "Pretraga",
-      "description": "Pretražite entitete (svetla, senzore, prekidače, klimatizaciju itd.) po imenu, domenu ili oblasti — KAO I unutar automatizacija/skripti"
+      "title": "Pretraga"
     },
     "ha_set_area_or_floor": {
       "title": "Kreiranje, ažuriranje ili promena redosleda oblasti ili spratova",

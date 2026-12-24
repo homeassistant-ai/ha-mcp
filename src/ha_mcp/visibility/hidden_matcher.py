@@ -64,9 +64,8 @@ def iter_strings(value: Any) -> Any:
 def known_entity_ids(states: Any, registry: Any) -> set[str]:
     """Every entity_id Home Assistant has a state or a registry row for."""
     rows = list(states) if isinstance(states, list) else []
-    entries = registry.get("result") if isinstance(registry, dict) else None
-    if isinstance(entries, list):
-        rows += entries
+    if isinstance(registry, list):
+        rows += registry
     return {
         row["entity_id"]
         for row in rows

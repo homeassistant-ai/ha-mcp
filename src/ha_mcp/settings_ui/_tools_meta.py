@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 
 from ..server_tool_text import SKILL_TOOL_NAME
 from ..transforms import categorize_capability
+from ..transforms.compact_params import summary
 
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp import FastMCP
@@ -348,7 +349,7 @@ async def _get_tool_metadata(
             {
                 "name": tool.name,
                 "title": title,
-                "description": (tool.description or "")[:200],
+                "description": summary(tool.description),
                 "tags": tags,
                 "primary_tag": primary,
                 **_capability_fields(

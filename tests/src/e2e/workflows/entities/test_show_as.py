@@ -10,6 +10,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...utilities.assertions import MCPAssertions, assert_mcp_success
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -156,14 +157,20 @@ class TestShowAs:
                 == 2
             )
 
-            # A unit comes from Core's list for the sensor's own device class.
+            # A unit the sensor cannot convert to: Core stores it, the reply says
+            # what the sensor shows and the component adds what Core's own
+            # settings check says against it.
             unit_call = {"entity_id": entity_id}
+            unusable = {"sensor": {"unit_of_measurement": "°F"}}
             async with MCPAssertions(mcp_client) as mcp:
-                refused = await mcp.call_tool_failure(
-                    "ha_set_entity",
-                    {**unit_call, "options": {"sensor": {"unit_of_measurement": "°F"}}},
+                stored = await mcp.call_tool_success(
+                    "ha_set_entity", {**unit_call, "options": unusable}
                 )
-                assert "MWh" in str(refused), refused
+                assert stored["options_not_applied"] == {
+                    "sensor": {"unit_of_measurement": "kWh"}
+                }, stored
+                hints = " ".join(stored.get("warnings", []))
+                assert ("MWh" in hints) == component_surface_available(), stored
                 converted = await mcp.call_tool_success(
                     "ha_set_entity",
                     {**unit_call, "options": {"sensor": {"unit_of_measurement": "Wh"}}},

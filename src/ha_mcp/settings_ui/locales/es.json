@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Modo de solo lectura",
     "features.read_only_mode.help": "Desactiva todas las herramientas de escritura y elimina la capacidad de las herramientas para realizar llamadas de escritura o destructivas. Las herramientas mixtas de lectura/escritura (copias de seguridad, Apps (add-ons), preferencias de energía, canales de voz y el modo de código cuando está habilitado) siguen estando disponibles con sus operaciones de escritura bloqueadas. Es el mismo conmutador que en la pestaña [%key:tabs.tools%] de la interfaz web. Desactivado por defecto. Requiere reiniciar para que surta efecto.",
     "features.redact_secrets.label": "Redactar secretos",
-    "features.redact_secrets.help": "Elimina los secretos de las respuestas de las herramientas antes de que lleguen al asistente de IA. Estos se reemplazan por un marcador de establecido/vacío (para que \"¿está configurada esta credencial?\" siga pudiendo responderse): las opciones de la aplicación (complemento) y los campos de integración marcados como contraseñas, las claves privadas en las opciones de la aplicación, los nombres de las opciones de la aplicación que se enumeran a continuación, los ID de webhook y la clave de cifrado de la copia de seguridad de Home Assistant. Cuando Supervisor rechaza las opciones de una aplicación, su mensaje las cita a todas; se reemplazan por completo, incluidas las opciones que no son secretas. No se detecta ningún otro secreto. Las opciones de integración que no son secretos también se pueden reemplazar, con una advertencia en la respuesta, cuando no se puede leer de antemano el formulario que marca los campos de contraseña. Una contraseña o clave redactada de esta manera también se elimina de todas las respuestas de herramientas posteriores (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados no relacionados). Las herramientas de acceso directo a archivos pueden no respetar \"[%key:features.redact_secrets.label%]\" o la visibilidad de entidades de manera consistente, ya que se consideran herramientas de tipo vía de escape. Una lectura de archivos devuelve el texto del archivo tal como está almacenado, incluidos los ID de webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado de forma predeterminada.",
+    "features.redact_secrets.help": "Elimina los secretos de las respuestas de las herramientas antes de que lleguen al asistente de IA. Estos se reemplazan por un marcador de configurado/vacío (para que se pueda responder a \"¿está configurado este credencial?\"): opciones de app (complemento) y campos de integración marcados como contraseñas, claves privadas en opciones de app, los nombres listados abajo, IDs de webhook, la clave de cifrado de copias de seguridad de Home Assistant y el código predeterminado de una cerradura o panel de alarma. Cuando Supervisor rechaza las opciones de una app, su mensaje las cita todas por completo; se reemplazan en su conjunto, incluidas las opciones que no son secretas. No se detecta ningún otro secreto. Estos siempre se eliminan mientras esta configuración esté activada; la lista de abajo solo se les añade. Las opciones de integración que no sean secretos también se pueden reemplazar, con una advertencia en la respuesta, cuando no se pueda leer de antemano el formulario que marca los campos de contraseña. Una contraseña o clave eliminada de este modo, aunque no sea un ID de webhook o un código, también se elimina de cualquier respuesta posterior de la herramienta (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos diminutos corrompería la salida no relacionada). Las herramientas de acceso directo a archivos pueden no respetar sistemáticamente \"[%key:features.redact_secrets.label%]\" o la visibilidad de las entidades, ya que se consideran herramientas de tipo vía de escape. La lectura de un archivo devuelve el texto del archivo tal como está almacenado, incluidos los IDs de webhook, menos las contraseñas y claves que el servidor ya haya eliminado. Desactivado por defecto.",
     "features.legacy_component_fallback.label": "Alternativa para componentes heredados",
     "features.legacy_component_fallback.help": "Usa las funciones limitadas disponibles sin ha_mcp_tools si el componente no es la versión del servidor o si un comando falla. Activa esto para mantener el comportamiento anterior o mientras no puedas actualizar. Durante el inicio, las herramientas seguirán pidiéndote que reintentes. Desactivado por defecto. Se aplica solo a servidores externos.",
     "features.enable_mandatory_bps.label": "Adjuntar skills de buenas prácticas en las escrituras",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Permitir que ha_manage_backup exporte e importe ajustes",
     "backup.fields.enable_settings_transfer_actions.help": "Permite que los asistentes de IA descarguen el archivo de ajustes de este servidor e importen uno mediante ha_manage_backup, al igual que hacen los botones Exportar e Importar de la pestaña [%key:tabs.server%]. Una importación conserva los ajustes exclusivos para humanos, y cambiar la directiva de seguridad, la visibilidad de entidades o los permisos de File & YAML Tools también requiere acceso a la directiva de seguridad de las herramientas de desarrollo. Una importación también puede activar el modo de desarrollador, herramientas y características, y desactivar protecciones como la ocultación de secretos, la verificación SSL y la lista blanca de IPv6, tal como indica el archivo, así que comprueba tus ajustes después de que un asistente de IA importe uno.",
     "backup.fields.backup_read_only.label": "Hacer que la gestión de copias de seguridad sea de solo lectura",
-    "backup.fields.backup_read_only.help": "Permitir que los asistentes de IA listen, vean y comparen (diff) las copias de seguridad de edición, y listen las copias de seguridad completas de HA cuando las acciones de copias de seguridad estén habilitadas. Bloquea la creación, restauración (incluidas las restauraciones de edición) y eliminación manuales de copias de seguridad, incluidos los servicios y comandos de copia de seguridad equivalentes en ha_call_service. Las copias de seguridad automáticas previas a la edición continúan. Las acciones de copias de seguridad que una persona realiza en la interfaz de usuario de configuración web siguen estando disponibles.",
+    "backup.fields.backup_read_only.help": "Permite que los asistentes de IA listen, vean y comparen copias de seguridad mediante diff, y listen las instantáneas completas de HA cuando las acciones de instantáneas estén habilitadas. Bloquea la creación, restauración (incluidas las restauraciones de edición), eliminación y cambios manuales en la configuración de copias de seguridad de Home Assistant, incluidos los servicios y comandos de copia de seguridad equivalentes en ha_call_service. Las copias de seguridad automáticas previas a la edición continúan. Las acciones de copia de seguridad que una persona realiza en la interfaz de configuración web siguen estando disponibles.",
     "backup.fields.auto_backup_throttle_minutes.label": "Límite de frecuencia de copia de seguridad automática (minutos)",
     "backup.fields.auto_backup_throttle_minutes.help": "Con qué frecuencia la copia de seguridad automática puede capturar la misma entidad. 0 captura en cada escritura; N superior a 0 captura como máximo una copia de seguridad por N minutos por entidad.",
     "backup.fields.auto_backup_retain_per_entity.label": "Retención de copias de seguridad automáticas (por entidad)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Antelación del calendario (días)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Con cuánta antelación consultar los eventos del calendario para las copias de seguridad previas a la edición.",
     "backup.fields.enable_snapshot_delete.label": "Permitir la eliminación de instantáneas",
-    "backup.fields.enable_snapshot_delete.help": "Permitir que ha_manage_backup elimine copias de seguridad completas de Home Assistant. Una copia de seguridad puede ser el último recurso después de un cambio erróneo, por lo que una persona debe activar esto. Las copias de seguridad programadas, la copia de seguridad más reciente y las copias de seguridad más jóvenes que la edad mínima permanecen protegidas.",
+    "backup.fields.enable_snapshot_delete.help": "Permite que ha_manage_backup elimine instantáneas completas de Home Assistant. Una instantánea puede ser la última vía de recuperación tras un cambio erróneo, por lo que una persona debe activar esta opción. Las copias de seguridad programadas, la instantánea más reciente y las instantáneas con una antigüedad menor a la mínima se mantienen protegidas. Esto también permite cambiar cuántas copias de seguridad conserva Home Assistant o durante cuánto tiempo; Home Assistant elimina las que ya no se conservan, incluidas las copias de seguridad programadas.",
     "backup.fields.snapshot_delete_min_age_days.label": "Antigüedad mínima de la instantánea para eliminarla (días)",
     "backup.fields.snapshot_delete_min_age_days.help": "La antigüedad que debe tener una copia de seguridad, en días, antes de poder ser eliminada. 0 desactiva el límite de edad; la copia de seguridad más reciente y las copias de seguridad programadas permanecen protegidas.",
     "backup.origins.addon": "Sincronizado con el Supervisor. Hay que reiniciar después de guardar.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant canceló el proceso de restauración.",
     "backup.restore.fields": "Campos: {fields}",
     "backup.restore.recreated_entry": "Entrada de configuración recreada: {entry_id}",
+    "backup.restore.recreated_subentry": "Subentrada recreada: {entity_id}",
     "backup.restore.entity_mapping": "ID de entidad: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "No se pudo confirmar el cambio de nombre de la entidad: {created} → {target}. Inspecciona la nueva entrada antes de volver a intentarlo.",
     "backup.restore.mapping_unavailable": "Esta instantánea no tiene mapeo de entidades; es posible que el asistente recreado tenga un nuevo ID de entidad.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Redes IPv6 adicionales permitidas",
     "advanced.ipv6_allowed_networks.help": "Los clientes IPv6 llegan al puerto propio de este servidor solo desde la red local: bucle local (loopback), enlace local (link-local), locales únicas (fc00::/7) y las redes a las que el host de Home Assistant está conectado directamente. IPv4 no se ve afectado. Lista otras redes IPv6 para permitir, separadas por comas o saltos de línea (por ejemplo, 2001:db8:5::/48). Agregar ::/0 permite a cualquier cliente IPv6, incluso desde internet si tu router permite tráfico IPv6 entrante.",
     "advanced.fuzzy_threshold.label": "Umbral de la búsqueda difusa",
-    "advanced.fuzzy_threshold.help": "Los valores más bajos permiten una coincidencia de entidades más flexible.",
+    "advanced.fuzzy_threshold.help": "Los valores más bajos permiten una coincidencia de entidades más flexible. Se aplica solo sin el componente HA-MCP; con él, decide la propia búsqueda de Home Assistant.",
     "advanced.automation_config_time_budget.label": "Presupuesto de tiempo para la configuración de automatizaciones (s)",
     "advanced.automation_config_time_budget.help": "Tiempo máximo que la búsqueda profunda dedica a obtener configuraciones de automatizaciones.",
     "advanced.script_config_time_budget.label": "Presupuesto de tiempo para la configuración de scripts (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Archivo JSON utilizado para persistir herramientas personalizadas entre reinicios.",
     "advanced.extra_yaml_write_keys.label": "Claves YAML de escritura adicionales",
     "advanced.extra_yaml_write_keys.help": "Claves de nivel superior adicionales que ha_config_set_yaml puede escribir además de las integraciones predeterminadas, para integraciones basadas en YAML en esta instalación (por ejemplo, alert2). Introduce una clave por línea o sepáralas con comas. Las claves que redefinen el propio límite de confianza de Home Assistant nunca se pueden agregar y se ignoran.",
-    "advanced.redact_app_option_keys.label": "Claves adicionales de opciones de aplicación para ocultar",
-    "advanced.redact_app_option_keys.help": "Nombres de opciones de la aplicación (complemento) para ocultar como los campos de contraseña, para aplicaciones cuyo esquema almacena un secreto como texto plano (por ejemplo, backup_password). Separa los nombres con comas o saltos de línea. Un nombre se aplica a todas las aplicaciones; escribe app_slug:name para limitarlo a una sola aplicación. Nombrar un grupo de opciones abarca todas las opciones que contiene. Se usa solo mientras la opción [%key:features.redact_secrets.label%] esté activada. Vacío por defecto.",
+    "advanced.redact_app_option_keys.label": "Nombres adicionales para ocultar",
+    "advanced.redact_app_option_keys.help": "Nombres que ocultar, separados por comas o saltos de línea. Un nombre es una opción de app (complemento) que se debe ocultar como un campo de contraseña, para apps cuyo esquema almacena un secreto como texto plano (por ejemplo, backup_password), y también un campo de cualquier respuesta de herramienta (por ejemplo, access_token). Escribe app:name solo para opciones de app, app_slug:name para una app, o entity_id:name (por ejemplo, camera.front_door:access_token) para una entidad: esto se aplica cuando una respuesta contiene el campo dentro del propio registro de esa entidad, y una respuesta que lo contiene de otra forma lo mantiene. Solo se reemplaza el campo listado: el mismo valor en otro campo, como el token en la entity_picture de una cámara, sigue siendo legible a menos que ese campo también esté listado. Un campo dentro de texto, como el contenido de un archivo YAML, no coincide. Mientras la lista nombre un campo, se rechaza una escritura que devuelva un marcador de ocultación, de modo que un valor oculto nunca se guarde sobre el real; para escribir el campo, quítalo de la lista y léelo de nuevo. Nombrar un grupo de opciones abarca todas las opciones que contiene. Esta lista solo se añade a los ocultamientos integrados, que no se pueden desactivar aquí. Solo se oculta mientras [%key:features.redact_secrets.label%] esté activado; el rechazo de dicha escritura se aplica siempre que se liste un campo. Vacío por defecto.",
     "advanced.sidecar_pin_port.label": "Puerto del sidecar de la interfaz de ajustes",
     "advanced.sidecar_pin_port.help": "0 selecciona un puerto libre en el primer inicio y lo mantiene para posteriores reinicios; un puerto dentro del rango fija un puerto preferido (recurre a uno libre si está ocupado).",
     "advanced.enable_dev_mode.label": "Modo de desarrollo",
@@ -653,10 +654,6 @@
     "Zones": "Zonas"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Control en bloque",
-      "description": "Gestiona operaciones explícitas o una acción masiva estructural determinista."
-    },
     "ha_call_event": {
       "title": "Lanzar evento",
       "description": "Lanza un evento personalizado en el bus de eventos de Home Assistant."
@@ -770,8 +767,7 @@
       "description": "Crea o actualiza un grupo de entidades basado en servicio mediante el servicio group.set."
     },
     "ha_config_set_helper": {
-      "title": "Crear o actualizar auxiliar",
-      "description": "Crea o actualiza helpers de Home Assistant: tipos de almacenamiento, cada helper"
+      "title": "Crear o actualizar auxiliar"
     },
     "ha_config_set_label": {
       "title": "Crear o actualizar etiqueta",
@@ -841,10 +837,6 @@
       "title": "Obtener registros",
       "description": "Consulta los registros de Home Assistant desde distintas fuentes."
     },
-    "ha_get_operation_status": {
-      "title": "Obtener estado de la operación",
-      "description": "Comprueba el estado de una o varias operaciones de dispositivo con verificación por WebSocket en tiempo real."
-    },
     "ha_get_overview": {
       "title": "Obtener resumen del sistema",
       "description": "Ofrece un resumen del sistema pensado para IA, con categorización inteligente."
@@ -906,8 +898,7 @@
       "description": "Gestionar el registrador de Home Assistant, sus estadísticas a largo plazo y sus registros."
     },
     "ha_manage_pipeline": {
-      "title": "Gestionar Assist",
-      "description": "Gestiona Assist a través de los comandos de WebSocket y servicios propios de sus integraciones, y llama a las herramientas del registro de APIs de LLM"
+      "title": "Gestionar Assist"
     },
     "ha_manage_radio": {
       "title": "Gestionar radios (Z-Wave / Zigbee / Matter / Thread)",
@@ -922,8 +913,7 @@
       "description": "Gestiona los temas de la interfaz de Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gestionar actualizaciones",
-      "description": "Gestionar actualizaciones de Home Assistant (listar, obtener, actualizar, instalar, omitir, clear_skipped, set_channel) e incidencias de Reparaciones (ignore"
+      "title": "Gestionar actualizaciones"
     },
     "ha_read_file": {
       "title": "Leer archivo",

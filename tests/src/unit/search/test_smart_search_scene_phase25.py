@@ -310,7 +310,7 @@ def dead_websocket(core_client: HomeAssistantClient) -> Any:
     """Every WebSocket command the client sends gets no answer."""
     return patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection dropped")),
     )
 
@@ -359,7 +359,7 @@ async def test_registry_list_refused_by_core_is_reported_like_an_outage(
     """A registry list Core answers with an error must not read as a complete search with no scene configs.
 
     Without Core's ``config`` integration the list is an unknown command, which
-    the client returns as a non-success reply rather than raising.
+    the client raises as Core's refusal.
     """
     assert await async_setup_component(
         hass, "scene", {"scene": [_scene("bedroom", "Bedroom")]}

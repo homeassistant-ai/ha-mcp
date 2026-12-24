@@ -4,7 +4,10 @@ import asyncio
 import logging
 from typing import Any
 
-from ..client.rest_client import HomeAssistantAPIError, HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from .component_config_reads import fetch_entity_lookup_via_component
 
 logger = logging.getLogger(__name__)
@@ -104,17 +107,16 @@ class SceneEntityResolutionMixin:
         retried = False
         for attempt in range(2):
             try:
-                result = await self._client.send_websocket_message(
+                entries = await self._client.run_ws_command(
                     {"type": "config/entity_registry/list"}
                 )
-                if result.get("success") is not False:
-                    for entry in result.get("result") or []:
-                        entity_id = entry.get("entity_id") or ""
-                        if entry.get("unique_id") == scene_id and entity_id.startswith(
-                            "scene."
-                        ):
-                            return entity_id
-            except TimeoutError, HomeAssistantAPIError, HomeAssistantConnectionError:
+                for entry in entries:
+                    entity_id: str = entry["entity_id"]
+                    if entry["unique_id"] == scene_id and entity_id.startswith(
+                        "scene."
+                    ):
+                        return entity_id
+            except HomeAssistantCommandError, HomeAssistantConnectionError:
                 # Programming bugs (AttributeError, KeyError, …) propagate; only
                 # genuine HA-API failures fall through to the naive form so the
                 # caller still gets a best-effort entity_id rather than a 500.

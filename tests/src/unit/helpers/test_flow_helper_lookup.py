@@ -72,7 +72,7 @@ async def test_a_call_shape_the_lookup_cannot_use_reads_nothing(
     core_client: HomeAssistantClient, helper_type: str, target: str, reason: str
 ) -> None:
     with patch.object(
-        core_client, "send_websocket_message", wraps=core_client.send_websocket_message
+        core_client, "run_ws_command", wraps=core_client.run_ws_command
     ) as sent:
         assert await get_entry_id_for_flow_helper(core_client, helper_type, target) == (
             None,
@@ -150,7 +150,7 @@ async def test_a_registry_read_without_an_answer_propagates(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("network down")),
         ),
         pytest.raises(HomeAssistantConnectionError),

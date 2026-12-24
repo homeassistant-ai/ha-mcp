@@ -16,16 +16,17 @@ from ha_mcp._vendor.fastmcp.tools import tool
 from ..backup_helper_target import stored_target
 from ..client.rest_client import (
     HomeAssistantAPIError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from .auto_backup import with_auto_backup
 from .config_helpers.create import _created_entity_id
 from .config_helpers.icon_route import note_hidden_icon
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -242,9 +243,10 @@ class ZoneTools:
         each to its entity (its ``unique_id`` is the zone_id); a zone state
         without such an entry is the home zone's or a YAML zone's.
         """
-        listed = await self._client.send_websocket_message({"type": "zone/list"})
-        if not listed.get("success"):
-            raise_core_refusal("Failed to list zones", listed)
+        try:
+            stored = await self._client.run_ws_command({"type": "zone/list"})
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal("Failed to list zones", refusal)
         entries, registry_error = await self._zone_registry()
         entity_ids = {e["unique_id"]: e["entity_id"] for e in entries}
         rows = [
@@ -254,7 +256,7 @@ class ZoneTools:
                 "editable": True,
                 "source": "storage",
             }
-            for item in listed.get("result") or []
+            for item in stored
         ]
         if registry_error:
             # Without the registry no zone state can be told apart from a stored zone.
@@ -280,21 +282,13 @@ class ZoneTools:
 
     async def _zone_registry(self) -> tuple[list[dict[str, Any]], str | None]:
         """The zone integration's registry entries, or the reason they are missing."""
-        listed = await self._client.send_websocket_message(
-            {"type": "config/entity_registry/list"}
-        )
-        if not listed.get("success"):
-            return [], (
-                "the entity registry could not be read: "
-                f"{listed.get('error', 'Unknown error')}"
+        try:
+            entries = await self._client.run_ws_command(
+                {"type": "config/entity_registry/list"}
             )
-        return [
-            e
-            for e in listed.get("result") or []
-            if isinstance(e, dict)
-            and e.get("platform") == "zone"
-            and e.get("unique_id")
-        ], None
+        except HomeAssistantCommandError as refusal:
+            return [], f"the entity registry could not be read: {failure_text(refusal)}"
+        return [e for e in entries if e.get("platform") == "zone"], None
 
     async def _zone_state(self, entity_id: str) -> dict[str, Any] | None:
         try:
@@ -329,10 +323,11 @@ class ZoneTools:
         home zone and YAML zones are not in the storage; Core gives them no
         ``unique_id``, so they have no registry entry.
         """
-        listed = await self._client.send_websocket_message({"type": "zone/list"})
-        if not listed.get("success"):
+        try:
+            zones = await self._client.run_ws_command({"type": "zone/list"})
+        except HomeAssistantCommandError as refusal:
             raise_core_refusal(
-                f"Could not find zone {zone_id}", listed, {"zone_id": zone_id}
+                f"Could not find zone {zone_id}", refusal, {"zone_id": zone_id}
             )
         entries, registry_error = await self._zone_registry()
         if registry_error:
@@ -343,7 +338,7 @@ class ZoneTools:
                     context={"zone_id": zone_id},
                 )
             )
-        stored = {str(zone.get("id")) for zone in listed.get("result") or []}
+        stored = {str(zone["id"]) for zone in zones}
         storage_id, entity = stored_target("zone", zone_id, stored, entries)
         if storage_id in stored:
             return entity, storage_id
@@ -394,13 +389,13 @@ class ZoneTools:
     async def _write_zone(self, command: str, fields: dict[str, Any]) -> dict[str, Any]:
         """Send ``command`` with ``fields``; the zone as Core stored it."""
         context = {"zone_id": fields.get("zone_id"), "name": fields.get("name")}
-        result = await send_zone_write(
-            self._client, {**fields, "type": command}, context
-        )
-        if not result.get("success"):
-            raise_core_refusal(f"{command} failed", result, context)
-        zone: dict[str, Any] = result["result"]
-        return zone
+        try:
+            stored = await send_zone_write(
+                self._client, {**fields, "type": command}, context
+            )
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(f"{command} failed", refusal, context)
+        return stored
 
     @tool(
         name="ha_set_zone",
@@ -616,15 +611,16 @@ class ZoneTools:
                 context={"operation": "remove_zone"},
             )
             entity_id, storage_id = await self._resolve_zone(zone_id)
-            result = await send_zone_write(
-                self._client,
-                {"type": "zone/delete", "zone_id": storage_id},
-                {"zone_id": zone_id, "entity_id": entity_id},
-            )
-            if not result.get("success"):
+            try:
+                await send_zone_write(
+                    self._client,
+                    {"type": "zone/delete", "zone_id": storage_id},
+                    {"zone_id": zone_id, "entity_id": entity_id},
+                )
+            except HomeAssistantCommandError as refusal:
                 raise_core_refusal(
                     f"Failed to remove zone {entity_id or storage_id}",
-                    result,
+                    refusal,
                     {"zone_id": zone_id, "entity_id": entity_id},
                 )
             response: dict[str, Any] = {

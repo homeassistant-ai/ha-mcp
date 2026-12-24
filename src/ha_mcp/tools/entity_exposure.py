@@ -18,7 +18,7 @@ from ..client.rest_client import (
     HomeAssistantError,
 )
 from .component_api import ask_component
-from .entity_registry_reads import _extract_ws_error, get_entries_raw
+from .entity_registry_reads import get_entries_raw
 from .helpers import (
     core_error_message,
     extract_tool_error_message,
@@ -124,18 +124,23 @@ async def _unregistered_without_component(
         async with in_flight:
             return await _state_entity_id(client, entity_id)
 
-    reply, *state_ids = await asyncio.gather(
-        client.send_websocket_message({"type": "homeassistant/expose_entity/list"}),
-        *(bounded_state_entity_id(eid) for eid in entity_ids),
+    async def exposed_list() -> dict[str, dict[str, bool]]:
+        try:
+            listed = await client.run_ws_command(
+                {"type": "homeassistant/expose_entity/list"}
+            )
+        except HomeAssistantCommandError as refusal:
+            raise refusal.reworded(
+                "Command failed: reading the exposed entities failed: "
+                + core_error_message(refusal)
+            ) from refusal
+        exposed: dict[str, dict[str, bool]] = listed["exposed_entities"]
+        return exposed
+
+    exposed_entities, state_ids = await asyncio.gather(
+        exposed_list(),
+        asyncio.gather(*(bounded_state_entity_id(eid) for eid in entity_ids)),
     )
-    if not reply.get("success"):
-        # A command error with no more specific code is SERVICE_CALL_FAILED.
-        raise HomeAssistantCommandError.from_reply(
-            reply,
-            "Command failed: reading the exposed entities failed: "
-            + core_error_message(_extract_ws_error(reply)),
-        )
-    exposed_entities = (reply.get("result") or {}).get("exposed_entities") or {}
     known: dict[str, Unregistered] = {}
     for eid, state_id in zip(entity_ids, state_ids, strict=True):
         key = state_id or (eid if eid in exposed_entities else None)

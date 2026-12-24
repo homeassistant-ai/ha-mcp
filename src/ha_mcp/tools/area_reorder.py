@@ -7,15 +7,12 @@ from pydantic.fields import FieldInfo
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.exceptions import HomeAssistantCommandNotSent
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantCommandNotSent
 from ..errors import ErrorCode, create_error_response
 from .coercion import UNSET, parse_string_list_param
 from .component_registries import registry_list_rows
-from .helpers import (
-    exception_to_structured_error,
-    raise_core_refusal,
-    raise_tool_error,
-)
+from .core_refusals import raise_core_refusal
+from .helpers import exception_to_structured_error, raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -88,9 +85,11 @@ async def reorder_area_or_floor(
         )
     context["previous_order"] = previous
     try:
-        result = await client.send_websocket_message(
+        await client.run_ws_command(
             {"type": f"config/{kind}_registry/reorder", f"{kind}_ids": ids}
         )
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(f"Failed to reorder {kind}s", refusal, context=context)
     except HomeAssistantCommandNotSent as e:
         exception_to_structured_error(
             e,
@@ -118,8 +117,7 @@ async def reorder_area_or_floor(
                 ),
             ],
         )
-    if not result.get("success"):
-        raise_core_refusal(f"Failed to reorder {kind}s", result, context=context)
+
     reply: dict[str, Any] = {
         "success": True,
         "kind": kind,

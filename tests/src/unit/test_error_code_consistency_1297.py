@@ -32,7 +32,7 @@ from ha_mcp.tools.tools_registry import RegistryTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
 from ._automation_core import load_automations_file
-from ._command_faults import dropped_on, pooled_socket
+from ._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from ._config_writes import automation_tools, script_tools
 from ._tool_errors import rejected_call_body
 
@@ -147,10 +147,9 @@ async def test_unknown_zone_is_resource_not_found_with_the_zone_ids(
 ) -> None:
     """A zone is asked for by its zone_id: the error points at ``ha_get_zone``."""
     assert await async_setup_component(hass, "zone", {})
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": "zone/create", "name": "Work", "latitude": 1.0, "longitude": 2.0}
     )
-    assert created["success"], created
 
     body = await rejected_call_body(
         ZoneTools(core_client).ha_get_zone(zone_id="missing_zone")
@@ -158,7 +157,7 @@ async def test_unknown_zone_is_resource_not_found_with_the_zone_ids(
 
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
     assert any("ha_get_zone" in s for s in _suggestions(body))
-    assert created["result"]["id"] in body["available_zone_ids"]
+    assert created["id"] in body["available_zone_ids"]
 
 
 @pytest.mark.usefixtures("config_commands")
@@ -265,8 +264,8 @@ async def test_a_missing_entity_id_gets_no_bare_key_hint(
 async def test_an_unreadable_entity_registry_still_reports_the_missing_script(
     hass: HomeAssistant, scripts: ConfigScriptTools, core_client: HomeAssistantClient
 ) -> None:
-    """The id list is best effort: a registry list that gets no answer leaves
-    it empty instead of hiding the not-found behind the transport failure."""
+    """The id list is best effort: a registry list that gets no answer
+    leaves it unknown instead of hiding the not-found behind the failure."""
     socket = await pooled_socket(core_client)
 
     with dropped_on(hass, "config/entity_registry/list", socket):
@@ -275,7 +274,19 @@ async def test_an_unreadable_entity_registry_still_reports_the_missing_script(
         )
 
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-    assert body["available_script_ids"] == []
+    assert body["available_script_ids"] is None
+
+
+async def test_a_refused_entity_registry_is_not_an_installation_without_scripts(
+    hass: HomeAssistant, scripts: ConfigScriptTools
+) -> None:
+    with registry_lookup_failing(hass, "config/entity_registry/list"):
+        body = await rejected_call_body(
+            scripts.ha_config_get_script(script_id="missing_script")
+        )
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert body["available_script_ids"] is None
 
 
 @pytest.mark.parametrize("script_id", ["morning_routine", "script.morning_routine"])

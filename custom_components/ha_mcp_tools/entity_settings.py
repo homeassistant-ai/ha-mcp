@@ -64,9 +64,9 @@ def _do_exposure_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
 
 
 def _do_sensor_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """``{refusal: <Core's text> | None}`` for the ``sensor`` options Core's tool
-    takes; it has no opinion on any other key, nor on an entity without a
-    registry entry, whose update Core refuses."""
+    """``{refusal: <Core's text> | None, checked: [keys]}`` for the ``sensor``
+    options Core's tool takes; it has no opinion on any other key, nor on an
+    entity without a registry entry, whose update Core refuses."""
     import probatio
     from homeassistant.components.config.llm import (
         _SENSOR_OPTIONS,
@@ -82,13 +82,13 @@ def _do_sensor_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[st
     # Core's update command lowercases the id it is sent.
     entry = er.async_get(hass).async_get(msg["entity_id"].lower())
     if not given or entry is None:
-        return {"refusal": None}
+        return {"refusal": None, "checked": []}
     try:
         UpdateEntitySettingsTool.parameters({"entity_id": entry.entity_id, **given})
         _check_sensor_options(hass, entry, given)
     except (HomeAssistantError, probatio.Invalid) as err:
-        return {"refusal": str(err)}
-    return {"refusal": None}
+        return {"refusal": str(err), "checked": list(given)}
+    return {"refusal": None, "checked": list(given)}
 
 
 async def _exposure_settings(

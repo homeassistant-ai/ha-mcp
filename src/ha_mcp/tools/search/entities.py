@@ -9,6 +9,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
+from ...client.exceptions import HomeAssistantCommandError
 from ...errors import create_validation_error
 from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import apply_hidden_penalty
@@ -16,8 +17,8 @@ from ...visibility.resolver import load_hidden_set
 from ..coercion import parse_string_list_param
 from ..component_advice import component_unusable_warning
 from ..component_api import ComponentCaps
-from ..component_devices import device_areas, device_list_reply, entity_area
-from ..component_registries import registry_list_reply
+from ..component_devices import device_areas, device_list_rows, entity_area
+from ..component_registries import registry_list_rows
 from ..helpers import (
     raise_tool_error,
 )
@@ -210,28 +211,22 @@ def _add_membership_fields(
 
 
 def _ws_result_map(resp: Any) -> dict[str, dict[str, Any]]:
-    """The ``{entity_id: entry}`` map from a ``config/entity_registry/get_entries`` reply."""
-    if isinstance(resp, dict) and resp.get("success"):
-        result = resp.get("result")
-        if isinstance(result, dict):
-            return {k: v for k, v in result.items() if isinstance(v, dict)}
+    """The ``{entity_id: entry}`` map of a ``config/entity_registry/get_entries`` read."""
+    if isinstance(resp, dict):
+        return {k: v for k, v in resp.items() if isinstance(v, dict)}
     return {}
 
 
 def _ws_registry_rows(resp: Any) -> list[Any]:
-    """Return rows from a successful registry-list response, else an empty list."""
-    if isinstance(resp, dict) and resp.get("success"):
-        result = resp.get("result")
-        if isinstance(result, list):
-            return result
-    return []
+    """The rows of a gathered registry read, empty when it raised."""
+    return resp if isinstance(resp, list) else []
 
 
 def _ws_registry_index(resp: Any, key: str) -> dict[str, dict[str, Any]]:
-    """Index a ``config/*_registry/list`` reply by its id field (area_id/floor_id/…).
+    """Index the rows of ``config/*_registry/list`` by their id field (area_id/floor_id/…).
 
-    A failed / malformed reply (the ``return_exceptions=True`` gather may hand back
-    an exception) yields an empty index so the enrichment degrades that field to
+    A failed read (the ``return_exceptions=True`` gather hands back its
+    exception) yields an empty index so the enrichment degrades that field to
     empty rather than raising.
     """
     out: dict[str, dict[str, Any]] = {}
@@ -242,15 +237,14 @@ def _ws_registry_index(resp: Any, key: str) -> dict[str, dict[str, Any]]:
 
 
 def _ws_read_failed(resp: Any) -> bool:
-    """True when a gathered registry read raised or returned a non-success reply.
+    """True when a gathered registry read raised.
 
-    Mirrors the guard inside :func:`_ws_result_map` / :func:`_ws_registry_index`
-    (which quietly degrade a bad reply to an empty map). Surfacing the same
-    condition lets the enrichment join report the degradation instead of emitting
-    present-but-null area/floor/labels/aliases indistinguishable from a genuinely
-    unassigned entity.
+    :func:`_ws_result_map` / :func:`_ws_registry_index` quietly degrade it to an
+    empty map. Surfacing the same condition lets the enrichment join report the
+    degradation instead of emitting present-but-null area/floor/labels/aliases
+    indistinguishable from a genuinely unassigned entity.
     """
-    return not (isinstance(resp, dict) and resp.get("success"))
+    return not isinstance(resp, (dict, list))
 
 
 def _entity_enrichment_fields(
@@ -500,7 +494,7 @@ async def _exact_match_search(
         fetch_slots.append("states")
     if prefetched_registry is None:
         fetch_coros.append(
-            client.send_websocket_message({"type": "config/entity_registry/list"})
+            client.run_ws_command({"type": "config/entity_registry/list"})
         )
         fetch_slots.append("registry")
     fetched = (
@@ -606,7 +600,7 @@ class EntityEnrichmentMixin(SearchToolsBase):
         coros: list[Any] = []
         if prefetched_entries is None:
             coros.append(
-                self._client.send_websocket_message(
+                self._client.run_ws_command(
                     {
                         "type": "config/entity_registry/get_entries",
                         "entity_ids": entity_ids,
@@ -615,10 +609,10 @@ class EntityEnrichmentMixin(SearchToolsBase):
             )
         if need_names:
             coros.extend(
-                registry_list_reply(self._client, kind)
+                registry_list_rows(self._client, kind)
                 for kind in ("area", "floor", "label")
             )
-            coros.append(device_list_reply(self._client))
+            coros.append(device_list_rows(self._client))
         fetched = await asyncio.gather(*coros, return_exceptions=True)
         failed_reads: list[str] = []
         if prefetched_entries is None:
@@ -723,8 +717,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
 
         Returns the full ``get_entries`` result map so the caller can derive the
         alias haystack AND reuse the same entries for opt-in enrichment without a
-        second round-trip. ``None`` (NOT an empty map) signals a FAILED read — a
-        non-success reply or a malformed payload — so the caller can tell a genuine
+        second round-trip. ``None`` (NOT an empty map) signals a read Core
+        refused, so the caller can tell a genuine
         empty-but-successful prefetch (which correctly enriches to empty with no
         warning) from a read failure, and let the enrichment re-fetch and report the
         degradation instead of silently trusting the empty map. An empty ``{}`` is
@@ -734,28 +728,17 @@ class EntityEnrichmentMixin(SearchToolsBase):
         if not area_entity_ids:
             return entries_map
         try:
-            entries_resp = await self._client.send_websocket_message(
+            entries = await self._client.run_ws_command(
                 {
                     "type": "config/entity_registry/get_entries",
                     "entity_ids": area_entity_ids,
                 }
             )
-            if isinstance(entries_resp, dict) and entries_resp.get("success"):
-                return {
-                    eid: entry
-                    for eid, entry in (entries_resp.get("result", {}) or {}).items()
-                    if isinstance(entry, dict)
-                }
+        except HomeAssistantCommandError as refusal:
             logger.warning(
-                "alias_enrichment_failed: get_entries returned non-success "
-                "for %d area entities (resp=%r)",
+                "alias_enrichment_failed: get_entries refused for %d area entities: %s",
                 len(area_entity_ids),
-                entries_resp,
+                refusal,
             )
-        except (KeyError, TypeError, AttributeError) as alias_err:
-            logger.warning(
-                "alias_enrichment_failed: malformed payload for %d area entities (err=%r)",
-                len(area_entity_ids),
-                alias_err,
-            )
-        return None
+            return None
+        return {eid: entry for eid, entry in entries.items() if entry is not None}

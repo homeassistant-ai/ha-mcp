@@ -168,9 +168,9 @@ async def client(
     websocket_api.async_register_commands(hass)
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         new_callable=AsyncMock,
-        wraps=core_client.send_websocket_message,
+        wraps=core_client.run_ws_command,
     ) as sent:
         yield core_client
     types = [call.args[0]["type"] for call in sent.call_args_list]
@@ -272,14 +272,12 @@ async def test_a_page_holds_the_rows_cores_own_read_returns(
         "significant_changes_only": significant,
         "include_start_time_state": include_start,
     }
-    native = (
-        await client.send_websocket_message(
-            {"type": "history/history_during_period", **query}
-        )
-    )["result"]
+    native = await client.run_ws_command(
+        {"type": "history/history_during_period", **query}
+    )
     assert set(native) == {"climate.hall", "switch.pump"}
     for order in ("asc", "desc"):
-        reply = await client.send_websocket_message(
+        reply = await client.run_ws_command(
             {
                 "type": "ha_mcp_tools/history_page",
                 "query": query,
@@ -288,7 +286,7 @@ async def test_a_page_holds_the_rows_cores_own_read_returns(
                 "order": order,
             }
         )
-        assert reply["result"]["entities"] == {
+        assert reply["entities"] == {
             entity_id: {
                 "states": (rows if order == "asc" else rows[::-1])[1:2],
                 "total_count": len(rows),
@@ -298,9 +296,9 @@ async def test_a_page_holds_the_rows_cores_own_read_returns(
         }
     with patch.object(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         new_callable=AsyncMock,
-        wraps=client.send_websocket_message,
+        wraps=client.run_ws_command,
     ) as sent:
         result = await _query(client, "climate.hall", 30, limit=1)
     assert not result.get("warnings")
@@ -551,8 +549,8 @@ async def test_offset_with_summary_is_rejected_before_querying(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as sent,
         pytest.raises(ToolError, match="does not take an offset"),
     ):

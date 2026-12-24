@@ -92,14 +92,11 @@ async def failed_section_from_core(
                 sections[plural] = value
     if sections:
         try:
-            result = await client.send_websocket_message(
+            verdicts = await client.run_ws_command(
                 {"type": "validate_config", **sections}
             )
         except HomeAssistantError as exc:
-            logger.debug("validate_config got no answer: %s", exc)
-            return None
-        verdicts = result.get("result") if result.get("success") else None
-        if not isinstance(verdicts, dict):
+            logger.debug("validate_config gave no verdict: %s", exc)
             return None
         for section in sections:
             if (verdicts.get(section) or {}).get("valid") is False:

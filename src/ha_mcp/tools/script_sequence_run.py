@@ -13,17 +13,15 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.exceptions import (
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from .backup_access import guard_snapshot_route
 from .config_entry_flow import is_component_domain
-from .helpers import (
-    exception_to_structured_error,
-    raise_core_refusal,
-    raise_tool_error,
-)
+from .core_refusals import raise_core_refusal
+from .helpers import exception_to_structured_error, raise_tool_error
 
 # What an action passes on rather than runs: an action name inside it is data.
 _PAYLOAD_KEYS = frozenset(
@@ -84,9 +82,27 @@ async def run_script_sequence(
     if variables:
         message["variables"] = variables
     try:
-        result = await client.send_websocket_message(message)
+        reply = await client.run_ws_command(message)
     except HomeAssistantCommandNotSent as exc:
         exception_to_structured_error(exc, context={"action": "run_sequence"})
+    except HomeAssistantCommandError as refusal:
+        # Core does not say which step failed, and a refusal can come after
+        # earlier steps ran: a service's data is checked when its step runs.
+        # execute_script is admin-only, and that refusal comes before any step.
+        may_have_run = refusal.code != "unauthorized"
+        raise_core_refusal(
+            "Home Assistant did not complete the actions",
+            refusal,
+            context={"action": "run_sequence"},
+            suggestions=[
+                (
+                    "Steps before the failing one may already have run; check "
+                    "their effects before sending the actions again."
+                )
+            ]
+            if may_have_run
+            else None,
+        )
     except HomeAssistantConnectionError as exc:
         # Sent, then no answer: Core answers only when the run ends, and the
         # run goes on without the connection.
@@ -108,29 +124,10 @@ async def run_script_sequence(
                 )
             ],
         }
-    if not result.get("success"):
-        # Core does not say which step failed, and a refusal can come after
-        # earlier steps ran: a service's data is checked when its step runs.
-        # execute_script is admin-only, and that refusal comes before any step.
-        may_have_run = result.get("error_code") != "unauthorized"
-        raise_core_refusal(
-            "Home Assistant did not complete the actions",
-            result,
-            context={"action": "run_sequence"},
-            suggestions=[
-                (
-                    "Steps before the failing one may already have run; check "
-                    "their effects before sending the actions again."
-                )
-            ]
-            if may_have_run
-            else None,
-        )
-    reply = result.get("result") or {}
     return {
         "success": True,
         "action": "run_sequence",
-        "response": reply.get("response"),
+        "response": (reply or {}).get("response"),
     }
 
 

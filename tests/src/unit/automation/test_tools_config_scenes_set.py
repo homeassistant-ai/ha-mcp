@@ -781,7 +781,7 @@ class TestCategoryValidation:
         with (
             patch.object(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantConnectionError("down")),
             ),
             pytest.raises(ToolError) as exc,

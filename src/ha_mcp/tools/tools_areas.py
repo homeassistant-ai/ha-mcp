@@ -15,6 +15,7 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..utils.registry_update_lock import registry_update_lock
 from .area_messages import (
@@ -32,15 +33,14 @@ from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, UNSET, parse_string_list_param
 from .component_registries import (
     fetch_registries_via_component,
-    registry_list_reply,
     registry_list_rows,
 )
 from .config_helpers.registry import validate_registry_ids
+from .core_refusals import failure_text, raise_core_refusal
 from .entity_param_parsing import _parse_string_list_field
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -292,52 +292,24 @@ class AreaTools:
         """Core's two list commands, read concurrently."""
         # Fetch both registries concurrently. Sequential awaits add a
         # round-trip per call on the WS transport; gather halves the
-        # tool-side latency. Use return_exceptions=True so a failure on
-        # one side doesn't cancel the other — the post-fetch guard
-        # below reports both registries' state in the error context for
-        # diagnosis. Indexed access + explicit annotations rather than
-        # tuple-unpack — gather returns list[Any] which mypy can't
-        # statically narrow to a 2-tuple.
-        results = await asyncio.gather(
-            self._client.send_websocket_message({"type": "config/area_registry/list"}),
-            self._client.send_websocket_message({"type": "config/floor_registry/list"}),
-            return_exceptions=True,
+        # tool-side latency. A failure of either raises: Core's refusal here,
+        # a transport error in the caller's handler.
+        areas, floors = await asyncio.gather(
+            self._registry_rows("area_registry"), self._registry_rows("floor_registry")
         )
         progress["phase"] = "registries_fetched"
+        return areas, floors
 
-        # Re-raise transport-level exceptions from either fetch so the
-        # outer except handler classifies them via exception_to_structured_error.
-        if isinstance(results[0], BaseException):
-            raise results[0]
-        if isinstance(results[1], BaseException):
-            raise results[1]
-        areas_result: dict[str, Any] = results[0]
-        floors_result: dict[str, Any] = results[1]
-
-        # A response with success=True but no "result" key is malformed —
-        # treat it as a service call failure rather than silently returning
-        # floor_count=0, area_count=0 on a populated instance.
-        areas_ok = areas_result.get("success") and "result" in areas_result
-        floors_ok = floors_result.get("success") and "result" in floors_result
-        if not (areas_ok and floors_ok):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Failed to retrieve area or floor registry",
-                    context={
-                        "areas_success": areas_result.get("success"),
-                        "floors_success": floors_result.get("success"),
-                        "areas_response_keys": sorted(areas_result.keys()),
-                        "floors_response_keys": sorted(floors_result.keys()),
-                    },
-                    suggestions=[
-                        "Check Home Assistant connection",
-                        "Verify WebSocket connection is active",
-                    ],
-                )
+    async def _registry_rows(self, registry: str) -> list[dict[str, Any]]:
+        try:
+            rows: list[dict[str, Any]] = await self._client.run_ws_command(
+                {"type": f"config/{registry}/list"}
             )
-
-        return areas_result["result"], floors_result["result"]
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                f"Failed to retrieve the {registry.replace('_', ' ')}", refusal
+            )
+        return rows
 
     def _build_area_or_floor_message(
         self,
@@ -424,34 +396,36 @@ class AreaTools:
             id_key = "floor_id"
         return message, result_key, id_key, operation, name
 
-    async def _raise_if_unknown(self, kind: str, identifier: str) -> None:
-        """Raise RESOURCE_NOT_FOUND when Core refused the update of an id it lacks.
+    async def _raise_if_unknown(
+        self, kind: str, identifier: str, refusal: HomeAssistantCommandError
+    ) -> None:
+        """Raise ``refusal`` as RESOURCE_NOT_FOUND when Core lacks the updated id.
 
         Core's update commands do not catch the ``KeyError`` for an unknown id,
         so that refusal is the "Unknown error" Core gives for every error they
         do not catch. The registry tells the two apart, and is read only then.
         """
         id_key = f"{kind}_id"
-        rows = await registry_list_rows(self._client, kind)
+        try:
+            rows = await registry_list_rows(self._client, kind)
+        except HomeAssistantError as unread:
+            exception_to_structured_error(
+                unread, context={"kind": kind, id_key: identifier}
+            )
         if any(isinstance(r, dict) and r.get(id_key) == identifier for r in rows):
             return
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                f"{kind.capitalize()} not found: {identifier}",
-                context={
-                    "kind": kind,
-                    id_key: identifier,
-                    "ha_error_code": "unknown_error",
-                },
-                suggestions=[
-                    f"To create a new {kind}, omit id",
-                    (
-                        f"To update an existing {kind}, pass its exact {id_key} "
-                        "(list them with ha_list_floors_areas())"
-                    ),
-                ],
-            )
+        raise_core_refusal(
+            f"{kind.capitalize()} {identifier!r} not found",
+            refusal,
+            {"kind": kind, id_key: identifier},
+            [
+                f"To create a new {kind}, omit id",
+                (
+                    f"To update an existing {kind}, pass its exact {id_key} "
+                    "(list them with ha_list_floors_areas())"
+                ),
+            ],
+            code=ErrorCode.RESOURCE_NOT_FOUND,
         )
 
     @staticmethod
@@ -507,14 +481,12 @@ class AreaTools:
         if _label_id_set(data) == expected:
             return
         try:
-            listed = await registry_list_reply(self._client, "area")
-            unread = None if listed.get("success") else str(listed.get("error"))
-        except Exception as exc:  # noqa: BLE001
-            unread = str(exc)
-        if unread is not None:
+            rows = await registry_list_rows(self._client, "area")
+        except (HomeAssistantError, ToolError) as exc:
             # Write already succeeded; a re-read that fails must not look like
             # a failed create (a retry would only be refused), nor like labels
             # Core dropped.
+            unread = failure_text(exc)
             raise_tool_error(
                 create_error_response(
                     ErrorCode.SERVICE_CALL_FAILED,
@@ -534,17 +506,7 @@ class AreaTools:
                     ],
                 )
             )
-        rows = listed.get("result")
-        found: dict[str, Any] | None = None
-        if isinstance(rows, list):
-            found = next(
-                (
-                    a
-                    for a in rows
-                    if isinstance(a, dict) and a.get("area_id") == returned_id
-                ),
-                None,
-            )
+        found = next((row for row in rows if row["area_id"] == returned_id), None)
         if found is not None and _label_id_set(found) == expected:
             return
         raise_tool_error(
@@ -577,7 +539,7 @@ class AreaTools:
 
     async def _area_or_floor_write_success(
         self,
-        result: dict[str, Any],
+        data: dict[str, Any],
         *,
         result_key: str,
         id_key: str,
@@ -587,9 +549,6 @@ class AreaTools:
         name: str | None,
         parsed_labels: list[str] | None,
     ) -> dict[str, Any]:
-        data = result.get("result", {})
-        if not isinstance(data, dict):
-            data = {}
         returned_id = data.get(id_key, identifier)
         await self._verify_area_labels_written(
             parsed_labels=parsed_labels,
@@ -825,31 +784,28 @@ class AreaTools:
                     fail_closed=True,
                 )
 
-                result = await self._client.send_websocket_message(message)
+                return await self._area_or_floor_write_success(
+                    await self._client.run_ws_command(message),
+                    result_key=result_key,
+                    id_key=id_key,
+                    identifier=id,
+                    kind=kind,
+                    operation=operation,
+                    name=name,
+                    parsed_labels=parsed_labels,
+                )
 
-                if result.get("success"):
-                    return await self._area_or_floor_write_success(
-                        result,
-                        result_key=result_key,
-                        id_key=id_key,
-                        identifier=id,
-                        kind=kind,
-                        operation=operation,
-                        name=name,
-                        parsed_labels=parsed_labels,
-                    )
-
+        except ToolError:
+            raise
+        except HomeAssistantCommandError as refusal:
             ctx: dict[str, Any] = {"operation": operation, "kind": kind}
             if name:
                 ctx["name"] = name
             if id:
                 ctx[id_key] = id
-                if result.get("error_code") == "unknown_error":
-                    await self._raise_if_unknown(kind, id)
-            raise_core_refusal(f"Failed to {operation} {kind}", result, context=ctx)
-
-        except ToolError:
-            raise
+                if refusal.code == "unknown_error":
+                    await self._raise_if_unknown(kind, id, refusal)
+            raise_core_refusal(f"Failed to {operation} {kind}", refusal, context=ctx)
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error {operation} {kind} {name!r}: {e}")
             suggestions = [
@@ -922,36 +878,28 @@ class AreaTools:
                 id_key: id,
             }
 
-            result = await self._client.send_websocket_message(message)
-
-            if result.get("success"):
-                return {
-                    "success": True,
-                    id_key: id,
-                    "kind": kind,
-                    "message": f"Successfully removed {kind}: {id}",
-                }
-
-            context = {"kind": kind, id_key: id}
-            # On registry/delete, invalid_info identifies a missing ID.
-            if result.get("error_code") == "invalid_info":
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        f"{kind.capitalize()} not found: {id}",
-                        context={**context, "ha_error_code": result.get("error_code")},
-                        suggestions=[
-                            (
-                                "Use ha_list_floors_areas() to see the existing "
-                                "areas and floors"
-                            ),
-                        ],
-                    )
-                )
-            raise_core_refusal(f"Failed to remove {kind}", result, context=context)
+            await self._client.run_ws_command(message)
+            return {
+                "success": True,
+                id_key: id,
+                "kind": kind,
+                "message": f"Successfully removed {kind}: {id}",
+            }
 
         except ToolError:
             raise
+        except HomeAssistantCommandError as refusal:
+            context = {"kind": kind, id_key: id}
+            # On registry/delete, invalid_info identifies a missing ID.
+            if refusal.code == "invalid_info":
+                raise_core_refusal(
+                    f"Failed to remove {kind} {id}",
+                    refusal,
+                    context,
+                    ["Use ha_list_floors_areas() to see the existing areas and floors"],
+                    code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            raise_core_refusal(f"Failed to remove {kind}", refusal, context=context)
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error removing {kind} {id!r}: {e}")
             exception_to_structured_error(

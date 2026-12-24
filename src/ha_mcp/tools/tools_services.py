@@ -17,11 +17,9 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
-    HomeAssistantAPIError,
-    HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
-    HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import (
@@ -311,13 +309,13 @@ async def _ws_command_rows(
             refuse_ws_command(row["command"], {})
         except ToolError as refused:
             row["dispatchable"] = False
-            row["refusal"] = _refusal_text(refused)
+            row["refusal"] = _failure_text(refused)
         rows[row["command"]] = row
     domains = {command.split("/")[0] for command in rows if "/" in command}
     return rows, sorted(domains)
 
 
-def _refusal_text(refused: ToolError) -> str:
+def _failure_text(refused: ToolError) -> str:
     """The refusal's message and the alternatives it names, without the
     generic suggestions its error code carries."""
     error = json.loads(str(refused))["error"]
@@ -497,32 +495,17 @@ async def _get_service_translations(
     human-readable service names and descriptions in Core's configured language.
     """
     try:
-        response = await client.send_websocket_message(
+        translations = await client.run_ws_command(
             {
                 "type": "frontend/get_translations",
                 "language": language,
                 "category": "services",
             }
         )
+        resources: dict[str, Any] = translations["resources"]
+        return resources
 
-        if (
-            isinstance(response, dict)
-            and response.get("success")
-            and response.get("result")
-        ):
-            result = response["result"]
-            if isinstance(result, dict):
-                resources: dict[str, Any] = result.get("resources", {})
-                return resources
-        return {}
-
-    except (
-        HomeAssistantConnectionError,
-        HomeAssistantAPIError,
-        HomeAssistantAuthError,
-        TimeoutError,
-        OSError,
-    ) as e:
+    except HomeAssistantError as e:
         logger.warning(f"Failed to get service translations: {e}")
         # An empty map is also what an instance with no translations returns,
         # so a caller that wants to tell the two apart passes ``warnings``

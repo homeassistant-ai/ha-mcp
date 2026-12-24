@@ -37,7 +37,7 @@ class TestFallbacks:
         failed write."""
         monkeypatch.setattr(
             component_core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("socket closed")),
         )
         assert (

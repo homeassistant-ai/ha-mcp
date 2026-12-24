@@ -18,6 +18,7 @@ from unittest.mock import patch
 import pytest
 from homeassistant.components.homeassistant import async_set_stop_handler
 from homeassistant.components.recorder import Recorder
+from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
 from homeassistant.config import SAFE_MODE_FILENAME
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.translation import async_get_translations
@@ -212,6 +213,9 @@ async def test_embedded_unreadable_recorder_restarts_and_says_unchecked(
 
     assert result["success"] is True
     assert any("database upgrade" in w for w in result["warnings"])
+    assert any(
+        "recorder/info" in w and ERR_UNKNOWN_COMMAND in w for w in result["warnings"]
+    )
     await _deferred_restart()
     assert restarts == [True]
 

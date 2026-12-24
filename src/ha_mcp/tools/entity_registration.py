@@ -11,6 +11,7 @@ from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
@@ -53,6 +54,7 @@ def _matching_entity_id(
 LOOKUP_ERRORS = (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
 
@@ -114,26 +116,27 @@ async def _core_lookup_entity_id(
     client: Any, storage_key: str, domain: str
 ) -> str | None:
     if domain == "script":
-        direct = await client.send_websocket_message(
-            {
-                "type": "config/entity_registry/get",
-                "entity_id": f"script.{storage_key}",
-            }
-        )
-        row = direct.get("result")
-        if direct.get("success") and isinstance(row, dict):
+        try:
+            row = await client.run_ws_command(
+                {
+                    "type": "config/entity_registry/get",
+                    "entity_id": f"script.{storage_key}",
+                },
+                expected_error_codes=frozenset({"not_found", "invalid_format"}),
+            )
+        except HomeAssistantCommandError as refusal:
+            # The list below answers for a renamed script; it raises its own
+            # refusal when the registry cannot be read at all.
+            logger.debug("No registry entry script.%s: %s", storage_key, refusal)
+        else:
             entity_id = _matching_entity_id([row], storage_key, domain)
             if entity_id is not None:
                 return entity_id
-    listing = await client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    if listing.get("success") is False:
-        raise HomeAssistantAPIError(
-            f"Entity registry lookup failed: {listing.get('error')} "
-            f"(code={listing.get('error_code')})"
-        )
-    return _matching_entity_id(listing.get("result") or [], storage_key, domain)
+    try:
+        rows = await client.run_ws_command({"type": "config/entity_registry/list"})
+    except HomeAssistantCommandError as refusal:
+        raise refusal.reworded(f"Entity registry lookup failed: {refusal}") from refusal
+    return _matching_entity_id(rows, storage_key, domain)
 
 
 async def resolve_entity_id_after_write(

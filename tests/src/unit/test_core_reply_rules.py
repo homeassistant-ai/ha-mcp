@@ -40,7 +40,7 @@ _STORE_WRITES = "no-test-registry-store-writes"
     "source",
     [
         pytest.param(
-            'client.send_websocket_message = AsyncMock(return_value={"success": True})\n',
+            "client.run_ws_command = AsyncMock(return_value=[])\n",
             id="assigned-reply",
         ),
         pytest.param(
@@ -48,7 +48,7 @@ _STORE_WRITES = "no-test-registry-store-writes"
             id="return-value",
         ),
         pytest.param(
-            "client.send_websocket_message.side_effect = _dispatch\n",
+            "client.run_ws_command.side_effect = _dispatch\n",
             id="dispatch-function",
         ),
         pytest.param(
@@ -57,7 +57,7 @@ _STORE_WRITES = "no-test-registry-store-writes"
         ),
         pytest.param(
             "class Client:\n"
-            "    async def send_websocket_message(self, message):\n"
+            "    async def run_ws_command(self, message):\n"
             '        return {"success": True}\n',
             id="hand-written-client-class",
         ),
@@ -131,13 +131,13 @@ _STORE_WRITES = "no-test-registry-store-writes"
             id="typed-in-http-error",
         ),
         pytest.param(
-            "client.send_websocket_message = AsyncMock(\n"
+            "client.run_ws_command = AsyncMock(\n"
             '    side_effect=HomeAssistantCommandError("Command failed: no", "not_found")\n'
             ")\n",
             id="typed-in-command-error",
         ),
         pytest.param(
-            "client.send_websocket_message = AsyncMock(\n"
+            "client.run_ws_command = AsyncMock(\n"
             '    side_effect=[{"success": True}, HomeAssistantConnectionError("x")]\n'
             ")\n",
             id="reply-list-ending-in-an-error",
@@ -184,7 +184,7 @@ def test_a_typed_in_core_reply_is_refused(source: str, tmp_path: Path) -> None:
     "source",
     [
         pytest.param(
-            "client.send_websocket_message = AsyncMock(\n"
+            "client.run_ws_command = AsyncMock(\n"
             '    side_effect=HomeAssistantConnectionError("down")\n'
             ")\n",
             id="transport-failure",
@@ -209,8 +209,8 @@ def test_a_typed_in_core_reply_is_refused(source: str, tmp_path: Path) -> None:
         ),
         pytest.param(
             "async def test_it(core_client):\n"
-            '    reply = await core_client.send_websocket_message({"type": "ping"})\n'
-            '    assert reply["success"]\n',
+            '    reply = await core_client.run_ws_command({"type": "ping"})\n'
+            '    assert reply["type"] == "pong"\n',
             id="real-client-call",
         ),
         pytest.param(
@@ -429,7 +429,7 @@ def _method_lists() -> list[set[str]]:
         groups = [
             group
             for group in re.findall(r"\(([a-z_|]+)\)", regex)
-            if "send_websocket_message" in group
+            if "run_ws_command" in group
         ]
         if groups:
             assert len(groups) == 1, regex

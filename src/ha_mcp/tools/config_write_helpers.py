@@ -19,9 +19,9 @@ from pydantic import ValidationError
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
-    HomeAssistantAPIError,
-    HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from ..redaction import sentinel_option_keys
@@ -29,7 +29,8 @@ from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
-from .component_registries import category_list_reply
+from .component_registries import category_list_rows
+from .core_refusals import failure_text, failure_warning, later_write_warning
 from .helpers import (
     extract_tool_error_message,
     raise_tool_error,
@@ -143,34 +144,17 @@ async def fetch_registry_entry(
     entity without the field it wanted (#1947).
     """
     try:
-        result = await client.send_websocket_message(
+        entry: dict[str, Any] = await client.run_ws_command(
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
-        if isinstance(result, dict) and result.get("success"):
-            entry = result.get("result")
-            # The registry entry is a dict; anything else (a list, None) is a
-            # malformed read rather than an entry without the field.
-            return entry if isinstance(entry, dict) else None
-        # Shape-guarded rather than relying on a broad except: a non-dict
-        # payload is a malformed read, not a missing field.
-        reason = (
-            (result.get("error") or "request failed")
-            if isinstance(result, dict)
-            else f"unexpected response type: {type(result).__name__}"
-        )
-        if warnings is not None:
-            warnings.append(f"{purpose} unavailable for {entity_id}: {reason}")
-    except (
-        HomeAssistantConnectionError,
-        HomeAssistantAPIError,
-        HomeAssistantAuthError,
-        TimeoutError,
-        OSError,
-    ) as e:
+    except HomeAssistantError as e:
         logger.warning(f"Failed to fetch {purpose} for {entity_id}: {e}")
         if warnings is not None:
-            warnings.append(f"{purpose} unavailable for {entity_id}: {e}")
-    return None
+            warnings.append(
+                failure_warning(f"{purpose} unavailable for {entity_id}", e)
+            )
+        return None
+    return entry
 
 
 def entry_category(entry: dict[str, Any] | None, scope: str) -> str | None:
@@ -225,58 +209,49 @@ async def apply_entity_category(
     # caller validated the category at tool entry, but the config upsert and
     # registration wait sit between that check and this write — a category
     # deleted in that window would otherwise be stored dangling (HA does not
-    # validate it). A recheck Home Assistant did not answer falls through to
-    # the write: entry validation already screened typos, and the config is
+    # validate it). A recheck Home Assistant refused or did not answer falls
+    # through to the write: entry validation already screened typos, and the config is
     # saved either way. One the component failed leaves the category unset.
     try:
-        check = await category_list_reply(client, scope)
-        if isinstance(check, dict) and check.get("success"):
-            valid_ids = {
-                c.get("category_id")
-                for c in check.get("result") or []
-                if isinstance(c, dict)
-            }
-            if category and category not in valid_ids:
-                result_dict.setdefault("warnings", []).append(
-                    f"{entity_type.capitalize()} saved but category "
-                    f"{category!r} no longer exists in the {scope} registry — "
-                    "not applied."
-                )
-                return
+        valid_ids = {
+            row["category_id"] for row in await category_list_rows(client, scope)
+        }
+        if category and category not in valid_ids:
+            result_dict.setdefault("warnings", []).append(
+                f"{entity_type.capitalize()} saved but category "
+                f"{category!r} no longer exists in the {scope} registry — "
+                "not applied."
+            )
+            return
     except ToolError as failed:
         result_dict.setdefault("warnings", []).append(
             f"{entity_type.capitalize()} saved but category {category!r} was "
             f"not applied: {extract_tool_error_message(failed)}"
         )
         return
-    except Exception as e:  # noqa: BLE001
+    except HomeAssistantError as e:
         logger.debug(f"Category recheck failed for {entity_id}: {e}")
 
     try:
-        ws_result = await client.send_websocket_message(
+        await client.run_ws_command(
             {
                 "type": "config/entity_registry/update",
                 "entity_id": entity_id,
                 "categories": {scope: category or None},
             }
         )
-        if ws_result.get("success"):
-            result_dict["category"] = category or None
-        else:
-            error_detail = ws_result.get("error", {})
-            error_msg = (
-                error_detail.get("message", "Unknown error")
-                if isinstance(error_detail, dict)
-                else str(error_detail)
-            )
-            logger.warning(f"Failed to set category for {entity_id}: {error_msg}")
-            result_dict.setdefault("warnings", []).append(
-                f"{entity_type.capitalize()} saved but failed to set category: {error_msg}"
-            )
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"Failed to set category for {entity_id}: {e}")
+        result_dict["category"] = category or None
+    except HomeAssistantCommandError as refusal:
+        logger.warning(f"Failed to set category for {entity_id}: {refusal}")
         result_dict.setdefault("warnings", []).append(
-            f"{entity_type.capitalize()} saved but failed to set category: {e}"
+            f"{entity_type.capitalize()} saved but failed to set category: "
+            f"{failure_text(refusal)}"
+        )
+    except HomeAssistantError as lost:
+        result_dict.setdefault("warnings", []).append(
+            later_write_warning(
+                f"{entity_type.capitalize()} saved", "setting its category", lost
+            )
         )
 
 
@@ -659,17 +634,15 @@ async def add_repair_issues(client: Any, result: dict[str, Any]) -> None:
         return
     domains = set(result.pop("repair_domains"))
     try:
-        reply = await client.send_websocket_message({"type": "repairs/list_issues"})
-    except HomeAssistantConnectionError as e:
-        reply = {"success": False, "error": str(e)}
-    if not reply.get("success"):
+        repairs = await client.run_ws_command({"type": "repairs/list_issues"})
+    except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
         result.setdefault("warnings", []).append(
             f"Home Assistant's repairs could not be read after the reload "
-            f"({reply.get('error')}), so the answer has no repair_issues."
+            f"({failure_text(e)}), so the answer has no repair_issues."
         )
         return
     result["repair_issues"] = [
         issue
-        for issue in (reply.get("result") or {}).get("issues") or []
+        for issue in repairs["issues"]
         if issue.get("domain") in domains or issue.get("issue_domain") in domains
     ]

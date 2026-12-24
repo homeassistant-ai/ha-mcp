@@ -79,31 +79,44 @@ configuration:
       için yeniden başlatma gerektirir.
   redact_secrets:
     name: Gizli Bilgileri Maskele
-    description: 'AI asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
-      sansürler. Bunlar, ayarlı/boş bir işaretçiyle değiştirilir (böylece "bu kimlik
-      bilgisi yapılandırılmış mı?" sorusu yanıtlanabilir kalır): parola olarak işaretlenen
-      uygulama (eklenti) seçenekleri ve entegrasyon alanları, uygulama seçeneklerindeki
-      özel anahtarlar, aşağıda listelenen uygulama seçeneği adları, webhook kimlikleri
-      ve Home Assistant yedekleme şifreleme anahtarı. Supervisor bir uygulamanın seçeneklerini
-      reddettiğinde, mesajı bunların tümünü alıntılar; gizli olmayan seçenekler dahil
-      olmak üzere bir bütün olarak değiştirilirler. Başka hiçbir gizli bilgi algılanmaz.
-      Gizli olmayan entegrasyon seçenekleri de, parola alanlarını işaretleyen form
-      önceden okunamadığında, yanıt içinde bir uyarı ile değiştirilebilir. Bu şekilde
-      sansürlenen bir parola veya anahtar, sonraki her araç yanıtından da kaldırılır
-      (6 karakterden kısa değerler atlanır, çünkü çok küçük parçaları değiştirmek
-      ilgili olmayan çıktıyı bozar). Doğrudan dosya erişim araçları, kaçış kapısı
-      tarzı araçlar olarak kabul edildikleri için "Gizli Bilgileri Maskele" veya varlık
-      görünürlüğüne tutarlı bir şekilde uymayabilir. Bir dosya okuma işlemi, sunucunun
-      halihazırda sansürlediği parolalar ve anahtarlar hariç, webhook kimlikleri dahil
-      olmak üzere depolandığı şekliyle dosya metnini döndürür. Varsayılan olarak kapalıdır.'
+    description: 'Yapay zeka asistanına ulaşmadan önce araç yanıtlarındaki gizli bilgileri
+      gizler. Bunlar, "bu kimlik bilgisi yapılandırılmış mı?" sorusunun yanıtlanabilmesi
+      için bir ayarla/boş işaretçisiyle değiştirilir: app (add-on) seçenekleri ve
+      parola olarak işaretlenen entegrasyon alanları, app seçeneklerindeki özel anahtarlar,
+      aşağıda listelenen adlar, webhook kimlikleri, Home Assistant yedekleme şifreleme
+      anahtarı ve bir kilit veya alarm panelinin varsayılan kodu. Supervisor bir uygulamanın
+      seçeneklerini reddettiğinde, mesajı bunların tümünü alıntılar; gizli olmayan
+      seçenekler dahil olmak üzere bir bütün olarak değiştirilirler. Başka hiçbir
+      gizli bilgi algılanmaz. Bu ayar açıkken bunlar her zaman gizlenir; aşağıdaki
+      liste yalnızca bunlara ekleme yapar. Parola alanlarını işaretleyen form önceden
+      okunamadığında, gizli bilgi olmayan entegrasyon seçenekleri de yanıtta bir uyarı
+      ile değiştirilebilir. Bu şekilde gizlenen bir parola veya anahtar (webhook kimliği
+      veya kod olmasa da), sonraki her araç yanıtından da kaldırılır (6 karakterden
+      kısa değerler atlanır, çünkü küçük parçaları değiştirmek ilgili olmayan çıktıyı
+      bozar). Doğrudan dosya erişim araçları, kaçış kapısı tarzı araçlar olarak kabul
+      edildikleri için "Gizli Bilgileri Maskele": veya varlık görünürlüğünü tutarlı
+      bir şekilde dikkate almayabilir. Bir dosya okuma, sunucunun zaten gizlediği
+      parolalar ve anahtarlar hariç, depolandığı şekliyle dosya metnini (webhook kimlikleri
+      dahil) döndürür. Varsayılan olarak kapalıdır.'
   redact_app_option_keys:
-    name: Gizlenecek ekstra uygulama seçenek anahtarları
-    description: Şeması bir sırrı düz metin olarak saklayan uygulamalar için (örneğin
-      backup_password), parola alanları gibi gizlenecek uygulama (eklenti) seçenek
-      adları. Adları virgülle veya yeni satırlarla ayırın. Bir ad tüm uygulamalar
-      için geçerlidir; bunu tek bir uygulamayla sınırlamak için app_slug:name yazın.
-      Bir seçenek grubunu adlandırmak içindeki her seçeneği kapsar. Yalnızca "Gizli
-      Bilgileri Maskele" açıkken kullanılır. Varsayılan olarak boştur.
+    name: Gizlenecek ek adlar
+    description: 'Virgüllerle veya yeni satırlarla ayrılmış, gizlenecek adlar. Bir
+      ad, şeması bir gizli bilgiyi düz metin olarak saklayan uygulamalar (örneğin
+      backup_password) için parola alanı gibi gizlenecek bir app (add-on) seçeneğidir
+      ve ayrıca herhangi bir araç yanıtının bir alanıdır (örneğin access_token). Yalnızca
+      uygulama seçenekleri için app:name, bir uygulama için app_slug:name veya bir
+      varlık için entity_id:name (örneğin camera.front_door:access_token) yazın: bu,
+      bir yanıtın alanı o varlığın kendi kaydının içinde tuttuğu durumlarda geçerlidir
+      ve bunu başka bir biçimde tutan bir yanıt bunu korur. Yalnızca listelenen alan
+      değiştirilir: bir kameranın entity_picture öğesindeki token gibi başka bir alandaki
+      aynı değer, bu alan da listelenmediği sürece okunabilir kalır. Bir YAML dosyasının
+      içeriği gibi metin içindeki bir alan eşleştirilmez. Liste bir alanı adlandırdığı
+      sürece, geri gizleme işaretçisi gönderen bir yazma işlemi reddedilir; böylece
+      gizlenmiş bir değer asla gerçeğinin üzerine kaydedilmez. Alanı yazmak için listeden
+      çıkarın ve tekrar okuyun. Bir seçenek grubunu adlandırmak, içindeki her seçeneği
+      kapsar. Bu liste yalnızca burada kapatılamayan yerleşik gizlemelere ekleme yapar.
+      Yalnızca Gizli Bilgileri Maskele açıkken gizler; böyle bir yazmanın reddedilmesi,
+      bir alan listelendiğinde geçerli olur. Varsayılan olarak boştur.'
   legacy_component_fallback:
     name: Eski bileşen yedeklemesi
     description: Bileşen sunucu sürümünde değilse veya bir komut başarısız olursa
@@ -170,13 +183,14 @@ configuration:
       eylemleri kullanılabilir kalır.
   backup_read_only:
     name: Yedek yönetimini salt okunur yap
-    description: Yapay zeka asistanlarının düzenleme yedeklerini listelemesine, görüntülemesine
-      ve farkını almasına ve anlık görüntü eylemleri etkinleştirildiğinde tam HA anlık
-      görüntülerini listelemesine izin verin. ha_call_service içindeki eşdeğer yedekleme
-      servisleri ve komutları dahil olmak üzere manuel yedekleme oluşturma, geri yükleme
-      (düzenleme geri yüklemeleri dahil) ve silmeyi engelleyin. Otomatik düzenleme
-      öncesi yedeklemeler devam eder. Web ayarları arayüzünde bir kişinin aldığı yedekleme
-      eylemleri kullanılabilir kalır.
+    description: Yapay zeka asistanlarının yedeklemeleri listelemesine, görüntülemesine
+      ve fark düzenlemesine (diff) ve anlık görüntü (snapshot) eylemleri etkinleştirildiğinde
+      tam HA anlık görüntülerini listelemesine izin verin. ha_call_service içindeki
+      eşdeğer yedekleme hizmetleri ve komutları dahil olmak üzere manuel yedekleme
+      oluşturma, geri yükleme (düzenleme geri yüklemeleri dahil), silme ve Home Assistant'ın
+      yedekleme ayarlarındaki değişiklikleri engelleyin. Otomatik düzenleme öncesi
+      yedeklemeler devam eder. Bir kişinin web ayarları arayüzünde gerçekleştirdiği
+      yedekleme eylemleri kullanılabilir kalmaya devam eder.
   enable_settings_transfer_actions:
     name: ha_manage_backup ile ayar dışa/içe aktarmaya izin ver
     description: Sunucu Ayarları sekmesindeki Dışarı Aktar ve İçeri Aktar düğmelerinde
@@ -191,11 +205,13 @@ configuration:
       ayarlarınızı kontrol edin.
   enable_snapshot_delete:
     name: Anlık görüntü silmeye izin ver
-    description: ha_manage_backup özelliğinin tam Home Assistant anlık görüntülerini
-      silmesine izin verin. Bir anlık görüntü, hatalı bir değişiklikten sonra geri
-      dönmenin son yolu olabilir, bu nedenle bir kişinin bunu açması gerekir. Zamanlanmış
+    description: ha_manage_backup öğesinin tam Home Assistant anlık görüntülerini
+      silmesine izin verin. Hatalı bir değişiklikten sonra anlık görüntü son geri
+      dönüş yolu olabilir, bu nedenle bir kişinin bunu açması gerekir. Zamanlanmış
       yedeklemeler, en yeni anlık görüntü ve minimum yaştan küçük anlık görüntüler
-      korundulu kalır.
+      koruma altında kalır. Bu aynı zamanda Home Assistant'ın kaç yedeklemeyi saklayacağını
+      veya ne kadar süreyle saklayacağını değiştirmesine de izin verir; Home Assistant,
+      zamanlanmış yedeklemeler dahil olmak üzere artık saklanmayanları siler.
   snapshot_delete_min_age_days:
     name: Silinebilecek minimum anlık görüntü yaşı (gün)
     description: 'Bir anlık görüntünün silinebilmesi için gün cinsinden ne kadar eski

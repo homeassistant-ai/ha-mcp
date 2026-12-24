@@ -67,12 +67,11 @@ def _flow_entity(
 async def _storage_entity(hass: HomeAssistant, client: HomeAssistantClient) -> str:
     """A stored input_boolean's entity_id."""
     assert await async_setup_component(hass, "input_boolean", {})
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_boolean/create", "name": f"Guest {uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
     await hass.async_block_till_done()
-    return f"input_boolean.{created['result']['id']}"
+    return f"input_boolean.{created['id']}"
 
 
 def _input_boolean_ids(hass: HomeAssistant) -> list[str]:
@@ -280,7 +279,7 @@ async def test_a_dropped_registry_read_names_its_cause(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             side_effect=HomeAssistantConnectionError("ws drop"),
         ),
         pytest.raises(ToolError) as exc_info,

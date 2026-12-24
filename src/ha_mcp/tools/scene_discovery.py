@@ -15,6 +15,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
     HomeAssistantAPIError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
     SceneResolution,
 )
@@ -122,10 +123,14 @@ async def _registry_rows(
 
 @no_component_only
 async def _core_registry_rows(client: Any) -> list[dict[str, Any]]:
-    raw = await client.send_websocket_message({"type": "config/entity_registry/list"})
-    if raw.get("success") is False or not isinstance(raw.get("result"), list):
-        raise HomeAssistantAPIError("Could not read the scene entity registry")
-    rows: list[dict[str, Any]] = raw["result"]
+    try:
+        rows: list[dict[str, Any]] = await client.run_ws_command(
+            {"type": "config/entity_registry/list"}
+        )
+    except HomeAssistantCommandError as refusal:
+        raise refusal.reworded(
+            f"Could not read the scene entity registry: {refusal}"
+        ) from refusal
     return rows
 
 

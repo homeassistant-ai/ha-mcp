@@ -129,9 +129,7 @@ def _component_lookups() -> Any:
 
 
 def _ws_spy(client: HomeAssistantClient) -> Any:
-    return patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    )
+    return patch.object(client, "run_ws_command", wraps=client.run_ws_command)
 
 
 def _uses_component(hass: HomeAssistant) -> bool:
@@ -312,9 +310,9 @@ async def test_script_registry_get_avoids_full_listing(
         )
 
     assert result == f"script.{KEY}"
-    send.assert_awaited_once_with(
+    assert [call.args[0] for call in send.await_args_list] == [
         {"type": "config/entity_registry/get", "entity_id": f"script.{KEY}"}
-    )
+    ]
     assert clock.sleeps == []
 
 
@@ -551,7 +549,7 @@ async def test_lost_connection_names_the_cause_without_retry(
     result: dict[str, Any] = {}
     with patch.object(
         legacy_client,
-        "send_websocket_message",
+        "run_ws_command",
         side_effect=HomeAssistantConnectionError("offline"),
     ):
         entity_id = await registration.post_write_entity(

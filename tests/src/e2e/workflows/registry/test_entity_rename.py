@@ -310,7 +310,7 @@ class TestEntityRename:
         )
 
         assert not rename_data.get("success"), "Non-existent entity rename should fail"
-        assert rename_data["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert rename_data["error"]["code"] == "ENTITY_NOT_FOUND"
         logger.info(
             f"Non-existent entity correctly rejected: {rename_data.get('error')}"
         )
