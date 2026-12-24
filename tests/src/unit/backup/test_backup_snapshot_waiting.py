@@ -10,6 +10,7 @@ tests also cover restore.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from unittest.mock import AsyncMock
 
 import pytest
@@ -22,7 +23,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools import backup_snapshot
-from ha_mcp.tools.backup_snapshot import _skip_replayed, create_backup
+from ha_mcp.tools.backup_snapshot import create_backup
 
 from .._backup_snapshot_core import (
     PASSWORD,
@@ -37,9 +38,8 @@ from .._backup_snapshot_core import (
 )
 from .._backup_snapshot_core import backup_install as backup_install
 from .._backup_snapshot_core import tool_sockets as tool_sockets
-from .._command_faults import pooled_socket
 from .._held_command import held_command
-from .._ws_transport import abort_transport, until
+from .._ws_transport import abort_transport, answers_unread, until
 
 AUTOMATIC = f"Automatic backup {HA_VERSION}"
 NO_ANSWER = [
@@ -287,23 +287,34 @@ class TestBusyOrSlow:
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         backup_install: BackupInstall,
+        tool_sockets: list[HomeAssistantWebSocketClient],
     ) -> None:
-        """Taken as still running, it made the call skip its own backup's end and
-        wait until the timeout."""
+        """Its last events arrived together with the subscription's answer. Taken
+        as still running, it made the call skip its own backup's end and wait
+        until the timeout."""
         supervisor = await backup_install.supervisor()
         await backup_install.configure(agent_ids=["hassio.local"], password=PASSWORD)
         supervisor.hold = True
         await backup_install.command("backup/generate_with_automatic_settings")
-        socket = await pooled_socket(core_client)
-        _, running = await socket.subscribe_command("backup/subscribe_events")
-        _, ended = await socket.subscribe_command("backup/subscribe_events")
-        assert _skip_replayed(running) is True
+        subscribed = asyncio.Event()
 
-        supervisor.release()
-        await hass.async_block_till_done()
-        await socket.send_command("ping")  # Core answers it after those events.
+        with contextlib.ExitStack() as unread:
 
-        assert _skip_replayed(ended) is False
+            def stop_reading() -> None:
+                unread.enter_context(answers_unread(tool_sockets[0]))
+                subscribed.set()
+
+            with after_core_receives(hass, "backup/subscribe_events", stop_reading):
+                call = asyncio.create_task(
+                    create_backup(core_client, "Mine", locations=["hassio.local"])
+                )
+                await asyncio.wait_for(subscribed.wait(), timeout=10)
+                supervisor.hold = False
+                supervisor.release()
+                await hass.async_block_till_done()
+        result = await asyncio.wait_for(call, timeout=10)
+
+        assert result["name"] == "Mine"
 
     async def test_another_running_backup_is_reported_before_starting(
         self,
