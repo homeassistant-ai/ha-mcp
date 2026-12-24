@@ -134,6 +134,26 @@ async def test_an_entitys_listed_field_is_hidden_when_the_caller_leaves_its_id_o
     assert REDACTED_SET in text
 
 
+async def test_a_listed_name_does_not_keep_a_projected_webhook_id_visible(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The built-in redaction finds a webhook id by the ``platform`` beside it."""
+    hook = {"platform": "webhook", "webhook_id": "secret-hook"}
+    hass.states.async_set("sensor.front", "on", {"trigger": hook})
+
+    text, _, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_state",
+        {"entity_id": "sensor.front", "fields": ["attributes"]},
+        keys="platform",
+    )
+
+    assert "secret-hook" not in text
+
+
 async def test_a_listed_group_keeps_its_names_and_which_values_are_empty(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,

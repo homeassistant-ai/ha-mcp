@@ -275,11 +275,13 @@ class _ListedFields:
 
 
 def redact_listed_entity_fields(record: dict[str, Any]) -> dict[str, Any]:
-    """An entity's record with its listed fields redacted, for a projection:
-    the middleware finds the entity by the ``entity_id`` one can leave out."""
+    """An entity's record with the fields listed for that entity redacted, for a
+    projection: the middleware finds the entity by the ``entity_id`` one can
+    leave out. The names listed for every response are left to the middleware,
+    which first looks for webhook ids by the fields beside them."""
     if not redaction_enabled():
         return record
-    redacted: dict[str, Any] = _ListedFields().redact(record)[0]
+    redacted: dict[str, Any] = _ListedFields().redact(record, frozenset())[0]
     return redacted
 
 
