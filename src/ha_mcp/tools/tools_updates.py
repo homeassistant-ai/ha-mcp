@@ -466,9 +466,10 @@ class UpdateTools:
     ) -> list[dict[str, Any]]:
         """One ``update.<action>`` over WebSocket per target; Core's refusal is
         that item's error, and a target that is gone or unavailable is refused
-        unsent. An install that was sent and got no answer ends the batch as a partial item; any
-        other transport failure propagates. ``sends`` holds, by entity, what
-        an install sends."""
+        unsent. A lost connection ends the batch: an install that was sent and
+        got no answer is a partial item, any other call a failed one, and with
+        no result before it the failure propagates. ``sends`` holds, by
+        entity, what an install sends."""
         results: list[dict[str, Any]] = []
         for row in targets:
             item: dict[str, Any] = {"entity_id": row["entity_id"]}
@@ -508,12 +509,17 @@ class UpdateTools:
                 reply = await self._send_update_call(
                     action, {"entity_id": row["entity_id"]}, data
                 )
-            except HomeAssistantCommandNotSent:
-                raise
             except HomeAssistantConnectionError as e:
-                if action != "install":
+                if action == "install" and not isinstance(
+                    e, HomeAssistantCommandNotSent
+                ):
+                    results.append(_unanswered_install(item, e))
+                elif results:
+                    results.append(
+                        exception_to_structured_error(e, item, raise_error=False)
+                    )
+                else:
                     raise
-                results.append(_unanswered_install(item, e))
                 break
             if reply.get("success"):
                 results.append({"success": True, **item})
@@ -572,11 +578,10 @@ class UpdateTools:
             "failed": failed,
             "results": results,
         }
-        if any("partial" in r for r in call_results):
+        not_started = [row["entity_id"] for row in targets[len(call_results) :]]
+        if not_started or any("partial" in r for r in call_results):
             response["partial"] = True
-            response["not_started"] = [
-                row["entity_id"] for row in targets[len(call_results) :]
-            ]
+            response["not_started"] = not_started
         response.update(groups_report)
         if not requested:
             response["note"] = "No matching pending updates to act on."

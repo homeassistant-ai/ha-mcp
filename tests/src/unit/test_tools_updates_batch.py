@@ -816,6 +816,51 @@ class TestInstallTarget:
         assert (result["succeeded"], result["failed"]) == (2, 0)
         assert (first.installs, second.installs) == ([(None, False)], [(None, False)])
 
+    @pytest.mark.parametrize(
+        ("action", "error"),
+        [
+            ("install", HomeAssistantCommandNotSent),
+            ("skip", HomeAssistantConnectionError),
+        ],
+    )
+    async def test_a_connection_lost_mid_batch_keeps_the_finished_results(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+        action: str,
+        error: type[HomeAssistantConnectionError],
+    ) -> None:
+        """Core answers the first call; nothing after it reaches Core."""
+        await set_up_updates(
+            hass,
+            SoftwareUpdate("update.a", features=INSTALL),
+            SoftwareUpdate("update.b", features=INSTALL),
+            SoftwareUpdate("update.c", features=INSTALL),
+        )
+
+        def disconnect(msg: dict[str, object]) -> None:
+            for method in ("send_websocket_message", "get_entity_state"):
+                monkeypatch.setattr(
+                    component_core_client,
+                    method,
+                    AsyncMock(side_effect=error("socket not ready")),
+                )
+
+        with before_handling(hass, "call_service", disconnect):
+            result = await manage_updates(
+                component_core_client,
+                action=action,
+                entity_ids=["update.a", "update.b", "update.c"],
+            )
+
+        [done, failed] = result["results"]
+        assert (done["entity_id"], done["success"]) == ("update.a", True)
+        assert failed["entity_id"] == "update.b"
+        assert failed["error"]["code"] == "CONNECTION_FAILED"
+        assert (result["succeeded"], result["failed"]) == (1, 1)
+        assert result["not_started"] == ["update.c"]
+
     async def test_a_dialog_the_component_cannot_run_installs_nothing(
         self,
         hass: HomeAssistant,
