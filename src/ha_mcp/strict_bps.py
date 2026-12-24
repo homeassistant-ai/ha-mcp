@@ -256,6 +256,8 @@ def warn_about_strict_bps_settings(settings: Settings) -> None:
     Env-var users (Docker, uvx, pip) and app options would otherwise have no
     signal that the setting does nothing.
     """
+    # Logs the unknown names, also while strict mode is off.
+    gated = strict_bps_gated_tools()
     if not settings.enable_strict_mandatory_bps:
         return
     if not settings.enable_mandatory_bps:
@@ -265,7 +267,7 @@ def warn_about_strict_bps_settings(settings: Settings) -> None:
             "engages when the mandatory-BPS master switch is also on. Enable "
             "ENABLE_MANDATORY_BPS to activate the acknowledgment gate."
         )
-    elif not strict_bps_gated_tools():
+    elif not gated:
         logger.warning(
             "STRICT_BPS_UNGATED_TOOLS names every tool strict best-practices "
             "mode covers — the mode is INERT."

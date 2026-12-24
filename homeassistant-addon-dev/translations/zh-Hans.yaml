@@ -76,12 +76,12 @@ configuration:
       工具被锁定启用——它是确认密钥的唯一发布方。为上方“写入时附加最佳实践技能”选项的子项，当其父项关闭时无效。需要重启才能生效。
   strict_bps_ungated_tools:
     name: Best-practices key per tool
-    description: Which tools need the acknowledgment key while strict mode is on.
-      On the settings page, untick a tool to let clients call it without the key.
-      The app (add-on) option holds only the tools taken out, as comma-separated names
-      (e.g. ha_call_service); empty means that every tool needs the key. ha_call_service
-      and ha_manage_pipeline can run and change automations, so taking them out gives
-      clients a way around the key on the other tools.
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: 启用 YAML 配置编辑（测试版）
     description: Beta 功能。允许 AI 助手在 configuration.yaml 和 package 文件中添加、替换或删除顶级键。仅允许白名单中的键（例如

@@ -916,20 +916,25 @@ def test_inert_warning_when_child_on_parent_off(
 
 
 @pytest.mark.parametrize(
-    ("ungated", "warning"),
-    [(",".join(STRICT_BPS_GATED_TOOLS), "INERT"), ("ha_no_such_tool", "no_such_tool")],
+    ("strict", "ungated", "warning"),
+    [
+        (True, ",".join(STRICT_BPS_GATED_TOOLS), "INERT"),
+        (True, "ha_no_such_tool", "no_such_tool"),
+        (False, "ha_typo_while_off", "typo_while_off"),
+    ],
 )
 def test_startup_warns_about_an_opt_out_list_that_cannot_be_meant(
     monkeypatch: pytest.MonkeyPatch,
     core_client: HomeAssistantClient,
     caplog: pytest.LogCaptureFixture,
+    strict: bool,
     ungated: str,
     warning: str,
 ) -> None:
     """An app option or variable is not checked when it is saved."""
     monkeypatch.setenv("STRICT_BPS_UNGATED_TOOLS", ungated)
     with caplog.at_level(logging.WARNING):
-        _server(monkeypatch, core_client)
+        _server(monkeypatch, core_client, child=strict)
     assert any(warning in r.getMessage() for r in caplog.records)
 
 

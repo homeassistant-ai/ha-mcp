@@ -305,9 +305,12 @@ async function saveAdvancedSettings() {
     if (needsRestart) {
       markRestartRequired();
     }
-    // Clear only the fields we just saved — an edit that arrived while the
-    // POST was in flight stays pending for the next scheduled save.
-    restartFields.forEach(f => { delete _advancedDirty[f]; });
+    // Clear only the values we just saved — an edit that arrived while the
+    // POST was in flight, to the same field too, stays pending for the next
+    // scheduled save.
+    batches.flatMap(Object.entries).forEach(([f, sent]) => {
+      if (_advancedDirty[f] === sent) delete _advancedDirty[f];
+    });
     // Refresh display so origins update (default -> file, etc.) — but ONLY
     // when it is safe to rebuild the panel. renderAdvancedSection does
     // innerHTML='', which drops focus and wipes typing in other fields. Skip

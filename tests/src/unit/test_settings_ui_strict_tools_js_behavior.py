@@ -131,6 +131,36 @@ def test_unticking_two_tools_saves_both_as_needing_no_key(settings_script: str) 
     assert saves == [{"strict_bps_ungated_tools": "ha_call_service,ha_manage_pipeline"}]
 
 
+def test_a_tool_unticked_while_the_last_edit_is_saving_is_saved_too(
+    settings_script: str,
+) -> None:
+    """The page showed both tools as unticked with only the first one saved."""
+    slow_saves = """
+      const send = window.fetch;
+      window.fetch = async (url, options) => {
+        const reply = await send(url, options);
+        if (options?.method === 'POST') await new Promise(r => setTimeout(r, 2000));
+        return reply;
+      };
+    """
+    wait = "await new Promise(r => setTimeout(r, {ms}));"
+    act = (
+        slow_saves
+        + _click("ha_call_service")
+        + wait.format(ms=1500)
+        + _click("ha_manage_pipeline")
+        + wait.format(ms=6000)
+    )
+    result = _run(settings_script, _payloads(), act)
+
+    saves = [
+        json.loads(f["body"])["strict_bps_ungated_tools"]
+        for f in result.fetches_to("/api/settings/advanced")
+        if f.get("method") == "POST"
+    ]
+    assert saves == ["ha_call_service", "ha_call_service,ha_manage_pipeline"]
+
+
 def _flip(flag: str) -> str:
     return f"document.querySelector('[name=\"feature:{flag}\"]').click();"
 

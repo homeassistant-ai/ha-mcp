@@ -107,12 +107,12 @@ configuration:
       상위 옵션이 꺼져 있으면 아무 효과가 없습니다. 적용하려면 다시 시작해야 합니다.
   strict_bps_ungated_tools:
     name: Best-practices key per tool
-    description: Which tools need the acknowledgment key while strict mode is on.
-      On the settings page, untick a tool to let clients call it without the key.
-      The app (add-on) option holds only the tools taken out, as comma-separated names
-      (e.g. ha_call_service); empty means that every tool needs the key. ha_call_service
-      and ha_manage_pipeline can run and change automations, so taking them out gives
-      clients a way around the key on the other tools.
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: YAML 설정 편집 사용(베타)
     description: '베타 기능입니다. AI 어시스턴트가 configuration.yaml 및 패키지 파일의 최상위 키를 추가, 교체 또는
