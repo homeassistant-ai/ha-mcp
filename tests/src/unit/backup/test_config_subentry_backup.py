@@ -81,6 +81,8 @@ class PlaneFlow(ConfigSubentryFlow):
         if user_input is None:
             return self.async_show_form(step_id="user", data_schema=self._schema())
         data = dict(user_input)
+        if self._form() == "adds_model":
+            data["model"] = "B"
         return self.async_create_entry(
             title=data.pop("name", "Default name"), data=data
         )
@@ -490,12 +492,53 @@ async def test_restoring_a_deleted_subentry_twice_creates_no_second_copy(
 
     with _spy(component_core_client, "start_config_subentry_flow") as start:
         await manager.restore_snapshot(name)
-        with pytest.raises(bm.BackupRestoreError, match="already holds") as again:
+        with pytest.raises(bm.BackupRestoreError, match="already created") as again:
             await manager.restore_snapshot(name)
 
     assert again.value.outcome["reason"] == "already_recreated"
     assert len(_planes(hass)) == 1
     start.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_deleted_twin_is_created_again_beside_the_identical_one(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Core allows two identical subentries: the one still there is no sign
+    that the deleted one was restored."""
+    _entry(hass, s1=("Kitchen", PLANE), s2=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    await manager.restore_snapshot(name)
+
+    assert list(_planes(hass).values()) == [("Kitchen", PLANE)] * 2
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_mismatched_recreation_is_reported_and_not_repeated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The create flow stored more than the snapshot holds. A repeat, also from
+    a restarted server, names that subentry until the user removes it."""
+    _entry(hass, form="adds_model", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    with pytest.raises(bm.BackupRestoreError, match="data or title") as first:
+        await manager.restore_snapshot(name)
+    restarted = _manager(component_core_client, tmp_path)
+    assert restarted is not manager
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await restarted.restore_snapshot(name)
+
+    assert first.value.outcome["apply_status"] == "applied"
+    assert first.value.outcome["verification_status"] == "mismatched"
+    assert again.value.outcome["reason"] == "already_recreated"
+    ((kept, _),) = _planes(hass).items()
+    assert again.value.outcome["entity_id"] == f"e1/{kept}"
 
 
 @pytest.mark.usefixtures("planes")

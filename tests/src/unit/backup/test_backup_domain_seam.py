@@ -45,9 +45,14 @@ class Shelf:
         )
         return {"put_back": jar}
 
-    async def recreate(self, _client: Any, jar: str, held: Any) -> dict[str, Any]:
+    async def recreate(
+        self, _client: Any, jar: str, held: Any, replacement: bm.Replacement
+    ) -> dict[str, Any]:
+        if (known := await replacement.read()) is not None:
+            return {"put_back": known}
         self.calls.append(f"recreate {jar}")
         self.jars[f"{jar}2"] = {**held, "id": f"{jar}2"}
+        await replacement.record(f"{jar}2")
         return {"put_back": f"{jar}2"}
 
     async def is_alias(self, _client: Any, jar: str) -> bool:
@@ -311,18 +316,22 @@ async def test_a_restore_takes_the_config_an_older_snapshot_stands_for(
     assert shelf.jars["plum"]["holds"] == "cider"
 
 
-async def test_an_absent_item_is_recreated_not_restored(
+async def test_an_absent_item_is_recreated_once_not_restored(
     build: Build, shelf: Shelf
 ) -> None:
+    """A repeat, also from a restarted server, learns what the first created."""
     manager = build()
     name = await _capture(manager)
     del shelf.jars["plum"]
 
     result = await manager.restore_snapshot(name)
 
-    assert "recreate plum" in shelf.calls and "restore plum" not in shelf.calls
+    again = await build().restore_snapshot(name)
+
+    assert shelf.calls.count("recreate plum") == 1
+    assert "restore plum" not in shelf.calls
     assert result["safety_backup"] is None
-    assert result["moved"] == ("plum", "plum2")
+    assert result["moved"] == again["moved"] == ("plum", "plum2")
 
 
 async def test_a_snapshot_the_domain_refuses_changes_nothing(

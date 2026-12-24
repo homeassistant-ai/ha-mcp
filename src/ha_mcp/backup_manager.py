@@ -375,6 +375,40 @@ FetchFn = Callable[[Any, str], Awaitable[Any]]
 RestoreFn = Callable[[Any, str, Any], Awaitable[Any]]
 
 
+class Replacement:
+    """The id of the item a restore created for a deleted one.
+
+    A created item can get a new id, so the deleted one stays absent; the record,
+    kept beside the snapshots, is how a repeated restore finds it.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    async def read(self) -> str | None:
+        def load() -> str | None:
+            try:
+                return self._path.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                return None
+
+        return await _await_backup_io(load)
+
+    async def record(self, new_id: str) -> None:
+        def save() -> None:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(new_id, encoding="utf-8")
+
+        try:
+            await _await_backup_io(save)
+        except OSError as err:  # the item exists: only a repeat is not told
+            logger.warning(
+                "Auto-backup: could not record a recreated item: %s",
+                type(err).__name__,
+            )
+
+
+RecreateFn = Callable[[Any, str, Any, Replacement], Awaitable[Any]]
 type _Snapshot = dict[str, Any]
 type _ApplyStatus = Literal["not_applied", "unknown", "applied"]
 
@@ -455,7 +489,7 @@ class DomainHandler:
     safety_missing: Callable[[], MandatoryBackupError] | None = None
     # Creates the item again; used instead of ``restore`` when it had nothing
     # to back up, and must refuse to edit one that is back.
-    recreate: RestoreFn | None = None
+    recreate: RecreateFn | None = None
     # The error to report for a failed step, None to keep the one raised.
     restore_failure: (
         Callable[[str, BaseException, _ApplyStatus], BackupRestoreError | None] | None
@@ -1719,12 +1753,15 @@ class BackupManager:
             step = "apply"
             # Commit to the absent-target branch: if an entry reappeared since
             # preflight, recreation refuses instead of editing it without safety.
-            restore = (
-                handler.recreate
-                if handler.recreate is not None and safety_path is None
-                else handler.restore
-            )
-            result = await restore(self._client, entity_id, config)
+            if handler.recreate is not None and safety_path is None:
+                result = await handler.recreate(
+                    self._client,
+                    entity_id,
+                    config,
+                    self._replacement(handler.domain, entity_id),
+                )
+            else:
+                result = await handler.restore(self._client, entity_id, config)
         except _RESTORE_ERRORS as err:
             failure = (
                 handler.restore_failure(step, err, apply_status)
@@ -1746,6 +1783,10 @@ class BackupManager:
         if handler.restored_outcome is not None:
             outcome.update(handler.restored_outcome(result, entity_id))
         return {**outcome, "result": result}
+
+    def _replacement(self, domain: str, entity_id: str) -> Replacement:
+        name = f"{domain}.{_safe_entity_id(entity_id)}"
+        return Replacement(self._dir / ".recreated" / name)
 
     async def _capture_restore_safety(
         self,

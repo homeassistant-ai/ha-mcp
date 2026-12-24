@@ -25,6 +25,7 @@ from .backup_manager import (
     BackupReadError,
     BackupRestoreError,
     DomainHandler,
+    Replacement,
     safe_failure_detail,
 )
 from .client.rest_client import HomeAssistantError
@@ -164,9 +165,12 @@ async def _put_title_back(
 
 
 async def _restore_config_subentry(
-    client: Any, entity_id: str, config: Any, *, recreate_only: bool = False
+    client: Any, entity_id: str, config: Any, replacement: Replacement | None = None
 ) -> Any:
-    """Restore a subentry's data through its reconfigure flow.
+    """Restore a subentry's data through its reconfigure flow, or create it again.
+
+    ``replacement`` is given when the subentry was absent at the restore's
+    safety capture, so one that exists now has no backup and is not edited.
 
     A snapshot field none of the reconfigure forms offers must still match the
     stored one. When Home Assistant marks the last form (``last_step``) that
@@ -203,9 +207,9 @@ async def _restore_config_subentry(
         ) from err
     if current is None:
         return await _recreate_config_subentry(
-            client, entity_id, snapshot, data, subentries
+            client, entity_id, snapshot, data, subentries, replacement
         )
-    if recreate_only:  # absent at the safety capture: nothing may be edited
+    if replacement is not None:
         raise BackupRestoreError(
             "Config subentry reappeared after its safety capture; not restored",
             reason="entry_still_exists",
@@ -254,33 +258,24 @@ async def _recreate_config_subentry(
     snapshot: dict[str, Any],
     data: dict[str, Any],
     siblings: list[dict[str, Any]],
+    replacement: Replacement | None,
 ) -> dict[str, Any]:
     """Create a deleted subentry again from its snapshot; it gets a new id.
 
-    ``siblings`` are the entry's current subentries: one of the snapshot's type
-    that already holds its data and title is an earlier recreation, so
-    restoring the same snapshot twice does not add a second copy. The title
-    is part of the match because sibling agents can differ by name alone.
+    While the subentry an earlier restore created for it is among ``siblings``,
+    the entry's current subentries, no second copy is added. That one is known
+    by its recorded id only: an entry can hold identical subentries, so one that
+    looks like the snapshot can be a twin that was there all along.
     """
     entry_id, subentry_id = _subentry_target(entity_id)
-    title = snapshot.get("title")
-    recreated = next(
-        (
-            sub.get("subentry_id")
-            for sub in siblings
-            if sub.get("subentry_type") == snapshot["subentry_type"]
-            and sub.get("data") == data
-            and (not isinstance(title, str) or sub.get("title") == title)
-        ),
-        None,
-    )
-    if recreated:
+    recreated = await replacement.read() if replacement is not None else None
+    if recreated in [f"{entry_id}/{sub.get('subentry_id')}" for sub in siblings]:
         raise BackupRestoreError(
-            f"Config subentry {subentry_id} is gone, but {entry_id}/{recreated} "
-            "already holds this snapshot's data and title; a second copy was not "
-            "created",
+            f"An earlier restore already created config subentry {subentry_id} "
+            f"again, as {recreated}; a second copy was not created. Remove "
+            f"{recreated} first to restore this snapshot again",
             reason="already_recreated",
-            entity_id=f"{entry_id}/{recreated}",
+            entity_id=recreated,
         )
     try:
         result = await recreate_config_subentry(
@@ -298,6 +293,8 @@ async def _recreate_config_subentry(
             fields=list(err.fields),
         ) from err
     target = f"{entry_id}/{result['subentry_id']}"
+    if replacement is not None:
+        await replacement.record(target)
     await _put_title_back(client, target, snapshot, data)
     expected, keys = _subentry_expectation(snapshot, data)
     verification = await verify_readback(
@@ -322,6 +319,6 @@ HANDLER = DomainHandler(
     restore_guard=lambda manager, _client, data: manager.config_entry_write_guard(
         data["entity_id"]
     ),
-    recreate=partial(_restore_config_subentry, recreate_only=True),
+    recreate=_restore_config_subentry,
     forces_safety_backup=True,
 )

@@ -508,7 +508,10 @@ def flow_helper_handler(helper: DomainHandler, helper_type: str) -> DomainHandle
         restore_guard=_restore_guard,
         safety_target=None,
         probe_target=True,
-        recreate=partial(_recreate_flow_helper, helper_type=helper_type),
+        # A repeated restore stops at the entity ids the first one gave back.
+        recreate=lambda client, entry_id, config, _replacement: _recreate_flow_helper(
+            client, entry_id, config, helper_type
+        ),
         forces_safety_backup=True,
         safety_missing=lambda: MandatoryBackupError(
             f"{label} helper no longer exists; restore was not attempted"
