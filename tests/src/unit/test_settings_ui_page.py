@@ -288,6 +288,36 @@ class TestNarrowLayout:
             assert box["x"] >= 0
             assert box["x"] + box["width"] <= 320
 
+    @pytest.mark.parametrize("panel", _PANELS)
+    def test_no_tab_widens_a_phone(self, phone: Page, panel: str) -> None:
+        """Long values and select options must not push a tab sideways."""
+        unbroken = "a" * 80
+        phone.route(
+            "**/api/settings/oauth-callbacks",
+            lambda route: route.fulfill(
+                json={
+                    "available": True,
+                    "applies": True,
+                    "default_allowlist": [f"https://example.com/{unbroken}"],
+                }
+            ),
+        )
+        phone.route(
+            "**/api/settings/backups?*",
+            lambda route: route.fulfill(
+                json={"success": True, "backup_dir": f"/config/{unbroken}"}
+            ),
+        )
+        phone.reload()
+
+        phone.locator(f"#tab-{panel}").click()
+        shown = {"server": "#oauthCallbacksBody", "backups": "#backupState"}
+        if panel in shown:
+            phone.locator(shown[panel]).get_by_text(unbroken).wait_for()
+
+        assert phone.locator(f"#panel-{panel}").is_visible()
+        assert self._overflow(phone) <= 0
+
     def test_a_failed_restart_message_stays_inside_its_button(
         self, phone: Page
     ) -> None:

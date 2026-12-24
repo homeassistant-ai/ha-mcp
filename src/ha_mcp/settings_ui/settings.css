@@ -163,7 +163,10 @@
     max-width: 1280px;
     margin: 0 auto;
     padding: 0 16px 40px;
+    overflow-wrap: break-word;
   }
+  /* A select is as wide as its longest option unless capped. */
+  main select { max-width: 100%; }
 
   /* ── SKIP LINK ───────────────────────────────────────────────────────── */
   .skip-link {
@@ -672,7 +675,8 @@
     color: var(--text-secondary); display: flex; gap: 16px; flex-wrap: wrap;
   }
   .backup-state span { display: inline-block; }
-  .backup-state strong { color: var(--text); }
+  /* "break-word" would not shrink the flex item around a long directory. */
+  .backup-state strong { color: var(--text); overflow-wrap: anywhere; }
   .backup-row {
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 12px 16px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px;
