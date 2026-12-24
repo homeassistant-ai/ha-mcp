@@ -284,7 +284,7 @@ async def test_a_raw_command_cannot_change_retention_either(
     await backup_install.core()
 
     with pytest.raises(ToolError, match="enable_snapshot_delete"):
-        await ServiceTools(core_client, None).ha_call_service(
+        await ServiceTools(core_client).ha_call_service(
             ws_command=UPDATE, data=settings
         )
 
@@ -320,9 +320,7 @@ async def test_backup_read_only_covers_the_raw_settings_commands(
         sent_messages(core_client) as sent,
         pytest.raises(ToolError, match="backup_read_only"),
     ):
-        await ServiceTools(core_client, None).ha_call_service(
-            ws_command=command, data=data
-        )
+        await ServiceTools(core_client).ha_call_service(ws_command=command, data=data)
 
     sent.assert_not_awaited()
 

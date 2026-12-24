@@ -141,9 +141,7 @@ async def test_the_copies_to_keep_change_only_when_snapshots_may_be_deleted(
     if route == "tool":
         call = configure(core_client, RETAIN)
     else:
-        call = ServiceTools(core_client, None).ha_call_service(
-            ws_command=UPDATE, data=RETAIN
-        )
+        call = ServiceTools(core_client).ha_call_service(ws_command=UPDATE, data=RETAIN)
 
     if allowed:
         await call
