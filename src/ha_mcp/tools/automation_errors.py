@@ -200,6 +200,11 @@ def _platform_condition(config: dict[str, Any]) -> bool:
     )
 
 
+def _item_wrapped(value: Any) -> bool:
+    """A list some MCP clients send as an object (#2548)."""
+    return isinstance(value, dict) and list(value) == ["item"]
+
+
 def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
     """Targeted hints for Core rejections agents commonly cause."""
     suggestions = []
@@ -212,6 +217,12 @@ def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
         suggestions.append(
             "A condition uses 'platform' (trigger syntax); conditions use "
             "'condition', e.g. {'condition': 'state', ...}."
+        )
+    if wrapped := [k for k, v in config.items() if v == "" or _item_wrapped(v)]:
+        suggestions.append(
+            f"Check {', '.join(wrapped)}: a list is sent as a JSON array, not as "
+            '{"item": ...} or "". If it still arrives that way, pass the whole '
+            "config as one JSON-encoded string"
         )
     return suggestions
 

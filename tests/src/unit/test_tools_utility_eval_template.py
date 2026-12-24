@@ -38,6 +38,7 @@ from ha_mcp.tools import tools_utility
 from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_utility import UtilityTools
 
+from ._command_faults import before_handling
 from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
@@ -629,20 +630,14 @@ class TestTrigger:
     ids=["watch", "trigger"],
 )
 async def test_a_request_cancelled_while_it_stops_listening_does_not_answer(
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    mode: dict[str, Any],
+    hass: HomeAssistant, core_client: HomeAssistantClient, mode: dict[str, Any]
 ) -> None:
-    socket = await _socket(core_client)
-    release = socket.release_subscription
     scope = anyio.CancelScope()
 
-    async def cancelled_meanwhile(subscription: int) -> None:
-        scope.cancel()
-        await release(subscription)
-
-    monkeypatch.setattr(socket, "release_subscription", cancelled_meanwhile)
-    with scope:
+    with (
+        before_handling(hass, "unsubscribe_events", lambda _: scope.cancel()),
+        scope,
+    ):
         await _eval(core_client, **mode, timeout=1)
 
     assert scope.cancelled_caught

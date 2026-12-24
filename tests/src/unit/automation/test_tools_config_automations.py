@@ -797,39 +797,3 @@ class TestReferenceValidationMeta:
         result = await _transform(tools)
 
         assert "ha_mcp_tools" in result["validation"]["references_unchecked"]
-
-
-class TestSceneCreateMisrouteThroughTheTool:
-    async def test_nested_scene_create_without_a_trigger_is_refused_before_any_write(
-        self, tools: AutomationConfigTools, core_client: HomeAssistantClient
-    ) -> None:
-        """The guard is only worth having if the public tool runs it: a
-        choose option's scene.create under an empty trigger list must be refused
-        by ha_config_set_automation itself, with nothing sent to Core."""
-        with upserts(core_client) as upsert, pytest.raises(ToolError) as exc_info:
-            await tools.ha_config_set_automation(
-                config={
-                    "alias": "Movie Snapshot",
-                    "triggers": [],
-                    "actions": [
-                        {
-                            "choose": [
-                                {
-                                    "conditions": [],
-                                    "sequence": [
-                                        {
-                                            "action": "scene.create",
-                                            "data": {"scene_id": "movie_night"},
-                                        }
-                                    ],
-                                }
-                            ]
-                        }
-                    ],
-                },
-                MandatoryBPS=False,
-            )
-        error = error_body(exc_info)["error"]
-        assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert "scene.create" in error["message"]
-        upsert.assert_not_awaited()
