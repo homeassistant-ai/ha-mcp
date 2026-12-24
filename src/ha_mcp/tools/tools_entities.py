@@ -77,10 +77,11 @@ from .entity_update_fields import (
     automatic_entity_id,
     build_name_visibility_fields,
     build_state_tag_fields,
-    check_sensor_options,
+    check_options,
     ensure_use_device_name_allowed,
     read_options_back,
     reject_name_with_use_device_name,
+    write_sensor_options,
 )
 from .helpers import (
     WHITESPACE_CLEARS_NOTE,
@@ -335,16 +336,18 @@ class EntityTools:
         message: dict[str, Any],
         updates_made: list[str],
         new_entity_id: str | None,
+        written: dict[str, dict[str, Any]],
     ) -> tuple[str, dict[str, Any], bool]:
         """Send entity registry update. Returns (effective_entity_id, core_result, has_registry_updates).
 
         ``core_result`` is Core's reply: ``entity_entry`` plus, when the update
         enabled the entity, ``require_restart`` or ``reload_delay``. An update
         sent without an answer may have been written: its error says so with
-        ``write_outcome_unknown``.
+        ``write_outcome_unknown``. ``written`` are the options already saved.
         """
         has_registry_updates = len(message) > 2  # more than just type + entity_id
         core_result: dict[str, Any] = {}
+        saved = {"partial": True, "options_succeeded": written} if written else {}
 
         if has_registry_updates:
             logger.info(
@@ -358,9 +361,10 @@ class EntityTools:
                     refusal,
                     entity_id,
                     registry_refusal_hints(refusal),
+                    context=saved,
                 )
             except NO_ANSWER_ERRORS as exc:
-                context: dict[str, Any] = {"entity_id": entity_id}
+                context: dict[str, Any] = {"entity_id": entity_id, **saved}
                 if not isinstance(exc, HomeAssistantCommandNotSent):
                     context["write_outcome_unknown"] = True
                 exception_to_structured_error(exc, context=context)
@@ -379,6 +383,7 @@ class EntityTools:
         has_registry_updates: bool,
         updates_made: list[str],
         include_entity_entry: bool,
+        written: dict[str, dict[str, Any]],
     ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
         """Apply per-domain options updates. Returns (entity_entry, options_succeeded).
 
@@ -387,11 +392,13 @@ class EntityTools:
         single domain's sub-dict). An agent-supplied {domain: {...}, ...} is
         therefore split into one registry update per domain.
         """
-        options_succeeded: dict[str, dict[str, Any]] = {}
-        if not parsed_options:
-            return entity_entry, options_succeeded
+        options_succeeded = dict(written)
+        if written and include_entity_entry:
+            entity_entry = await self._fetch_entity(entity_id)
 
-        for opts_domain, opts_sub in parsed_options.items():
+        for opts_domain, opts_sub in (parsed_options or {}).items():
+            if opts_domain in written:
+                continue
             opts_msg: dict[str, Any] = {
                 "type": "config/entity_registry/update",
                 "entity_id": entity_id,
@@ -791,7 +798,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            judged = await check_sensor_options(self._client, entity_id, parsed_options)
+            unread = await check_options(self._client, entity_id, parsed_options)
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -805,13 +812,16 @@ class EntityTools:
                 parsed_categories,
             )
 
+            written = await write_sensor_options(
+                self._client, entity_id, parsed_options, updates_made
+            )
             # Phase 3: Send entity registry update (covers all fields except expose_to)
             (
                 entity_id,
                 core_result,
                 registry_updated,
             ) = await self._execute_registry_update(
-                entity_id, message, updates_made, new_entity_id
+                entity_id, message, updates_made, new_entity_id, written
             )
             entity_entry = core_result.pop("entity_entry", {})
 
@@ -822,9 +832,14 @@ class EntityTools:
                 entity_entry,
                 registry_updated,
                 updates_made,
-                include_entity_entry=include_entity_entry,
+                include_entity_entry,
+                written,
             )
-            core_result |= await read_options_back(self._client, entity_id, *judged)
+            core_result |= await read_options_back(
+                self._client,
+                entity_id,
+                {d: v for d, v in unread.items() if d not in written},
+            )
 
             # Phase 5: Device rename
             device_rename_result: dict[str, Any] | None = None
@@ -979,10 +994,10 @@ class EntityTools:
                 description=(
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
-                    'e.g. {"sensor": {"display_precision": 2}}. An option Home Assistant '
-                    "stored but the entity does not use, such as a unit it cannot convert "
-                    "to, is in options_not_applied with what the entity shows; "
-                    "options_not_checked names those nothing could confirm. "
+                    'e.g. {"sensor": {"display_precision": 2}}. A value the UI does not '
+                    "offer is refused with the ones it does. One stored unchecked that "
+                    "the entity does not use is in options_not_applied with what it "
+                    "shows; options_not_checked names those nothing could confirm. "
                     "For 'Show As' use device_class; for voice-assistant exposure use "
                     "expose_to, not options.<assistant>.should_expose."
                 ),

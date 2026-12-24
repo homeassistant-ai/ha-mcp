@@ -30,6 +30,8 @@ async def core_client(
     if request.param == "component":
         from custom_components.ha_mcp_tools import websocket_api
 
+        # Serves Core's own tools, as the component's manifest has it loaded.
+        assert await async_setup_component(hass, "llm", {})
         websocket_api.async_register_commands(hass)
     return core_client
 

@@ -2021,6 +2021,11 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/entity_update_fields.py
   rule: refusal
+  symbol: check_options
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, verdict[''refusal''], context={''entity_id'': entity_id, ''options'': {domain: values}})'
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+- path: src/ha_mcp/tools/entity_update_fields.py
+  rule: refusal
   symbol: reject_use_device_name_without_device
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{entity_id} has no device, so there is no device name to follow'', context={''entity_id'': entity_id}, suggestions=["Pass name=''<text>'' to give the entity a custom name"])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'

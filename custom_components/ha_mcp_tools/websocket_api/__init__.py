@@ -15,9 +15,10 @@ server uses them only when the component's version equals its own.
   windows beyond the advisory limit.
 * ``ha_mcp_tools/hidden_entities`` — the entity_ids a visibility filter hides,
   resolved as the search does, for the reads the server filters itself.
-* ``ha_mcp_tools/exposure_settings`` and ``ha_mcp_tools/sensor_option_check`` —
-  Core's assistants and stored exposure settings, and the checks of Core's own
-  settings tool on a sensor's options. See ``entity_settings.py``.
+* ``ha_mcp_tools/exposure_settings``, ``ha_mcp_tools/sensor_options`` and
+  ``ha_mcp_tools/ui_option_check`` — Core's assistants and stored exposure
+  settings, a sensor's options written by Core's own settings tool, and what the
+  UI's entity settings offer for another domain's. See ``entity_settings.py``.
 * ``ha_mcp_tools/overview`` — returns in one call the in-process reads
   ``ha_get_overview`` assembles: Core's states, the service names, and the entity and
   area registry rows, each entity with the name and area Core resolves.
