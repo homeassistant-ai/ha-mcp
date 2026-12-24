@@ -328,6 +328,13 @@ class TestDeviceGet:
         device = get_data["device"]
         assert "entities" in device, "Device should contain its entities"
         assert "linked_devices" in device, "Device should list its linked devices"
+        # What the device page shows beside the registry row.
+        assert "related" in device, get_data.get("warnings")
+        assert set(device["device_automations"]) == {
+            "triggers",
+            "conditions",
+            "actions",
+        }, get_data.get("warnings")
         assert device.get("id") == device_id, "Device ID mismatch"
 
         # Verify device structure

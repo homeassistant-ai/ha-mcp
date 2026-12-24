@@ -1,0 +1,10 @@
+{
+  "reason": "Two tests need the component: taking control of a strategy dashboard (tests/src/e2e/workflows/dashboards/test_lifecycle.py) skips on the no-tools lanes without a component entry, and the journal line format (tests/src/e2e/haos_only/test_supervisor_log_window.py) skips there and on the container lanes.",
+  "deltas": {
+    "container": 1,
+    "container_no_tools": 2,
+    "embedded": 1,
+    "embedded_no_tools": 1,
+    "haos_inaddon_no_tools": 2
+  }
+}

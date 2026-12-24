@@ -200,129 +200,21 @@ async def test_config_id_without_entity_id_is_refused_as_a_duplicate(
     assert "entity_id='1700000000000'" in json.dumps(error_of(exc_info))
 
 
-def _assert_routed_to_scene_tools(exc_info: pytest.ExceptionInfo[ToolError]) -> None:
-    error = error_of(exc_info)
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    # Pinned to ``suggestions`` so a stray reference elsewhere in the body
-    # would not satisfy it.
-    suggestions_blob = " ".join(error.get("suggestions") or [])
-    assert "ha_config_set_scene" in suggestions_blob
-    assert "ha_config_set_helper" in suggestions_blob
-
-
-@pytest.mark.parametrize("key", ["service", "action"])
-async def test_empty_trigger_with_scene_create_is_routed_to_scene_tools(
-    tools: AutomationConfigTools, key: str
-) -> None:
-    """An automation that can never fire and only snapshots a scene is pointed at the scene and helper tools (#1169)."""
-    exc_info = await _rejected(
-        tools,
-        {
-            "alias": "Movie Snapshot",
-            "triggers": [],
-            "actions": [
-                {
-                    key: "scene.create",
-                    "data": {
-                        "scene_id": "movie_night",
-                        "snapshot_entities": ["light.living_room"],
-                    },
-                }
-            ],
-        },
-    )
-
-    assert "scene.create" in error_of(exc_info)["message"]
-    _assert_routed_to_scene_tools(exc_info)
-
-
 @pytest.mark.parametrize(
-    "config",
+    "action",
     [
-        # Written as given: singular root keys reach the gate unchanged.
-        {"trigger": [], "action": [{"action": "scene.create"}]},
-        # ``triggers: null`` counts as an empty trigger, like ``[]``.
-        {"triggers": None, "actions": [{"service": "scene.create"}]},
-        # A single action object, not a list.
-        {"triggers": [], "actions": {"service": "scene.create"}},
+        {"action": "light.turn_on", "target": {"entity_id": "light.x"}},
+        {"action": "scene.create", "data": {"scene_id": "movie_night"}},
     ],
-    ids=["singular-keys", "null-trigger", "single-action-object"],
+    ids=["ordinary", "scene snapshot"],
 )
-async def test_scene_create_misroute_in_other_shapes(
-    tools: AutomationConfigTools, config: dict[str, Any]
-) -> None:
-    """The misroute is caught however the empty trigger and the actions are written."""
-    _assert_routed_to_scene_tools(await _rejected(tools, config))
-
-
-@pytest.mark.parametrize(
-    "wrapper_action",
-    [
-        {"sequence": [{"service": "scene.create"}]},
-        {"parallel": [{"service": "scene.create"}]},
-        {"choose": [{"conditions": [], "sequence": [{"service": "scene.create"}]}]},
-        {
-            "choose": [{"conditions": [], "sequence": [{"service": "noop"}]}],
-            "default": [{"service": "scene.create"}],
-        },
-        {"if": [{"condition": "state"}], "then": [{"service": "scene.create"}]},
-        {"if": [{"condition": "state"}], "else": [{"service": "scene.create"}]},
-        {
-            "choose": [
-                {
-                    "conditions": [],
-                    "sequence": [{"sequence": [{"action": "scene.create"}]}],
-                }
-            ]
-        },
-    ],
-    ids=[
-        "sequence",
-        "parallel",
-        "choose-option-sequence",
-        "choose-default",
-        "if-then",
-        "if-else",
-        "deep-nested",
-    ],
-)
-async def test_nested_scene_create_caught(
-    tools: AutomationConfigTools, wrapper_action: dict[str, Any]
-) -> None:
-    """``scene.create`` nested under Core's wrapper actions is caught like the top-level case."""
-    exc_info = await _rejected(
-        tools, {"alias": "Nested", "triggers": [], "actions": [wrapper_action]}
-    )
-
-    _assert_routed_to_scene_tools(exc_info)
-
-
-async def test_empty_trigger_scene_create_indices_in_context(
+async def test_an_automation_without_a_trigger_is_written(
     tools: AutomationConfigTools,
+    core_client: HomeAssistantClient,
+    action: dict[str, Any],
 ) -> None:
-    """Multi-action lists name the indices of the scene.create actions."""
-    exc_info = await _rejected(
-        tools,
-        {
-            "alias": "Multi",
-            "triggers": [],
-            "actions": [
-                {"service": "light.turn_on"},
-                {"service": "scene.create", "data": {"scene_id": "a"}},
-                {"action": "scene.create", "data": {"scene_id": "b"}},
-            ],
-        },
-    )
-
-    assert error_body(exc_info).get("scene_create_action_indices") == [1, 2]
-
-
-async def test_empty_trigger_draft_is_written(
-    tools: AutomationConfigTools, core_client: HomeAssistantClient
-) -> None:
-    """A draft with no trigger yet and an ordinary action is not the misroute and is saved."""
-    action = {"action": "light.turn_on", "target": {"entity_id": "light.x"}}
-
+    """Core takes it, and ``automation.trigger`` runs it; a scene snapshot in
+    one was refused as an automation that can never fire."""
     stored = await _written(
         tools, core_client, {"alias": "Draft", "triggers": [], "actions": [action]}
     )
@@ -379,3 +271,48 @@ async def test_use_blueprint_empty_lists_are_stripped(
     assert "use_blueprint" in stored
     assert "triggers" not in stored
     assert "action" not in stored
+
+
+async def test_an_empty_list_id_beside_a_blueprint_is_still_an_id(
+    tools: AutomationConfigTools,
+) -> None:
+    """Dropping the empty lists dropped it too, and a new automation was made."""
+    with pytest.raises(ToolError, match="Config contains 'id' field"):
+        await tools.ha_config_set_automation(
+            config={
+                "id": [],
+                "alias": "Motion Light",
+                "use_blueprint": {"path": "homeassistant/motion_light.yaml"},
+                "triggers": [],
+            },
+            MandatoryBPS=False,
+        )
+
+
+async def test_core_judges_an_empty_list_beside_a_blueprint_before_it_is_dropped(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``alias: []`` was dropped unseen, and the automation saved without a name."""
+    tools = await automation_tools(hass, component_core_client, monkeypatch)
+    await hass.async_block_till_done()  # Core copies its own blueprints in.
+    config = {
+        "alias": "Motion Light",
+        "use_blueprint": {
+            "path": "homeassistant/motion_light.yaml",
+            "input": {
+                "motion_entity": "binary_sensor.motion",
+                "light_target": {"entity_id": "light.kitchen"},
+            },
+        },
+        "triggers": [],
+        "conditions": [],
+        "actions": [],
+    }
+
+    refused = error_of(await _rejected(tools, {**config, "alias": []}))
+    stored = await _written(tools, component_core_client, config)
+
+    assert "alias" in refused["message"]
+    assert set(stored) == {"id", "alias", "use_blueprint"}

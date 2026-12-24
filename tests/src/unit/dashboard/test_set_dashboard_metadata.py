@@ -332,7 +332,8 @@ class TestSetDashboardListCallDedup:
         self, core_client: HomeAssistantClient
     ) -> None:
         """A hyphenless identifier matching nothing: the pre-resolver's list
-        serves the existence check, and the create goes to Core."""
+        serves the existence check, Core's panels say it is no built-in
+        dashboard, and the create goes to Core."""
         await _create(core_client, "other-dash")
 
         with sent_messages(core_client) as spy:
@@ -342,6 +343,7 @@ class TestSetDashboardListCallDedup:
 
         assert sent_types(spy) == [
             "lovelace/dashboards/list",
+            "get_panels",
             "lovelace/dashboards/create",
         ]
 
@@ -437,6 +439,20 @@ class TestSetDashboardUrlPathCreationContract:
         assert result["url_path"] == "floor_plan"
         assert result["resolved_from"] == "floor_plan_2"
         assert (await _row(core_client, "floor_plan"))["title"] == "Plan"
+        assert (await _row(core_client, "floor-plan"))["title"] == "Original"
+
+    @pytest.mark.usefixtures("lovelace")
+    async def test_a_single_word_path_is_not_taken_for_an_internal_id(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        """The dashboard whose id it is was renamed instead."""
+        await _create(core_client, "floor-plan")
+
+        result = await _set_tool(core_client)(
+            url_path="floor_plan", title="New", allow_single_word=True
+        )
+
+        assert (result["action"], result["url_path"]) == ("create", "floor_plan")
         assert (await _row(core_client, "floor-plan"))["title"] == "Original"
 
     async def test_unreadable_registry_is_not_reported_as_bad_hyphenless_input(
@@ -591,7 +607,8 @@ class TestSetDashboardUrlPathCreationContract:
         )
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "cannot be converted" in body["error"]["message"]
+        # Without the component the notice cannot be read: the write names it.
+        assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert "Take Control" in body["error"]["suggestion"]
         assert (await _stored(core_client, "map"))["result"] == _STRATEGY
 
@@ -645,7 +662,7 @@ class TestSetDashboardUrlPathCreationContract:
         )
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "cannot be converted" in body["error"]["message"]
+        assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert body["action"] == "python_transform"
         assert (await _stored(core_client, "map"))["result"] == _STRATEGY
 

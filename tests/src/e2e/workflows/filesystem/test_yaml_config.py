@@ -1238,10 +1238,11 @@ class TestYamlConfigThemesIntegration:
 
         Exercises the themes/ allowlist, post-action reload (frontend.reload_themes),
         and the full lifecycle: add → list shows it → remove → list no longer shows it.
-        Uses a zz_-prefixed name so it cannot collide with seeded Test Theme A/B.
+        Uses a zz_-prefixed file so it cannot collide with seeded Test Theme A/B.
+        The name's dots are part of it, not a path into the file.
         """
         theme_file = "themes/zz_e2e_created.yaml"
-        theme_name = "E2E Created Theme"
+        theme_name = "E2E Created.Theme v1.2"
         # Content is the theme-variable mapping only; the component nests it
         # under yaml_path (the theme name) itself.
         theme_content = (
@@ -1285,9 +1286,7 @@ class TestYamlConfigThemesIntegration:
             logger.info(f"Verified {theme_name} appears in theme list")
 
         finally:
-            # Cleanup: remove the theme and verify it disappears from the list, so
-            # the themes-module count==2 assertion (sequential per-worker runs) does
-            # not see it.
+            # Cleanup: remove the theme and verify it disappears from the list.
             with CleanupSteps() as cleanup, cleanup.step():
                 async with MCPAssertions(mcp_client_with_yaml_config) as mcp:
                     remove_data = await call_set_yaml_confirmed(

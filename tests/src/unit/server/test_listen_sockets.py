@@ -267,12 +267,13 @@ def test_port_held_on_ipv6_only_keeps_the_ipv4_listener(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     # Before IPv6 was added the server bound IPv4 alone; another process
-    # holding the port on IPv6 must not stop it from starting.
+    # holding the port on IPv6 must not stop it from starting. Port 0 on IPv6
+    # could give one an IPv4 connection of a parallel test already uses.
+    port = free_port()
     with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as taken:
         taken.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        taken.bind(("::1", 0))
+        taken.bind(("::1", port))
         taken.listen()
-        port = taken.getsockname()[1]
         sockets = listen_sockets.wildcard_listen_sockets("0.0.0.0", port)
     assert sockets is not None
     try:

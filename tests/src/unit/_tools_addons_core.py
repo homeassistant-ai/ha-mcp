@@ -301,6 +301,10 @@ class Supervisor:
         found = [s for s in self._seen if (s.method, s.path) == (method, path)]
         return found[-1].headers
 
+    def queries(self, path: str) -> list[dict[str, str]]:
+        """The query of each request made to ``path``, in order."""
+        return [dict(s.query) for s in self._seen if s.path == path]
+
     def forget_requests(self) -> None:
         """Start ``requests`` afresh, as after Core has set ``hassio`` up."""
         self._seen.clear()

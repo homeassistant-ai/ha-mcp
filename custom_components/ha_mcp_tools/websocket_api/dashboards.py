@@ -378,6 +378,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("expected_hash"): vol.Any(str, None),
             vol.Optional("config"): dict,
             vol.Optional("patch"): list,
+            vol.Optional("take_control"): bool,
         },
         handler=_dashboard_edit,
     ),

@@ -262,6 +262,14 @@ class TestWsCommandRefusedBeforeSending:
         sent.assert_not_awaited()
 
 
+def test_clearing_a_config_is_not_sent_to_the_tool_that_deletes_the_dashboard() -> None:
+    """``lovelace/config/delete`` keeps the dashboard; following the refusal must too."""
+    refusal = raw_ws_refusal("lovelace/config/delete", {"url_path": "rv-dash"})
+
+    assert refusal is not None
+    assert refusal.suggestions == ["Use ha_config_set_dashboard instead."]
+
+
 @pytest.mark.parametrize("command", sorted(BLOCKED_WS_WRITE_COMMANDS))
 def test_every_blocklisted_command_is_refused(command: str) -> None:
     """Every entry of BLOCKED_WS_WRITE_COMMANDS is refused by raw_ws_refusal,

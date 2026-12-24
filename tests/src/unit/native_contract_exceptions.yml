@@ -586,11 +586,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: custom_components/ha_mcp_tools/log_time_window.py
   rule: result-prose
-  symbol: _log_time_window
-  expr: '{''error'': ''Use ordered ISO timestamps with UTC offsets.''}'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: custom_components/ha_mcp_tools/log_time_window.py
-  rule: result-prose
   symbol: _source
   expr: '{''error'': ''This installation has no Supervisor journal.''}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -1161,13 +1156,18 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/backup_access.py
   rule: refusal
+  symbol: refuse_retention_change
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Backup retention is not changed while ''Allow snapshot deletion'' (enable_snapshot_delete) is off: Home Assistant deletes the backups a lower retention no longer keeps. A person turns it on in the Backups tab of the web settings UI, the app (add-on) configuration or the ENABLE_SNAPSHOT_DELETE environment variable; tools cannot.", suggestions=[''Leave retention and add_on_backup_retain_copies out to change the other settings''])'
+  reason: 'HA-MCP setting gate: the feature is off in HA-MCP''s own settings.'
+- path: src/ha_mcp/tools/backup_access.py
+  rule: refusal
   symbol: require_backup_param
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{param_name!r} is required for scope={scope!r}, action={action!r}'', context={''scope'': scope, ''action'': action, ''missing_param'': param_name})'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/backup_access.py
   rule: result-prose
   symbol: _enforce_backup_controls
-  expr: 'create_error_response(ErrorCode.READ_ONLY_MODE, ''Backup Read Only is enabled (backup_read_only=true). Explicit backup creation, restore, and deletion are blocked in the edits and snapshot scopes, as are a settings import and changing the backup-before-update settings. Automatic pre-edit capture still follows enable_auto_backup.'', context={''scope'': scope, ''action'': action, ''backup_read_only'': True}, suggestions=[''Use edits.list, edits.view, edits.diff, or snapshot.list when snapshot actions are enabled.'', ''A human can change Backup Read Only in the Backups tab, app configuration, or BACKUP_READ_ONLY environment variable. Developer tools cannot change this control.''])'
+  expr: 'create_error_response(ErrorCode.READ_ONLY_MODE, "Backup Read Only is enabled (backup_read_only=true). Explicit backup creation, restore, and deletion are blocked in the edits and snapshot scopes, as are a settings import and changing Home Assistant''s backup settings. Automatic pre-edit capture still follows enable_auto_backup.", context={''scope'': scope, ''action'': action, ''backup_read_only'': True}, suggestions=[''Use edits.list, edits.view, edits.diff, or snapshot.list when snapshot actions are enabled.'', ''A human can change Backup Read Only in the Backups tab, app configuration, or BACKUP_READ_ONLY environment variable. Developer tools cannot change this control.''])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/backup_on_demand.py
   rule: core-value
@@ -1241,11 +1241,6 @@ exceptions:
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/backup_snapshot.py
   rule: result-prose
-  symbol: _require_idle
-  expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, f"Home Assistant's backup manager is busy ({last.get('manager_state')}); wait for it to finish", context=context)
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/backup_snapshot.py
-  rule: result-prose
   symbol: _require_password
   expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'No default backup password configured in Home Assistant', suggestions=['Configure automatic backups in Home Assistant settings to set a default password'])
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -1291,19 +1286,9 @@ exceptions:
   reason: Supervisor would report a restore of missing apps or folders as a success; refused so it does not pass silently.
 - path: src/ha_mcp/tools/backup_snapshot_restore.py
   rule: result-prose
-  symbol: _safety_backup
-  expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, ''The safety backup is missing apps (add-ons) or folders the restore would overwrite; the restore was not started'', context={''safety_backup_id'': safety[''backup_id''], ''warnings'': warnings})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/backup_snapshot_restore.py
-  rule: result-prose
   symbol: restore_backup
   expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Backup ''{backup_id}'' not found", context={''agent_errors'': details[''result''].get(''agent_errors'') or {}}, suggestions=["List snapshots with ha_manage_backup(scope=''snapshot'', action=''list'') before retrying"])'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/backup_update_settings.py
-  rule: refusal
-  symbol: configure_update_backup_settings
-  expr: 'create_error_response(ErrorCode.VALIDATION_MISSING_PARAMETER, "scope=''snapshot'', action=''configure'' requires update_backup_settings with at least one setting", context={''missing_param'': ''update_backup_settings''})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/backup_update_settings.py
   rule: result-prose
   symbol: _raise_refusal
@@ -1311,7 +1296,7 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/backup_update_settings.py
   rule: result-prose
-  symbol: configure_update_backup_settings
+  symbol: send_settings
   expr: create_error_response(ErrorCode.CONNECTION_FAILED, f'Home Assistant did not answer the settings change ({err}); it may have been applied', suggestions=["Read the settings with ha_manage_backup(scope='snapshot', action='list') before retrying"])
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/best_practice_checker.py
@@ -1964,11 +1949,16 @@ exceptions:
   symbol: save_dashboard_config
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, ''Dashboard write outcome unknown: save request was cancelled'', suggestions=[''Read the dashboard before retrying to check whether the save applied''], context={''action'': action, ''url_path'': url_path, ''reason'': ''write_outcome_unknown'', ''write_committed'': None, ''post_write_verified'': False})'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/dashboard_read_errors.py
-  rule: result-prose
-  symbol: raise_unresolved_delete
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f"Dashboard ''{url_path}'' not found", details=f"No dashboard found with URL path or internal ID ''{url_path}''.", suggestions=[DASHBOARD_LIST_SUGGESTION], context={''action'': ''delete'', ''url_path'': url_path, ''available_dashboard_ids'': available_ids})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/dashboard_registry_writes.py
+  rule: refusal
+  symbol: check_overview_call
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "overview_preferences applies to url_path=''home'', without config, patch or python_transform", suggestions=["Change the dashboard''s config in a separate call"], context={''action'': ''set'', ''url_path'': url_path})'
+  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
+- path: src/ha_mcp/tools/dashboard_registry_writes.py
+  rule: refusal
+  symbol: refuse_unshown_default_write
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "Home Assistant''s default dashboard is its built-in Overview (''home''), which has no config to replace. A config saved for ''default''/''lovelace'' is not shown until the next restart, when Home Assistant turns it into a separate dashboard, and into the default one if none is set.", suggestions=[_OWN_DASHBOARD_HINT, _PREFERENCES_HINT], context={''action'': ''set'', ''url_path'': ''lovelace''})'
+  reason: Home Assistant offers no refusal here (its lovelace/config/save accepts the write, and nothing shows it until a restart turns it into a dashboard of its own); the guard runs only where Core lists no lovelace dashboard and serves the built-in home panel, both read at run time.
 - path: src/ha_mcp/tools/dev_backup.py
   rule: refusal
   symbol: apply_dev_backup_config
@@ -2001,33 +1991,8 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/device_enrichment.py
   rule: result-prose
-  symbol: enrich_matter_diagnostics
-  expr: 'warnings.append(f"Matter node diagnostics unavailable: {core_error_message(result.get(''error'') or ''request failed'')}")'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: enrich_matter_diagnostics
-  expr: 'warnings.append(f''Matter node diagnostics unavailable: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: enrich_zha_metrics
-  expr: 'warnings.append(f"ZHA radio metrics unavailable: {core_error_message(zha_result.get(''error'') or ''request failed'')}")'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: enrich_zha_metrics
-  expr: 'warnings.append(f''ZHA radio metrics unavailable: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: enrich_zwave_status
-  expr: 'warnings.append(f"Z-Wave node status unavailable: {core_error_message(zwave_result.get(''error'') or ''request failed'')}")'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/device_enrichment.py
-  rule: result-prose
-  symbol: enrich_zwave_status
-  expr: 'warnings.append(f''Z-Wave node status unavailable: {e}'')'
+  symbol: _core_answer
+  expr: 'warnings.append(f''{label} unavailable: {reason}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/diagnostics_helpers.py
   rule: result-prose
@@ -2691,11 +2656,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/integration_ws_commands.py
   rule: refusal
-  symbol: send_integration_command
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, refusal.message, context=context, suggestions=refusal.suggestions)
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/integration_ws_commands.py
-  rule: refusal
   symbol: send_ws_command
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"The data's entry_id '{payload['entry_id']}' differs from entry_id '{entry_id}', the entry checked; a command that takes an entry_id would act on the data's", context=context, suggestions=['Drop entry_id from the data, or give the same one'])
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
@@ -2749,11 +2709,6 @@ exceptions:
   symbol: call_llm_tool
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"An LLM API tool cannot run 'ha_mcp_tools' actions ({', '.join(named)}); use the dedicated ha-mcp tools.", context=context)
   reason: Protects HA-MCP's own integration and app from being changed through themselves.
-- path: src/ha_mcp/tools/llm_api_tools.py
-  rule: refusal
-  symbol: call_llm_tool
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, refusal.message, context=context, suggestions=refusal.suggestions)
-  reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
 - path: src/ha_mcp/tools/llm_api_tools.py
   rule: result-prose
   symbol: _not_listed
@@ -3339,11 +3294,6 @@ exceptions:
   symbol: _window_sources
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Supply one to twelve journal source names.')
   reason: HA-MCP workload bound (native-core-contracts.md, Preserve independent safeguards).
-- path: src/ha_mcp/tools/supervisor_log_reader.py
-  rule: refusal
-  symbol: exact_log_window
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Supply start_time and end_time with UTC offsets. Raw reads accept a non-negative offset; continue a timeline with next_start_time.')
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/supervisor_log_reader.py
   rule: result-prose
   symbol: _proxy_selection
@@ -4237,7 +4187,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
   symbol: DashboardConfigTools._fetch_search_dashboard_config
-  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Strategy dashboards have no explicit cards to search'', suggestions=["Use ''Take Control'' in HA UI to convert to editable", ''Or create a non-strategy dashboard''], context={''action'': ''search'', ''url_path'': url_path})'
+  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Strategy dashboards have no explicit cards to search'', suggestions=[''Give it a config of its own with ha_config_set_dashboard(take_control=True)'', ''Or create a non-strategy dashboard''], context={''action'': ''search'', ''url_path'': url_path})'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
@@ -4246,7 +4196,7 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
-  symbol: DashboardConfigTools._finalize_get_result
+  symbol: _refuse_view_of_no_config
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, NO_STORED_CONFIG_NOTE, context={''url_path'': url_path, ''view_path'': view_path}, suggestions=[''Omit view_path: there are no static views to scope to''])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_config_dashboards.py
@@ -4292,7 +4242,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
   symbol: DashboardConfigTools.ha_config_set_dashboard
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''patch cannot be combined with dashboard metadata (title, icon, require_admin, show_in_sidebar)'', suggestions=[''Update metadata in a separate ha_config_set_dashboard call without patch, config or python_transform''], context={''action'': action, ''url_path'': url_path, ''write_committed'': False})'
+  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{action} cannot be combined with dashboard metadata (title, icon, require_admin, show_in_sidebar, set_default)'', suggestions=[''Update metadata in a separate ha_config_set_dashboard call without patch, config or python_transform''], context={''action'': action, ''url_path'': url_path, ''write_committed'': False})'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: refusal
@@ -4359,16 +4309,6 @@ exceptions:
   symbol: DashboardConfigTools._scoped_view_get_result
   expr: '{''hint'': f"Scoped to view ''{view_path}'' — config[''views''][{view_index}] of {view_count} views. config_hash and config_size_bytes cover the FULL dashboard config, so ha_config_set_dashboard(python_transform=...) edits addressed via config[''views''][{view_index}] validate as-is. Do NOT pass this view object as the config parameter — that would replace the entire dashboard. Omit view_path for the full config."}'
   reason: Discloses an HA-MCP response or workload bound.
-- path: src/ha_mcp/tools/tools_config_dashboards.py
-  rule: result-prose
-  symbol: DashboardConfigTools._send_dashboard_metadata_update
-  expr: 'create_error_response(code=ws_failure_code(meta_result), message=f''Failed to update dashboard metadata: {error_msg}'', context={''action'': ''update'', ''url_path'': url_path})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_config_dashboards.py
-  rule: result-prose
-  symbol: DashboardConfigTools.ha_config_delete_dashboard
-  expr: '{''message'': ''Dashboard already deleted or does not exist''}'
-  reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: result-prose
   symbol: DashboardConfigTools.ha_config_delete_dashboard
@@ -5107,7 +5047,7 @@ exceptions:
 - path: src/ha_mcp/tools/tools_logs.py
   rule: refusal
   symbol: LogTools.get_logs
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'An exact window takes start_time, end_time, search and limit, with sources for a timeline or offset for one raw source.')
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'An exact window takes start_time, end_time, search and limit, with sources (and level) for a timeline or offset for one raw source.')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_logs.py
   rule: result-prose
@@ -5984,6 +5924,11 @@ exceptions:
   symbol: _issue_gone
   expr: 'warnings.append(f''The fix flow ended, but whether Home Assistant still holds the issue could not be read ({reason})'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/util_helpers.py
+  rule: refusal
+  symbol: refuse_redacted_values
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, refusal.message, context=context, suggestions=refusal.suggestions)
+  reason: 'HA-MCP safeguard: placeholders from a redacted read never overwrite real values.'
 - path: src/ha_mcp/tools/util_helpers.py
   rule: result-prose
   symbol: get_logger_levels

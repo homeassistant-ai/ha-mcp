@@ -22,7 +22,7 @@ If you run the app, you don't also need `uvx`: that would start a second, separa
 
 | Feature | Built-in HA MCP | ha-mcp |
 |---------|-----------------|--------|
-| Tools | ~15 basic tools | 86 comprehensive tools |
+| Tools | ~15 basic tools | 84 comprehensive tools |
 | Focus | Device control | Full system administration |
 | Automations | Limited | Create, edit, debug, trace |
 | Dashboards | No | Full dashboard management |
@@ -787,7 +787,7 @@ The app remains a fully supported alternative on Home Assistant OS and Supervise
 | `HOMEASSISTANT_URL` | Your Home Assistant URL | - | Yes |
 | `HOMEASSISTANT_TOKEN` | Long-lived access token from your Home Assistant profile | - | Yes |
 | `ENABLE_SNAPSHOT_ACTIONS` | Allow full HA snapshot actions through `ha_manage_backup`; deletion also requires `ENABLE_SNAPSHOT_DELETE`. `false` blocks listing too | `true` | No |
-| `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, and delete through `ha_manage_backup` | `false` | No |
+| `BACKUP_READ_ONLY` | Allow backup reads and block manual create, restore, delete and backup settings changes through `ha_manage_backup` | `false` | No |
 | `HA_MCP_DISABLE_SETTINGS_UI` | Set to `1` to skip the localhost settings-page sidecar that stdio installs spawn by default ([details](#how-do-i-open-the-ha-mcp-settings-page)) | - | No |
 
 ### Backup permissions
@@ -800,16 +800,20 @@ its actions:
   every `scope="snapshot"` action, including listing; `scope="edits"` remains
   available. Deletion is only available through `ha_manage_backup`, also
   requires **Allow snapshot deletion**, and remains subject to its snapshot
-  protections.
+  protections. The same switch decides whether AI assistants can change how
+  many automatic backups and app update backups are kept, or for how long,
+  because Home Assistant deletes the ones that are no longer kept.
 - **Make backup management read-only** is off by default. Turning it on allows
   edit-backup list, view, and diff, plus snapshot list while snapshot actions
   are enabled. It blocks manual create, restore (including edit restores),
-  and delete. Automatic pre-edit backups continue.
+  delete, and changes to Home Assistant's backup settings. Automatic pre-edit
+  backups continue.
 
 These settings restrict AI calls to `ha_manage_backup` and the equivalent
 backup services and commands sent through `ha_call_service`
 (`hassio.backup_*`, `hassio.restore_*`, `backup.create*`, `backup/` snapshot
-commands, and Supervisor `/backups` requests). Full snapshot deletion through
+and backup settings commands, and Supervisor `/backups` and `/mounts/options`
+requests). Full snapshot deletion through
 `ha_call_service` is refused; use `ha_manage_backup`. Code Mode is a beta
 escape hatch and is not fully covered by these settings. Scripts and
 automations that call these services run inside Home Assistant and are not

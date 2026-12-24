@@ -22,6 +22,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.typing import WebSocketGenerator
 
@@ -33,6 +34,7 @@ _SOURCE = (
     / "zha_emulated"
 )
 LIGHT = "00:11:22:33:44:55:66:77"
+LIGHT_B = "00:11:22:33:44:55:66:99"
 ON_OFF, LEVEL_CONTROL = 6, 8
 MOVE_TO_LEVEL_WITH_ON_OFF = 4
 
@@ -73,11 +75,14 @@ def _zha_entry(hass: HomeAssistant) -> ConfigEntry:
 
 
 def _light_entity(hass: HomeAssistant) -> str:
+    """The light entity of the device at ``LIGHT``."""
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        ("zha", LIGHT), _zha_entry(hass).entry_id
+    )
+    assert device is not None
     return next(
         e.entity_id
-        for e in er.async_entries_for_config_entry(
-            er.async_get(hass), _zha_entry(hass).entry_id
-        )
+        for e in er.async_entries_for_device(er.async_get(hass), device.id)
         if e.domain == "light"
     )
 
@@ -160,6 +165,43 @@ async def test_a_group_command_dimming_to_off_reaches_the_member(
     await hass.async_block_till_done()
 
     assert await _read(hass, hass_ws_client, ON_OFF) == "Bool.false"
+
+
+@pytest.mark.parametrize("expected_lingering_tasks", [True])  # usb's watcher
+async def test_a_group_of_the_two_lights_gets_a_device_without_a_zigbee_address(
+    hass: HomeAssistant,
+    emulator: ConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+    expected_lingering_tasks: bool,
+) -> None:
+    """ZHA registers a device for a group of two lights. Its identifier names
+    the group, not an IEEE address, and it has no ``zigbee`` connection."""
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id(
+        {
+            "type": "zha/group/add",
+            "group_name": "Both lights",
+            "members": [
+                {"ieee": LIGHT, "endpoint_id": 1},
+                {"ieee": LIGHT_B, "endpoint_id": 1},
+            ],
+        }
+    )
+    added = await ws.receive_json()
+    assert added["success"], added
+    await hass.async_block_till_done()
+
+    groups = [
+        device
+        for device in dr.async_entries_for_config_entry(
+            dr.async_get(hass), _zha_entry(hass).entry_id
+        )
+        if not device.connections
+    ]
+    [group] = groups
+    [(domain, identifier)] = group.identifiers
+    assert domain == "zha"
+    assert identifier.endswith(f"_group_0x{added['result']['group_id']:04x}")
 
 
 @pytest.mark.parametrize("expected_lingering_tasks", [True])  # usb's watcher

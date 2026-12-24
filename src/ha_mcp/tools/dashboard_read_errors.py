@@ -32,9 +32,9 @@ CONFIG_NOT_FOUND_CODE = "config_not_found"
 DASHBOARD_FETCH_FAILED_PREFIX = "Dashboard fetch failed: "
 
 NO_STORED_CONFIG_NOTE = (
-    "Home Assistant has no config for this dashboard (a storage dashboard with "
-    "nothing saved yet, a YAML dashboard whose file is missing, or recovery "
-    "mode), so the frontend shows its generated default view."
+    "Home Assistant has no config for this dashboard (a built-in dashboard, a "
+    "storage dashboard with nothing saved yet, a YAML dashboard whose file is "
+    "missing, or recovery mode), so the frontend shows its generated default view."
 )
 
 
@@ -94,26 +94,6 @@ def raise_registry_read_error(*, action: str, url_path: str) -> NoReturn:
 DASHBOARD_LIST_SUGGESTION = (
     "Use ha_config_get_dashboard(list_only=True) to see available dashboards"
 )
-
-
-def raise_unresolved_delete(
-    url_path: str, dashboards: list[dict[str, Any]]
-) -> NoReturn:
-    """Raise the delete error for an identifier Core lists no dashboard under."""
-    available_ids = [d.get("url_path") for d in dashboards[:10] if d.get("url_path")]
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.RESOURCE_NOT_FOUND,
-            f"Dashboard '{url_path}' not found",
-            details=f"No dashboard found with URL path or internal ID '{url_path}'.",
-            suggestions=[DASHBOARD_LIST_SUGGESTION],
-            context={
-                "action": "delete",
-                "url_path": url_path,
-                "available_dashboard_ids": available_ids,
-            },
-        )
-    )
 
 
 async def raise_delete_refusal(

@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Annotated, Any, NoReturn
 
+import anyio.lowlevel
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -119,12 +120,13 @@ class UtilityTools:
     async def eval_template(
         self,
         template: str | None,
-        condition: dict[str, Any] | None,
+        condition: dict[str, Any] | str | None,
         trigger: dict[str, Any] | list[dict[str, Any]] | None,
         variables: dict[str, Any] | None,
         strict: bool,
         timeout: int,
         report_errors: bool,
+        watch: bool = False,
     ) -> dict[str, Any]:
         if [template, condition, trigger].count(None) != 2:
             raise_tool_error(
@@ -139,6 +141,8 @@ class UtilityTools:
                 )
             )
         try:
+            if condition is not None and watch:
+                return await self._watch_condition(condition, variables, timeout)
             if condition is not None:
                 return await self._test_condition(condition, variables)
             if trigger is not None:
@@ -336,7 +340,7 @@ class UtilityTools:
 
     async def _test_condition(
         self,
-        condition: dict[str, Any],
+        condition: dict[str, Any] | str,
         variables: dict[str, Any] | None,
     ) -> dict[str, Any]:
         params: dict[str, Any] = {"condition": condition}
@@ -351,17 +355,59 @@ class UtilityTools:
             response = await ws.send_command("test_condition", **params)
         except HomeAssistantCommandError as exc:
             _raise_refusal(exc, {"condition": condition}, CONDITION_ERROR_SUGGESTIONS)
-        result = response.get("result") or {}
-        data: dict[str, Any] = {
+        # Core's own reply, whole: `result`, and `template_errors` when checking
+        # a template condition hit one.
+        return {
+            **(response.get("result") or {}),
             "success": True,
             "condition": condition,
-            "result": result.get("result"),
         }
-        # Home Assistant 2026.7+ returns template errors hit while checking a
-        # template condition that still evaluated (e.g. an undefined variable).
-        if result.get("template_errors"):
-            data["warnings"] = list(result["template_errors"])
-        return data
+
+    async def _watch_condition(
+        self,
+        condition: dict[str, Any] | str,
+        variables: dict[str, Any] | None,
+        timeout: int,
+    ) -> dict[str, Any]:
+        """Core's ``subscribe_condition``, as the automation editor's live
+        condition indicator uses it: every result Core sends within ``timeout``."""
+        params: dict[str, Any] = {"condition": condition}
+        if variables is not None:
+            params["variables"] = variables
+        ws = await get_websocket_client(
+            url=self._client.base_url,
+            token=self._client.token,
+            verify_ssl=getattr(self._client, "verify_ssl", None),
+        )
+        try:
+            subscription, queue = await ws.subscribe_command(
+                "subscribe_condition", **params
+            )
+        except HomeAssistantCommandError as exc:
+            _raise_refusal(exc, {"condition": condition}, CONDITION_ERROR_SUGGESTIONS)
+        results: list[Any] = []
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        try:
+            while (remaining := deadline - loop.time()) > 0:
+                message = await asyncio.wait_for(queue.get(), timeout=remaining)
+                results.append(message.get("event"))
+        except TimeoutError:
+            pass  # The watch ends at its deadline.
+        except asyncio.QueueShutDown:
+            raise HomeAssistantConnectionError(
+                "The connection to Home Assistant closed while watching the condition"
+            ) from None
+        finally:
+            await ws.release_subscription(subscription)
+        # The release holds back a cancellation that arrives during it.
+        await anyio.lowlevel.checkpoint()
+        return {
+            "success": True,
+            "condition": condition,
+            "timeout": timeout,
+            "results": results,
+        }
 
     async def _wait_for_trigger(
         self,
@@ -397,12 +443,15 @@ class UtilityTools:
             ) from None
         finally:
             await ws.release_subscription(subscription)
+        await anyio.lowlevel.checkpoint()
+        # Core's event, whole (`variables`, `context`), beside our own keys.
         return {
+            "variables": None,
+            **((message or {}).get("event") or {}),
             "success": True,
             "trigger": trigger,
             "triggered": message is not None,
             "timeout": timeout,
-            "variables": (message or {}).get("event", {}).get("variables"),
         }
 
 
@@ -423,14 +472,16 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             ),
         ] = None,
         condition: Annotated[
-            dict[str, Any] | None,
+            dict[str, Any] | str | None,
             JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Automation condition to test instead of a template, e.g. "
-                    "{'condition': 'numeric_state', 'entity_id': 'sensor.temp', "
-                    "'above': 20}. Test several at once with {'condition': 'and', "
-                    "'conditions': [...]}."
+                    "Automation condition to test instead of a template, sent to "
+                    "Home Assistant as written, e.g. {'condition': 'numeric_state', "
+                    "'entity_id': 'sensor.temp', 'above': 20}. Test several at "
+                    "once with {'condition': 'and', 'conditions': [...]}. Returns Home "
+                    "Assistant's result, with its template_errors when a template "
+                    "condition hit one."
                 )
             ),
         ] = None,
@@ -442,7 +493,7 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "Automation trigger to wait for instead of a template, as "
                     'the automation editor\'s "triggered" indicator does, e.g. '
                     "{'trigger': 'state', 'entity_id': 'binary_sensor.door', "
-                    "'to': 'on'}. Returns the first firing's trigger variables, "
+                    "'to': 'on'}. Returns the first firing's variables and context, "
                     "or triggered=false when it did not fire within timeout. "
                     "Needs an admin token. Core refuses an invalid trigger. One "
                     "that fails to attach, or fires with data Core cannot send, "
@@ -460,7 +511,7 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                     "Variables available to the template, condition or the "
                     "trigger's own templates, e.g. sample trigger data for a "
                     "template or condition: {'trigger': {'to_state': {'state': "
-                    "'on'}}}"
+                    "'on'}}}. Home Assistant takes none for a watched condition."
                 )
             ),
         ] = None,
@@ -480,12 +531,24 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
                 ge=1,
                 le=60,
                 description=(
-                    "Template: maximum render time in seconds. Trigger: how long "
-                    "to wait for it to fire, echoed in the reply; the 3 s default "
-                    "is too short for a wait on a person, e.g. pass 60."
+                    "Template: maximum render time in seconds. Trigger, or a "
+                    "condition with watch: how long to listen, echoed in the "
+                    "reply; the 3 s default is too short for a wait on a person, "
+                    "e.g. pass 60."
                 ),
             ),
         ] = 3,
+        watch: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Condition only: keep listening for timeout seconds, as the "
+                    "automation editor's live condition indicator does, and return "
+                    "every result Home Assistant sends in `results`: the current "
+                    "one first, then one each time it changes."
+                )
+            ),
+        ] = False,
         report_errors: Annotated[
             bool,
             Field(
@@ -530,8 +593,17 @@ def register_utility_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         - ha_eval_template(template="{{ states.light | selectattr('state', 'eq', 'on') | list | count }}")
         - ha_eval_template(template="Hello {{ name }}", variables={"name": "Alice"})
         - ha_eval_template(condition={"condition": "numeric_state", "entity_id": "sensor.temperature", "above": 20})
+        - ha_eval_template(condition="{{ is_state('sun.sun', 'above_horizon') }}")
+        - ha_eval_template(condition={"condition": "state", "entity_id": "binary_sensor.door", "state": "on"}, watch=True, timeout=30)
         - ha_eval_template(trigger={"trigger": "state", "entity_id": "binary_sensor.door", "to": "on"}, timeout=60)
         """
         return await tools.eval_template(
-            template, condition, trigger, variables, strict, timeout, report_errors
+            template,
+            condition,
+            trigger,
+            variables,
+            strict,
+            timeout,
+            report_errors,
+            watch,
         )

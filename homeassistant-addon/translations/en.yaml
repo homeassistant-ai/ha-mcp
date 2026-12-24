@@ -169,9 +169,10 @@ configuration:
     name: Make backup management read-only
     description: Allow AI assistants to list, view, and diff edit backups, and list
       full HA snapshots when snapshot actions are enabled. Block manual backup create,
-      restore (including edit restores), and delete, including the equivalent backup
-      services and commands in ha_call_service. Automatic pre-edit backups continue.
-      The backup actions a person takes in the web settings UI remain available.
+      restore (including edit restores), delete, and changes to Home Assistant's backup
+      settings, including the equivalent backup services and commands in ha_call_service.
+      Automatic pre-edit backups continue. The backup actions a person takes in the
+      web settings UI remain available.
   enable_settings_transfer_actions:
     name: Allow ha_manage_backup to export and import settings
     description: Allow AI assistants to download this server's settings file and import
@@ -187,7 +188,9 @@ configuration:
     description: Allow ha_manage_backup to delete full Home Assistant snapshots. A
       snapshot may be the last way back after a mistaken change, so a person must
       turn this on. Scheduled backups, the newest snapshot and snapshots younger than
-      the minimum age stay protected.
+      the minimum age stay protected. This also allows it to change how many backups
+      Home Assistant keeps, or for how long; Home Assistant deletes the ones that
+      are no longer kept, scheduled backups included.
   snapshot_delete_min_age_days:
     name: Minimum snapshot age to delete (days)
     description: How old a snapshot must be, in days, before it can be deleted. 0

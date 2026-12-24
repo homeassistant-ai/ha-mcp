@@ -35,7 +35,7 @@ from ._card_definitions_core import cd
 from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._config_writes import automation_tools, script_tools
 from ._dashboard_search_helpers import SEARCH_URL_PATH, store_dashboard
-from ._tool_errors import error_body, error_of
+from ._tool_errors import error_of
 
 _ACTION = {"action": "light.turn_on", "target": {"entity_id": "light.x"}}
 _TRIGGER = {"trigger": "state", "entity_id": "input_boolean.x"}
@@ -67,6 +67,14 @@ async def _automation_rejected(
     return exc_info
 
 
+def _with(key: str, value: Any, **more: Any) -> dict[str, Any]:
+    """An automation whose ``key`` is ``value``; a singular key replaces its
+    plural, since Core refuses the two together."""
+    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], **more}
+    config.pop(f"{key}s", None)
+    return {**config, key: value}
+
+
 async def _script_rejected(
     scripts: ConfigScriptTools, config: dict[str, Any]
 ) -> pytest.ExceptionInfo[ToolError]:
@@ -90,12 +98,12 @@ async def _script_rejected(
 async def test_automation_item_wrapped_list_is_named(
     automations: AutomationConfigTools, key: str, wrapped: dict[str, Any]
 ) -> None:
-    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], key: wrapped}
+    """Core refuses it; the hint beside its error says which list and what to send."""
+    config = _with(key, wrapped, description="", variables={"item": 42})
     error = error_of(await _automation_rejected(automations, config))
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert f"'{key}'" in error["message"]
-    assert '{"item": ...}' in error["message"]
-    assert "JSON-encoded string" in json.dumps(error["suggestions"])
+    assert error["code"] == "VALIDATION_FAILED"
+    [hint] = [text for text in error["suggestions"] if "JSON-encoded string" in text]
+    assert hint.startswith(f"Check {key}:")
 
 
 async def test_script_item_wrapped_sequence_is_named(
@@ -220,9 +228,8 @@ def test_flow_valid_values_pass(
 async def test_automation_empty_string_list_is_named(
     automations: AutomationConfigTools, key: str
 ) -> None:
-    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], key: ""}
-    exc_info = await _automation_rejected(automations, config)
-    assert f"'{key}' as \"\"" in error_of(exc_info)["message"]
+    error = error_of(await _automation_rejected(automations, _with(key, "")))
+    assert any(text.startswith(f"Check {key}:") for text in error["suggestions"])
 
 
 async def test_script_empty_string_sequence_is_named(
@@ -519,7 +526,8 @@ async def test_automation_python_transform_result_is_named(
             python_transform="config['actions'] = ''",
             MandatoryBPS=False,
         )
-    assert "python_transform produced 'actions'" in error_of(exc_info)["message"]
+    suggestions = error_of(exc_info)["suggestions"]
+    assert any(text.startswith("Check actions:") for text in suggestions)
 
 
 async def test_script_python_transform_result_is_named(
@@ -539,20 +547,6 @@ async def test_script_python_transform_result_is_named(
             MandatoryBPS=False,
         )
     assert "python_transform produced 'sequence'" in error_of(exc_info)["message"]
-
-
-async def test_automation_multiple_malformed_fields_are_all_named(
-    automations: AutomationConfigTools,
-) -> None:
-    config = {"alias": "x", "triggers": {"item": _TRIGGER}, "actions": ""}
-    body = error_body(await _automation_rejected(automations, config))
-    assert (
-        "'triggers' as {\"item\": ...}; 'actions' as \"\"" in body["error"]["message"]
-    )
-    assert body["malformed_list_fields"] == {
-        "triggers": '{"item": ...}',
-        "actions": '""',
-    }
 
 
 @pytest.mark.parametrize(

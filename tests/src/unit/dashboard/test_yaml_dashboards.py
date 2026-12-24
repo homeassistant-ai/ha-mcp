@@ -15,9 +15,11 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools import SERVICE_EDIT_YAML_CONFIG
 from custom_components.ha_mcp_tools.file_post_action import reload_yaml_key
 
 from .._edit_yaml import EditYaml, make_edit_yaml
+from .._file_services import make_file_service
 
 
 @pytest.fixture
@@ -73,7 +75,8 @@ _PACKAGES_CONTENT = {
 
 
 class TestDashboardFilename:
-    """`filename:` value in a YAML-mode dashboard entry must stay under dashboards/."""
+    """A YAML dashboard's `filename:` is Core's to validate; HA-MCP only holds
+    the file to the paths the file tools may write."""
 
     @staticmethod
     async def _error(edit_yaml: EditYaml, filename: str) -> str | None:
@@ -87,10 +90,10 @@ class TestDashboardFilename:
         [
             "dashboards/main.yaml",
             "dashboards/sub/nested.yaml",
-            "dashboards/energy-2026.yaml",
+            "dashboards/main.yml",  # Core takes any path; the extension is not ours
         ],
     )
-    async def test_accepts_valid_filenames(
+    async def test_a_file_the_file_tools_may_write_is_accepted(
         self, edit_yaml: EditYaml, filename: str
     ) -> None:
         err = await self._error(edit_yaml, filename)
@@ -102,19 +105,44 @@ class TestDashboardFilename:
             "../secrets.yaml",
             "/etc/passwd",
             "dashboards/../secrets.yaml",
-            "dashboards/main.yml",  # wrong extension
-            "main.yaml",  # not under dashboards/
-            "www/dashboard.yaml",  # other allowlist dir, not dashboards
-            "",
-            "dashboards/",
-            "dashboards/main",  # no extension
+            "main.yaml",
         ],
     )
-    async def test_rejects_invalid_filenames(
+    async def test_a_file_outside_the_write_paths_is_refused(
         self, edit_yaml: EditYaml, filename: str
     ) -> None:
         err = await self._error(edit_yaml, filename)
-        assert err is not None, f"{filename} should be rejected"
+        # Not the edited file, configuration.yaml, which may be written.
+        assert err is not None and err.startswith("filename: ")
+
+    async def test_a_path_added_in_the_permissions_holds_a_dashboard_file(
+        self, hass: HomeAssistant, tmp_path: Path
+    ) -> None:
+        """A folder the admin added to the File & YAML Tools paths can hold a
+        YAML dashboard, as it can hold any other file the tools write."""
+        (tmp_path / "yaml_dash").mkdir()
+        files = await make_file_service(hass, allowed="yaml_dash")
+
+        result = await files(
+            SERVICE_EDIT_YAML_CONFIG,
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "lovelace.dashboards.fn-check",
+                "content": "mode: yaml\ntitle: x\nfilename: yaml_dash/main.yaml\n",
+            },
+        )
+
+        assert result["success"] is True, result
+
+    async def test_an_entry_without_a_filename_gets_cores_refusal(
+        self, edit_yaml: EditYaml
+    ) -> None:
+        err = await _write_error(
+            edit_yaml, "lovelace.dashboards.fn-check", content="mode: yaml\ntitle: x\n"
+        )
+
+        assert err is not None
         assert "filename" in err
 
 
@@ -142,6 +170,29 @@ class TestYamlPathShapes:
         err = await _write_error(edit_yaml, yaml_path)
         assert err is not None
         assert says in err
+
+    async def test_a_labelled_key_is_judged_by_the_domain_core_reads(
+        self, edit_yaml: EditYaml, tmp_path: Path
+    ) -> None:
+        """Home Assistant reads ``shell_command 2`` as a second shell_command
+        block, so the key is allowed like its domain and written as given."""
+        err = await _write_error(
+            edit_yaml, "shell_command 2", content="say_hi: echo hi\n"
+        )
+
+        assert err is None, err
+        written = yaml.safe_load((tmp_path / "configuration.yaml").read_text())
+        assert written == {"shell_command 2": {"say_hi": "echo hi"}}
+
+    async def test_a_label_does_not_lift_the_deny_floor(
+        self, edit_yaml: EditYaml
+    ) -> None:
+        """A label on a key of the deny floor is still that key to Home
+        Assistant, so it is refused like the bare key."""
+        err = await _write_error(edit_yaml, "http 2")
+
+        assert err is not None
+        assert "can never be edited" in err
 
 
 @pytest.mark.usefixtures("packages_bound")
@@ -396,7 +447,36 @@ class TestHandleEditYamlConfigDashboards:
             }
         )
         assert result["success"] is False
+        assert "dashboards" in result["error"]
+        assert cfg.read_text() == ""
+
+    @pytest.mark.parametrize(
+        "line",
+        ["filename: !secret dash_file", "!env_var UNSET_VAR filename: secrets.yaml"],
+        ids=["tagged value", "tagged key"],
+    )
+    async def test_a_filename_home_assistant_resolves_from_a_tag_is_refused(
+        self, tmp_path: Path, edit_yaml: EditYaml, line: str
+    ) -> None:
+        """A filename Home Assistant's loader would resolve from a tag cannot
+        be held to the write paths, so the entry is refused, not waved through
+        for holding no plain ``filename``."""
+        (tmp_path / "secrets.yaml").write_text("dash_file: secrets.yaml\n")
+        cfg = tmp_path / "configuration.yaml"
+        cfg.write_text("")
+
+        result = await edit_yaml(
+            {
+                "file": "configuration.yaml",
+                "action": "add",
+                "yaml_path": "lovelace.dashboards.bad-dash",
+                "content": f"mode: yaml\ntitle: Bad\n{line}\n",
+            }
+        )
+
+        assert result["success"] is False
         assert "filename" in result["error"]
+        assert cfg.read_text() == ""
 
     @pytest.mark.parametrize(
         ("url_path", "entry", "says"),
@@ -818,9 +898,10 @@ class TestHandleEditYamlConfigPackagesGate:
     toggle is off and leaves the refusal to the component; its side is
     covered in test_yaml_config_tool.py."""
 
+    @pytest.mark.parametrize("label", ["", " 2"], ids=["bare", "labelled"])
     @pytest.mark.parametrize("key", ["automation", "script", "scene"])
     async def test_disabled_key_rejected_server_side(
-        self, edit_yaml: EditYaml, key: str
+        self, edit_yaml: EditYaml, key: str, label: str
     ) -> None:
         """A disabled key targeting packages/*.yaml is refused by the
         component itself — independently of the wrapper — with a message
@@ -829,7 +910,7 @@ class TestHandleEditYamlConfigPackagesGate:
             {
                 "file": f"packages/{key}.yaml",
                 "action": "add",
-                "yaml_path": key,
+                "yaml_path": f"{key}{label}",
                 "content": _PACKAGES_CONTENT[key],
                 "disabled_packages_keys": [key],
             }

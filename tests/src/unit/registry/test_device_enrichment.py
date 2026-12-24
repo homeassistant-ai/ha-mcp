@@ -23,7 +23,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.const import NodeStatus
 
@@ -33,6 +32,7 @@ from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
+from .._device_lookup_core import set_up_device_lookup
 from .._zha_core import IEEE, RadioWithoutHardware, set_up_zha
 from .._zha_core import zigbee_network as build_zigbee_network
 from .._zwave_js import (
@@ -46,8 +46,8 @@ from .._zwave_js import (
 
 @pytest.fixture(autouse=True)
 async def _registry_commands(hass: HomeAssistant) -> None:
-    """Core's ``config`` commands, which serve the device lookup's reads."""
-    assert await async_setup_component(hass, "config", {})
+    """Core's commands that serve the device lookup's reads."""
+    await set_up_device_lookup(hass)
 
 
 @pytest.fixture
@@ -56,11 +56,15 @@ def tools(core_client: HomeAssistantClient) -> RegistryTools:
 
 
 def _device(hass: HomeAssistant, domain: str, identifier: str) -> dr.DeviceEntry:
-    """A device in Core's registry, owned by a new config entry of ``domain``."""
+    """A device in Core's registry, owned by a new config entry of ``domain``;
+    a ZHA one carries its IEEE as its ``zigbee`` connection, as ZHA registers
+    it."""
     entry = MockConfigEntry(domain=domain)
     entry.add_to_hass(hass)
     return dr.async_get(hass).async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={(domain, identifier)}
+        config_entry_id=entry.entry_id,
+        identifiers={(domain, identifier)},
+        connections={(dr.CONNECTION_ZIGBEE, identifier)} if domain == "zha" else set(),
     )
 
 
@@ -200,10 +204,11 @@ async def zha(
     return await set_up_zha(hass, zigbee_network)
 
 
-async def test_zha_device_gets_ieee_address_and_radio_metrics(
+async def test_zha_device_gets_ieee_address_and_zhas_own_record(
     hass: HomeAssistant, tools: RegistryTools, zha: MockConfigEntry
 ) -> None:
-    """ZHA lists the coordinator too; the device gets its own link quality."""
+    """The device carries ZHA's whole record of it, not only its link quality:
+    the network address and power source are there too."""
     dev = dr.async_get(hass).async_get_device_by_identifier(("zha", IEEE), zha.entry_id)
     assert dev is not None
 
@@ -212,7 +217,9 @@ async def test_zha_device_gets_ieee_address_and_radio_metrics(
     device = result["device"]
     assert device["integration_type"] == "zha"
     assert device["ieee_address"] == IEEE
-    assert device["radio_metrics"] == {"lqi": 200, "rssi": -45}
+    record = device["zha_device"]
+    assert (record["ieee"], record["lqi"], record["rssi"]) == (IEEE, 200, -45)
+    assert {"nwk", "power_source", "available"} <= set(record)
     # A radio read that succeeded leaves the answer without warnings.
     assert "warnings" not in result
 
@@ -224,10 +231,10 @@ async def test_zha_device_gets_ieee_address_and_radio_metrics(
             "zha",
             IEEE,
             "enrich_zha_metrics",
-            "zha/devices",
+            "zha/device",
             ("ieee_address", IEEE),
-            "radio_metrics",
-            "ZHA radio metrics",
+            "zha_device",
+            "ZHA device record",
         ),
         (
             "zwave_js",
@@ -284,4 +291,4 @@ async def test_unanswered_radio_read_still_returns_the_device(
     assert [
         call.args[0]["type"] for mock in unanswered for call in mock.await_args_list
     ] == [command]
-    assert result["warnings"] == [f"{warning} unavailable: Connection lost"]
+    assert f"{warning} unavailable: Connection lost" in result["warnings"]

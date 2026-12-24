@@ -51,6 +51,17 @@ async def test_current_boot_is_discoverable(mcp_client: Any) -> None:
     assert "0" in data["boots"]
 
 
+@pytest.mark.requires_component_surface
+async def test_journal_lines_come_in_the_chosen_format(mcp_client: Any) -> None:
+    """Supervisor's plain lines carry no time; its default for ``host`` does."""
+    async with MCPAssertions(mcp_client) as mcp:
+        plain = await mcp.call_tool_success(
+            "ha_get_logs", _host(limit=20, log_format="plain")
+        )
+    assert plain["log"]
+    assert not _entry_times(plain["log"])
+
+
 async def test_host_entries_all_fall_inside_the_window(mcp_client: Any) -> None:
     """The first oldest-first page of a 1-hour window starts inside it."""
     async with MCPAssertions(mcp_client) as mcp:

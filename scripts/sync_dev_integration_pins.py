@@ -59,6 +59,7 @@ INTEGRATIONS = (
     "otp",
     "trend",
     "utility_meter",
+    "mqtt",
 )
 
 

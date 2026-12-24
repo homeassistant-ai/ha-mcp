@@ -32,7 +32,7 @@ from .helpers import (
 )
 from .util_helpers import (
     raw_ws_refusal,
-    redacted_values_refusal,
+    refuse_redacted_values,
     websocket_error_message,
 )
 
@@ -78,10 +78,10 @@ CONFIRM_SERVICES = frozenset(
 _S2_HINTS = {
     "grant security classes": (
         "The device waits for its S2 security classes: send "
-        "zwave_js/grant_security_classes. The DSK prompt follows as an event: "
-        "to collect it, run zwave_js/add_node again with listen (ws_listen in "
-        "ha_set_integration) while you send the grant (it attaches to the "
-        "running inclusion)."
+        "zwave_js/grant_security_classes. Home Assistant then asks for the "
+        "device's PIN in an event no later call collects: answer it with "
+        "zwave_js/validate_dsk_and_enter_pin and the PIN from the device's "
+        "label, the first five digits of its DSK."
     ),
     "validate dsk and enter pin": (
         "The device waits for its DSK: answer with zwave_js/validate_dsk_and_enter_pin."
@@ -556,15 +556,7 @@ async def send_integration_command(
     unknown-command refusal: the caller's own listing. ``where_to_look`` reads
     the suggestions for those and for a not-found refusal instead.
     """
-    if refusal := redacted_values_refusal(payload):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                refusal.message,
-                context=context,
-                suggestions=refusal.suggestions,
-            )
-        )
+    refuse_redacted_values(payload, context)
     message = _message(command, payload, confirm, context)
     if command == "matter/remove_matter_fabric":
         await _refuse_own_matter_fabric(client, payload, timeout, context)

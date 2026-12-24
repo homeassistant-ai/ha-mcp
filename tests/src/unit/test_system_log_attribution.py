@@ -3,12 +3,18 @@
 import logging
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.ha_mcp_tools import card_definitions as cd
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_logs import LogTools
 
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._log_tool_calls import call_kwargs, set_up_core_logs
+
+# A read of the system log starts the frontend index, which is kept per process.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 
 async def test_repeated_warning_counts_as_one_row_and_two_occurrences(
@@ -31,7 +37,36 @@ async def test_repeated_warning_counts_as_one_row_and_two_occurrences(
         )
     assert result["entries"][0]["integrations"] == ["logger"]
     assert result["integration_counts"]["logger"] == {"rows": 1, "occurrences": 2}
-    assert not result.get("warnings")
     assert all(
         call.args[0]["type"] != "system_log/list" for call in sent.await_args_list
     )
+
+
+async def test_an_entry_is_listed_under_the_integration_whose_file_logged_it(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The frontend's Logs page names it from the file when the logger does not.
+
+    Its code is indexed in the background after a start, when logs matter most:
+    that read answers at once and says what is missing.
+    """
+    await set_up_core_logs(hass)
+    await hass.services.async_call(
+        "system_log",
+        "write",
+        {"message": "from a library", "logger": "some.library"},
+        blocking=True,
+    )
+    tools = LogTools(component_core_client)
+
+    early = await tools.get_logs(**call_kwargs(source="system"))
+    assert [row["message"] for row in early["entries"]] == [["from a library"]]
+    assert "still being indexed" in early["warnings"][0]
+
+    assert await cd.async_get_definitions(hass) is not None
+    result = await tools.get_logs(
+        **call_kwargs(source="system", integration="system_log")
+    )
+    assert result["entries"][0]["integrations"] == ["system_log"]
+    assert not result.get("warnings")
