@@ -1,0 +1,714 @@
+# Native Home Assistant commands no dedicated tool sends (#2632).
+#
+# scripts/native_command_coverage.py compares Core's WebSocket commands and
+# Supervisor's routes ({} is a path part) with what the tools send, and reports
+# every command that is neither sent nor listed here. Name a new one here, or
+# cover it with a tool.
+#
+# omitted: left out on purpose, each group with its one-line reason.
+# open: capabilities no tool offers, each group with what they are for. This
+#   list only shrinks: an entry leaves when a tool covers it, or moves to
+#   omitted with a reason.
+omitted:
+  - reason: "Checks a backup's password before the browser downloads the file; no tool downloads a backup."
+    commands:
+      - "GET /backups/{}/download"
+      - backup/can_decrypt_on_download
+  - reason: "Supervisor's older name for a route listed or sent under its current one (/core, /store/addons, /store/reload, /reload_updates)."
+    commands:
+      - GET /available_updates
+      - GET /homeassistant/api/
+      - GET /homeassistant/api/stream
+      - GET /homeassistant/api/websocket
+      - "GET /homeassistant/api/{}"
+      - GET /homeassistant/info
+      - GET /homeassistant/logs
+      - "GET /homeassistant/logs/boots/{}"
+      - "GET /homeassistant/logs/boots/{}/follow"
+      - GET /homeassistant/logs/follow
+      - GET /homeassistant/logs/latest
+      - GET /homeassistant/stats
+      - GET /homeassistant/websocket
+      - GET /supervisor/available_updates
+      - POST /addons/reload
+      - "POST /addons/{}/install"
+      - "POST /addons/{}/update"
+      - "POST /homeassistant/api/{}"
+      - POST /homeassistant/check
+      - POST /homeassistant/options
+      - POST /homeassistant/rebuild
+      - POST /homeassistant/restart
+      - POST /homeassistant/start
+      - POST /homeassistant/stop
+      - POST /homeassistant/update
+      - POST /refresh_updates
+  - reason: "Freezes Home Assistant for an external snapshot, whose own tool calls it."
+    commands:
+      - POST /backups/freeze
+      - POST /backups/thaw
+  - reason: "Users, logins and tokens: HA-MCP refuses these on every raw route and leaves them to the user."
+    commands:
+      - DELETE /auth/cache
+      - DELETE /os/ssh/authorized_keys
+      - GET /auth
+      - GET /auth/list
+      - GET /os/ssh/authorized_keys
+      - POST /auth
+      - POST /auth/reset
+      - POST /os/ssh/authorized_keys
+      - auth/delete_all_refresh_tokens
+      - auth/delete_refresh_token
+      - auth/depose_mfa
+      - auth/long_lived_access_token
+      - auth/refresh_token_set_expiry
+      - auth/refresh_tokens
+      - auth/setup_mfa
+      - config/auth/create
+      - config/auth/delete
+      - config/auth/list
+      - config/auth/update
+      - config/auth_provider/homeassistant/admin_change_password
+      - config/auth_provider/homeassistant/admin_change_username
+      - config/auth_provider/homeassistant/change_password
+      - config/auth_provider/homeassistant/create
+      - config/auth_provider/homeassistant/delete
+  - reason: "ha_manage_radio lists the radio integrations' commands and sends any of them by the name the agent gives."
+    commands:
+      - matter/commission
+      - matter/commission_on_network
+      - matter/interview_node
+      - matter/open_commissioning_window
+      - matter/ping_node
+      - matter/remove_matter_fabric
+      - matter/set_thread
+      - matter/set_wifi_credentials
+      - matter/subscribe_network_topology
+      - otbr/create_network
+      - otbr/set_channel
+      - otbr/set_network
+      - thread/add_dataset_tlv
+      - thread/delete_dataset
+      - thread/discover_routers
+      - thread/get_dataset_tlv
+      - thread/set_preferred_border_agent
+      - thread/set_preferred_dataset
+      - zha/configuration
+      - zha/configuration/update
+      - zha/devices/bind
+      - zha/devices/bindable
+      - zha/devices/clusters
+      - zha/devices/clusters/attributes
+      - zha/devices/clusters/attributes/value
+      - zha/devices/clusters/commands
+      - zha/devices/groupable
+      - zha/devices/permit
+      - zha/devices/reconfigure
+      - zha/devices/unbind
+      - zha/group
+      - zha/group/add
+      - zha/group/members/add
+      - zha/group/members/remove
+      - zha/group/remove
+      - zha/groups
+      - zha/groups/bind
+      - zha/groups/unbind
+      - zha/network/backups/create
+      - zha/network/backups/list
+      - zha/network/backups/restore
+      - zha/network/change_channel
+      - zha/network/settings
+      - zha/topology/update
+      - zwave_js/abort_firmware_update
+      - zwave_js/add_node
+      - zwave_js/backup_nvm
+      - zwave_js/begin_rebuilding_routes
+      - zwave_js/cancel_secure_bootstrap_s2
+      - zwave_js/check_for_config_updates
+      - zwave_js/data_collection_status
+      - zwave_js/get_config_parameters
+      - zwave_js/get_log_config
+      - zwave_js/get_node_firmware_update_capabilities
+      - zwave_js/get_provisioning_entries
+      - zwave_js/get_raw_config_parameter
+      - zwave_js/grant_security_classes
+      - zwave_js/hard_reset_controller
+      - zwave_js/install_config_update
+      - zwave_js/invoke_cc_api
+      - zwave_js/is_any_ota_firmware_update_in_progress
+      - zwave_js/is_node_firmware_update_in_progress
+      - zwave_js/lookup_device
+      - zwave_js/network_neighbors
+      - zwave_js/node_alerts
+      - zwave_js/node_capabilities
+      - zwave_js/node_metadata
+      - zwave_js/parse_qr_code_string
+      - zwave_js/provision_smart_start_node
+      - zwave_js/rebuild_node_routes
+      - zwave_js/refresh_node_cc_values
+      - zwave_js/refresh_node_info
+      - zwave_js/refresh_node_values
+      - zwave_js/remove_failed_node
+      - zwave_js/remove_node
+      - zwave_js/replace_failed_node
+      - zwave_js/restore_nvm
+      - zwave_js/set_config_parameter
+      - zwave_js/set_raw_config_parameter
+      - zwave_js/stop_exclusion
+      - zwave_js/stop_inclusion
+      - zwave_js/stop_rebuilding_routes
+      - zwave_js/subscribe_config_parameter_updates
+      - zwave_js/subscribe_controller_statistics
+      - zwave_js/subscribe_firmware_update_status
+      - zwave_js/subscribe_log_updates
+      - zwave_js/subscribe_new_devices
+      - zwave_js/subscribe_node_statistics
+      - zwave_js/subscribe_node_status
+      - zwave_js/subscribe_rebuild_routes_progress
+      - zwave_js/subscribe_s2_inclusion
+      - zwave_js/supports_feature
+      - zwave_js/try_parse_dsk_from_qr_code_string
+      - zwave_js/unprovision_smart_start_node
+      - zwave_js/update_data_collection_preference
+      - zwave_js/update_log_config
+      - zwave_js/validate_dsk_and_enter_pin
+  - reason: "ha_manage_pipeline lists the Assist and cloud integrations' commands and sends any of them by the name the agent gives."
+    commands:
+      - assist_pipeline/device/capture
+      - assist_pipeline/device/list
+      - assist_pipeline/language/list
+      - assist_pipeline/pipeline/create
+      - assist_pipeline/pipeline/delete
+      - assist_pipeline/pipeline/list
+      - assist_pipeline/pipeline/set_preferred
+      - assist_pipeline/pipeline/subscribe
+      - assist_pipeline/pipeline/update
+      - assist_pipeline/pipeline_debug/get
+      - assist_pipeline/pipeline_debug/list
+      - assist_satellite/get_configuration
+      - assist_satellite/intercept_wake_word
+      - assist_satellite/set_wake_words
+      - assist_satellite/test_connection
+      - cloud/alexa/entities
+      - cloud/alexa/entities/get
+      - cloud/alexa/sync
+      - cloud/attempt_auto_login_now
+      - cloud/cancel_auto_login
+      - cloud/cloudhook/create
+      - cloud/cloudhook/delete
+      - cloud/google_assistant/entities
+      - cloud/google_assistant/entities/get
+      - cloud/google_assistant/entities/update
+      - cloud/onboarding/complete
+      - cloud/onboarding/postpone
+      - cloud/remote/connect
+      - cloud/remote/disconnect
+      - cloud/remove_data
+      - cloud/resend_auto_login_confirm
+      - cloud/status
+      - cloud/subscribe_events
+      - cloud/subscription
+      - cloud/tts/info
+      - cloud/update_prefs
+      - cloud/webrtc/ice_servers
+      - conversation/agent/homeassistant/debug
+      - conversation/agent/homeassistant/language_scores
+      - conversation/agent/list
+      - conversation/chat_log/subscribe
+      - conversation/chat_log/subscribe_index
+      - conversation/prepare
+      - conversation/process
+      - conversation/sentences/list
+      - stt/engine/list
+      - timer_list/item/list
+      - timer_list/item/subscribe
+      - tts/engine/get
+      - tts/engine/list
+      - tts/engine/voices
+      - wake_word/info
+      - wyoming/info
+  - reason: "An integration's own panel or page: ha_get_integration lists the entry's commands and ha_set_integration(ws_command=...) sends any of them by name."
+    commands:
+      - bluetooth/subscribe_advertisements
+      - bluetooth/subscribe_connection_allocations
+      - bluetooth/subscribe_scanner_details
+      - bluetooth/subscribe_scanner_state
+      - dynalite/get-config
+      - dynalite/save-config
+      - esphome/get_device_capabilities
+      - esphome/get_device_wizard
+      - esphome/get_encryption_key
+      - insteon/aldb/add_default_links
+      - insteon/aldb/change
+      - insteon/aldb/create
+      - insteon/aldb/get
+      - insteon/aldb/load
+      - insteon/aldb/notify
+      - insteon/aldb/notify_all
+      - insteon/aldb/reset
+      - insteon/aldb/write
+      - insteon/config/device_override/add
+      - insteon/config/device_override/remove
+      - insteon/config/get
+      - insteon/config/get_broken_links
+      - insteon/config/get_modem_schema
+      - insteon/config/get_unknown_devices
+      - insteon/config/update_modem_config
+      - insteon/device/add
+      - insteon/device/add/cancel
+      - insteon/device/add_x10
+      - insteon/device/get
+      - insteon/device/remove
+      - insteon/properties/change
+      - insteon/properties/get
+      - insteon/properties/load
+      - insteon/properties/reset
+      - insteon/properties/write
+      - insteon/scene/delete
+      - insteon/scene/get
+      - insteon/scene/save
+      - insteon/scenes/get
+      - knx/create_device
+      - knx/create_entity
+      - knx/delete_entity
+      - knx/delete_expose
+      - knx/get_base_data
+      - knx/get_entities_by_group
+      - knx/get_entity_config
+      - knx/get_entity_suggestions
+      - knx/get_expose_config
+      - knx/get_expose_groups
+      - knx/get_knx_project
+      - knx/get_schema
+      - knx/get_time_server_config
+      - knx/group_monitor_info
+      - knx/group_telegrams
+      - knx/project_file_process
+      - knx/project_file_remove
+      - knx/query_telegrams
+      - knx/set_knx_project
+      - knx/subscribe_telegrams
+      - knx/update_entity
+      - knx/update_expose
+      - knx/update_time_server_config
+      - knx/validate_entity
+      - knx/validate_expose
+      - lcn/devices
+      - lcn/devices/add
+      - lcn/devices/delete
+      - lcn/devices/scan
+      - lcn/entities
+      - lcn/entities/add
+      - lcn/entities/delete
+      - mqtt/subscribe
+  - reason: "Subscription a page holds open to redraw itself; a tool call answers once and ends."
+    commands:
+      - application_credentials/subscribe
+      - calendar/event/subscribe
+      - config_entries/flow/subscribe
+      - config_entries/subscribe
+      - counter/subscribe
+      - frontend/subscribe_system_data
+      - frontend/subscribe_user_data
+      - history/stream
+      - image/subscribe
+      - input_boolean/subscribe
+      - input_button/subscribe
+      - input_datetime/subscribe
+      - input_number/subscribe
+      - input_select/subscribe
+      - input_text/subscribe
+      - labs/subscribe
+      - logbook/event_stream
+      - lovelace/dashboards/subscribe
+      - lovelace/resources/subscribe
+      - persistent_notification/subscribe
+      - person/subscribe
+      - schedule/subscribe
+      - subscribe_entities
+      - system_log/subscribe_raw
+      - tag/subscribe
+      - timer/subscribe
+      - todo/item/subscribe
+      - weather/subscribe_forecast
+      - zone/subscribe
+  - reason: "Live preview a helper's form draws while it is filled in; the form itself goes through ha_config_set_helper or ha_set_integration."
+    commands:
+      - generic_camera/start_preview
+      - group/start_preview
+      - history_stats/start_preview
+      - mold_indicator/start_preview
+      - statistics/start_preview
+      - template/start_preview
+      - threshold/start_preview
+      - time_date/start_preview
+  - reason: "The frontend's own plumbing: assets, access to images and streams, connection features and start-up progress."
+    commands:
+      - auth/sign_path
+      - brands/access_token
+      - camera/capabilities
+      - camera/stream
+      - camera/webrtc/candidate
+      - camera/webrtc/get_client_config
+      - camera/webrtc/offer
+      - dismiss_system_state
+      - frontend/get_icons
+      - frontend/get_version
+      - frontend/subscribe_extra_js
+      - integration/wait
+      - map_tiles/access_token
+      - notify/html5/appkey
+      - sensor/numeric_device_classes
+      - slugify
+      - subscribe_bootstrap_integrations
+      - subscribe_bootstrap_progress
+      - subscribe_system_state
+      - supervisor/ingress/info
+      - supervisor/ingress/validate_session
+      - supervisor/subscribe
+      - supported_features
+      - usage_prediction/common_control
+      - web_rtc/ice_servers
+  - reason: "Sent to Core by Supervisor, Home Assistant Cloud or the mobile app, not by a user."
+    commands:
+      - backup/end
+      - backup/start
+      - mobile_app/push_notification_channel
+      - mobile_app/push_notification_confirm
+      - supervisor/event
+      - webhook/handle
+  - reason: "Runs any Python inside Core; HA-MCP offers no such access."
+    commands:
+      - debug_console/check_input
+      - debug_console/clear
+      - debug_console/complete
+      - debug_console/execute
+      - debug_console/get_attribute
+      - debug_console/info
+      - debug_console/inspect
+      - debug_console/signature
+      - debug_console/stop
+      - debug_console/warning/accept
+  - reason: "Halts a running automation or script and steps it over a subscription that must stay open; the frontend offers no page for it."
+    commands:
+      - trace/debug/breakpoint/clear
+      - trace/debug/breakpoint/list
+      - trace/debug/breakpoint/set
+      - trace/debug/breakpoint/subscribe
+      - trace/debug/continue
+      - trace/debug/step
+      - trace/debug/stop
+  - reason: "Core's older name for a command the tools send (config/device_registry/remove, lovelace/resources)."
+    commands:
+      - config/device_registry/remove_config_entry
+      - lovelace/resources/list
+  - reason: "Updates go through the update entities' update.install action (ha_manage_updates)."
+    commands:
+      - POST /core/update
+      - POST /os/update
+      - POST /supervisor/update
+      - "POST /{}/update"
+      - hassio/update/addon
+      - hassio/update/core
+  - reason: "The to-do tools read and write the shopping list through its to-do entity."
+    commands:
+      - shopping_list/items
+      - shopping_list/items/add
+      - shopping_list/items/clear
+      - shopping_list/items/remove
+      - shopping_list/items/reorder
+      - shopping_list/items/update
+  - reason: "The media_player.browse_media and media_player.search_media actions return the same (ha_call_service)."
+    commands:
+      - media_player/browse_media
+      - media_player/search_media
+  - reason: "The tools read the integration that provides an entity from its registry entry, and one integration's manifest or diagnostics by its domain."
+    commands:
+      - diagnostics/list
+      - entity/source
+      - manifest/list
+  - reason: "ha_manage_hacs(action='connect_github') signs in through the Marketplace entry's reconfigure flow."
+    commands:
+      - marketplace/github/connect
+  - reason: "ha_manage_pipeline lists the LLM APIs through the component."
+    commands:
+      - llm/api/list
+  - reason: "Guesses the home's location and units from its public IP address, to fill in the settings form; ha_set_zone and config/core/update take the real values."
+    commands:
+      - config/core/detect
+  - reason: "Changes the profile of the user the connection is signed in as, here HA-MCP's own; person/update changes any person."
+    commands:
+      - person/update_own_profile
+  - reason: "Core drives Supervisor's backups itself: ha_manage_backup uses Core's backup commands."
+    commands:
+      - "DELETE /backups/{}"
+      - GET /backups
+      - GET /backups/info
+      - "GET /backups/{}/info"
+      - POST /backups/new/full
+      - POST /backups/new/partial
+      - POST /backups/new/upload
+      - POST /backups/options
+      - POST /backups/reload
+      - "POST /backups/{}/restore/full"
+      - "POST /backups/{}/restore/partial"
+  - reason: "The hassio.app_stdin, hassio.host_reboot, hassio.host_shutdown and hassio.mount_reload actions do it, or homeassistant.restart, stop and check_config (ha_call_service, ha_manage_app, ha_restart)."
+    commands:
+      - "POST /addons/{}/stdin"
+      - POST /core/check
+      - POST /core/restart
+      - POST /core/start
+      - POST /core/stop
+      - POST /host/reboot
+      - POST /host/shutdown
+      - "POST /mounts/{}/reload"
+  - reason: "ha_get_app reads it through the component, from Core's Supervisor client."
+    commands:
+      - "GET /addons/{}/changelog"
+      - "GET /addons/{}/documentation"
+      - "GET /store/addons/{}/availability"
+      - "GET /store/addons/{}/changelog"
+      - "GET /store/addons/{}/documentation"
+  - reason: "ha_get_app reads it as part of /store or /addons/{}/info."
+    commands:
+      - GET /store/addons
+      - "GET /store/addons/{}"
+      - "GET /store/addons/{}/{}"
+      - GET /store/repositories
+      - "GET /store/repositories/{}"
+  - reason: "ha_get_logs reads it: a boot, an identifier, the latest start and the lists of both, through the component or with the source filled in at run time."
+    commands:
+      - "GET /addons/{}/logs/boots/{}"
+      - "GET /addons/{}/logs/latest"
+      - "GET /core/logs/boots/{}"
+      - GET /core/logs/latest
+      - GET /host/logs
+      - GET /host/logs/boots
+      - "GET /host/logs/boots/{}"
+      - "GET /host/logs/boots/{}/identifiers/{}"
+      - GET /host/logs/identifiers
+      - "GET /host/logs/identifiers/{}"
+      - "GET /supervisor/logs/boots/{}"
+      - GET /supervisor/logs/latest
+  - reason: "Follows a log without end; ha_get_logs reads a bounded part."
+    commands:
+      - "GET /addons/{}/logs/boots/{}/follow"
+      - "GET /addons/{}/logs/follow"
+      - "GET /core/logs/boots/{}/follow"
+      - GET /core/logs/follow
+      - "GET /host/logs/boots/{}/follow"
+      - "GET /host/logs/boots/{}/identifiers/{}/follow"
+      - GET /host/logs/follow
+      - "GET /host/logs/identifiers/{}/follow"
+      - "GET /supervisor/logs/boots/{}/follow"
+      - GET /supervisor/logs/follow
+      - "GET /{}/logs/boots/{}/follow"
+      - "GET /{}/logs/follow"
+  - reason: "Supervisor ignores the version in the path, so it does what the route ha_manage_app sends does."
+    commands:
+      - "POST /store/addons/{}/install/{}"
+      - "POST /store/addons/{}/update/{}"
+  - reason: "An app's picture."
+    commands:
+      - "GET /addons/{}/icon"
+      - "GET /addons/{}/logo"
+      - "GET /store/addons/{}/icon"
+      - "GET /store/addons/{}/logo"
+  - reason: "For the apps and Core themselves: an app's own options, services and discovery, Core's app settings and sockets, the proxy to Core, ingress sessions and the health probe."
+    commands:
+      - "DELETE /core/api/{}"
+      - "DELETE /discovery/{}"
+      - "DELETE /services/{}"
+      - "GET /addons/{}/options/config"
+      - GET /core/api/
+      - GET /core/api/stream
+      - GET /core/api/websocket
+      - "GET /core/api/{}"
+      - GET /core/sockets
+      - GET /core/websocket
+      - GET /discovery
+      - "GET /discovery/{}"
+      - GET /ingress/panels
+      - GET /services
+      - "GET /services/{}"
+      - GET /supervisor/ping
+      - "POST /addons/{}/sys_options"
+      - "POST /core/api/{}"
+      - POST /discovery
+      - POST /ingress/session
+      - POST /ingress/validate_session
+      - "POST /services/{}"
+  - reason: "Core's Supervisor system health section carries it (ha_get_system_health)."
+    commands:
+      - GET /info
+open:
+  - purpose: "Automation editor: what a target covers, and the actions, triggers and conditions that fit it."
+    commands:
+      - explain_target
+      - get_conditions_for_target
+      - get_services_for_target
+      - get_triggers_for_target
+  - purpose: "Automation editor: the extra fields of a device trigger, condition or action."
+    commands:
+      - device_automation/action/capabilities
+      - device_automation/condition/capabilities
+      - device_automation/trigger/capabilities
+  - purpose: "Settings > Devices & services > Application credentials: the OAuth client an integration signs in with."
+    commands:
+      - application_credentials/config
+      - application_credentials/config_entry
+      - application_credentials/create
+      - application_credentials/delete
+      - application_credentials/list
+      - application_credentials/update
+  - purpose: "AI task settings: the default entity for generated data and images."
+    commands:
+      - ai_task/preferences/get
+      - ai_task/preferences/set
+  - purpose: "Settings > System > Analytics: what the installation shares."
+    commands:
+      - analytics
+      - analytics/preferences
+  - purpose: "Settings > System > Labs: preview features, listed and switched."
+    commands:
+      - labs/list
+      - labs/update
+  - purpose: "Settings > System > Network: the web server's settings, and the network adapters Home Assistant uses."
+    commands:
+      - http/config
+      - http/config/configure
+      - http/config/promote
+      - network/configure
+  - purpose: "Settings > System > Network: devices found by DHCP, SSDP and Zeroconf."
+    commands:
+      - dhcp/subscribe_discovery
+      - ssdp/subscribe_discovery
+      - zeroconf/subscribe_discovery
+  - purpose: "Settings > System > Hardware: the board, USB and serial devices, and live processor and memory use."
+    commands:
+      - GET /hardware/audio
+      - GET /hardware/info
+      - hardware/info
+      - hardware/subscribe_system_status
+      - usb/list_serial_integrations
+      - usb/list_serial_ports
+      - usb/scan
+  - purpose: "Settings > System > Storage: disks and what uses them, the data disk, and network storage mounts."
+    commands:
+      - "DELETE /mounts/{}"
+      - GET /host/disks
+      - "GET /host/disks/{}/usage"
+      - GET /os/datadisk/list
+      - POST /mounts
+      - POST /os/datadisk/move
+      - POST /os/datadisk/wipe
+      - "PUT /mounts/{}"
+  - purpose: "Settings > System > Network: the host's interfaces, Wi-Fi networks, VLANs and host name."
+    commands:
+      - GET /host/info
+      - GET /host/services
+      - GET /network/info
+      - "GET /network/interface/{}/accesspoints"
+      - "GET /network/interface/{}/info"
+      - POST /host/options
+      - POST /host/reload
+      - "POST /network/interface/{}/update"
+      - "POST /network/interface/{}/vlan/{}"
+      - POST /network/reload
+  - purpose: "Home Assistant OS: version, boot slot, swap and board settings."
+    commands:
+      - GET /os/boards/green
+      - GET /os/boards/raspberrypi/firmware
+      - GET /os/boards/yellow
+      - "GET /os/boards/{}"
+      - GET /os/config/swap
+      - GET /os/info
+      - POST /os/boards/green
+      - POST /os/boards/raspberrypi/firmware/update
+      - POST /os/boards/yellow
+      - POST /os/boot-slot
+      - POST /os/config/swap
+      - POST /os/config/sync
+  - purpose: "Camera settings in the more-info dialog: preloaded stream and orientation."
+    commands:
+      - camera/get_prefs
+      - camera/update_prefs
+  - purpose: "Media page: browse, search and resolve media sources, and delete a local file."
+    commands:
+      - media_source/browse_media
+      - media_source/local_source/remove
+      - media_source/resolve_media
+      - media_source/search_media
+  - purpose: "Uploaded pictures of areas, persons and dashboards."
+    commands:
+      - image/create
+      - image/delete
+      - image/list
+      - image/update
+  - purpose: "Vacuum settings: the map segments to assign to areas."
+    commands:
+      - vacuum/get_segments
+  - purpose: "Energy dashboard: fossil share, solar forecast, and the cost sensors and forecast integrations behind it."
+    commands:
+      - energy/fossil_energy_consumption
+      - energy/info
+      - energy/solar_forecast
+  - purpose: "Home Assistant Cloud page: the webhooks Home Assistant has registered."
+    commands:
+      - webhook/list
+  - purpose: "Pages of integrations without a config entry, which the integration command bridge cannot reach."
+    commands:
+      - lorawan/devices/list
+      - lorawan/devices/subscribe
+      - modbus/connections/list
+      - radio_frequency/list
+      - sendspin/get_pairing_token
+      - sendspin/subscribe_clients
+  - purpose: "Supervisor's running and finished jobs, which HA-MCP's own error texts point to."
+    commands:
+      - "DELETE /jobs/{}"
+      - GET /jobs/info
+      - "GET /jobs/{}"
+      - POST /jobs/options
+      - POST /jobs/reset
+  - purpose: "Supervisor's resolution centre: run a check, apply or dismiss a suggestion, dismiss an issue."
+    commands:
+      - "DELETE /resolution/issue/{}"
+      - "DELETE /resolution/suggestion/{}"
+      - "GET /resolution/issue/{}/suggestions"
+      - "POST /resolution/check/{}/options"
+      - "POST /resolution/check/{}/run"
+      - POST /resolution/healthcheck
+      - "POST /resolution/suggestion/{}"
+  - purpose: "Supervisor maintenance only the ha command line offers: repair, restart and rebuild, the plugins, and refreshing version data."
+    commands:
+      - "GET /{}/info"
+      - "GET /{}/stats"
+      - POST /core/rebuild
+      - POST /reload_updates
+      - "POST /store/repositories/{}/repair"
+      - POST /supervisor/repair
+      - POST /supervisor/restart
+      - "POST /{}/restart"
+  - purpose: "Supervisor settings only the ha command line offers: Core's container, audio, DNS, multicast, time, Docker and security."
+    commands:
+      - GET /core/info
+      - GET /docker/info
+      - GET /security/info
+      - GET /time/info
+      - "POST /audio/default/{}"
+      - "POST /audio/mute/{}"
+      - "POST /audio/mute/{}/application"
+      - POST /audio/profile
+      - POST /audio/reload
+      - "POST /audio/volume/{}"
+      - "POST /audio/volume/{}/application"
+      - POST /core/options
+      - POST /dns/options
+      - POST /dns/reset
+      - POST /docker/migrate-storage-driver
+      - POST /docker/options
+      - POST /docker/reset-storage
+      - POST /multicast/options
+      - POST /security/integrity
+      - POST /security/options
+      - POST /time/options
