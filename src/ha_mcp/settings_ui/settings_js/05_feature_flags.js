@@ -536,9 +536,10 @@ async function commitFeatureFlag(control, fieldName, value) {
   const prop = control.type === 'checkbox' ? 'checked' : 'value';
   if (save === _flagSaves[fieldName] && String(control[prop]) === String(value)) {
     control[prop] = _lastFeatureFlags[fieldName].value;
-    control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
-    applyNestedLocks();
   }
+  // Also while a later save is still pending.
+  control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
+  applyNestedLocks();
   return saved;
 }
 

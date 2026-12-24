@@ -443,6 +443,36 @@ def test_a_toggle_stays_unknown_until_the_server_confirms_a_value(
     ]
 
 
+def test_a_lost_save_shows_as_unknown_while_the_next_one_is_pending(
+    settings_script: str,
+) -> None:
+    """The second click is made before the first save turns out to be lost."""
+    assert _run(
+        settings_script,
+        """
+        const toggle = flag('enable_code_mode');
+        const look = () => [toggle.indeterminate ? 'unknown' : toggle.checked, duration().disabled];
+        const online = window.fetch;
+        let lose, save;
+        window.fetch = globalThis.fetch = (url, init) => new Promise((_, r) => { lose = r; });
+        toggle.click();
+        await wait(10);
+        toggle.click();
+        shown = [look()];
+        window.fetch = globalThis.fetch = (url, init) => init?.method === 'POST'
+          ? new Promise(r => { save = () => r(answer(200, {})); })
+          : Promise.reject(new Error('offline'));
+        lose(new Error('offline'));
+        await wait(10);
+        shown.push(look());
+        window.fetch = globalThis.fetch = online;
+        save();
+        await wait(10);
+        shown.push(look());
+        """,
+    ) == [[True, False], ["unknown", True], [True, False]]
+
+
 @pytest.mark.parametrize(
     "result",
     [
