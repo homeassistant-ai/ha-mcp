@@ -224,6 +224,13 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     )
 
 
+def _is_webhook(node: dict[str, Any]) -> bool:
+    # Local import: redaction_configs imports this module.
+    from .redaction_configs import _is_webhook_trigger
+
+    return _is_webhook_trigger(node)
+
+
 class _ListedFields:
     """The listed names that also name a field of a tool response.
 
@@ -261,6 +268,10 @@ class _ListedFields:
         if not isinstance(obj, dict):
             return obj, False
         names = self._names_for(obj.get("entity_id"), names)
+        if "webhook_id" in obj and _is_webhook(obj):
+            # Replacing the ``platform`` beside it would hide it from the
+            # built-in redaction, which can run later.
+            names |= {"webhook_id"}
         out: dict[Any, Any] = {}
         changed = False
         for key, value in obj.items():
