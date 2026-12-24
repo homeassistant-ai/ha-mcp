@@ -767,6 +767,32 @@ class TestInstallTarget:
         assert (gone.installs, stays.installs) == ([], [(None, False)])
         assert (result["requested"], result["succeeded"], result["failed"]) == (2, 1, 1)
 
+    @pytest.mark.parametrize("scope", ["entity_ids", "groups"])
+    async def test_an_update_another_install_removes_is_not_reported_installed(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        scope: str,
+    ) -> None:
+        """Core keeps a placeholder for it, skips that without acting and answers
+        success."""
+        first = SoftwareUpdate("update.a", title="A", features=INSTALL)
+        second = SoftwareUpdate("update.b", title="B", features=INSTALL)
+        await set_up_updates(hass, first, second)
+        first.on_install = lambda: hass.async_create_task(second.async_remove())
+        [group] = (await manage_updates(component_core_client))["groups"]
+        named = {"entity_ids": ["update.a", "update.b"], "groups": [group["key"]]}
+
+        result = await manage_updates(
+            component_core_client, action="install", **{scope: named[scope]}
+        )
+
+        [installed, missing] = result["results"]
+        assert (installed["entity_id"], installed["success"]) == ("update.a", True)
+        assert missing["entity_id"] == "update.b"
+        assert missing["error"]["code"] == "ENTITY_UNAVAILABLE"
+        assert second.installs == []
+
     async def test_a_dialog_the_component_cannot_run_installs_nothing(
         self,
         hass: HomeAssistant,

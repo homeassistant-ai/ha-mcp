@@ -27,6 +27,7 @@ from .helpers import (
     exception_to_structured_error,
     extract_structured_error_reason,
     extract_tool_error_message,
+    get_entity_state_or_none,
     log_tool_usage,
     raise_core_refusal,
     raise_tool_error,
@@ -404,10 +405,10 @@ class UpdateTools:
     async def _install_sends(
         self, targets: list[dict[str, Any]], by_button: set[str], backup: bool | None
     ) -> dict[str, dict[str, Any]]:
-        """What the install of each target sends, without the targets that are
-        gone by now. A group's button sends no
-        data; every other install sends what its dialog sends, and so does a
-        group's once the caller sets the dialog's backup toggle."""
+        """What the install of each target sends; a target that is gone by now
+        has no entry. A group's button sends no data; every other install
+        sends what its dialog sends, and so does a group's once the caller
+        sets the dialog's backup toggle."""
         ids = [row["entity_id"] for row in targets]
         sends: dict[str, dict[str, Any]] = {
             entity_id: {}
@@ -449,20 +450,26 @@ class UpdateTools:
         sends: dict[str, dict[str, Any]],
     ) -> list[dict[str, Any]]:
         """One ``update.<action>`` over WebSocket per target; Core's refusal is
-        that item's error, and an unavailable target is refused unsent. An install
-        that was sent and got no answer ends the batch as a partial item; any
+        that item's error, and a target that is gone or unavailable is refused
+        unsent. An install that was sent and got no answer ends the batch as a partial item; any
         other transport failure propagates. ``sends`` holds, by entity, what
         an install sends."""
         results: list[dict[str, Any]] = []
         for row in targets:
             item: dict[str, Any] = {"entity_id": row["entity_id"]}
-            if row["state"] == "unavailable":
+            # Read again: an install runs for minutes, and one of them can take
+            # a later update's entity away.
+            state = await get_entity_state_or_none(self._client, row["entity_id"])
+            if state is None or (action == "install" and row["entity_id"] not in sends):
+                results.extend(_resolve_targets([], [row["entity_id"]])[1])
+                continue
+            if state["state"] == "unavailable":
                 # Core's service skips an unavailable entity (its device is
                 # offline, or its integration is not loaded) and answers
                 # success.
                 why = (
                     "restored: its integration is not loaded"
-                    if row.get("restored")
+                    if state["attributes"].get("restored")
                     else "unavailable"
                 )
                 results.append(
@@ -536,12 +543,6 @@ class UpdateTools:
         if action == "install":
             await self._send_restarting_last(targets, warnings)
             sends = await self._install_sends(targets, by_button, backup)
-            # An update whose integration was unloaded meanwhile sends nothing.
-            targets, gone = _resolve_targets(
-                [row for row in targets if row["entity_id"] in sends],
-                [row["entity_id"] for row in targets],
-            )
-            results.extend(gone)
         call_results = await self._call_update_service(action, targets, version, sends)
         results.extend(call_results)
         if any(r["success"] for r in call_results):
