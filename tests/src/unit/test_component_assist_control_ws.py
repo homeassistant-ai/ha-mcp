@@ -525,6 +525,27 @@ async def test_only_the_player_that_resumes_is_waited_for(
     assert reply["unconfirmed"] == []
 
 
+@pytest.mark.parametrize(
+    ("behaviour", "unconfirmed"), [("follow", []), ("stay", ["media_player.a"])]
+)
+async def test_a_volume_step_is_waited_for(
+    hass: HomeAssistant, component_ws: Any, behaviour: str, unconfirmed: list[str]
+) -> None:
+    """Core calls no service for it, and the player reports under no context."""
+    devices = await set_up_devices(hass, {"media_player.a": "playing"})
+    devices.behaviour["media_player.a"] = behaviour
+    expose(hass, "media_player.a")
+
+    reply = await _call(
+        component_ws,
+        "media_player__HassSetVolumeRelative",
+        args={"name": "media_player.a", "volume_step": "up"},
+    )
+
+    assert devices.targets() == ["media_player.a"]
+    assert reply["unconfirmed"] == unconfirmed
+
+
 async def test_a_lock_is_confirmed_when_it_is_locked_not_while_it_is_locking(
     hass: HomeAssistant, component_ws: Any
 ) -> None:

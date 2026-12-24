@@ -332,7 +332,9 @@ class MediaPlayer(_Device, MediaPlayerEntity):
     """Reports a position tick while still playing, then ``paused``."""
 
     _attr_supported_features = (
-        MediaPlayerEntityFeature.PAUSE | MediaPlayerEntityFeature.PLAY
+        MediaPlayerEntityFeature.PAUSE
+        | MediaPlayerEntityFeature.PLAY
+        | MediaPlayerEntityFeature.VOLUME_STEP
     )
 
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
@@ -340,6 +342,9 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         self._attr_state = MediaPlayerState(state)
         self._attr_media_position = 0
         self._attr_media_position_updated_at = dt_util.utcnow()
+
+    async def async_volume_up(self) -> None:
+        await self.receive("volume_up", {}, lambda: None)
 
     async def _paused(self) -> None:
         await asyncio.sleep(SECOND_PHASE_S)
