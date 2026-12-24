@@ -767,8 +767,7 @@
       "description": "Crea o aggiorna un gruppo di entità di Home Assistant basato su servizio tramite il servizio group.set."
     },
     "ha_config_set_helper": {
-      "title": "Crea o aggiorna un helper",
-      "description": "Crea o aggiorna gli helper di Home Assistant: tipi di archiviazione, ogni helper"
+      "title": "Crea o aggiorna un helper"
     },
     "ha_config_set_label": {
       "title": "Crea o aggiorna un'etichetta",
@@ -899,8 +898,7 @@
       "description": "Gestisci il registratore di Home Assistant, le sue statistiche a lungo termine e i suoi log."
     },
     "ha_manage_pipeline": {
-      "title": "Gestisci Assist",
-      "description": "Gestisci Assist tramite i comandi WebSocket e i servizi delle sue stesse integrazioni e richiama gli strumenti del registro delle API LLM"
+      "title": "Gestisci Assist"
     },
     "ha_manage_radio": {
       "title": "Gestisci le radio (Z-Wave / Zigbee / Matter / Thread)",
@@ -915,8 +913,7 @@
       "description": "Gestisce i temi dell'interfaccia di Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gestisci gli aggiornamenti",
-      "description": "Gestisci gli aggiornamenti di Home Assistant (elenco, ottieni, aggiorna, installa, salta, clear_skipped, set_channel) e i problemi di Riparazioni (ignora"
+      "title": "Gestisci gli aggiornamenti"
     },
     "ha_read_file": {
       "title": "Leggi un file",

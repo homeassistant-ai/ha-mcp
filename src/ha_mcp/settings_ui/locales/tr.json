@@ -767,8 +767,7 @@
       "description": "group.set servisi aracılığıyla servis tabanlı bir Home Assistant varlık grubu oluşturun veya güncelleyin."
     },
     "ha_config_set_helper": {
-      "title": "Yardımcı Oluştur veya Güncelle",
-      "description": "Home Assistant yardımcıları oluşturun veya güncelleyin: depolama türleri, her yardımcı"
+      "title": "Yardımcı Oluştur veya Güncelle"
     },
     "ha_config_set_label": {
       "title": "Etiket Oluştur veya Güncelle",
@@ -899,8 +898,7 @@
       "description": "Home Assistant'ın kaydedicisini, uzun vadeli istatistiklerini ve günlüklerini yönetin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist'i Yönet",
-      "description": "Assist'i entegrasyonlarının kendi WebSocket komutları ve servisleri aracılığıyla yönetin ve LLM API kayıt defterinin araçlarını çağırın"
+      "title": "Assist'i Yönet"
     },
     "ha_manage_radio": {
       "title": "Telsizleri Yönet (Z-Wave / Zigbee / Matter / Thread)",
@@ -915,8 +913,7 @@
       "description": "Home Assistant önyüz temalarını yönetin."
     },
     "ha_manage_updates": {
-      "title": "Güncellemeleri Yönet",
-      "description": "Home Assistant güncellemelerini yönetin (liste, al, yenile, yükle, atla, clear_skipped, set_channel) ve Onarımlar (Repairs) sorunları (ignore"
+      "title": "Güncellemeleri Yönet"
     },
     "ha_read_file": {
       "title": "Dosya Oku",
@@ -959,8 +956,7 @@
       "description": "Home Assistant yeniden başlatması gerçekleştirin."
     },
     "ha_search": {
-      "title": "Ara",
-      "description": "Varlıkları (ışıklar, sensörler, anahtarlar, iklim vb.) ada, etkiye veya alana göre — VE otomasyonların/komut dosyalarının içinde arayın"
+      "title": "Ara"
     },
     "ha_set_area_or_floor": {
       "title": "Alanları veya Katları Oluştur, Güncelle veya Yeniden Sırala",

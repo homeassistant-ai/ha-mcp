@@ -736,8 +736,7 @@
       "description": "Maak of werk een service-gebaseerde Home Assistant-entiteitsgroep bij via de group.set-service."
     },
     "ha_config_set_helper": {
-      "title": "Maak of Werk Helper bij",
-      "description": "Maak of werk Home Assistant-helpers bij: opslagtypen, elke helper"
+      "title": "Maak of Werk Helper bij"
     },
     "ha_config_set_label": {
       "title": "Maak of Werk Label bij",
@@ -812,8 +811,7 @@
       "description": "Haal AI-vriendelijk systeemoverzicht op met intelligente categorisatie."
     },
     "ha_get_state": {
-      "title": "Haal Entiteitsstatus op",
-      "description": "Haal de huidige status, toestand en attributen op van één of meer entiteiten (lampen, schakelaars, sensoren, klimaat, covers, sloten, fa"
+      "title": "Haal Entiteitsstatus op"
     },
     "ha_get_system_health": {
       "title": "Systeemstatus ophalen (incl. ZHA/Z-Wave/Thread/Matter-netwerken)",
@@ -868,8 +866,7 @@
       "description": "Beheer de recorder van Home Assistant, de langetermijnstatistieken en de bijbehorende logboeken."
     },
     "ha_manage_pipeline": {
-      "title": "Assist beheren",
-      "description": "Beheer Assist via de eigen WebSocket-commando's en -services van integraties, en roep de tools aan van de LLM APIs register"
+      "title": "Assist beheren"
     },
     "ha_manage_radio": {
       "title": "Radio's Beheren (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Beheer Home Assistant frontend thema's."
     },
     "ha_manage_updates": {
-      "title": "Updates Beheren",
-      "description": "Beheer Home Assistant-updates (lijst, ophalen, vernieuwen, installeren, overslaan, clear_skipped, set_channel) en Reparatieproblemen (negeren"
+      "title": "Updates Beheren"
     },
     "ha_read_file": {
       "title": "Bestand Lezen",
@@ -928,8 +924,7 @@
       "description": "Voer een herstart van Home Assistant uit."
     },
     "ha_search": {
-      "title": "Zoeken",
-      "description": "Zoek naar entiteiten (lampen, sensoren, schakelaars, klimaat, etc.) op naam, domein of gebied — EN binnen automatisering/script/s"
+      "title": "Zoeken"
     },
     "ha_set_area_or_floor": {
       "title": "Ruimtes of verdiepingen aanmaken, bijwerken of herordenen",

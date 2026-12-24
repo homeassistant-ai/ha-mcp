@@ -736,8 +736,7 @@
       "description": "透過 group.set 服務建立或更新基於服務的 Home Assistant 實體群組。"
     },
     "ha_config_set_helper": {
-      "title": "建立或更新輔助程式",
-      "description": "建立或更新 Home Assistant 輔助程式：儲存類型、每個輔助程式"
+      "title": "建立或更新輔助程式"
     },
     "ha_config_set_label": {
       "title": "建立或更新標籤",
@@ -812,8 +811,7 @@
       "description": "取得具備智慧分類的 AI 友善系統總覽。"
     },
     "ha_get_state": {
-      "title": "取得實體狀態",
-      "description": "取得一個或多個實體的目前狀態、狀態與屬性（燈光、開關、感測器、恆溫器、遮陽簾、鎖、fa"
+      "title": "取得實體狀態"
     },
     "ha_get_system_health": {
       "title": "取得系統健康狀態（包含 ZHA/Z-Wave/Thread/Matter 網路）",
@@ -868,8 +866,7 @@
       "description": "管理 Home Assistant 的記錄器、長期統計資料與其日誌。"
     },
     "ha_manage_pipeline": {
-      "title": "管理 Assist",
-      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 LLM API 註冊的工具"
+      "title": "管理 Assist"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "管理 Home Assistant 前端佈景主題。"
     },
     "ha_manage_updates": {
-      "title": "管理更新",
-      "description": "管理 Home Assistant 更新 (list, get, refresh, install, skip, clear_skipped, set_channel) 與修復問題 (ignore"
+      "title": "管理更新"
     },
     "ha_read_file": {
       "title": "讀取檔案",
@@ -928,8 +924,7 @@
       "description": "執行 Home Assistant 重新啟動。"
     },
     "ha_search": {
-      "title": "搜尋",
-      "description": "透過名稱、網域或區域搜尋實體（燈光、感測器、開關、恆溫器等）— 以及自動化/手稿/s 內部"
+      "title": "搜尋"
     },
     "ha_set_area_or_floor": {
       "title": "建立、更新或重新排序區域或樓層",

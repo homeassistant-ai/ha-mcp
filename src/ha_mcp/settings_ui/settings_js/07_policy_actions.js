@@ -809,6 +809,8 @@ function activateTab(target, opts) {
   document.querySelectorAll('.panel').forEach(p =>
     p.classList.toggle('active', p.id === 'panel-' + target)
   );
+  // The strip stays in view, so a switch can happen far down a long tab.
+  document.documentElement.scrollTop = 0;
   if (target === 'backups') { loadBackupConfig(); loadBackups(); }
   if (target === 'tool-security-policies') {
     policyWriteOnce(policyLoadConfig);
