@@ -619,9 +619,9 @@ _SERVER = f"""
         }}
         return answer(200, {{}});
       }}
-      const now = JSON.stringify({{flags: held, ...extra}});
+      const now = rereads && JSON.stringify({{flags: held, ...extra}});
       await wait(slow);
-      if (!rereads) throw new Error('offline');
+      if (!now) throw new Error('offline');
       return answer(200, JSON.parse(now));
     }};
 """
@@ -846,35 +846,29 @@ def test_a_save_on_another_tab_updates_the_toggle(
 def test_a_lost_save_on_another_tab_leaves_a_dash(
     reply: str, settings_script: str
 ) -> None:
-    assert (
-        _run(
-            settings_script,
-            f"""
-            window.fetch = globalThis.fetch = async () => {{ {reply} }};
-            document.getElementById('read-only-mode-toggle').click();
-            await wait(20);
-            shown = flag('read_only_mode').indeterminate;
-            """,
-        )
-        is True
+    assert _run(
+        settings_script,
+        f"""
+        window.fetch = globalThis.fetch = async () => {{ {reply} }};
+        document.getElementById('read-only-mode-toggle').click();
+        await wait(20);
+        shown = flag('read_only_mode').indeterminate;
+        """,
     )
 
 
 def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -> None:
-    assert (
-        _run(
-            settings_script,
-            f"""
-            {_SERVER}
-            slow = 40;
-            const read = loadPolicyState();
-            await wait(5);
-            flag('enable_tool_search').click();
-            await read;
-            shown = flag('enable_tool_search').checked;
-            """,
-        )
-        is True
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        slow = 40;
+        const read = loadPolicyState();
+        await wait(5);
+        flag('enable_tool_search').click();
+        await read;
+        shown = flag('enable_tool_search').checked;
+        """,
     )
 
 
@@ -903,25 +897,61 @@ def test_an_older_read_does_not_undo_what_a_newer_one_showed(
     ) == [[True, False], [True, False]]
 
 
-def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
-    settings_script: str,
+@pytest.mark.parametrize(
+    ("older", "newer", "unread"),
+    [
+        ("", "extra = {warnings: ['start values']};", True),
+        ("extra = {warnings: ['start values']};", "extra = {};", False),
+        ("rereads = false;", "", False),
+    ],
+    ids=["older-clean", "older-with-warnings", "older-failed"],
+)
+def test_the_page_keeps_the_newer_of_two_answers(
+    older: str, newer: str, unread: bool, settings_script: str
 ) -> None:
+    """The notice, the Server Settings row and the Tools tab switch agree."""
     assert (
         _run(
             settings_script,
             f"""
-            {_SERVER}
-            slow = 40;
-            const read = loadPolicyState();
-            await wait(5);
-            window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
-            flag('enable_tool_search').click();
-            await wait(60);
-            await read;
-            shown = flag('enable_tool_search').indeterminate;
-            """,
+        {_SERVER}
+        Object.values(held).forEach(f => {{ f.origin = 'addon'; }});
+        {older}
+        slow = 40;
+        const late = loadPolicyState();
+        slow = 0;
+        rereads = true;
+        {newer}
+        await loadPolicyState();
+        const look = () => [
+          document.getElementById('settingsFileNotice').classList.contains('show'),
+          flag('read_only_mode').indeterminate, !readOnlyState.enabledKnown,
+          !policyState.enabledKnown];
+        shown = [look()];
+        await late;
+        shown.push(look());
+        """,
         )
-        is True
+        == [[unread] * 4] * 2
+    )
+
+
+def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        slow = 40;
+        const read = loadPolicyState();
+        await wait(5);
+        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        flag('enable_tool_search').click();
+        await wait(60);
+        await read;
+        shown = flag('enable_tool_search').indeterminate;
+        """,
     )
 
 

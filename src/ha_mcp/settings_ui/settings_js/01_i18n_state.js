@@ -294,10 +294,15 @@ function flagReported(flag) {
   return !!flag && !flag.unknown && flag.value !== undefined && flag.value !== null;
 }
 
+// When the newest answered read of the flags was asked for. The answer to an older
+// request is dropped whole: a save of one flag can change what others report.
+let _latestFlagsRead = 0;
+
 // Reset every flag-backed switch to "unknown". Shared by loadPolicyState's
 // two failure paths so a transient 503 and a network error leave identical
 // state — the switches then render indeterminate + disabled, not "off".
-function _clearFlagSwitchState() {
+function _clearFlagSwitchState(asked) {
+  if (asked < _latestFlagsRead) return;
   policyState.enabled = false;
   policyState.enabledKnown = false;
   policyState.masterFlag = null;
@@ -320,21 +325,24 @@ async function loadPolicyState() {
     const fresp = await fetch('./api/settings/features');
     if (fresp.ok) {
       const fdata = await fresp.json();
-      noteFeaturesAnswer(fdata);
-      const flags = fdata.flags || {};
-      updateFeatureFlags(flags, asked);
-      const flag = flags['enable_tool_security_policies'];
-      policyState.enabled = !!(flag && flag.value);
-      policyState.enabledKnown = flagReported(flag);
-      policyState.masterFlag = flag || null;
-      const toolFlag = flags['enable_security_policy_tool'];
-      policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
-      policyState.manageToolKnown = flagReported(toolFlag);
-      policyState.manageToolFlag = toolFlag || null;
-      const roFlag = flags['read_only_mode'];
-      readOnlyState.enabled = !!(roFlag && roFlag.value);
-      readOnlyState.enabledKnown = flagReported(roFlag);
-      readOnlyState.flag = roFlag || null;
+      if (asked >= _latestFlagsRead) {
+        _latestFlagsRead = asked;
+        noteFeaturesAnswer(fdata);
+        const flags = fdata.flags || {};
+        updateFeatureFlags(flags, asked);
+        const flag = flags['enable_tool_security_policies'];
+        policyState.enabled = !!(flag && flag.value);
+        policyState.enabledKnown = flagReported(flag);
+        policyState.masterFlag = flag || null;
+        const toolFlag = flags['enable_security_policy_tool'];
+        policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
+        policyState.manageToolKnown = flagReported(toolFlag);
+        policyState.manageToolFlag = toolFlag || null;
+        const roFlag = flags['read_only_mode'];
+        readOnlyState.enabled = !!(roFlag && roFlag.value);
+        readOnlyState.enabledKnown = flagReported(roFlag);
+        readOnlyState.flag = roFlag || null;
+      }
     } else {
       // Log it: this handler is now the evidence the ambiguous-save path
       // branches on, so "why did a security switch go unknown?" has to be
@@ -342,13 +350,13 @@ async function loadPolicyState() {
       console.warn(
         '[ha-mcp] /api/settings/features returned HTTP ' + fresp.status +
         '; flag switches shown as unknown');
-      _clearFlagSwitchState();
+      _clearFlagSwitchState(asked);
     }
   } catch (e) {
     // A malformed payload lands here as a TypeError, indistinguishable from
     // a network drop unless we say which we saw.
     console.warn('[ha-mcp] failed to read feature flags', e);
-    _clearFlagSwitchState();
+    _clearFlagSwitchState(asked);
   }
   try {
     const r = await fetch('./api/policy/config');

@@ -237,16 +237,10 @@ function showFeatureFlag(fieldName, state) {
   applyNestedLocks();
 }
 
-// When the newest answered read of the flags was asked for.
-let _latestFlagsRead = 0;
-
 // Shows a later read in the rows already drawn. A save that was answered after
 // ``asked``, the time of the request, is newer than the read. A value that is not
-// known does not replace the last one that was. An answer that arrives after the
-// one to a later request is dropped whole: a save of one flag can change others.
+// known does not replace the last one that was.
 function updateFeatureFlags(flags, asked) {
-  if (asked < _latestFlagsRead) return;
-  _latestFlagsRead = asked;
   Object.entries(flags).forEach(([fieldName, {value, unknown = false}]) => {
     const last = _lastFeatureFlags[fieldName];
     if (!last || fieldName in _flagSaves || last.savedAt > asked) return;
