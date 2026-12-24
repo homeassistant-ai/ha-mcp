@@ -336,8 +336,7 @@ use instead; the rule file shows what it matches and leaves alone:
 - `no-typed-core-codes`: a Core error code, translation key or translation
   domain typed into the code that maps or expects one (`core_error_code`,
   `ha_error_code_field`, `expected_error_codes=`, a
-  `HomeAssistantCommandError` the test builds, a reply dict handed to
-  `ws_failure_code` or `raise_core_refusal`); pass what Core answered in the
+  `HomeAssistantCommandError` the test builds); pass what Core answered in the
   test, or Core's constant where one is expected.
 
 `tests/core_stand_in_guard.py` also checks `sys.modules` after every test body

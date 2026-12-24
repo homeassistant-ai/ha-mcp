@@ -5,7 +5,10 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantCommandNotSent
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+)
 from ..errors import ErrorCode, create_error_response
 from ..utils.dashboard_patch import apply_dashboard_patch
 from .coercion import loads_if_json_container_str
@@ -97,9 +100,20 @@ async def save_dashboard_config(
     if url_path and url_path != "lovelace":
         config_save_data["url_path"] = url_path
     try:
-        save_result = await client.send_websocket_message(config_save_data)
+        await client.run_ws_command(config_save_data)
     except ToolError:
         raise
+    except HomeAssistantCommandError as refusal:
+        raise_known_dashboard_save_rejection(refusal, url_path, action)
+        # Core may update the live config before persistence raises. An
+        # unrecognized error response cannot establish an unwritten edit.
+        raise_dashboard_edit_error(
+            url_path,
+            "write_outcome_unknown",
+            f"Failed to save {'transformed' if action == 'python_transform' else 'dashboard'} config: {refusal}",
+            None,
+            action,
+        )
     except asyncio.CancelledError:
         raise_tool_error(
             create_error_response(
@@ -132,19 +146,4 @@ async def save_dashboard_config(
             suggestions=[
                 "Read the dashboard before retrying to check whether the save applied",
             ],
-        )
-
-    if isinstance(save_result, dict) and not save_result.get("success", True):
-        raise_known_dashboard_save_rejection(save_result, url_path, action)
-        error_msg = save_result.get("error", {})
-        if isinstance(error_msg, dict):
-            error_msg = error_msg.get("message", str(error_msg))
-        # Core may update the live config before persistence raises. An
-        # unrecognized error response cannot establish an unwritten edit.
-        raise_dashboard_edit_error(
-            url_path,
-            "write_outcome_unknown",
-            f"Failed to save {'transformed' if action == 'python_transform' else 'dashboard'} config: {error_msg}",
-            None,
-            action,
         )

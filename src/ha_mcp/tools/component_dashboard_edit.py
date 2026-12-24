@@ -70,8 +70,7 @@ def _validate_edit_result(
     """An incomplete response cannot establish whether the write happened."""
     if not isinstance(raw, dict):
         _raise_malformed_reply(url_path, action, ["envelope"])
-    if raw.get("success") is not True:
-        _raise_malformed_reply(url_path, action, ["envelope.success"])
+
     result = raw.get("result")
     if not isinstance(result, dict):
         _raise_malformed_reply(url_path, action, ["result"])

@@ -9,7 +9,7 @@ import json
 import logging
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn, cast, overload
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn, cast
 
 from pydantic import Field
 
@@ -19,7 +19,7 @@ from ha_mcp._vendor.fastmcp.tools import ToolResult, tool
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
-    HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..dashboard_screenshot.capture import (
@@ -42,7 +42,7 @@ from ..dashboard_screenshot.paths import (
     match_dashboard_view,
     resolve_dashboard_view,
 )
-from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
+from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
 from ..utils.config_hash import compute_config_hash
 from ..utils.python_sandbox import (
@@ -75,6 +75,7 @@ from .config_write_helpers import (
     augment_error_dict_with_skill_content,
     augment_tool_error_with_skill_content,
 )
+from .core_refusals import failure_warning, raise_core_refusal
 from .dashboard_card_describe import describe_card_response
 from .dashboard_edit_errors import (
     raise_dashboard_edit_error,
@@ -88,7 +89,7 @@ from .dashboard_list_checks import (
 )
 from .dashboard_read_errors import (
     CONFIG_NOT_FOUND_CODE,
-    DASHBOARD_FETCH_FAILED_PREFIX,
+    DASHBOARD_FETCH_FAILED,
     DASHBOARD_LIST_SUGGESTION,
     NO_STORED_CONFIG_NOTE,
     config_not_found,
@@ -96,14 +97,15 @@ from .dashboard_read_errors import (
     is_unknown_dashboard,
     no_stored_config,
     raise_delete_refusal,
-    raise_registry_read_error,
     read_failure_code,
 )
 from .helpers import (
+    core_error_message,
     exception_to_structured_error,
     extract_tool_error_message,
     log_tool_usage,
     raise_tool_error,
+    read_or_warn,
     register_tool_methods,
     validate_identifier_not_empty,
 )
@@ -204,29 +206,20 @@ async def _get_dashboard_config_internal(
     if url_path and url_path != "lovelace":
         get_data["url_path"] = url_path
 
-    response = await client.send_websocket_message(
-        get_data, expected_error_codes=expected_error_codes
-    )
-
-    if isinstance(response, dict) and not response.get("success", True):
-        error_msg = get_error_message(response)
-        if error_msg is None:
-            error_msg = str(response.get("error", {}))
-        ha_error_code = response.get("error_code") or get_error_code(response)
-        error_context: dict[str, Any] = {"url_path": url_path}
-        if ha_error_code is not None:
-            # Preserve HA's code so downstream safety decisions do not have to
-            # infer an absent config from a multiply-prefixed message alone.
-            error_context["ha_error_code"] = str(ha_error_code)
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"{DASHBOARD_FETCH_FAILED_PREFIX}{error_msg}",
-                context=error_context,
-            )
+    try:
+        config = await client.run_ws_command(
+            get_data, expected_error_codes=expected_error_codes
+        )
+    except HomeAssistantCommandError as refusal:
+        # HA's code is kept so downstream safety decisions do not have to
+        # infer an absent config from a multiply-prefixed message alone.
+        raise_core_refusal(
+            DASHBOARD_FETCH_FAILED,
+            refusal,
+            {"url_path": url_path},
+            code=ErrorCode.SERVICE_CALL_FAILED,
         )
 
-    config = response.get("result") if isinstance(response, dict) else response
     if not isinstance(config, dict):
         raise_tool_error(
             create_error_response(
@@ -999,10 +992,10 @@ async def _component_dashboard_read(
 
 async def fetch_dashboards_list(
     client: Any,
-) -> list[dict[str, Any]] | None:
+) -> list[dict[str, Any]]:
     """The dashboard rows, YAML ones included and tagged with ``mode``: the
-    component's ``list``, else Core's ``lovelace/dashboards/list``. ``None``
-    when Core's reply has an unexpected shape (logged); callers decide.
+    component's ``list``, else Core's ``lovelace/dashboards/list``, whose
+    refusal raises.
     """
     component_rows = await _component_dashboard_rows(client)
     if component_rows is not None:
@@ -1011,23 +1004,22 @@ async def fetch_dashboards_list(
 
 
 @no_component_only
-async def _core_dashboards_list(client: Any) -> list[dict[str, Any]] | None:
-    result = await client.send_websocket_message({"type": "lovelace/dashboards/list"})
-    if isinstance(result, dict) and isinstance(result.get("result"), list):
-        return cast(list[dict[str, Any]], result["result"])
-    if isinstance(result, list):
-        return cast(list[dict[str, Any]], result)
-    logger.warning(
-        "lovelace/dashboards/list returned an unexpected shape (type=%s); "
-        "treating as no-match",
-        type(result).__name__,
-    )
-    return None
+async def _core_dashboards_list(client: Any) -> list[dict[str, Any]]:
+    try:
+        rows: list[dict[str, Any]] = await client.run_ws_command(
+            {"type": "lovelace/dashboards/list"}
+        )
+    except HomeAssistantCommandError as refusal:
+        raise refusal.reworded(
+            "Failed to read the Home Assistant dashboard registry: "
+            + core_error_message(refusal)
+        ) from refusal
+    return rows
 
 
 async def _resolve_dashboard(
     client: Any, identifier: str
-) -> tuple[dict[str, str] | None, list[dict[str, Any]] | None]:
+) -> tuple[dict[str, str] | None, list[dict[str, Any]]]:
     """Resolve a dashboard identifier (url_path or internal id) to both forms.
 
     Calls ``lovelace/dashboards/list`` and returns a 2-tuple
@@ -1036,16 +1028,14 @@ async def _resolve_dashboard(
     - ``match`` is ``{"url_path": ..., "id": ...}`` when the identifier
       matches either field on a registry entry that has both fields
       populated; otherwise ``None``.
-    - ``dashboards`` is the raw list as returned by HA when the
-      response shape is recognised (dict-with-``result`` or bare list);
-      ``None`` when the shape was unexpected and a warning was logged.
+    - ``dashboards`` is the raw list as returned by HA.
 
     Returning ``dashboards`` alongside ``match`` lets callers reuse the
     list for follow-on checks (existence, id lookup) instead of paying
     a second ``lovelace/dashboards/list`` round-trip.
 
     Three call sites:
-    - **Lazy fallback** (``_lazy_resolve_and_retry``): only invoked after
+    - **Lazy fallback** (``_read_config_resolving``): only invoked after
       ``lovelace/config`` rejected the identifier with
       ``UNKNOWN_CONFIG_PREFIX`` — the round-trip is gated by the caller.
       Discards ``dashboards``.
@@ -1060,9 +1050,6 @@ async def _resolve_dashboard(
       a YAML-mode match or the available paths on a miss.
     """
     dashboards = await fetch_dashboards_list(client)
-    if dashboards is None:
-        return None, None
-
     # The url_path first: ``floor_plan`` may be one dashboard's path and the id
     # of another (``floor-plan``).
     for form in ("url_path", "id"):
@@ -1082,94 +1069,54 @@ async def _is_existing_dashboard(client: Any, kwargs: dict[str, Any]) -> bool:
     return match is None or match["url_path"] == kwargs["url_path"]
 
 
-@overload
-async def _lazy_resolve_and_retry(
-    client: Any,
-    url_path: str,
-    ws_data: dict[str, Any],
-    response: Any,
-) -> tuple[str, Any]:
-    pass
-
-
-@overload
-async def _lazy_resolve_and_retry(
-    client: Any,
-    url_path: None,
-    ws_data: dict[str, Any],
-    response: Any,
-) -> tuple[None, Any]:
-    pass
-
-
-async def _lazy_resolve_and_retry(
-    client: Any,
-    url_path: str | None,
-    ws_data: dict[str, Any],
-    response: Any,
+async def _read_config_resolving(
+    client: Any, url_path: str | None, ws_data: dict[str, Any]
 ) -> tuple[str | None, Any]:
-    """Trigger-gated lazy resolve + single retry of a lovelace/config call.
+    """Send a ``lovelace/config`` read; when Core does not know the identifier,
+    resolve it once and read again.
 
-    If `response` indicates HA rejected the identifier with the
-    UNKNOWN_CONFIG_PREFIX substring, resolves `url_path` via
-    lovelace/dashboards/list and retries the WS call with the canonical
-    url_path. Returns the (possibly updated) url_path and the
-    (possibly retried) response so the caller can chain naturally:
+    Returns the url_path the last read was for and Core's config, or its
+    ``HomeAssistantCommandError`` for the caller to word: no stored config is
+    an answer to some callers.
 
-        url_path, response = await _lazy_resolve_and_retry(
-            client, url_path, ws_data, response
-        )
-
-    No-op when:
-    - the response is not a failure (success=True or non-dict),
-    - ``url_path`` is empty,
-    - Core's code is not ``config_not_found``, or its message does not
-      name the identifier as unknown,
-    - the resolver finds no match,
-    - or the resolver itself raises (logged at WARNING).
-
-    In every no-op case the original ``response`` is returned unchanged
-    so the caller's existing error-handling path runs against the real
-    HA error rather than a synthetic "resolver failed" one.
-
-    The caller's `ws_data` dict is never mutated: when a retry is needed,
-    a shallow copy is made and the canonical `url_path` written into the
-    copy before the retry call.
+    The resolve (via ``lovelace/dashboards/list``) is only paid when Core's
+    code is ``config_not_found`` and its message names the identifier as
+    unknown: the caller passed an internal dashboard id or another form Core
+    does not take. When it finds no match, or fails itself, the first refusal
+    stands. ``ws_data`` is never mutated.
     """
-    if not (isinstance(response, dict) and not response.get("success", True)):
-        return url_path, response
-    if not url_path:
-        return url_path, response
-
-    err = response.get("error", {})
-    err_msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
-    if not config_not_found(response) or not is_unknown_dashboard(err_msg):
-        return url_path, response
+    try:
+        return url_path, await client.run_ws_command(ws_data)
+    except HomeAssistantCommandError as refusal:
+        first = refusal
+    if (
+        not url_path
+        or not config_not_found(first)
+        or not is_unknown_dashboard(str(first))
+    ):
+        return url_path, first
 
     try:
         resolved, _ = await _resolve_dashboard(client, url_path)
     except Exception as resolver_exc:  # noqa: BLE001
-        # Resolver itself raised (timeout, network blip, etc.). Don't let
-        # this exception escape and replace the original HA error with
-        # one about the resolver — fall through with the original
-        # response so the caller surfaces the actual "Unknown config
-        # specified" error.
+        # The caller surfaces the actual "Unknown config specified" error, not
+        # one about the resolver.
         logger.warning(
             "Lazy resolver failed for url_path=%r: %s; "
             "falling through to original error",
             url_path,
             resolver_exc,
         )
-        return url_path, response
+        return url_path, first
 
     if resolved is None or not resolved["url_path"]:
-        return url_path, response
+        return url_path, first
 
     url_path = resolved["url_path"]
-    retry_data = dict(ws_data)
-    retry_data["url_path"] = url_path
-    response = await client.send_websocket_message(retry_data)
-    return url_path, response
+    try:
+        return url_path, await client.run_ws_command({**ws_data, "url_path": url_path})
+    except HomeAssistantCommandError as refusal:
+        return url_path, refusal
 
 
 def _attach_dashboard_render_paths(
@@ -1803,7 +1750,7 @@ class DashboardConfigTools:
         YAML dashboard's resolved ``!secret`` never surfaces here), matching the
         legacy ``lovelace/dashboards/list`` row set.
         """
-        dashboards = await fetch_dashboards_list(self._client) or []
+        dashboards = await fetch_dashboards_list(self._client)
         list_result: dict[str, Any] = {
             "success": True,
             "action": "list",
@@ -1834,29 +1781,21 @@ class DashboardConfigTools:
         if lovelace_url_path is not None:
             get_data["url_path"] = lovelace_url_path
 
-        response = await self._client.send_websocket_message(get_data)
-
-        # Lazy resolver fallback: same gate as get-mode. If the caller passed
-        # an internal id where url_path is expected, HA rejects with the
-        # trigger substring; resolve and retry once. (set_dashboard handles
-        # this via an eager pre-resolver, so it has no equivalent fallback
-        # here.)
+        # Same lazy resolve as get-mode, for a caller that passed an internal
+        # id where url_path is expected. (set_dashboard handles this via an
+        # eager pre-resolver, so it has no equivalent fallback here.)
         search_resolved_from: str | None = None
-        if lovelace_url_path is not None:
-            new_url_path, response = await _lazy_resolve_and_retry(
-                self._client, lovelace_url_path, get_data, response
-            )
-            if new_url_path != lovelace_url_path:
-                # Surface the original caller-passed identifier so the
-                # caller can see their input was canonicalized.
-                search_resolved_from = url_path
-                url_path = new_url_path
+        new_url_path, config = await _read_config_resolving(
+            self._client, lovelace_url_path, get_data
+        )
+        if new_url_path is not None and new_url_path != lovelace_url_path:
+            # Surface the original caller-passed identifier so the
+            # caller can see their input was canonicalized.
+            search_resolved_from = url_path
+            url_path = new_url_path
 
-        if isinstance(response, dict) and not response.get("success", True):
-            error_msg = response.get("error", {})
-            if isinstance(error_msg, dict):
-                error_msg = error_msg.get("message", str(error_msg))
-            if no_stored_config(response):
+        if isinstance(config, HomeAssistantCommandError):
+            if no_stored_config(config):
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.VALIDATION_FAILED,
@@ -1868,19 +1807,17 @@ class DashboardConfigTools:
                         context={"action": "search", "url_path": url_path},
                     )
                 )
-            raise_tool_error(
-                create_error_response(
-                    read_failure_code(response),
-                    f"Failed to get dashboard: {error_msg}",
-                    suggestions=[
-                        "Verify dashboard exists with ha_config_get_dashboard(list_only=True)",
-                        "Check HA connection",
-                    ],
-                    context={"action": "search", "url_path": url_path},
-                )
+            raise_core_refusal(
+                "Failed to get dashboard",
+                config,
+                {"action": "search", "url_path": url_path},
+                [
+                    "Verify dashboard exists with ha_config_get_dashboard(list_only=True)",
+                    "Check HA connection",
+                ],
+                code=read_failure_code(config),
             )
 
-        config = response.get("result") if isinstance(response, dict) else response
         if not isinstance(config, dict):
             raise_tool_error(
                 create_error_response(
@@ -2110,12 +2047,13 @@ class DashboardConfigTools:
         stored config yet has nothing to search; any other read failure is
         reported, not hidden.
         """
-        rows = await fetch_dashboards_list(self._client)
-        if rows is None:
-            return [], [
-                "The dashboards list could not be read, so no stored dashboard "
-                "was searched."
-            ]
+        warnings: list[str] = []
+        rows = await read_or_warn(
+            fetch_dashboards_list(self._client),
+            [],
+            warnings,
+            "the dashboards list, so no stored dashboard was searched",
+        )
         docs: list[dict[str, Any]] = []
         failed: list[str] = []
         for row in rows:
@@ -2134,7 +2072,7 @@ class DashboardConfigTools:
                     failed.append(url_path)
                 continue
             docs.append({"url_path": url_path, "config": config})
-        return docs, _unread_dashboards_warning(failed)
+        return docs, [*warnings, *_unread_dashboards_warning(failed)]
 
     async def _dashboard_is_storage_mode(self, url_path: str | None) -> bool:
         """True only when ``url_path`` is a dashboard PROVABLY tagged mode="storage".
@@ -2144,10 +2082,9 @@ class DashboardConfigTools:
         ``mode == "storage"``. A YAML row, an untagged row, or a dashboard absent
         from the list (the default dashboard is never listed) all return ``False``
         — its config body may carry HA-resolved ``!secret`` plaintext and must not
-        be surfaced. A malformed/unavailable list also fails closed.
+        be surfaced. A refused list also fails closed: its refusal raises.
         """
-        rows = await fetch_dashboards_list(self._client) or []
-        for row in rows:
+        for row in await fetch_dashboards_list(self._client):
             if row.get("url_path") == url_path:
                 return row.get("mode") == _DASHBOARD_STORAGE_MODE
         return False
@@ -2214,16 +2151,8 @@ class DashboardConfigTools:
         if lovelace_url_path is not None:
             data["url_path"] = lovelace_url_path
 
-        response = await self._client.send_websocket_message(data)
-
-        # Lazy resolver fallback: if HA rejects the identifier as unknown,
-        # resolve it via lovelace/dashboards/list and retry once. The
-        # round-trip is only paid when the caller passed an internal
-        # dashboard id (or another non-url_path form) HA does not accept.
         original_url_path = url_path
-        url_path, response = await _lazy_resolve_and_retry(
-            self._client, url_path, data, response
-        )
+        url_path, config = await _read_config_resolving(self._client, url_path, data)
         # Surface the canonicalized url_path to the caller's scope now, so
         # an unexpected exception from the config processing below still
         # reports the resolved identifier (see ha_config_get_dashboard's
@@ -2231,29 +2160,25 @@ class DashboardConfigTools:
         resolved_url_path[0] = url_path
 
         # A legacy read distinguishes the two causes of config_not_found.
-        error_msg: str | None = None
-        if isinstance(response, dict) and not response.get("success", True):
-            error = response.get("error", {})
-            error_msg = str(
-                error.get("message", error) if isinstance(error, dict) else error
-            )
-        stored_config = not (isinstance(response, dict) and no_stored_config(response))
-        if error_msg is not None and stored_config:
+        refusal = config if isinstance(config, HomeAssistantCommandError) else None
+        stored_config = refusal is None or not no_stored_config(refusal)
+        if refusal is not None and stored_config:
             raise_tool_error(
                 create_error_response(
-                    read_failure_code(response),
-                    error_msg,
+                    read_failure_code(refusal),
+                    str(refusal),
                     suggestions=[
                         "Use ha_config_get_dashboard(list_only=True) to see available dashboards",
                         "Check if you have permission to access this dashboard",
                         "Use url_path='default' for default dashboard",
                     ],
-                    context={"action": "get", "url_path": url_path},
+                    context={
+                        "action": "get",
+                        "url_path": url_path,
+                        "ha_error_code": refusal.code,
+                    },
                 )
             )
-
-        # Extract config from WebSocket response
-        config = response.get("result") if isinstance(response, dict) else response
 
         return await self._finalize_get_result(
             url_path,
@@ -2797,8 +2722,7 @@ class DashboardConfigTools:
         pre_fetched_dashboards: list[dict[str, Any]] | None = None
         if "-" not in url_path and url_path != "lovelace" and not literal:
             resolved, dashboards = await _resolve_dashboard(self._client, url_path)
-            if dashboards is None:
-                raise_registry_read_error(action=action, url_path=url_path)
+
             pre_fetched_dashboards = dashboards
             if resolved is not None and resolved["url_path"] != url_path:
                 pre_resolved_from = url_path
@@ -3129,10 +3053,7 @@ class DashboardConfigTools:
         if pre_fetched_dashboards is not None:
             existing_dashboards = pre_fetched_dashboards
         else:
-            fetched_dashboards = await fetch_dashboards_list(self._client)
-            if fetched_dashboards is None:
-                raise_registry_read_error(action="set", url_path=url_path)
-            existing_dashboards = fetched_dashboards
+            existing_dashboards = await fetch_dashboards_list(self._client)
         dashboard_exists = any(
             d.get("url_path") == url_path for d in existing_dashboards
         )
@@ -3516,17 +3437,13 @@ class DashboardConfigTools:
     ) -> None:
         """Set ``result["panel"]`` to what Core serves at ``url_path`` after the
         delete (None for nothing), or add a warning when that read fails."""
-        panels: Any = None
         try:
-            reply = await self._client.send_websocket_message({"type": "get_panels"})
-            panels, failure = reply.get("result"), reply.get("error")
-        except (HomeAssistantConnectionError, HomeAssistantCommandTimeout) as err:
-            failure = str(err)
-        if isinstance(panels, dict):
+            panels = await self._client.run_ws_command({"type": "get_panels"})
             result["panel"] = panels.get(url_path)
-        else:  # The delete is done: a failed read is only a warning.
+        except HomeAssistantError as err:
+            # The delete is done: a failed read is only a warning.
             result["warnings"] = [
-                f"The dashboard was deleted; get_panels failed: {failure}"
+                failure_warning("The dashboard was deleted; get_panels failed", err)
             ]
 
     @tool(
@@ -3577,8 +3494,7 @@ class DashboardConfigTools:
             if url_path == "default":
                 url_path = "lovelace"
             resolved, dashboards = await _resolve_dashboard(self._client, url_path)
-            if dashboards is None:
-                raise_registry_read_error(action="delete", url_path=url_path)
+
             # A row without a collection id (YAML): Core answers its delete itself.
             listed = next(
                 (d for d in dashboards if d.get("url_path") == url_path), None
@@ -3593,16 +3509,21 @@ class DashboardConfigTools:
             }
             if url_path == "lovelace" and listed is None:
                 # The old default slot: Core stores a config there but no row.
-                stored = await self._client.send_websocket_message(
-                    {"type": "lovelace/config"}
-                )
-                if stored.get("success"):
+                try:
+                    await self._client.run_ws_command(
+                        {"type": "lovelace/config"},
+                        expected_error_codes=frozenset({CONFIG_NOT_FOUND_CODE}),
+                    )
+                except HomeAssistantCommandError as unstored:
+                    if not config_not_found(unstored):
+                        raise
+                else:
                     request = {"type": "lovelace/config/delete"}
-            response = await self._client.send_websocket_message(request)
-
-            if isinstance(response, dict) and not response.get("success", True):
+            try:
+                await self._client.run_ws_command(request)
+            except HomeAssistantCommandError as refusal:
                 await raise_delete_refusal(
-                    self._client, url_path, response, listed if listed_only else None
+                    self._client, url_path, refusal, listed if listed_only else None
                 )
 
             result: dict[str, Any] = {

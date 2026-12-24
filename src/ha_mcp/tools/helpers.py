@@ -22,7 +22,7 @@ from ..client.rest_client import (
     HomeAssistantAuthError,
 )
 from ..client.websocket_client import HomeAssistantWebSocketClient
-from ..client_error_responses import core_error_code, create_client_error_response
+from ..client_error_responses import create_client_error_response
 from ..errors import (
     TOOL_ERROR_LOG_LEVEL,
     ErrorCode,
@@ -655,17 +655,6 @@ async def get_entity_state_or_none(
     return state
 
 
-def ws_failure_code(result: dict[str, Any]) -> ErrorCode:
-    """The HA-MCP code for a failed WebSocket reply, by Core's own error code
-    (:func:`core_error_code`)."""
-    code = result.get("error_code")
-    return core_error_code(
-        code if isinstance(code, str) else None,
-        translation_domain=result.get("translation_domain"),
-        translation_key=result.get("translation_key"),
-    )
-
-
 _CLIENT_REFUSAL_PREFIX = re.compile(
     r"^(?:Command failed|subscribe_command\('[^']*'\) failed): "
 )
@@ -676,38 +665,6 @@ def core_error_message(error: object) -> str:
     refused command or subscription (a result's ``error`` or the raised
     ``HomeAssistantCommandError``)."""
     return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
-
-
-def core_refusal_fields(result: dict[str, Any]) -> dict[str, Any]:
-    """What Core sent with a refused WebSocket command, for an error's
-    context: its code as ``ha_error_code`` and, where it sent them, its
-    translation key, domain and placeholders, which the frontend localizes
-    the message from."""
-    fields = HomeAssistantCommandError.from_reply(result).refusal_fields()
-    fields.pop("empty_error_message", None)
-    return {"ha_error_code": fields.pop("error_code"), **fields}
-
-
-def raise_core_refusal(
-    what: str,
-    result: dict[str, Any],
-    context: dict[str, Any] | None = None,
-    suggestions: list[str] | None = None,
-    suffix: str = "",
-) -> NoReturn:
-    """Raise a failed ``send_websocket_message`` reply as
-    ``{what}: <error>{suffix}``, the error without the client's prefix, coded by
-    :func:`ws_failure_code` with Core's own code and translation fields kept
-    (:func:`core_refusal_fields`). ``core_refusals`` has the one for a refusal
-    ``run_ws_command`` raised."""
-    raise_tool_error(
-        create_error_response(
-            ws_failure_code(result),
-            f"{what}: {core_error_message(result.get('error', 'Unknown error'))}{suffix}",
-            suggestions=suggestions,
-            context={**(context or {}), **core_refusal_fields(result)},
-        )
-    )
 
 
 async def read_or_warn[T](

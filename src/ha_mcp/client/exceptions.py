@@ -79,9 +79,9 @@ class HomeAssistantAuthError(HomeAssistantError):
     """Authentication error with Home Assistant.
 
     Sibling of ``HomeAssistantAPIError`` (not a subclass). The codebase has
-    ``except HomeAssistantAPIError`` sites (ws_waiters polling,
-    tools_integrations registry lookups, etc.) that deliberately rely on
-    auth errors NOT matching so they can propagate to a paired
+    ``except HomeAssistantAPIError`` sites (ws_waiters polling, among
+    others) that deliberately rely on auth errors NOT
+    matching so they can propagate to a paired
     ``except (HomeAssistantConnectionError, HomeAssistantAuthError): raise``
     block. Subclassing AuthError under APIError silently swallowed those
     auth errors as part of the local "this entity is not registered yet"
@@ -195,20 +195,6 @@ class HomeAssistantCommandError(HomeAssistantError):
             translation_domain=self.translation_domain,
             translation_placeholders=self.translation_placeholders,
             empty_error_message=self.empty_error_message,
-        )
-
-    @classmethod
-    def from_reply(
-        cls, reply: dict[str, Any], message: str | None = None
-    ) -> HomeAssistantCommandError:
-        """The refusal a pooled reply carries, the inverse of ``refusal_fields``."""
-        return cls(
-            str(reply.get("error")) if message is None else message,
-            reply.get("error_code"),
-            translation_key=reply.get("translation_key"),
-            translation_domain=reply.get("translation_domain"),
-            translation_placeholders=reply.get("translation_placeholders"),
-            empty_error_message=bool(reply.get("empty_error_message")),
         )
 
     def refusal_fields(self) -> dict[str, Any]:

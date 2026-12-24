@@ -65,13 +65,6 @@ def is_single_entity_target(entity_id: str | None) -> bool:
     return entity_id is not None and "," not in entity_id and "." in entity_id
 
 
-def websocket_error_message(error: Any) -> str:
-    """Extract a readable message from a Home Assistant websocket error."""
-    if isinstance(error, dict):
-        return str(error.get("message", error))
-    return str(error)
-
-
 async def search_related(
     client: Any, item_type: str, item_id: str, warnings: list[str]
 ) -> dict[str, Any] | None:

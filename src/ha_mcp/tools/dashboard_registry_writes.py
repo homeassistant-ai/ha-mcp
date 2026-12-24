@@ -16,17 +16,12 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantError
+from ..client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from ..error_wording import hyphen_refused, hyphenated_url_path
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
-from .helpers import (
-    core_error_message,
-    extract_tool_error_message,
-    raise_core_refusal,
-    raise_tool_error,
-    ws_failure_code,
-)
+from .core_refusals import raise_core_refusal, refusal_code
+from .helpers import core_error_message, extract_tool_error_message, raise_tool_error
 
 # The built-in Overview: its panel, and the frontend system data key that
 # holds its display preferences.
@@ -100,10 +95,10 @@ async def _core(
     client: Any, message: dict[str, Any], what: str, context: dict[str, Any]
 ) -> Any:
     """Core's result for ``message``; its refusal raised in its own words."""
-    reply = await client.send_websocket_message(message)
-    if not reply.get("success"):
-        raise_core_refusal(what, reply, context)
-    return reply.get("result")
+    try:
+        return await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(what, refusal, context)
 
 
 async def create_dashboard(
@@ -117,49 +112,49 @@ async def create_dashboard(
         "show_in_sidebar": metadata.show_in_sidebar,
         "allow_single_word": metadata.allow_single_word,
     }
-    reply = await client.send_websocket_message(
-        {
-            "type": "lovelace/dashboards/create",
-            "url_path": url_path,
-            **{key: value for key, value in wanted.items() if value is not None},
-        }
-    )
-    if not reply.get("success"):
-        text = core_error_message(
-            (reply.get("error") or {}).get("message")
-            if isinstance(reply.get("error"), dict)
-            else reply.get("error")
+    try:
+        row: dict[str, Any] = await client.run_ws_command(
+            {
+                "type": "lovelace/dashboards/create",
+                "url_path": url_path,
+                **{key: value for key, value in wanted.items() if value is not None},
+            }
         )
+    except HomeAssistantCommandError as refusal:
+        text = core_error_message(refusal)
         hyphenated = hyphenated_url_path(text, url_path)
         hints = [f"Try '{hyphenated}' instead"] if hyphenated else []
         if hyphen_refused(text):
             hints.append(_SINGLE_WORD_HINT)
         raise_tool_error(
             create_error_response(
-                ws_failure_code(reply),
+                refusal_code(refusal),
                 text,
                 suggestions=hints or None,
-                context={"action": "create", "url_path": url_path},
+                context={
+                    "action": "create",
+                    "url_path": url_path,
+                    "ha_error_code": refusal.code,
+                },
             )
         )
-    row = reply.get("result")
-    return row if isinstance(row, dict) else {}
+    return row
 
 
 async def _panels(client: Any, url_path: str) -> dict[str, Any]:
     """The panels Core serves; none where the ``frontend`` integration, whose
     command this is, is not set up."""
-    reply = await client.send_websocket_message({"type": "get_panels"})
-    if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
-        return {}
-    if not reply.get("success"):
+    try:
+        panels: dict[str, Any] = await client.run_ws_command({"type": "get_panels"})
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == UNKNOWN_COMMAND_CODE:
+            return {}
         raise_core_refusal(
             "Failed to read Home Assistant's panels",
-            reply,
+            refusal,
             {"action": "set", "url_path": url_path},
         )
-    panels = reply.get("result")
-    return panels if isinstance(panels, dict) else {}
+    return panels
 
 
 async def ensure_dashboard(
@@ -297,14 +292,15 @@ async def attach_default_panel(client: Any, result: dict[str, Any]) -> None:
     """Add ``default_panel`` to a dashboard listing: the dashboard "Set as
     default" chose, None while Home Assistant uses its own. Left out where the
     ``frontend`` integration, whose command this is, is not set up."""
-    reply = await client.send_websocket_message(
-        {"type": "frontend/get_system_data", "key": "core"}
-    )
-    if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
-        return
-    if not reply.get("success"):
-        raise_core_refusal("Failed to read the default dashboard", reply)
-    core = (reply.get("result") or {}).get("value")
+    try:
+        stored = await client.run_ws_command(
+            {"type": "frontend/get_system_data", "key": "core"}
+        )
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == UNKNOWN_COMMAND_CODE:
+            return
+        raise_core_refusal("Failed to read the default dashboard", refusal)
+    core = stored.get("value")
     result["default_panel"] = (core or {}).get("default_panel")
 
 

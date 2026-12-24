@@ -23,7 +23,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools.tools_resources import ResourceTools
 
@@ -32,10 +32,8 @@ from ._tool_errors import error_body, error_of
 
 
 async def _ws(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
-    """Core's result for ``message``; the command must succeed."""
-    reply = await client.send_websocket_message(message)
-    assert reply["success"] is True, reply
-    return reply["result"]
+    """Core's result for ``message``; a refusal raises."""
+    return await client.run_ws_command(message)
 
 
 async def _rows(client: HomeAssistantClient) -> list[dict[str, Any]]:
@@ -186,8 +184,8 @@ class TestCoreResourceTypes:
             "res_type": "wasm",
             "url": "/local/card.wasm",
         }
-        refusal = await core_client.send_websocket_message(create)
-        assert refusal["success"] is False
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command(create)
 
         with pytest.raises(ToolError) as exc_info:
             await ResourceTools(core_client).ha_config_set_dashboard_resource(
@@ -196,7 +194,7 @@ class TestCoreResourceTypes:
 
         error = error_of(exc_info)
         assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert error["message"] == refusal["error"]
+        assert error["message"] == str(refused.value)
         assert await _rows(core_client) == []
 
     async def test_inline_html_is_rejected_before_any_write(

@@ -2326,11 +2326,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/helpers.py
   rule: result-prose
-  symbol: raise_core_refusal
-  expr: 'create_error_response(ws_failure_code(result), f"{what}: {core_error_message(result.get(''error'', ''Unknown error''))}{suffix}", suggestions=suggestions, context={**(context or {}), **core_refusal_fields(result)})'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/helpers.py
-  rule: result-prose
   symbol: read_or_warn
   expr: 'warnings.append(f"Could not read {what}: {core_error_message(err)} (Core code: {err.code or ''none''})")'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
@@ -4091,11 +4086,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: result-prose
-  symbol: DashboardConfigTools._fetch_search_dashboard_config
-  expr: 'create_error_response(read_failure_code(response), f''Failed to get dashboard: {error_msg}'', suggestions=[''Verify dashboard exists with ha_config_get_dashboard(list_only=True)'', ''Check HA connection''], context={''action'': ''search'', ''url_path'': url_path})'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_config_dashboards.py
-  rule: result-prose
   symbol: DashboardConfigTools._finalize_get_result
   expr: get_result['hint'] = f'Large config ({config_size:,} bytes). Pass view_path=... to fetch a single view, or use ha_config_get_dashboard(entity_id=...) to find card positions, then ha_config_set_dashboard(python_transform=...) instead of full config replacement.'
   reason: Discloses an HA-MCP response or workload bound.
@@ -4151,11 +4141,6 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: result-prose
-  symbol: _get_dashboard_config_internal
-  expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, f'{DASHBOARD_FETCH_FAILED_PREFIX}{error_msg}', context=error_context)
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_config_dashboards.py
-  rule: result-prose
   symbol: _search_warnings
   expr: 'warnings.append(f"Not searched as cards or badges (no ''type'' key, or an entry in a shape the search does not read): {'', ''.join(gaps.unread)}. Fetch the config to see them.")'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -4179,11 +4164,6 @@ exceptions:
   symbol: <module>
   expr: '_DASHBOARD_SKILL_FILES: tuple[str, ...] = (''references/dashboard-guide.md'',)'
   reason: HA-MCP's own skill files.
-- path: src/ha_mcp/tools/tools_config_dashboards.py
-  rule: result-prose
-  symbol: DashboardConfigTools._attach_panel_after_delete
-  expr: 'result[''warnings''] = [f''The dashboard was deleted; get_panels failed: {failure}'']'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/tools_config_dashboards.py
   rule: string-list
   symbol: <module>

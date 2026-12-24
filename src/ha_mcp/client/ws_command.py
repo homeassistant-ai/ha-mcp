@@ -2,9 +2,7 @@
 
 ``send_ws_command`` returns Core's ``result`` and lets Core's refusal
 (``HomeAssistantCommandError``) propagate with its code, so a caller either
-lets it reach the user or catches it on purpose. ``send_enveloped`` is the
-older ``{"success": False, ...}`` reply that ``send_websocket_message`` keeps
-for callers that have not moved yet.
+lets it reach the user or catches it on purpose.
 """
 
 from __future__ import annotations
@@ -265,43 +263,3 @@ async def send_ws_command(
     if listen is None:
         return reply
     return {key: value for key, value in reply.items() if key != "success"}
-
-
-async def send_enveloped(
-    client: HomeAssistantClient,
-    message: dict[str, Any],
-    *,
-    expected_error_codes: frozenset[str] = frozenset(),
-    listen: float | None = None,
-) -> dict[str, Any]:
-    """:func:`send_ws_command` with Core's refusal, or a local bug, returned as
-    ``{"success": False, "error": ..., "error_code": ...}``. A render without a
-    verdict has ``no_verdict`` in place of the code. A local bug in one has
-    ``client_error``, so the tool does not blame the template for it."""
-    is_render = message.get("type") == "render_template"
-    template = {"template": message.get("template")} if is_render else {}
-    options: dict[str, Any] = {}
-    if expected_error_codes:
-        options["expected_error_codes"] = expected_error_codes
-    if listen is not None:
-        options["listen"] = listen
-    try:
-        answer = await client.run_ws_command(message, **options)
-    except NO_ANSWER_ERRORS:
-        raise
-    except TemplateRenderTimeout as e:
-        fields: dict[str, Any] = {"no_verdict": True}
-        failure: Exception = e
-    except HomeAssistantCommandError as e:
-        fields, failure = e.refusal_fields(), e
-    except Exception as e:
-        logger.exception("WebSocket command failed on the client side")
-        fields = {"client_error": True} if is_render else {"error_code": None}
-        failure = e
-    else:
-        if is_render or listen is not None:
-            return {"success": True, **template, **answer}
-        return {"success": True, "result": answer}
-    if warnings := getattr(failure, "warnings", None):
-        fields["warnings"] = warnings
-    return {"success": False, "error": str(failure), **fields, **template}

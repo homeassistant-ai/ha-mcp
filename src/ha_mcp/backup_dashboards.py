@@ -83,7 +83,7 @@ async def fetch_dashboard(client: Any, entity_id: str) -> Any:
     ``_resolve_dashboard`` (component ``list`` when available), then the config is
     read through the component ``get`` (one in-process frame) with a fall back to
     the legacy ``lovelace/config`` read (``_get_dashboard_config_internal``, which
-    handles the WS envelope, force-cache-bypass, and structured error wrapping).
+    handles force-cache-bypass and structured error wrapping).
     The component refuses YAML bodies, so those capture through legacy unchanged.
     """
     # The set/delete tools accept the canonical url_path, HA's internal
@@ -100,8 +100,6 @@ async def fetch_dashboard(client: Any, entity_id: str) -> Any:
         match, dashboards = await _resolve_dashboard(client, fetch_path)
     except (HomeAssistantError, ToolError) as err:
         raise HomeAssistantError(unread) from err
-    if dashboards is None:
-        raise HomeAssistantError(unread)
     if match and match.get("url_path"):
         fetch_path = match["url_path"]
 
@@ -158,11 +156,10 @@ async def restore_dashboard(client: Any, entity_id: str, config: Any) -> Any:
     if row is None:
         return await _restore_body(client, entity_id, body)
     url_path = row["url_path"]
-    _match, dashboards = await _resolve_dashboard(client, url_path)
-    if dashboards is None:
-        raise HomeAssistantError(
-            "Could not read lovelace/dashboards/list, so nothing was restored"
-        )
+    try:
+        _match, dashboards = await _resolve_dashboard(client, url_path)
+    except HomeAssistantCommandError as err:
+        raise err.reworded(f"{err}, so nothing was restored") from err
     live = _storage_row(dashboards, url_path)
     if live is None:
         return await _recreate(client, row, body)
@@ -250,9 +247,7 @@ async def _restore_body(client: Any, entity_id: str, config: Any) -> Any:
     if await _saved(client, url_path, config):
         return None
     # The snapshot may name the dashboard by its internal id.
-    match, dashboards = await _resolve_dashboard(client, url_path)
-    if dashboards is None:
-        raise HomeAssistantError("Could not read lovelace/dashboards/list")
+    match, _dashboards = await _resolve_dashboard(client, url_path)
     if match and match["url_path"] != url_path:
         return await _save(client, match["url_path"], config)
     if url_path == "lovelace":
