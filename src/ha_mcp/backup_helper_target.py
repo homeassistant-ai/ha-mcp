@@ -49,29 +49,21 @@ def stored_target(
     return str(row["unique_id"]), target
 
 
-async def stored_safety_target(
+async def stored_live_target(
     platform: str, client: Any, entity_id: str, config: Any
 ) -> str | None:
-    """The id a stored item's safety backup is taken under, None when the item
-    the restore writes no longer exists.
+    """The id the stored item a snapshot holds has now, None when it is gone.
 
-    The restore writes the item by its storage id; the backup is keyed by the
-    entity_id the item had, which a rename since can leave naming nothing, or
+    The item is the one with the snapshot's storage id; the backup is keyed by
+    the entity_id it had, which a rename since can leave naming nothing, or
     another item. The registry entry whose unique_id is the stored id follows
     it. An item can outlive its registry entry, so only its absence from the
-    stored items means it is gone: the restore recreates it or fails, and
-    overwrites nothing that needs a backup.
+    stored items means it is gone.
     """
     stored = config.get("id") if isinstance(config, dict) else None
     if not stored or platform not in await stored_collection_types(client):
         return entity_id
-    try:
-        rows = await entity_registry_rows(client)
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        raise MandatoryBackupError(
-            f"the entity registry could not be read: {type(err).__name__}",
-            safe_detail="the entity registry could not be read",
-        ) from err
+    rows = await entity_registry_rows(client)
     target: str | None = next(
         (
             row["entity_id"]
@@ -82,17 +74,25 @@ async def stored_safety_target(
     )
     if target is not None:
         return target
-    try:
-        items = await stored_items(client, platform)
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        raise MandatoryBackupError(
-            f"the stored {platform} items could not be read: {type(err).__name__}",
-            safe_detail=f"the stored {platform} items could not be read",
-        ) from err
+    items = await stored_items(client, platform)
     if not any(str(item.get("id")) == str(stored) for item in items):
         return None
     # Without a registry entry the item is found by its storage id.
     return str(stored)
+
+
+async def stored_safety_target(
+    platform: str, client: Any, entity_id: str, config: Any
+) -> str | None:
+    """``stored_live_target`` for a restore's safety backup: the restore recreates
+    a gone item or fails, and overwrites nothing that needs a backup."""
+    try:
+        return await stored_live_target(platform, client, entity_id, config)
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        message = f"the stored {platform} item could not be looked up"
+        raise MandatoryBackupError(
+            f"{message}: {type(err).__name__}", safe_detail=message
+        ) from err
 
 
 def update_payload(helper_type: str, entity_id: str, config: Any) -> dict[str, Any]:

@@ -27,7 +27,12 @@ from .backup_entity_ids import (
     without_unrecorded_icon,
 )
 from .backup_ha_io import entity_registry_rows, require_list, ws_send
-from .backup_helper_target import stored_safety_target, stored_target, update_payload
+from .backup_helper_target import (
+    stored_live_target,
+    stored_safety_target,
+    stored_target,
+    update_payload,
+)
 from .backup_manager import DomainHandler
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError
@@ -145,8 +150,10 @@ async def _safety_target(client: Any, entity_id: str, config: Any) -> str | None
     return await stored_safety_target("zone", client, entity_id, config)
 
 
-async def _live_target(_client: Any, entity_id: str, config: Any) -> str:
-    return HOME_ZONE if _holds_home_zone(config) else entity_id
+async def _live_target(client: Any, entity_id: str, config: Any) -> str | None:
+    if _holds_home_zone(config):
+        return HOME_ZONE
+    return await stored_live_target("zone", client, entity_id, config)
 
 
 HANDLER = DomainHandler(

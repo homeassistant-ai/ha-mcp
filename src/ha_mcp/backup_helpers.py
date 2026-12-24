@@ -24,7 +24,7 @@ from .backup_flow_helpers import (
     flow_label,
     restore_flow_helper,
 )
-from .backup_helper_target import stored_safety_target
+from .backup_helper_target import stored_live_target, stored_safety_target
 from .backup_manager import (
     BackupManager,
     BackupRestoreError,
@@ -143,6 +143,7 @@ def _handler(domain: str) -> DomainHandler | None:
         for_snapshot=_for_snapshot,
         safety_target=partial(stored_safety_target, helper_type),
         gone_label=lambda config: f"{helper_type} {config.get('id')}",
+        live_target=partial(stored_live_target, helper_type),
         compare=without_unrecorded_icon,
     )
 
