@@ -644,6 +644,11 @@ open:
       - image/delete
       - image/list
       - image/update
+  - purpose: "Entity settings: the units a sensor, number or weather entity can be shown in."
+    commands:
+      - number/device_class_convertible_units
+      - sensor/device_class_convertible_units
+      - weather/convertible_units
   - purpose: "Vacuum settings: the map segments to assign to areas."
     commands:
       - vacuum/get_segments
