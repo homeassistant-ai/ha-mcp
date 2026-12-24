@@ -41,10 +41,9 @@ async function loadAdvancedSettings() {
   if (typeof data.is_addon === 'boolean') {
     IS_ADDON_MODE = data.is_addon;
   }
-  // Do NOT clear _advancedDirty here. This runs on the post-save reload (and
-  // the feature-flag re-render below); clearing it would wipe edits the user
-  // made to OTHER fields while the save was in flight and reset their inputs
-  // to the server value — silent data loss. Pending edits are re-stamped onto
+  // Do NOT clear _advancedDirty here. This runs on the post-save reload;
+  // clearing it would wipe edits the user made to OTHER fields while the save
+  // was in flight and reset their inputs to the server value — silent data loss. Pending edits are re-stamped onto
   // the freshly-rendered inputs at the end of this function.
   const bySection = {};
   _advancedFields.forEach(f => {
@@ -64,13 +63,7 @@ async function loadAdvancedSettings() {
   renderAdvancedSection('advSidecar', bySection.sidecar || []);
   renderAdvancedSection('advDeveloper', bySection.developer || []);
   applySidecarAvailability(data.is_stdio !== false);
-  // Re-render feature flags so the advanced-backed sub-rows (code_mode
-  // numerics, extra YAML write keys) show up beneath their parent toggles
-  // (race: loadFeatureFlags may have run before _advancedFields was
-  // populated). Cheap no-op if feature flags haven't loaded yet.
-  if (Object.keys(_lastFeatureFlags).length > 0) {
-    renderFeatureFlags(_lastFeatureFlags);
-  }
+  renderAdvancedSubRows();
   // Re-apply still-pending edits on top of the freshly-rendered (server-valued)
   // inputs so an edit made during an in-flight save isn't visually reverted.
   Object.entries(_advancedDirty).forEach(([fname, val]) => {
@@ -79,6 +72,13 @@ async function loadAdvancedSettings() {
     if (input.type === 'checkbox') input.checked = !!val;
     else input.value = val;
   });
+}
+
+// The text a row shows: without a hidden editor or note and the unchosen options.
+function shownText(row) {
+  const shown = row.cloneNode(true);
+  shown.querySelectorAll('.hidden, select').forEach(el => el.remove());
+  return shown.textContent.toLowerCase();
 }
 
 // Filters the Server Settings tab by the text each setting shows.
@@ -91,7 +91,7 @@ function applyServerSearch() {
     // A row without a setting name reports a failed load; it always shows.
     if (row.matches('.feature-row, .adv-row') && !row.querySelector('.feature-name, .adv-name')) return;
     // So does a named row whose own list failed to load.
-    const match = row.matches('.load-error:not(.dimmed)') || row.textContent.toLowerCase().includes(q);
+    const match = row.matches('.load-error:not(.dimmed)') || shownText(row).includes(q);
     row.classList.toggle('hidden', !match);
     // A match keeps the toggles it is nested under in view. Rows directly under
     // a non-beta toggle count as depth 2 too; forEach skips the empty slot.

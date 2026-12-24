@@ -202,8 +202,7 @@ async function loadFeatureFlags() {
   renderFeatureFlags(data.flags || {});
 }
 
-// The flags as the server last confirmed them: what a re-render shows and what
-// a failed save goes back to.
+// The flags as the server last confirmed them: what a failed save goes back to.
 let _lastFeatureFlags = {};
 
 // Dims and disables the rows nested under a switched-off toggle. It works on the
@@ -224,12 +223,10 @@ function applyNestedLocks() {
   const locked = note.parentElement.classList.contains('dimmed');
   note.previousElementSibling.classList.toggle('hidden', locked);
   note.classList.toggle('hidden', !locked);
-  // Text of a hidden note would still match a search.
-  note.textContent = locked
-    ? t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.')
-    : '';
 }
 
+// Draws the panel once, when the flags arrive. Later loads redraw only their own
+// rows, so a toggle or number keeps its state while it is edited or saved.
 function renderFeatureFlags(flags) {
   _lastFeatureFlags = flags;
   const body = document.getElementById('featuresBody');
@@ -329,19 +326,11 @@ function renderFeatureFlags(flags) {
     targetBody.appendChild(row);
 
     // Second-level rows follow their parent toggle in the same target body.
-    if (fieldName === 'enable_code_mode') {
-      renderAdvancedSubRows(
-        targetBody, 'beta_codemode', 'codemode-sub', 'enable_beta_features enable_code_mode'
-      );
-    }
     if (fieldName === 'enable_yaml_config_editing') {
-      const gates = 'enable_beta_features enable_yaml_config_editing';
       renderSubFlagRows(flags, targetBody, YAML_PACKAGES_SUB_FLAGS, {
-        cssClass: 'yaml-packages-sub', gates,
+        cssClass: 'yaml-packages-sub',
+        gates: 'enable_beta_features enable_yaml_config_editing',
       });
-      // Extra write keys (#1887) – same nesting depth as the per-key
-      // toggles above, but a text value from the advanced cache.
-      renderAdvancedSubRows(targetBody, 'beta_yamlkeys', 'yaml-packages-sub', gates);
     }
     // This group is non-beta, so the only gate is the parent toggle.
     if (fieldName === 'enable_mandatory_bps') {
@@ -349,17 +338,10 @@ function renderFeatureFlags(flags) {
         cssClass: 'mandatory-bps-sub', gates: 'enable_mandatory_bps',
       });
     }
-    // Extra app option keys to redact (#2843), nested under redact_secrets.
-    if (fieldName === 'redact_secrets') {
-      renderAdvancedSubRows(targetBody, 'redact_keys', 'redact-sub', 'redact_secrets');
-    }
-    // The custom-directories editor (issue #1567). The list is component-owned
-    // and fetched separately via loadFsCustomPaths(); this renders from that cache.
-    if (fieldName === 'enable_filesystem_tools') {
-      renderFsCustomPathsSubForm(targetBody);
-    }
   });
-  applyNestedLocks();
+  // These rows have their own loads, which may have finished first.
+  renderAdvancedSubRows();
+  renderFsCustomPathsSubForm();
 }
 
 // Shared renderer for bool sub-flag rows nested under a parent toggle
@@ -431,13 +413,29 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
 // extra redacted app option keys under redact_secrets).
 // They save through commitAdvancedEdit rather than saveFeatureFlag, which is
 // why renderSubFlagRows (checkbox-only) cannot serve them.
-function renderAdvancedSubRows(parentEl, section, cssClass, gates) {
-  const cmRows = (_advancedFields || []).filter(x => x.section === section);
+function renderAdvancedSubRows() {
+  renderAdvancedSubSection('beta_codemode', 'codemode-sub', 'enable_beta_features enable_code_mode');
+  // Extra write keys (#1887) follow the per-key toggles of the same depth.
+  renderAdvancedSubSection('beta_yamlkeys', 'yaml-packages-sub', 'enable_beta_features enable_yaml_config_editing');
+  // Extra app option keys to redact (#2843).
+  renderAdvancedSubSection('redact_keys', 'redact-sub', 'redact_secrets');
+  applyNestedLocks();
+}
+
+// Redraws one section below its parent toggle, the last of ``gates``.
+function renderAdvancedSubSection(section, cssClass, gates) {
+  document.querySelectorAll(`[data-section="${section}"]`).forEach(row => row.remove());
+  const parent = document.getElementsByName('feature:' + gates.split(' ').pop())[0];
+  if (!parent) return;
+  let last = parent.closest('.feature-row');
+  while (last.nextElementSibling?.classList.contains(cssClass)) last = last.nextElementSibling;
+  const cmRows = _advancedFields.filter(x => x.section === section);
   cmRows.forEach(f => {
     const meta = localizeMeta('advanced', f.field, {});
     const row = document.createElement('div');
     row.className = 'feature-row ' + cssClass;
     row.dataset.gates = gates;
+    row.dataset.section = section;
     const multiline = LIST_EDITOR_FIELDS.has(f.field);
     if (multiline) row.classList.add('list-editor');
 
@@ -515,28 +513,26 @@ function renderAdvancedSubRows(parentEl, section, cssClass, gates) {
 
     row.appendChild(info);
     row.appendChild(control);
-    parentEl.appendChild(row);
+    last.after(row);
+    last = row;
   });
 }
 
-// Counts the saves per field, so that only the latest one settles its control.
+// The latest save per field.
 const _flagSaves = {};
 
-// Saves a change made in this panel. Afterwards the control shows what the
-// server holds, unless the user has changed it again: that change has a save of
-// its own.
+// Saves a change made in this panel. Saves of one field run one after another,
+// so an older one can never land or answer after a newer one. Afterwards the
+// control shows what the server holds, unless the user has changed it again.
 async function commitFeatureFlag(control, fieldName, value) {
-  const save = _flagSaves[fieldName] = (_flagSaves[fieldName] || 0) + 1;
   applyNestedLocks();
-  let saved = await saveFeatureFlag(fieldName, value);
-  if (saved === null) saved = await confirmFeatureFlag(fieldName, value);
-  if (save !== _flagSaves[fieldName]) return saved;
-  const held = _lastFeatureFlags[fieldName].value;
-  const current = document.getElementsByName('feature:' + fieldName)[0];
-  const prop = current.type === 'checkbox' ? 'checked' : 'value';
-  // A re-render during the save drew a new control from the older value.
-  if (current !== control || String(current[prop]) === String(value)) {
-    current[prop] = held;
+  const save = Promise.resolve(_flagSaves[fieldName]).then(async () =>
+    await saveFeatureFlag(fieldName, value) ?? confirmFeatureFlag(fieldName, value));
+  _flagSaves[fieldName] = save;
+  const saved = await save;
+  const prop = control.type === 'checkbox' ? 'checked' : 'value';
+  if (save === _flagSaves[fieldName] && String(control[prop]) === String(value)) {
+    control[prop] = _lastFeatureFlags[fieldName].value;
     applyNestedLocks();
   }
   return saved;
@@ -549,8 +545,9 @@ async function confirmFeatureFlag(fieldName, value) {
   try {
     const resp = await fetch('./api/settings/features');
     const data = await resp.json();
-    // The app then answers with the values from its last start.
-    if (data.warnings) throw new Error(data.warnings.join(' '));
+    // Values from the app's last start or defaults, not the saved ones.
+    const unread = data.settings_file_error || data.warnings;
+    if (unread) throw new Error(unread);
     held = data.flags[fieldName].value;
   } catch (err) {
     console.error('confirmFeatureFlag failed:', err);

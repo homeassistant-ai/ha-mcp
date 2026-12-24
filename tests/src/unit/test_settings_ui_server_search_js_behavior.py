@@ -206,6 +206,27 @@ def test_paths_that_failed_to_load_are_filtered_while_locked() -> None:
     ]
 
 
+@pytest.mark.parametrize(("beta_on", "found"), [(True, True), (False, False)])
+def test_the_hidden_paths_editor_is_not_searched(beta_on: bool, found: bool) -> None:
+    shown = _visible("search('save paths');", beta_on=beta_on)
+    assert ("Custom filesystem paths (advanced)" in shown) is found
+
+
+@pytest.mark.parametrize(("beta_on", "found"), [(True, False), (False, True)])
+def test_the_lock_note_is_searched_only_while_it_shows(
+    beta_on: bool, found: bool
+) -> None:
+    shown = _visible("search('filesystem tools above to edit');", beta_on=beta_on)
+    assert ("Custom filesystem paths (advanced)" in shown) is found
+
+
+def test_the_options_of_a_dropdown_are_not_searched() -> None:
+    choice = {**_field("fuzzy_threshold", "search"), "choices": ["zebra", "lion"]}
+    fetches = {"/api/settings/advanced": {"json": {"fields": [choice]}}}
+    assert "Fuzzy-search threshold" in _visible("", fetches=fetches)
+    assert _visible("search('zebra');", fetches=fetches) == []
+
+
 def test_paths_that_are_unavailable_by_design_are_filtered() -> None:
     unavailable = {"json": {"available": False, "reason": "not installed"}}
     fetches = {"/api/settings/fs-custom-paths": unavailable}

@@ -147,8 +147,8 @@ async function saveBackupConfig() {
 
 // ---- Custom filesystem directories (issue #1567) ---------------------------
 // The list lives in the ha_mcp_tools custom component; the GET/POST endpoints
-// proxy to it via authenticated HA service calls. Cached so the sub-form
-// can be redrawn with the panel without re-fetching.
+// proxy to it via authenticated HA service calls. Cached because the list can
+// arrive before the panel is drawn.
 // Consumed fields of the GET response: {available, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
@@ -176,14 +176,16 @@ async function loadFsCustomPaths() {
       deny_floor: [],
     };
   }
-  // Re-render the feature panel so the sub-form reflects the loaded data.
-  if (Object.keys(_lastFeatureFlags).length) renderFeatureFlags(_lastFeatureFlags);
+  renderFsCustomPathsSubForm();
 }
 
-// Injected beneath the enable_filesystem_tools row in renderFeatureFlags.
+// Drawn beneath the enable_filesystem_tools row, once that row exists.
 // Second-level nested (under filesystem tools, itself beta-sub-nested under
 // the master); applyNestedLocks swaps the editor for a note while either is off.
-function renderFsCustomPathsSubForm(parentEl) {
+function renderFsCustomPathsSubForm() {
+  document.querySelector('.fs-custom-paths-sub')?.remove();
+  const parent = document.getElementsByName('feature:enable_filesystem_tools')[0];
+  if (!parent) return;
   const d = _fsCustomPathsData;
   const row = document.createElement('div');
   row.className = 'feature-row fs-custom-paths-sub';
@@ -220,8 +222,6 @@ function renderFsCustomPathsSubForm(parentEl) {
     ta.id = 'fsCustomPathsInput';
     ta.rows = 4;
     ta.value = (d.paths || []).join('\n');
-    // A re-render keeps text that is not saved yet.
-    ta.addEventListener('input', () => { _fsCustomPathsData.paths = ta.value.split('\n'); });
     const btn = document.createElement('button');
     btn.id = 'fsCustomPathsSave';
     btn.className = 'adv-save-btn';
@@ -240,11 +240,13 @@ function renderFsCustomPathsSubForm(parentEl) {
   const lockNote = document.createElement('div');
   lockNote.className = 'feature-locked-note';
   lockNote.id = 'fsCustomPathsLock';
+  lockNote.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
 
   row.appendChild(info);
   row.appendChild(control);
   row.appendChild(lockNote);
-  parentEl.appendChild(row);
+  parent.closest('.feature-row').after(row);
+  applyNestedLocks();
 }
 
 async function saveFsCustomPaths() {
@@ -282,11 +284,8 @@ async function saveFsCustomPaths() {
     }
     // Text typed during the save is not saved yet; leave it alone.
     const unchanged = ta.value === sent;
-    if (unchanged) {
-      // Reflect the component's canonical normalized list; drop any rejected.
-      _fsCustomPathsData.paths = data.paths || [];
-      ta.value = _fsCustomPathsData.paths.join('\n');
-    }
+    // Reflect the component's canonical normalized list; drop any rejected.
+    if (unchanged) ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
     statusEl.textContent = rejected.length
       ? t(

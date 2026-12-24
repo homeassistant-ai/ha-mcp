@@ -128,19 +128,50 @@ def test_saved_values_survive_a_reload_of_the_advanced_settings(
     ) == [True, "7"]
 
 
-def test_a_control_redrawn_during_its_save_shows_the_saved_value(
-    settings_script: str,
+@pytest.mark.parametrize("load", ["loadAdvancedSettings", "loadFsCustomPaths"])
+def test_a_load_during_a_save_leaves_the_toggle_alone(
+    load: str, settings_script: str
 ) -> None:
     assert _run(
         settings_script,
         f"""
         reply = async () => {{ await wait(100); {_SAVED} }};
-        flag('enable_code_mode').click();
-        await loadAdvancedSettings();
+        const look = () => [flag('enable_beta_features').checked,
+                            duration().disabled, editor().disabled];
+        flag('enable_beta_features').click();
+        await {load}();
+        shown = [look()];
         await wait(150);
-        shown = [flag('enable_code_mode').checked, duration().disabled];
+        shown.push(look());
         """,
-    ) == [False, True]
+    ) == [[False, True, True], [False, True, True]]
+
+
+def test_a_load_redraws_only_its_own_rows(settings_script: str) -> None:
+    """Loads that repeat neither double their rows nor move them."""
+    assert (
+        _run(
+            settings_script,
+            """
+        const rows = () => [...document.querySelectorAll('#betaBody > .feature-row')]
+          .map(row => row.className.split(' ').pop());
+        shown = [rows()];
+        await loadAdvancedSettings();
+        await loadFsCustomPaths();
+        shown.push(rows());
+        """,
+        )
+        == [
+            [
+                "beta-master-row",
+                "beta-sub",
+                "fs-custom-paths-sub",
+                "beta-sub",
+                "codemode-sub",
+            ]
+        ]
+        * 2
+    )
 
 
 @pytest.mark.parametrize(
@@ -189,12 +220,12 @@ def test_a_note_replaces_the_paths_editor_while_it_is_locked(
         f"""
         const note = document.getElementById('fsCustomPathsLock');
         const look = () => [!!editor().closest('.hidden'),
-                            note.classList.contains('hidden'), note.textContent];
+                            note.classList.contains('hidden') || note.textContent];
         shown = [look()];
         flag('{parent}').click();
         shown.push(look());
         """,
-    ) == [[False, True, ""], [True, False, note]]
+    ) == [[False, True], [True, note]]
 
 
 @pytest.mark.parametrize(
@@ -268,32 +299,38 @@ def test_a_save_leaves_a_number_that_is_still_being_typed(
             """
             const field = flag('tool_search_max_results');
             edit(field, '7', 'change');
+            await loadAdvancedSettings();
             field.value = '12';
             await wait(20);
-            shown = field.value;
+            shown = flag('tool_search_max_results').value;
             """,
         )
         == "12"
     )
 
 
-def test_an_older_save_leaves_a_newer_edit_in_a_redrawn_control(
-    settings_script: str,
-) -> None:
-    assert (
-        _run(
-            settings_script,
-            f"""
-            reply = async () => {{ await wait(100); {_SAVED} }};
-            edit(flag('tool_search_max_results'), '7', 'change');
-            await loadAdvancedSettings();
-            edit(flag('tool_search_max_results'), '9', 'change');
-            await wait(250);
-            shown = flag('tool_search_max_results').value;
-            """,
-        )
-        == "9"
-    )
+def test_saves_of_one_setting_run_one_after_another(settings_script: str) -> None:
+    """The first save is the slowest, and the refused last one goes back to 9."""
+    assert _run(
+        settings_script,
+        f"""
+        const field = flag('tool_search_max_results');
+        const replies = [[60, async () => {{ {_SAVED} }}], [5, async () => {{ {_SAVED} }}],
+                         [5, async () => {{ {_REFUSED} }}]];
+        let open = 0;
+        let most = 0;
+        reply = async () => {{
+          const [delay, next] = replies.shift();
+          most = Math.max(most, ++open);
+          await wait(delay);
+          open -= 1;
+          return next();
+        }};
+        for (const value of ['7', '9', '999']) edit(field, value, 'change');
+        await wait(150);
+        shown = [most, field.value];
+        """,
+    ) == [1, "9"]
 
 
 @pytest.mark.parametrize(
@@ -311,6 +348,12 @@ def test_an_older_save_leaves_a_newer_edit_in_a_redrawn_control(
             "warned",
             [True, "Could not confirm", "alert", False, 0],
         ),
+        # A settings file that cannot be read: the server sends defaults.
+        (
+            "enable_filesystem_tools",
+            "unreadable",
+            [True, "Could not confirm", "alert", False, 0],
+        ),
         ("enable_filesystem_tools", True, [True, "Save failed", "alert", False, 0]),
         (
             "enable_filesystem_tools",
@@ -319,7 +362,7 @@ def test_an_older_save_leaves_a_newer_edit_in_a_redrawn_control(
         ),
         ("enable_tool_security_policies", True, [True, "Saved.", "status", False, 1]),
     ],
-    ids=["unknown", "start-values", "not-landed", "landed", "landed-live"],
+    ids=["unknown", "start-values", "defaults", "not-landed", "landed", "landed-live"],
 )
 def test_a_save_without_an_answer_reports_what_the_server_holds(
     field: str, server_holds: bool | str | None, expected: list, settings_script: str
@@ -334,7 +377,8 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
           const held = {json.dumps(server_holds)};
           if (held === null) throw new Error('offline');
           return answer(200, {{
-            flags: {{'{field}': {{value: held === 'warned' ? false : held}}}},
+            flags: {{'{field}': {{value: held === true}}}},
+            settings_file_error: held === 'unreadable' ? 'not JSON' : null,
             ...(held === 'warned' ? {{warnings: ['start values']}} : {{}}),
           }});
         }};
@@ -401,6 +445,7 @@ def test_a_paths_save_reports_after_its_toggle_was_flipped(
         {_SAVE_PATHS}
         flag('enable_filesystem_tools').click();
         flag('enable_filesystem_tools').click();
+        await loadAdvancedSettings();
         shown = [button().disabled, status().textContent];
         release({reply});
         await wait(10);
@@ -424,7 +469,8 @@ def test_paths_typed_during_a_save_stay(
         settings_script,
         f"""
         {_SAVE_PATHS}
-        edit(editor(), 'www\\ntyped', 'input');
+        await loadAdvancedSettings();
+        editor().value = 'www\\ntyped';
         release(200, {{success: true, paths: ['www'], rejected: {rejected}}});
         await wait(10);
         shown = [editor().value, status().textContent, button().disabled];
