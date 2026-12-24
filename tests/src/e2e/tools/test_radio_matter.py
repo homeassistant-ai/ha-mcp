@@ -172,7 +172,7 @@ class TestMatterNetwork:
         assert window["setup_manual_code"]
         assert window["setup_qr_code"].startswith("MT:")
 
-    async def test_removing_a_fabric_is_refused_without_confirm(
+    async def test_removing_a_fabric_is_refused(
         self, mcp_client: Client, matter_network: MatterNetwork
     ) -> None:
         async with MCPAssertions(mcp_client) as mcp:
@@ -185,6 +185,7 @@ class TestMatterNetwork:
                         "device_id": matter_network.device_id,
                         "fabric_index": 1,
                     },
+                    "confirm": True,
                 },
-                expected_error="confirm=True",
+                expected_error="is refused",
             )

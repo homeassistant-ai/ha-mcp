@@ -959,7 +959,7 @@ class IntegrationTools:
                 default=False,
                 description=(
                     "Must be true for a ws_command that removes a device, group, "
-                    "link, fabric or dataset, resets or restores a controller, "
+                    "link or dataset, resets or restores a controller, "
                     "or moves the network (the list ha_manage_radio gates); "
                     "such a command is refused without it."
                 ),

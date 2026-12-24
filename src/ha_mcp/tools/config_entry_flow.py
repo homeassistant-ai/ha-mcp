@@ -24,6 +24,7 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..redaction import placeholder_option_keys
+from .component_api import component_serves
 from .component_flow import flow_outline, steps_after
 from .config_entry_flow_form import MISSING, _rejected_on_submit, shown_value
 from .config_entry_flow_introspect import (
@@ -31,6 +32,7 @@ from .config_entry_flow_introspect import (
     abort_failed_flow_type_only,
 )
 from .helpers import raise_tool_error
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -626,28 +628,30 @@ async def restore_config_entry_options(
         raise failure from err
 
 
-async def config_entry_of_domain(
-    client: Any, entry_id: str, expected_domain: str | None
-) -> dict[str, Any]:
-    """The config entry, refused when it belongs to another domain."""
-    config_entry: dict[str, Any] = await client.get_config_entry(entry_id)
-    actual_domain = config_entry.get("domain")
-    if expected_domain is not None and actual_domain != expected_domain:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"entry_id '{entry_id}' belongs to domain '{actual_domain}', not '{expected_domain}'",
-                suggestions=[
-                    f"Use ha_get_integration(domain='{expected_domain}') to find valid entry IDs",
-                ],
-                context={
-                    "entry_id": entry_id,
-                    "expected": expected_domain,
-                    "actual": actual_domain,
-                },
-            )
+async def require_entry_domain(
+    client: Any, entry: dict[str, Any], domain: str | None
+) -> None:
+    """Have Core look ``entry`` up as one of ``domain``'s, which it refuses as
+    not found when it belongs to another (``None`` asks nothing)."""
+    if domain is None:
+        return
+    if not await component_serves(client):
+        _require_domain(entry, domain)
+        return
+    named = f"{domain}:{entry['entry_id']}"
+    await client.run_ws_command(
+        {"type": "ha_mcp_tools/config_entry_lookup", "entry_id": named}
+    )
+
+
+@no_component_only
+def _require_domain(entry: dict[str, Any], domain: str) -> None:
+    """Core's REST flows take an entry's id alone, so nothing else compares."""
+    if entry.get("domain") != domain:
+        raise HomeAssistantAPIError(
+            f"Config entry not found: {domain}:{entry.get('entry_id')}",
+            status_code=404,
         )
-    return config_entry
 
 
 COMPONENT_DOMAIN = "ha_mcp_tools"
@@ -703,10 +707,10 @@ async def _restore_config_entry_options(
     progress: _OptionsFlowProgress,
 ) -> dict[str, Any]:
     _reject_redaction_sentinels(progress.config)
-    config_entry = await config_entry_of_domain(client, entry_id, expected_domain)
-    actual_domain = config_entry.get("domain")
+    config_entry = await client.get_config_entry(entry_id)
+    await require_entry_domain(client, config_entry, expected_domain)
     refuse_component_entry(
-        actual_domain, action="change the options of", entry_id=entry_id
+        config_entry.get("domain"), action="change the options of", entry_id=entry_id
     )
 
     flow_result = await client.start_options_flow(entry_id)
@@ -736,6 +740,6 @@ async def _restore_config_entry_options(
     return {
         "success": True,
         "entry_id": entry_id,
-        "domain": actual_domain,
+        "domain": config_entry.get("domain"),
         "updated": True,
     }

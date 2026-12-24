@@ -102,7 +102,7 @@ class TestNoComponentContextLookup:
     async def test_a_context_from_the_other_domain_is_rejected(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
     ) -> None:
-        """Core's map says which domain owns the run, so ``script`` is refused."""
+        """Core has no such run under ``script`` and says so."""
         await store_runs(hass, automation_run("r1", context_id="ctx-1"))
 
         with pytest.raises(ToolError) as exc_info:
@@ -111,9 +111,8 @@ class TestNoComponentContextLookup:
             )
 
         error = json.loads(str(exc_info.value))
-        assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert error["context_id"] == "ctx-1"
-        assert error["domain"] == "script"
+        assert error["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert "could not be found" in error["error"]["message"]
 
     async def test_domain_and_item_scope_the_context_to_that_item(
         self, hass: HomeAssistant, core_client: HomeAssistantClient

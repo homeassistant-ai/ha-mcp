@@ -20,7 +20,13 @@ import httpx
 import pytest
 from homeassistant import config as conf_util
 from homeassistant.components.scene import DATA_COMPONENT, Scene
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    StateMachine,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
@@ -354,6 +360,28 @@ async def test_a_disabled_scene_is_not_reported_as_activated(
     assert _tv(hass) == "off"
 
 
+async def test_a_failed_state_read_is_not_taken_for_a_disabled_scene(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core answers 500 for a state it fails to serve, 404 for one it lacks."""
+    await set_up_call_action(hass)
+    real_get = StateMachine.get
+
+    def get(states: StateMachine, entity_id: str) -> Any:
+        if entity_id == "scene.film_night":
+            raise HomeAssistantError("state machine unavailable")
+        return real_get(states, entity_id)
+
+    monkeypatch.setattr(StateMachine, "get", get)
+
+    error = await _refusal(component_core_client, "scene.film_night")
+
+    assert "500" in error["message"]
+    assert "enabled=True" not in str(error)
+
+
 async def test_an_unreachable_scene_is_not_reported_as_activated(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
@@ -363,7 +391,7 @@ async def test_an_unreachable_scene_is_not_reported_as_activated(
     error = await _refusal(component_core_client, "scene.far")
 
     assert error["code"] == "ENTITY_UNAVAILABLE"
-    assert "nothing was activated" in error["message"]
+    assert "unavailable" in error["message"]
     assert "Retry once the integration" in error["suggestions"][0]
     assert not scene.ran
 
@@ -470,15 +498,15 @@ async def test_a_scene_core_only_restored_is_unavailable_not_missing(
 async def test_only_one_literal_scene_is_activated(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, scene_id: str
 ) -> None:
-    """Core would render the template or split the list, and so activate a scene
-    that a tool policy on ``scene_id`` did not judge."""
+    """Core's action would render the template or split the list, and so activate
+    a scene that a tool policy on ``scene_id`` did not judge; Core's state read
+    knows neither."""
     await set_up_call_action(hass)
     await _scene(hass, {"input_boolean.tv": {"state": "on"}})
 
     error = await _refusal(component_core_client, scene_id)
 
-    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "one" in error["message"]
+    assert error["code"] == "ENTITY_NOT_FOUND"
     assert _tv(hass) == "off"
 
 

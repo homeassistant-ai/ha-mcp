@@ -1033,22 +1033,21 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         # category, captures) come in one response.
         problems += scene_body_problems(config_dict, resolved_id, "set")
         problems += await category_problems(self._client, effective_category)
-        captured = await read_captures(
+        captured, by_device = await read_captures(
             self._client, capture_entities or [], capture_devices or [], problems
         )
         raise_problems(problems)
-        if captured:
+        if captured or by_device:  # the editor saves a scene without entities too
             merge_captures(config_dict, captured, capture_entities or [])
 
         references = await ref_check(self._client, config_dict, "scene")
-        # ``resolved_id`` is already the storage key (from the hash-verify
-        # fetch or the resolve above) — pass it as the write target to skip
-        # the redundant re-resolve. ``scene_id`` stays the caller id so a
-        # missing ``name`` defaults caller-facing, not to the storage key
-        # (#1935).
+        # ``scene_id`` stays the caller id so a missing ``name`` defaults
+        # caller-facing, not to the storage key (#1935).
         result, resolved_id, activate = await self._upsert_and_reload(
             config_dict, scene_id, resolved_id, activate
         )
+        if by_device:
+            result["captured_devices"] = by_device
 
         await self._finish_scene_write(
             result, resolved_id, wait, effective_category, activate, verb="saved"

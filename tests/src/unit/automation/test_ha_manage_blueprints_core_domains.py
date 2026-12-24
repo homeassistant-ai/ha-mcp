@@ -25,7 +25,7 @@ from ha_mcp.tools.backup_on_demand import capture_on_demand
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
-from .._command_faults import dropped_on, pooled_socket
+from .._switched_states import set_up_call_action
 from .._tool_errors import rejected_call_body
 from ._blueprint_actions_core import (
     INVERTED,
@@ -115,20 +115,18 @@ async def test_get_reports_why_core_could_not_load_a_blueprint(
     assert "metadata" not in result["data"]
 
 
-async def test_a_domain_core_keeps_no_blueprints_for_lists_none_and_says_so(
+async def test_without_the_component_core_refuses_to_list_a_misspelt_domain(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Core answers an empty list for any domain it has no store for, so an
-    empty answer for a misspelt domain must not read as "none installed"."""
+    """Core lists nothing for a domain it has no store for; its refusal keeps
+    that from reading as "none installed"."""
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
 
-    result = await _blueprints(core_client, "list", domain="automations")
-
-    assert result["data"]["count"] == 0
-    assert any(
-        "automations" in warning and COMPONENT_INSTALL_HINT in warning
-        for warning in result["warnings"]
+    body = await rejected_call_body(
+        _blueprints(core_client, "list", domain="automations")
     )
+
+    assert "Unsupported domain" in body["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -144,7 +142,7 @@ async def test_a_domain_core_keeps_no_blueprints_for_lists_none_and_says_so(
 )
 # An empty domain is no omitted one: even ``list`` refuses it.
 @pytest.mark.parametrize("domain", ["automations", ""], ids=["misspelt", "empty"])
-async def test_a_domain_core_keeps_no_blueprints_for_is_refused_with_the_ones_it_keeps(
+async def test_a_domain_core_keeps_no_blueprints_for_is_refused_by_core(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     sent: AsyncMock,
@@ -157,11 +155,8 @@ async def test_a_domain_core_keeps_no_blueprints_for_is_refused_with_the_ones_it
         _blueprints(component_core_client, domain=domain, **params)
     )
 
-    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert {"automation", "script"} <= set(body["valid_domains"])
-    assert not [
-        f for f in sent.call_args_list if f.args[0]["type"].startswith("blueprint/")
-    ]
+    assert "Unsupported domain" in body["error"]["message"]
+    assert not frames(sent, "blueprint/delete")
 
 
 @pytest.mark.parametrize(
@@ -222,22 +217,10 @@ async def test_an_explicit_backup_of_a_refused_domain_is_refused_as_such(
     assert snapshot_texts(manager, "blueprint_automations", PATH) == []
 
 
-@pytest.mark.legacy_component_fallback
-async def test_a_lost_domain_answer_leaves_the_domain_unchecked(
+async def test_an_empty_list_for_a_domain_core_keeps_is_no_warning(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
-) -> None:
-    await set_up_core(hass, {f"automation/{PATH}": MOTION})
-    socket = await pooled_socket(component_core_client)
-    with dropped_on(hass, "ha_mcp_tools/blueprint_domains", socket):
-        result = await _blueprints(component_core_client, "list", domain="automations")
-
-    assert result["data"]["count"] == 0
-    assert COMPONENT_INSTALL_HINT in result["warnings"][0]
-
-
-async def test_an_empty_list_for_a_domain_core_keeps_is_no_warning(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     # A file in the script folder that is no blueprint keeps Core from copying
     # its bundled script blueprints there, so the store is empty.
@@ -249,6 +232,11 @@ async def test_an_empty_list_for_a_domain_core_keeps_is_no_warning(
 
     assert result["data"]["count"] == 0
     assert "warnings" not in result
+    assert not [
+        r
+        for r in caplog.records
+        if r.name.startswith("ha_mcp") and r.levelno >= logging.ERROR
+    ]
 
 
 @pytest.mark.parametrize(
@@ -256,7 +244,7 @@ async def test_an_empty_list_for_a_domain_core_keeps_is_no_warning(
     [{"action": "get"}, {"action": "delete", "confirm": True}],
     ids=lambda params: params["action"],
 )
-async def test_without_the_component_a_blueprint_missing_from_a_misspelt_domain_says_it_went_unchecked(
+async def test_without_the_component_core_refuses_a_misspelt_domain(
     hass: HomeAssistant, core_client: HomeAssistantClient, params: dict[str, Any]
 ) -> None:
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
@@ -265,8 +253,49 @@ async def test_without_the_component_a_blueprint_missing_from_a_misspelt_domain_
         _blueprints(core_client, domain="automations", path=PATH, **params)
     )
 
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "Unsupported domain" in body["error"]["message"]
+
+
+async def _delete_by_another_spelling(
+    client: HomeAssistantClient,
+) -> dict[str, Any]:
+    """Core's delete opens the file under any spelling of its path, and then
+    does not see that the blueprint is in use."""
+    body: dict[str, Any] = await rejected_call_body(
+        _blueprints(
+            client,
+            "delete",
+            domain="automation",
+            path=PATH.replace("/", "//"),
+            confirm=True,
+        )
+    )
+    return body
+
+
+async def test_another_spelling_of_a_path_deletes_nothing(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, sent: AsyncMock
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+    await set_up_call_action(hass)
+
+    body = await _delete_by_another_spelling(component_core_client)
+
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-    assert any(COMPONENT_INSTALL_HINT in s for s in body["error"]["suggestions"])
+    assert 'action="list"' in body["error"]["suggestion"]
+    assert not frames(sent, "blueprint/delete")
+
+
+async def test_without_the_component_another_spelling_of_a_path_deletes_nothing(
+    hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
+) -> None:
+    await set_up_core(hass, {f"automation/{PATH}": MOTION})
+
+    body = await _delete_by_another_spelling(core_client)
+
+    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert not frames(sent, "blueprint/delete")
 
 
 async def test_without_the_component_a_blueprint_missing_from_a_listed_domain_blames_only_the_path(

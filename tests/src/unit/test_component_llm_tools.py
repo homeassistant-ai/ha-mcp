@@ -243,6 +243,14 @@ async def test_what_a_call_raises_is_its_answer_not_the_commands_failure(
     assert await _call(component_ws, **call) == {"raised": raised}
 
 
+async def test_a_tools_own_refusal_is_no_warning_in_the_log(
+    hass: HomeAssistant, component_ws: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _call(component_ws, "sort", api="larder")
+
+    assert "raised" not in caplog.text
+
+
 async def test_read_only_calls_only_a_tool_core_annotates_as_read_only(
     hass: HomeAssistant, component_ws: Any
 ) -> None:

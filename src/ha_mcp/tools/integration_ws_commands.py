@@ -52,7 +52,6 @@ CONFIRM_COMMANDS = frozenset(
         "zha/groups/unbind",
         "zha/network/backups/restore",
         "zha/network/change_channel",
-        "matter/remove_matter_fabric",
         "thread/delete_dataset",
         "otbr/create_network",
         "otbr/set_channel",
@@ -94,11 +93,6 @@ _UNCONFIRMED_RELEASE = (
 _LIST_SUGGESTION = (
     "List the entry's commands with "
     "ha_get_integration(entry_id=..., include_ws_commands=True)"
-)
-_OWN_FABRIC_REFUSAL = (
-    "fabric_index {} is Home Assistant's own fabric on this node; "
-    "matter/remove_matter_fabric removes another controller's fabric. To "
-    "detach the device from Home Assistant, delete it with ha_remove_device."
 )
 
 
@@ -265,13 +259,17 @@ def refuse_raw_ws_data(command: str, params: dict[str, Any]) -> None:
 _WS_COMMAND_SERVICE_INVOKERS = frozenset({"call_service", "execute_script"})
 
 
-def refuse_ws_command(command: str, params: dict[str, Any]) -> None:
+def refuse_ws_command(
+    command: str, params: dict[str, Any], *, integration: bool = False
+) -> None:
     """Raise ha_call_service's refusal of ``command`` or of its data ``params``.
+    With ``integration``, only what the tools that send an integration's own
+    commands, and take ``confirm``, refuse too.
 
     ha_list_services asks with no data to tell which commands ha_call_service
     sends, so a refusal of the data itself only shows in the call.
     """
-    if command.lower() in _WS_COMMAND_SERVICE_INVOKERS:
+    if not integration and command.lower() in _WS_COMMAND_SERVICE_INVOKERS:
         raise_tool_error(
             create_validation_error(
                 f"ws_command '{command}' invokes Home Assistant services and "
@@ -280,7 +278,7 @@ def refuse_ws_command(command: str, params: dict[str, Any]) -> None:
                 parameter="ws_command",
             )
         )
-    if command.lower().startswith("ha_mcp_tools/"):
+    if not integration and command.lower().startswith("ha_mcp_tools/"):
         raise_tool_error(
             create_validation_error(
                 "ha_call_service cannot invoke 'ha_mcp_tools/*' WebSocket "
@@ -288,7 +286,8 @@ def refuse_ws_command(command: str, params: dict[str, Any]) -> None:
                 parameter="ws_command",
             )
         )
-    refuse_raw_ws_data(command, params)
+    if not integration:
+        refuse_raw_ws_data(command, params)
     if refusal := raw_ws_refusal(command, params):
         raise_tool_error(
             create_validation_error(
@@ -369,7 +368,7 @@ def _message(
 ) -> dict[str, Any]:
     """The message for a ``domain/command`` or a ``domain.service``, gated."""
     if "/" in command:
-        guard_snapshot_route(ws_command=command, ws_params=payload)
+        refuse_ws_command(command, payload, integration=True)
         message = command_payload(command, payload)
     else:
         domain, _, service = command.partition(".")
@@ -384,65 +383,6 @@ def _message(
     if command in CONFIRM_COMMANDS or command.lower() in CONFIRM_SERVICES:
         refuse_unconfirmed(command, confirm, context)
     return message
-
-
-async def _refuse_own_matter_fabric(
-    client: Any,
-    payload: dict[str, Any],
-    timeout: float | None,
-    context: dict[str, Any],
-) -> None:
-    """Refuse removing Home Assistant's own fabric, read from the node's
-    diagnostics as the Matter panel reads it; a failed read sends nothing."""
-    if "device_id" not in payload or "fabric_index" not in payload:
-        return  # Core refuses the removal's schema
-    read: dict[str, Any] = {
-        "type": "matter/node_diagnostics",
-        "device_id": payload["device_id"],
-    }
-    if timeout is not None:
-        read["_wait_timeout"] = timeout
-    try:
-        diagnostics = await client.run_ws_command(read)
-    except HomeAssistantCommandNotSent:
-        raise
-    except HomeAssistantCommandError as refusal:
-        raise_core_refusal(
-            "matter/node_diagnostics failed, so the fabric removal was not sent",
-            refusal,
-            context,
-        )
-    except HomeAssistantConnectionError as lost:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.TIMEOUT_OPERATION,
-                f"matter/node_diagnostics got no answer ({lost}), so the fabric "
-                "removal was not sent",
-                context=context,
-                suggestions=["Retry once the node answers again"],
-            )
-        )
-    active = (diagnostics or {}).get("active_fabric_index")
-    if not isinstance(active, int) or active < 1:
-        # An unread fabric attribute reads as its default 0; fabric indices start at 1.
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "matter/node_diagnostics did not name Home Assistant's own "
-                "fabric, so the fabric removal was not sent",
-                context=context,
-                suggestions=["Retry once the node has been interviewed"],
-            )
-        )
-    if payload["fabric_index"] == active:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                _OWN_FABRIC_REFUSAL.format(active),
-                context={**context, "active_fabric_index": active},
-                suggestions=["Pass another controller's fabric_index"],
-            )
-        )
 
 
 async def _returns_response(
@@ -565,8 +505,6 @@ async def send_integration_command(
     """
     refuse_redacted_values(payload, context)
     message = _message(command, payload, confirm, context)
-    if command == "matter/remove_matter_fabric":
-        await _refuse_own_matter_fabric(client, payload, timeout, context)
     if message["type"] == "call_service" and await _returns_response(
         client, message["domain"], message["service"], context
     ):

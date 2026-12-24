@@ -624,6 +624,39 @@ async def _ask(
     return None
 
 
+async def ask_core_tool(
+    client: Any, tool: str, args: dict[str, Any], what: str, suggestions: list[str]
+) -> dict[str, Any] | None:
+    """The answer of ``tool`` of Core's own LLM API, run in process, or
+    ``None`` when no component answers. For a tool that looks one item up: its
+    refusal is raised as not found, as ``{what}: <Core's text>``."""
+    from .core_refusals import raise_core_refusal
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool=tool,
+        args=args,
+    )
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": dict() as data, "error": error}} if not error:
+            return data
+        case {"result": {"data": dict() as refused}} | {"raised": dict() as refused}:
+            text = str(refused.get("error_text") or refused.get("error"))
+            raise_core_refusal(
+                what,
+                HomeAssistantCommandError(text),
+                args,
+                suggestions,
+                code=ErrorCode.RESOURCE_NOT_FOUND,
+            )
+    component_failed("ha_mcp_tools/llm_tool_call", f"no answer from {tool}")
+    return None
+
+
 def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
     """The answer of a Core tool the component ran (``core_tool.py``), or a
     tool error carrying what Core refused it with."""

@@ -40,6 +40,7 @@ from ha_mcp.tools.config_entry_flow import (
     restore_config_entry_options,
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._tool_errors import rejected_call_body
 
@@ -530,6 +531,64 @@ async def test_a_create_flow_is_not_continued_as_another_helpers_update(
 
     assert len(hass.config_entries.async_entries("template")) == 1
     assert _options(hass, entry_id)["state"] == "{{ 1 }}"
+
+
+async def test_a_short_flow_id_is_not_answered_as_another_helper_type(
+    hass: HomeAssistant, component_tools: HelperConfigTools
+) -> None:
+    """Core looks the flow up under the type the call names and refuses it."""
+    entry_id = await _template_sensor(component_tools)
+    flow = await hass.config_entries.options.async_init(entry_id)
+    flow_id = f"template:{flow['flow_id'][-8:]}"
+
+    with pytest.raises(ToolError, match="not found"):
+        await component_tools.ha_config_set_helper(
+            helper_type="min_max",
+            helper_id=entry_id,
+            flow_id=flow_id,
+            config={"state": "{{ 3 }}"},
+        )
+
+    assert _options(hass, entry_id)["state"] == "{{ 1 }}"
+
+
+async def test_an_options_flow_is_not_opened_or_answered_as_another_type(
+    hass: HomeAssistant, any_tools: HelperConfigTools
+) -> None:
+    entry_id = await _template_sensor(any_tools)
+    flow = await hass.config_entries.options.async_init(entry_id)
+
+    for flow_id in (None, flow["flow_id"]):
+        with pytest.raises(ToolError, match="not found"):
+            await any_tools.ha_config_set_helper(
+                helper_type="min_max",
+                helper_id=entry_id,
+                flow_id=flow_id,
+                config={"state": "{{ 3 }}"},
+            )
+
+    assert _options(hass, entry_id)["state"] == "{{ 1 }}"
+
+
+async def test_a_helper_is_not_removed_as_another_helper_type(
+    hass: HomeAssistant,
+    component_tools: HelperConfigTools,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """A tool policy may judge the call by ``helper_type``, so a type the entity
+    is not of must not reach the delete."""
+    entry_id = await _template_sensor(component_tools)
+    removal = IntegrationTools(component_core_client).ha_remove_helpers_integrations
+
+    body = await rejected_call_body(
+        removal(target="sensor.flow_probe", helper_type="min_max", confirm=True)
+    )
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert f"Config entry 'min_max:{entry_id}' not found" in body["error"]["message"]
+    assert "'template'" in body["error"]["suggestion"]
+    await removal(target="sensor.flow_probe", helper_type="template", confirm=True)
+    assert hass.config_entries.async_entries("template") == []
 
 
 async def test_the_area_is_applied_by_the_call_that_finishes_the_flow(

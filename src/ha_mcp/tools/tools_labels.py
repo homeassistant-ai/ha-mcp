@@ -23,6 +23,8 @@ from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
 from ..utils.registry_update_lock import registry_update_lock
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from .component_advice import install_hint_if_absent
+from .component_api import ask_core_tool
 from .component_registries import registry_list_rows
 from .core_refusals import raise_core_refusal
 from .helpers import (
@@ -34,6 +36,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .scene_checks import raise_problems
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import search_related
 
@@ -158,43 +161,26 @@ class LabelTools:
         return unique
 
     async def _require_areas_exist(self, area_ids: list[str]) -> None:
-        """Reject empty or unknown area IDs before creating/updating a label.
-
-        Home Assistant stores a dangling area_id nowhere here — the later
-        area-registry update would fail opaquely or no-op — so fail closed
-        up front. Empty strings are not the documented clear sentinel (that
-        is omitting ``areas``); they are invalid IDs. All IDs are checked
-        against one registry snapshot (not N sequential list calls), and every
-        unknown ID is reported at once so a caller fixing a multi-area call
-        does not need one round trip per typo.
-
-        The error is raised here rather than through the shared
-        ``_raise_if_unknown_area`` helper because that one speaks for tools
-        with a single ``area_id`` parameter and suggests ``area_id=""`` to
-        clear it — advice this tool has no parameter for.
-        """
-        unique = self._unique_area_ids(area_ids)
-        areas = await self._list_area_registry(context={"areas": unique})
-        known: set[str] = {
-            area["area_id"]
-            for area in areas
-            if isinstance(area, dict) and isinstance(area.get("area_id"), str)
-        }
-        unknown = [area_id for area_id in unique if area_id not in known]
-        if unknown:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "areas contains area IDs that do not exist in the area "
-                    f"registry: {', '.join(repr(a) for a in unknown)}",
-                    context={"areas": unique, "unknown_area_ids": unknown},
-                    suggestions=[
-                        "Use ha_list_floors_areas() to list valid area IDs.",
-                        "Omit areas to leave area assignments unchanged.",
-                        f"Available area_ids: {sorted(known)}",
-                    ],
+        """Refuse empty area IDs, and have Core's own area tool refuse each
+        unknown one, before the label is written. Without the component nothing
+        is asked here: ``_add_label_to_one_area`` names an unknown area once the
+        label is written."""
+        problems: list[dict[str, Any]] = []
+        for area_id in self._unique_area_ids(area_ids):
+            try:
+                await ask_core_tool(
+                    self._client,
+                    "config__get_area_settings",
+                    {"area_id": area_id},
+                    "Failed to find the area",
+                    ["Use ha_list_floors_areas() to list valid area IDs."],
                 )
-            )
+            except ToolError as refusal:
+                problem = self._parsed_structured_error(refusal)
+                if problem is None:
+                    raise
+                problems.append(problem)
+        raise_problems(problems)
 
     async def _snapshot_areas_before_assign(self, area_ids: list[str]) -> None:
         """Best-effort pre-write snapshot of each target area (label restore
@@ -356,7 +342,10 @@ class LabelTools:
                 self._raise_area_label_assign_failure(
                     label_id=label_id,
                     area_id=area_id,
-                    message=f"area_id={area_id!r} does not exist in the area registry.",
+                    message=(
+                        f"area_id={area_id!r} does not exist in the area registry."
+                        f"{install_hint_if_absent(self._client)}"
+                    ),
                     assigned=assigned,
                 )
             current = _string_labels(area)

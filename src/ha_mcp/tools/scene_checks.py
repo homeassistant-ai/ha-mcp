@@ -19,14 +19,18 @@ from ..client.rest_client import (
 from ..errors import (
     ErrorCode,
     create_entity_not_found_error,
+    create_entity_unavailable_after_dispatch_error,
     create_error_response,
 )
-from ..policy.service_calls import hides_what_it_holds
 from .config_helpers.registry import validate_registry_ids
-from .helpers import raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    raise_tool_error,
+    tool_error_code,
+    tool_error_from_response,
+)
 from .no_component import no_component_only
 from .service_calls import ServiceCall, send_service_call, service_call_reply
-from .util_helpers import is_single_entity_target
 
 # How long to wait for the scene's activation state once Core has answered. Most
 # scenes write it before they apply; some (KNX) only once the device reports.
@@ -151,7 +155,7 @@ def raise_problems(problems: list[dict[str, Any]]) -> None:
             }
             for p in problems
         ]
-        error = {**errors[0], "suggestions": suggestions}
+        error = {**errors[0], "suggestions": list(dict.fromkeys(suggestions))}
         error["message"] = "; ".join(e["message"] for e in errors)
         first = {**first, "error": error, "problems": listed}
     raise_tool_error(first)
@@ -221,20 +225,22 @@ async def _restored(client: Any, entity_id: str) -> bool:
 
 async def turn_on_scene(client: Any, entity_id: str) -> list[str]:
     """Activate the scene with Core's own action tool and return its warnings.
-    Core answers success for a scene it does not have or cannot reach; its
-    target resolution and events show both, and either raises.
 
-    Core's tool renders a template and splits a list, and a tool policy judges
-    the ``scene_id`` as written, so only one literal id is sent."""
-    if hides_what_it_holds(entity_id) or not is_single_entity_target(entity_id):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "scene_id takes one scene by its literal id to activate it, not a "
-                "template or a list; nothing was activated",
-                suggestions=["Call once per scene"],
-                context={"scene_id": entity_id},
-            )
+    That tool renders a template, splits a list and answers success for a scene
+    it does not have, while a tool policy judges the ``scene_id`` as written. So
+    Core is asked for the state first: it has one only under a literal id."""
+    step = (
+        "If it is disabled, enable it with "
+        f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
+    )
+    try:
+        await client.get_entity_state(entity_id)
+    except HomeAssistantAPIError as refusal:
+        find = [step, "Otherwise find the scene's entity_id with ha_search"]
+        exception_to_structured_error(
+            refusal,
+            context={"action": "activate", "entity_id": entity_id},
+            suggestions=find if refusal.status_code == 404 else None,
         )
     call = ServiceCall("scene", "turn_on", entity_id=entity_id, confirm=True)
     seen = await send_service_call(client, call, timeout=_SCENE_WRITE_S)
@@ -242,9 +248,16 @@ async def turn_on_scene(client: Any, entity_id: str) -> list[str]:
         await refuse_unactivatable_scene(client, entity_id)
         await client.call_service("scene", "turn_on", {"entity_id": entity_id})
         return []
-    if seen.get("ok"):
-        await _refuse_skipped_scene(client, entity_id, seen)
-    service_call_reply(call, seen, lambda states, _targets: (states, []))
+    try:
+        service_call_reply(call, seen, lambda states, _targets: (states, []))
+        if seen["not_applicable"]:  # only a restored state, no scene behind it
+            raise_tool_error(create_entity_unavailable_after_dispatch_error(entity_id))
+        if not seen["targets"]:  # a hidden scene, which the call left out
+            raise_tool_error(create_entity_not_found_error(entity_id))
+    except ToolError as refused:
+        if tool_error_code(refused) == ErrorCode.ENTITY_UNAVAILABLE:
+            raise await _with_next_step(client, entity_id, refused) from None
+        raise
     if not seen["unconfirmed"]:
         return []
     warning = (
@@ -254,38 +267,18 @@ async def turn_on_scene(client: Any, entity_id: str) -> list[str]:
     return [warning]
 
 
-async def _refuse_skipped_scene(
-    client: Any, entity_id: str, seen: dict[str, Any]
-) -> None:
-    """Raise when Core's answer shows it ran no scene: the entity only has a
-    restored state, is unavailable, or is not there (disabled or hidden too)."""
-    states = {state["entity_id"]: state["state"] for state in seen["states"]}
-    if seen["not_applicable"] or (
-        seen["unconfirmed"] and states.get(entity_id) == "unavailable"
-    ):
-        restored = await _restored(client, entity_id)
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.ENTITY_UNAVAILABLE,
-                f"Scene {entity_id} is unavailable, so nothing was activated",
-                context={"entity_id": entity_id},
-                suggestions=[
-                    leftover_step(entity_id)
-                    if restored
-                    else "Retry once the integration that provides the scene is available"
-                ],
-            )
-        )
-    if not seen["targets"]:
-        missing = create_entity_not_found_error(entity_id)
-        step = (
-            "If it is disabled, enable it with "
-            f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
-        )
-        error = missing["error"]
-        error["suggestions"] = [step, *error["suggestions"]]
-        error["suggestion"] = step
-        raise_tool_error(missing)
+async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> ToolError:
+    """``refused`` with what to do about this unavailable scene first."""
+    body = json.loads(str(refused))
+    step = (
+        leftover_step(entity_id)
+        if await _restored(client, entity_id)
+        else "Retry once the integration that provides the scene is available"
+    )
+    error = body["error"]
+    error["suggestions"] = [step, *error["suggestions"]]
+    error["suggestion"] = step
+    return tool_error_from_response(body)
 
 
 def not_one_scene_warnings(config: dict[str, Any], storage_key: str) -> list[str]:

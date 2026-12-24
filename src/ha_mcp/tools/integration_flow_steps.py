@@ -36,8 +36,8 @@ from .component_api import (
 from .component_flow import flow_outline, steps_after
 from .config_entry_flow import (
     _reject_redaction_sentinels,
-    config_entry_of_domain,
     refuse_component_entry,
+    require_entry_domain,
 )
 from .config_entry_flow_errors import (
     auth_caused,
@@ -154,7 +154,7 @@ class _ComponentRoute:
             )
         return await self._write(
             "start",
-            domain=target.domain if target.kind == "config" else None,
+            domain=target.domain,
             entry_id=None if target.kind == "config" else target.entry_id,
             subentry_type=target.subentry_type,
             subentry_id=target.subentry_id,
@@ -162,7 +162,8 @@ class _ComponentRoute:
 
     async def inspect(self, flow_id: str) -> FlowOutcome:
         await self.check(flow_id)
-        return _outcome(await self._call("continue", flow_id=flow_id))
+        domain = self._target.domain
+        return _outcome(await self._call("continue", domain=domain, flow_id=flow_id))
 
     async def answer(
         self,
@@ -173,6 +174,7 @@ class _ComponentRoute:
     ) -> FlowOutcome:
         return await self._write(
             "continue",
+            domain=self._target.domain,
             flow_id=flow_id,
             user_input=user_input,
             next_step_id=next_step_id,
@@ -188,7 +190,7 @@ class _ComponentRoute:
             raise_not_opened(self._target, flow_id, unreadable=False)
 
     async def abort(self, flow_id: str) -> None:
-        await self._call("abort", flow_id=flow_id)
+        await self._call("abort", domain=self._target.domain, flow_id=flow_id)
 
 
 def _outcome(reply: dict[str, Any]) -> FlowOutcome:
@@ -485,13 +487,14 @@ def unsent_answers_warning(unsent: int) -> str:
 
 
 async def _entry(
-    client: Any, entry_id: str, action: str, expected_domain: str | None = None
+    client: Any, entry_id: str, action: str, domain: str | None = None
 ) -> dict[str, Any]:
-    entry = await config_entry_of_domain(client, entry_id, expected_domain)
+    entry: dict[str, Any] = await client.get_config_entry(entry_id)
     refuse_component_entry(entry.get("domain"), action=action, entry_id=entry_id)
     if not component_supports(await get_component_caps(client, strict=True)):
-        # Core's REST endpoints start the flow; its flow tools refuse it.
+        # Core's REST endpoints start the flow; its flow tools refuse both.
         refuse_ignored_entry(entry, action=action, entry_id=entry_id)
+        await require_entry_domain(client, entry, domain)
     return entry
 
 
@@ -502,12 +505,14 @@ def _text(value: Any) -> str | None:
 async def options_target(
     client: Any, entry_id: str, expected_domain: str | None = None
 ) -> FlowTarget:
-    """The entry's options flow, refused for an entry this tool must not edit
-    and, with ``expected_domain``, for an entry of another domain."""
+    """The entry's options flow, refused for an entry this tool must not edit.
+    With the component, ``expected_domain`` goes into the target, and Core's flow
+    tool refuses an entry of another domain at the first call for it; without
+    it, such an entry is refused here."""
     entry = await _entry(client, entry_id, "change the options of", expected_domain)
     return FlowTarget(
         "options",
-        _text(entry.get("domain")),
+        expected_domain or _text(entry.get("domain")),
         entry_id,
         title=_text(entry.get("title")),
     )

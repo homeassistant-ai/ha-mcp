@@ -438,9 +438,9 @@ def create_entity_not_found_error(
 def create_entity_unavailable_after_dispatch_error(entity_id: str) -> dict[str, Any]:
     """Create an ENTITY_UNAVAILABLE error for a target whose command already dispatched.
 
-    Distinct from a bare "unavailable" report: by the time this fires, the
-    confirmation wait has already lapsed, which only happens AFTER the
-    service call reached Home Assistant. The caller must not read this as
+    Distinct from a bare "unavailable" report: this fires only AFTER the service
+    call reached Home Assistant, once the confirmation wait has lapsed or, for a
+    scene, once Home Assistant left it out. The caller must not read this as
     "the command never went out" and blindly retry a non-idempotent service
     (e.g. ``toggle``) — that would double-apply a write that may have already
     landed. ``context["dispatched"]`` makes that explicit for a caller that
@@ -451,8 +451,8 @@ def create_entity_unavailable_after_dispatch_error(entity_id: str) -> dict[str, 
         f"Entity '{entity_id}' exists but is currently unavailable",
         details=(
             f"The service call for '{entity_id}' was already dispatched to Home "
-            "Assistant -- it may have taken effect even though the entity's "
-            "state could not be confirmed within the timeout."
+            "Assistant, which skips an entity it cannot reach. If the entity "
+            "became unavailable only after that, the call may have taken effect."
         ),
         suggestions=[
             "The command was already sent -- check the entity's current state "

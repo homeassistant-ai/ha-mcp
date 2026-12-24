@@ -25,6 +25,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_blueprints import BlueprintTools
 
 from .._component_frames import dropped, pooled
+from .._switched_states import set_up_call_action
 from .._tool_errors import rejected_call_body
 from ._blueprint_actions_core import (
     BEDTIME,
@@ -378,7 +379,7 @@ async def test_delete_requires_confirm(
 async def test_delete_not_found(
     hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
 ) -> None:
-    """The existence pre-check names what is installed instead."""
+    """A path Core does not list is refused before its delete command."""
     await set_up_core(hass, {"automation/other/thing.yaml": MOTION})
 
     body = await rejected_call_body(
@@ -388,7 +389,6 @@ async def test_delete_not_found(
     )
 
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-    assert body["available_blueprints"] == ["other/thing.yaml"]
     assert frames(sent, "blueprint/delete") == []
 
 
@@ -589,6 +589,7 @@ async def test_confirmed_delete_snapshots_the_path_as_given(
     verbatim, and the tool refuses a path that is not one, so the capture keys
     on exactly what the caller passed."""
     await set_up_core(hass, {f"automation/{PATH}": MOTION})
+    await set_up_call_action(hass)
     manager = enable_auto_backup(monkeypatch, tmp_path, component_core_client)
 
     with patch.object(manager, "maybe_snapshot", wraps=manager.maybe_snapshot) as spy:

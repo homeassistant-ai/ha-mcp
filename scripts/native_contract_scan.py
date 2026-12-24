@@ -21,9 +21,10 @@ them fail.
   (``create_validation_error``, or an ``ErrorCode`` among ``REFUSAL_CODES``),
   before or instead of Core's answer.
 - ``judged-read``: an ``if`` that compares the input with something the
-  function read (a value from an ``await``) and then refuses it, itself or
-  through a function of the same file: the verdict is the server's even though
-  the list is Core's. It is keyed by the ``if`` test, or by the comparison that
+  function read (a value from an ``await``, but for a plain function handed
+  neither a client nor ``hass``) and then refuses it, itself or through a
+  function of the same file: the verdict is the server's even though the list
+  is Core's. It is keyed by the ``if`` test, or by the comparison that
   a name in the test holds, apart from the refusal. A refusal after an ``if``
   that returned is not matched.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
@@ -418,16 +419,32 @@ def _assigned(function: ast.AST) -> list[tuple[set[str], ast.expr]]:
     ]
 
 
+def _reads(node: ast.AST) -> bool:
+    """Whether ``node`` awaits something Home Assistant may have answered: any
+    call but one of a plain function that is handed neither a client nor
+    ``hass``."""
+    for awaited in (n.value for n in ast.walk(node) if isinstance(n, ast.Await)):
+        if not (isinstance(awaited, ast.Call) and isinstance(awaited.func, ast.Name)):
+            return True
+        given = [*awaited.args, *(k.value for k in awaited.keywords)]
+        if any(
+            "client" in _decorator_name(a) or _decorator_name(a).endswith("hass")
+            for a in given
+        ):
+            return True
+    return False
+
+
 def _read_names(function: ast.AST) -> set[str]:
-    """The names in ``function`` that hold an awaited value or come from one."""
+    """The names in ``function`` that hold something read from Home Assistant or
+    come from it."""
     values = _assigned(function)
     read: set[str] = set()
     while True:
         found = {
             name
             for targets, value in values
-            if _names(value) & read
-            or any(isinstance(n, ast.Await) for n in ast.walk(value))
+            if _names(value) & read or _reads(value)
             for name in targets
         }
         if found <= read:
@@ -444,8 +461,8 @@ def _against_read(node: ast.AST, read: set[str]) -> bool:
         # "x is None" beside another such test only counts the parameters given.
         operands = (test.left, *test.comparators)
         sides = [set() if isinstance(o, ast.Compare) else _inputs(o) for o in operands]
-        # A side that awaits is read as a whole, whatever it is called with.
-        awaits = [any(isinstance(n, ast.Await) for n in ast.walk(o)) for o in operands]
+        # A side that reads counts as a whole: the names in its call are no inputs.
+        awaits = [_reads(operand) for operand in operands]
         for index, operator in enumerate(test.ops):
             if isinstance(operator, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) and any(
                 (awaits[one] or sides[one] & read)

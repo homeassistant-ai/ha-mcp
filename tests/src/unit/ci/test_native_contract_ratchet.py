@@ -176,6 +176,15 @@ _JUDGED_BY_CORE = (
                 "if kind in known:\n        return\n    else:",
             )
         ),
+        *(
+            (
+                "judged-read",
+                _JUDGED.format(judged="if kind not in known:").replace(
+                    "client.kinds()", f"load({handed})"
+                ),
+            )
+            for handed in ("client", "self._client", "hass", "self.hass")
+        ),
         (
             "judged-read",
             (
@@ -219,6 +228,10 @@ _JUDGED_BY_CORE = (
         "listed-first",
         "awaited-in-the-test",
         "refused-in-else",
+        "handed-a-client",
+        "handed-the-tools-client",
+        "handed-hass",
+        "handed-the-tools-hass",
         "refused-directly",
         "dict",
         "dict-list",
@@ -324,6 +337,9 @@ def test_single_core_value_literal_is_found(
         _JUDGED.format(judged="if kind in known:").replace(
             "        refuse(kind)", "        client.refuse(kind)"
         ),
+        _JUDGED.format(judged="if kind not in known:").replace(
+            "client.kinds()", "load(manager)"
+        ),
     ],
     ids=[
         "own-literal",
@@ -332,6 +348,7 @@ def test_single_core_value_literal_is_found(
         "cores-verdict",
         "constant",
         "another-objects-method",
+        "handed-neither",
     ],
 )
 def test_own_words_and_python_lists_are_not_findings(
