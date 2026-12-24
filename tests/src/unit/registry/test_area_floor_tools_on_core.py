@@ -214,6 +214,7 @@ async def test_updating_an_unknown_id_is_reported_as_not_found(
     )
 
     assert error["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert error["error"]["message"].endswith("'missing' not found: Unknown error")
     assert error[f"{kind}_id"] == "missing"
     assert error["ha_error_code"] == "unknown_error"
 

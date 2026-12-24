@@ -2036,11 +2036,6 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/entity_update_fields.py
   rule: refusal
-  symbol: check_sensor_options
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, verdict[''refusal''], context={''entity_id'': entity_id, ''options'': {''sensor'': sensor}})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
-- path: src/ha_mcp/tools/entity_update_fields.py
-  rule: refusal
   symbol: reject_use_device_name_without_device
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{entity_id} has no device, so there is no device name to follow'', context={''entity_id'': entity_id}, suggestions=["Pass name=''<text>'' to give the entity a custom name"])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
@@ -3741,11 +3736,6 @@ exceptions:
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_areas.py
   rule: result-prose
-  symbol: AreaTools._raise_if_unknown
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{kind.capitalize()} not found: {identifier}'', context={''kind'': kind, id_key: identifier, ''ha_error_code'': ''unknown_error''}, suggestions=[f''To create a new {kind}, omit id'', f''To update an existing {kind}, pass its exact {id_key} (list them with ha_list_floors_areas())''])'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_areas.py
-  rule: result-prose
   symbol: AreaTools._verify_area_labels_written
   expr: create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Area write succeeded but the returned entry does not contain the requested labels', context=self._label_verify_context(parsed_labels=parsed_labels, kind=kind, returned_id=returned_id, operation=operation, name=name, write_committed=True), suggestions=['The area write already committed; do not retry create.', 'Apply the labels on their own with ha_set_area_or_floor(' + f"kind='area', id={returned_id!r}, " + f'labels={parsed_labels!r}).', 'Verify the label IDs exist with ha_config_get_label() ' + '— Home Assistant drops unknown ones silently.'])
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
@@ -4604,11 +4594,6 @@ exceptions:
   symbol: EntityTools._apply_device_rename
   expr: '{''warnings'': [''Entity has no associated device — device rename skipped'']}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/tools_entities.py
-  rule: result-prose
-  symbol: EntityTools.ha_remove_entity
-  expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f"Entity ''{entity_id}'' not found in registry", context={''entity_id'': entity_id, ''ha_error_code'': ''not_found''}, suggestions=[''Use ha_search() to find valid entity IDs'', ''The entity may have already been removed''])'
-  reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/tools_filesystem.py
   rule: refusal
   symbol: FilesystemTools.ha_delete_file

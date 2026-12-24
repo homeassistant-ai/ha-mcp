@@ -791,7 +791,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            unread = await check_sensor_options(self._client, entity_id, parsed_options)
+            judged = await check_sensor_options(self._client, entity_id, parsed_options)
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -824,7 +824,7 @@ class EntityTools:
                 updates_made,
                 include_entity_entry=include_entity_entry,
             )
-            core_result |= await read_options_back(self._client, entity_id, unread)
+            core_result |= await read_options_back(self._client, entity_id, *judged)
 
             # Phase 5: Device rename
             device_rename_result: dict[str, Any] | None = None
@@ -1704,25 +1704,10 @@ class EntityTools:
             try:
                 notes = await remove_registry_entry(self._client, entity_id)
             except HomeAssistantCommandError as refusal:
-                if refusal.code == "not_found":
-                    raise_tool_error(
-                        create_error_response(
-                            ErrorCode.ENTITY_NOT_FOUND,
-                            f"Entity '{entity_id}' not found in registry",
-                            context={
-                                "entity_id": entity_id,
-                                "ha_error_code": "not_found",
-                            },
-                            suggestions=[
-                                "Use ha_search() to find valid entity IDs",
-                                "The entity may have already been removed",
-                            ],
-                        )
-                    )
-                raise_core_refusal(
+                raise_entity_refusal(
                     f"Failed to remove entity '{entity_id}'",
                     refusal,
-                    {"entity_id": entity_id},
+                    entity_id,
                     ["Check HA logs for details on why the removal was rejected"],
                 )
 

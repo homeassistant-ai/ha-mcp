@@ -396,8 +396,10 @@ class AreaTools:
             id_key = "floor_id"
         return message, result_key, id_key, operation, name
 
-    async def _raise_if_unknown(self, kind: str, identifier: str) -> None:
-        """Raise RESOURCE_NOT_FOUND when Core refused the update of an id it lacks.
+    async def _raise_if_unknown(
+        self, kind: str, identifier: str, refusal: HomeAssistantCommandError
+    ) -> None:
+        """Raise ``refusal`` as RESOURCE_NOT_FOUND when Core lacks the updated id.
 
         Core's update commands do not catch the ``KeyError`` for an unknown id,
         so that refusal is the "Unknown error" Core gives for every error they
@@ -412,23 +414,18 @@ class AreaTools:
             )
         if any(isinstance(r, dict) and r.get(id_key) == identifier for r in rows):
             return
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.RESOURCE_NOT_FOUND,
-                f"{kind.capitalize()} not found: {identifier}",
-                context={
-                    "kind": kind,
-                    id_key: identifier,
-                    "ha_error_code": "unknown_error",
-                },
-                suggestions=[
-                    f"To create a new {kind}, omit id",
-                    (
-                        f"To update an existing {kind}, pass its exact {id_key} "
-                        "(list them with ha_list_floors_areas())"
-                    ),
-                ],
-            )
+        raise_core_refusal(
+            f"{kind.capitalize()} {identifier!r} not found",
+            refusal,
+            {"kind": kind, id_key: identifier},
+            [
+                f"To create a new {kind}, omit id",
+                (
+                    f"To update an existing {kind}, pass its exact {id_key} "
+                    "(list them with ha_list_floors_areas())"
+                ),
+            ],
+            code=ErrorCode.RESOURCE_NOT_FOUND,
         )
 
     @staticmethod
@@ -807,7 +804,7 @@ class AreaTools:
             if id:
                 ctx[id_key] = id
                 if refusal.code == "unknown_error":
-                    await self._raise_if_unknown(kind, id)
+                    await self._raise_if_unknown(kind, id, refusal)
             raise_core_refusal(f"Failed to {operation} {kind}", refusal, context=ctx)
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error {operation} {kind} {name!r}: {e}")

@@ -505,6 +505,17 @@ class TestRemoveEntity:
 
         assert "permission denied" in error_of(exc_info)["message"].lower()
 
+    async def test_a_missing_entity_keeps_cores_answer(
+        self, tools: EntityTools
+    ) -> None:
+        with pytest.raises(ToolError) as exc_info:
+            await tools.ha_remove_entity(entity_id="sensor.missing")
+
+        body = error_body(exc_info)
+        assert body["error"]["code"] == "ENTITY_NOT_FOUND"
+        assert body["error"]["message"].endswith(": Entity not found")
+        assert body["ha_error_code"] == "not_found"
+
 
 class TestShowAsAndOptions:
     async def test_device_class_is_the_show_as_field_not_an_option(

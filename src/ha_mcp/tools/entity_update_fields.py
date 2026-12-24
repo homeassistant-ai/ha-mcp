@@ -50,37 +50,35 @@ async def automatic_entity_id(
 
 async def check_sensor_options(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
-) -> dict[str, dict[str, Any]]:
-    """Refuse what the check of Core's own settings tool refuses for a sensor;
-    the component runs it. Returns the options no check of Core's covered."""
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The options the check of Core's own settings tool did not pass, and what
+    it says against a sensor's; the component runs it. It stops no write:
+    ``config/entity_registry/update`` takes any option."""
     options = options or {}
     sensor = options.get("sensor")
     if not sensor:
-        return options
+        return options, []
     verdict = await ask_component(
         client, "sensor_option_check", entity_id=entity_id, options=sensor
     )
     if verdict is None:
-        return options
+        return options, []
     if verdict["refusal"]:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                verdict["refusal"],
-                context={"entity_id": entity_id, "options": {"sensor": sensor}},
-            )
-        )
+        return options, [f"Home Assistant's sensor option check: {verdict['refusal']}"]
     rest = {key: v for key, v in sensor.items() if key not in verdict["checked"]}
     others = {domain: v for domain, v in options.items() if domain != "sensor"}
-    return {**others, "sensor": rest} if rest else others
+    return ({**others, "sensor": rest} if rest else others), []
 
 
 async def read_options_back(
-    client: Any, entity_id: str, options: dict[str, dict[str, Any]]
+    client: Any,
+    entity_id: str,
+    options: dict[str, dict[str, Any]],
+    hints: list[str],
 ) -> dict[str, Any]:
     """What the entity's state says of stored options: ``options_not_applied``
     with what it shows instead, and ``options_not_checked`` for those it does
-    not show.
+    not show. ``hints`` are ``check_sensor_options``'s, kept as warnings.
 
     ``config/entity_registry/update`` stores any option, and the entity decides
     whether it can use one, such as a unit it cannot convert to. A state Core
@@ -94,10 +92,10 @@ async def read_options_back(
         shown = (await client.get_entity_state(entity_id))["attributes"]
     except HomeAssistantError as unread:
         what = "The options were stored, but reading what the entity shows failed"
-        return {"warnings": [failure_warning(what, unread)]}
+        return {"warnings": [*hints, failure_warning(what, unread)]}
     if shown.get("restored"):
         shown = {}
-    result: dict[str, Any] = {}
+    result: dict[str, Any] = {"warnings": hints} if hints else {}
     for domain, values in options.items():
         given = {key: value for key, value in values.items() if value is not None}
         if ignored := {

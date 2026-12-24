@@ -126,16 +126,28 @@ async def test_a_unit_the_entity_does_not_use_is_named_with_the_one_it_shows(
 
 
 @pytest.mark.usefixtures("targets")
-@pytest.mark.parametrize("core_client", ["core"], indirect=True)
-async def test_without_the_component_a_sensors_unused_unit_is_named_too(
+async def test_a_sensors_unused_unit_is_stored_with_cores_objection_beside_it(
     core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    request: pytest.FixtureRequest,
 ) -> None:
-    """With it, Core's own settings check refuses the unit before the write."""
+    """Core's update takes the unit; the component adds what the check of Core's
+    own settings tool says against it."""
+    options = {"unit_of_measurement": "kWh"}
+
     result = await EntityTools(core_client).ha_set_entity(
-        entity_id="sensor.target", options={"sensor": {"unit_of_measurement": "kWh"}}
+        entity_id="sensor.target", options={"sensor": options}
     )
 
     assert result["options_not_applied"] == {"sensor": {"unit_of_measurement": "°C"}}
+    # Core adds a sensor's suggested precision beside it.
+    stored = _options(entity_registry, "sensor.target")["sensor"]
+    assert options.items() <= stored.items()
+    assert result["entity_entry"]["options"]["sensor"] == options
+    hints = result.get("warnings", [])
+    assert ["Allowed units: " in hint for hint in hints] == (
+        [True] if "[component]" in request.node.name else []
+    )
 
 
 @pytest.mark.usefixtures("targets")

@@ -48,6 +48,16 @@ def _device(hass: HomeAssistant, domain: str, **kwargs: Any) -> dr.DeviceEntry:
     )
 
 
+async def test_the_device_of_an_unknown_entity_is_cores_refusal(
+    tools: RegistryTools,
+) -> None:
+    error = await rejected_call_body(tools.ha_get_device(entity_id="light.missing"))
+
+    assert error["error"]["code"] == "ENTITY_NOT_FOUND"
+    assert error["error"]["message"].endswith(": Entity not found")
+    assert error["ha_error_code"] == "not_found"
+
+
 async def test_summary_list_is_compact_and_full_keeps_cores_row(
     hass: HomeAssistant, tools: RegistryTools
 ) -> None:

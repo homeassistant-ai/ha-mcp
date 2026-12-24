@@ -18,7 +18,7 @@ from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_devices import device_list_rows, fetch_device_via_component
 from .config_helpers.registry import registry_refusal_hints, validate_registry_write_ids
-from .core_refusals import raise_core_refusal
+from .core_refusals import raise_core_refusal, raise_entity_refusal
 from .device_enrichment import (
     enrich_device_page,
     enrich_matter_diagnostics,
@@ -253,9 +253,9 @@ async def _resolve_device_id_for_entity(client: Any, entity_id: str) -> str:
     whole-registry dump) rather than scanning the full entity registry. HA refuses
     the read both for a genuinely unknown entity (error code
     ``not_found``) AND for a transient failure, so the two are told apart by the
-    structured error code: ``not_found`` (or a successful read with no device)
-    raises ENTITY_NOT_FOUND — the same contract the old full-map lookup produced —
-    while any OTHER failure falls back to the legacy whole-registry read so a WS
+    structured error code: ``not_found`` is raised on as Core's refusal, a
+    successful read with no device as ENTITY_NOT_FOUND, while any OTHER failure
+    falls back to the legacy whole-registry read so a WS
     hiccup never misreports a real entity as nonexistent.
     """
     try:
@@ -267,6 +267,7 @@ async def _resolve_device_id_for_entity(client: Any, entity_id: str) -> str:
     except HomeAssistantCommandError as refusal:
         if refusal.code != _ENTITY_NOT_FOUND_CODE:
             return await _resolve_device_id_via_legacy(client, entity_id)
+        raise_entity_refusal("Failed to look up the device", refusal, entity_id)
     raise_tool_error(
         create_error_response(
             ErrorCode.ENTITY_NOT_FOUND,
