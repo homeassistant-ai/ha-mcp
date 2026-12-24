@@ -98,7 +98,7 @@ async def repair_validation(
 ) -> dict[str, Any] | None:
     """Core's validation verdict from the repair issue it raises for a failed load."""
     try:
-        repairs = await read_or_warn(
+        repairs: dict[str, Any] = await read_or_warn(
             client.run_ws_command({"type": "repairs/list_issues"}),
             {"issues": []},
             warnings,
