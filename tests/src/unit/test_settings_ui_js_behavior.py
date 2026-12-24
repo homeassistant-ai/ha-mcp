@@ -3956,7 +3956,7 @@ class TestBetaBlockRendersAtBottom:
             )
             # Without a clean container slice we can't prove leakage —
             # but featuresBody is the only other plausible destination
-            # and renderFeatureFlags wipes both with .innerHTML = ''.
+            # of renderFeatureFlags.
             fb_match = re.search(
                 r'<tbody id="featuresBody">(.*?)</tbody>', result.dom, re.DOTALL
             )

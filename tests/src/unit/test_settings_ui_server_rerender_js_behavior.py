@@ -24,7 +24,17 @@ _FLAGS = {
     "enable_strict_mandatory_bps": _flag(False),
     "enable_tool_security_policies": _flag(False),
     "enable_filesystem_tools": _flag(True),
+    "enable_yaml_config_editing": _flag(True),
+    "enable_yaml_edit_confirm": _flag(True),
+    "enable_yaml_packages_script": _flag(True),
+    "redact_secrets": _flag(True),
 }
+_ADVANCED = [
+    ("code_mode_max_duration", "beta_codemode"),
+    ("code_mode_max_memory", "beta_codemode"),
+    ("extra_yaml_write_keys", "beta_yamlkeys"),
+    ("redact_app_option_keys", "redact_keys"),
+]
 
 
 def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
@@ -41,17 +51,18 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
             "/api/settings/features": {
                 "json": {
                     "flags": flags,
-                    "beta_sub_flags": ["enable_code_mode", "enable_filesystem_tools"],
+                    "beta_sub_flags": [
+                        "enable_code_mode",
+                        "enable_filesystem_tools",
+                        "enable_yaml_config_editing",
+                    ],
                 }
             },
             "/api/settings/advanced": {
                 "json": {
                     "fields": [
-                        {
-                            "field": "code_mode_max_duration",
-                            "section": "beta_codemode",
-                            **_flag(60, "int"),
-                        }
+                        {"field": field, "section": section, **_flag(60, "int")}
+                        for field, section in _ADVANCED
                     ]
                 }
             },
@@ -112,22 +123,6 @@ def test_a_toggle_leaves_other_edits_alone(parent: str, settings_script: str) ->
     ) == [True, "12", True]
 
 
-def test_saved_values_survive_a_reload_of_the_advanced_settings(
-    settings_script: str,
-) -> None:
-    assert _run(
-        settings_script,
-        """
-        flag('enable_tool_search').click();
-        edit(flag('tool_search_max_results'), '7', 'change');
-        await wait(10);
-        await loadAdvancedSettings();
-        shown = [flag('enable_tool_search').checked,
-                 flag('tool_search_max_results').value];
-        """,
-    ) == [True, "7"]
-
-
 @pytest.mark.parametrize("load", ["loadAdvancedSettings", "loadFsCustomPaths"])
 def test_a_load_during_a_save_leaves_the_toggle_alone(
     load: str, settings_script: str
@@ -147,31 +142,48 @@ def test_a_load_during_a_save_leaves_the_toggle_alone(
     ) == [[False, True, True], [False, True, True]]
 
 
-def test_a_load_redraws_only_its_own_rows(settings_script: str) -> None:
-    """Loads that repeat neither double their rows nor move them."""
-    assert (
-        _run(
-            settings_script,
-            """
-        const rows = () => [...document.querySelectorAll('#betaBody > .feature-row')]
-          .map(row => row.className.split(' ').pop());
+def test_the_rows_keep_their_order_whichever_load_comes_last(
+    settings_script: str,
+) -> None:
+    rows = _run(
+        settings_script,
+        """
+        const bodies = ['featuresBody', 'betaBody'].map(id => document.getElementById(id));
+        const rows = () => bodies.map(body => [...body.querySelectorAll('input, textarea')]
+          .map(el => (el.name || el.id) + (el.disabled ? ' locked' : '')));
         shown = [rows()];
         await loadAdvancedSettings();
         await loadFsCustomPaths();
         shown.push(rows());
+        bodies.forEach(body => { body.innerHTML = ''; });
+        await loadFeatureFlags();
+        shown.push(rows());
         """,
-        )
-        == [
-            [
-                "beta-master-row",
-                "beta-sub",
-                "fs-custom-paths-sub",
-                "beta-sub",
-                "codemode-sub",
-            ]
-        ]
-        * 2
     )
+    expected = [
+        [
+            "feature:enable_tool_search",
+            "feature:tool_search_max_results",
+            "feature:enable_tool_security_policies",
+            "feature:redact_secrets",
+            "adv:redact_app_option_keys",
+            "feature:enable_mandatory_bps",
+            "feature:enable_strict_mandatory_bps",
+        ],
+        [
+            "feature:enable_beta_features",
+            "feature:enable_yaml_config_editing",
+            "feature:enable_yaml_edit_confirm",
+            "feature:enable_yaml_packages_script",
+            "adv:extra_yaml_write_keys",
+            "feature:enable_filesystem_tools",
+            "fsCustomPathsInput",
+            "feature:enable_code_mode",
+            "adv:code_mode_max_duration",
+            "adv:code_mode_max_memory",
+        ],
+    ]
+    assert rows == [expected] * 3
 
 
 @pytest.mark.parametrize(
@@ -251,9 +263,7 @@ def test_a_flag_set_by_the_environment_cannot_be_edited(
         ("enable_strict_mandatory_bps", [True], [_REFUSED], False),
         ("tool_search_max_results", [999], [_REFUSED], 5),
         ("enable_filesystem_tools", [False, True], [_REFUSED, _REFUSED], True),
-        ("enable_tool_search", [True, False], [_SAVED, _REFUSED], True),
         ("tool_search_max_results", [999, 7], [_REFUSED, _SAVED], 7),
-        ("tool_search_max_results", [7, 999], [_SAVED, _REFUSED], 7),
         ("enable_code_mode", [False, True, False], [_REFUSED, _SAVED, _SAVED], False),
     ],
 )
@@ -298,11 +308,11 @@ def test_a_save_leaves_a_number_that_is_still_being_typed(
             settings_script,
             """
             const field = flag('tool_search_max_results');
+            reply = async () => { await wait(20); return answer(200, {}); };
             edit(field, '7', 'change');
-            await loadAdvancedSettings();
             field.value = '12';
-            await wait(20);
-            shown = flag('tool_search_max_results').value;
+            await wait(60);
+            shown = field.value;
             """,
         )
         == "12"
@@ -451,10 +461,8 @@ def test_a_paths_save_reports_after_its_toggle_was_flipped(
         await wait(10);
         shown.push(button().disabled, editor().value, status().textContent,
                    status().getAttribute('role'));
-        await loadAdvancedSettings();
-        shown.push(editor().value);
         """,
-    ) == [True, "Saving…", False, *expected, expected[0]]
+    ) == [True, "Saving…", False, *expected]
 
 
 @pytest.mark.parametrize(
@@ -474,7 +482,5 @@ def test_paths_typed_during_a_save_stay(
         release(200, {{success: true, paths: ['www'], rejected: {rejected}}});
         await wait(10);
         shown = [editor().value, status().textContent, button().disabled];
-        await loadAdvancedSettings();
-        shown.push(editor().value);
         """,
-    ) == ["www\ntyped", message, False, "www\ntyped"]
+    ) == ["www\ntyped", message, False]

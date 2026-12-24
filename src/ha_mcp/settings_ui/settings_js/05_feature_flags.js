@@ -219,10 +219,13 @@ function applyNestedLocks() {
     });
   });
   const note = document.getElementById('fsCustomPathsLock');
-  if (!note) return;
-  const locked = note.parentElement.classList.contains('dimmed');
-  note.previousElementSibling.classList.toggle('hidden', locked);
-  note.classList.toggle('hidden', !locked);
+  if (note) {
+    const locked = note.parentElement.classList.contains('dimmed');
+    note.previousElementSibling.classList.toggle('hidden', locked);
+    note.classList.toggle('hidden', !locked);
+  }
+  // What a row shows, and so what a search finds, depends on its lock.
+  applyServerSearch();
 }
 
 // Draws the panel once, when the flags arrive. Later loads redraw only their own
@@ -231,8 +234,6 @@ function renderFeatureFlags(flags) {
   _lastFeatureFlags = flags;
   const body = document.getElementById('featuresBody');
   const betaBody = document.getElementById('betaBody');
-  body.innerHTML = '';
-  if (betaBody) betaBody.innerHTML = '';
   // Render in the order FEATURE_META declares — gives consistent
   // grouping (Tool Search rows together, master then beta sub-rows
   // together) regardless of dict iteration order returned by the
@@ -391,7 +392,6 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
     input.type = 'checkbox';
     input.name = 'feature:' + fieldName;
     input.checked = !!f.value;
-    input.disabled = !f.editable;
     if (!f.editable) input.dataset.readonly = '';
     input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
     input.addEventListener('change', () => commitFeatureFlag(input, fieldName, input.checked));
@@ -496,7 +496,6 @@ function renderAdvancedSubSection(section, cssClass, gates) {
       inputEl.type = 'text';
       inputEl.value = String(f.value ?? '');
     }
-    inputEl.disabled = !f.editable;
     if (!f.editable) inputEl.dataset.readonly = '';
     inputEl.dataset.advField = f.field;
     inputEl.name = 'adv:' + f.field;
@@ -521,8 +520,8 @@ function renderAdvancedSubSection(section, cssClass, gates) {
 // The latest save per field.
 const _flagSaves = {};
 
-// Saves a change made in this panel. Saves of one field run one after another,
-// so an older one can never land or answer after a newer one. Afterwards the
+// Saves a change made in this panel. A save of the same field first waits until
+// the one before it has settled, so answers cannot overtake each other. Then the
 // control shows what the server holds, unless the user has changed it again.
 async function commitFeatureFlag(control, fieldName, value) {
   applyNestedLocks();
@@ -559,13 +558,17 @@ async function confirmFeatureFlag(fieldName, value) {
   _lastFeatureFlags[fieldName].value = held;
   if (held !== value) return false;
   // The write landed; only its answer was lost.
-  if (fieldName === 'enable_tool_security_policies') {
-    updateStatus(t('status.saved', {}, 'Saved.'), true);
-  } else {
+  reportFlagSaved(fieldName !== 'enable_tool_security_policies');
+  return {};
+}
+
+function reportFlagSaved(needsRestart) {
+  if (needsRestart) {
     updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
     markRestartRequired();
+  } else {
+    updateStatus(t('status.saved', {}, 'Saved.'), true);
   }
-  return {};
 }
 
 // Three-valued, because "did not succeed" and "did not happen" are not the
@@ -640,12 +643,7 @@ async function saveFeatureFlag(fieldName, value) {
   // banner. Same UX as the Tools tab. In standalone modes the restart
   // button is hidden (no supervisor to drive it) but the banner still
   // surfaces "restart required" as guidance.
-  if (data?.restart_required) {
-    updateStatus(t('status.saved_restart', {}, 'Saved. Restart required.'), true);
-    markRestartRequired();
-  } else {
-    updateStatus(t('status.saved', {}, 'Saved.'), true);
-  }
+  reportFlagSaved(data?.restart_required);
   // The other tabs save flags too, so the cache is kept here.
   if (_lastFeatureFlags[fieldName]) _lastFeatureFlags[fieldName].value = value;
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not

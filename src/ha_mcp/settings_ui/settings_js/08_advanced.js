@@ -43,8 +43,9 @@ async function loadAdvancedSettings() {
   }
   // Do NOT clear _advancedDirty here. This runs on the post-save reload;
   // clearing it would wipe edits the user made to OTHER fields while the save
-  // was in flight and reset their inputs to the server value — silent data loss. Pending edits are re-stamped onto
-  // the freshly-rendered inputs at the end of this function.
+  // was in flight and reset their inputs to the server value — silent data
+  // loss. Pending edits are re-stamped onto the freshly-rendered inputs at the
+  // end of this function.
   const bySection = {};
   _advancedFields.forEach(f => {
     (bySection[f.section] ||= []).push(f);
@@ -74,7 +75,7 @@ async function loadAdvancedSettings() {
   });
 }
 
-// The text a row shows: without a hidden editor or note and the unchosen options.
+// The text a row shows, without its dropdowns and a hidden editor or note.
 function shownText(row) {
   const shown = row.cloneNode(true);
   shown.querySelectorAll('.hidden, select').forEach(el => el.remove());

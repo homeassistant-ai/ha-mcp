@@ -206,6 +206,23 @@ def test_paths_that_failed_to_load_are_filtered_while_locked() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("query", "beta_on"),
+    [("fuzzy", False), ("save paths", True), ("above to edit", False)],
+    ids=["load-error", "editor", "lock-note"],
+)
+def test_the_search_follows_a_toggle_that_locks_rows(query: str, beta_on: bool) -> None:
+    toggle = (
+        "document.querySelector('[name=\"feature:enable_beta_features\"]').click();"
+    )
+    search = f"search('{query}');"
+    failed = {"/api/settings/fs-custom-paths": {"status": 500, "json": {}}}
+    fetches = failed if query == "fuzzy" else {}
+    toggled = _visible(search + toggle, beta_on=beta_on, fetches=fetches)
+    assert toggled == _visible(search, beta_on=not beta_on, fetches=fetches)
+    assert toggled != _visible(search, beta_on=beta_on, fetches=fetches)
+
+
 @pytest.mark.parametrize(("beta_on", "found"), [(True, True), (False, False)])
 def test_the_hidden_paths_editor_is_not_searched(beta_on: bool, found: bool) -> None:
     shown = _visible("search('save paths');", beta_on=beta_on)
