@@ -64,6 +64,7 @@ def _visible(
             "/api/settings/oauth-callbacks": {
                 "json": {"available": True, "applies": True, "allowlist": []}
             },
+            "/api/settings/fs-custom-paths": {"json": {"available": True, "paths": []}},
             **(fetches or {}),
         },
         invoke="""
@@ -162,6 +163,49 @@ def test_a_failed_load_stays_visible_under_a_search() -> None:
         "Advanced settings unavailable (HTTP 500).",
     ]
     assert _visible("search('fuzzy');", fetches=fetches) == errors
+
+
+@pytest.mark.parametrize(
+    ("route", "expected"),
+    [
+        (
+            "oauth-callbacks",
+            [
+                "Search & matching",
+                "Fuzzy-search threshold",
+                "Remote access",
+                "Allowed OAuth callback URLs",
+            ],
+        ),
+        (
+            "fs-custom-paths",
+            [
+                "Beta features (dangerous)",
+                "Enable beta features (master)",
+                "Enable filesystem tools (beta)",
+                "Custom filesystem paths (advanced)",
+                "Search & matching",
+                "Fuzzy-search threshold",
+            ],
+        ),
+    ],
+)
+@pytest.mark.parametrize("failure", [{"status": 500, "json": {}}, {"throw": "offline"}])
+def test_a_list_that_failed_to_load_stays_visible_under_a_search(
+    route: str, expected: list[str], failure: dict
+) -> None:
+    shown = _visible("search('fuzzy');", fetches={f"/api/settings/{route}": failure})
+    assert sorted(shown) == sorted(expected)
+
+
+def test_paths_that_are_unavailable_by_design_are_filtered() -> None:
+    unavailable = {"json": {"available": False, "reason": "not installed"}}
+    fetches = {"/api/settings/fs-custom-paths": unavailable}
+    assert "Custom filesystem paths (advanced)" in _visible("", fetches=fetches)
+    assert _visible("search('fuzzy');", fetches=fetches) == [
+        "Search & matching",
+        "Fuzzy-search threshold",
+    ]
 
 
 def test_a_load_that_fails_after_typing_shows_its_error() -> None:

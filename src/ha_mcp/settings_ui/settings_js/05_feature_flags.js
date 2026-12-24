@@ -305,17 +305,7 @@ function renderFeatureFlags(flags) {
         //
         // The other parents with nested rows re-render the same way, so
         // their sub-rows dim/undim immediately.
-        if (
-          (isMaster || PARENTS_WITH_SUB_ROWS.has(fieldName)) &&
-          _lastFeatureFlags[fieldName]
-        ) {
-          _lastFeatureFlags[fieldName] = {
-            ..._lastFeatureFlags[fieldName],
-            value: input.checked,
-          };
-          renderFeatureFlags(_lastFeatureFlags);
-        }
-        saveFeatureFlag(fieldName, input.checked).then(saved => {
+        commitFeatureFlag(fieldName, input.checked).then(saved => {
           // It applies right away, so the other tabs have to follow it.
           if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
         });
@@ -336,7 +326,7 @@ function renderFeatureFlags(flags) {
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         const parsed = parseInt(input.value, 10);
-        if (Number.isFinite(parsed)) saveFeatureFlag(fieldName, parsed);
+        if (Number.isFinite(parsed)) commitFeatureFlag(fieldName, parsed);
       });
       control.appendChild(input);
     }
@@ -403,8 +393,7 @@ function renderFeatureFlags(flags) {
 // Shared renderer for bool sub-flag rows nested under a parent toggle
 // (yaml-packages under enable_yaml_config_editing, strict mode under
 // enable_mandatory_bps). Each row is a checkbox+slider whose change
-// handler syncs _lastFeatureFlags and POSTs via saveFeatureFlag, dimmed
-// + input-disabled when ``lockedByGate`` is true. Callers precompute
+// handler saves via commitFeatureFlag, dimmed + input-disabled when ``lockedByGate`` is true. Callers precompute
 // lockedByGate from whatever gates apply to their group (yaml-packages:
 // master beta AND parent; mandatory-bps: parent only) and pass the CSS
 // class that carries the group's indent/guide-bar depth. The number/text
@@ -450,19 +439,7 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
     input.checked = !!f.value;
     input.disabled = !f.editable || lockedByGate;
     input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
-    input.addEventListener('change', () => {
-      // Keep the cached flag value in sync (parity with the parent/master
-      // row handlers) so a later parent flip — which re-renders from
-      // _lastFeatureFlags — reflects this sub-row's current state rather
-      // than a stale value.
-      if (_lastFeatureFlags[fieldName]) {
-        _lastFeatureFlags[fieldName] = {
-          ..._lastFeatureFlags[fieldName],
-          value: input.checked,
-        };
-      }
-      saveFeatureFlag(fieldName, input.checked);
-    });
+    input.addEventListener('change', () => commitFeatureFlag(fieldName, input.checked));
     const slider = document.createElement('span');
     slider.className = 'slider';
     label.appendChild(input);
@@ -482,7 +459,9 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
 // They save through commitAdvancedEdit rather than saveFeatureFlag, which is
 // why renderSubFlagRows (checkbox-only) cannot serve them.
 function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
-  const cmRows = (_advancedFields || []).filter(x => x.section === section);
+  // An edit that is not saved yet wins over the loaded value.
+  const cmRows = (_advancedFields || []).filter(x => x.section === section)
+    .map(x => (x.field in _advancedDirty ? {...x, value: _advancedDirty[x.field]} : x));
   cmRows.forEach(f => {
     const meta = localizeMeta('advanced', f.field, {});
     const row = document.createElement('div');
@@ -568,6 +547,30 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
   });
 }
 
+function cacheFeatureFlag(fieldName, value) {
+  const cached = _lastFeatureFlags[fieldName];
+  if (cached) _lastFeatureFlags[fieldName] = {...cached, value};
+}
+
+// Saves a change made in this panel and keeps the cache the panel re-renders
+// from in step with it. A refused change goes back to the previous value; after
+// an ambiguous one the server is asked which value it holds.
+async function commitFeatureFlag(fieldName, value) {
+  const previous = _lastFeatureFlags[fieldName].value;
+  cacheFeatureFlag(fieldName, value);
+  if (fieldName === 'enable_beta_features' || PARENTS_WITH_SUB_ROWS.has(fieldName)) {
+    renderFeatureFlags(_lastFeatureFlags);
+  }
+  const saved = await saveFeatureFlag(fieldName, value);
+  if (saved === false) {
+    cacheFeatureFlag(fieldName, previous);
+    renderFeatureFlags(_lastFeatureFlags);
+  } else if (saved === null) {
+    await loadFeatureFlags();
+  }
+  return saved;
+}
+
 // Three-valued, because "did not succeed" and "did not happen" are not the
 // same thing and the toggle handlers have to tell them apart:
 //
@@ -646,6 +649,8 @@ async function saveFeatureFlag(fieldName, value) {
   } else {
     updateStatus(t('status.saved', {}, 'Saved.'), true);
   }
+  // The other tabs save flags too; this panel must not re-render the old value.
+  cacheFeatureFlag(fieldName, value);
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what
   // it persisted — which a caller can fall back on when the follow-up
