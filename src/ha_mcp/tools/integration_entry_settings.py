@@ -186,7 +186,7 @@ async def update_subentry(
         )
     warnings: list[str] = []
     try:
-        rows = await read_or_warn(
+        rows: list[dict[str, Any]] = await read_or_warn(
             client.list_config_subentries(entry_id),
             [],
             warnings,
