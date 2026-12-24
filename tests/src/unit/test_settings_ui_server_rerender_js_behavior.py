@@ -878,6 +878,31 @@ def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -
     )
 
 
+def test_an_older_read_does_not_undo_what_a_newer_one_showed(
+    settings_script: str,
+) -> None:
+    """The master is saved in between; its nested toggle has no save of its own."""
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        held.enable_beta_features.value = false;
+        held.enable_code_mode.value = false;
+        await redraw();
+        slow = 40;
+        const older = loadPolicyState();
+        slow = 0;
+        held.enable_code_mode.value = true;
+        flag('enable_beta_features').click();
+        await wait(20);
+        const look = () => [flag('enable_code_mode').checked, duration().disabled];
+        shown = [look()];
+        await older;
+        shown.push(look());
+        """,
+    ) == [[True, False], [True, False]]
+
+
 def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
     settings_script: str,
 ) -> None:
