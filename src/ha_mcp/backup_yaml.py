@@ -146,9 +146,8 @@ async def _list_legacy(client: Any) -> tuple[list[dict[str, Any]], str | None]:
     ``HomeAssistantError`` or any ``ToolError`` out of
     ``call_mcp_tools_service`` (all its caller-token gates included) lands
     here (also logged at debug), so the edits ``list`` still works and the
-    caller can surface the degradation as a warning. A ``success: False``
-    service response degrades silently. Genuine programming errors
-    propagate.
+    caller can surface the degradation as a warning. So does the ``error``
+    of a ``success: False`` reply, which the component logged. Genuine programming errors propagate.
     """
     try:
         result = await call_mcp_tools_service(client, "list_legacy_backups", {})
@@ -159,7 +158,7 @@ async def _list_legacy(client: Any) -> tuple[list[dict[str, Any]], str | None]:
         return [], None
     result = unwrap_service_response(result)
     if not result.get("success", False):
-        return [], None
+        return [], str(result.get("error") or "the component could not list them")
     backups = result.get("backups")
     return (backups, None) if isinstance(backups, list) else ([], None)
 
