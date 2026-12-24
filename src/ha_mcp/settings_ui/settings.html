@@ -286,7 +286,6 @@
 
   <section id="settingsTransfer" aria-labelledby="transferTitle" hidden>
     <h2 id="transferTitle" class="adv-section-title" data-i18n="transfer.title">Export and import HA-MCP settings</h2>
-    <p class="feature-help" data-i18n="transfer.help">Move your server settings, tool choices, security policy, entity visibility and backup options between HA-MCP installations. The destination keeps its Home Assistant access token and Access switch. Cloud providers may assign a different public URL.</p>
     <div class="ha-alert ha-alert-warning" role="note" id="transferSecrets">
       <svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/>
@@ -300,6 +299,7 @@
       <button type="button" id="transferImport" class="adv-save-btn" disabled data-i18n="transfer.import">Import settings</button>
     </div>
     <p id="transferStatus" class="feature-help" role="status" aria-live="polite"></p>
+    <p class="feature-help" data-i18n="transfer.help">Move your server settings, tool choices, security policy, entity visibility and backup options between HA-MCP installations. The destination keeps its Home Assistant access token and Access switch. Cloud providers may assign a different public URL.</p>
   </section>
 
   <!-- Advanced settings sections. The "Connection
@@ -480,15 +480,15 @@
           notification with Approve and Deny buttons; the FAQ has a
           ready-made example. Needs a PIN before it can be switched on.
         </div>
-        <div class="feature-help">
-          <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/FAQ.md#approving-or-denying-from-a-notification-instead-of-the-settings-tab" target="_blank" rel="noopener noreferrer" data-i18n="policies.global.event_decisions.faq_link">Notification recipe in the FAQ</a>
-        </div>
       </div>
       <div class="feature-control">
         <label class="switch">
           <input type="checkbox" id="policy-event-decisions-toggle" aria-labelledby="policy-event-decisions-label">
           <span class="slider"></span>
         </label>
+      </div>
+      <div class="feature-help">
+        <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/FAQ.md#approving-or-denying-from-a-notification-instead-of-the-settings-tab" target="_blank" rel="noopener noreferrer" data-i18n="policies.global.event_decisions.faq_link">Notification recipe in the FAQ</a>
       </div>
     </div>
     <div class="ha-alert ha-alert-warning" role="note">
@@ -578,8 +578,6 @@
     only.</p>
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="accessibility.theme.title">Theme</h2>
-    <p class="a11y-section-help" data-i18n="accessibility.theme.help">One-click color schemes. Auto, the default, follows
-      your OS preference and flips live when it changes.</p>
     <fieldset class="a11y-options">
       <legend class="visually-hidden" data-i18n="accessibility.theme.preset">Theme preset</legend>
       <label class="a11y-option"><input type="radio" name="a11y-preset" value="dark"> <span class="a11y-preset-chip" data-chip="dark" aria-hidden="true">Aa</span> <span data-i18n="theme.dark">Dark</span></label>
@@ -589,10 +587,11 @@
       <label class="a11y-option"><input type="radio" name="a11y-preset" value="gray"> <span class="a11y-preset-chip" data-chip="gray" aria-hidden="true">Aa</span> <span data-i18n="accessibility.theme.gray">Gray</span></label>
       <label class="a11y-option"><input type="radio" name="a11y-preset" value="contrast"> <span class="a11y-preset-chip" data-chip="contrast" aria-hidden="true">Aa</span> <span data-i18n="accessibility.theme.contrast">High Contrast</span></label>
     </fieldset>
+    <p class="a11y-section-help" data-i18n="accessibility.theme.help">One-click color schemes. Auto, the default, follows
+      your OS preference and flips live when it changes.</p>
   </section>
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="accessibility.text_size.title">Text size</h2>
-    <p class="a11y-section-help" data-i18n="accessibility.text_size.help">Scales the root font size. Browser zoom (Ctrl/Cmd +) still works on top of this.</p>
     <fieldset class="a11y-options">
       <legend class="visually-hidden" data-i18n="accessibility.text_size.title">Text size</legend>
       <label class="a11y-option"><input type="radio" name="a11y-font-size" value="100"> 100%</label>
@@ -600,11 +599,10 @@
       <label class="a11y-option"><input type="radio" name="a11y-font-size" value="130"> 130%</label>
       <label class="a11y-option"><input type="radio" name="a11y-font-size" value="150"> 150%</label>
     </fieldset>
+    <p class="a11y-section-help" data-i18n="accessibility.text_size.help">Scales the root font size. Browser zoom (Ctrl/Cmd +) still works on top of this.</p>
   </section>
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="accessibility.colors.title">Custom colors</h2>
-    <p class="a11y-section-help" data-i18n="accessibility.colors.help">Pick your own colors on top of the selected theme. Each swatch
-      opens your system's visual color picker.</p>
     <div class="a11y-swatches">
       <label class="a11y-swatch"><span data-i18n="accessibility.colors.background">Background</span> <input type="color" id="a11y-custom-bg" data-custom="bg"></label>
       <label class="a11y-swatch"><span data-i18n="accessibility.colors.text">Text</span> <input type="color" id="a11y-custom-text" data-custom="text"></label>
@@ -614,6 +612,8 @@
       The chosen background and text colors fall below a 4.5:1 contrast
       ratio and may be hard to read together.</p>
     <button id="a11y-custom-clear" class="a11y-reset" type="button" style="margin-top:12px" data-i18n="accessibility.colors.clear">Clear custom colors</button>
+    <p class="a11y-section-help" data-i18n="accessibility.colors.help">Pick your own colors on top of the selected theme. Each swatch
+      opens your system's visual color picker.</p>
   </section>
   <section class="a11y-section">
     <button id="a11y-reset" class="restart-btn" type="button" data-i18n="accessibility.reset">Reset to defaults</button>
@@ -640,51 +640,51 @@
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.enforce.title">Enforce mode</h2>
-    <p class="a11y-section-help" data-i18n="visibility.enforce.help">Extends the filter from decluttering search and overview to every tool read except ha_report_issue by default. A direct read of a hidden entity returns &ldquo;not found&rdquo;, and a content read that would surface one is refused. The report-tool exception is controlled below. Best-effort concealment against incidental exposure, not a hardened security boundary. It can also refuse more than needed: a read that only shares a hidden script, scene or automation&rsquo;s key or ID may be refused too. While a script, scene or automation is hidden, the config-file tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) refuse a file that defines it, and ha_manage_backup refuses to view, compare, restore or take a backup of that file.</p>
     <label class="a11y-option"><input type="checkbox" id="visibility-enforce"> <span data-i18n="visibility.enforce.only_enforced">Make hidden entities unreadable across tool reads (except issue reports by default)</span></label>
-    <p class="a11y-section-help" data-i18n="visibility.enforce.report_issue_help">While this is off, ha_report_issue and all of its diagnostic output&mdash;including logs&mdash;stay outside enforce mode on every call, even when visibility data is healthy or unavailable. Turn it on to scan and refuse that tool like other reads.</p>
+    <p class="a11y-section-help" data-i18n="visibility.enforce.help">Extends the filter from decluttering search and overview to every tool read except ha_report_issue by default. A direct read of a hidden entity returns &ldquo;not found&rdquo;, and a content read that would surface one is refused. The report-tool exception is controlled below. Best-effort concealment against incidental exposure, not a hardened security boundary. It can also refuse more than needed: a read that only shares a hidden script, scene or automation&rsquo;s key or ID may be refused too. While a script, scene or automation is hidden, the config-file tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) refuse a file that defines it, and ha_manage_backup refuses to view, compare, restore or take a backup of that file.</p>
     <label class="a11y-option"><input type="checkbox" id="visibility-restrict-report-issue"> <span data-i18n="visibility.enforce.restrict_report_issue">Apply enforce mode to ha_report_issue</span></label>
+    <p class="a11y-section-help" data-i18n="visibility.enforce.report_issue_help">While this is off, ha_report_issue and all of its diagnostic output&mdash;including logs&mdash;stay outside enforce mode on every call, even when visibility data is healthy or unavailable. Turn it on to scan and refuse that tool like other reads.</p>
   </section>
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.categories.title">Hide by category</h2>
-    <p class="a11y-section-help" data-i18n="visibility.categories.help">Home Assistant tags auto-generated entities as diagnostic or config.</p>
     <fieldset class="a11y-options">
       <legend class="visually-hidden" data-i18n="visibility.categories.legend">Entity categories to hide</legend>
       <label class="a11y-option"><input type="checkbox" id="visibility-cat-diagnostic"> <span data-i18n="visibility.categories.diagnostic">Diagnostic</span></label>
       <label class="a11y-option"><input type="checkbox" id="visibility-cat-config"> <span data-i18n="visibility.categories.config">Config</span></label>
       <label class="a11y-option"><input type="checkbox" id="visibility-exclude-hidden"> <span data-i18n="visibility.categories.hidden">Also entities already hidden in Home Assistant</span></label>
     </fieldset>
+    <p class="a11y-section-help" data-i18n="visibility.categories.help">Home Assistant tags auto-generated entities as diagnostic or config.</p>
   </section>
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.area_label.title">Hide by area or label</h2>
-    <p class="a11y-section-help" data-i18n="visibility.area_label.help">Comma-separated area IDs or label IDs; entities in any listed area or label are hidden.</p>
     <label class="visibility-field"><span data-i18n="visibility.areas">Areas</span> <input type="text" id="visibility-areas" placeholder="garage, basement"></label>
     <label class="visibility-field"><span data-i18n="visibility.labels">Labels</span> <input type="text" id="visibility-labels" placeholder="noise, archived"></label>
+    <p class="a11y-section-help" data-i18n="visibility.area_label.help">Comma-separated area IDs or label IDs; entities in any listed area or label are hidden.</p>
   </section>
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.entities.title">Hide specific entities</h2>
-    <p class="a11y-section-help" data-i18n="visibility.entities.help">One entity_id per line. These stay hidden even without an entity-registry entry.</p>
     <label class="visibility-field visually-hidden" for="visibility-deny" data-i18n="visibility.entities.denied">Denied entity IDs</label>
     <textarea id="visibility-deny" class="visibility-textarea" rows="4" placeholder="sensor.example_diagnostic&#10;light.unused"></textarea>
+    <p class="a11y-section-help" data-i18n="visibility.entities.help">One entity_id per line. These stay hidden even without an entity-registry entry.</p>
   </section>
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.allowlist.title">Restrict to an allowlist</h2>
-    <p class="a11y-section-help" data-i18n="visibility.allowlist.help">Advanced: when any allowlist field is set, nonmatching entities are hidden (including entities added later). A match overrides category, Home Assistant hidden-state, and Assist filters; denied entity IDs and excluded areas or labels still win. Leave all three empty to disable.</p>
     <label class="visibility-field"><span data-i18n="visibility.allowlist.areas">Allowed areas</span> <input type="text" id="visibility-allow-areas" placeholder="living_room, kitchen"></label>
     <label class="visibility-field"><span data-i18n="visibility.allowlist.labels">Allowed labels</span> <input type="text" id="visibility-allow-labels" placeholder="voice, main_floor"></label>
-    <p class="a11y-section-help" data-i18n="visibility.allowlist.entities_help">Allowed entity IDs, one per line.</p>
-    <label class="visibility-field visually-hidden" for="visibility-allow-entities" data-i18n="visibility.allowlist.entities">Allowed entity IDs</label>
+    <label class="visibility-field" for="visibility-allow-entities" data-i18n="visibility.allowlist.entities">Allowed entity IDs</label>
     <textarea id="visibility-allow-entities" class="visibility-textarea" rows="3" placeholder="light.living_room&#10;switch.desk"></textarea>
+    <p class="a11y-section-help" data-i18n="visibility.allowlist.entities_help">Allowed entity IDs, one per line.</p>
+    <p class="a11y-section-help" data-i18n="visibility.allowlist.help">Advanced: when any allowlist field is set, nonmatching entities are hidden (including entities added later). A match overrides category, Home Assistant hidden-state, and Assist filters; denied entity IDs and excluded areas or labels still win. Leave all three empty to disable.</p>
   </section>
 
   <section class="a11y-section">
     <h2 class="a11y-section-title" data-i18n="visibility.assist.title">Respect Assist exposure</h2>
-    <p class="a11y-section-help" data-i18n="visibility.assist.help">Hide entities not exposed to Home Assistant's Assist (&ldquo;conversation&rdquo;) voice assistant, mirroring the Settings &gt; Voice assistants &gt; Expose list. Not applied while an allowlist is active; otherwise adds two websocket reads per search.</p>
     <label class="a11y-option"><input type="checkbox" id="visibility-respect-assist"> <span data-i18n="visibility.assist.only_exposed">Only show entities exposed to Assist</span></label>
+    <p class="a11y-section-help" data-i18n="visibility.assist.help">Hide entities not exposed to Home Assistant's Assist (&ldquo;conversation&rdquo;) voice assistant, mirroring the Settings &gt; Voice assistants &gt; Expose list. Not applied while an allowlist is active; otherwise adds two websocket reads per search.</p>
   </section>
 
   <section class="a11y-section">

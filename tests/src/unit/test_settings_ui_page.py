@@ -36,6 +36,44 @@ _PANELS = (
     "entity-visibility",
     "accessibility",
 )
+# One setting of each kind that the Server Settings and Backups tabs render, and
+# a policy rule. "env" locks a setting and adds the note that says so.
+_ADVANCED: list[dict[str, Any]] = [
+    {"field": "verify_ssl", "type": "bool", "value": True, "origin": "env"},
+    {"field": "enable_websocket", "type": "bool", "value": True},
+    {"field": "ha_tool_concurrency", "type": "int", "value": 0},
+    {"field": "log_level", "type": "str", "value": "INFO", "choices": ["INFO"]},
+    {"field": "ipv6_allowed_networks", "type": "str", "value": ""},
+    {"field": "custom_instructions", "type": "str", "value": "", "multiline": True},
+]
+_BACKUPS: list[dict[str, Any]] = [
+    {"field": "enable_auto_backup", "value": True},
+    {"field": "enable_snapshot_actions", "value": True, "origin": "env"},
+    {"field": "auto_backup_retain_per_entity", "value": 100},
+    {"field": "auto_backup_dir", "value": ""},
+]
+
+
+def _settings_reply(fields: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "success": True,
+        "fields": [
+            {
+                "env_var": field["field"].upper(),
+                "section": "operations",
+                "origin": "default",
+                "editable": "origin" not in field,
+                **field,
+            }
+            for field in fields
+        ],
+    }
+
+
+_SETTINGS = {
+    "advanced": _settings_reply(_ADVANCED),
+    "backup-config": _settings_reply(_BACKUPS),
+}
 # Several lines long at phone width.
 _SUMMARY = "Shows every word of a long tool summary on a phone. " * 4 + "The end."
 _PER_REQUEST_TOKENS = (
@@ -431,11 +469,226 @@ class TestNarrowLayout:
             assert box["x"] + box["width"] <= card["x"] + card["width"]
         assert self._overflow(phone) <= 0
 
-    def test_a_disabled_switch_hides_its_checkbox(self, phone: Page) -> None:
-        self._open_tools(phone)
-        checkbox = phone.locator(".tool .switch input:disabled").first
+    @staticmethod
+    def _open_settings(document: Page, panel: str) -> None:
+        document.route(
+            re.compile("/api/settings/(advanced|backup-config)$"),
+            lambda route: route.fulfill(
+                json=_SETTINGS[route.request.url.rsplit("/", 1)[1]]
+            ),
+        )
+        document.reload()
+        document.locator(f"#tab-{panel}").click()
 
-        assert checkbox.evaluate("(box) => getComputedStyle(box).opacity") == "0"
+    @pytest.mark.parametrize("phone", ["de", "he"], indirect=True)
+    @pytest.mark.parametrize(
+        ("panel", "field", "beside"),
+        [
+            ("server", "adv:verify_ssl", True),
+            ("server", "adv:ha_tool_concurrency", True),
+            ("server", "adv:log_level", False),
+            ("server", "adv:ipv6_allowed_networks", False),
+            ("server", "adv:custom_instructions", False),
+            ("backups", "backup:enable_auto_backup", True),
+            ("backups", "backup:enable_snapshot_actions", True),
+            ("backups", "backup:auto_backup_retain_per_entity", True),
+            ("backups", "backup:auto_backup_dir", False),
+            ("tool-security-policies", "policy-wait-seconds", True),
+            ("tool-security-policies", "policy-rule-effect", False),
+        ],
+    )
+    def test_a_setting_reads_name_control_explanation(
+        self, phone: Page, panel: str, field: str, beside: bool
+    ) -> None:
+        """A lone switch or number sits beside its name, a wider field fills the
+        line below; a note on why it is locked comes before the explanation."""
+        self._open_settings(phone, panel)
+        phone.locator(f"[name='{field}'], [id='{field}']").wait_for(state="attached")
+
+        row, name, control, entry, note, explained = phone.evaluate(
+            """(field) => {
+                const input = document.getElementsByName(field)[0]
+                    || document.getElementById(field);
+                const row = input.closest('.feature-row, .adv-row, .backup-field');
+                return [
+                    row,
+                    row.querySelector('.feature-name, .adv-name, .backup-field-label'),
+                    input.closest(
+                        '.feature-control, .adv-control, .backup-field-control'),
+                    input,
+                    row.querySelector('.adv-locked-note, .backup-field-locked'),
+                    row.querySelector('.feature-help, .adv-help, .backup-field-help'),
+                ].map((part) => part?.getBoundingClientRect().toJSON());
+            }""",
+            field,
+        )
+
+        if beside:
+            assert control["top"] < name["bottom"]
+            assert name["top"] < control["bottom"]
+            if phone.evaluate("document.dir") == "ltr":
+                first, last = name, control
+            else:
+                first, last = control, name
+            assert first["right"] <= last["left"]
+        else:
+            assert control["top"] >= name["bottom"]
+            assert entry["width"] == row["width"]
+        above = max(name["bottom"], control["bottom"])
+        if note:
+            assert note["top"] >= above
+            above = note["bottom"]
+        assert explained["top"] >= above
+        assert explained["width"] == row["width"]
+        assert self._overflow(phone) <= 0
+
+    def test_a_large_font_does_not_split_a_word_of_a_setting_name(
+        self, phone: Page
+    ) -> None:
+        """A number box that grew with the text left the name too little room."""
+        self._open_settings(phone, "server")
+        phone.evaluate("document.documentElement.style.fontSize = '24px'")
+
+        name = phone.locator("#label-adv-ha_tool_concurrency")
+        name.evaluate("(name) => { name.textContent = 'Concurrency' }")
+
+        assert (
+            name.evaluate("""(name) => {
+            const text = document.createRange();
+            text.selectNodeContents(name);
+            return text.getClientRects().length;
+        }""")
+            == 1
+        )
+
+    def test_the_approval_minutes_sit_beside_their_label(self, phone: Page) -> None:
+        phone.route(
+            "**/api/policy/config",
+            lambda route: route.fulfill(
+                json={"version": 1, "rules": [{"tool_name": "ha_made_up_0"}]}
+            ),
+        )
+        phone.reload()
+        phone.locator("#tab-tool-security-policies").click()
+        minutes = phone.locator(".policy-remember-minutes")
+        minutes.wait_for()
+
+        row, label, field, unit = minutes.evaluate("""(input) => [
+            input.closest(".policy-rule-lifetime"),
+            input.previousElementSibling, input, input.nextElementSibling,
+        ].map((part) => part.getBoundingClientRect().toJSON())""")
+
+        assert label["right"] <= field["left"]
+        assert field["right"] == row["right"]
+        assert field["top"] < label["bottom"]
+        assert unit["top"] >= max(label["bottom"], field["bottom"])
+
+    @pytest.mark.parametrize(
+        ("panel", "editable", "locked"),
+        [
+            ("tools", "tool:ha_made_up_2:enabled", "tool:ha_made_up_1:enabled"),
+            ("server", "adv:enable_websocket", "adv:verify_ssl"),
+            (
+                "backups",
+                "backup:enable_auto_backup",
+                "backup:enable_snapshot_actions",
+            ),
+        ],
+    )
+    def test_an_on_off_setting_is_a_switch(
+        self, desktop: Page, panel: str, editable: str, locked: str
+    ) -> None:
+        """The checkbox under it never shows, and the slider moves it unless the
+        setting is locked."""
+        if panel == "tools":
+            self._open_tools(desktop)
+        else:
+            self._open_settings(desktop, panel)
+
+        for name, moves in ((editable, True), (locked, False)):
+            box = desktop.locator(f"[name='{name}']")
+            assert box.evaluate("(box) => getComputedStyle(box).opacity") == "0"
+            before = box.is_checked()
+            box.locator("xpath=following-sibling::*[@class='slider']").click(force=True)
+            assert box.is_checked() == (not before if moves else before)
+
+    def test_the_keyboard_moves_down_a_setting_on_a_phone(self, phone: Page) -> None:
+        """A link in the explanation came before the switch shown above it."""
+        phone.locator("#tab-tool-security-policies").click()
+
+        shown_first, focused_first = phone.evaluate("""() => {
+            const box = document.getElementById('policy-event-decisions-toggle');
+            const link = box.closest('.feature-row').querySelector('a');
+            return [box.closest('.switch').getBoundingClientRect().bottom
+                        <= link.getBoundingClientRect().top,
+                    Boolean(box.compareDocumentPosition(link)
+                        & Node.DOCUMENT_POSITION_FOLLOWING)];
+        }""")
+
+        assert shown_first
+        assert focused_first
+
+    def test_every_section_explains_its_control_below_it(self, desktop: Page) -> None:
+        misplaced = desktop.evaluate("""() => [...document.querySelectorAll(
+            '.a11y-section-title + .a11y-section-help, #transferTitle + .feature-help'
+        )].map((text) => text.dataset.i18n)""")
+
+        assert misplaced == []
+
+    @pytest.mark.parametrize(
+        ("control", "explanation"),
+        [
+            ("visibility-enforce", "visibility.enforce.help"),
+            (
+                "visibility-restrict-report-issue",
+                "visibility.enforce.report_issue_help",
+            ),
+        ],
+    )
+    def test_each_enforce_option_has_its_own_explanation(
+        self, desktop: Page, control: str, explanation: str
+    ) -> None:
+        assert (
+            desktop.locator(f"#{control}").evaluate(
+                "(box) => box.closest('label').nextElementSibling.dataset.i18n"
+            )
+            == explanation
+        )
+
+    def test_the_import_result_shows_right_below_the_button(
+        self, desktop: Page
+    ) -> None:
+        """Below the long explanation it would be off a small screen."""
+        assert (
+            desktop.locator("#transferImport").evaluate(
+                "(button) => button.parentElement.nextElementSibling.id"
+            )
+            == "transferStatus"
+        )
+
+    def test_a_list_editor_reads_the_same_on_a_desktop(self, desktop: Page) -> None:
+        desktop.route(
+            "**/api/settings/oauth-callbacks",
+            lambda route: route.fulfill(json={"available": True, "applies": False}),
+        )
+        desktop.reload()
+        desktop.locator("#tab-server").click()
+        editor = desktop.locator("#oauthCallbacksBody .list-editor")
+        editor.wait_for()
+
+        boxes = [
+            editor.locator(part).first.bounding_box()
+            for part in (
+                ".feature-name",
+                "textarea",
+                ".feature-locked-note",
+                ".feature-info > .feature-help",
+            )
+        ]
+        for above, below in itertools.pairwise(boxes):
+            assert above is not None
+            assert below is not None
+            assert below["y"] >= above["y"] + above["height"]
 
     def test_a_long_summary_does_not_move_the_switches(self, phone: Page) -> None:
         """The switches follow the identifier; what explains them follows them."""

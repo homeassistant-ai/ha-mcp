@@ -546,6 +546,9 @@
   }
   .feature-row:first-of-type { border-top: none; }
   .feature-info { flex: 1; min-width: 0; }
+  /* A link that explains a control comes after it, for the keyboard too. */
+  .feature-row:has(> .feature-help) { flex-wrap: wrap; row-gap: 4px; }
+  .feature-row > .feature-help { flex-basis: 100%; }
   .feature-name { font-size: 0.875rem; font-weight: 500; }
   .feature-help {
     font-size: 0.8125rem; color: var(--text-secondary);
@@ -618,8 +621,12 @@
   .feature-row.codemode-sub::before,
   .feature-row.yaml-packages-sub::before { inset-inline-start: 36px; }
 
-  .list-editor { flex-direction: column; align-items: stretch; }
+  /* Stacked at every width: name, control, notes, explanation. */
+  .list-editor { flex-direction: column; align-items: stretch; gap: 8px; }
   .list-editor .feature-control { width: 100%; flex-direction: column; align-items: stretch; }
+  .list-editor .feature-info { display: contents; }
+  .list-editor .feature-info > .feature-locked-note { order: 1; }
+  .list-editor .feature-info > .feature-help { order: 2; }
   .list-editor textarea {
     box-sizing: border-box; width: 100%; min-height: 6rem; resize: vertical;
     padding: 8px; color: var(--text);
@@ -705,7 +712,6 @@
   }
   .adv-control input:disabled,
   .adv-control select:disabled { opacity: 0.38; cursor: not-allowed; }
-  .adv-control input[type="checkbox"]:disabled { opacity: 0.38; cursor: not-allowed; }
 
   /* ── BACKUPS ─────────────────────────────────────────────────────────── */
   .backup-filters { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -897,8 +903,9 @@
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 16px; margin-bottom: 12px;
   }
-  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 4px; }
-  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 12px; }
+  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 10px; }
+  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin: 10px 0 12px; }
+  .a11y-section-help:last-child { margin-bottom: 0; }
   .a11y-options { display: flex; flex-wrap: wrap; gap: 8px; }
   fieldset.a11y-options { border: 0; padding: 0; margin: 0; min-inline-size: auto; }
   .visually-hidden {
@@ -1076,7 +1083,7 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     Stack each setting row and tighten the page gutters. The toolbar stays
+     Tighten the page gutters and give explanations the full width. The toolbar stays
      one row, Home Assistant's 56px high unless a larger font needs more: the
      selects may shrink, the title takes a second line, and the two captions
      stay available to accessibility APIs without taking space in the row. */
@@ -1096,33 +1103,44 @@
 
     .tabs { padding: 0 12px; }
 
-    /* One control per line, aligned under its label + help. */
-    .feature-row,
-    .adv-row,
-    .tool {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 10px;
+    /* Every setting reads name, control, notes, explanation. A lone switch or
+       number sits beside its name; anything wider gets a line of its own. */
+    .feature-row, .adv-row, .backup-field, .policy-rule-lifetime label {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center; gap: 8px 12px;
     }
-    .feature-control,
-    .adv-control { width: 100%; justify-content: flex-start; }
-    .adv-control input[type="text"],
-    .adv-control select { width: 100%; }
-    .tool-toggles { flex-wrap: wrap; }
+    .feature-info, .adv-info { display: contents; }
+    :is(.feature-info, .adv-info) > *,
+    .feature-row > .feature-help, .backup-field-locked, .backup-field-help,
+    .policy-rule-lifetime span:last-child { grid-column: 1 / -1; margin: 0; }
+    :is(.feature-info, .adv-info) > :is(.feature-name, .adv-name),
+    .backup-field-label { grid-area: 1 / 1; min-width: 0; }
+    :is(.feature-row, .adv-row, .backup-field) > :is(.feature-control, .adv-control, .backup-field-control) {
+      grid-area: 2 / 1 / auto / -1; min-width: 0;
+    }
+    :is(.feature-row, .adv-row, .backup-field) > :has(> :is(.switch, input[type="number"]):only-child) {
+      grid-area: 1 / 2;
+    }
+    :is(.feature-info, .adv-info, .feature-row) > :is(.feature-help, .adv-help),
+    .backup-field-help { order: 1; }
+    .backup-field-locked { justify-self: start; }
+    .feature-control { flex-wrap: wrap; gap: 8px; }
+    :is(.feature-control, .adv-control, .backup-field-control) > :is(input[type="text"], select, textarea) { width: 100%; }
+    :is(.adv-control, .backup-field-control) > input[type="number"] { min-width: 0; width: 4.5em; }
+    .policy-rule-lifetime input { margin: 0; }
 
     /* The switches follow the identifier, so a long summary does not move them.
        What explains them comes next, then the summary. */
-    .tool { gap: 0; }
+    .tool { flex-direction: column; align-items: stretch; gap: 0; }
+    .tool-toggles { flex-wrap: wrap; }
     .tool > .tool-info { display: contents; }
     .tool > .tool-toggles { margin-top: 10px; }
     .tool > .tool-info > :is(.disabled-by-note, .feature-locked-note) { order: 1; margin-top: 8px; }
     .tool > .tool-info > .tool-desc { order: 2; margin-top: 8px; }
 
-    /* Backups: stack the row body above its actions; drop the desktop indents. */
+    /* Backups: stack the row body above its actions. */
     .backup-row { flex-direction: column; align-items: stretch; }
     .backup-row-actions { flex-wrap: wrap; }
-    .backup-field-label { min-width: 0; }
-    .backup-field-help { margin-inline-start: 0; }
 
     /* Policy predicate form: the desktop hint indent has no room here. */
     .policy-predicate-form .policy-form-hint { padding-inline-start: 0; }
