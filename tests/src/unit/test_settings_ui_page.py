@@ -7,11 +7,13 @@ The viewport tests drive real Chromium; without it they skip, in CI they fail.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.resources import files
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from starlette.requests import Request
@@ -206,82 +208,125 @@ class TestPolicyScopeNotice:
         assert "ha_call_service" in notice
 
 
+@contextmanager
+def _served_page(
+    language: str, width: int, height: int, **context: Any
+) -> Iterator[Page]:
+    """The served page, script included, in Chromium."""
+    page = render_settings_html(
+        Request(
+            {
+                "type": "http",
+                "headers": [],
+                "query_string": f"ha_lang={language}".encode(),
+            }
+        )
+    )
+    url = "http://settings.test/mcp/settings"
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError:
+        missing_dep("playwright not installed — run `uv sync --group dev`")
+    with sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(args=["--no-sandbox"])
+        except Error as error:
+            missing_dep(
+                "Chromium did not start — run `uv run playwright install "
+                f"chromium` to enable the viewport tests\n{error}"
+            )
+        with browser:
+            document = browser.new_page(
+                viewport={"width": width, "height": height}, **context
+            )
+            document.route(
+                "**/*",
+                lambda route: (
+                    route.fulfill(body=page, content_type="text/html")
+                    if route.request.url == url
+                    else route.abort()
+                ),
+            )
+            document.goto(url)
+            yield document
+
+
 class TestNarrowLayout:
-    """#3472, #3445: the page fits a phone and stays usable on it."""
-
-    @staticmethod
-    def _declarations(css: str, selector: str) -> dict[str, str]:
-        """Merge the declarations of every rule that lists ``selector`` exactly."""
-        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-        merged: dict[str, str] = {}
-        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
-            if selector not in {part.strip() for part in selectors.split(",")}:
-                continue
-            for declaration in body.split(";"):
-                prop, _, value = declaration.partition(":")
-                if value.strip():
-                    merged[prop.strip()] = value.strip()
-        return merged
-
-    @staticmethod
-    def _inline_lengths(declarations: dict[str, str], prop: str) -> tuple[float, float]:
-        values = declarations.get(f"{prop}-inline", declarations[prop]).split()
-        start = values[1] if len(values) > 1 else values[0]
-        end = values[3] if len(values) > 3 else start
-        start = declarations.get(f"{prop}-inline-start", start)
-        end = declarations.get(f"{prop}-inline-end", end)
-        return float(start.removesuffix("px")), float(end.removesuffix("px"))
+    """#3472, #3445, #3522: the page fits a phone and stays usable on it."""
 
     @pytest.fixture
     def phone(self, request: pytest.FixtureRequest) -> Iterator[Page]:
-        """The served page, script included, in Chromium at a 320px viewport.
+        """The page on a 320px touch screen.
 
         In German unless a test names a language: its longer theme option
         widens the page as soon as ``.header-actions`` cannot shrink, which the
         English one does not.
         """
-        query = f"ha_lang={getattr(request, 'param', 'de')}".encode()
-        page = render_settings_html(
-            Request({"type": "http", "headers": [], "query_string": query})
-        )
-        url = "http://settings.test/mcp/settings"
-        try:
-            from playwright.sync_api import Error, sync_playwright
-        except ImportError:
-            missing_dep("playwright not installed — run `uv sync --group dev`")
-        with sync_playwright() as playwright:
-            try:
-                browser = playwright.chromium.launch(args=["--no-sandbox"])
-            except Error as error:
-                missing_dep(
-                    "Chromium did not start — run `uv run playwright install "
-                    f"chromium` to enable the viewport tests\n{error}"
-                )
-            with browser:
-                document = browser.new_page(viewport={"width": 320, "height": 800})
-                document.route(
-                    "**/*",
-                    lambda route: (
-                        route.fulfill(body=page, content_type="text/html")
-                        if route.request.url == url
-                        else route.abort()
-                    ),
-                )
-                document.goto(url)
-                yield document
+        language = getattr(request, "param", "de")
+        with _served_page(language, 320, 800, has_touch=True) as document:
+            yield document
+
+    @pytest.fixture
+    def desktop(self) -> Iterator[Page]:
+        with _served_page("de", 1600, 800) as document:
+            yield document
+
+    @pytest.fixture
+    def landscape_phone(self) -> Iterator[Page]:
+        """A touch screen wider than the narrow layout's breakpoint."""
+        with _served_page("de", 844, 390, has_touch=True) as document:
+            yield document
+
+    @pytest.fixture
+    def zoomed_desktop(self) -> Iterator[Page]:
+        """A 1280px window at 200% zoom: a phone's width, but with a mouse."""
+        with _served_page("de", 640, 400) as document:
+            yield document
 
     @staticmethod
     def _overflow(document: Page) -> int:
+        """How far the page or its scrolling area reaches past the screen's side.
+
+        On a touch screen ``<body>`` clips what lies outside ``.content``.
+        """
         return int(
             document.evaluate(
-                "() => document.documentElement.scrollWidth"
-                " - document.documentElement.clientWidth"
+                "() => Math.max(...[document.documentElement, document.body,"
+                " document.querySelector('.content')].map("
+                "(area) => area.scrollWidth - area.clientWidth))"
             )
         )
 
     @staticmethod
+    def _page_height_past_the_screen(document: Page) -> int:
+        return int(
+            document.evaluate(
+                "() => Math.max(...[document.documentElement, document.body].map("
+                "(area) => area.scrollHeight - area.clientHeight))"
+            )
+        )
+
+    @staticmethod
+    def _drag_up(document: Page, start: tuple[float, float]) -> None:
+        """Move a finger 150px up. Unlike a script, it scrolls only what a user can."""
+        touch = document.context.new_cdp_session(document)
+        x, y = start
+        for step in range(11):
+            touch.send(
+                "Input.dispatchTouchEvent",
+                {
+                    "type": "touchMove" if step else "touchStart",
+                    "touchPoints": [{"x": x, "y": y - 15 * step}],
+                },
+            )
+        touch.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    @staticmethod
     def _open_tools(document: Page, *, llm_api: bool = False) -> None:
-        """Load the Tools tab with enough disabled tools to scroll, unfolded."""
+        """Load the Tools tab with enough disabled tools to scroll, unfolded.
+
+        The page explains the first two: a beta tool and one the operator locked.
+        """
         document.route(
             "**/api/settings/tools",
             lambda route: route.fulfill(
@@ -293,9 +338,13 @@ class TestNarrowLayout:
                             "description": _SUMMARY,
                             "primary_tag": "Search",
                             "category": "read",
+                            **(
+                                {"disabled_by": "enable_made_up"} if number == 0 else {}
+                            ),
                         }
                         for number in range(20)
                     ],
+                    "env_pinned": {"ha_made_up_1": "disabled"},
                     "states": {
                         f"ha_made_up_{number}": "disabled" for number in range(20)
                     },
@@ -322,8 +371,9 @@ class TestNarrowLayout:
 
     @pytest.mark.parametrize("phone", ["de", "ar"], indirect=True)
     @pytest.mark.parametrize("panel", _PANELS)
-    def test_no_tab_widens_a_phone(self, phone: Page, panel: str) -> None:
-        """Long values and select options must not push a tab sideways."""
+    def test_no_tab_outgrows_a_phone(self, phone: Page, panel: str) -> None:
+        """Long values and select options must not push a tab sideways, and a
+        long tab must scroll inside the page instead of lengthening it."""
         unbroken = "a" * 80
         phone.route(
             "**/api/settings/oauth-callbacks",
@@ -350,6 +400,7 @@ class TestNarrowLayout:
 
         assert phone.locator(f"#panel-{panel}").is_visible()
         assert self._overflow(phone) <= 0
+        assert self._page_height_past_the_screen(phone) <= 0
 
     @pytest.mark.parametrize("panel", ["entity-visibility", "accessibility"])
     def test_a_tab_introduction_is_not_cut_off(self, phone: Page, panel: str) -> None:
@@ -362,22 +413,20 @@ class TestNarrowLayout:
     @pytest.mark.parametrize("llm_api", [False, True])
     @pytest.mark.parametrize("phone", ["de", "ar"], indirect=True)
     def test_a_tool_row_is_a_card_on_a_phone(self, phone: Page, llm_api: bool) -> None:
-        """The whole summary, then every switch inside the row below it."""
+        """The whole summary and every switch inside the row."""
         self._open_tools(phone, llm_api=llm_api)
         row = phone.locator(".tool").first
         summary = row.locator(".tool-desc")
 
         assert summary.inner_text() == _SUMMARY
         assert summary.evaluate("(text) => text.scrollWidth <= text.clientWidth")
-        card, text = row.bounding_box(), summary.bounding_box()
+        card = row.bounding_box()
         assert card is not None
-        assert text is not None
         groups = row.locator(".toggle-group").all()
         assert len(groups) == (4 if llm_api else 3)
         for group in groups:
             box = group.bounding_box()
             assert box is not None
-            assert box["y"] >= text["y"] + text["height"]
             assert box["x"] >= card["x"]
             assert box["x"] + box["width"] <= card["x"] + card["width"]
         assert self._overflow(phone) <= 0
@@ -388,15 +437,193 @@ class TestNarrowLayout:
 
         assert checkbox.evaluate("(box) => getComputedStyle(box).opacity") == "0"
 
-    def test_the_tabs_stay_in_view_and_open_at_the_top(self, phone: Page) -> None:
-        """Far down a list the strip sits under the toolbar, above the rows."""
+    def test_a_long_summary_does_not_move_the_switches(self, phone: Page) -> None:
+        """The switches follow the identifier; what explains them follows them."""
         self._open_tools(phone)
-        phone.evaluate("scrollTo(0, 2000)")
 
-        assert phone.evaluate("scrollY") == 2000
+        for number, note in enumerate((".disabled-by-note", ".feature-locked-note")):
+            row = phone.locator(".tool").nth(number)
+            assert row.locator(note).count() == 1
+            boxes = [
+                row.locator(part).bounding_box()
+                for part in (
+                    ".tool-name",
+                    ".tool-meta",
+                    ".tool-toggles",
+                    note,
+                    ".tool-desc",
+                )
+            ]
+            for above, below in itertools.pairwise(boxes):
+                assert above is not None
+                assert below is not None
+                assert below["y"] >= above["y"] + above["height"]
+
+    @pytest.mark.parametrize("font_size", ["16px", "24px"])
+    @pytest.mark.parametrize("phone", ["en", "he", "ar", "de"], indirect=True)
+    def test_the_title_is_not_cut_off_on_a_phone(
+        self, phone: Page, font_size: str
+    ) -> None:
+        """It takes a second line instead of an ellipsis, and HA-MCP stays whole."""
+        phone.evaluate(
+            "(size) => { document.documentElement.style.fontSize = size }", font_size
+        )
+        title = phone.locator(".header h1")
+
+        assert title.evaluate("(text) => text.scrollWidth <= text.clientWidth")
+        assert (
+            title.evaluate("""(text) => {
+                const all = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+                const lines = new Set();
+                while (all.nextNode()) {
+                    const start = all.currentNode.data.indexOf('HA-MCP');
+                    if (start < 0) continue;
+                    const name = document.createRange();
+                    name.setStart(all.currentNode, start);
+                    name.setEnd(all.currentNode, start + 'HA-MCP'.length);
+                    for (const line of name.getClientRects()) {
+                        lines.add(Math.round(line.bottom));
+                    }
+                }
+                return lines.size;
+            }""")
+            == 1
+        )
+        assert self._overflow(phone) <= 0
+
+    def test_a_large_font_does_not_cut_the_title_in_landscape(
+        self, landscape_phone: Page
+    ) -> None:
+        landscape_phone.evaluate("document.documentElement.style.fontSize = '24px'")
+
+        assert landscape_phone.locator(".header h1").evaluate(
+            "(text) => text.scrollWidth <= text.clientWidth"
+        )
+        assert self._overflow(landscape_phone) <= 0
+
+    def test_a_large_font_grows_the_toolbar_around_its_title(self, phone: Page) -> None:
+        phone.evaluate("document.documentElement.style.fontSize = '24px'")
+
+        title, toolbar, strip = (
+            phone.locator(part).bounding_box() for part in ("h1", ".header", ".tabs")
+        )
+
+        assert title is not None
+        assert toolbar is not None
+        assert strip is not None
+        assert title["y"] >= toolbar["y"]
+        assert title["y"] + title["height"] <= toolbar["y"] + toolbar["height"]
+        assert strip["y"] >= toolbar["y"] + toolbar["height"]
+
+    @pytest.mark.parametrize("screen", ["phone", "landscape_phone"])
+    def test_a_drag_on_a_touch_screen_moves_only_the_content(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        """The page itself has nothing to scroll, so no drag can move the tabs."""
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+        document.evaluate("document.querySelector('.content').scrollTop = 0")
+        strip = document.locator(".tabs")
+        before = strip.bounding_box()
+        viewport = document.viewport_size
+        assert before is not None
+        assert viewport is not None
+
+        self._drag_up(document, (viewport["width"] / 2, viewport["height"] - 40))
+
+        document.wait_for_function(
+            "document.querySelector('.content').scrollTop > 0", timeout=5000
+        )
+        assert strip.bounding_box() == before
+        assert self._page_height_past_the_screen(document) <= 0
+
+    @pytest.mark.parametrize("screen", ["phone", "landscape_phone"])
+    def test_the_version_footer_scrolls_with_the_content(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        """Fixed to the bottom it would take a quarter of a phone in landscape."""
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+
+        below_at_top, below_at_end = document.evaluate("""() => {
+            const content = document.querySelector('.content');
+            return [0, content.scrollHeight].map((offset) => {
+                content.scrollTop = offset;
+                return document.querySelector('footer').getBoundingClientRect().bottom
+                    - content.getBoundingClientRect().bottom;
+            });
+        }""")
+
+        assert below_at_top > 0
+        assert below_at_end < 1
+
+    def test_a_phone_prints_more_than_the_first_screen(self, phone: Page) -> None:
+        """Printing cuts off what only an inner area can scroll to."""
+        self._open_tools(phone)
+
+        phone.emulate_media(media="print")
+
+        assert phone.evaluate(
+            "document.documentElement.scrollHeight"
+            " > document.documentElement.clientHeight"
+        )
+
+    def test_the_tab_labels_do_not_scroll_down(self, desktop: Page) -> None:
+        """An iPhone lets a finger drag them out of the strip when they can."""
+        self._open_tools(desktop)
+        strip = desktop.locator(".tabs").bounding_box()
+        assert strip is not None
+
+        desktop.mouse.move(strip["x"] + 40, strip["y"] + 20)
+        for _ in range(3):
+            desktop.mouse.wheel(0, 100)
+        desktop.wait_for_function("scrollY > 0")
+
+        assert desktop.locator(".tabs").evaluate("(strip) => strip.scrollTop") == 0
+
+    @pytest.mark.parametrize("screen", ["desktop", "zoomed_desktop"])
+    def test_page_down_works_with_a_mouse_before_any_click(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+        document.evaluate("document.activeElement.blur()")
+
+        document.keyboard.press("PageDown")
+
+        document.wait_for_function("scrollY > 0", timeout=5000)
+
+    def test_a_screen_reader_finds_the_tabs_in_the_banner(self, desktop: Page) -> None:
+        """They are outside ``<main>``, so a jump between landmarks needs another."""
+        assert desktop.get_by_role("banner").get_by_role("tablist").count() == 1
+
+    @pytest.mark.parametrize("screen", ["phone", "desktop"])
+    def test_the_skip_link_and_the_next_tab_leave_the_content_uncovered(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+        document.locator(".skip-link").focus()
+
+        for key, focused in (("Enter", "main-content"), ("Tab", "panel-tools")):
+            document.keyboard.press(key)
+            document.wait_for_function(
+                "(id) => document.activeElement.id === id", arg=focused
+            )
+
+            content, strip = document.evaluate(
+                "() => [document.querySelector('.panel.active')"
+                ".getBoundingClientRect().top,"
+                " document.querySelector('.tabs').getBoundingClientRect().bottom]"
+            )
+            assert content >= strip - 1
+
+    def test_a_desktop_page_scrolls_with_its_tabs_in_view(self, desktop: Page) -> None:
+        self._open_tools(desktop)
+
         # A switch is positioned: without a layer of its own the strip would sit
         # below it, and without a background the row would show through.
-        assert phone.evaluate("""() => {
+        assert desktop.evaluate("""() => {
             const control = document.querySelectorAll('.tool .switch')[30];
             scrollBy(0, control.getBoundingClientRect().top - 70);
             const box = control.getBoundingClientRect();
@@ -405,31 +632,45 @@ class TestNarrowLayout:
             ).closest('.tabs') !== null;
         }""")
         assert (
-            phone.locator(".tabs").evaluate(
+            desktop.locator(".tabs").evaluate(
                 "(strip) => getComputedStyle(strip).backgroundColor"
             )
             != "rgba(0, 0, 0, 0)"
         )
 
-        scrolled = phone.evaluate("scrollY")
-        phone.locator("#themeToggle").focus()
-        assert phone.evaluate("scrollY") == scrolled, "focus in the toolbar scrolled"
+        scrolled = desktop.evaluate("scrollY")
+        desktop.locator("#themeToggle").focus()
+        assert desktop.evaluate("scrollY") == scrolled, "focus in the toolbar scrolled"
 
-        phone.locator("#tab-server").click()
+    @pytest.mark.parametrize("screen", ["phone", "desktop"])
+    def test_another_tab_opens_at_its_top(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+        document.locator(".tool").last.scroll_into_view_if_needed()
+        offset = "() => scrollY + document.querySelector('.content').scrollTop"
+        assert document.evaluate(offset) > 0
 
-        assert phone.evaluate("scrollY") == 0
+        document.locator("#tab-server").click()
 
-    def test_a_jump_stops_below_the_tabs(self, phone: Page) -> None:
-        self._open_tools(phone)
+        assert document.evaluate(offset) == 0
 
-        row, strip = phone.evaluate("""() => {
+    @pytest.mark.parametrize("screen", ["phone", "desktop"])
+    def test_a_jump_stops_below_the_tabs(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        document: Page = request.getfixturevalue(screen)
+        self._open_tools(document)
+
+        row, strip = document.evaluate("""() => {
             const row = document.querySelectorAll('.tool')[9];
             row.scrollIntoView({block: 'start'});
             return [row.getBoundingClientRect().top,
                 document.querySelector('.tabs').getBoundingClientRect().bottom];
         }""")
 
-        assert row >= strip
+        assert strip <= row < strip + 20
 
     def test_a_failed_restart_message_stays_inside_its_button(
         self, phone: Page
@@ -462,21 +703,20 @@ class TestNarrowLayout:
 
         assert text_width >= button_width
 
-    @pytest.mark.parametrize("width", ["desktop", "phone"])
-    def test_the_tab_strip_uses_the_page_gutter(self, width: str) -> None:
-        css = _shipped_stylesheet()
-        if width == "phone":
-            css = css.split("@media (max-width: 640px)", 1)[1]
-        else:
-            css = css[css.index("  main {") :]
-            css = css.split("@media (max-width: 640px)", 1)[0]
+    @pytest.mark.parametrize("screen", ["phone", "desktop"])
+    def test_the_tab_strip_lines_up_with_the_content(
+        self, screen: str, request: pytest.FixtureRequest
+    ) -> None:
+        document: Page = request.getfixturevalue(screen)
 
-        main = self._declarations(css, "main")
-        tabs = self._declarations(css, ".tabs")
+        strip, content, first_tab, panel = (
+            document.locator(part).bounding_box()
+            for part in (".tabs", "main", ".tab.active", ".panel.active")
+        )
 
-        assert self._inline_lengths(tabs, "margin") == tuple(
-            -gutter for gutter in self._inline_lengths(main, "padding")
-        )
-        assert self._inline_lengths(tabs, "padding") == self._inline_lengths(
-            main, "padding"
-        )
+        assert strip is not None
+        assert content is not None
+        assert first_tab is not None
+        assert panel is not None
+        assert (strip["x"], strip["width"]) == (content["x"], content["width"])
+        assert first_tab["x"] == panel["x"]

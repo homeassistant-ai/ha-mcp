@@ -135,6 +135,7 @@
 </head>
 <body>
 <a href="#main-content" class="skip-link" data-i18n="nav.skip">Skip to content</a>
+<header class="page-top">
 <div class="header">
   <div class="header-inner">
     <svg class="header-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -159,6 +160,16 @@
     <span id="status" class="status" role="status" aria-live="polite" data-i18n="status.loading">Loading...</span>
   </div>
 </div>
+<div class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabs.aria">
+  <button class="tab active" data-panel="tools" role="tab" id="tab-tools" aria-controls="panel-tools" aria-selected="true" data-i18n="tabs.tools">Tools</button>
+  <button class="tab" data-panel="server" role="tab" id="tab-server" aria-controls="panel-server" aria-selected="false" tabindex="-1" data-i18n="tabs.server">Server Settings</button>
+  <button class="tab" data-panel="backups" role="tab" id="tab-backups" aria-controls="panel-backups" aria-selected="false" tabindex="-1" data-i18n="tabs.backups">Backups</button>
+  <button class="tab" data-panel="tool-security-policies" role="tab" id="tab-tool-security-policies" aria-controls="panel-tool-security-policies" aria-selected="false" tabindex="-1" data-i18n="tabs.policies">Tool Security Policies</button>
+  <button class="tab" data-panel="entity-visibility" role="tab" id="tab-entity-visibility" aria-controls="panel-entity-visibility" aria-selected="false" tabindex="-1" data-i18n="tabs.visibility">Entity Visibility</button>
+  <button class="tab" data-panel="accessibility" role="tab" id="tab-accessibility" aria-controls="panel-accessibility" aria-selected="false" tabindex="-1" data-i18n="tabs.accessibility">Accessibility</button>
+</div>
+</header>
+<div class="content">
 <main id="main-content" tabindex="-1" style="outline:none">
 <div id="localStdioStatus" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="localStdioWarning" hidden>
@@ -171,14 +182,6 @@
       <a href="https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio" data-i18n="notice.stdio.migrate">Migration guide</a>
     </div>
   </div>
-</div>
-<div class="tabs" role="tablist" aria-label="Settings sections" data-i18n-aria-label="tabs.aria">
-  <button class="tab active" data-panel="tools" role="tab" id="tab-tools" aria-controls="panel-tools" aria-selected="true" data-i18n="tabs.tools">Tools</button>
-  <button class="tab" data-panel="server" role="tab" id="tab-server" aria-controls="panel-server" aria-selected="false" tabindex="-1" data-i18n="tabs.server">Server Settings</button>
-  <button class="tab" data-panel="backups" role="tab" id="tab-backups" aria-controls="panel-backups" aria-selected="false" tabindex="-1" data-i18n="tabs.backups">Backups</button>
-  <button class="tab" data-panel="tool-security-policies" role="tab" id="tab-tool-security-policies" aria-controls="panel-tool-security-policies" aria-selected="false" tabindex="-1" data-i18n="tabs.policies">Tool Security Policies</button>
-  <button class="tab" data-panel="entity-visibility" role="tab" id="tab-entity-visibility" aria-controls="panel-entity-visibility" aria-selected="false" tabindex="-1" data-i18n="tabs.visibility">Entity Visibility</button>
-  <button class="tab" data-panel="accessibility" role="tab" id="tab-accessibility" aria-controls="panel-accessibility" aria-selected="false" tabindex="-1" data-i18n="tabs.accessibility">Accessibility</button>
 </div>
 <div class="restart-notice" id="restartNotice" role="status" aria-live="polite">
   <span class="restart-notice-text" id="restartNoticeText" data-i18n="notice.restart_required">
@@ -690,6 +693,10 @@
   </section>
 </div>
 </main>
+<footer id="versionFooter" class="version-footer">
+  <span id="versionFooterText"></span>
+</footer>
+</div>
 <div class="modal-backdrop" id="modalBackdrop">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
     <div class="modal-header">
@@ -704,8 +711,5 @@
      being created from scratch on the first toast. -->
 <div id="ha-toast-region"></div>
 <script>__HA_MCP_JS__</script>
-<footer id="versionFooter" class="version-footer">
-  <span id="versionFooterText"></span>
-</footer>
 </body>
 </html>

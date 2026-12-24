@@ -80,20 +80,19 @@
   }
 
   /* ── APP TOOLBAR ─────────────────────────────────────────────────────── */
+  /* The toolbar and the tabs stay in view together. */
+  .page-top { position: sticky; top: 0; z-index: 10; }
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 0 16px;
-    height: 56px;
+    min-height: 56px;
     background: var(--header-bg);
     color: var(--header-text);
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    position: relative; z-index: 1; /* its shadow falls on the tabs */
     box-shadow: var(--header-shadow);
-    flex-shrink: 0;
   }
   .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
@@ -107,6 +106,14 @@
     min-width: 0;
   }
   .header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  .product-name { white-space: nowrap; }
+  /* Where the toolbar is short of room the title takes a second line, and is
+     never narrower than its longest word. */
+  @media (max-width: 640px), (pointer: coarse) {
+    .header-inner { min-width: auto; }
+    .header h1 { line-height: 1.2; white-space: normal; }
+  }
 
   /* ── STATUS LIVE REGIONS ─────────────────────────────────────────────── */
   /* The old grey status pills are gone (HA doesn't park a persistent chip
@@ -199,16 +206,15 @@
   .search:focus { border-color: var(--accent); }
 
   /* ── TABS ────────────────────────────────────────────────────────────── */
+  /* Never scrollable down: on an iPhone a drag then moved the labels out of the
+     strip until the finger let go. */
   .tabs {
     display: flex;
     border-bottom: 1px solid var(--border);
-    margin: 0 -16px;
+    width: 100%; max-width: 1280px; margin: 0 auto;
     padding: 0 16px;
-    overflow-x: auto;
+    overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
-    position: sticky;
-    top: 56px;
-    z-index: 5;
     background: var(--bg);
   }
   .tabs::-webkit-scrollbar { display: none; }
@@ -230,7 +236,26 @@
   /* A jump or a focus move must not leave its target under the toolbar and the
      tab strip. Not scroll-padding on the page: focusing a control in those two
      would then scroll it. */
-  .panel * { scroll-margin-top: 113px; }
+  main, .panel, .panel * { scroll-margin-top: 113px; }
+
+  /* ── APP SHELL FOR TOUCH ─────────────────────────────────────────────── */
+  /* On phones and tablets only the content scrolls, as on Home Assistant's own
+     tabbed pages, so no drag can move the toolbar or the tabs. Not by width:
+     with a mouse, zoomed in or in a narrow window too, the page itself has to
+     scroll for PageDown to work without a click first. And only on screen:
+     printed, it would end after the first screenful. */
+  @media screen and (pointer: coarse) {
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    .page-top { flex-shrink: 0; }
+    .tabs { touch-action: pan-x pinch-zoom; }
+    /* Positioned, or the hidden .status regions would lengthen the page. */
+    .content {
+      position: relative; flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior-y: contain;
+    }
+    main, .panel, .panel * { scroll-margin-top: 8px; }
+  }
 
   /* ── ALERTS (HA ha-alert) ────────────────────────────────────────────── */
   /* Faithful to ha-alert: a full background tinted to 12% of the type color,
@@ -1051,10 +1076,10 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     Stack each setting row and tighten the page gutters. The toolbar keeps
-     Home Assistant's single 56px row: the title and selects may shrink, and
-     the two captions stay available to accessibility APIs without taking
-     space in the row. */
+     Stack each setting row and tighten the page gutters. The toolbar stays
+     one row, Home Assistant's 56px high unless a larger font needs more: the
+     selects may shrink, the title takes a second line, and the two captions
+     stay available to accessibility APIs without taking space in the row. */
   @media (max-width: 640px) {
     main { padding: 0 12px 40px; }
     .header { padding: 0 12px; gap: 8px; }
@@ -1069,7 +1094,7 @@
     .panel { padding-top: 20px; }
     .policy-pending-args { max-height: 30vh; }
 
-    .tabs { margin: 0 -12px; padding: 0 12px; }
+    .tabs { padding: 0 12px; }
 
     /* One control per line, aligned under its label + help. */
     .feature-row,
@@ -1084,6 +1109,14 @@
     .adv-control input[type="text"],
     .adv-control select { width: 100%; }
     .tool-toggles { flex-wrap: wrap; }
+
+    /* The switches follow the identifier, so a long summary does not move them.
+       What explains them comes next, then the summary. */
+    .tool { gap: 0; }
+    .tool > .tool-info { display: contents; }
+    .tool > .tool-toggles { margin-top: 10px; }
+    .tool > .tool-info > :is(.disabled-by-note, .feature-locked-note) { order: 1; margin-top: 8px; }
+    .tool > .tool-info > .tool-desc { order: 2; margin-top: 8px; }
 
     /* Backups: stack the row body above its actions; drop the desktop indents. */
     .backup-row { flex-direction: column; align-items: stretch; }

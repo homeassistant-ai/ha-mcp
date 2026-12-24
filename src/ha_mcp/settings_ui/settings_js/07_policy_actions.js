@@ -810,7 +810,8 @@ function activateTab(target, opts) {
     p.classList.toggle('active', p.id === 'panel-' + target)
   );
   // The strip stays in view, so a switch can happen far down a long tab.
-  document.documentElement.scrollTop = 0;
+  // The page scrolls with a mouse, .content on a touch screen (settings.css).
+  document.querySelectorAll('html, .content').forEach(area => { area.scrollTop = 0; });
   if (target === 'backups') { loadBackupConfig(); loadBackups(); }
   if (target === 'tool-security-policies') {
     policyWriteOnce(policyLoadConfig);
