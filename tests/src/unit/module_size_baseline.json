@@ -38,9 +38,9 @@
   "tests/src/e2e/workflows/filesystem/test_yaml_config.py": 1684,
   "tests/src/e2e/workflows/scripts/test_lifecycle.py": 1109,
   "tests/src/haos_runtime.py": 2381,
-  "tests/src/unit/ci/test_locale_parity.py": 2480,
+  "tests/src/unit/ci/test_locale_parity.py": 2402,
   "tests/src/unit/test_best_practice_checker.py": 2961,
   "tests/src/unit/test_read_only.py": 1125,
-  "tests/src/unit/test_settings_ui_js_behavior.py": 7758,
+  "tests/src/unit/test_settings_ui_js_behavior.py": 7748,
   "tests/uat/stories/run_story.py": 1713
 }
