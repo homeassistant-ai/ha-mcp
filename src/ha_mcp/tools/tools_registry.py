@@ -371,6 +371,12 @@ async def _lookup_device_for_remove(client: Any, device_id: str) -> dict[str, An
     return device
 
 
+_MQTT_DEBUG_HINT = (
+    "A single device lookup with detail_level='full' adds mqtt_debug_info: the MQTT "
+    "topics Home Assistant uses for the device, with their last messages."
+)
+
+
 async def _get_single_device_result(
     client: Any,
     device_id: str,
@@ -378,6 +384,7 @@ async def _get_single_device_result(
     all_devices: list[dict[str, Any]],
     device_to_entities: dict[str, list[dict[str, Any]]],
     domains: dict[str, str],
+    detail_level: Literal["summary", "full"],
 ) -> dict[str, Any]:
     """Return the full-detail single-device response dict."""
     device = next((d for d in all_devices if d.get("id") == device_id), None)
@@ -400,7 +407,10 @@ async def _get_single_device_result(
     device_info["linked_devices"] = linked["result"]["linked_devices"]
     await enrich_device_page(client, device_id, device_info, warnings)
 
-    if domains.get(device["config_entry_id"]) == "mqtt":
+    # An HA-MCP bound on the response: Core keeps the last messages per entity and
+    # topic, tens of thousands of characters for one device.
+    mqtt = domains.get(device["config_entry_id"]) == "mqtt"
+    if mqtt and detail_level == "full":
         await enrich_mqtt_debug_info(client, device_id, device_info, warnings)
     if device_info.get("integration_type") == "zha" and device_info.get("ieee_address"):
         await enrich_zha_metrics(client, device_info, warnings)
@@ -416,6 +426,8 @@ async def _get_single_device_result(
         "queried_by": "entity_id" if entity_id else "device_id",
         "queried_entity_id": entity_id,
     }
+    if mqtt and detail_level == "summary":
+        response["usage_hint"] = _MQTT_DEBUG_HINT
     if warnings:
         # Top-level list[str] per the response contract — never nested under
         # ``device``, where a caller reading the payload would miss it.
@@ -472,8 +484,7 @@ def _add_integration_hints(
                 "ieee_address": _extract_zigbee_info(bridge["identifiers"])[0],
             }
         result["usage_hint"] = (
-            "A single device lookup returns the MQTT topics Home Assistant "
-            "uses for it (mqtt_debug_info) and its device triggers."
+            f"A single device lookup returns its device triggers. {_MQTT_DEBUG_HINT}"
         )
     elif integration_lower == "zha":
         result["usage_hint"] = (
@@ -716,8 +727,9 @@ class RegistryTools:
                     "(id, names, manufacturer, model, areas, disabled_by, parent "
                     "and via device) with integration and radio hints. 'full': "
                     "the whole registry row with the same hints, plus the "
-                    "device's entity-registry rows. List mode only; a "
-                    "single-device lookup ignores it."
+                    "device's entity-registry rows. A single-device lookup has "
+                    "all of these either way; 'full' adds an MQTT device's "
+                    "mqtt_debug_info."
                 ),
             ),
         ] = "summary",
@@ -743,8 +755,9 @@ class RegistryTools:
 
         **Zigbee:** integration="zha" or "zigbee2mqtt". Returns ieee_address; a single
         lookup returns ZHA's record of the device (zha_device).
-        **MQTT / Zigbee2MQTT:** a single lookup returns mqtt_debug_info, the
-        topics Home Assistant uses for the device's entities and triggers.
+        **MQTT / Zigbee2MQTT:** a single lookup with detail_level="full" returns
+        mqtt_debug_info, the topics Home Assistant uses for the device's entities
+        and triggers, with their last messages (often large).
         **Z-Wave:** integration="zwave_js". Single device lookup returns
         Z-Wave JS's node_id and node_status.
         **Matter:** integration="matter". Returns node_diagnostics (network type,
@@ -770,6 +783,7 @@ class RegistryTools:
                     all_devices,
                     device_to_entities,
                     await _entry_domains(self._client),
+                    detail_level,
                 )
 
             # List mode: the device rows come from the component's device_list (or

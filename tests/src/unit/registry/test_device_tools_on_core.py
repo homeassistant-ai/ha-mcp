@@ -381,7 +381,7 @@ async def test_radio_refusal_warns_in_cores_words(
     )
 
     with sent_messages(core_client) as spy:
-        result = await tools.ha_get_device(device_id=dev.id)
+        result = await tools.ha_get_device(device_id=dev.id, detail_level="full")
 
     # Each command asks for this one device: ZHA by its IEEE, the others by id.
     expected: dict[str, Any] = {"type": command}
@@ -419,9 +419,14 @@ async def test_an_mqtt_device_shows_the_topics_core_uses_for_it(
     await hass.async_block_till_done()
     [device] = dr.async_get(hass).async_get_devices(identifiers={("mqtt", "plug")})
 
-    result = await tools.ha_get_device(device_id=device.id)
+    summary = await tools.ha_get_device(device_id=device.id)
+    full = await tools.ha_get_device(device_id=device.id, detail_level="full")
 
-    [entity] = result["device"]["mqtt_debug_info"]["entities"]
+    # Core keeps the last messages of each topic: large, so only on request.
+    assert "mqtt_debug_info" not in summary["device"]
+    assert "mqtt_debug_info" in summary["usage_hint"]
+    assert "usage_hint" not in full
+    [entity] = full["device"]["mqtt_debug_info"]["entities"]
     assert entity["discovery_data"]["payload"]["command_topic"] == "plug/set"
 
 

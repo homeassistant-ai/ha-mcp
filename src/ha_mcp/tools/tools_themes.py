@@ -38,7 +38,7 @@ from .helpers import (
     tool_error_code,
 )
 from .tool_hints import write_hints
-from .util_helpers import websocket_error_message
+from .util_helpers import summarize_theme_listing, websocket_error_message
 
 ThemeAction = Literal["list", "set", "get_engine_theme", "set_engine_theme"]
 
@@ -201,10 +201,17 @@ class ThemesTools:
             )
         return dict(result.get("result") or {})
 
-    async def _list_with_no_theme_name(self) -> dict[str, Any]:
+    async def _list_with_no_theme_name(self, *, full: bool) -> dict[str, Any]:
         """Core's themes, and beside them its name for no theme, which only the
-        component can read (``theme_values.py``)."""
-        response: dict[str, Any] = {"success": True, "data": await self._list_themes()}
+        component can read (``theme_values.py``).
+
+        Unless ``full``, a theme is its name and modes: an HA-MCP bound on the
+        response, as one published theme file can hold 150,000 characters."""
+        listing = await self._list_themes()
+        response: dict[str, Any] = {
+            "success": True,
+            "data": listing if full else summarize_theme_listing(listing),
+        }
         try:
             caps = await get_component_caps(self._client, strict=True)
             values = await ask_component(self._client, "theme_values")
@@ -387,6 +394,17 @@ class ThemesTools:
                 default=None,
             ),
         ] = None,
+        detail_level: Annotated[
+            Literal["summary", "full"],
+            Field(
+                description=(
+                    "action='list': 'summary' gives the themes' names, their "
+                    "modes and the defaults; 'full' gives Home Assistant's whole "
+                    "answer, every theme with its definition (often very large)."
+                ),
+                default="summary",
+            ),
+        ] = "summary",
     ) -> dict[str, Any]:
         """Manage Home Assistant frontend themes.
 
@@ -397,9 +415,9 @@ class ThemesTools:
         reload themes after the edit. After any other change to theme files,
         ha_reload_core(target='themes') loads them.
 
-        When to use: action='list' returns Home Assistant's installed themes,
-        each with its definition, the current defaults and value_no_theme, Home
-        Assistant's theme name for no theme; action='set' selects
+        When to use: action='list' returns the installed themes, the current
+        defaults and value_no_theme, Home Assistant's theme name for no theme;
+        action='set' selects
         the backend default theme, the dark-mode one, or both in one call,
         and returns the defaults Home Assistant then holds. Home Assistant
         describes frontend.set_theme's fields in
@@ -436,7 +454,7 @@ class ThemesTools:
         """
         try:
             if action == "list":
-                return await self._list_with_no_theme_name()
+                return await self._list_with_no_theme_name(full=detail_level == "full")
 
             if action == "get_engine_theme":
                 return await self._get_engine_theme()

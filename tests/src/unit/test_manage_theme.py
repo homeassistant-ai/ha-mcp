@@ -88,18 +88,41 @@ class TestManageThemeList:
 
         assert result["success"] is True
         data = result["data"]
-        assert set(data["themes"]) == {"iceberg", "nord"}
+        assert data["themes"] == ["iceberg", "nord"]
+        assert data["count"] == 2
         assert data["default_theme"] == "nord"
         assert data["default_dark_theme"] == "iceberg"
 
-    async def test_list_returns_each_themes_definition_as_core_holds_it(
+    async def test_list_shows_which_modes_a_theme_declares(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
     ) -> None:
-        """The list is Core's own answer, whole: a theme's variables and its
-        dark block are there, not only its name."""
-        await _set_up_frontend(hass, tmp_path)
+        """Without the modes a caller cannot tell which theme has a dark variant."""
+        await _set_up_frontend(
+            hass,
+            tmp_path,
+            themes={
+                **_THEMES,
+                "both": {"modes": {"light": {"a": "b"}, "dark": {"a": "c"}}},
+            },
+        )
 
         result = await ThemesTools(core_client).ha_manage_theme(action="list")
+
+        assert result["data"]["modes"] == {
+            "both": ["dark", "light"],
+            "nord": ["dark"],
+        }
+
+    async def test_a_full_list_returns_each_themes_definition_as_core_holds_it(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient, tmp_path: Path
+    ) -> None:
+        """Core's own answer, whole: a theme's variables and its dark block are
+        there, not only its name."""
+        await _set_up_frontend(hass, tmp_path)
+
+        result = await ThemesTools(core_client).ha_manage_theme(
+            action="list", detail_level="full"
+        )
 
         assert result["data"] == await _core_defaults(core_client)
         nord = result["data"]["themes"]["nord"]
@@ -113,7 +136,8 @@ class TestManageThemeList:
         result = await ThemesTools(core_client).ha_manage_theme(action="list")
 
         assert result["success"] is True
-        assert result["data"]["themes"] == {}
+        assert result["data"]["themes"] == []
+        assert result["data"]["count"] == 0
 
     async def test_list_refused_by_core_raises_tool_error(
         self, core_client: HomeAssistantClient
