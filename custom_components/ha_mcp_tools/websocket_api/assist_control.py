@@ -11,7 +11,7 @@ Core does not find those, and says so itself.
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -45,7 +45,7 @@ from ..component_command import ComponentCommand
 from ..config_file_items import _DOMAINS as _CONFIG_DOMAINS
 from ..core_contract import tool_row
 from ..core_tool import _raised, llm_context
-from .call_service import _await_states, _Call, _confirming_state, _members, _observe
+from .call_service import _await_states, _await_write, _Call, _members, _observe
 from .constants import CALL_SERVICE_MAX_TIMEOUT
 from .registry import _state_as_dict
 
@@ -93,8 +93,8 @@ class _ControlCall:
     def expect(self, service: str, data: dict[str, Any]) -> list[str]:
         """The entities ``service`` is about to act on, awaited from now on: the
         end state of a service that sets nothing else, any write for another.
-        The last one counts, as setting a humidifier first turns it on, and the
-        write of an earlier one that is still awaited does not confirm it."""
+        The last one counts, as setting a humidifier first turns it on, and it
+        is confirmed only by a write that shows both."""
         named = data.get(ATTR_ENTITY_ID, [])
         entity_ids = [named] if isinstance(named, str) else [*named]
         self.targets.update(entity_ids)
@@ -103,13 +103,10 @@ class _ControlCall:
             expected = self.service_states.get(service) if bare else None
             for entity_id in entity_ids:
                 self.watched.settled.clear()
-                if entity_id in self.watched.pending:
-                    self.watched.carries[entity_id] = {
-                        key: data[key] for key in data if key != ATTR_ENTITY_ID
-                    }
-                self.watched.pending[entity_id] = _confirming_state(
-                    self.hass, entity_id, expected
-                )
+                earlier = self.watched.pending.get(entity_id)
+                _await_write(self.hass, self.watched, entity_id, expected)
+                if earlier is not None:
+                    self.watched.checks[entity_id] = _shows(earlier, data)
         return entity_ids
 
     def fail(self, entity_ids: list[str], reason: str) -> None:
@@ -123,6 +120,18 @@ class _ControlCall:
     @callback
     def saw_write(self, event: Event[Any]) -> None:
         self.wrote.add(event.data["entity_id"])
+
+
+def _shows(state: str, data: dict[str, Any]) -> Callable[[State], bool]:
+    """Whether an entity is in ``state`` with the values that ``data`` sets."""
+    values = {key: data[key] for key in data if key != ATTR_ENTITY_ID}
+
+    def shows(now: State) -> bool:
+        return now.state == state and all(
+            now.attributes.get(key) == value for key, value in values.items()
+        )
+
+    return shows
 
 
 class _View:
@@ -377,9 +386,14 @@ async def _run(
 ) -> dict[str, Any]:
     """Core's answer to the tool's call, on the entities ``call`` offers."""
     args = call.watched.args
+    declared = _fields(tool)
     _check_fields(
         tool,
-        {key: args[key] for key in args if not intent.is_blank_slot_value(args[key])},
+        {
+            key: value
+            for key, value in args.items()
+            if key not in declared or not intent.is_blank_slot_value(value)
+        },
     )
     with _heard(tool, call) as heard:
         api.tools = [heard]

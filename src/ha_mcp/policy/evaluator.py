@@ -3,6 +3,7 @@
 import logging
 import re
 from collections.abc import Collection, Iterable, Iterator
+from contextlib import suppress
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -302,6 +303,8 @@ def match_predicate(
     - A dict value (an object argument) can only be matched exactly, by
       ``eq`` or ``in``; ``neq "lock.x"`` says nothing about what the object
       holds, so it must not approve it.
+    - A text that reads as a number must hold as both (``_readings``), so
+      ``neq 55`` does not approve ``"55"``.
     - The op must hold both case-sensitively and case-insensitively. A
       positive op (``eq``, ``in``) then needs the exact case, so
       ``home/bridge`` does not approve the different MQTT topic
@@ -316,7 +319,9 @@ def match_predicate(
         return True
     if not strict:
         return any(
-            _op_matches(v, predicate.op, predicate.value) for v in _with_parts(values)
+            _op_matches(reading, predicate.op, predicate.value)
+            for v in _with_parts(values)
+            for reading in _readings(v, predicate.value)
         )
     values = list(_flatten_lists(values))
     if not values:
@@ -324,10 +329,21 @@ def match_predicate(
     return all(
         not _splits_into_other_values(v)
         and (not isinstance(v, dict) or predicate.op in ("eq", "in"))
-        and _op_matches(v, predicate.op, predicate.value, strict=True)
-        and _op_matches(v, predicate.op, predicate.value)
+        and _op_matches(reading, predicate.op, predicate.value, strict=True)
+        and _op_matches(reading, predicate.op, predicate.value)
         for v in values
+        for reading in _readings(v, predicate.value)
     )
+
+
+def _readings(value: Any, compared: Any) -> Iterator[Any]:
+    """``value``, and the number Home Assistant reads out of a text where the
+    rule compares with numbers: ``"55"`` sets the same humidity as ``55``."""
+    yield value
+    numbers = compared if isinstance(compared, list) else [compared]
+    if isinstance(value, str) and any(type(n) in (int, float) for n in numbers):
+        with suppress(ValueError):
+            yield float(value)
 
 
 def _with_parts(values: Iterable[Any]) -> Iterator[Any]:

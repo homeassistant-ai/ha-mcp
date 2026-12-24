@@ -199,6 +199,17 @@ async def test_an_undeclared_field_does_not_switch_the_whole_domain(
     assert devices.calls == []
 
 
+async def test_a_blank_undeclared_field_is_refused_as_a_filled_one(
+    component_ws: Any, devices: Devices
+) -> None:
+    reply = await _call(
+        component_ws, "intent__HassTurnOn", args={"entity_id": "", "domain": ["light"]}
+    )
+
+    assert "entity_id" in str(reply["problems"])
+    assert devices.calls == []
+
+
 async def test_every_broken_field_is_named_at_once(
     component_ws: Any, devices: Devices
 ) -> None:
@@ -667,17 +678,27 @@ async def test_a_light_already_on_is_not_waited_for(
     assert reply["unconfirmed"] == []
 
 
-async def test_a_camera_turned_off_is_confirmed_by_any_report(
-    hass: HomeAssistant, component_ws: Any
+@pytest.mark.parametrize(
+    ("behaviour", "state", "unconfirmed"),
+    [("follow", "idle", []), ("off", "streaming", ["camera.a"])],
+)
+async def test_a_camera_is_confirmed_when_it_is_off_not_by_any_report(
+    hass: HomeAssistant,
+    component_ws: Any,
+    behaviour: str,
+    state: str,
+    unconfirmed: list[str],
 ) -> None:
-    """Its state is "idle" then, never "off"."""
-    await set_up_devices(hass, {"camera.a": "streaming"})
+    """Its state is "idle" when it is off, never "off". Here "off" settles on a
+    report that changes nothing, as this camera has no such state."""
+    devices = await set_up_devices(hass, {"camera.a": "streaming"})
+    devices.behaviour["camera.a"] = behaviour
     expose(hass, "camera.a")
 
     reply = await _call(component_ws, "intent__HassTurnOff", args={"name": "camera.a"})
 
-    assert reply["unconfirmed"] == []
-    assert [state["state"] for state in reply["states"]] == ["idle"]
+    assert reply["unconfirmed"] == unconfirmed
+    assert [row["state"] for row in reply["states"]] == [state]
 
 
 async def test_a_closed_cover_is_confirmed_by_the_state_it_reports(
