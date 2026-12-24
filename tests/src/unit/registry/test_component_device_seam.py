@@ -69,7 +69,9 @@ class TestDeviceSeam:
         registry = dr.async_get(hass)
         device = registry.async_get_or_create(
             config_entry_id="cfg-1",
+            # As ZHA registers a device: its IEEE as identifier and connection.
             identifiers={("zha", "00:11:22:33:44:55:66:77")},
+            connections={(dr.CONNECTION_ZIGBEE, "00:11:22:33:44:55:66:77")},
             name="Kitchen Sensor",
             manufacturer="Aqara",
             model="T1",

@@ -18,7 +18,9 @@ from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_devices import device_list_reply, fetch_device_via_component
 from .config_helpers.registry import registry_refusal_hints, validate_registry_write_ids
 from .device_enrichment import (
+    enrich_device_page,
     enrich_matter_diagnostics,
+    enrich_mqtt_debug_info,
     enrich_zha_metrics,
     enrich_zwave_status,
 )
@@ -42,9 +44,6 @@ def _process_device_domain(
     domain: str, value: str, ieee_address: str | None, is_z2m: bool
 ) -> tuple[str | None, bool]:
     """Return updated (ieee_address, is_z2m) for a single identifier domain."""
-    # ZHA: identifier is ["zha", "IEEE_ADDRESS"]
-    if domain == "zha":
-        return value, is_z2m
     # Z2M: identifier is ["mqtt", "zigbee2mqtt_0xIEEE"] or "zigbee2mqtt_bridge_0xIEEE"
     if domain == "mqtt" and "zigbee2mqtt" in value.lower():
         extracted = (
@@ -75,14 +74,16 @@ def _extract_zigbee_info(identifiers: list[Any]) -> tuple[str | None, bool]:
 def _first_ieee_from_connections(
     connections: list[Any], existing_ieee: str | None
 ) -> str | None:
-    """Return existing_ieee if already set; otherwise the first 'ieee' connection value, or None."""
+    """Return existing_ieee if already set; otherwise the address of the
+    device's ``zigbee`` connection, where Core records a Zigbee device's IEEE
+    (a ZHA group or child device has none), or None."""
     if not isinstance(connections, list) or existing_ieee:
         return existing_ieee
     for connection in connections:
         if (
             isinstance(connection, (list, tuple))
             and len(connection) >= 2
-            and connection[0] == "ieee"
+            and connection[0] == "zigbee"
         ):
             return str(connection[1])
     return existing_ieee
@@ -156,16 +157,8 @@ def _get_device_info(
         device_info["ieee_address"] = ieee_address
     if is_z2m and not _is_z2m_bridge(device):
         # Core's ``name`` is the friendly name Zigbee2MQTT discovered the device
-        # with, and its topics use it; ``name_by_user`` stays in Home Assistant.
-        # The bridge publishes under ``<base_topic>/bridge/...``, not its name,
-        # so it gets no hint.
-        friendly_name = device.get("name")
-        device_info["friendly_name"] = friendly_name
-        device_info["mqtt_topic_hint"] = f"zigbee2mqtt/{friendly_name}/..."
-    if integration_type == "zha" and ieee_address:
-        device_info["zha_trigger_hint"] = (
-            f"Use ieee '{ieee_address}' for zha_event triggers"
-        )
+        # with; ``name_by_user`` stays in Home Assistant.
+        device_info["friendly_name"] = device.get("name")
     return device_info
 
 
@@ -405,7 +398,10 @@ async def _get_single_device_result(
             "Failed to read linked devices", linked, {"device_id": device_id}
         )
     device_info["linked_devices"] = linked["result"]["linked_devices"]
+    await enrich_device_page(client, device_id, device_info, warnings)
 
+    if domains.get(device["config_entry_id"]) == "mqtt":
+        await enrich_mqtt_debug_info(client, device_id, device_info, warnings)
     if device_info.get("integration_type") == "zha" and device_info.get("ieee_address"):
         await enrich_zha_metrics(client, device_info, warnings)
     if device_info.get("integration_type") == "zwave_js":
@@ -476,11 +472,13 @@ def _add_integration_hints(
                 "ieee_address": _extract_zigbee_info(bridge["identifiers"])[0],
             }
         result["usage_hint"] = (
-            "Use 'friendly_name' for MQTT topics: zigbee2mqtt/{friendly_name}/action"
+            "A single device lookup returns the MQTT topics Home Assistant "
+            "uses for it (mqtt_debug_info) and its device triggers."
         )
     elif integration_lower == "zha":
         result["usage_hint"] = (
-            "Use 'ieee_address' for zha_event triggers in automations"
+            "A single device lookup returns ZHA's record of the device "
+            "(zha_device) and its device triggers."
         )
     elif integration_lower == "zwave_js":
         result["usage_hint"] = (
@@ -739,8 +737,14 @@ class RegistryTools:
         **Single device lookup (Core's whole row, its entity rows and linked_devices):**
         - By device_id: ha_get_device(device_id="abc123")
         - By entity_id: ha_get_device(entity_id="light.living_room")
+        Also returns `related` (what uses the device: automations, scripts,
+        scenes, areas...) and `device_automations` (its device triggers,
+        conditions and actions), as the device page shows them.
 
-        **Zigbee:** integration="zha" or "zigbee2mqtt". Returns ieee_address, radio metrics.
+        **Zigbee:** integration="zha" or "zigbee2mqtt". Returns ieee_address; a single
+        lookup returns ZHA's record of the device (zha_device).
+        **MQTT / Zigbee2MQTT:** a single lookup returns mqtt_debug_info, the
+        topics Home Assistant uses for the device's entities and triggers.
         **Z-Wave:** integration="zwave_js". Single device lookup returns
         Z-Wave JS's node_id and node_status.
         **Matter:** integration="matter". Returns node_diagnostics (network type,

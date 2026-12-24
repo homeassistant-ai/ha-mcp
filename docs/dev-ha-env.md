@@ -276,7 +276,7 @@ lists their slugs.
 | `zwave_mock_b` | The plain mock in `tests/zwave_mock` (one switch node, no joining device), as a second controller. | The same, with `ws://127.0.0.1:3001` |
 | `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
 | `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
-| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, a light and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
+| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, two lights and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
 
 To load a change to an emulator, stage again with a higher version as the
 second argument, push, run `ha_manage_app(action="check_updates")` and update

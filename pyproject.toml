@@ -549,6 +549,7 @@ dev = [
     "mutagen==1.48.1",
     "numpy==2.3.2",
     "openai==3.26.0",
+    "paho-mqtt==2.1.0",
     "pygbl==1.2.0",
     "pymicro-vad==1.0.1",
     "pyotp==2.10.0",
