@@ -161,6 +161,43 @@ def test_a_tool_unticked_while_the_last_edit_is_saving_is_saved_too(
     assert saves == ["ha_call_service", "ha_call_service,ha_manage_pipeline"]
 
 
+def test_a_list_set_by_the_environment_cannot_be_edited(settings_script: str) -> None:
+    payloads = _payloads()
+    row = payloads["/api/settings/advanced"]["json"]["fields"][0]
+    row.update(origin="env", editable=False)
+
+    assert _boxes(_run(settings_script, payloads)) == dict.fromkeys(TOOLS, (True, True))
+
+
+def test_a_tool_unticked_while_the_list_reloads_stays_unticked(
+    settings_script: str,
+) -> None:
+    act = f"""
+      const send = window.fetch;
+      let release;
+      const released = new Promise(r => {{ release = r; }});
+      const reloading = new Promise(asked => {{
+        window.fetch = globalThis.fetch = async (url, options) => {{
+          if (url.includes('settings/advanced') && options?.method !== 'POST') {{
+            asked();
+            await released;
+          }}
+          return send(url, options);
+        }};
+      }});
+      {_click("ha_call_service")}
+      await reloading;
+      {_click("ha_manage_pipeline")}
+      release();
+      await new Promise(r => setTimeout(r, 100));
+    """
+    assert _boxes(_run(settings_script, _payloads(), act)) == {
+        "ha_config_set_automation": (True, False),
+        "ha_call_service": (False, False),
+        "ha_manage_pipeline": (False, False),
+    }
+
+
 def _flip(flag: str) -> str:
     return f"document.querySelector('[name=\"feature:{flag}\"]').click();"
 
