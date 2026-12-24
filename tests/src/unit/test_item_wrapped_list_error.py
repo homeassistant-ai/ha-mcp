@@ -67,6 +67,14 @@ async def _automation_rejected(
     return exc_info
 
 
+def _with(key: str, value: Any, **more: Any) -> dict[str, Any]:
+    """An automation whose ``key`` is ``value``; a singular key replaces its
+    plural, since Core refuses the two together."""
+    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], **more}
+    config.pop(f"{key}s", None)
+    return {**config, key: value}
+
+
 async def _script_rejected(
     scripts: ConfigScriptTools, config: dict[str, Any]
 ) -> pytest.ExceptionInfo[ToolError]:
@@ -91,14 +99,7 @@ async def test_automation_item_wrapped_list_is_named(
     automations: AutomationConfigTools, key: str, wrapped: dict[str, Any]
 ) -> None:
     """Core refuses it; the hint beside its error says which list and what to send."""
-    config = {
-        "alias": "x",
-        "description": "",
-        "variables": {"item": 42},
-        "triggers": [_TRIGGER],
-        "actions": [_ACTION],
-        key: wrapped,
-    }
+    config = _with(key, wrapped, description="", variables={"item": 42})
     error = error_of(await _automation_rejected(automations, config))
     assert error["code"] == "VALIDATION_FAILED"
     [hint] = [text for text in error["suggestions"] if "JSON-encoded string" in text]
@@ -227,8 +228,7 @@ def test_flow_valid_values_pass(
 async def test_automation_empty_string_list_is_named(
     automations: AutomationConfigTools, key: str
 ) -> None:
-    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], key: ""}
-    error = error_of(await _automation_rejected(automations, config))
+    error = error_of(await _automation_rejected(automations, _with(key, "")))
     assert any(text.startswith(f"Check {key}:") for text in error["suggestions"])
 
 

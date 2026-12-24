@@ -37,7 +37,6 @@ from ..utils.python_sandbox import (
 )
 from .auto_backup import automation_backup_target, with_auto_backup
 from .automation_errors import (
-    ROOT_LIST_KEYS,
     raise_core_rejection,
     raise_if_core_rejected,
     section_from_status,
@@ -1299,14 +1298,6 @@ class AutomationConfigTools:
         On a blueprint automation, empty root lists are deleted from
         ``config_dict`` in place.
         """
-        if "use_blueprint" in config_dict:
-            # HA-MCP convenience: Core merges the instance config over the
-            # rendered blueprint, so an empty list here would replace the
-            # blueprint's own triggers/conditions/actions.
-            for key in ROOT_LIST_KEYS:
-                if config_dict.get(key) == []:
-                    del config_dict[key]
-
         reject_sequence_misroute(config_dict, entity_id, source)
         reject_enabled_in_config(config_dict)
 
@@ -1322,6 +1313,14 @@ class AutomationConfigTools:
                     "To create a genuinely new automation, remove the 'id' field from the config.",
                 )
             )
+
+        if "use_blueprint" in config_dict:
+            # HA-MCP convenience: Core merges the instance config over the
+            # rendered blueprint, so an empty list here would replace the
+            # blueprint's own triggers/conditions/actions. Last, so the checks
+            # above see the config as it was sent.
+            for key in [key for key, value in config_dict.items() if value == []]:
+                del config_dict[key]
 
     @staticmethod
     def _parse_and_validate_config(config: str | dict[str, Any]) -> dict[str, Any]:

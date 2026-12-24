@@ -90,6 +90,13 @@ def hyphenated_url_path(message: str, url_path: str) -> str | None:
 
 # --- Core: automation and script validation (voluptuous text) --------------
 _INVALID_KEY = re.compile(r"Invalid (trigger|condition) ['\"]([^'\"]+)['\"] specified")
+_REJECTED_KEY = re.compile(r" at '(\w+)")
+
+
+def rejected_key(text: str) -> str | None:
+    """The config's own key in Core's "<reason> at 'actions[0].data'"."""
+    match = _REJECTED_KEY.search(text)
+    return match.group(1) if match else None
 
 
 def variables_not_a_mapping(text: str) -> bool:
