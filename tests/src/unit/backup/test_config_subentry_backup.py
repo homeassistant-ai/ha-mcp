@@ -66,10 +66,11 @@ class PlaneFlow(ConfigSubentryFlow):
     for ``last_step``, a stored ``model`` the integration keeps for
     ``keeps_model``, a reconfigure that ends with its own abort reason for
     ``own_reason``, and one that refuses without saving for ``refuses``. A
-    create stores a ``model`` of its own for ``adds_model``, fails once the
-    plane is added for ``crashes_after_adding`` (``_model``: with a ``model``
-    of its own), and before it is added for ``crashes_for_900_w`` when the
-    plane has that power."""
+    create stores a ``model`` of its own for ``adds_model``, adds the plane
+    but answers with an error for ``loses_answer`` (``_adds_model``: both),
+    and fails before adding it for ``crashes_for_900_w`` when the plane has
+    that power and for ``crashes_beside_another``, while somebody else adds a
+    plane with the same values."""
 
     def _form(self) -> str:
         form: str = self._get_entry().data.get("form", "named")
@@ -89,23 +90,27 @@ class PlaneFlow(ConfigSubentryFlow):
         if user_input is None:
             return self.async_show_form(step_id="user", data_schema=self._schema())
         data = dict(user_input)
-        if self._form() == "adds_model":
+        if self._form() in ("adds_model", "loses_answer_adds_model"):
             data["model"] = "B"
         title = data.pop("name", "Default name")
         if self._form() == "crashes_for_900_w" and data["modules_power"] == 900:
             raise RuntimeError("the flow got nowhere")
-        if self._form() == "crashes_after_adding_model":
-            data["model"] = "B"
-        if self._form().startswith("crashes_after_adding"):
-            plane = ConfigSubentry(
+        if self._form() == "crashes_beside_another":
+            another = ConfigSubentry(
                 data=MappingProxyType(data),
                 subentry_type="plane",
                 title=title,
                 unique_id=None,
             )
-            self.hass.config_entries.async_add_subentry(self._get_entry(), plane)
-            raise RuntimeError("the flow got no further")
-        return self.async_create_entry(title=title, data=data)
+            self.hass.config_entries.async_add_subentry(self._get_entry(), another)
+            raise RuntimeError("the flow got nowhere")
+        # Core adds the subentry, then fails to serialize its answer.
+        lost: Any = (
+            {"answer": object()} if self._form().startswith("loses_answer") else None
+        )
+        return self.async_create_entry(
+            title=title, data=data, description_placeholders=lost
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -573,7 +578,7 @@ async def test_a_mismatched_recreation_is_reported_and_not_repeated(
 
 
 @pytest.mark.usefixtures("planes")
-@pytest.mark.parametrize("form", ["crashes_after_adding", "crashes_after_adding_model"])
+@pytest.mark.parametrize("form", ["loses_answer", "loses_answer_adds_model"])
 async def test_a_create_whose_answer_is_lost_is_not_repeated(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -602,7 +607,7 @@ async def test_a_lost_create_is_not_repeated_when_its_data_cannot_be_read(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
     """The component stops answering once the subentry is there."""
-    _entry(hass, form="crashes_after_adding", s1=("Default name", PLANE))
+    _entry(hass, form="loses_answer", s1=("Default name", PLANE))
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _remove_s1(hass)
@@ -657,6 +662,27 @@ async def test_a_failed_create_does_not_claim_another_restores_subentry(
     with pytest.raises(bm.BackupRestoreError) as again:
         await manager.restore_snapshot(names[1])
     assert again.value.outcome.get("reason") != "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_failed_create_does_not_claim_a_subentry_the_user_added(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Core still has the create's flow open, so it added nothing."""
+    _entry(hass, form="crashes_beside_another", s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+
+    with pytest.raises(bm.BackupRestoreError) as failed:
+        await manager.restore_snapshot(name)
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(name)
+
+    assert failed.value.outcome["entity_id"] == "e1/s1"
+    assert failed.value.outcome["apply_status"] == "not_applied"
+    assert again.value.outcome.get("reason") != "already_recreated"
+    assert not hass.config_entries.subentries.async_progress()
 
 
 @pytest.mark.usefixtures("planes")
