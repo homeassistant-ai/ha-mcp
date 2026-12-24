@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import pytest
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client import ws_command
@@ -49,6 +49,13 @@ DIAGNOSE = "ha_mcp_tools/template_diagnose"
 RUNAWAY = (
     "{% for i in range(100000) %}{% for j in range(100000) %}{% endfor %}{% endfor %}"
 )
+
+
+_DOOR_OPEN = {
+    "condition": "state",
+    "entity_id": "binary_sensor.door",
+    "state": "on",
+}
 
 
 async def _eval(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
@@ -349,9 +356,9 @@ class TestCondition:
         assert data["success"] is True
         assert data["condition"] == condition
         assert data["result"] is False
-        assert any("'undefined_var' is undefined" in w for w in data["warnings"])
+        assert any("'undefined_var' is undefined" in w for w in data["template_errors"])
 
-    async def test_variables_reach_the_condition_and_no_errors_mean_no_warnings(
+    async def test_variables_reach_the_condition_and_no_errors_mean_no_template_errors(
         self, core_client: HomeAssistantClient
     ) -> None:
         condition = {"condition": "template", "value_template": "{{ a == 1 }}"}
@@ -359,7 +366,61 @@ class TestCondition:
         data = await _eval(core_client, condition=condition, variables={"a": 1})
 
         assert data["result"] is True
-        assert "warnings" not in data
+        assert "template_errors" not in data
+
+    async def test_template_shorthand_condition_reaches_core(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A bare template, which Core accepts as a condition, is checked and
+        not refused here for not being an object."""
+        hass.states.async_set("sun.sun", "up")
+        condition = "{{ is_state('sun.sun', 'up') }}"
+
+        data = await _eval(core_client, condition=condition)
+
+        assert data["result"] is True
+        assert data["condition"] == condition
+
+    async def test_watch_returns_each_result_core_sends_and_stops_listening(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A watched condition reports its current result and each change, and
+        Core's subscription is released when the wait ends."""
+        hass.states.async_set("binary_sensor.door", "off")
+        listening = hass.bus.async_listeners().get("state_changed", 0)
+        watch = asyncio.create_task(
+            _eval(core_client, condition=_DOOR_OPEN, watch=True, timeout=1)
+        )
+        await until(
+            lambda: hass.bus.async_listeners().get("state_changed", 0) > listening
+        )
+        hass.states.async_set("binary_sensor.door", "on")
+        data = await watch
+        await hass.async_block_till_done()
+
+        assert data["results"] == [{"result": False}, {"result": True}]
+        assert data["timeout"] == 1
+        assert hass.bus.async_listeners().get("state_changed", 0) == listening
+
+    async def test_dropped_connection_is_an_error_not_a_watch_that_ended(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        socket = await _socket(core_client)
+        listening = hass.bus.async_listeners().get("state_changed", 0)
+        watch = asyncio.create_task(
+            _eval(core_client, condition=_DOOR_OPEN, watch=True, timeout=30)
+        )
+        await until(
+            lambda: hass.bus.async_listeners().get("state_changed", 0) > listening
+        )
+        # Its answer comes after the subscription's, so that one is read too.
+        await socket.send_command("get_config")
+        abort_transport(socket)
+
+        with pytest.raises(ToolError) as exc:
+            await asyncio.wait_for(watch, timeout=5)
+
+        assert error_body(exc)["error"]["code"].startswith("CONNECTION")
 
     async def test_rejected_condition_keeps_home_assistant_message(
         self, core_client: HomeAssistantClient
@@ -436,7 +497,8 @@ class TestTrigger:
             _eval(core_client, **{**_DOORBELL_WAIT, "trigger": trigger})
         )
         await until(lambda: _listening(hass))
-        hass.bus.async_fire("door_bell", {"button": "front"})
+        fired = Context()
+        hass.bus.async_fire("door_bell", {"button": "front"}, context=fired)
         data = await wait
         await hass.async_block_till_done()
 
@@ -445,6 +507,7 @@ class TestTrigger:
         assert data["triggered"] is True
         assert data["timeout"] == 3
         assert data["variables"]["trigger"]["event"]["data"] == {"button": "front"}
+        assert data["context"]["id"] == fired.id
         assert not _listening(hass)
 
     async def test_no_firing_within_the_timeout_is_not_an_error(
