@@ -976,9 +976,9 @@ dimension. What it covers:
   entity by trying to control it. A `target` that reaches a hidden entity without
   naming it (an area, floor, device or label, `all`, or a template) leaves it out
   and acts on the rest. A visible group still acts on all its members.
-  `ha_call_assist` does the same for an area or a floor. Where Home Assistant's
-  own tool picks the entity itself and a hidden one is among its choices, the
-  call is not sent and asks for one entity by ID.
+  `ha_call_assist` runs Home Assistant's Assist tools as if a hidden entity did
+  not exist: an area, a floor or a whole domain leaves it out, and its friendly
+  name gets Home Assistant's own "No entities matched the name".
 - **Bare script, scene and automation keys are concealed as well.** The
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
@@ -1138,7 +1138,8 @@ slip past a policy that already watches that tool.
 `ha_call_assist` takes an entity ID, but also a friendly name, an area, a floor
 or no target, which reach entities the call does not name. Under a require-approval
 list a rule on one entity (`args.data.name`) also holds those calls, and under
-an allow list it never approves them.
+an allow list it never approves them. The same goes for a rule on a field sent
+blank, which Home Assistant takes as not given.
 
 ### Getting notified when a tool call is waiting for approval
 
