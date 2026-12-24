@@ -88,6 +88,16 @@ class TestToolRows:
 
         assert rows["ha_manage_security_policy"]["disabled_by_beta"] is False
 
+    async def test_a_row_carries_its_whole_summary(
+        self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
+    ) -> None:
+        """One summary is longer than 200 characters, the other wraps a line."""
+        body = await _tools(app_server(monkeypatch, core_client))
+        rows = {row["name"]: row["description"] for row in body["tools"]}
+
+        assert rows["ha_manage_pipeline"].endswith("integrations give assistants.")
+        assert rows["ha_config_set_helper"].endswith("and config subentries.")
+
     async def test_a_beta_gated_row_is_labelled_beta(
         self, monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
     ) -> None:

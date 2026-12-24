@@ -58,14 +58,6 @@
       "symbol": "raise_registry_read_error"
     }
   ],
-  "src/ha_mcp/tools/entity_update_fields.py": [
-    {
-      "expr": "create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f\"{unit!r} is not among the units Home Assistant lists for {entity_id}'s {option}\", context=context, suggestions=[f\"Use one of: {', '.join(named)}\" if named else 'Home Assistant lists no units this entity converts to'])",
-      "line": 206,
-      "rule": "refusal",
-      "symbol": "_refuse_unit"
-    }
-  ],
   "src/ha_mcp/tools/flow_steps_rest.py": [
     {
       "expr": "step.get('type') == 'create_entry'",
@@ -182,7 +174,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 478,
+      "line": 479,
       "rule": "core-value",
       "symbol": "_build_hidden_ids",
       "why": "'hidden_by' tested against None"
@@ -192,7 +184,7 @@
     {
       "expr": "['input_boolean', 'input_number', 'input_select', 'input_text', 'input_datetime', 'input_button']",
       "frozen": true,
-      "line": 890,
+      "line": 807,
       "rule": "core-value",
       "symbol": "DeepSearchMixin._deep_search_helpers",
       "why": "every value is a integration domain value"
@@ -202,7 +194,7 @@
     {
       "expr": "hidden_by is not None",
       "frozen": true,
-      "line": 188,
+      "line": 183,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._filter_hidden_entities",
       "why": "'hidden_by' tested against None"
@@ -210,7 +202,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 350,
+      "line": 322,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._fetch_search_entities",
       "why": "'hidden_by' tested against None"
@@ -218,7 +210,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 524,
+      "line": 494,
       "rule": "core-value",
       "symbol": "EntitySearchMixin.get_entities_by_area",
       "why": "'hidden_by' tested against None"
@@ -226,7 +218,7 @@
     {
       "expr": "reg_info.get('hidden_by') is not None",
       "frozen": true,
-      "line": 825,
+      "line": 795,
       "rule": "core-value",
       "symbol": "EntitySearchMixin._resolve_entity_areas",
       "why": "'hidden_by' tested against None"
@@ -236,31 +228,10 @@
     {
       "expr": "entry.get('platform') == 'homeassistant'",
       "frozen": true,
-      "line": 130,
+      "line": 112,
       "rule": "core-value",
       "symbol": "SceneSearchMixin._index_scene_registry_entry",
       "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/tools/smart_search/graph.py": [
-    {
-      "expr": "frozenset({'group', 'person'})",
-      "line": 72,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a integration domain value"
-    },
-    {
-      "expr": "_UNMODELLED_CONSUMER_TYPES: frozenset[str] = frozenset({'group', 'person'})",
-      "line": 72,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "_UP_RELATION_TYPES: frozenset[str] = frozenset({'area', 'device', 'floor', 'label', 'config_entry', 'integration', 'entity'})",
-      "line": 76,
-      "rule": "string-list",
-      "symbol": "<module>"
     }
   ],
   "src/ha_mcp/tools/system_health_sections.py": [
@@ -354,15 +325,6 @@
       "symbol": "_read_zha_devices_directly"
     }
   ],
-  "src/ha_mcp/tools/tools_areas.py": [
-    {
-      "expr": "create_error_response(ErrorCode.SERVICE_CALL_FAILED, 'Failed to retrieve area or floor registry', context={'areas_success': areas_result.get('success'), 'floors_success': floors_result.get('success'), 'areas_response_keys': sorted(areas_result.keys()), 'floors_response_keys': sorted(floors_result.keys())}, suggestions=['Check Home Assistant connection', 'Verify WebSocket connection is active'])",
-      "frozen": true,
-      "line": 324,
-      "rule": "result-prose",
-      "symbol": "AreaTools._core_area_floor_registries"
-    }
-  ],
   "src/ha_mcp/tools/tools_traces.py": [
     {
       "expr": "('automation', 'script')",
@@ -417,7 +379,7 @@
     {
       "expr": "entry.get('entity_category') is not None",
       "frozen": true,
-      "line": 174,
+      "line": 171,
       "rule": "core-value",
       "symbol": "_is_assist_exposed",
       "why": "'entity_category' tested against None"
@@ -425,7 +387,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 174,
+      "line": 171,
       "rule": "core-value",
       "symbol": "_is_assist_exposed",
       "why": "'hidden_by' tested against None"
@@ -433,7 +395,7 @@
     {
       "expr": "entry.get('hidden_by') is not None",
       "frozen": true,
-      "line": 234,
+      "line": 231,
       "rule": "core-value",
       "symbol": "_excluded_by_dimensions",
       "why": "'hidden_by' tested against None"

@@ -736,8 +736,7 @@
       "description": "Utwórz lub zaktualizuj grupę encji Home Assistant opartą na usłudze za pośrednictwem usługi group.set."
     },
     "ha_config_set_helper": {
-      "title": "Utwórz lub zaktualizuj pomocnika",
-      "description": "Twórz lub aktualizuj pomocniki Home Assistant: typy magazynów, każdy pomocnik"
+      "title": "Utwórz lub zaktualizuj pomocnika"
     },
     "ha_config_set_label": {
       "title": "Utwórz lub zaktualizuj etykietę",
@@ -812,8 +811,7 @@
       "description": "Pobierz przyjazny dla AI przegląd systemu z inteligentną kategoryzacją."
     },
     "ha_get_state": {
-      "title": "Pobierz stan encji",
-      "description": "Pobierz bieżący status, stan i atrybuty jednej lub więcej encji (świateł, przełączników, czujników, klimatyzacji, osłon, zamków, fa"
+      "title": "Pobierz stan encji"
     },
     "ha_get_system_health": {
       "title": "Pobierz stan systemu (w tym sieci ZHA / Z-Wave / Thread / Matter)",
@@ -868,8 +866,7 @@
       "description": "Zarządzaj rejestratorem Home Assistant (recorder), jego statystykami długoterminowymi oraz logami."
     },
     "ha_manage_pipeline": {
-      "title": "Zarządzaj Asystentem",
-      "description": "Zarządzaj usługą Assist za pomocą poleceń WebSocket i usług jej integracji oraz wywołuj narzędzia rejestru API LLM"
+      "title": "Zarządzaj Asystentem"
     },
     "ha_manage_radio": {
       "title": "Zarządzaj radiami (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Zarządzaj motywami interfejsu Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Zarządzaj aktualizacjami",
-      "description": "Zarządzaj aktualizacjami Home Assistant (list, get, refresh, install, skip, clear_skipped, set_channel) oraz problemami w Naprawach (ignoruj"
+      "title": "Zarządzaj aktualizacjami"
     },
     "ha_read_file": {
       "title": "Czytaj plik",
@@ -928,8 +924,7 @@
       "description": "Wykonaj restart Home Assistant."
     },
     "ha_search": {
-      "title": "Szukaj",
-      "description": "Szukaj encji (świateł, czujników, przełączników, klimatyzacji itp.) według nazwy, domeny lub obszaru — ORAZ wewnątrz automatyzacji/skryptów"
+      "title": "Szukaj"
     },
     "ha_set_area_or_floor": {
       "title": "Tworzenie, aktualizacja lub zmiana kolejności obszarów lub pięter",

@@ -736,8 +736,7 @@
       "description": "Szolgáltatás-alapú Home Assistant entitáscsoport létrehozása vagy frissítése a group.set szolgáltatáson keresztül."
     },
     "ha_config_set_helper": {
-      "title": "Segédeszköz létrehozása vagy frissítése",
-      "description": "Home Assistant segédeszközök létrehozása vagy frissítése: tárolási típusok, minden segédeszköz"
+      "title": "Segédeszköz létrehozása vagy frissítése"
     },
     "ha_config_set_label": {
       "title": "Címke létrehozása vagy frissítése",
@@ -868,8 +867,7 @@
       "description": "A Home Assistant rendszernaplójának, hosszú távú statisztikáinak és naplóinak kezelése."
     },
     "ha_manage_pipeline": {
-      "title": "Assist kezelése",
-      "description": "Az Assist kezelése az integrációk saját WebSocket-parancsaival és szolgáltatásaival, valamint az LLM API-k regiszter eszközeinek hívása"
+      "title": "Assist kezelése"
     },
     "ha_manage_radio": {
       "title": "Rádiók kezelése (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +882,7 @@
       "description": "Home Assistant felületi témák kezelése."
     },
     "ha_manage_updates": {
-      "title": "Frissítések kezelése",
-      "description": "Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore"
+      "title": "Frissítések kezelése"
     },
     "ha_read_file": {
       "title": "Fájl olvasása",
@@ -928,8 +925,7 @@
       "description": "Home Assistant újraindítás végrehajtása."
     },
     "ha_search": {
-      "title": "Keresés",
-      "description": "Keresés entitások (lámpák, szenzorok, kapcsolók, klíma stb.) között név, tartomány vagy terület alapján – VALAMINT az automatizálásokon/szkripteken belül"
+      "title": "Keresés"
     },
     "ha_set_area_or_floor": {
       "title": "Területek vagy szintek létrehozása, frissítése vagy átrendezése",

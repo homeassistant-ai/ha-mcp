@@ -84,6 +84,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     padding: 0 16px;
     height: 56px;
     background: var(--header-bg);
@@ -94,15 +95,18 @@
     box-shadow: var(--header-shadow);
     flex-shrink: 0;
   }
-  .header-inner { display: flex; align-items: center; gap: 12px; }
+  .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
   .header h1 {
     font-size: 1.25rem;
     font-weight: 400;
     color: var(--header-text);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
-  .header-actions { display: flex; align-items: center; gap: 12px; }
+  .header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
 
   /* ── STATUS LIVE REGIONS ─────────────────────────────────────────────── */
   /* The old grey status pills are gone (HA doesn't park a persistent chip
@@ -159,7 +163,13 @@
     max-width: 1280px;
     margin: 0 auto;
     padding: 0 16px 40px;
+    overflow-wrap: break-word;
   }
+  /* A select is as wide as its longest option unless capped. */
+  main select { max-width: 100%; }
+  /* WebKit counts the part of the label that a narrow select cuts off as page
+     overflow; Chromium, which the tests use, does not. */
+  select { contain: paint; }
 
   /* ── SKIP LINK ───────────────────────────────────────────────────────── */
   .skip-link {
@@ -196,6 +206,10 @@
     padding: 0 16px;
     overflow-x: auto;
     scrollbar-width: none;
+    position: sticky;
+    top: 56px;
+    z-index: 5;
+    background: var(--bg);
   }
   .tabs::-webkit-scrollbar { display: none; }
   .tab {
@@ -213,6 +227,10 @@
   .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
   .panel { display: none; padding-top: 24px; }
   .panel.active { display: block; }
+  /* A jump or a focus move must not leave its target under the toolbar and the
+     tab strip. Not scroll-padding on the page: focusing a control in those two
+     would then scroll it. */
+  .panel * { scroll-margin-top: 113px; }
 
   /* ── ALERTS (HA ha-alert) ────────────────────────────────────────────── */
   /* Faithful to ha-alert: a full background tinted to 12% of the type color,
@@ -277,21 +295,21 @@
     margin-bottom: 12px; display: none;
     background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
-  .restart-notice.show { display: flex; align-items: center; gap: 12px; }
+  .restart-notice.show { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .restart-notice::before {
     background-color: var(--warning);
     -webkit-mask-image: var(--icon-warning); mask-image: var(--icon-warning);
   }
-  .restart-notice-text { flex: 1; }
+  .restart-notice-text { flex: 1 1 180px; min-width: 0; }
 
   /* ── BUTTONS ─────────────────────────────────────────────────────────── */
   /* HA's ha-button (webawesome): pill radius, sentence case (NOT uppercase),
      ~40px tall, medium weight. */
   .restart-btn {
-    padding: 0 20px; height: 40px; border-radius: 9999px; border: none;
+    padding: 8px 20px; min-height: 40px; border-radius: 9999px; border: none;
     background: var(--accent); color: #fff;
     font-family: inherit; font-weight: 500; font-size: 0.875rem;
-    cursor: pointer; flex-shrink: 0; transition: background 0.15s;
+    cursor: pointer; min-width: 0; max-width: 100%; transition: background 0.15s;
   }
   .restart-btn:hover { background: var(--accent-hover); }
   .restart-btn:disabled { opacity: 0.38; cursor: not-allowed; }
@@ -345,7 +363,7 @@
 
   /* ── INDIVIDUAL TOOLS ────────────────────────────────────────────────── */
   .tool {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
     padding: 12px 16px; border-bottom: 1px solid var(--border);
     transition: background 0.1s;
   }
@@ -356,10 +374,7 @@
   .tool-info { flex: 1; min-width: 0; }
   .tool-name { font-size: 0.875rem; font-weight: 500; }
   .tool-meta { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
-  .tool-desc {
-    font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .tool-desc { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
 
   /* ── RIGHT TO LEFT ───────────────────────────────────────────────────── */
   /* The layout mirrors through logical properties; these are the rest. */
@@ -397,7 +412,8 @@
      an 18px thumb (3px inset) that travels 24px. Off = quiet gray fill +
      border + muted thumb; on = primary fill + white thumb. */
   .switch { position: relative; display: inline-block; width: var(--switch-w); height: var(--switch-h); }
-  .switch input[type="checkbox"] { opacity: 0; width: 0; height: 0; margin: 0; }
+  .switch input[type="checkbox"],
+  .switch input[type="checkbox"]:disabled { opacity: 0; width: 0; height: 0; margin: 0; }
   .slider {
     position: absolute; cursor: pointer;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -433,7 +449,7 @@
   /* Radio & checkbox — Material look (HA uses ha-radio / ha-checkbox). Native
      controls are restyled with appearance:none so they match the page instead
      of the browser default. The switch's hidden checkbox is excluded by the
-     higher-specificity .switch rule above. */
+     .switch rule above, which has to name :disabled to outrank the one below. */
   input[type="radio"],
   input[type="checkbox"] {
     appearance: none; -webkit-appearance: none;
@@ -668,7 +684,8 @@
     color: var(--text-secondary); display: flex; gap: 16px; flex-wrap: wrap;
   }
   .backup-state span { display: inline-block; }
-  .backup-state strong { color: var(--text); }
+  /* "break-word" would not shrink the flex item around a long directory. */
+  .backup-state strong { color: var(--text); overflow-wrap: anywhere; }
   .backup-row {
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 12px 16px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px;
@@ -878,14 +895,19 @@
   .a11y-contrast-warning { color: var(--warning); font-size: 0.8rem; margin-top: 10px; }
 
   /* ── THEME CONTROL (in header) ───────────────────────────────────────── */
-  .theme-control { display: inline-flex; align-items: center; gap: 6px; }
-  .theme-control-label { font-size: 0.75rem; color: var(--header-text); opacity: 0.7; }
+  .theme-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .theme-control-label {
+    font-size: 0.75rem; color: var(--header-text); opacity: 0.7; white-space: nowrap;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  }
   .theme-toggle {
     background: color-mix(in srgb, var(--header-text) 12%, transparent);
     color: var(--header-text);
     border: 1px solid color-mix(in srgb, var(--header-text) 25%, transparent);
     border-radius: 4px;
     padding: 4px 8px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
+    min-width: 0;
+    text-overflow: ellipsis;
   }
   /* The closed control sits on the header and uses the header text colour, so
      it stays legible whether the header is dark (dark theme) or light (light
@@ -1012,22 +1034,30 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     The layout was desktop-only (label left, control right on one line). On a
-     phone the label + help + control were crammed into a sliver. Below 640px,
-     stack each setting row so the control sits on its own line under the help,
-     make text fields fill the width, tighten the page gutters, and drop the
-     decorative header icon. Nothing here changes hooks or semantics. */
+     Stack each setting row and tighten the page gutters. The toolbar keeps
+     Home Assistant's single 56px row: the title and selects may shrink, and
+     the two captions stay available to accessibility APIs without taking
+     space in the row. */
   @media (max-width: 640px) {
     main { padding: 0 12px 40px; }
-    .header { padding: 0 12px; }
+    .header { padding: 0 12px; gap: 8px; }
     .header-icon { display: none; }
     .header h1 { font-size: 1.0625rem; }
+    .header-actions { gap: 8px; }
+    .theme-control-label {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap; border: 0;
+    }
     .panel { padding-top: 20px; }
     .policy-pending-args { max-height: 30vh; }
 
+    .tabs { margin: 0 -12px; padding: 0 12px; }
+
     /* One control per line, aligned under its label + help. */
     .feature-row,
-    .adv-row {
+    .adv-row,
+    .tool {
       flex-direction: column;
       align-items: stretch;
       gap: 10px;
@@ -1036,6 +1066,7 @@
     .adv-control { width: 100%; justify-content: flex-start; }
     .adv-control input[type="text"],
     .adv-control select { width: 100%; }
+    .tool-toggles { flex-wrap: wrap; }
 
     /* Backups: stack the row body above its actions; drop the desktop indents. */
     .backup-row { flex-direction: column; align-items: stretch; }
