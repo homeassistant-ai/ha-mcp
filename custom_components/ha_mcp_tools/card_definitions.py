@@ -46,8 +46,12 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# The element registration, ``(0,x.EM)("hui-tile-card")``; never a createElement.
-_TAG_RE = re.compile(r'\)\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)')
+# The element registration, ``(0,x.EM)("hui-tile-card")`` or ``x.EM("hui-tile-card")``;
+# never a createElement.
+_TAG_RE = re.compile(
+    r"(?:\)|(?<![\w$.])[\w$]+\.(?!createElement\b)[\w$]+)"
+    r'\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)'
+)
 _EDITOR_REF_RE = re.compile(r'"(hui-[a-z0-9-]+-card-editor)"')
 # The editor asserts its struct on the raw config; an editor that migrates the
 # config first is skipped, since the raw config would draw false warnings.

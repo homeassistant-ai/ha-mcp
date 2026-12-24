@@ -678,6 +678,16 @@ def core_error_message(error: object) -> str:
     return _CLIENT_REFUSAL_PREFIX.sub("", str(error), count=1)
 
 
+def core_refusal_fields(result: dict[str, Any]) -> dict[str, Any]:
+    """What Core sent with a refused WebSocket command, for an error's
+    context: its code as ``ha_error_code`` and, where it sent them, its
+    translation key, domain and placeholders, which the frontend localizes
+    the message from."""
+    fields = HomeAssistantCommandError.from_reply(result).refusal_fields()
+    fields.pop("empty_error_message", None)
+    return {"ha_error_code": fields.pop("error_code"), **fields}
+
+
 def raise_core_refusal(
     what: str,
     result: dict[str, Any],
@@ -687,13 +697,13 @@ def raise_core_refusal(
 ) -> NoReturn:
     """Raise a failed WebSocket command as ``{what}: <error>{suffix}``, the
     error without the client's prefix, coded by :func:`ws_failure_code` with
-    Core's own code kept as ``ha_error_code``."""
+    Core's own code and translation fields kept (:func:`core_refusal_fields`)."""
     raise_tool_error(
         create_error_response(
             ws_failure_code(result),
             f"{what}: {core_error_message(result.get('error', 'Unknown error'))}{suffix}",
             suggestions=suggestions,
-            context={**(context or {}), "ha_error_code": result.get("error_code")},
+            context={**(context or {}), **core_refusal_fields(result)},
         )
     )
 

@@ -2482,7 +2482,7 @@ exceptions:
 - path: src/ha_mcp/tools/helpers.py
   rule: result-prose
   symbol: raise_core_refusal
-  expr: 'create_error_response(ws_failure_code(result), f"{what}: {core_error_message(result.get(''error'', ''Unknown error''))}{suffix}", suggestions=suggestions, context={**(context or {}), ''ha_error_code'': result.get(''error_code'')})'
+  expr: 'create_error_response(ws_failure_code(result), f"{what}: {core_error_message(result.get(''error'', ''Unknown error''))}{suffix}", suggestions=suggestions, context={**(context or {}), **core_refusal_fields(result)})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/helpers.py
   rule: result-prose
@@ -5737,27 +5737,12 @@ exceptions:
 - path: src/ha_mcp/tools/tools_updates.py
   rule: refusal
   symbol: UpdateTools._validate_batch
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "'install' requires exactly one of entity_ids or categories.")
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'groups is install-only and is not combined with entity_ids.')
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_updates.py
   rule: refusal
   symbol: UpdateTools._validate_batch
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "entity_ids must be ''update.'' entities.", context={''invalid_entity_ids'': invalid})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_updates.py
-  rule: refusal
-  symbol: UpdateTools._validate_batch
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''; ''.join(problems), context={''allowed_categories'': list(_INSTALL_ALL_CATEGORIES)})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_updates.py
-  rule: refusal
-  symbol: UpdateTools._validate_batch
-  expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''version is install-only and needs entity_ids, not categories.'', context={''version'': version})'
-  reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_updates.py
-  rule: refusal
-  symbol: UpdateTools._validate_batch
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"'{action}' requires entity_ids; categories is install-only.")
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/tools_updates.py
   rule: refusal
@@ -5798,22 +5783,12 @@ exceptions:
   rule: string-list
   symbol: <module>
   expr: _ACTIONS = ('list', 'get', 'refresh', 'install', 'skip', 'clear_skipped', 'set_channel', 'ignore_repair', 'unignore_repair', 'fix_repair')
-  reason: The tool's own actions and categories; core, os and supervisor are kept out of a bulk install (safeguard).
+  reason: The tool's own actions.
 - path: src/ha_mcp/tools/tools_updates.py
   rule: string-list
   symbol: <module>
   expr: _CORE_REFUSALS = frozenset({'home_assistant_error', 'service_validation_error'})
   reason: 'Core''s own error codes: routing on the code.'
-- path: src/ha_mcp/tools/tools_updates.py
-  rule: string-list
-  symbol: <module>
-  expr: _INSTALL_ALL_CATEGORIES = ('addons', 'hacs', 'devices', 'other')
-  reason: The tool's own actions and categories; core, os and supervisor are kept out of a bulk install (safeguard).
-- path: src/ha_mcp/tools/tools_updates.py
-  rule: string-list
-  symbol: <module>
-  expr: _PROTECTED_UPDATE_CATEGORIES = ('core', 'os', 'supervisor')
-  reason: The tool's own actions and categories; core, os and supervisor are kept out of a bulk install (safeguard).
 - path: src/ha_mcp/tools/tools_utility.py
   rule: refusal
   symbol: UtilityTools.eval_template
