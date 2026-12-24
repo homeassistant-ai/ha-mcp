@@ -224,11 +224,9 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     )
 
 
-def _is_webhook(node: dict[str, Any]) -> bool:
-    # Local import: redaction_configs imports this module.
-    from .redaction_configs import _is_webhook_trigger
-
-    return _is_webhook_trigger(node)
+# Names the entity of a projected record that left ``entity_id`` out, from the
+# projection to the middleware, which drops it.
+_ENTITY_MARK = "_redact_entity_id"
 
 
 class _ListedFields:
@@ -267,15 +265,13 @@ class _ListedFields:
             return [item for item, _ in items], any(hit for _, hit in items)
         if not isinstance(obj, dict):
             return obj, False
-        names = self._names_for(obj.get("entity_id"), names)
-        if "webhook_id" in obj and _is_webhook(obj):
-            # Replacing the ``platform`` beside it would hide it from the
-            # built-in redaction, which can run later.
-            names |= {"webhook_id"}
+        names = self._names_for(obj.get("entity_id", obj.get(_ENTITY_MARK)), names)
         out: dict[Any, Any] = {}
         changed = False
         for key, value in obj.items():
-            if key in names:
+            if key == _ENTITY_MARK:
+                changed = True
+            elif key in names:
                 out[key] = _redact_stored(value, frozenset(), True)
                 changed = changed or out[key] != value
             else:
@@ -285,15 +281,21 @@ class _ListedFields:
         return out, changed
 
 
-def redact_listed_entity_fields(record: dict[str, Any]) -> dict[str, Any]:
-    """An entity's record with the fields listed for that entity redacted, for a
-    projection: the middleware finds the entity by the ``entity_id`` one can
-    leave out. The names listed for every response are left to the middleware,
-    which first looks for webhook ids by the fields beside them."""
-    if not redaction_enabled():
-        return record
-    redacted: dict[str, Any] = _ListedFields().redact(record, frozenset())[0]
-    return redacted
+def mark_listed_entity(
+    record: dict[str, Any], projected: dict[str, Any]
+) -> dict[str, Any]:
+    """``projected`` with the entity it came from marked for the middleware, when
+    fields are listed for that entity and the projection left ``entity_id`` out."""
+    entity_id = record.get("entity_id")
+    if (
+        not projected
+        or "entity_id" in projected
+        or not isinstance(entity_id, str)
+        or not redaction_enabled()
+        or entity_id not in _ListedFields().by_entity
+    ):
+        return projected
+    return {**projected, _ENTITY_MARK: entity_id}
 
 
 def _schema_names(schema: Any) -> set[str]:

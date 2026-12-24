@@ -132,6 +132,7 @@ async def test_an_entitys_listed_field_is_hidden_when_the_caller_leaves_its_id_o
     assert not is_error, text
     assert "Secret Door" not in text
     assert REDACTED_SET in text
+    assert "_redact_entity_id" not in text
 
 
 @pytest.mark.parametrize("keys", ["platform", "sensor.front:platform"])
@@ -145,7 +146,7 @@ async def test_a_listed_name_does_not_keep_a_projected_webhook_id_visible(
     hook = {"platform": "webhook", "webhook_id": "secret-hook"}
     hass.states.async_set("sensor.front", "on", {"trigger": hook})
 
-    text, structured, _ = await _call(
+    text, structured, is_error = await _call(
         core_client,
         monkeypatch,
         "ha_get_state",
@@ -153,10 +154,34 @@ async def test_a_listed_name_does_not_keep_a_projected_webhook_id_visible(
         keys=keys,
     )
 
+    assert not is_error, text
     assert structured["data"]["attributes"]["trigger"] == {
         "platform": REDACTED_SET,
         "webhook_id": REDACTED_SET,
     }
+    assert "secret-hook" not in text
+
+
+async def test_a_projected_read_is_as_before_with_nothing_listed(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The built-in redaction needs the template to know the variable is an id."""
+    config = {
+        "trigger_variables": {"hook": "secret-hook"},
+        "triggers": [{"trigger": "webhook", "webhook_id": "{{ hook }}"}],
+    }
+    hass.states.async_set("sensor.front", "on", {"config": config})
+
+    text, _, is_error = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_state",
+        {"entity_id": "sensor.front", "fields": ["attributes"]},
+    )
+
+    assert not is_error, text
     assert "secret-hook" not in text
 
 
