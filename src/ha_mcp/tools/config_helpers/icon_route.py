@@ -50,7 +50,7 @@ async def note_hidden_icon(
     if item_icon is None or not entity_id:
         return
     try:
-        entry = await read_or_warn(
+        entry: dict[str, Any] = await read_or_warn(
             client.run_ws_command(
                 {"type": "config/entity_registry/get", "entity_id": entity_id}
             ),

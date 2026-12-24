@@ -265,7 +265,7 @@ class OverviewMixin(SearchToolsBase):
         try:
             # A refusal warns with Core's code: the pre-seeded zero alone would
             # report "none pending" for a section that never ran.
-            notifications = await read_or_warn(
+            notifications: list[dict[str, Any]] = await read_or_warn(
                 self._client.run_ws_command({"type": "persistent_notification/get"}),
                 [],
                 refused,

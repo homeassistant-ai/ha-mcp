@@ -23,7 +23,6 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
-from typing import Any
 from weakref import WeakValueDictionary
 
 from ..runtime_config import file_write_lock
@@ -102,7 +101,7 @@ def config_file_lock(data_dir: Path | None = None) -> Iterator[None]:
         yield
 
 
-def run_with_file_lock(fn: Callable[..., Any], /, *args: Any) -> Any:
+def run_with_file_lock[*Ts, T](fn: Callable[[*Ts], T], /, *args: *Ts) -> T:
     """Run ``fn(*args)`` holding the cross-process config file lock.
 
     Thread-side companion of ``config_write_guard()`` and the single entry

@@ -23,7 +23,8 @@ async def test_auth_connect_failure_raises_auth_error(
         # Heartbeats are irrelevant before authentication. Disable this real
         # transport's heartbeat: aiohttp can re-arm it on the CLOSE reply after
         # Core rejects authentication, leaving a timer after fixture teardown.
-        return websocket_response(**(kwargs | {"heartbeat": None}))
+        kwargs["heartbeat"] = None
+        return websocket_response(**kwargs)
 
     monkeypatch.setattr(web, "WebSocketResponse", without_heartbeat)
     with pytest.raises(HomeAssistantAuthError):
