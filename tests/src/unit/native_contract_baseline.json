@@ -3,7 +3,7 @@
     {
       "expr": "('hidden_by', 'disabled_by')",
       "frozen": true,
-      "line": 336,
+      "line": 350,
       "rule": "core-value",
       "symbol": "_write_back",
       "why": "every value is a RegistryEntry value"
