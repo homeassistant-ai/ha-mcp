@@ -287,3 +287,32 @@ async def test_an_empty_list_id_beside_a_blueprint_is_still_an_id(
             },
             MandatoryBPS=False,
         )
+
+
+async def test_core_judges_an_empty_list_beside_a_blueprint_before_it_is_dropped(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``alias: []`` was dropped unseen, and the automation saved without a name."""
+    tools = await automation_tools(hass, component_core_client, monkeypatch)
+    await hass.async_block_till_done()  # Core copies its own blueprints in.
+    config = {
+        "alias": "Motion Light",
+        "use_blueprint": {
+            "path": "homeassistant/motion_light.yaml",
+            "input": {
+                "motion_entity": "binary_sensor.motion",
+                "light_target": {"entity_id": "light.kitchen"},
+            },
+        },
+        "triggers": [],
+        "conditions": [],
+        "actions": [],
+    }
+
+    refused = error_of(await _rejected(tools, {**config, "alias": []}))
+    stored = await _written(tools, component_core_client, config)
+
+    assert "alias" in refused["message"]
+    assert set(stored) == {"id", "alias", "use_blueprint"}
