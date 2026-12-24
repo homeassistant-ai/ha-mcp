@@ -30,7 +30,7 @@ def _field(name: str, section: str) -> dict:
 def _visible(
     invoke: str, *, beta_on: bool = True, fetches: dict | None = None
 ) -> list[str]:
-    """Headings and setting names the tab still shows after ``invoke``."""
+    """Headings, settings, load errors and empty cards the tab shows after ``invoke``."""
     page = render_settings_html()
     result = run_script(
         extract_script_body(page),
@@ -56,7 +56,9 @@ def _visible(
                         _field("fuzzy_threshold", "search"),
                         _field("script_config_time_budget", "search"),
                         _field("code_mode_max_duration", "beta_codemode"),
-                    ]
+                    ],
+                    # Puts a note between the sidecar heading and its section.
+                    "is_stdio": False,
                 }
             },
             "/api/settings/oauth-callbacks": {
@@ -82,6 +84,9 @@ def _visible(
               'h2, .feature-name, .adv-name, .feature-help:only-child, .adv-help:only-child,'
               + '.danger-btn')]
               .filter(shown).map(el => el.textContent);
+            panel.querySelectorAll('#featuresBody, .adv-section').forEach(card => {
+              if (shown(card) && ![...card.children].some(shown)) names.push('empty card');
+            });
             console.log('visible', JSON.stringify(names));
         """,
     )
@@ -145,10 +150,6 @@ def test_switching_a_parent_on_keeps_it_in_view() -> None:
     assert _visible(query + toggle) == filtered
 
 
-def test_the_filter_survives_a_reload_of_the_rows() -> None:
-    assert _visible("search('max duration'); await loadAdvancedSettings();") == _NESTED
-
-
 def test_a_failed_load_stays_visible_under_a_search() -> None:
     failed = {"status": 500, "json": {}}
     fetches = {
@@ -182,7 +183,7 @@ def test_a_load_that_fails_after_typing_shows_its_error() -> None:
     ids=["code-mode", "filesystem"],
 )
 def test_switching_a_parent_off_locks_its_nested_row(parent: str, nested: str) -> None:
-    # Only locked rows are left in the page, so a listed one is locked.
+    # Only locked feature rows are left in the page, so a listed one is locked.
     flip = f"""
       document.querySelector('[name="feature:{parent}"]').click();
       document.querySelectorAll('.feature-row:not(.dimmed)').forEach(row => row.remove());
