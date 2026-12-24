@@ -405,6 +405,10 @@
             "ge": 1,
             "le": 600
           }
+        },
+        "BestPracticeKey": {
+          "type": "BestPracticeKeyParam",
+          "default": null
         }
       }
     },
@@ -4034,6 +4038,10 @@
           "type": "str | None",
           "default": null,
           "description": "Advanced escape hatch: send a raw Home Assistant WebSocket command that is NOT a registered service and that no dedicated tool covers. When set, omit domain/service and the other service params. ha_list_services(catalog='ws_commands') lists the commands, and which ones are refused here and why. Events sent before the answer come back under events; a subscription is closed after the answer, with a warning, except that render_template returns its rendered result."
+        },
+        "BestPracticeKey": {
+          "type": "BestPracticeKeyParam",
+          "default": null
         }
       }
     },
@@ -4367,7 +4375,7 @@
   {
     "name": "ha_manage_custom_tool",
     "title": "Custom Tool",
-    "description": "Create and run a custom tool in a sandbox, or manage saved custom tools.\n\nLAST RESORT — search for existing tools first.\n\n**Modes** (mutually exclusive): ``code`` + ``justification``;\n``run_saved``; ``list_saved=True``.\n\n**Available functions in sandbox:**\n- ``api_get(endpoint)`` / ``api_post(endpoint, data)`` — HA REST API,\n  for operations not covered by existing tools\n- ``ws_send(message)`` — send a HA WebSocket command, for operations\n  only available over WebSocket (most registry CRUD, template rendering,\n  Lovelace operations). ``message`` must include a ``\"type\"`` field; the\n  MCP server adds ``id`` and handles auth.\n- ``call_tool(name, args)`` — call a registered MCP tool\n- ``delete_saved_tool(name)`` — remove a previously saved custom tool.\n  Returns ``{\"deleted\": True, \"name\": name}`` or ``{\"error\": ...}``.\n\nSaved tools persist across server restarts when\n``CODE_MODE_SAVED_TOOLS_PATH`` is set. The app and the in-process\nserver of the integration set it by default.\n\nExample — list areas via WebSocket:\n```python\nresult = await ws_send({\"type\": \"config/area_registry/list\"})\nresult.get(\"result\", [])\n```\n\nExample — chain existing tools:\n```python\nresult = await call_tool(\"ha_search\", {\"query\": \"light\", \"limit\": 5})\nlights = result.get(\"entities\", [])\nfor e in lights:\n    await call_tool(\"ha_call_service\", {\"domain\": \"light\", \"service\": \"turn_off\", \"entity_id\": e[\"entity_id\"]})\n{\"turned_off\": len(lights)}\n```",
+    "description": "Create and run a custom tool in a sandbox, or manage saved custom tools.\n\nLAST RESORT — search for existing tools first.\n\n**Modes** (mutually exclusive): ``code`` + ``justification``;\n``run_saved``; ``list_saved=True``.\n\n**Available functions in sandbox:**\n- ``api_get(endpoint)`` / ``api_post(endpoint, data)`` — HA REST API,\n  for operations not covered by existing tools\n- ``ws_send(message)`` — send a HA WebSocket command, for operations\n  only available over WebSocket (most registry CRUD, template rendering,\n  Lovelace operations). ``message`` must include a ``\"type\"`` field; the\n  MCP server adds ``id`` and handles auth.\n- ``call_tool(name, args)`` — call a registered MCP tool\n- ``delete_saved_tool(name)`` — remove a previously saved custom tool.\n  Returns ``{\"deleted\": True, \"name\": name}`` or ``{\"error\": ...}``.\n\nSaved tools persist across server restarts when\n``CODE_MODE_SAVED_TOOLS_PATH`` is set. The app and the in-process\nserver of the integration set it by default.\n\nExample — list areas via WebSocket:\n```python\nresult = await ws_send({\"type\": \"config/area_registry/list\"})\nresult.get(\"result\", [])\n```\n\nExample — chain existing tools:\n```python\nresult = await call_tool(\"ha_search\", {\"query\": \"light\", \"limit\": 5})\nids = [e[\"entity_id\"] for e in result.get(\"entities\", [])]\n# A refused or failed call returns {\"error\": ...} instead of raising.\nstates = await call_tool(\"ha_get_state\", {\"entity_id\": ids})\nstates.get(\"error\") or states[\"data\"][\"states\"]\n```",
     "inputSchema": {
       "properties": {
         "code": {
