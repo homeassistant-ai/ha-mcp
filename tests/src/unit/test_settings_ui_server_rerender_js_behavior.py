@@ -409,16 +409,21 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
 def test_a_toggle_stays_unknown_until_the_server_confirms_a_value(
     settings_script: str,
 ) -> None:
-    """An unanswered save, then a refused one, then two confirmed ones."""
+    """An unanswered save, then a refused one, then two confirmed ones.
+
+    Each is looked at while its answer is pending and after it.
+    """
     assert _run(
         settings_script,
         f"""
         const toggle = flag('enable_code_mode');
         const online = window.fetch;
+        const look = () => [toggle.indeterminate ? 'unknown' : toggle.checked, duration().disabled];
         const click = async () => {{
           toggle.click();
+          const pending = look();
           await wait(20);
-          shown.push([toggle.indeterminate ? 'unknown' : toggle.checked, duration().disabled]);
+          shown.push([pending, look()]);
         }};
         shown = [];
         window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
@@ -430,7 +435,12 @@ def test_a_toggle_stays_unknown_until_the_server_confirms_a_value(
         await click();
         await click();
         """,
-    ) == [["unknown", True], ["unknown", True], [False, True], [True, False]]
+    ) == [
+        [[False, True], ["unknown", True]],
+        [["unknown", True], ["unknown", True]],
+        [["unknown", True], [False, True]],
+        [[True, False], [True, False]],
+    ]
 
 
 @pytest.mark.parametrize(

@@ -526,6 +526,8 @@ const _flagSaves = {};
 // control shows what the server holds, unless the user has changed it again. A
 // toggle whose saved value is not known shows that until a save or a re-read works.
 async function commitFeatureFlag(control, fieldName, value) {
+  // A click clears the dash before the server has confirmed anything.
+  control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
   applyNestedLocks();
   const save = Promise.resolve(_flagSaves[fieldName]).then(async () =>
     await saveFeatureFlag(fieldName, value) ?? confirmFeatureFlag(fieldName, value));
@@ -580,8 +582,8 @@ function reportFlagSaved(needsRestart) {
 //
 //   parsed body (truthy) - the server confirmed the save. Carries `applied`
 //                          (what it persisted) and `restart_required`.
-//   false                - the server answered and refused. The previous
-//                          value is confirmed; reverting the UI is correct.
+//   false                - the server answered and refused. Nothing was
+//                          written; reverting the UI is correct.
 //   null                 - AMBIGUOUS. No usable answer came back, so the
 //                          write may or may not have landed. Callers must
 //                          re-read before asserting which value the server
@@ -604,9 +606,9 @@ async function saveFeatureFlag(fieldName, value) {
     // whether it landed. `!saved` still holds for callers that only care
     // about "didn't succeed"; the toggle handlers check for null and
     // re-read before asserting which value the server has. An `!resp.ok`
-    // below stays `false` — there the server answered, so the previous
-    // value is confirmed and a re-read would only turn a known state
-    // into an unknown one.
+    // below stays `false` — there the server answered, so nothing was
+    // written and a re-read would only risk turning a known state into
+    // an unknown one.
     return null;
   }
   let data = null;
