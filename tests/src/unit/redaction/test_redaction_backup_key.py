@@ -88,6 +88,7 @@ async def _run(
     *,
     refused: bool = False,
 ) -> tuple[str, Any]:
+    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)

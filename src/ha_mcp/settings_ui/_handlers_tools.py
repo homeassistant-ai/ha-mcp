@@ -318,6 +318,35 @@ def _refuse_mandatory_disable(
     return None
 
 
+def _refuse_hiding_the_guide(
+    settings: Settings | None,
+    stale: list[str],
+    llm_api: dict[str, bool],
+    prior: dict[str, bool],
+) -> JSONResponse | None:
+    """Refuse to hide the strict-mode guide from conversation agents, which
+    ``effective_llm_api_exposed`` would ignore. One hidden before is sent back
+    with every page save, so only a change is refused."""
+    hidden = [
+        name
+        for name in _bps_locked_tools(settings)
+        if llm_api.get(name) is False and prior.get(name) is not False
+    ]
+    if not hidden:
+        return None
+    message = (
+        f"Refusing to hide {', '.join(hidden)} from conversation agents while "
+        "strict best-practices mode (enable_strict_mandatory_bps) is on — an "
+        "agent gets the key for the gated tools only through that tool."
+    )
+    return _refusal(
+        " ".join([message, *stale]),
+        "Turn off 'Strict best-practices mode' in the Server Settings tab "
+        "first, then hide the tool.",
+        hidden,
+    )
+
+
 def apply_tool_config(
     settings: Settings | None,
     stale: list[str],
@@ -356,10 +385,13 @@ def apply_tool_config(
     # unset leave the old env-pinned values mis-applied as user-set state.
     states = {n: state for n, state in states.items() if n not in env_pinned}
     prior = {n: state for n, state in stored.items() if n not in env_pinned}
+    stored_llm_api = config.get(LLM_API_CONFIG_KEY) or {}
     if merge:
         states = {**prior, **states}
-        llm_api = {**(config.get(LLM_API_CONFIG_KEY) or {}), **llm_api}
-    refusal = _refuse_mandatory_disable(settings, stale, states, prior)
+        llm_api = {**stored_llm_api, **llm_api}
+    refusal = _refuse_mandatory_disable(
+        settings, stale, states, prior
+    ) or _refuse_hiding_the_guide(settings, stale, llm_api, stored_llm_api)
     if refusal is not None:
         return refusal
 

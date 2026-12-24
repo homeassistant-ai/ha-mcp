@@ -17,13 +17,16 @@ Covers:
   which still rejects one sent beside ``name`` and ``arguments``; the gate
   passes an unregistered gate-map tool through and gates when its catalog
   lookup fails or comes back empty.
-* For each gated write, the round trip a model makes: the block error names a
-  file, ``ha_get_skill_guide`` serves the key with it, and the write that
+* The generic tools that reach the same actions (#3517): both ways of running an
+  automation past the config tools need the key too, and
+  ``strict_bps_ungated_tools`` takes a tool out of the gate.
+* For each gated tool, the round trip a model makes: the block error names a
+  file, ``ha_get_skill_guide`` serves the key with it, and a config write that
   carries the key delivers that file in its ``skill_content``.
-* Server wiring: every tool that delivers best-practice content is gated and
-  publishes ``BestPracticeKey``; the startup warns when the child flag is on
-  and the parent off; ``ha_get_skill_guide`` serves the key only when strict
-  mode is in force.
+* Server wiring: every tool that delivers best-practice content is gated, and
+  every gated tool publishes ``BestPracticeKey``; the startup warns when the
+  child flag is on but gates nothing, and about a mistyped tool;
+  ``ha_get_skill_guide`` serves the key only when strict mode is in force.
 """
 
 from __future__ import annotations
@@ -51,6 +54,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import reset_global_settings
 from ha_mcp.errors import ErrorCode
 from ha_mcp.strict_bps import (
+    BPS_CONTENT_TOOLS,
     STRICT_BPS_ACK_KEY_PREFIX,
     STRICT_BPS_GATED_TOOLS,
     STRICT_BPS_KEY_PARAM,
@@ -65,6 +69,7 @@ from ha_mcp.utils.usage_logger import get_recent_logs
 
 from ._config_dir_yaml import setup_from_configuration, write_config_files
 from ._core_setup import set_up_tools_entry
+from ._llm_api_helpers import set_up_core_apis
 from ._real_server import build_server
 from ._tools_config_automations_core import require_vendored_skills
 
@@ -82,7 +87,7 @@ AUTOMATION_CALL: dict[str, Any] = {
     "wait": False,
 }
 
-# One write per gated tool that Core, as ``_gated_core`` sets it up, accepts.
+# One write per gated config tool that Core, as ``_gated_core`` sets it up, accepts.
 GATED_WRITES: dict[str, dict[str, Any]] = {
     AUTOMATION: AUTOMATION_CALL,
     "ha_config_set_script": {
@@ -109,6 +114,23 @@ GATED_WRITES: dict[str, dict[str, Any]] = {
         "yaml_path": "command_line",
         "action": "add",
         "content": "- sensor:\n    name: Uptime\n    command: uptime\n",
+    },
+}
+
+# The other ways to run an automation: Core's own action tool, by both routes.
+GENERIC_RUNS: dict[str, dict[str, Any]] = {
+    "ha_call_service": {
+        "domain": "automation",
+        "service": "trigger",
+        "entity_id": "automation.strict",
+    },
+    "ha_manage_pipeline": {
+        "llm_api": "homeassistant",
+        "command": "homeassistant__call_action",
+        "data": {
+            "action": "automation.trigger",
+            "target": {"entity_id": "automation.strict"},
+        },
     },
 }
 
@@ -253,6 +275,18 @@ class TestDegradedGateWarnsOnce:
         assert decisions == [False, False, False]
         assert len(warnings) == 1, warnings
         assert "skills-vendor" in warnings[0]
+
+    def test_a_mistyped_ungated_tool_is_named_once_and_ungates_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        decisions, warnings = _three_decisions_in_a_new_process(
+            str(_best_practices_skills_dir(tmp_path)),
+            "STRICT_BPS_UNGATED_TOOLS=ha_call_servce",
+        )
+
+        assert decisions == [True, True, True]
+        assert len(warnings) == 1, warnings
+        assert "ha_call_servce" in warnings[0]
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +457,12 @@ def _blocked(result: CallToolResult) -> dict[str, Any]:
 
 def _automations(hass: HomeAssistant) -> list[str]:
     return hass.states.async_entity_ids("automation")
+
+
+def _last_run(hass: HomeAssistant) -> Any:
+    state = hass.states.get("automation.strict")
+    assert state is not None
+    return state.attributes["last_triggered"]
 
 
 def _logged_key(tool: str) -> Any:
@@ -689,6 +729,60 @@ class TestTheGateOnTheServer:
         _blocked(await _call(server, AUTOMATION, AUTOMATION_CALL))
 
 
+class TestTheGenericTools:
+    """#3517: an agent without the key ran an automation with
+    ``automation.trigger`` instead of reading the guide."""
+
+    @pytest.mark.parametrize("tool", GENERIC_RUNS)
+    async def test_running_an_automation_through_a_generic_tool_needs_the_key(
+        self, hass: HomeAssistant, strict_server: Server, tool: str
+    ) -> None:
+        await set_up_core_apis(hass)
+        key = {STRICT_BPS_KEY_PARAM: current_strict_bps_ack_key()}
+        await _call(strict_server, AUTOMATION, {**AUTOMATION_CALL, **key})
+
+        _blocked(await _call(strict_server, tool, GENERIC_RUNS[tool]))
+        assert _last_run(hass) is None
+
+        result = await _call(strict_server, tool, {**GENERIC_RUNS[tool], **key})
+        assert not result.is_error, result
+        assert _last_run(hass) is not None
+
+    async def test_tools_the_operator_took_out_need_no_key_and_the_rest_do(
+        self,
+        hass: HomeAssistant,
+        strict_server: Server,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The space is how the app's free-text option is written by hand.
+        monkeypatch.setenv(
+            "STRICT_BPS_UNGATED_TOOLS", "ha_manage_pipeline, ha_call_service"
+        )
+        reset_global_settings()
+        assert await async_setup_component(hass, "homeassistant", {})
+
+        result = await _call(
+            strict_server,
+            "ha_call_service",
+            {"domain": "homeassistant", "service": "check_config"},
+        )
+
+        assert not result.is_error, result
+        for tool in GENERIC_RUNS:
+            assert tool not in strict_bps_ack_line()
+        _blocked(await _call(strict_server, AUTOMATION, AUTOMATION_CALL))
+
+    def test_with_every_tool_taken_out_strict_mode_is_not_in_force(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """The guide would otherwise publish a key that no tool takes."""
+        _patch_skills_dir(monkeypatch, _best_practices_skills_dir(tmp_path))
+        monkeypatch.setenv("STRICT_BPS_UNGATED_TOOLS", ",".join(STRICT_BPS_GATED_TOOLS))
+        _set_flags(monkeypatch, parent=True, child=True)
+
+        assert strict_bps_effective() is False
+
+
 class TestTheGatesToolCatalog:
     """``ha_config_set_yaml`` registers only with YAML editing on; the gate
     checks the catalog so a tool that is not there is not gated."""
@@ -749,23 +843,21 @@ class TestTheGatesToolCatalog:
 
 
 # ---------------------------------------------------------------------------
-# The round trip a model makes, for every gated write
+# The round trip a model makes, for every gated tool
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("tool", "arguments"), GATED_WRITES.items(), ids=list(GATED_WRITES)
-)
-async def test_the_file_the_block_error_names_comes_with_the_keyed_write(
+@pytest.mark.parametrize("tool", STRICT_BPS_GATED_TOOLS)
+async def test_the_file_the_block_error_names_serves_the_key(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     tool: str,
-    arguments: dict[str, Any],
 ) -> None:
     """The block error sends the model to one file. The guide serves the key
-    with that file, and the write that carries the key delivers the same
+    with that file, and a config write that carries the key delivers the same
     file in its ``skill_content``: the model reads one file, not two."""
+    arguments = {**GATED_WRITES, **GENERIC_RUNS}[tool]
     require_vendored_skills()
     await _gated_core(hass, monkeypatch)
     server = _server(monkeypatch, core_client)
@@ -779,6 +871,8 @@ async def test_the_file_the_block_error_names_comes_with_the_keyed_write(
     assert not guide.is_error, guide
     key = current_strict_bps_ack_key()
     assert key in _body(guide)["content"]
+    if tool not in BPS_CONTENT_TOOLS:
+        return
     written = await _call(server, tool, {**arguments, STRICT_BPS_KEY_PARAM: key})
 
     assert not written.is_error, written
@@ -790,7 +884,7 @@ async def test_the_file_the_block_error_names_comes_with_the_keyed_write(
 # ---------------------------------------------------------------------------
 
 
-async def test_every_tool_that_delivers_best_practices_is_gated_and_takes_the_key(
+async def test_the_gate_knows_every_delivering_tool_and_every_gated_tool_takes_the_key(
     monkeypatch: pytest.MonkeyPatch, core_client: HomeAssistantClient
 ) -> None:
     """A write tool with ``MandatoryBPS`` that the gate does not know would let
@@ -800,12 +894,11 @@ async def test_every_tool_that_delivers_best_practices_is_gated_and_takes_the_ke
     async with Client(server.mcp) as client:
         tools = await client.list_tools()
 
-    delivering = {
-        t.name: t for t in tools if "MandatoryBPS" in t.inputSchema["properties"]
-    }
-    assert set(delivering) == set(STRICT_BPS_GATED_TOOLS)
-    for name, tool in delivering.items():
-        key_param = tool.inputSchema["properties"].get(STRICT_BPS_KEY_PARAM)
+    schemas = {t.name: t.inputSchema["properties"] for t in tools}
+    delivering = {name for name, schema in schemas.items() if "MandatoryBPS" in schema}
+    assert delivering == set(BPS_CONTENT_TOOLS)
+    for name in STRICT_BPS_GATED_TOOLS:
+        key_param = schemas[name].get(STRICT_BPS_KEY_PARAM)
         assert key_param is not None, name
         # The shared protocol framing, not a stale per-tool description (#1924).
         assert "not a secret" in key_param["description"].lower(), name
@@ -820,6 +913,29 @@ def test_inert_warning_when_child_on_parent_off(
     with caplog.at_level(logging.WARNING, logger="ha_mcp.server"):
         _server(monkeypatch, core_client, parent=False, child=True)
     assert any("INERT" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize(
+    ("strict", "ungated", "warning"),
+    [
+        (True, ",".join(STRICT_BPS_GATED_TOOLS), "INERT"),
+        (True, "ha_no_such_tool", "no_such_tool"),
+        (False, "ha_typo_while_off", "typo_while_off"),
+    ],
+)
+def test_startup_warns_about_an_opt_out_list_that_cannot_be_meant(
+    monkeypatch: pytest.MonkeyPatch,
+    core_client: HomeAssistantClient,
+    caplog: pytest.LogCaptureFixture,
+    strict: bool,
+    ungated: str,
+    warning: str,
+) -> None:
+    """An app option or variable is not checked when it is saved."""
+    monkeypatch.setenv("STRICT_BPS_UNGATED_TOOLS", ungated)
+    with caplog.at_level(logging.WARNING):
+        _server(monkeypatch, core_client, child=strict)
+    assert any(warning in r.getMessage() for r in caplog.records)
 
 
 def test_no_inert_warning_when_both_on(

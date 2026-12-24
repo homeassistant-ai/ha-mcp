@@ -1364,10 +1364,10 @@ def register_code_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         Example — chain existing tools:
         ```python
         result = await call_tool("ha_search", {"query": "light", "limit": 5})
-        lights = result.get("entities", [])
-        for e in lights:
-            await call_tool("ha_call_service", {"domain": "light", "service": "turn_off", "entity_id": e["entity_id"]})
-        {"turned_off": len(lights)}
+        ids = [e["entity_id"] for e in result.get("entities", [])]
+        # A refused or failed call returns {"error": ...} instead of raising.
+        states = await call_tool("ha_get_state", {"entity_id": ids})
+        states.get("error") or states["data"]["states"]
         ```
         """
         _validate_custom_tool_modes(code, run_saved, list_saved)

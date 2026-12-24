@@ -550,11 +550,13 @@
   .feature-row.codemode-sub,
   .feature-row.yaml-packages-sub,
   .feature-row.mandatory-bps-sub,
+  .feature-row.strict-tools-sub,
   .feature-row.redact-sub { position: relative; }
   .feature-row.beta-sub::before,
   .feature-row.codemode-sub::before,
   .feature-row.yaml-packages-sub::before,
   .feature-row.mandatory-bps-sub::before,
+  .feature-row.strict-tools-sub::before,
   .feature-row.redact-sub::before {
     content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--border);
   }
@@ -562,11 +564,13 @@
   .feature-row.codemode-sub.dimmed,
   .feature-row.yaml-packages-sub.dimmed,
   .feature-row.mandatory-bps-sub.dimmed,
+  .feature-row.strict-tools-sub.dimmed,
   .feature-row.redact-sub.dimmed { opacity: 0.38; }
   .feature-row.beta-sub.dimmed input,
   .feature-row.codemode-sub.dimmed input,
   .feature-row.yaml-packages-sub.dimmed input,
   .feature-row.mandatory-bps-sub.dimmed input,
+  .feature-row.strict-tools-sub.dimmed input,
   .feature-row.redact-sub.dimmed input { cursor: not-allowed; }
 
   /* Depth 1 — nested directly under a top-level toggle (beta-sub under the
@@ -579,10 +583,13 @@
   .feature-row.mandatory-bps-sub::before,
   .feature-row.redact-sub::before { inset-inline-start: 12px; }
 
-  /* Depth 2 — nested under a beta-sub parent (yaml packages under
-     enable_yaml_config_editing; code-mode numerics under enable_code_mode). */
+  /* Depth 2 — nested under a depth 1 row (yaml packages under
+     enable_yaml_config_editing; code-mode numerics under enable_code_mode;
+     the gated tools under strict mode). */
+  .feature-row.strict-tools-sub,
   .feature-row.codemode-sub,
   .feature-row.yaml-packages-sub { padding-inline-start: 56px; }
+  .feature-row.strict-tools-sub::before,
   .feature-row.codemode-sub::before,
   .feature-row.yaml-packages-sub::before { inset-inline-start: 36px; }
 
@@ -594,6 +601,16 @@
     font: inherit; font-size: 0.875rem;
   }
   .list-editor textarea:disabled { cursor: not-allowed; }
+  .tool-checklist {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+    gap: 4px 16px;
+    border: 0; padding: 0; margin: 0; min-inline-size: auto;
+  }
+  .tool-checklist code { min-width: 0; overflow-wrap: anywhere; }
+  .tool-checklist label {
+    display: flex; align-items: center; gap: 12px; min-height: 40px; cursor: pointer;
+  }
+  .dimmed .tool-checklist label { cursor: not-allowed; }
   .list-editor-actions {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
   }

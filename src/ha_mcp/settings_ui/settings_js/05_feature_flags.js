@@ -37,7 +37,7 @@ const FEATURE_META = {
   },
   enable_strict_mandatory_bps: {
     label: "Strict best-practices mode",
-    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the six best-practice write tools (automations, scripts, scenes, helpers, dashboards, raw YAML) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
+    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the tools it covers (automations, scripts, scenes, helpers, dashboards, raw YAML, service calls and Assist management, except the ones taken out below) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
   },
   enable_beta_features: {
     label: "Enable beta features (master)",
@@ -116,6 +116,7 @@ const MANDATORY_BPS_SUB_FLAGS = [
 const PARENTS_WITH_SUB_ROWS = new Set([
   'enable_yaml_config_editing',
   'enable_mandatory_bps',
+  'enable_strict_mandatory_bps',
   'redact_secrets',
 ]);
 
@@ -303,17 +304,11 @@ function renderFeatureFlags(flags) {
         //
         // The other parents with nested rows re-render the same way, so
         // their sub-rows dim/undim immediately.
-        if (
-          (isMaster || PARENTS_WITH_SUB_ROWS.has(fieldName)) &&
-          _lastFeatureFlags[fieldName]
-        ) {
-          _lastFeatureFlags[fieldName] = {
-            ..._lastFeatureFlags[fieldName],
-            value: input.checked,
-          };
+        cacheFlagValue(fieldName, input.checked);
+        if (isMaster || PARENTS_WITH_SUB_ROWS.has(fieldName)) {
           renderFeatureFlags(_lastFeatureFlags);
         }
-        saveFeatureFlag(fieldName, input.checked).then(saved => {
+        saveToggle(fieldName, input.checked).then(saved => {
           // It applies right away, so the other tabs have to follow it.
           if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
         });
@@ -334,7 +329,9 @@ function renderFeatureFlags(flags) {
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         const parsed = parseInt(input.value, 10);
-        if (Number.isFinite(parsed)) saveFeatureFlag(fieldName, parsed);
+        if (!Number.isFinite(parsed)) return;
+        cacheFlagValue(fieldName, parsed);
+        saveFeatureFlag(fieldName, parsed);
       });
       control.appendChild(input);
     }
@@ -381,6 +378,9 @@ function renderFeatureFlags(flags) {
         cssClass: 'mandatory-bps-sub',
         lockedByGate: !parentOn,
       });
+      // The tools strict mode covers (#3517), nested one level deeper.
+      const strictOn = !!(flags.enable_strict_mandatory_bps && flags.enable_strict_mandatory_bps.value);
+      renderAdvancedSubRows(targetBody, 'strict_bps', 'strict-tools-sub', !parentOn || !strictOn);
     }
     // Extra app option keys to redact (#2843), nested under redact_secrets
     // and dimmed while it is off.
@@ -396,6 +396,26 @@ function renderFeatureFlags(flags) {
       renderFsCustomPathsSubForm(targetBody, masterOn, fsOn);
     }
   });
+}
+
+// A parent toggle re-renders every row from the cached flags, so each edit is
+// cached or that render shows its old value.
+function cacheFlagValue(fieldName, value) {
+  const cached = _lastFeatureFlags[fieldName];
+  if (cached) _lastFeatureFlags[fieldName] = {...cached, value};
+}
+
+// Saves a toggle and flips it back when the server refuses: the page would
+// otherwise show a mode as on, with its rows unlocked, that is off.
+async function saveToggle(fieldName, value) {
+  const saved = await saveFeatureFlag(fieldName, value);
+  if (saved === false) {
+    cacheFlagValue(fieldName, !value);
+    renderFeatureFlags(_lastFeatureFlags);
+  } else if (saved && ['enable_mandatory_bps', ...MANDATORY_BPS_SUB_FLAGS].includes(fieldName)) {
+    refreshBpsLock();
+  }
+  return saved;
 }
 
 // Shared renderer for bool sub-flag rows nested under a parent toggle
@@ -449,17 +469,9 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
     input.disabled = !f.editable || lockedByGate;
     input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
     input.addEventListener('change', () => {
-      // Keep the cached flag value in sync (parity with the parent/master
-      // row handlers) so a later parent flip — which re-renders from
-      // _lastFeatureFlags — reflects this sub-row's current state rather
-      // than a stale value.
-      if (_lastFeatureFlags[fieldName]) {
-        _lastFeatureFlags[fieldName] = {
-          ..._lastFeatureFlags[fieldName],
-          value: input.checked,
-        };
-      }
-      saveFeatureFlag(fieldName, input.checked);
+      cacheFlagValue(fieldName, input.checked);
+      if (PARENTS_WITH_SUB_ROWS.has(fieldName)) renderFeatureFlags(_lastFeatureFlags);
+      saveToggle(fieldName, input.checked);
     });
     const slider = document.createElement('span');
     slider.className = 'slider';
@@ -473,10 +485,46 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, lockedByG
   });
 }
 
+// A ticked box per tool in ``f.options``. The setting holds the unticked ones,
+// comma-joined, so a tool added to the list later starts ticked. A parent toggle
+// rebuilds the list: an unsaved edit wins over ``f.value``, which follows it
+// because a save clears the edit and may skip the reload.
+function toolChecklist(f, legendText, disabled) {
+  const value = String(_advancedDirty[f.field] ?? f.value ?? '');
+  const unticked = new Set(value.split(/[,\n]/).map(s => s.trim()).filter(Boolean));
+  const group = document.createElement('fieldset');
+  group.className = 'tool-checklist';
+  group.dataset.advField = f.field;
+  const legend = document.createElement('legend');
+  legend.className = 'visually-hidden';
+  legend.textContent = legendText;
+  group.appendChild(legend);
+  f.options.forEach(name => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.name = `adv:${f.field}:${name}`;
+    input.checked = !unticked.has(name);
+    input.disabled = disabled;
+    input.addEventListener('change', () => {
+      if (input.checked) unticked.delete(name);
+      else unticked.add(name);
+      f.value = f.options.filter(o => unticked.has(o)).join(',');
+      commitAdvancedEdit(f.field, f.value);
+    });
+    const code = document.createElement('code');
+    code.textContent = name;
+    label.append(input, code);
+    group.appendChild(label);
+  });
+  return group;
+}
+
 // Shared renderer for non-bool sub-rows that live in ADVANCED_SETTINGS_FIELDS
 // but render nested under a feature toggle (code-mode numerics under
 // enable_code_mode, extra YAML write keys under enable_yaml_config_editing,
-// extra redacted app option keys under redact_secrets).
+// extra redacted app option keys under redact_secrets, the gated tools under
+// strict best-practices mode).
 // They save through commitAdvancedEdit rather than saveFeatureFlag, which is
 // why renderSubFlagRows (checkbox-only) cannot serve them.
 function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
@@ -486,7 +534,7 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
     const row = document.createElement('div');
     row.className = 'feature-row ' + cssClass + (lockedByGate ? ' dimmed' : '');
     const multiline = LIST_EDITOR_FIELDS.has(f.field);
-    if (multiline) row.classList.add('list-editor');
+    if (multiline || f.options) row.classList.add('list-editor');
 
     const info = document.createElement('div');
     info.className = 'feature-info';
@@ -529,6 +577,13 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
     const control = document.createElement('div');
     control.className = 'feature-control';
     const disabled = !f.editable || lockedByGate;
+    row.appendChild(info);
+    row.appendChild(control);
+    parentEl.appendChild(row);
+    if (f.options) {
+      control.appendChild(toolChecklist(f, meta.label, disabled));
+      return;
+    }
     let inputEl;
     if (multiline) {
       inputEl = document.createElement('textarea');
@@ -559,10 +614,6 @@ function renderAdvancedSubRows(parentEl, section, cssClass, lockedByGate) {
       commitAdvancedEdit(f.field, v);
     });
     control.appendChild(inputEl);
-
-    row.appendChild(info);
-    row.appendChild(control);
-    parentEl.appendChild(row);
   });
 }
 

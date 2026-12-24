@@ -127,7 +127,7 @@ class ErrorCode(StrEnum):
     # because the server-wide Read Only Mode toggle is on.
     READ_ONLY_MODE = "READ_ONLY_MODE"
 
-    # Strict mandatory best-practices gate (#1779). A gated write tool was
+    # Strict mandatory best-practices gate (#1779). A gated tool was
     # blocked because strict mode is effective and the call did not carry
     # the acknowledgment key published only in the best-practices skill
     # content. Fail-closed: nothing was changed.

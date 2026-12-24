@@ -352,6 +352,24 @@ class TestStrictModeKeepsTheSkillGuide:
         assert response.status_code == 409
         assert "ha_get_skill_guide" in response.text
 
+    async def test_hiding_the_skill_guide_from_agents_in_strict_mode_is_refused(
+        self, strict: Any
+    ) -> None:
+        """An agent reads the key through it, like any other client."""
+        hidden = {"states": {}, "llm_api": {"ha_get_skill_guide": False}}
+        strict(True)
+        refused = await _save(hidden)
+        strict(False)
+        saved = await _save(hidden)
+        strict(True)
+        resent = await _save(hidden)
+
+        assert refused.status_code == 409
+        assert "ha_get_skill_guide" in refused.text
+        assert saved.status_code == 200
+        # The page sends the whole map with every save.
+        assert resent.status_code == 200
+
     async def test_unreadable_settings_keep_the_skill_guide_on(
         self, strict: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
