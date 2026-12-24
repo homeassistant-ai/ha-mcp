@@ -72,33 +72,35 @@ def test_ignored_disable_renders_enabled_and_roundtrips(
     assert json.loads(posts[0]["body"])["states"][name] == "disabled"
 
 
-def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
-    settings_script: str,
-) -> None:
-    """The page told the user to turn strict mode off first, then kept the
-    guide's switches locked. An edit not saved yet on the same tab stays."""
-    guide, other = "ha_get_skill_guide", "ha_get_zone"
+GUIDE, OTHER = "ha_get_skill_guide", "ha_get_zone"
 
-    def tools(locked: list[str], guide_exposed: bool) -> dict:
-        return {
-            "status": 200,
-            "json": {
-                "tools": [
-                    {"name": name, "primary_tag": "System", "category": "read"}
-                    for name in (guide, other)
-                ],
-                "states": {},
-                "env_pinned": {},
-                "llm_api": {guide: guide_exposed, other: True},
-                "llm_api_overrides": {guide: False},
-                "llm_api_available": True,
-                "bps_locked_tools": locked,
-            },
-        }
 
-    def flag(env_var: str) -> dict:
+def _tools(locked: list[str], guide_exposed: bool, overrides: dict) -> dict:
+    return {
+        "status": 200,
+        "json": {
+            "tools": [
+                {"name": name, "primary_tag": "System", "category": "read"}
+                for name in (GUIDE, OTHER)
+            ],
+            "states": {GUIDE: "pinned"},
+            "env_pinned": {},
+            "llm_api": {GUIDE: guide_exposed, OTHER: True},
+            "llm_api_overrides": overrides,
+            "llm_api_available": True,
+            "bps_locked_tools": locked,
+        },
+    }
+
+
+def _switch_strict_mode(
+    settings_script: str, strict: bool, answers: list[dict], invoke: str
+):
+    """Load the page with strict mode at ``strict``, then run ``invoke``."""
+
+    def flag(value: bool, env_var: str) -> dict:
         return {
-            "value": True,
+            "value": value,
             "origin": "default",
             "editable": True,
             "type": "bool",
@@ -112,7 +114,7 @@ def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
             **DEFAULT_FETCHES,
             "/api/settings/tools": {
                 "byMethod": {
-                    "GET": {"responses": [tools([guide], True), tools([], False)]},
+                    "GET": {"responses": answers},
                     "POST": {"status": 200, "json": {"success": True}},
                 }
             },
@@ -120,9 +122,9 @@ def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
                 "status": 200,
                 "json": {
                     "flags": {
-                        "enable_mandatory_bps": flag("ENABLE_MANDATORY_BPS"),
+                        "enable_mandatory_bps": flag(True, "ENABLE_MANDATORY_BPS"),
                         "enable_strict_mandatory_bps": flag(
-                            "ENABLE_STRICT_MANDATORY_BPS"
+                            strict, "ENABLE_STRICT_MANDATORY_BPS"
                         ),
                     },
                     "beta_sub_flags": [],
@@ -132,14 +134,31 @@ def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
         invoke=f"""
           await new Promise(r => setTimeout(r, 300));
           const box = name => document.querySelector(`[name="${{name}}"]`);
-          box('tool:{other}:llm').click();
-          box('feature:enable_strict_mandatory_bps').click();
-          await new Promise(r => setTimeout(r, 300));
-          for (const name of ['tool:{guide}:enabled', 'tool:{guide}:llm', 'tool:{other}:llm'])
-            console.log('box', name, box(name).checked, box(name).disabled);
+          {invoke}
         """,
     )
     _assert_clean_init(result)
+    return result
+
+
+def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
+    settings_script: str,
+) -> None:
+    """The page told the user to turn strict mode off first, then kept the
+    guide's switches locked. An edit not saved yet on another tool stays."""
+    stored = {GUIDE: False}
+    result = _switch_strict_mode(
+        settings_script,
+        True,
+        [_tools([GUIDE], True, stored), _tools([], False, stored)],
+        f"""
+          box('tool:{OTHER}:llm').click();
+          box('feature:enable_strict_mandatory_bps').click();
+          await new Promise(r => setTimeout(r, 300));
+          for (const name of ['tool:{GUIDE}:enabled', 'tool:{GUIDE}:llm', 'tool:{OTHER}:llm'])
+            console.log('box', name, box(name).checked, box(name).disabled);
+        """,
+    )
 
     boxes = {
         e["args"][1]: (e["args"][2], e["args"][3])
@@ -147,10 +166,35 @@ def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
         if e["args"][0] == "box"
     }
     assert boxes == {
-        f"tool:{guide}:enabled": ("true", "false"),
-        f"tool:{guide}:llm": ("false", "false"),
-        f"tool:{other}:llm": ("false", "false"),
+        f"tool:{GUIDE}:enabled": ("true", "false"),
+        f"tool:{GUIDE}:llm": ("false", "false"),
+        f"tool:{OTHER}:llm": ("false", "false"),
     }
+
+
+@pytest.mark.parametrize("field", ["llm", "enabled"])
+def test_an_unsaved_edit_of_the_guide_is_dropped_when_strict_mode_locks_it(
+    field: str, settings_script: str
+) -> None:
+    """The server refuses that edit, and with it every later save of the tab."""
+    result = _switch_strict_mode(
+        settings_script,
+        False,
+        [_tools([], True, {}), _tools([GUIDE], True, {})],
+        f"""
+          box('tool:{OTHER}:llm').click();
+          box('tool:{GUIDE}:{field}').click();
+          box('feature:enable_strict_mandatory_bps').click();
+          await new Promise(r => setTimeout(r, 1200));
+        """,
+    )
+
+    saves = [
+        json.loads(call["body"])
+        for call in result.fetches_to("/api/settings/tools")
+        if call["method"] == "POST"
+    ]
+    assert saves == [{"states": {GUIDE: "pinned"}, "llm_api": {OTHER: False}}]
 
 
 @pytest.mark.parametrize("strict", [True, False])
