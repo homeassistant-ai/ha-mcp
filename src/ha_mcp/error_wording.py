@@ -192,11 +192,10 @@ def quotes_refused_options(text: str) -> bool:
     return QUOTED_REFUSED_OPTIONS.search(text) is not None
 
 
-def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:
+def supervisor_unserved_endpoint(code: str | None, text: str) -> bool:
     """The plain 404 of the Supervisor's router for a path it does not serve;
     Core's bridge relays the text as ``unknown_error`` and drops the status."""
-    text = str(reply.get("error", ""))
-    return reply.get("error_code") == "unknown_error" and text == "404: Not Found"
+    return code == "unknown_error" and text == "404: Not Found"
 
 
 def supervisor_job_collision(text: str) -> bool:
