@@ -26,6 +26,7 @@ from .policy.model import Policy
 from .policy.persistence import POLICY_FILENAME, unpack_legacy_policy
 from .settings_ui._persistence import _atomic_write_json
 from .settings_ui._tools_meta import _VALID_STATES
+from .strict_bps import unknown_ungated_tools
 from .utils.config_write_lock import config_file_lock
 from .visibility.model import VisibilityConfig
 from .visibility.persistence import VISIBILITY_FILENAME
@@ -169,11 +170,16 @@ def _override_error(name: str, value: Any, types: Mapping[str, type]) -> str | N
             return "Settings override outside its permitted range"
     if meta.choices and value not in meta.choices:
         return "Invalid settings choice"
-    if isinstance(value, str):
-        if "\x00" in value:
-            return "Unexpected null character in settings"
-        if name == "ipv6_allowed_networks" and invalid_allowed_networks(value):
-            return "Invalid IPv6 networks"
+    return _text_error(name, value) if isinstance(value, str) else None
+
+
+def _text_error(name: str, value: str) -> str | None:
+    if "\x00" in value:
+        return "Unexpected null character in settings"
+    if name == "ipv6_allowed_networks" and invalid_allowed_networks(value):
+        return "Invalid IPv6 networks"
+    if name == "strict_bps_ungated_tools" and unknown_ungated_tools(value):
+        return "Unknown tool in strict_bps_ungated_tools"
     return None
 
 

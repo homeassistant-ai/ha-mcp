@@ -156,6 +156,16 @@
     "always": true
   },
   {
+    "key": "strict_bps_ungated_tools",
+    "group": null,
+    "env": "STRICT_BPS_UNGATED_TOOLS",
+    "type": "str",
+    "default": "",
+    "range": null,
+    "choices": null,
+    "always": true
+  },
+  {
     "key": "enable_yaml_config_editing",
     "group": null,
     "env": "ENABLE_YAML_CONFIG_EDITING",

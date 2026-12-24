@@ -1,3 +1,30 @@
+// Strict best-practices mode locks its guide's row, so a save of the mode has
+// to update that row. Only that row is taken from the answer: an unsaved edit
+// of it would make every later save fail, and one of another tool stays.
+async function refreshBpsLock() {
+  let data;
+  try {
+    const resp = await fetch('./api/settings/tools');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    data = await resp.json();
+  } catch (err) {
+    console.error('refreshBpsLock failed:', err);
+    return;
+  }
+  const locked = data.bps_locked_tools || [];
+  for (const name of [...bpsLockedTools, ...locked]) {
+    toolLlm[name] = (data.llm_api || {})[name];
+    for (const [mine, saved] of [
+      [toolStates, data.states], [toolLlmOverrides, data.llm_api_overrides],
+    ]) {
+      if (saved && name in saved) mine[name] = saved[name];
+      else delete mine[name];
+    }
+  }
+  bpsLockedTools = new Set(locked);
+  render();
+}
+
 async function loadTools() {
   let resp;
   try {

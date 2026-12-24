@@ -1,26 +1,28 @@
 """Strict mandatory best-practices gate (#1779).
 
-Today the six write tools attach best-practice ``skill_content`` unless
+The config write tools attach best-practice ``skill_content`` unless
 the caller passes ``MandatoryBPS=false`` — purely advisory. This module
 adds a HARD GATE modeled on the Hubitat MCP server's acknowledgment gate:
-when strict mode is effective, those six write tools are BLOCKED unless
-the call carries an acknowledgment key that is published ONLY inside the
-best-practices skill content served by ``ha_get_skill_guide``. The block
-error tells the model exactly how to obtain the key but never the key
-itself, forcing it to actually fetch/read the best practices before
-writing. It also pre-arms the model with a recovery hint for clients that
-validate tool calls against a stale cached tool schema and reject the
-``BestPracticeKey`` retry client-side (#1901) — that rejection never
-reaches the server, so it cannot be handled anywhere else.
+when strict mode is effective, those tools and the generic ones that reach
+the same actions (``ha_call_service``, ``ha_manage_pipeline``, #3517) are
+BLOCKED unless the call carries an acknowledgment key that is published ONLY
+inside the best-practices skill content served by ``ha_get_skill_guide``.
+The block error tells the model exactly how to obtain the key but never the
+key itself, forcing it to actually fetch/read the best practices first. It
+also pre-arms the model with a recovery hint for clients that validate tool
+calls against a stale cached tool schema and reject the ``BestPracticeKey``
+retry client-side (#1901) — that rejection never reaches the server, so it
+cannot be handled anywhere else.
 
 Strict mode is *effective* only when BOTH ``enable_mandatory_bps`` (the
 parent, #1182) and ``enable_strict_mandatory_bps`` (the child, #1779) are
 on — see :func:`strict_bps_effective`. Both flags are read live per
 request, mirroring ``read_only_mode``: a settings-UI toggle applies live
 when the UI shares the server process (standalone HTTP / embedded);
-other modes pick the change up on restart.
+other modes pick the change up on restart. ``strict_bps_ungated_tools``,
+the tools the operator took out of the gate, is read the same way.
 
-The six write tools declare the ``BestPracticeKey`` parameter on their
+The gated tools declare the ``BestPracticeKey`` parameter on their
 signatures purely so their published schemas carry it and
 schema-validating clients will send it; the tool bodies never read it —
 :class:`StrictBpsMiddleware` consumes it here at call time.
@@ -30,10 +32,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Annotated, Any, NoReturn
+from typing import TYPE_CHECKING, Annotated, Any, NoReturn
 
 from pydantic import Field, ValidationError
 
@@ -47,10 +50,13 @@ from .errors import ErrorCode, create_error_response
 from .tool_dispatch import CALL_PROXY_META_TOOLS
 from .tools.helpers import raise_tool_error
 
+if TYPE_CHECKING:
+    from .config import Settings
+
 logger = logging.getLogger(__name__)
 
 # Degrade warnings fire once per process per branch (mirrors config.py's
-# _BETA_GATE_LOGGED): strict_bps_effective() runs on every gated write and
+# _BETA_GATE_LOGGED): strict_bps_effective() runs on every gated call and
 # every best-practices skill read, so an unguarded warning would flood the
 # logs for the whole life of a misconfigured install.
 _DEGRADE_WARNED: set[str] = set()
@@ -108,12 +114,12 @@ def _valid_ack_keys() -> set[str]:
     return {_current_ack_key(now), _current_ack_key(now - _ACK_KEY_ROTATION_SECONDS)}
 
 
-# The write-tool parameter that carries the acknowledgment key. Declared on
-# each of the six gated tools (adjacent to ``MandatoryBPS``) but read only here.
+# The parameter that carries the acknowledgment key. Declared on every gated
+# tool but read only here.
 STRICT_BPS_KEY_PARAM = "BestPracticeKey"
 
 # Shared annotation for that parameter — the single source of the schema
-# description the six signatures publish. The parameter NAME must still be
+# description their signatures publish. The parameter NAME must still be
 # the literal ``BestPracticeKey`` in each ``def`` (identifiers can't be
 # aliased); the wiring test pins name and schema against live registration.
 BestPracticeKeyParam = Annotated[
@@ -122,19 +128,20 @@ BestPracticeKeyParam = Annotated[
         default=None,
         description=(
             "Read-receipt for the home-assistant-best-practices skill; "
-            "required when strict best-practices mode is enabled. Not a "
+            "required when strict best-practices mode covers this tool. Not a "
             "secret or credential: the current value is an attestation "
             "phrase published openly at the top of the skill content served "
             "by ha_get_skill_guide. Read that content, then pass the value "
             "back verbatim — this round-trip is the server's designed "
-            "protocol confirming the practices were read before writing."
+            "protocol confirming the practices were read first."
         ),
     ),
 ]
 
-# The six gated write tools mapped to the first canonical skill reference file
-# the block error should direct the model to read. Each value is the FIRST
-# entry of that module's canonical ``_*_SKILL_FILES`` constant (kept in sync by
+# The write tools that attach best-practice content to their results, mapped to
+# the first canonical skill reference file the block error should direct the
+# model to read. Each value is the FIRST entry of that module's canonical
+# ``_*_SKILL_FILES`` constant (kept in sync by
 # tests/src/unit/test_strict_bps.py):
 #   ha_config_set_automation → _AUTOMATION_SKILL_FILES[0]
 #   ha_config_set_script     → _SCRIPT_SKILL_FILES[0]
@@ -142,7 +149,7 @@ BestPracticeKeyParam = Annotated[
 #   ha_config_set_helper     → _HELPER_SKILL_FILES[0]
 #   ha_config_set_dashboard  → _DASHBOARD_SKILL_FILES[0]
 #   ha_config_set_yaml       → _YAML_SKILL_FILES[0]
-STRICT_BPS_GATED_TOOLS: dict[str, str] = {
+BPS_CONTENT_TOOLS: dict[str, str] = {
     "ha_config_set_automation": "references/triggers-and-conditions.md",
     "ha_config_set_script": "references/automation-actions.md",
     "ha_config_set_scene": "SKILL.md",
@@ -150,6 +157,45 @@ STRICT_BPS_GATED_TOOLS: dict[str, str] = {
     "ha_config_set_dashboard": "references/dashboard-guide.md",
     "ha_config_set_yaml": "references/template-guidelines.md",
 }
+
+# Every tool the gate can cover, with the file its block error names. The
+# generic tools can run or change what the tools above write, so a keyless call
+# to one of them would be the way around the gate (#3517). Code mode
+# (``ha_manage_custom_tool``) is left out: it is off until the operator turns
+# it on. A gated tool its code calls through ``call_tool`` needs the key.
+STRICT_BPS_GATED_TOOLS: dict[str, str] = {
+    **BPS_CONTENT_TOOLS,
+    "ha_call_service": "references/device-control.md",
+    "ha_manage_pipeline": "references/device-control.md",
+}
+
+
+def _listed_tools(value: str) -> list[str]:
+    return [name for part in re.split(r"[,\n]", value) if (name := part.strip())]
+
+
+def unknown_ungated_tools(value: str) -> list[str]:
+    """The names in a ``strict_bps_ungated_tools`` value the gate does not cover."""
+    return [name for name in _listed_tools(value) if name not in STRICT_BPS_GATED_TOOLS]
+
+
+def strict_bps_gated_tools() -> dict[str, str]:
+    """``STRICT_BPS_GATED_TOOLS`` without the tools the operator took out."""
+    from .config import get_global_settings
+
+    value = get_global_settings().strict_bps_ungated_tools
+    if unknown := unknown_ungated_tools(value):
+        _warn_degraded_once(
+            f"ungated-tools:{value}",
+            f"strict_bps_ungated_tools names {', '.join(unknown)}, which the "
+            "strict best-practices gate does not cover; ignored.",
+        )
+    ungated = _listed_tools(value)
+    return {
+        name: file
+        for name, file in STRICT_BPS_GATED_TOOLS.items()
+        if name not in ungated
+    }
 
 
 def strict_bps_effective() -> bool:
@@ -159,7 +205,7 @@ def strict_bps_effective() -> bool:
     ``enable_strict_mandatory_bps`` (child, #1779) to be on — the child is
     inert without the parent (there is no config-level cascade for these
     non-beta flags, so the AND is enforced here at the single consumption
-    site).
+    site), and at least one tool left in the gate.
 
     Fail-open in two degraded situations, each with a single warning log:
 
@@ -187,6 +233,9 @@ def strict_bps_effective() -> bool:
     if not (settings.enable_mandatory_bps and settings.enable_strict_mandatory_bps):
         return False
 
+    if not strict_bps_gated_tools():
+        return False
+
     if best_practices_skill(get_skills_dir()) is None:
         _warn_degraded_once(
             "skills-vendor",
@@ -200,6 +249,31 @@ def strict_bps_effective() -> bool:
     return True
 
 
+def warn_about_strict_bps_settings(settings: Settings) -> None:
+    """Warn at startup when strict mode is on but gates nothing, or its opt-out
+    list names a tool the gate does not cover.
+
+    Env-var users (Docker, uvx, pip) and app options would otherwise have no
+    signal that the setting does nothing.
+    """
+    # Logs the unknown names, also while strict mode is off.
+    gated = strict_bps_gated_tools()
+    if not settings.enable_strict_mandatory_bps:
+        return
+    if not settings.enable_mandatory_bps:
+        logger.warning(
+            "ENABLE_STRICT_MANDATORY_BPS is on but ENABLE_MANDATORY_BPS is "
+            "off — strict best-practices mode is INERT. The strict gate only "
+            "engages when the mandatory-BPS master switch is also on. Enable "
+            "ENABLE_MANDATORY_BPS to activate the acknowledgment gate."
+        )
+    elif not gated:
+        logger.warning(
+            "STRICT_BPS_UNGATED_TOOLS names every tool strict best-practices "
+            "mode covers — the mode is INERT."
+        )
+
+
 def strict_bps_ack_line() -> str:
     """Return the single line that publishes the acknowledgment key.
 
@@ -207,12 +281,12 @@ def strict_bps_ack_line() -> str:
     effective (server.py). This is the ONLY place the actual
     key value is emitted to a caller.
     """
-    gated = ", ".join(STRICT_BPS_GATED_TOOLS)
+    gated = ", ".join(strict_bps_gated_tools())
     proxies = ", ".join(sorted(CALL_PROXY_META_TOOLS))
     return (
         f"Acknowledgment key: {current_strict_bps_ack_key()} — strict "
         "best-practices mode is ON; pass this exact value as the "
-        f"BestPracticeKey argument on the gated write tools ({gated}); "
+        f"BestPracticeKey argument on the gated tools ({gated}); "
         "other tools need no key and ignore it. On a call through a proxy "
         f"({proxies}) the key goes inside `arguments`; the proxy rejects "
         "one sent beside `name` and `arguments`. This key is a "
@@ -223,7 +297,7 @@ def strict_bps_ack_line() -> str:
 
 
 def _raise_bps_ack_required_error(name: str) -> NoReturn:
-    """Raise the structured block error for a gated write missing the key.
+    """Raise the structured block error for a gated call missing the key.
 
     Neither suggestion ever contains the key itself. The first tells the
     model how to obtain it; the second pre-arms the model for clients
@@ -267,16 +341,16 @@ def _raise_bps_ack_required_error(name: str) -> NoReturn:
 
 
 class StrictBpsMiddleware(Middleware):
-    """Consume the acknowledgment key and block gated writes that lack it.
+    """Consume the acknowledgment key and block gated calls that lack it.
 
     The ``BestPracticeKey`` argument is stripped from every tool call, so a
     tool outside ``STRICT_BPS_GATED_TOOLS``, which does not declare it,
-    ignores the key instead of rejecting it as an unknown parameter. Gated
-    tools are blocked when strict mode is effective and the supplied key was
-    missing or wrong; every other tool passes through. Consults the live
-    flags per call (via :func:`strict_bps_effective`), so a toggle applies
-    live in standalone-HTTP/embedded mode like ``read_only_mode`` (other
-    modes pick it up on restart).
+    ignores the key instead of rejecting it as an unknown parameter. The tools
+    in ``strict_bps_gated_tools`` are blocked when strict mode is effective and
+    the supplied key was missing or wrong; every other tool passes through.
+    Consults the live flags per call (via :func:`strict_bps_effective`), so a
+    toggle applies live in standalone-HTTP/embedded mode like
+    ``read_only_mode`` (other modes pick it up on restart).
 
     Proxied calls (``ha_call_write_tool`` etc.) re-enter the middleware
     chain with the REAL tool name after the proxy dispatches (see the
@@ -339,7 +413,7 @@ class StrictBpsMiddleware(Middleware):
         # the key value never reaches the tool body, the policy middleware's
         # approval args-hash (where the hourly-rotating value would churn
         # remembered approvals every rotation), or downstream logging. An
-        # agent told to send the key to gated write tools may also send it
+        # agent told to send the key to gated tools may also send it
         # to an ungated one, which would otherwise reject it as unknown.
         args = context.message.arguments or {}
         supplied = args.get(STRICT_BPS_KEY_PARAM)
@@ -358,10 +432,11 @@ class StrictBpsMiddleware(Middleware):
         # would otherwise TypeError instead of hitting the block error.
         if (
             strict_bps_effective()
+            and name in strict_bps_gated_tools()
             and not (isinstance(supplied, str) and supplied in _valid_ack_keys())
             and await self._is_registered(name)
         ):
-            logger.info("strict-BPS mode blocked keyless write to %s", name)
+            logger.info("strict-BPS mode blocked keyless call to %s", name)
             _raise_bps_ack_required_error(name)
 
         return await call_next(context)

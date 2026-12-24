@@ -64,6 +64,7 @@ async def _call(
 ) -> tuple[str, Any]:
     monkeypatch.setenv("REDACT_SECRETS", "true" if redact else "false")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         result = await client.call_tool(tool, arguments, raise_on_error=False)

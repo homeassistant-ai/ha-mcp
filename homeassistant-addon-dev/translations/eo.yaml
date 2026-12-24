@@ -164,6 +164,14 @@ configuration:
       la sola eldonanto de la agnoska ŝlosilo. Infano de la opcio „Aligi plejbonajn
       praktikajn kapablojn ĉe skriboj” supre kaj inerta dum tiu gepatro estas malŝaltita.
       Postulas restartigon por ekvalidi.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: Ebligi redaktadon de YAML-agordo (beta)
     description: Beta-funkcio. Permesas al AI-asistantoj aldoni, anstataŭigi aŭ forigi

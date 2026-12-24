@@ -154,6 +154,14 @@ configuration:
       vydavatelem potvrzovacího klíče. Je podřízeno výše uvedené možnosti „Připojit
       dovednosti osvědčených postupů při zápisu“ a je neaktivní, pokud je tato nadřazená
       možnost vypnuta. Vyžaduje restart, aby se projevilo.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_auto_backup:
     name: Automatické zálohování úprav
     description: Uložit snímek entity před každým voláním nástroje pro zápis nebo
