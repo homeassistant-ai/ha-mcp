@@ -321,6 +321,13 @@ class TestNarrowLayout:
         with _served_page("de", 640, 400) as document:
             yield document
 
+    @pytest.fixture
+    def large_print_window(self) -> Iterator[Page]:
+        """A mouse, a narrow window, 150% text and a title that takes three lines."""
+        with _served_page("es", 320, 700) as document:
+            document.evaluate("localStorage.setItem('ha-mcp-font-size', '150')")
+            yield document
+
     @staticmethod
     def _overflow(document: Page) -> int:
         """How far the page or its scrolling area reaches past the screen's side.
@@ -909,7 +916,7 @@ class TestNarrowLayout:
 
         assert document.evaluate(offset) == 0
 
-    @pytest.mark.parametrize("screen", ["phone", "desktop"])
+    @pytest.mark.parametrize("screen", ["phone", "desktop", "large_print_window"])
     def test_a_jump_stops_below_the_tabs(
         self, screen: str, request: pytest.FixtureRequest
     ) -> None:

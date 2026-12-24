@@ -235,8 +235,8 @@
   .panel.active { display: block; }
   /* A jump or a focus move must not leave its target under the toolbar and the
      tab strip. Not scroll-padding on the page: focusing a control in those two
-     would then scroll it. */
-  main, .panel, .panel * { scroll-margin-top: 113px; }
+     would then scroll it. In rem, for a title that wraps at a larger text size. */
+  main, .panel, .panel * { scroll-margin-top: calc(57px + 3.5rem); }
 
   /* ── APP SHELL FOR TOUCH ─────────────────────────────────────────────── */
   /* On phones and tablets only the content scrolls, as on Home Assistant's own
