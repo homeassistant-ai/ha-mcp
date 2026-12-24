@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Nur-lega Reĝimo",
     "features.read_only_mode.help": "Malŝaltas ĉiujn skribilojn, kaj forigas la kapablon por iloj fari skribajn aŭ detruajn vokojn. Miksitaj leg-skribaj iloj — savkopioj, Apoj (aldonaĵoj), energiaj preferoj, voĉaj duktoj, kaj koda reĝimo kiam ebligite — restas haveblaj kun siaj skribaj operacioj blokitaj. Sama ŝaltilo kiel la TTT-interfaca langeto [%key:tabs.tools%]. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.",
     "features.redact_secrets.label": "Redakti Sekretojn",
-    "features.redact_secrets.help": "Cenzuras sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per aro-/malplena markilo (do \"ĉu ĉi tiu akreditaĵo estas agordita?\" restas respondecbla): opcioj de la aplikaĵo (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en aplikaĵaj opcioj, la aplikaĵaj opciaj nomoj listigitaj sube, retkodaj identigiloj (webhook ids) kaj la Home Assistant sekurkopia ĉifra ŝlosilo. Kiam Supervisor rifuzas la opciojn de aplikaĵo, ties mesaĝo citas ĉiujn el ili; ili estas anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretaj. Neniu alia sekreto estas detektita. Integriĝaj opcioj kiuj ne estas sekretoj povas esti anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legata antaŭtempe. Pasvorto aŭ ŝlosilo cenzurita tiel ankaŭ estas forigita el ĉiu posta il-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn koruptus nerilatan eliron). Zono-aliraj iloj eble ne respektas \"[%key:features.redact_secrets.label%]\" aŭ entan videblecon konsekvence, ĉar ili estas konsiderataj kiel iloj de eskapa pordo. Dosiera lego revenigas dosieran tekston kiel konservite, retkodaj identigiloj inkluzivitaj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo jam cenzuris. Malŝaltita defaŭlte.",
+    "features.redact_secrets.help": "Redaktas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton. Ĉi tiuj estas anstataŭigitaj per aro/malplena markilo (do \"ĉu ĉi tiu akreditaĵo estas agordita?\" restas respondecbata): opcioj de app (add-on) kaj integriĝaj kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en opcioj de app, la nomoj listigitaj sube, identigiloj de rethokoj (webhook ids), la ĉifra ŝlosilo de la sekurkopio de Home Assistant kaj la defaŭlta kodo de seruro aŭ alarman Sfero. Kiam Supervisor rifuzas la opciojn de app, ĝia mesaĝo citas ĉiujn; ili estas anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretoj. Neniu alia sekreto estas detektita. Ĉi tiuj ĉiam estas redaktitaj dum ĉi tiu agordo estas ŝaltita; la suba listo nur aldonas al ili. Integriĝaj opcioj kiuj ne estas sekretoj povas esti anstataŭigitaj same, kun averto en la respondo, kiam la formularo kiu markas la pasvortajn kampojn ne povas esti legita antaŭe. Pasvorto aŭ ŝlosilo redaktita tiamaniere, kvankam ne identigilo de rethoko (webhook id) aŭ kodo, estas ankaŭ forigita de ĉiu posta il-respondo (valoroj pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn koruptus nerilatan eliron). Iloj de rekta dosiera aliro eble ne konformas al \"[%key:features.redact_secrets.label%]\" aŭ al videbleco de entoj konsekvente, ĉar ili estas konsiderataj iloj de tipo de sav-elirejo (escape-hatch). Dosiera lego resendas dosieran tekston kiel konservite, inkluzive de identigiloj de rethokoj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo jam redaktis. Malŝaltita defaŭlte.",
     "features.legacy_component_fallback.label": "Rezerva solvo por malnovaj komponantoj",
     "features.legacy_component_fallback.help": "Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se la komponuzo ne estas la versio de la servilo aŭ komando malsukcesas. Ebligu ĉi tion por konservi la antaŭan konduton aŭ dum vi ne povas ĝisdatigi. Dum la pravalorizado, iloj ankoraŭ petas vin provi denove. Malŝaltita defaŭlte. Aplikiĝas nur al eksteraj serviloj.",
     "features.enable_mandatory_bps.label": "Aligi plejbonajn praktikajn kapablojn ĉe skriboj",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Permesi al ha_manage_backup eksporti kaj importi agordojn",
     "backup.fields.enable_settings_transfer_actions.help": "Permesi al AI-asistantoj elŝuti la agordan dosieron de ĉi tiu servilo kaj importi unu per ha_manage_backup, kiel la butonoj Eksporti kaj Importi en la langeto [%key:tabs.server%] faras. Importado konservas la agordojn nur por homoj, kaj ŝanĝi la sekurecan politikon, entan videblecon aŭ permesojn de File & YAML Tools ankaŭ postulas aliron al la sekureca politiko de programilaj iloj. Importado ankaŭ povas ŝalti programilan reĝimon, ilojn kaj funkciojn, kaj malŝalti protektojn kiel sekretan kaŝadon, SSL-kontroladon kaj la IPv6-permesliston, kiel diras la dosiero, do kontrolu viajn agordojn post kiam AI-asistanto importas unu.",
     "backup.fields.backup_read_only.label": "Igi rezervadministradon nur-legebla",
-    "backup.fields.backup_read_only.help": "Permesi al AI-asistantoj listigi, vidi kaj kompari redaktajn momentfotojn, kaj listigi plenajn HA-momentfotojn kiam momentfotaj agoj estas ebligitaj. Bloki manan kreadon, restarigon (inkluzive de redaktaj restarigoj) kaj forigon de momentfotoj, inkluzive de la ekvivalentaj momentfotaj servoj kaj komandoj en ha_call_service. Aŭtomataj antaŭredaktaj momentfotoj daŭras. La momentfotaj agoj kiujn homo faras en la retejaj agordaj agordoj restas disponeblaj.",
+    "backup.fields.backup_read_only.help": "Permesi al AI-asistantoj listigi, rigardi kaj diferenc-redakti sekurkopiojn, kaj listigi plenajn HA-snapshot-ojn kiam snapshot-agoj estas ebligitaj. Bloki manan kreadon de sekurkopioj, restarigon (inkluzive de redaktaj restarigoj), forigon, kaj ŝanĝojn al la sekurkopiaj agordoj de Home Assistant, inkluzive de la ekvivalentaj sekurkopiaj servoj kaj komandoj en ha_call_service. Aŭtomataj antaŭredaktaj sekurkopioj daŭras. La sekurkopiaj agoj kiujn homo faras en la retaj agordaj UI restas disponeblaj.",
     "backup.fields.auto_backup_throttle_minutes.label": "Limigo de aŭtomataj momentfotoj (minutoj)",
     "backup.fields.auto_backup_throttle_minutes.help": "Kiom ofte aŭtomata momentfoto povas kapti la saman enton. 0 kaptas ĉe ĉiu skribo; N super 0 kaptas maksimume unu momentfoton po N minutoj po ento.",
     "backup.fields.auto_backup_retain_per_entity.label": "Konservado de aŭtomataj momentfotoj (po ento)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Kalendara antaŭvido (tagoj)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Kiom longe antaŭen demandi kalendarajn eventojn por antaŭredaktaj momentfotoj.",
     "backup.fields.enable_snapshot_delete.label": "Permesi forigon de momentfotoj",
-    "backup.fields.enable_snapshot_delete.help": "Permesi al ha_manage_backup forigi plenajn momentfotojn de Home Assistant. Momentfoto eble estas la lasta ebleco reen post erara ŝanĝo, do homo devas ŝalti ĉi tion. Planitaj momentfotoj, la plej nova momentfoto kaj momentfotoj pli junaj ol la minimuma aĝo restas protektitaj.",
+    "backup.fields.enable_snapshot_delete.help": "Permesi al ha_manage_backup forigi plenajn snapshot-ojn de Home Assistant. Snapshot povas esti la lasta vojo reen post erara ŝanĝo, do homo devas ŝalti ĉi tion. Planitaj sekurkopioj, la plej nova snapshot kaj snapshot-oj pli junaj ol la minimuma aĝo restas protektitaj. Ĉi tio ankaŭ permesas ŝanĝi kiom da sekurkopioj Home Assistant konservas, aŭ por kiom longe; Home Assistant forigas tiujn, kiuj ne plu estas konservitaj, inkluzive de planitaj sekurkopioj.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimuma aĝo de momentfoto por forigi (tagoj)",
     "backup.fields.snapshot_delete_min_age_days.help": "Kiom malnova devas esti momentfoto, en tagoj, antaŭ ol ĝi povas esti forigita. 0 malŝaltas la aĝlimon; la plej nova momentfoto kaj planitaj momentfotoj restas protektitaj.",
     "backup.origins.addon": "Sinkronigita al Supervisor. Restartigo necesas post konservado.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant ĉesigis la restarigan fluon.",
     "backup.restore.fields": "Kampoj: {fields}",
     "backup.restore.recreated_entry": "Rekreita agorda ero: {entry_id}",
+    "backup.restore.recreated_subentry": "Rekreadita subero: {entity_id}",
     "backup.restore.entity_mapping": "Unuaĵa ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Ne eblis konfirmi la alnomadon de la unuaĵo: {created} → {target}. Inspektu la novan eron antaŭ ol provi denove.",
     "backup.restore.mapping_unavailable": "Ĉi tiu momentfoto ne havas unuaĵan mapadon; la rekreita helpilo eble havas novan unuaĵan ID.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Kromaj permesitaj retoj IPv6",
     "advanced.ipv6_allowed_networks.help": "Klientoj IPv6 atingas la propran pordon de ĉi tiu servilo nur el la loka reto: loka buko, liglokala, unika loka (fc00::/7) kaj la retoj al kiuj la gastiganto de Home Assistant estas rekte konektita. IPv4 ne estas tuŝita. Listigu aliajn retojn IPv6 por permesi, apartigite per komoj aŭ novaj linioj (ekzemple 2001:db8:5::/48). Aldono de ::/0 permesas ĉiun klienton IPv6, inkluzive de tiu el la interreto se via enkursigilo tralasas envenantajn IPv6.",
     "advanced.fuzzy_threshold.label": "Sojlo de neklara serĉo",
-    "advanced.fuzzy_threshold.help": "Pli malaltaj valoroj permesas pli malstriktan entan kongruon.",
+    "advanced.fuzzy_threshold.help": "Pli malaltaj valoroj permesas pli malvastan kongruigon de entoj. Aplikatas nur sen la HA-MCP komponanto; kun ĝi, la propra serĉo de Home Assistant decidas.",
     "advanced.automation_config_time_budget.label": "Tempa buĝeto por aŭtomatiga agordo (s)",
     "advanced.automation_config_time_budget.help": "Maksimuma tempo, kiun profunda serĉo pasigas akirante aŭtomatigajn agordojn.",
     "advanced.script_config_time_budget.label": "Tempa buĝeto por skripta agordo (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-dosiero uzata por persisti proprajn ilojn tra restartigoj.",
     "advanced.extra_yaml_write_keys.label": "Ekstraj YAML-skribaj ŝlosiloj",
     "advanced.extra_yaml_write_keys.help": "Kromaj ĉefnivelaj ŝlosiloj, kiujn ha_config_set_yaml rajtas skribi krom la enkonstruitaj, por YAML-unuarangaj integriĝoj en ĉi tiu instalo (ekz. alert2). Enigu unu ŝlosilon po linio aŭ disigu ŝlosilojn per komoj. Ŝlosiloj, kiuj redifinas la propran fidlimon de Home Assistant, neniam povas esti aldonitaj kaj estas ignorataj.",
-    "advanced.redact_app_option_keys.label": "Pliaj aplikaĵopciaj ŝlosiloj por kaŝi",
-    "advanced.redact_app_option_keys.help": "Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj, por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password). Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion en ĝi. Uzata nur dum \"[%key:features.redact_secrets.label%]\" estas ŝaltita. Malplena defaŭlte.",
+    "advanced.redact_app_option_keys.label": "Kromaĵaj nomoj por redakti",
+    "advanced.redact_app_option_keys.help": "Nomoj por redakti, disigitaj per komoj aŭ novaj linioj. Nomo estas opcio de app (add-on) por redakti kiel pasvorta kampo, por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ kampo de iu ajn il-respondo (ekzemple access_token). Skribu app:name nur por opcioj de app, app_slug:name por unu app, aŭ entity_id:name (ekzemple camera.front_door:access_token) por unu ento: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra rekordo de tiu ento, kaj respondo kiu tenas ĝin en alia formo konservas ĝin. Nur la listigita kampo estas anstataŭigita: la sama valoro en alia kampo, kiel la token en la entity_picture de fotilo, restas legebla krom se tiu kampo estas listigita ankaŭ. Kampo interne de teksto, kiel la enhavo de YAML-dosiero, ne estas kongruigita. Dum la listo nomas kampon, skribado kiu resendas redaktan markilon estas rifuzita, do redaktita valoro neniam estas konservita super la vera; por skribi la kampon, prenu ĝin el la listo kaj legu ĝin denove. Nomi opciogrupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la enkonstruitaj redaktoj, kiuj ne povas esti malŝaltitaj ĉi tie. Redaktas nur dum [%key:features.redact_secrets.label%] estas ŝaltita; la rifuzo de tia skribado aplikiĝas kiam ajn kampo estas listigita. Malplena defaŭlte.",
     "advanced.sidecar_pin_port.label": "Flankveturila pordo de Agorda UI",
     "advanced.sidecar_pin_port.help": "0 elektas liberan pordon ĉe unua komenco kaj konservas ĝin por postaj restartigoj; pordo en la intervalo pinglas preferatan pordon (falas al libera se okupata).",
     "advanced.enable_dev_mode.label": "Disvolva reĝimo",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Forigi PIN-kodon"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Amasa Kontrolo",
-      "description": "Administri eksplicitajn operaciojn aŭ unu determinisman strukturan amasagadon."
-    },
     "ha_call_event": {
       "title": "Voki Eventon",
       "description": "Ekzekutu propran eventon sur la eventbuso de Home Assistant."
@@ -809,10 +806,6 @@
     "ha_get_logs": {
       "title": "Akiri Protokolojn",
       "description": "Akiru protokolojn de Home Assistant el diversaj fontoj."
-    },
-    "ha_get_operation_status": {
-      "title": "Akiri Operacian Statuson",
-      "description": "Akiru la statuson de unu aŭ pluraj aparataj operacioj kun realtempa WebSocket-konfirmo."
     },
     "ha_get_overview": {
       "title": "Akiri Sisteman Superrigardon",

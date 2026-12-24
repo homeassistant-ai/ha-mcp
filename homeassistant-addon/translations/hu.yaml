@@ -84,33 +84,48 @@ configuration:
       szükséges.
   redact_secrets:
     name: Titkok elrejtése
-    description: 'Eltávolítja a titkos kulcsokat az eszközközlések válaszaiból, mielőtt
-      azok elérnék az AI-asszisztenst. Ezeket egy beállított/üres jelölő váltja fel
-      (így a „be van állítva ez a hitelesítő adat?” kérdésre továbbra is válaszolni
-      lehet): a jelszóként megjelölt alkalmazás- (bővítmény-) opciók és integrációs
-      mezők, az alkalmazás opcióiban szereplő titkos kulcsok, az alább felsorolt alkalmazás-opciónevek,
-      a webhook-azonosítók és a Home Assistant biztonsági mentés titkosítási kulcsa.
-      Amikor a Supervisor elutasítja egy alkalmazás opcióit, az üzenete idézi az összeset;
-      ezeket egyben cserélik ki, beleértve a nem titkos opciókat is. Más titkos kulcs
-      nem kerül felismerésre. A nem titkos integrációs opciók szintén cserélhetők
-      a válaszban egy figyelmeztetéssel, ha a jelszómezőket jelölő űrlap előre nem
-      olvasható. Az így elrejtett jelszó vagy kulcs minden későbbi eszközközlés válaszából
-      is eltávolításra kerül (a 6 karakternél rövidebb értékek kihagyásra kerülnek,
-      mivel az apró töredékek cseréje megváltoztatná a nem kapcsolódó kimenetet).
-      A közvetlen fájlelérési eszközök előfordulhatnak, hogy nem veszik figyelembe
-      következetesen a „Titkok elrejtése” lehetőséget vagy az entitások láthatóságát,
-      mivel ezeket kiskapu jellegű eszközöknek tekintik. A fájlolvasás a tárolt fájlszöveget
-      adja vissza, beleértve a webhook-azonosítókat is, mínusz a jelszavak és kulcsok,
-      amelyeket a szerver már elrejtett. Alapértelmezés szerint ki van kapcsolva.'
+    description: 'Eltávolítja a titkos adatokat az eszközválaszokból, mielőtt azok
+      elérik az AI asszisztenset. Ezeket egy beállítva/üres jelölővel helyettesíti
+      (így a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad):
+      az app (add-on) beállításai és a jelszóként megjelölt integrációs mezők, az
+      app beálltszain belüli magánkulcsok, az alább felsorolt nevek, a webhook azonosítók,
+      a Home Assistant biztonsági mentés titkosítási kulcsa, valamint a zár vagy riasztóközpont
+      alapértelmezett kódja. Amikor a Supervisor elutasítja egy app beállításait,
+      az üzenete mindegyiket idézi; ezeket egészenként cseréli ki, beleértve a nem
+      titkos beállításokat is. Más titkos adatot nem észlel. Ezeket a rendszer mindig
+      cseréli, amíg ez a beállítás be van kapcsolva; az alábbi lista csak kiegészíti
+      ezeket. A nem titkos integrációs beállítások szintén cserélhetők, a válaszban
+      szereplő figyelmeztetéssel, ha a jelszómezőket megjelölő űrlap nem olvasható
+      előre. Az így cserélt jelszó vagy kulcs – bár nem webhook azonosító vagy kód
+      – minden későbbi eszközválaszból is eltávolításra kerül (a 6 karakternél rövidebb
+      értékeket a rendszer kihagyja, mivel apró töredékek cseréje tönkretenné a nem
+      kapcsolódó kimenetet). A közvetlen fájlelérési eszközök nem feltétlenül veszik
+      figyelembe következetesen a(z) „Titkok elrejtése” beállítást vagy az entitások
+      láthatóságát, mivel ezek réskitörés (escape-hatch) jellegű eszközöknek minősülnek.
+      A fájlolvasás a fájl szövegét a tárolt formájában adja vissza, a webhook azonosítókat
+      beleértve, kivéve a kiszolgáló által már cserélt jelszavakat és kulcsokat. Alapértelmezés
+      szerint ki van kapcsolva.'
   redact_app_option_keys:
-    name: További elrejtendő alkalmazásbeállítási kulcsok
-    description: Alkalmazásbővítmény (add-on) beállításnevek, amelyeket jelszómezőkként
-      kell elrejteni, olyan alkalmazásokhoz, amelyek sémája sima szövegként tárol
-      titkokat (például backup_password). Vesszővel vagy új sorral válassza el a neveket.
-      A név minden alkalmazásra érvényes; írja be az app_slug:name formátumot, ha
-      egyetlen alkalmazásra szeretné korlátozni. Beállításcsoport megnevezése az abban
-      lévő összes beállításra kiterjed. Csak a Titkok elrejtése bekapcsolt állapotában
-      használatos. Alapértelmezés szerint üres.
+    name: További elfedendő nevek
+    description: 'Az elfedendő nevek vesszővel vagy új sorral elválasztva. A név egy
+      app (add-on) beállítás, amelyet jelszómezőként kell elfedni, azon appok esetében,
+      amelyek sémája sima szövegként tárolja a titkos adatot (például backup_password),
+      valamint bármely eszközválasz mezője (például access_token). Kizárólag app beállításokhoz
+      írjon app:name értéket, egy apphoz app_slug:name értéket, vagy egy entitáshoz
+      entity_id:name értéket (például camera.front_door:access_token): ez ott érvényes,
+      ahol a válasz a mezőt az adott entitás saját rekordján belül tartalmazza, míg
+      a más formában tartalmazó válasz megőrzi azt. Csak a felsorolt mező cserélődik
+      ki: ugyanez az érték egy másik mezőben (például a token egy kamera entity_picture
+      tulajdonságában) olvasható marad, hacsak az a mező nincs szintén felsorolva.
+      A szövegen belüli mezők (például egy YAML-fájl tartalma) nem illeszkednek. Amíg
+      a lista megnevez egy mezőt, a visszatérő elfedési jelölőt küldő írási művelet
+      elutasításra kerül, így az elfedett érték sosem írja felül a valódit; a mező
+      módosításához távolítsa el a listáról, majd olvassa be újra. Egy beállítási
+      csoport megnevezése az abban szereplő összes beállításra kiterjed. Ez a lista
+      csak kiegészíti a beépített elfedéseket, amelyek itt nem kapcsolhatók ki. Csak
+      akkor végez elfedést, ha a(z) Titkok elrejtése bebeállítás be van kapcsolva;
+      az ilyen írások elutasítása minden alkalommal érvényes, amikor egy mező szerepel
+      a listán. Alapértelmezés szerint üres.'
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
     description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül
@@ -184,15 +199,15 @@ configuration:
       műveletek továbbra is elérhetők maradnak.
   backup_read_only:
     name: Biztonsági mentés kezelésének csak olvashatóvá tétele
-    description: Lehetővé teszi az MI-asszisztensek számára a szerkesztési biztonsági
-      mentések listázását, megtekintését és különbség-összehasonlítását, valamint
-      a teljes HA pillanatképek listázását, ha a pillanatkép-műveletek engedélyezve
-      vannak. Blokkolja a kézi biztonsági mentés létrehozását, visszaállítását (beleértve
-      a szerkesztési visszaállításokat) és törlését, ideértve a ha_call_service-ben
-      lévő egyenértékű biztonsági mentési szolgáltatásokat és parancsokat is. Az automatikus
-      szerkesztés előtti biztonsági mentések továbbra is működnek. A webes beállítási
-      felületen egy személy által végzett biztonsági mentési műveletek továbbra is
-      elérhetők maradnak.
+    description: Lehetővé teszi az AI asszisztensek számára a biztonsági mentések
+      felsorolását, megtekintését és diff szerkesztését, valamint a teljes HA pillanatképek
+      felsorolását, ha a pillanatkép-műveletek engedélyezve vannak. Letiltja a kézi
+      biztonsági mentés létrehozását, visszaállítását (beleértve a szerkesztési visszaállításokat),
+      törlését, valamint a Home Assistant biztonsági mentési beállításainak módosítását,
+      beleértve a megfelelő biztonsági mentési szolgáltatásokat és parancsokat a ha_call_service-ben.
+      Az automatikus szerkesztés előtti biztonsági mentések továbbra is megmaradnak.
+      A webes beállítások felületén a felhasználó által végzett biztonsági mentési
+      műveletek továbbra is elérhetők maradnak.
   enable_settings_transfer_actions:
     name: A ha_manage_backup engedélyezése a beállítások exportálásához és importálásához
     description: Lehetővé teszi a mesterséges intelligencia asszisztensek számára,
@@ -209,10 +224,13 @@ configuration:
   enable_snapshot_delete:
     name: Pillanatkép törlésének engedélyezése
     description: Lehetővé teszi a ha_manage_backup számára a teljes Home Assistant
-      pillanatképek törlését. Egy pillanatkép az utolsó menekülési út lehet egy téves
-      módosítás után, ezért ezt a felhasználónak kell bekapcsolnia. Az ütemezett biztonsági
-      mentések, a legújabb pillanatkép és a minimális kornál fiatalabb pillanatképek
-      védve maradnak.
+      pillanatképek törlését. Egy pillanatkép lehet az utolsó visszavezető út egy
+      téves módosítás után, ezért ezt a felhasználónak kell bekapcsolnia. Az ütemezett
+      biztonsági mentések, a legújabb pillanatkép és a minimális életkornál fiatalabb
+      pillanatképek védve maradnak. Ez azt is lehetővé teszi, hogy megváltoztassa,
+      mennyi biztonsági mentést őrizzen meg a Home Assistant, vagy mennyi ideig; a
+      Home Assistant törli azokat, amelyeket már nem őriz meg, beleértve az ütemezett
+      biztonsági mentéseket is.
   snapshot_delete_min_age_days:
     name: Pillanatkép minimális kora a törléshez (nap)
     description: 'Hány naposnak kell lennie egy pillanatképnek ahhoz, hogy törölhető

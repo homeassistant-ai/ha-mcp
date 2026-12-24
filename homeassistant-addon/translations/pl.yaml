@@ -83,29 +83,45 @@ configuration:
     name: Redaguj sekrety
     description: 'Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą one do asystenta
       AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu
-      pytanie „czy ten poświadczony element jest skonfigurowany?” pozostaje aktualne):
-      opcje aplikacji (dodatku) i pola integracji oznaczone jako hasła, klucze prywatne
-      w opcjach aplikacji, wymienione poniżej nazwy opcji aplikacji, identyfikatory
-      webhooków oraz klucz szyfrowania kopii zapasowej Home Assistant. Gdy Supervisor
-      odrzuca opcje aplikacji, jego komunikat cytuje wszystkie z nich; są one zastępowane
-      w całości, w tym opcje, które nie są poufne. Żadne inne dane poufne nie są wykrywane.
-      Opcje integracji, które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem
-      w odpowiedzi, jeśli formularz oznaczający pola haseł nie może zostać odczytany
-      z góry. Hasło lub klucz ukryte w ten sposób są również usuwane z każdej późniejszej
-      odpowiedzi narzędzia (wartości krótsze niż 6 znaków są pomijane, ponieważ zastępowanie
-      malutkich fragmentów uszkodziłoby niepowiązane dane wyjściowe). Narzędzia bezpośredniego
-      dostępu do plików mogą nie uwzględniać spójnie opcji „Redaguj sekrety” ani widoczności
-      encji, ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku
-      zwraca tekst pliku w postaci, w jakiej jest zapisany, w tym identyfikatory webhooków,
-      pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie wyłączone.'
+      na pytanie „czy to poświadczenie jest skonfigurowane?” nadal można odpowiedzieć):
+      opcjami dodatku (app) i polami integracji oznaczonymi jako hasła, kluczami prywatnymi
+      w opcjach dodatków, nazwami wymienionymi poniżej, identyfikatorami webhooków,
+      kluczem szyfrowania kopii zapasowej Home Assistant oraz domyślnym kodem zamka
+      lub panelu alarmowego. Gdy Supervisor odmawia podania opcji dodatku, jego komunikat
+      cytuje je wszystkie; są one zastępowane w całości, w tym opcje, które nie są
+      poufne. Żadne inne dane poufne nie są wykrywane. Są one zawsze ukrywane, gdy
+      to ustawienie jest włączone; poniższa lista je tylko uzupełnia. Opcje integracji,
+      które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem w odpowiedzi,
+      gdy nie można wcześniej odczytać formularza oznaczającego pola haseł. Hasło
+      lub klucz ukryty w ten sposób – choć nie identyfikator webhooka ani kod – jest
+      również usuwany z każdej późniejszej odpowiedzi narzędzia (wartości krótsze
+      niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić
+      niezwiązane z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików
+      mogą nie uwzględniać konsekwentnie opcji „Redaguj sekrety” lub widoczności encji,
+      ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku zwraca
+      tekst pliku w stanie, w jakim jest zapisany, z uwzględnieniem identyfikatorów
+      webhooków, pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie
+      wyłączone.'
   redact_app_option_keys:
-    name: Dodatkowe klucze opcji aplikacji do ukrycia
-    description: Nazwy opcji aplikacji (dodatku) do ukrycia, tak jak pola haseł, dla
-      aplikacji, których schemat przechowuje sekret jako zwykły tekst (na przykład
-      backup_password). Rozdziel nazwy przecinkami lub nowymi liniami. Nazwa dotyczy
-      każdej aplikacji; wpisz app_slug:name, aby ograniczyć ją do jednej aplikacji.
-      Podanie nazwy grupy opcji obejmuje każdą opcję w niej zawartą. Używane tylko
-      wtedy, gdy opcja „Redaguj sekrety” jest włączona. Domyślnie puste.
+    name: Dodatkowe nazwy do ukrycia
+    description: 'Nazwy do ukrycia, oddzielone przecinkami lub nowymi liniami. Nazwa
+      to opcja dodatku (app) do ukrycia tak jak pole hasła, dla dodatków, których
+      schemat przechowuje sekret jako zwykły tekst (na przykład backup_password),
+      a także pole dowolnej odpowiedzi narzędzia (na przykład access_token). Wpisz
+      app:name tylko dla opcji dodatku, app_slug:name dla jednego dodatku lub entity_id:name
+      (na przykład camera.front_door:access_token) dla jednej encji: ma to zastosowanie
+      tam, gdzie odpowiedź zawiera pole wewnątrz rekordu danej encji, podczas gdy
+      odpowiedź zawierająca je w innym formacie zachowuje je. Zastępowane jest tylko
+      wymienione pole: ta sama wartość w innym polu, taka jak token w obrazie encji
+      (entity_picture) kamery, pozostaje czytelna, chyba że to pole również zostanie
+      wymienione. Pole wewnątrz tekstu, takie jak zawartość pliku YAML, nie jest dopasowywane.
+      Dopóki lista zawiera dane pole, zapis przesyłający z powrotem znacznik ukrycia
+      jest odrzucany, dzięki czemu ukryta wartość nigdy nie nadpisuje prawdziwej;
+      aby zapisać pole, usuń je z listy i odczytaj ponownie. Wskazanie grupy opcji
+      obejmuje każdą opcję w niej zawartą. Ta lista jedynie uzupełnia wbudowane ukrywanie
+      danych, którego nie można tutaj wyłączyć. Ukrywa dane tylko wtedy, gdy opcja
+      „Redaguj sekrety” jest włączona; odrzucenie takiego zapisu ma zastosowanie za
+      każdym razem, gdy pole jest wymienione na liście. Domyślnie puste.'
   legacy_component_fallback:
     name: Awaryjne przejście na starszy komponent
     description: Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli komponent
@@ -174,13 +190,14 @@ configuration:
       użytkownika w interfejsie ustawień webowych pozostają dostępne.
   backup_read_only:
     name: Ustaw zarządzanie kopiami zapasowymi jako tylko do odczytu
-    description: Pozwala asystentom AI na listowanie, przeglądanie i porównywanie
-      (diff) kopii zapasowych edycji oraz listowanie pełnych migawek HA, gdy działania
-      na migawkach są włączone. Blokuje ręczne tworzenie, przywracanie (w tym przywracanie
-      edycji) i usuwanie kopii zapasowych, w tym odpowiadające im usługi i polecenia
-      kopii zapasowych w ha_call_service. Automatyczne kopie zapasowe przed edycją
-      są nadal tworzone. Działania na kopiach zapasowych wykonywane przez użytkownika
-      w interfejsie ustawień webowych pozostają dostępne.
+    description: Pozwala asystentom AI wyświetlać listę, podglądać i porównywać edycję
+      kopii zapasowych oraz wyświetlać listę pełnych migawek HA, gdy włączone są akcje
+      migawek. Blokuje ręczne tworzenie, przywracanie (w tym przywracanie edycji),
+      usuwanie kopii zapasowych oraz zmiany ustawień kopii zapasowych Home Assistant,
+      w tym odpowiednie usługi tworzenia kopii zapasowych i polecenia w ha_call_service.
+      Automatyczne kopie zapasowe przed edycją pozostają zachowane. Działania związane
+      z kopiami zapasowymi wykonywane przez użytkownika w interfejsie ustawień sieciowych
+      pozostają dostępne.
   enable_settings_transfer_actions:
     name: Zezwalaj narzędziu ha_manage_backup na eksport i import ustawień
     description: Zezwalaj asystentom AI na pobieranie pliku ustawień tego serwera
@@ -195,9 +212,12 @@ configuration:
   enable_snapshot_delete:
     name: Zezwól na usuwanie migawek
     description: Pozwala ha_manage_backup usuwać pełne migawki Home Assistant. Migawka
-      może być ostatnią deską ratunku po omyłkowej zmianie, dlatego użytkownik musi
-      włączyć tę opcję. Zaplanowane kopie zapasowe, najnowsza migawka oraz migawki
-      młodsze niż minimalny wiek pozostają chronione.
+      może być ostatnią deską ratunku po błędnej zmianie, dlatego użytkownik musi
+      to włączyć. Zaplanowane kopie zapasowe, najnowsza migawka oraz migawki młodsze
+      niż minimalny wiek pozostają chronione. Pozwala to również zmienić liczbę kopii
+      zapasowych przechowywanych przez Home Assistant lub czas ich przechowywania;
+      Home Assistant usuwa te, które nie są już zachowywane, w tym zaplanowane kopie
+      zapasowe.
   snapshot_delete_min_age_days:
     name: Minimalny wiek migawki do usunięcia (dni)
     description: Minimalny wiek migawki w dniach, po którym może zostać usunięta.

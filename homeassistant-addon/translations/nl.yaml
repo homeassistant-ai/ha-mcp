@@ -78,32 +78,47 @@ configuration:
       Vereist herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: 'Maskeert geheimen in toolresponsen voordat ze de AI-assistent bereiken.
-      Deze worden vervangen door een ingesteld/leeg-markeringsduiding (zodat "is dit
-      ijkgegeven geconfigureerd?" beantwoordbaar blijft): app (add-on)-opties en integratievelden
+    description: 'Verbergt geheimen in toolantwoorden voordat ze de AI-assistent bereiken.
+      Deze worden vervangen door een marker voor ingesteld/leeg (zodat "is dit inloggegeven
+      geconfigureerd?" beantwoordbaar blijft): opties van app (add-on) en integratievelden
       die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
-      vermelde app-optienamen, webhook-id''s en de back-upcoderingssleutel van Home
-      Assistant. Wanneer Supervisor de opties van een app weigert, citeert het bericht
-      alle opties; deze worden in hun geheel vervangen, inclusief niet-geheime opties.
-      Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheim
-      zijn, kunnen eveneens worden vervangen, met een waarschuwing in de respons,
-      wanneer het formulier dat de wachtwoordvelden markeert niet van tevoren kan
-      worden gelezen. Een op deze manier gemaskeerd wachtwoord of sleutel wordt ook
-      verwijderd uit elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen,
-      aangezien het vervangen van kleine fragmenten gerelateerde uitvoer zou beschadigen).
-      Tools voor directe bestandstoegang respecteren "Geheimen redigeren" of zichtbaarheid
-      van entiteiten mogelijk niet consistent, aangezien deze worden beschouwd als
-      tools in ''escape-hatch''-stijl. Een gelezen bestand retourneert de bestandsinhoud
-      zoals opgeslagen, inclusief webhook-id''s, minus de wachtwoorden en sleutels
-      die de server al heeft gemaskeerd. Standaard uit.'
+      vermelde namen, webhook-id''s, de back-up-coderingssleutel van Home Assistant
+      en de standaardcode van een slot of alarmpaneel. Wanneer Supervisor de opties
+      van een app weigert, citeert het bericht ze allemaal; deze worden als geheel
+      vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd.
+      Deze worden altijd verborgen zolang deze instelling aan staat; de onderstaande
+      lijst is hierop een aanvulling. Integratie-opties die geen geheim zijn, kunnen
+      ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier
+      dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een wachtwoord
+      of sleutel die op deze manier is verborgen, hoewel geen webhook-id of code,
+      wordt ook verwijderd uit elk later toolantwoord (waarden korter dan 6 tekens
+      worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde
+      uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren "Geheimen
+      redigeren" of entiteitzichtbaarheid mogelijk niet consistent, aangezien dit
+      wordt beschouwd als escape-hatch-achtige tools. Een gelezen bestand retourneert
+      de bestandsinhoud zoals opgeslagen, inclusief webhook-id''s, minus de wachtwoorden
+      en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.'
   redact_app_option_keys:
-    name: Extra app-optiesleutels om te verbergen
-    description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,
-      voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld
-      backup_password). Scheid namen met komma's of nieuwe regels. Een naam is van
-      toepassing op elke app; schrijf app_slug:name om het te beperken tot één app.
-      Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer
-      "Geheimen redigeren" aan staat. Standaard leeg.
+    name: Extra te verbergen namen
+    description: 'Namen om te anonimiseren, gescheiden door komma''s of nieuwe regels.
+      Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld,
+      voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld
+      backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token).
+      Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam
+      (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van
+      toepassing wanneer een antwoord het veld bevat binnen het eigen record van die
+      entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen
+      het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals
+      het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld
+      ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand,
+      wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie
+      die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde
+      waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven,
+      haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep
+      dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen,
+      die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl Geheimen
+      redigeren aan staat; de weigering van een dergelijke schrijfactie is van toepassing
+      wanneer een veld op de lijst staat. Standaard leeg.'
   legacy_component_fallback:
     name: Terugvalmechanisme voor verouderde componenten
     description: Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools
@@ -171,12 +186,13 @@ configuration:
       back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.
   backup_read_only:
     name: Beheer van back-ups alleen-lezen maken
-    description: Sta AI-assistenten toe om back-ups voor bewerken te tonen, te bekijken
-      en te vergelijken (diff), en volledige HA-snapshots weer te geven wanneer snapshotacties
-      zijn ingeschakeld. Blokkeer handmatig aanmaken, herstellen (inclusief bewerkingsherstel)
-      en verwijderen van back-ups, inclusief de equivalente back-upservices en -commando's
-      in ha_call_service. Automatische back-ups van vóór een bewerking gaan door.
-      De back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.
+    description: Hiermee kunnen AI-assistenten back-ups opzoeken, bekijken en bewerken
+      via diff, en volledige HA-snapshots opzoeken wanneer snapshot-acties zijn ingeschakeld.
+      Blokkeert handmatig aanmaken, herstellen (inclusief bewerkingsherstel), verwijderen
+      van back-ups en wijzigingen in de back-upinstellingen van Home Assistant, inclusief
+      de equivalente back-upservices en commando's in ha_call_service. Automatische
+      back-ups vóór bewerkingen gaan door. De back-upacties die iemand uitvoert in
+      de webinstellingen-UI blijven beschikbaar.
   enable_settings_transfer_actions:
     name: Toestaan dat ha_manage_backup instellingen exporteert en importeert
     description: Stel AI-assistenten in staat om het instellingenbestand van deze
@@ -191,10 +207,12 @@ configuration:
       nadat een AI-assistent deze heeft geïmporteerd.
   enable_snapshot_delete:
     name: Momentopname verwijdering toestaan
-    description: Sta ha_manage_backup toe om volledige Home Assistant-snapshots te
-      verwijderen. Een snapshot is mogelijk de laatste redding na een vergissing,
-      dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en
-      snapshots die jonger zijn dan de minimumleeftijd blijven beschermd.
+    description: Hiermee kan ha_manage_backup volledige Home Assistant-snapshots verwijderen.
+      Een snapshot is mogelijk de laatste reddingslijn na een vergissing, dus iemand
+      moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots
+      die jonger zijn dan de minimumleeftijd blijven beschermd. Hierdoor kan ook worden
+      gewijzigd hoeveel back-ups Home Assistant bewaart, of voor hoe lang; Home Assistant
+      verwijdert degene die niet langer worden bewaard, inclusief geplande back-ups.
   snapshot_delete_min_age_days:
     name: Minimale leeftijd momentopname om te verwijderen (dagen)
     description: Hoe oud een snapshot moet zijn, in dagen, voordat het kan worden

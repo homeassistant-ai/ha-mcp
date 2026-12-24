@@ -84,34 +84,50 @@ configuration:
       il riavvio per avere effetto.
   redact_secrets:
     name: Rimuovi Segreti
-    description: 'Rimuove i dati riservati dalle risposte degli strumenti prima che
-      raggiungano l''assistente IA. Questi vengono sostituiti con un marcatore di
-      impostato/vuoto (in modo che "questa credenziale è configurata?" rimanga rispondibile):
-      opzioni dell''app (componente aggiuntivo) e campi di integrazione contrassegnati
-      come password, chiavi private nelle opzioni dell''app, i nomi delle opzioni
-      dell''app elencati di seguito, gli ID dei webhook e la chiave di crittografia
-      del backup di Home Assistant. Quando Supervisor rifiuta le opzioni di un''app,
-      il suo messaggio le quota tutte; vengono sostituite in blocco, incluse le opzioni
-      che non sono segrete. Non viene rilevato nessun altro segreto. Le opzioni di
-      integrazione che non sono segreti possono essere sostituite anch''esse, con
-      un avviso nella risposta, quando il modulo che contrassegna i campi password
-      non può essere letto in anticipo. Una password o una chiave oscurata in questo
-      modo viene anche rimossa da ogni successiva risposta dello strumento (i valori
-      più corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti
-      minuscoli corromperebbe output non correlati). Gli strumenti di accesso diretto
-      ai file potrebbero non rispettare "Rimuovi Segreti" o la visibilità delle entità
-      in modo coerente, in quanto sono considerati strumenti in stile via di fuga.
-      Una lettura di file restituisce il testo del file così come è memorizzato, ID
-      dei webhook inclusi, meno le password e le chiavi che il server ha già oscurato.
+    description: 'Rimuove i dati sensibili dalle risposte degli strumenti prima che
+      raggiungano l''assistente AI. Questi vengono sostituiti con un indicatore di
+      impostato/vuoto (in modo che la domanda "questa credenziale è configurata?"
+      riceva comunque risposta): opzioni di app (componente aggiuntivo) e campi di
+      integrazione contrassegnati come password, chiavi private nelle opzioni delle
+      app, i nomi elencati di seguito, gli ID webhook, la chiave di crittografia dei
+      backup di Home Assistant e il codice predefinito di una serratura o di un pannello
+      d''allarme. Quando Supervisor rifiuta le opzioni di un''app, il suo messaggio
+      le quota tutte; vengono sostituite in blocco, incluse le opzioni che non sono
+      segreti. Non viene rilevato nessun altro segreto. Questi elementi vengono sempre
+      rimossi quando questa impostazione è attiva; l''elenco sottostante serve solo
+      ad aggiungerne altri. Le opzioni di integrazione che non sono segreti possono
+      anch''esse essere sostituite, con un avviso nella risposta, quando il modulo
+      che contrassegna i campi password non può essere letto in anticipo. Una password
+      o una chiave oscurata in questo modo, sebbene non un ID webhook o un codice,
+      viene anche rimossa da ogni successiva risposta degli strumenti (i valori più
+      corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti piccolissimi
+      corromperebbe output non correlati). Gli strumenti di accesso diretto ai file
+      potrebbero non rispettare in modo coerente "Rimuovi Segreti" o la visibilità
+      delle entità, poiché sono considerati strumenti del tipo di via di fuga. La
+      lettura di un file restituisce il testo del file così come memorizzato, inclusi
+      gli ID webhook, meno le password e le chiavi che il server ha già oscurato.
       Disattivato per impostazione predefinita.'
   redact_app_option_keys:
-    name: Chiavi opzione app extra da oscurare
-    description: Nomi di opzioni dell'app (add-on) da oscurare come i campi password,
-      per le app il cui schema memorizza un segreto come testo in chiaro (ad esempio
-      backup_password). Separa i nomi con virgole o nuove righe. Un nome si applica
-      a ogni app; scrivi app_slug:name per limitarlo a una singola app. Denominare
-      un gruppo di opzioni copre ogni opzione al suo interno. Utilizzato solo quando
-      l'opzione "Rimuovi Segreti" è attiva. Vuoto per impostazione predefinita.
+    name: Nomi aggiuntivi da oscurare
+    description: 'Nomi da oscurare, separati da virgole o nuove righe. Un nome è un''opzione
+      di app (componente aggiuntivo) da oscurare come un campo password, per le app
+      il cui schema memorizza un segreto come testo in chiaro (ad esempio backup_password),
+      e anche un campo di qualsiasi risposta di uno strumento (ad esempio access_token).
+      Scrivi app:name solo per le opzioni delle app, app_slug:name per una singola
+      app, o entity_id:name (ad esempio camera.front_door:access_token) per una singola
+      entità: questo si applica laddove una risposta contiene il campo all''interno
+      del record di quell''entità, mentre una risposta che lo contiene in un''altra
+      forma lo mantiene. Viene sostituito solo il campo elencato: lo stesso valore
+      in un altro campo, come il token nell''entity_picture di una telecamera, rimane
+      leggibile a meno che anche quel campo non sia elencato. Un campo all''interno
+      del testo, come il contenuto di un file YAML, non viene associato. Finché l''elenco
+      nomina un campo, una scrittura che invia un marcatore di oscuramento viene rifiutata,
+      in modo che un valore oscurato non venga mai salvato sopra quello reale; per
+      scrivere il campo, rimuovilo dall''elenco e leggilo di nuovo. Denominare un
+      gruppo di opzioni copre ogni opzione al suo interno. Questo elenco si limita
+      ad aggiungersi agli oscuramenti predefiniti, che non possono essere disattivati
+      qui. Oscura solo mentre Rimuovi Segreti è attivo; il rifiuto di tale scrittura
+      si applica ogni volta che un campo è elencato. Vuoto per impostazione predefinita.'
   legacy_component_fallback:
     name: Fallback per componenti legacy
     description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se il
@@ -182,13 +198,14 @@ configuration:
       nell'interfaccia utente delle impostazioni web rimangono disponibili.
   backup_read_only:
     name: Rendi la gestione dei backup di sola lettura
-    description: Consente agli assistenti IA di elencare, visualizzare e confrontare
-      i backup delle modifiche e di elencare le istantanee complete di HA quando le
-      azioni sulle istantanee sono abilitate. Blocca la creazione, il ripristino (inclusi
-      i ripristini delle modifiche) e l'eliminazione manuale dei backup, inclusi i
-      servizi e i comandi di backup equivalenti in ha_call_service. I backup automatici
-      pre-modifica continuano. Le azioni di backup eseguite da una persona nell'interfaccia
-      utente delle impostazioni web rimangono disponibili.
+    description: Consente agli assistenti AI di elencare, visualizzare e confrontare
+      le modifiche dei backup, e di elencare gli snapshot completi di Home Assistant
+      quando le azioni di snapshot sono abilitate. Blocca la creazione, il ripristino
+      (inclusi i ripristini con modifiche), l'eliminazione e le modifiche manuali
+      alle impostazioni di backup di Home Assistant, inclusi i servizi e i comandi
+      di backup equivalenti in ha_call_service. I backup automatici pre-modifica continuano.
+      Le azioni di backup eseguite da una persona nell'interfaccia utente delle impostazioni
+      web rimangono disponibili.
   enable_settings_transfer_actions:
     name: Consenti a ha_manage_backup di esportare e importare le impostazioni
     description: Consenti agli assistenti IA di scaricare il file delle impostazioni
@@ -203,11 +220,13 @@ configuration:
       dopo che un assistente IA ne ha importata una.
   enable_snapshot_delete:
     name: Consenti l'eliminazione degli snapshot
-    description: Consente a ha_manage_backup di eliminare istantanee complete di Home
-      Assistant. Un'istantanea potrebbe essere l'ultima via d'uscita dopo una modifica
-      errata, quindi una persona deve attivare questa opzione. I backup pianificati,
-      l'istantanea più recente e le istantanee più giovani dell'età minima rimangono
-      protetti.
+    description: Consente a ha_manage_backup di eliminare gli snapshot completi di
+      Home Assistant. Uno snapshot potrebbe essere l'ultima via d'uscita dopo una
+      modifica errata, quindi una persona deve attivare questa opzione. I backup programmati,
+      lo snapshot più recente e gli snapshot più recenti dell'età minima rimangono
+      protetti. Questo consente anche di modificare il numero di backup che Home Assistant
+      conserva o per quanto tempo; Home Assistant elimina quelli che non vengono più
+      conservati, inclusi i backup programmati.
   snapshot_delete_min_age_days:
     name: Età minima dello snapshot per l'eliminazione (giorni)
     description: L'età minima in giorni che un'istantanea deve avere prima di poter
