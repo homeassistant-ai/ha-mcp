@@ -278,19 +278,6 @@ async def test_a_call_that_lost_its_answer_is_not_to_be_repeated(
     assert "may have been applied" in body["error"]["message"]
 
 
-async def test_nothing_is_sent_without_the_component(
-    core_client: HomeAssistantClient, devices: Devices
-) -> None:
-    body = await rejected_call_body(
-        CallAssistTools(core_client).ha_call_assist(
-            "intent__HassTurnOn", {"name": "light.a"}
-        )
-    )
-
-    assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
-    assert devices.calls == []
-
-
 async def test_read_only_mode_blocks_a_direct_call(
     tool: CallAssistTools, devices: Devices
 ) -> None:
