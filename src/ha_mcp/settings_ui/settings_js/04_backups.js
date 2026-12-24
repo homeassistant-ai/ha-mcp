@@ -153,12 +153,15 @@ async function saveBackupConfig() {
 // {available, load_failed, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
+let _fsCustomPathsLoads = 0;
 
 async function loadFsCustomPaths() {
+  const load = ++_fsCustomPathsLoads;
+  let data;
   try {
     const resp = await fetch('./api/settings/fs-custom-paths');
     if (!resp.ok) {
-      _fsCustomPathsData = {
+      data = {
         available: false,
         load_failed: true,
         reason: `HTTP ${resp.status}`,
@@ -166,10 +169,10 @@ async function loadFsCustomPaths() {
         deny_floor: [],
       };
     } else {
-      _fsCustomPathsData = await resp.json();
+      data = await resp.json();
     }
   } catch (err) {
-    _fsCustomPathsData = {
+    data = {
       available: false,
       load_failed: true,
       reason: t('errors.network', {message: String(err)}, 'Network error: ' + String(err)),
@@ -177,6 +180,9 @@ async function loadFsCustomPaths() {
       deny_floor: [],
     };
   }
+  // A later load redraws the editor; an older answer would drop text typed in it.
+  if (load !== _fsCustomPathsLoads) return;
+  _fsCustomPathsData = data;
   renderFsCustomPathsSubForm();
 }
 

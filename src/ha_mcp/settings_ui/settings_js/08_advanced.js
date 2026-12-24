@@ -239,14 +239,17 @@ function renderAdvancedSection(containerId, fields) {
 // (the Server Settings panel and the code-mode sub-rows). A NaN value (an
 // empty/garbage number field committing on blur) is dropped, and any prior
 // pending value for the field is cleared so a stale earlier edit can't be
-// persisted by the already-armed debounce. A number field then shows what is
-// saved: the parsed number, or the last value when it was emptied.
+// persisted by the already-armed debounce. A number field then shows the number
+// that is sent, or the last saved one when it was emptied.
 function commitAdvancedEdit(field, value) {
   if (typeof value === 'number') {
-    const dropped = Number.isNaN(value);
-    document.querySelector(`[data-adv-field="${field}"]`).value =
-      dropped ? _advancedFields.find(f => f.field === field).value : value;
-    if (dropped) { delete _advancedDirty[field]; return; }
+    const input = document.querySelector(`[data-adv-field="${field}"]`);
+    if (Number.isNaN(value)) {
+      input.value = _advancedFields.find(f => f.field === field).value;
+      delete _advancedDirty[field];
+      return;
+    }
+    input.value = value;
   }
   _advancedDirty[field] = value;
   scheduleAdvancedSave();
@@ -292,7 +295,7 @@ async function saveAdvancedSettings() {
   const batches = [];
   if (Object.keys(fileDirty).length) batches.push(fileDirty);
   if (Object.keys(addonDirty).length) batches.push(addonDirty);
-  const restartFields = Object.keys(_advancedDirty);
+  const saved = {..._advancedDirty};
   try {
     for (const payload of batches) {
       const resp = await fetch('./api/settings/advanced', {
@@ -334,7 +337,7 @@ async function saveAdvancedSettings() {
     // Confirm the save. When the saved field(s) need a restart, say so in
     // the toast itself (the restartNotice banner also appears) so the
     // requirement is never silent.
-    const needsRestart = restartFields.some(
+    const needsRestart = Object.keys(saved).some(
       f => _advancedFields.some(x => x.field === f && x.restart_required)
     );
     showToast(needsRestart
@@ -345,7 +348,17 @@ async function saveAdvancedSettings() {
     }
     // Clear only the fields we just saved — an edit that arrived while the
     // POST was in flight stays pending for the next scheduled save.
-    restartFields.forEach(f => { delete _advancedDirty[f]; });
+    Object.entries(saved).forEach(([name, value]) => {
+      const field = _advancedFields.find(f => f.field === name);
+      const input = document.querySelector(`[data-adv-field="${name}"]`);
+      if (_advancedDirty[name] === value) {
+        delete _advancedDirty[name];
+      } else if (!(name in _advancedDirty) && input.value === String(field.value)) {
+        // Emptied during the save, which put the value before it back.
+        input.value = value;
+      }
+      field.value = value;
+    });
     // Refresh display so origins update (default -> file, etc.) — but ONLY
     // when it is safe to rebuild the panel. Skip the reload while either (a) an
     // edit is still pending in _advancedDirty (e.g. arrived during the

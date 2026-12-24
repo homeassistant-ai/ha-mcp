@@ -200,8 +200,9 @@ async function loadFeatureFlags() {
   renderFeatureFlags(data.flags || {});
 }
 
-// For every read of /api/settings/features. While the app's saved options cannot
-// be read, the ones from its last start stand in for them: those are not known.
+// For the reads of /api/settings/features that draw the page. While the app's
+// saved options cannot be read, the ones from its last start stand in for them:
+// those are not known.
 function noteFeaturesAnswer(data) {
   if (typeof data.is_addon === 'boolean') IS_ADDON_MODE = data.is_addon;
   if (data.warnings) {
@@ -237,12 +238,15 @@ function showFeatureFlag(fieldName, state) {
 }
 
 // Shows a later read in the rows already drawn. A save that was answered after
-// ``asked``, the time of the request, is newer than the read.
+// ``asked``, the time of the request, is newer than the read. A value that is not
+// known does not replace the last one that was.
 function updateFeatureFlags(flags, asked) {
   Object.entries(flags).forEach(([fieldName, {value, unknown = false}]) => {
     const last = _lastFeatureFlags[fieldName];
-    if (!last || fieldName in _flagSaves || last.savedAt >= asked) return;
-    if (value !== last.value || unknown !== !!last.unknown) showFeatureFlag(fieldName, {value, unknown});
+    if (!last || fieldName in _flagSaves || last.savedAt > asked) return;
+    if (value !== last.value || unknown !== !!last.unknown) {
+      showFeatureFlag(fieldName, unknown ? {unknown} : {value, unknown});
+    }
   });
 }
 
@@ -619,7 +623,7 @@ async function confirmFeatureFlag(fieldName, value) {
       'reload to see what the server has.'), false, true);
     return null;
   }
-  Object.assign(_lastFeatureFlags[fieldName], {value: held, unknown: false, savedAt: performance.now()});
+  showFeatureFlag(fieldName, {value: held, unknown: false, savedAt: performance.now()});
   if (held !== value) return false;
   // The write landed; only its answer was lost.
   reportFlagSaved(fieldName !== 'enable_tool_security_policies');
@@ -661,7 +665,7 @@ async function saveFeatureFlag(fieldName, value) {
   } catch (e) {
     updateStatus(t('errors.save_failed_detail', {message: e.message}, 'Save failed: ' + e.message), false, true);
     // The request was never answered, so it may have landed.
-    showFeatureFlag(fieldName, {unknown: true});
+    showFeatureFlag(fieldName, {unknown: true, savedAt: performance.now()});
     return null;
   }
   let data = null;
@@ -694,7 +698,7 @@ async function saveFeatureFlag(fieldName, value) {
     // code, so it lands as `false` and still reverts.
     if (data?.error?.code === 'CONNECTION_FAILED'
         || (!data && (resp.status === 502 || resp.status === 504))) {
-      showFeatureFlag(fieldName, {unknown: true});
+      showFeatureFlag(fieldName, {unknown: true, savedAt: performance.now()});
       return null;
     }
     return false;

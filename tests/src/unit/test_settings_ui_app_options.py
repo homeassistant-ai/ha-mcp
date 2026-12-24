@@ -82,7 +82,18 @@ def _advanced_row(body: dict[str, Any], field: str) -> dict[str, Any]:
     return row
 
 
+@pytest.mark.parametrize(
+    ("beta", "tools", "reason"),
+    [
+        (True, True, "need a restart"),
+        (True, False, "are disabled"),
+        (False, True, "are disabled"),
+    ],
+)
 async def test_file_tools_switched_on_ask_for_the_restart_they_need(
+    beta: bool,
+    tools: bool,
+    reason: str,
     monkeypatch: pytest.MonkeyPatch,
     supervisor: Supervisor,
     core_client: HomeAssistantClient,
@@ -91,14 +102,14 @@ async def test_file_tools_switched_on_ask_for_the_restart_they_need(
     with_env(
         monkeypatch, ENABLE_BETA_FEATURES="true", HAMCP_ENABLE_FILESYSTEM_TOOLS="false"
     )
-    options = {"enable_beta_features": True, "enable_filesystem_tools": True}
+    options = {"enable_beta_features": beta, "enable_filesystem_tools": tools}
     _saved(monkeypatch, supervisor, options)
 
     body = await _get(monkeypatch, core_client, PATHS)
 
     assert body["available"] is False
     assert body["load_failed"] is False
-    assert "need a restart" in body["reason"]
+    assert reason in body["reason"]
 
 
 class TestBackupConfigSave:

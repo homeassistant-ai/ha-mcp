@@ -271,8 +271,8 @@ def test_paths_the_server_could_not_load_stay_visible_under_a_search() -> None:
 
 
 def test_paths_that_are_unavailable_by_design_are_filtered() -> None:
-    unavailable = {"json": {"available": False, "reason": "not installed"}}
-    fetches = {"/api/settings/fs-custom-paths": unavailable}
+    disabled = {"available": False, "load_failed": False, "reason": "disabled"}
+    fetches = {"/api/settings/fs-custom-paths": {"json": disabled}}
     assert "Custom filesystem paths (advanced)" in _visible("", fetches=fetches)
     assert _visible("search('fuzzy');", fetches=fetches) == [
         "Search & matching",

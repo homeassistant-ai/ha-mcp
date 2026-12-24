@@ -83,7 +83,7 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
             let reply = async () => answer(200, {success: true});
             const load = globalThis.fetch;
             window.fetch = globalThis.fetch = (url, init) => (
-              init && init.method === 'POST' ? reply(url) : load(url, init)
+              init && init.method === 'POST' ? reply(url, init) : load(url, init)
             );
             const flag = (name) => document.querySelector(`[name="feature:${name}"]`);
             const duration = () => document.querySelector(
@@ -270,12 +270,16 @@ def test_a_flag_set_by_the_environment_cannot_be_edited(
         ("tool_search_max_results", [999], [_REFUSED], 5),
         ("enable_filesystem_tools", [False, True], [_REFUSED, _REFUSED], True),
         ("tool_search_max_results", [999, 7], [_REFUSED, _SAVED], 7),
+        ("tool_search_max_results", [99.5], [_REFUSED], 5),
+        ("tool_search_max_results", [7.5], [_SAVED], 7),
+        ("tool_search_max_results", [""], [], 5),
+        ("tool_search_max_results", [7, ""], [_SAVED], 7),
         ("enable_code_mode", [False, True, False], [_REFUSED, _SAVED, _SAVED], False),
     ],
 )
 def test_the_control_ends_on_the_value_the_server_holds(
     field: str,
-    values: list[bool | int],
+    values: list[bool | float | str],
     replies: list[str],
     expected: bool | int,
     settings_script: str,
@@ -598,6 +602,14 @@ _SERVER = f"""
     const held = {json.dumps(_FLAGS)};
     let paths = {{available: false, reason: 'Filesystem tools are disabled.'}};
     let rereads = true;
+    let slow = 0;
+    let extra = {{}};
+    const redraw = async () => {{
+      ['featuresBody', 'betaBody'].forEach(id => {{
+        document.getElementById(id).innerHTML = '';
+      }});
+      await loadFeatureFlags();
+    }};
     window.fetch = globalThis.fetch = async (url, init) => {{
       if (url.includes('fs-custom-paths')) return answer(200, paths);
       if (!url.includes('/features')) return load(url, init);
@@ -607,8 +619,10 @@ _SERVER = f"""
         }}
         return answer(200, {{}});
       }}
+      const now = JSON.stringify({{flags: held, ...extra}});
+      await wait(slow);
       if (!rereads) throw new Error('offline');
-      return answer(200, JSON.parse(JSON.stringify({{flags: held}})));
+      return answer(200, JSON.parse(now));
     }};
 """
 
@@ -663,44 +677,6 @@ def test_switching_the_file_tools_off_and_on_keeps_the_typed_paths(
     )
 
 
-@pytest.mark.parametrize(
-    ("typed", "reply", "expected"),
-    [("99.5", _REFUSED, "5"), ("7.5", _SAVED, "7"), ("", _SAVED, "5")],
-)
-def test_a_number_goes_back_to_what_the_server_holds(
-    typed: str, reply: str, expected: str, settings_script: str
-) -> None:
-    assert (
-        _run(
-            settings_script,
-            f"""
-            reply = async () => {{ {reply} }};
-            edit(flag('tool_search_max_results'), '{typed}', 'change');
-            await wait(20);
-            shown = flag('tool_search_max_results').value;
-            """,
-        )
-        == expected
-    )
-
-
-def test_a_number_emptied_during_a_save_shows_the_saved_value(
-    settings_script: str,
-) -> None:
-    assert _run(
-        settings_script,
-        """
-        const field = flag('tool_search_max_results');
-        reply = async () => { await wait(20); return answer(200, {}); };
-        edit(field, '7', 'change');
-        edit(field, '', 'change');
-        shown = [field.value];
-        await wait(50);
-        shown.push(field.value);
-        """,
-    ) == ["", "7"]
-
-
 @pytest.mark.parametrize(("typed", "expected"), [("", "60"), ("7.5", "7")])
 @pytest.mark.parametrize("field", ["fuzzy_threshold", "code_mode_max_duration"])
 def test_an_advanced_number_shows_what_is_saved(
@@ -719,6 +695,47 @@ def test_an_advanced_number_shows_what_is_saved(
     )
 
 
+@pytest.mark.parametrize(
+    ("typed_during", "typed_after", "expected"),
+    [
+        (None, "", ("70", [70])),
+        ("", None, ("70", [70])),
+        ("80", None, ("80", [70, 80])),
+    ],
+    ids=["emptied-after", "emptied-during", "changed-during"],
+)
+def test_an_advanced_number_follows_a_save(
+    typed_during: str | None,
+    typed_after: str | None,
+    expected: tuple[str, list[int]],
+    settings_script: str,
+) -> None:
+    """The focus in another advanced field holds back the reload after the save."""
+    shown = _run(
+        settings_script,
+        f"""
+        const field = document.querySelector('[data-adv-field="fuzzy_threshold"]');
+        const sent = [];
+        reply = async (url, init) => {{
+          sent.push(JSON.parse(init.body).fuzzy_threshold);
+          await wait(20);
+          return answer(200, {{}});
+        }};
+        const type = text => {{ if (text !== null) edit(field, text, 'change'); }};
+        edit(field, '70', 'change');
+        duration().focus();
+        const save = saveAdvancedSettings();
+        await wait(5);
+        type({json.dumps(typed_during)});
+        await save;
+        type({json.dumps(typed_after)});
+        await saveAdvancedSettings();
+        shown = [field.value, sent];
+        """,
+    )
+    assert tuple(shown) == expected
+
+
 def test_options_from_the_last_start_are_shown_as_not_known(
     settings_script: str,
 ) -> None:
@@ -729,13 +746,7 @@ def test_options_from_the_last_start_are_shown_as_not_known(
         {_SERVER}
         Object.values(held).forEach(f => {{ f.origin = 'addon'; }});
         held.redact_secrets.origin = 'env';
-        let warnings = {{warnings: ['start values']}};
-        const online = window.fetch;
-        window.fetch = globalThis.fetch = async (url, init) => {{
-          const resp = await online(url, init);
-          const body = await resp.json();
-          return answer(200, url.includes('/features') ? {{...body, ...warnings}} : body);
-        }};
+        extra = {{warnings: ['start values']}};
         const notice = document.getElementById('settingsFileNotice');
         const look = () => [
           ...['read_only_mode', 'enable_beta_features', 'enable_strict_mandatory_bps',
@@ -744,17 +755,15 @@ def test_options_from_the_last_start_are_shown_as_not_known(
           duration().disabled, notice.classList.contains('show'),
           notice.textContent.startsWith('The saved app (add-on) options')];
         const refresh = async () => {{ await loadPolicyState(); syncReadOnlyToggle(); }};
-        ['featuresBody', 'betaBody'].forEach(id => {{
-          document.getElementById(id).innerHTML = '';
-        }});
-        await loadFeatureFlags();
+        await redraw();
+        shown = [flag('enable_beta_features').indeterminate];
         await refresh();
-        shown = [look()];
-        warnings = {{}};
+        shown.push(look());
+        extra = {{}};
         await refresh();
         shown.push(look());
         """,
-    ) == [[True, True, True, False, True, True, True, True], [False] * 8]
+    ) == [True, [True, True, True, False, True, True, True, True], [False] * 8]
 
 
 def test_a_refused_read_after_a_lost_save_is_logged_as_such(
@@ -781,17 +790,14 @@ def test_a_refused_read_after_a_lost_save_is_logged_as_such(
 def test_switching_the_beta_master_on_shows_the_saved_nested_toggles(
     settings_script: str,
 ) -> None:
-    """With the master off, the server reports the nested flags as off."""
+    """Outside the app, a master that is off makes the server report them as off."""
     assert _run(
         settings_script,
         f"""
         {_SERVER}
         held.enable_beta_features.value = false;
         held.enable_code_mode.value = false;
-        ['featuresBody', 'betaBody'].forEach(id => {{
-          document.getElementById(id).innerHTML = '';
-        }});
-        await loadFeatureFlags();
+        await redraw();
         const look = () => [flag('enable_code_mode').checked, duration().disabled];
         shown = [look()];
         held.enable_code_mode.value = true;
@@ -825,24 +831,27 @@ def test_a_save_on_another_tab_updates_the_toggle(
         shown = [look()];
         {_SERVER}
         rereads = {rereads};
-        const other = document.getElementById('{switch}');
-        other.checked = true;
-        other.dispatchEvent(new Event('change'));
+        document.getElementById('{switch}').click();
         await wait(20);
         shown.push(look());
         """,
     ) == ["unknown", True]
 
 
-def test_a_lost_save_on_another_tab_leaves_a_dash(settings_script: str) -> None:
+@pytest.mark.parametrize(
+    "reply",
+    [_LOST, "return answer(502, {error: {code: 'CONNECTION_FAILED', message: 'x'}});"],
+    ids=["no-answer", "502"],
+)
+def test_a_lost_save_on_another_tab_leaves_a_dash(
+    reply: str, settings_script: str
+) -> None:
     assert (
         _run(
             settings_script,
             f"""
-            window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
-            const other = document.getElementById('read-only-mode-toggle');
-            other.checked = true;
-            other.dispatchEvent(new Event('change'));
+            window.fetch = globalThis.fetch = async () => {{ {reply} }};
+            document.getElementById('read-only-mode-toggle').click();
             await wait(20);
             shown = flag('read_only_mode').indeterminate;
             """,
@@ -857,12 +866,7 @@ def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -
             settings_script,
             f"""
             {_SERVER}
-            const online = window.fetch;
-            window.fetch = globalThis.fetch = async (url, init) => {{
-              const resp = await online(url, init);
-              if (!init) await wait(40);
-              return resp;
-            }};
+            slow = 40;
             const read = loadPolicyState();
             await wait(5);
             flag('enable_tool_search').click();
@@ -871,4 +875,69 @@ def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -
             """,
         )
         is True
+    )
+
+
+def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
+    settings_script: str,
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_SERVER}
+            slow = 40;
+            const read = loadPolicyState();
+            await wait(5);
+            window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+            flag('enable_tool_search').click();
+            await wait(60);
+            await read;
+            shown = flag('enable_tool_search').indeterminate;
+            """,
+        )
+        is True
+    )
+
+
+def test_a_read_of_the_last_start_keeps_a_number_that_was_saved(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        const field = flag('tool_search_max_results');
+        edit(field, '7', 'change');
+        await wait(20);
+        held.tool_search_max_results = {{
+          ...held.tool_search_max_results, origin: 'addon', value: 5}};
+        extra = {{warnings: ['start values']}};
+        await loadPolicyState();
+        shown = [field.value];
+        edit(field, '', 'change');
+        await wait(5);
+        shown.push(field.value);
+        """,
+    ) == ["7", "7"]
+
+
+def test_an_older_load_of_the_paths_keeps_the_typed_text(settings_script: str) -> None:
+    assert (
+        _run(
+            settings_script,
+            """
+            const delays = [40, 5];
+            window.fetch = globalThis.fetch = async () => {
+              await wait(delays.shift());
+              return answer(200, {available: true, paths: ['www']});
+            };
+            const older = loadFsCustomPaths();
+            await loadFsCustomPaths();
+            editor().value = 'typed';
+            await older;
+            shown = editor().value;
+            """,
+        )
+        == "typed"
     )
