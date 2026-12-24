@@ -742,8 +742,8 @@ class TestRecordLimitAndPaging:
 
         with patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as reads:
             result = await error_log(
                 log_file, component_core_client, log + "\n", limit=5
@@ -766,8 +766,8 @@ class TestRecordLimitAndPaging:
         """
         with patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as reads:
             result = await error_log(
                 log_file,

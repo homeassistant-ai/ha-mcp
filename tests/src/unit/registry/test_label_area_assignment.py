@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.components.config import label_registry as label_commands
+from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import label_registry as lr
@@ -26,7 +27,12 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools.tools_labels import LabelTools
 
-from .._command_faults import pooled_socket, received, unanswered
+from .._command_faults import (
+    pooled_socket,
+    received,
+    registry_lookup_failing,
+    unanswered,
+)
 from .._held_command import held_command
 from .._tool_errors import rejected_call_body
 from .._ws_transport import abort_transport
@@ -138,8 +144,21 @@ async def test_area_registry_refusal_keeps_cores_reason(
     )
 
     assert error["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "Unknown command." in error["error"]["details"]
+    assert "Unknown command." in error["error"]["message"]
     assert not label_registry.labels
+
+
+async def test_a_refused_assignment_keeps_cores_code(
+    hass: HomeAssistant, labels: LabelTools, area_registry: ar.AreaRegistry
+) -> None:
+    kitchen = area_registry.async_create("Kitchen")
+
+    with registry_lookup_failing(hass, AREA_UPDATE):
+        error = await rejected_call_body(
+            labels.ha_config_set_label(name="Site Home", areas=[kitchen.id])
+        )
+
+    assert error["ha_error_code"] == ERR_HOME_ASSISTANT_ERROR
 
 
 async def test_empty_area_id_is_refused_before_anything_is_sent(

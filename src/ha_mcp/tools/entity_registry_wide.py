@@ -13,7 +13,11 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantCommandNotSent, HomeAssistantError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantError,
+)
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
@@ -21,6 +25,7 @@ from .component_api import (
     ask_component,
     get_component_caps,
 )
+from .core_refusals import raise_core_refusal
 from .entity_expose_batch import read_expose_new
 from .entity_exposure import list_exposures
 from .entity_param_parsing import _parse_expose_to_param
@@ -28,7 +33,6 @@ from .entity_registry_reads import read_enrichment
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
-    raise_core_refusal,
     raise_tool_error,
     tool_error_code,
 )
@@ -52,14 +56,14 @@ async def _registry_ws(
     context) that may have gone out without an answer names itself as
     ``write_outcome_unknown``."""
     try:
-        reply = await client.send_websocket_message(message)
+        return await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(f"{action} failed", refusal, context)
     except HomeAssistantError as exc:
         if context is not None and not isinstance(exc, HomeAssistantCommandNotSent):
             context = {**context, "write_outcome_unknown": action}
         exception_to_structured_error(exc, context=context)
-    if not reply.get("success"):
-        raise_core_refusal(f"{action} failed", reply, context)
-    return reply.get("result")
+        raise  # unreachable: exception_to_structured_error always raises
 
 
 async def get_registry_wide(client: Any, assistant: str | None) -> dict[str, Any]:

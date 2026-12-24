@@ -621,9 +621,11 @@ async def test_tools_only_install_lists_entries_without_server(
     calls = []
 
     async def record(manager, name, packages, is_built_in):
+        # Only this component's requirements; the lock leaves out some that the
+        # integrations it loads after would install.
         if name == DOMAIN:
             calls.extend(packages)
-        return await original(manager, name, packages, is_built_in)
+            await original(manager, name, packages, is_built_in)
 
     monkeypatch.setattr(
         requirements.RequirementsManager, "async_process_requirements", record

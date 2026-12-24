@@ -611,30 +611,28 @@ class HomeAssistantClient:
         ``http.ban`` counts; over WebSocket the refusal is only an error
         (#2546). WebSocket reports no changed states, so that list is empty.
         """
-        reply = await self.send_websocket_message(
-            {
-                "type": "call_service",
-                "domain": domain,
-                "service": service,
-                "service_data": payload,
-                "return_response": return_response,
-            }
-        )
-        if not reply.get("success"):
-            error = str(reply.get("error", "Service call failed"))
-            if service_call_unauthorized(reply.get("error_code"), error):
+        try:
+            result = await self.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": domain,
+                    "service": service,
+                    "service_data": payload,
+                    "return_response": return_response,
+                }
+            )
+        except HomeAssistantCommandError as refusal:
+            if service_call_unauthorized(refusal.code, str(refusal)):
                 raise HomeAssistantAdminRequiredError(
                     f"Service {domain}.{service} is admin-only in Home Assistant "
                     "and this token's user is not an administrator"
-                )
-            raise HomeAssistantAPIError(
-                f"API error: 400 - {error}",
-                status_code=400,
-                response_data={"message": error},
-            )
+                ) from refusal
+            raise
         if return_response:
-            result = reply.get("result") or {}
-            return {"changed_states": [], "service_response": result.get("response")}
+            return {
+                "changed_states": [],
+                "service_response": (result or {}).get("response"),
+            }
         return []
 
     async def get_services(self) -> list[dict[str, Any]]:
@@ -1188,16 +1186,15 @@ class HomeAssistantClient:
         if not identifier.startswith("automation."):
             return identifier
         try:
-            entry = await self.send_websocket_message(
-                {"type": "config/entity_registry/get", "entity_id": identifier}
+            entry = await self.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": identifier},
+                expected_error_codes=frozenset({"not_found"}),
             )
-        except HomeAssistantConnectionError as e:
+        except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
             logger.debug(f"Registry lookup for {identifier} failed: {e}")
-            entry = {}
-        if entry.get("success"):
-            unique_id = (entry.get("result") or {}).get("unique_id")
-            if unique_id:
-                return str(unique_id)
+            entry = None
+        if unique_id := (entry or {}).get("unique_id"):
+            return str(unique_id)
         try:
             state = await self.get_entity_state(identifier)
         except HomeAssistantAPIError as e:
@@ -1663,31 +1660,27 @@ class HomeAssistantClient:
         message: dict[str, Any],
         *,
         expected_error_codes: frozenset[str] = frozenset(),
+        listen: float | None = None,
     ) -> Any:
         """Send a WebSocket command and return the ``result`` Core answers with.
 
         Core's refusal raises ``HomeAssistantCommandError`` with its code;
-        see ``ws_command.send_ws_command``.
+        see ``ws_command.send_ws_command``, also for ``listen``.
         """
         return await send_ws_command(
-            self, message, expected_error_codes=expected_error_codes
-        )
-
-    async def send_websocket_message(
-        self,
-        message: dict[str, Any],
-        *,
-        expected_error_codes: frozenset[str] = frozenset(),
-        listen: float | None = None,
-    ) -> dict[str, Any]:
-        """Send a WebSocket command; Core's refusal comes back as
-        ``{"success": False, "error": ..., "error_code": ...}``.
-
-        Prefer :meth:`run_ws_command`, which raises the refusal.
-        """
-        return await send_enveloped(
             self, message, expected_error_codes=expected_error_codes, listen=listen
         )
+
+    async def collect_ws_command(
+        self, message: dict[str, Any], listen: float
+    ) -> dict[str, Any]:
+        """Core's ``result`` beside the ``events`` of ``listen`` seconds; see
+        ``ws_command.send_ws_command``."""
+        collected: dict[str, Any] = await self.run_ws_command(message, listen=listen)
+        return collected
+
+    # The older reply with a success flag; prefer run_ws_command.
+    send_websocket_message = send_enveloped
 
     async def _resolve_script_id(self, identifier: str) -> str:
         """Resolve a script identifier to its storage key.
@@ -1857,20 +1850,20 @@ class HomeAssistantClient:
         bare_id = identifier.removeprefix(f"{domain}.")
         entity_id = f"{domain}.{bare_id}"
         answers = frozenset({"not_found", "invalid_format"})
-        result = await self.send_websocket_message(
-            {"type": "config/entity_registry/get", "entity_id": entity_id},
-            expected_error_codes=answers,
-        )
-        if result.get("success") is not False:
-            entry: dict[str, Any] = result.get("result") or {}
-            return entry
-        if result.get("error_code") in answers or (
-            identifier == bare_id and await self._config_exists(domain, bare_id)
-        ):
-            return None
-        raise HomeAssistantCommandError.from_reply(
-            result, f"Could not look up {entity_id}: {result.get('error')}"
-        )
+        try:
+            entry: dict[str, Any] | None = await self.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": entity_id},
+                expected_error_codes=answers,
+            )
+        except HomeAssistantCommandError as refusal:
+            if refusal.code in answers or (
+                identifier == bare_id and await self._config_exists(domain, bare_id)
+            ):
+                return None
+            raise refusal.reworded(
+                f"Could not look up {entity_id}: {refusal}"
+            ) from refusal
+        return entry or {}
 
     @staticmethod
     def path_segment(value: str) -> str:

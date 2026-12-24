@@ -296,14 +296,13 @@ async def _core(
         # exposed by default the server cannot see a states-only entity's
         # explicit un-expose (resolver.py says so); new entities stay unexposed
         # here, as the two filters are compared on what both can see.
-        reply = await client.send_websocket_message(
+        await client.run_ws_command(
             {
                 "type": "homeassistant/expose_new_entities/set",
                 "assistant": "conversation",
                 "expose_new": False,
             }
         )
-        assert reply["success"], reply
     names = {area for _, (area, _) in scenario.devices.items() if area}
     names |= {e.area_id for e in scenario.ents if e.area_id}
     for name in names:
@@ -436,9 +435,7 @@ async def test_the_component_names_the_hidden_set_the_server_would(
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
     client = component_core_client
     await _core(hass, client, scenario)
-    registry = await client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
+    registry = await client.run_ws_command({"type": "config/entity_registry/list"})
     states = await client.get_states()
 
     with monkeypatch.context() as not_installed:
@@ -501,7 +498,7 @@ async def test_a_filter_that_is_switched_off_hides_nothing(
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
     hass.states.async_set("light.vismark_drop", "on")
 
-    assert await resolver.load_hidden_set({}, [], component_core_client) == (set(), [])
+    assert await resolver.load_hidden_set([], [], component_core_client) == (set(), [])
 
 
 async def test_the_component_accepts_exactly_the_visibility_keys_the_server_sends(

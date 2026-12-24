@@ -4,7 +4,7 @@ uses it, its device automations, and its MQTT or radio integration's record."""
 from typing import Any
 
 from ..client.rest_client import HomeAssistantError
-from .helpers import core_error_message
+from .core_refusals import failure_warning
 from .util_helpers import search_related
 
 
@@ -15,15 +15,10 @@ async def _core_answer(
     ``warnings``, when Core does not give one, so a device answered without it
     is distinguishable from one Core has no record of (#1947)."""
     try:
-        reply = await client.send_websocket_message(message)
+        return await client.run_ws_command(message)
     except HomeAssistantError as err:
-        reason = str(err)
-    else:
-        if reply.get("success"):
-            return reply.get("result")
-        reason = core_error_message(reply.get("error") or "request failed")
-    warnings.append(f"{label} unavailable: {reason}")
-    return None
+        warnings.append(failure_warning(f"{label} unavailable", err))
+        return None
 
 
 async def enrich_device_page(

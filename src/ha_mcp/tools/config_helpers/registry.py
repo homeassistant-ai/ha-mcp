@@ -3,12 +3,14 @@
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 from ...client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
 from ...error_wording import registry_unknown_area
 from ...errors import ErrorCode, create_auth_error, create_error_response
@@ -19,10 +21,17 @@ from ..component_helper_collections import storage_helper_types
 from ..component_registries import fetch_registries_via_component
 from ..component_registry_lookup import fetch_entities_for_config_entry_via_component
 from ..config_write_helpers import apply_entity_category
+from ..core_refusals import (
+    failure_warning,
+    later_write_warning,
+    raise_core_refusal,
+    refused_read,
+)
 from ..helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     raise_tool_error,
+    tool_error_from_response,
 )
 from ..no_component import no_component_only
 
@@ -42,32 +51,19 @@ REGISTRY_ID_HINTS = {
 
 async def _ws_registry_lookup(
     client: Any, message: dict[str, Any]
-) -> tuple[bool, list[dict[str, Any]], Exception | None, str | None]:
-    """Return (ok, items, exc, error_code). ok=False means the lookup failed.
+) -> list[dict[str, Any]] | HomeAssistantError:
+    """The registry's rows, or why they could not be read.
 
-    ok=True with empty list means the registry exists and is genuinely empty —
-    distinct from failure so phantom IDs can still be rejected. The fail-open
-    ok=False path keeps transient HA outages from blocking legitimate calls.
-    ``exc`` carries the raising exception and ``error_code`` the failure
-    envelope's preserved HA code (the two failure channels are exclusive), so
-    a fail-closed caller can classify auth errors instead of blaming the
-    connection.
+    An empty list is a registry that is genuinely empty, so an unknown ID can
+    still be rejected; a failure lets a caller that does not fail closed go on
+    through a transient outage.
     """
     try:
-        result = await client.send_websocket_message(message)
-    except Exception as e:  # noqa: BLE001
+        rows: list[dict[str, Any]] = await client.run_ws_command(message)
+    except HomeAssistantError as e:
         logger.debug("_ws_registry_lookup: failed for %r: %s", message.get("type"), e)
-        return False, [], e, None
-    if isinstance(result, list):
-        return True, result, None, None
-    if isinstance(result, dict):
-        if result.get("success") is False:
-            code = result.get("error_code")
-            return False, [], None, code if isinstance(code, str) else None
-        inner = result.get("result", [])
-        if isinstance(inner, list):
-            return True, inner, None, None
-    return False, [], None, None
+        return e
+    return rows
 
 
 def _registry_id_values(items: list[dict[str, Any]], field: str) -> list[str]:
@@ -77,15 +73,6 @@ def _registry_id_values(items: list[dict[str, Any]], field: str) -> list[str]:
         for it in items
         if isinstance(it, dict) and isinstance((v := it.get(field)), str)
     ]
-
-
-def _ws_error_msg(response: dict[str, Any]) -> str:
-    """Extract a human-readable error message from a failed WS response dict."""
-    error_detail = response.get("error", {})
-    if isinstance(error_detail, dict):
-        msg: str = error_detail.get("message", "Unknown error")
-        return msg
-    return str(error_detail) if error_detail else "Unknown error"
 
 
 def _raise_if_unknown_labels(
@@ -188,20 +175,35 @@ def _registry_check_context(kind: str, scope: str, value: Any) -> dict[str, Any]
     return {_REGISTRY_KINDS[kind][0]: value}
 
 
-def _raise_if_lookup_failed(ok: bool, kind: str, scope: str, value: Any) -> None:
+def _raise_lookup_failure(
+    failure: HomeAssistantError, kind: str, scope: str, value: Any
+) -> NoReturn:
     """Fail the write when a registry needed for validation cannot be read."""
-    if ok:
-        return
     param, registry = _REGISTRY_KINDS[kind]
-    registry_name = f"{scope} {registry}" if scope else registry
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.CONNECTION_FAILED,
-            f"Could not validate {param} because the {registry_name} "
-            "registry is unavailable.",
-            context=_registry_check_context(kind, scope, value),
+    context = _registry_check_context(kind, scope, value)
+    if isinstance(failure, HomeAssistantCommandError):
+        registry_name = f"{scope} {registry}" if scope else registry
+        raise_core_refusal(
+            f"Could not validate {param} because Home Assistant refused to list "
+            f"the {registry_name} registry",
+            failure,
+            context,
         )
-    )
+    # The transport wrap re-raises acquisition failures as
+    # HomeAssistantCommandNotSent ``from`` the original exception, so an auth
+    # rejection during connect survives only in the ``__cause__`` chain.
+    if _auth_error_in_chain(failure):
+        raise_tool_error(
+            create_auth_error(
+                f"Could not validate {param}: Home Assistant rejected the credentials.",
+                context=context,
+            )
+        )
+    # Preserve the original failure class: a timeout must surface as a
+    # timeout, not as generic connection guidance.
+    raise tool_error_from_response(
+        exception_to_structured_error(failure, context=context, raise_error=False)
+    ) from failure
 
 
 def _registry_checks(
@@ -247,7 +249,7 @@ _COMPONENT_REGISTRIES = {
 
 async def _lookups_via_component(
     client: Any, checks: list[tuple[str, str, Any, dict[str, Any]]]
-) -> list[tuple[bool, list[dict[str, Any]], Exception | None, str | None]] | None:
+) -> list[list[dict[str, Any]] | HomeAssistantError] | None:
     """Answer every check from one read by the component, in ``checks`` order.
 
     None when the component cannot be asked, refuses, times out, loses its
@@ -261,16 +263,11 @@ async def _lookups_via_component(
     )
     if reply is None:
         return None
-    results: list[tuple[bool, list[dict[str, Any]], Exception | None, str | None]] = []
+    results: list[list[dict[str, Any]] | HomeAssistantError] = []
     for kind, scope, *_ in checks:
         rows = reply[_COMPONENT_REGISTRIES[kind][1]]
-        results.append((True, rows[scope] if kind == "category" else rows, None, None))
+        results.append(rows[scope] if kind == "category" else rows)
     return results
-
-
-# HA WS error codes that mean the caller's credentials were rejected —
-# preserved by the client's failure envelope (rest_client keeps ``e.code``).
-_AUTH_WS_ERROR_CODES = frozenset({"unauthorized"})
 
 
 def _auth_error_in_chain(exc: BaseException | None) -> bool:
@@ -288,49 +285,13 @@ def _apply_registry_check(
     kind: str,
     scope: str,
     value: Any,
-    ok: bool,
-    items: list[dict[str, Any]],
-    exc: Exception | None,
-    error_code: str | None,
+    items: list[dict[str, Any]] | HomeAssistantError,
     fail_closed: bool,
 ) -> None:
     """Reject an unknown ID, or an unreadable registry when failing closed."""
-    if fail_closed and not ok:
-        if exc is not None:
-            # The transport wrap re-raises acquisition failures as
-            # HomeAssistantCommandNotSent (a plain HomeAssistantConnectionError
-            # once an earlier attempt obtained a client) ``from`` the original
-            # exception (phase-before-type, pinned by
-            # test_failure_to_acquire_a_client_is_not_sent), so an auth rejection
-            # during connect survives only in the ``__cause__`` chain —
-            # discriminate on it the same way the envelope branch below
-            # discriminates on ``error_code``.
-            if _auth_error_in_chain(exc):
-                raise_tool_error(
-                    create_auth_error(
-                        f"Could not validate {_REGISTRY_KINDS[kind][0]}: Home "
-                        "Assistant rejected the credentials.",
-                        context=_registry_check_context(kind, scope, value),
-                    )
-                )
-            # Preserve the original failure class — a timeout must surface
-            # as a timeout, not as generic connection guidance.
-            exception_to_structured_error(
-                exc, context=_registry_check_context(kind, scope, value)
-            )
-        if error_code in _AUTH_WS_ERROR_CODES:
-            # Failure-shaped envelope with HA's preserved code: past-
-            # acquisition auth rejections arrive on this channel, not as a
-            # raised exception.
-            raise_tool_error(
-                create_auth_error(
-                    f"Could not validate {_REGISTRY_KINDS[kind][0]}: Home "
-                    "Assistant rejected the request as unauthorized.",
-                    context=_registry_check_context(kind, scope, value),
-                )
-            )
-        _raise_if_lookup_failed(ok, kind, scope, value)
-    if not ok:
+    if isinstance(items, HomeAssistantError):
+        if fail_closed:
+            _raise_lookup_failure(items, kind, scope, value)
         return
     if kind == "area":
         _raise_if_unknown_area(items, value)
@@ -369,7 +330,7 @@ async def validate_registry_ids(
     Skips None values (no change), an empty area_id, category or floor_id and
     an empty label list (they clear). Raises VALIDATION_INVALID_PARAMETER for
     the first unknown ID, with the available IDs; ``fail_closed`` also refuses
-    the write with CONNECTION_FAILED when a registry cannot be read.
+    the write when a registry cannot be read, with the code of that failure.
     """
     checks = _registry_checks(area_id, labels, categories, floor_id)
     if not checks:
@@ -380,12 +341,8 @@ async def validate_registry_ids(
         results = await asyncio.gather(
             *(_ws_registry_lookup(client, message) for *_, message in checks)
         )
-    for (kind, scope, value, _), (ok, items, exc, error_code) in zip(
-        checks, results, strict=True
-    ):
-        _apply_registry_check(
-            kind, scope, value, ok, items, exc, error_code, fail_closed
-        )
+    for (kind, scope, value, _), items in zip(checks, results, strict=True):
+        _apply_registry_check(kind, scope, value, items, fail_closed)
 
 
 async def validate_registry_write_ids(
@@ -397,11 +354,11 @@ async def validate_registry_write_ids(
     await validate_registry_ids(client, None, labels, categories, fail_closed=True)
 
 
-def registry_refusal_hints(result: dict[str, Any]) -> list[str] | None:
+def registry_refusal_hints(refusal: HomeAssistantCommandError) -> list[str] | None:
     """The hints for an area Core refused a registry write for."""
-    if result.get("error_code") != "invalid_info":
+    if refusal.code != "invalid_info":
         return None
-    unknown_area = registry_unknown_area(str(result.get("error", "")))
+    unknown_area = registry_unknown_area(str(refusal))
     return list(REGISTRY_ID_HINTS["area_id"]) if unknown_area else None
 
 
@@ -415,7 +372,7 @@ async def _find_collision_in_flow_helpers(
 ) -> str | None:
     """The config entry of a flow helper titled ``name``, read from Core."""
     try:
-        result = await client.send_websocket_message(
+        entries = await client.run_ws_command(
             {"type": "config_entries/get", "domain": helper_type}
         )
     except (
@@ -433,28 +390,22 @@ async def _find_collision_in_flow_helpers(
             "config_entries/get failed; skipped the %s name check: %r", helper_type, exc
         )
         raise _NameCheckSkipped from exc
-    entries = result.get("result", []) if isinstance(result, dict) else result
-    if not isinstance(entries, list):
-        return None
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        title = entry.get("title")
-        if title == name:
-            return entry.get("entry_id") or entry.get("id")
-    return None
+    return next(
+        (entry["entry_id"] for entry in entries if entry["title"] == name), None
+    )
 
 
-def _flatten_helper_list_result(result: dict[str, Any]) -> list[Any]:
-    """The records of a ``{type}/list`` reply; a refused reply has none.
+def _helper_list_rows(
+    listed: list[dict[str, Any]] | dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """The records of a ``{type}/list`` answer.
 
     person/list answers ``{"storage": [...], "config": [...]}`` (UI-created and
     YAML persons); every other type answers the list itself.
     """
-    inner = result.get("result", [])
-    if isinstance(inner, dict):
-        return [*inner["storage"], *inner["config"]]
-    return list(inner)
+    if isinstance(listed, dict):
+        return [*listed["storage"], *listed["config"]]
+    return listed
 
 
 @no_component_only
@@ -464,7 +415,7 @@ async def _find_collision_in_simple_helpers(
     """The id of a storage helper whose id or name is ``name``, read from
     Core's ``{type}/list``."""
     try:
-        result = await client.send_websocket_message({"type": f"{helper_type}/list"})
+        listed = await client.run_ws_command({"type": f"{helper_type}/list"})
     except (
         HomeAssistantAPIError,
         HomeAssistantConnectionError,
@@ -478,9 +429,7 @@ async def _find_collision_in_simple_helpers(
         # HA will auto-suffix duplicates on its own.
         logger.warning("%s/list failed; skipped the name check: %r", helper_type, exc)
         raise _NameCheckSkipped from exc
-    for item in _flatten_helper_list_result(result):
-        if not isinstance(item, dict):
-            continue
+    for item in _helper_list_rows(listed):
         item_id = item.get("id") or item.get("tag_id")
         if isinstance(item_id, str) and name in (item_id, item.get("name")):
             return item_id
@@ -549,8 +498,8 @@ async def _check_name_collision(
 
     Which names collide is Core's rule (its ``slugify``), so the component
     answers with Core's own function. Without the component only a helper
-    with exactly this name or id is found. A lookup Home Assistant does not
-    answer says that no check ran.
+    with exactly this name or id is found. A lookup Home Assistant refuses or
+    does not answer says that no check ran.
 
     Empty / missing / whitespace-only `name` is left to Core's name check.
     """
@@ -574,6 +523,13 @@ async def _check_name_collision(
         existing_id = await find(client, helper_type, name)
     except _NameCheckSkipped:
         return NameCheck(helper_type, unchecked=NAME_CHECK_SKIPPED_WARNING)
+    except HomeAssistantCommandError as refusal:
+        return NameCheck(
+            helper_type,
+            unchecked=refused_read(
+                f"the {helper_type} helpers to look for one with this name", refusal
+            ),
+        )
     return NameCheck(helper_type, existing_id, unchecked=_NEAR_DUPLICATES_UNCHECKED)
 
 
@@ -614,36 +570,16 @@ async def _get_entities_for_config_entry(
         # Component-served rows are ALREADY scoped to the entry.
         return rows
     try:
-        result = await client.send_websocket_message(
-            {"type": "config/entity_registry/list"}
-        )
-    except Exception as e:  # noqa: BLE001
+        entries = await client.run_ws_command({"type": "config/entity_registry/list"})
+    except HomeAssistantError as e:
         if warnings is not None:
             warnings.append(
-                f"entity_registry/list failed for config_entry_id={entry_id}: {e}"
+                failure_warning(
+                    f"entity_registry/list failed for config_entry_id={entry_id}", e
+                )
             )
         return []
-
-    # Success path: message can come back as a bare list or wrapped in
-    # {"success": True, "result": [...]}. Treat a false success flag as an
-    # error that should surface in warnings rather than silently returning [].
-    if isinstance(result, dict) and result.get("success") is False:
-        if warnings is not None:
-            warnings.append(
-                f"entity_registry/list failed for config_entry_id={entry_id}: "
-                f"{_ws_error_msg(result)}"
-            )
-        return []
-
-    entries = result if isinstance(result, list) else result.get("result", [])
-    if not isinstance(entries, list):
-        if warnings is not None:
-            warnings.append(
-                f"entity_registry/list returned unexpected shape for "
-                f"config_entry_id={entry_id}"
-            )
-        return []
-    return [e for e in entries if e.get("config_entry_id") == entry_id]
+    return [e for e in entries if e["config_entry_id"] == entry_id]
 
 
 async def _entity_registry_update_coro(
@@ -665,7 +601,7 @@ async def _entity_registry_update_coro(
     if icon is not None:
         update_message["icon"] = icon if icon else None
     async with registry_update_lock("entity", entity_id):
-        return await client.send_websocket_message(update_message)
+        return await client.run_ws_command(update_message)
 
 
 async def _category_apply_coro(
@@ -689,30 +625,38 @@ def _process_reg_update_result(
     warnings: list[str],
 ) -> None:
     """Update applied dict and warnings list based on entity_registry/update outcome."""
-    if isinstance(reg_result, BaseException):
+    # area_id/labels/icon share one WS message, so a rejection of any
+    # one sinks the others. Name the batched fields so the caller can
+    # tell which touchups didn't land instead of guessing.
+    sent_fields = [
+        f
+        for f, v in (("area_id", area_id), ("labels", labels), ("icon", icon))
+        if v is not None
+    ]
+    field_note = f" (fields: {', '.join(sent_fields)})" if sent_fields else ""
+    if isinstance(reg_result, HomeAssistantCommandError):
+        warnings.append(
+            failure_warning(
+                f"{entity_id}: entity registry update failed{field_note}", reg_result
+            )
+        )
+    elif isinstance(reg_result, HomeAssistantError):
+        warnings.append(
+            later_write_warning(
+                f"{entity_id}: helper saved",
+                f"entity registry update{field_note}",
+                reg_result,
+            )
+        )
+    elif isinstance(reg_result, BaseException):
         warnings.append(f"{entity_id}: entity registry update raised: {reg_result}")
     elif reg_result is not None:
-        if reg_result.get("success"):
-            if area_id is not None:
-                applied["area_id"] = area_id if area_id else None
-            if labels is not None:
-                applied["labels"] = labels
-            if icon is not None:
-                applied["icon"] = icon if icon else None
-        else:
-            # area_id/labels/icon share one WS message, so a rejection of any
-            # one sinks the others. Name the batched fields so the caller can
-            # tell which touchups didn't land instead of guessing.
-            sent_fields = [
-                f
-                for f, v in (("area_id", area_id), ("labels", labels), ("icon", icon))
-                if v is not None
-            ]
-            field_note = f" (fields: {', '.join(sent_fields)})" if sent_fields else ""
-            warnings.append(
-                f"{entity_id}: entity registry update failed{field_note}: "
-                f"{_ws_error_msg(reg_result)}"
-            )
+        if area_id is not None:
+            applied["area_id"] = area_id if area_id else None
+        if labels is not None:
+            applied["labels"] = labels
+        if icon is not None:
+            applied["icon"] = icon if icon else None
 
 
 def _process_cat_apply_result(

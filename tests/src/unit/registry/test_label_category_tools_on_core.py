@@ -17,8 +17,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.component_registries import WS_REGISTRIES
+from ha_mcp.tools.core_refusals import failure_text
 from ha_mcp.tools.tools_categories import CategoryTools
 from ha_mcp.tools.tools_labels import LabelTools
 
@@ -54,7 +59,7 @@ async def test_update_keeps_the_core_refusal_if_the_registry_cannot_be_read(
     categories: CategoryTools,
 ) -> None:
     with patch(
-        "ha_mcp.tools.tools_categories.category_list_reply",
+        "ha_mcp.tools.tools_categories.category_list_rows",
         side_effect=HomeAssistantConnectionError("registry connection lost"),
     ):
         error = await rejected_call_body(
@@ -277,17 +282,21 @@ async def test_label_get_lists_what_carries_and_targets_the_label(
 
 
 async def test_label_get_without_core_search_says_usage_is_unknown(
-    hass: HomeAssistant, labels: LabelTools
+    hass: HomeAssistant, core_client: HomeAssistantClient, labels: LabelTools
 ) -> None:
     """When Core cannot answer what uses a label, the label is still returned and
     the gap is named instead of reported as unused."""
     label = lr.async_get(hass).async_create("Security")
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(
+            {"type": "search/related", "item_type": "label", "item_id": label.label_id}
+        )
 
     result = await labels.ha_config_get_label(label_id=label.label_id)
 
     assert result["label"]["label_id"] == label.label_id
     assert result["related"] is None
-    assert result["warnings"] == ["related unavailable: Unknown command."]
+    assert result["warnings"] == [f"related unavailable: {failure_text(refused.value)}"]
 
 
 async def test_labels_are_listed_through_the_component(

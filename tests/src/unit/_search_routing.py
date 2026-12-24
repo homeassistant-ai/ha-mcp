@@ -34,9 +34,7 @@ def routes(
 ) -> Iterator[Routes]:
     with (
         patch.object(client, "get_states", wraps=client.get_states) as states,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as bridge,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as bridge,
         patch.object(socket, "send_command", wraps=socket.send_command) as component,
     ):
         yield Routes(states, bridge, component)

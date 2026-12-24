@@ -259,10 +259,14 @@ async def _supervisor_api_call_via_core(
     websocket_kwargs: dict[str, Any],
     refusal_expected: bool,
 ) -> dict[str, Any]:
-    """Call Supervisor through Core and preserve ambiguous write outcomes."""
+    """Call Supervisor through Core and preserve ambiguous write outcomes.
+
+    Returns the same ``success``/``result``/``error`` outcome as the app's own
+    HTTP route (:func:`_normalize_supervisor_rest_response`).
+    """
     verb = method.upper()
     try:
-        result = await client.send_websocket_message(
+        result = await client.run_ws_command(
             {
                 "type": "supervisor/api",
                 "_wait_timeout": wait_timeout,
@@ -288,23 +292,26 @@ async def _supervisor_api_call_via_core(
             endpoint,
             verb,
         )
-
-    # Core collapses every Supervisor exception to unknown_error. A blank
-    # exception is indistinguishable from a lost write acknowledgement.
-    if (
-        verb not in {"GET", "HEAD"}
-        and result.get("success") is False
-        and result.get("error_code") == "unknown_error"
-        and result.get("empty_error_message") is True
-    ):
-        _raise_supervisor_write_outcome_unknown(
-            ErrorCode.SERVICE_CALL_FAILED,
-            f"Home Assistant Core returned a blank Supervisor bridge error for "
-            f"{verb} {endpoint}; the request outcome is unknown.",
-            endpoint,
-            verb,
-        )
-    return result
+    except HomeAssistantCommandError as refusal:
+        # Core collapses every Supervisor exception to unknown_error. A blank
+        # exception is indistinguishable from a lost write acknowledgement.
+        if (
+            verb not in {"GET", "HEAD"}
+            and refusal.code == "unknown_error"
+            and refusal.empty_error_message
+        ):
+            _raise_supervisor_write_outcome_unknown(
+                ErrorCode.SERVICE_CALL_FAILED,
+                f"Home Assistant Core returned a blank Supervisor bridge error for "
+                f"{verb} {endpoint}; the request outcome is unknown.",
+                endpoint,
+                verb,
+            )
+        # The shape _normalize_supervisor_rest_response gives the app's own
+        # HTTP route, so both transports share the retry and failure rules.
+        refused = {"success": False, "error": str(refusal)}
+        return {**refused, **refusal.refusal_fields()}
+    return {"success": True, "result": result}
 
 
 async def _supervisor_api_call_once(
@@ -469,8 +476,14 @@ def _raise_supervisor_api_failure(
         )
     if isinstance(status_code, int) and not has_command_failed_prefix(error_text):
         error_text = f"Command failed: {error_text}"
-    result["error_code"] = result.get("error_code") or key  # Supervisor's own key
-    raise HomeAssistantCommandError.from_reply(result, error_text)
+    raise HomeAssistantCommandError(
+        error_text,
+        result.get("error_code") or key,  # Supervisor's own key
+        translation_key=result.get("translation_key"),
+        translation_domain=result.get("translation_domain"),
+        translation_placeholders=result.get("translation_placeholders"),
+        empty_error_message=bool(result.get("empty_error_message")),
+    )
 
 
 def _supervisor_result_mapping(

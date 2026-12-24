@@ -375,7 +375,7 @@ async def prefetch_shared_search_snapshots(
         return None, None
     prefetch = await asyncio.gather(
         client.get_states(),
-        client.send_websocket_message({"type": "config/entity_registry/list"}),
+        client.run_ws_command({"type": "config/entity_registry/list"}),
         return_exceptions=True,
     )
     for snap in prefetch:
@@ -471,10 +471,11 @@ def _format_search_diagnostics(diagnostics: dict[str, Any]) -> str | None:
 
 
 def _build_hidden_ids(registry_result: Any) -> set[str]:
-    """Build a set of hidden entity IDs from a registry/list WS response."""
+    """Build a set of hidden entity IDs from the registry's rows, or from the
+    error its read raised."""
     hidden_ids: set[str] = set()
-    if isinstance(registry_result, dict) and registry_result.get("success"):
-        for entry in registry_result.get("result", []):
+    if isinstance(registry_result, list):
+        for entry in registry_result:
             if entry.get("hidden_by") is not None:
                 eid = entry.get("entity_id")
                 if eid:

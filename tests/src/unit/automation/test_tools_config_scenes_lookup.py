@@ -160,7 +160,7 @@ class TestEntityResolution:
         with (
             patch.object(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantConnectionError("registry offline")),
             ) as websocket,
             patch.object(
@@ -282,7 +282,7 @@ class TestRemove:
             [scene("night_light_led_desk_strip", "LED Desk Strip")],
         )
 
-        related = await core_client.send_websocket_message(
+        related = await core_client.run_ws_command(
             {
                 "type": "search/related",
                 "item_type": "scene",
@@ -295,7 +295,7 @@ class TestRemove:
         assert result["scene_id"] == "night_light_led_desk_strip"
         assert result["operation"] == "deleted"
         # Core's related search answered, and its answer is passed on whole.
-        assert result["related"] == related["result"]
+        assert result["related"] == related
         assert await stored_scenes(hass) == []
         assert hass.states.get("scene.led_desk_strip") is None
 

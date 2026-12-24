@@ -81,7 +81,7 @@ def refetch_drops(
         expose(*args)
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
         )
 
@@ -162,8 +162,8 @@ class TestRegistryWideRead:
         # Plain Core has no names or areas to join in; the component does.
         assert "entity_info" not in result
         assert _types(sent) == [_SETTINGS_GET, _LIST]
-        settings = await core_client.send_websocket_message({"type": _SETTINGS_GET})
-        assert result["settings"] == settings["result"]
+        settings = await core_client.run_ws_command({"type": _SETTINGS_GET})
+        assert result["settings"] == settings
 
     async def test_the_component_names_each_listed_entity(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
@@ -568,7 +568,7 @@ class TestRegistryWideWrite:
         def drop() -> None:
             monkeypatch.setattr(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
             )
 
@@ -595,7 +595,7 @@ class TestRegistryWideWrite:
         def refuse() -> None:
             monkeypatch.setattr(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantCommandNotSent("no connection")),
             )
 

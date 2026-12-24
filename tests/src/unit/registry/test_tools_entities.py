@@ -57,10 +57,10 @@ def dropped(
     """Every WebSocket command gets no answer: the connection drops."""
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
     )
-    return cast(AsyncMock, core_client.send_websocket_message)
+    return cast(AsyncMock, core_client.run_ws_command)
 
 
 class TestLabels:
@@ -331,7 +331,8 @@ class TestRegistryReferences:
         with pytest.raises(ToolError) as exc_info:
             await tools.ha_set_entity(entity_id="light.test", **kwargs)
 
-        assert error_of(exc_info)["code"] == "CONNECTION_FAILED"
+        assert error_of(exc_info)["code"] == "SERVICE_CALL_FAILED"
+        assert "registry unavailable" in error_of(exc_info)["message"]
         assert sent_types(sent) == [lookup]
 
 
@@ -503,6 +504,17 @@ class TestRemoveEntity:
             await tools.ha_remove_entity(entity_id="sensor.test_entity")
 
         assert "permission denied" in error_of(exc_info)["message"].lower()
+
+    async def test_a_missing_entity_keeps_cores_answer(
+        self, tools: EntityTools
+    ) -> None:
+        with pytest.raises(ToolError) as exc_info:
+            await tools.ha_remove_entity(entity_id="sensor.missing")
+
+        body = error_body(exc_info)
+        assert body["error"]["code"] == "ENTITY_NOT_FOUND"
+        assert body["error"]["message"].endswith(": Entity not found")
+        assert body["ha_error_code"] == "not_found"
 
 
 class TestShowAsAndOptions:
@@ -707,7 +719,7 @@ class TestAliases:
             await tools.ha_set_entity(entity_id="light.t", aliases=["x"])
 
         body = error_body(exc_info)
-        assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert body["error"]["code"] == "ENTITY_NOT_FOUND"
         assert "Entity not found" in body["error"]["message"]
         assert body["ha_error_code"] == "not_found"
         assert sent_types(sent) == [_GET]

@@ -4,18 +4,17 @@ import logging
 from collections.abc import Iterable
 from typing import Any
 
-from ..client.exceptions import HomeAssistantCommandNotSent, HomeAssistantError
+from ..client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantError,
+)
 from ..errors import ErrorCode, create_error_response
+from .core_refusals import raise_core_refusal
 from .entity_exposure import get_entries_or_unregistered
-from .entity_registry_reads import _extract_ws_error
-from .helpers import exception_to_structured_error, raise_core_refusal
+from .helpers import exception_to_structured_error
 
 logger = logging.getLogger(__name__)
-
-
-def changed_entity_ids(reply: dict[str, Any]) -> set[str]:
-    """The entities Core reports its ``homeassistant/expose_entity`` call changed."""
-    return set(reply["result"]["changed_entity_ids"])
 
 
 async def read_expose_new(client: Any, assistant: str) -> bool:
@@ -28,18 +27,18 @@ async def read_expose_new(client: Any, assistant: str) -> bool:
     refusal instead of after a write already applied or as an empty filter
     result.
     """
-    reply = await client.send_websocket_message(
-        {"type": "homeassistant/expose_new_entities/get", "assistant": assistant},
-        expected_error_codes=frozenset({"invalid_format"}),
-    )
-    if not reply.get("success"):
+    try:
+        flag = await client.run_ws_command(
+            {"type": "homeassistant/expose_new_entities/get", "assistant": assistant},
+            expected_error_codes=frozenset({"invalid_format"}),
+        )
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
             f"Checking assistant {assistant!r} failed",
-            reply,
+            refusal,
             {"assistant": assistant},
-            suggestions=reply.get("suggestions"),
         )
-    return bool(reply["result"]["expose_new"])
+    return bool(flag["expose_new"])
 
 
 async def reject_unknown_assistants(
@@ -53,17 +52,17 @@ async def reject_unknown_assistants(
 
 async def expose_write(
     client: Any, assistants: list[str], entity_ids: list[str], should_expose: bool
-) -> tuple[str | None, HomeAssistantError | dict[str, Any] | None, set[str]]:
+) -> tuple[str | None, HomeAssistantError | None, set[str]]:
     """Send one ``homeassistant/expose_entity`` write: (error, failure, changed).
 
     error is None on success, and changed holds the ids Core reports it
     changed. A refusal, or a write that never left, failed for sure; one sent
     without an answer may have been applied, and says so. failure is Core's
-    reply when it refused, else the client's exception for a write that was
-    not sent or got no answer.
+    refusal, or the client's exception for a write that was not sent or got no
+    answer.
     """
     try:
-        result = await client.send_websocket_message(
+        result = await client.run_ws_command(
             {
                 "type": "homeassistant/expose_entity",
                 "assistants": assistants,
@@ -71,24 +70,20 @@ async def expose_write(
                 "should_expose": should_expose,
             }
         )
+    except (HomeAssistantCommandNotSent, HomeAssistantCommandError) as exc:
+        return f"Exposure failed: {exc}", exc, set()
     except HomeAssistantError as exc:
-        detail = _extract_ws_error({"error": str(exc)})
-        if isinstance(exc, HomeAssistantCommandNotSent):
-            error = f"Exposure failed: {detail}"
-        else:
-            error = (
-                f"Exposure outcome unknown: Home Assistant did not answer ({detail}); "
-                "the exposure may have been applied, and sending it again is safe"
-            )
+        error = (
+            f"Exposure outcome unknown: Home Assistant did not answer ({exc}); "
+            "the exposure may have been applied, and sending it again is safe"
+        )
         return error, exc, set()
-    if result.get("success"):
-        return None, None, changed_entity_ids(result)
-    return f"Exposure failed: {_extract_ws_error(result)}", result, set()
+    return None, None, set(result["changed_entity_ids"])
 
 
 def expose_failure_response(
     error: str,
-    failure: HomeAssistantError | dict[str, Any] | None,
+    failure: HomeAssistantError,
     context: dict[str, Any],
 ) -> dict[str, Any]:
     """The tool error for a failed exposure write: a refusal is a failed
@@ -96,17 +91,17 @@ def expose_failure_response(
     an answer keeps the code and suggestions its transport gives (connection,
     timeout, auth), and one that was sent says with ``write_outcome_unknown``
     that it may have been applied."""
-    if isinstance(failure, HomeAssistantError):
+    if isinstance(failure, HomeAssistantCommandError):
+        response = create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            error,
+            context={**context, "ha_error_code": failure.code},
+        )
+    else:
         if not isinstance(failure, HomeAssistantCommandNotSent):
             context = {**context, "write_outcome_unknown": True}
         response = exception_to_structured_error(failure, context, raise_error=False)
         response["error"]["message"] = error
-    else:
-        response = create_error_response(
-            ErrorCode.SERVICE_CALL_FAILED,
-            error,
-            context={**context, "ha_error_code": (failure or {}).get("error_code")},
-        )
     return response
 
 
@@ -142,7 +137,7 @@ async def apply_bulk_expose(
         error, failure, changed_now = await expose_write(
             client, assistants, entity_ids, should_expose
         )
-        if error is None:
+        if error is None or failure is None:
             applied.update(dict.fromkeys(assistants, should_expose))
             changed |= changed_now
             continue
