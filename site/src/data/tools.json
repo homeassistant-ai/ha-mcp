@@ -1112,7 +1112,7 @@
   {
     "name": "ha_config_set_dashboard",
     "title": "Create or Update Dashboard",
-    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n  Omit it to create a dashboard without initial config.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar can be updated in a\nmetadata-only call or alongside a full config replacement; with\npython_transform or patch, update metadata in a separate call (combining\nit with patch is rejected). Strategy dashboards (config\n{\"strategy\": {...}}) cannot be converted to custom dashboards here; use\n\"Take Control\" in the Home Assistant UI.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) and dashboards inlined under ``lovelace:`` are\nedited in their .yaml file; ``ha_config_set_yaml`` can update the\n``lovelace:`` registration but not the dashboard body.",
+    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n  Omit it to create a dashboard without initial config.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar can be updated in a\nmetadata-only call or alongside a full config replacement; with\npython_transform or patch, update metadata in a separate call (combining\nit with patch is rejected). Strategy dashboards (config\n{\"strategy\": {...}}) cannot be converted to custom dashboards here; use\n\"Take Control\" in the Home Assistant UI.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) are edited in their .yaml file;\n``ha_config_set_yaml`` can update the ``lovelace:`` registration but\nnot the dashboard body.",
     "inputSchema": {
       "properties": {
         "url_path": {
@@ -1140,12 +1140,12 @@
         },
         "title": {
           "type": "str | None",
-          "description": "Sidebar name; required when creating a dashboard",
+          "description": "Sidebar name",
           "default": null
         },
         "icon": {
           "type": "str | None",
-          "description": "MDI icon name (e.g., 'mdi:home', 'mdi:cellphone'). Omit to store none (the sidebar then shows mdi:view-dashboard); '' clears a stored icon.",
+          "description": "MDI icon name (e.g., 'mdi:home', 'mdi:cellphone'). Omitted, a stored icon stays; '' clears it.",
           "default": null
         },
         "require_admin": {
@@ -4239,7 +4239,7 @@
       "properties": {
         "yaml_path": {
           "type": "str",
-          "description": "Top-level YAML key to modify. Only a narrow allowlist of YAML-only or YAML-heavy integration keys is accepted (e.g., 'command_line', 'rest', 'shell_command', 'notify', 'knx'). For YAML-mode dashboards, use the dotted form 'lovelace.dashboards.<url_path>' where <url_path> is lowercase and hyphenated (or 'lovelace', which replaces the default dashboard) and no other panel serves it. For themes in themes/*.yaml, use the theme name (simple name without dots; content is the mapping of theme variables only, without the theme name)."
+          "description": "Top-level YAML key to modify. Only a narrow allowlist of YAML-only or YAML-heavy integration keys is accepted (e.g., 'command_line', 'rest', 'shell_command', 'notify', 'knx'). For YAML-mode dashboards, use the dotted form 'lovelace.dashboards.<url_path>' where no other panel serves <url_path>; 'lovelace' replaces the default dashboard. For themes in themes/*.yaml, use the theme name (simple name without dots; content is the mapping of theme variables only, without the theme name)."
         },
         "action": {
           "type": "Literal['add', 'replace', 'remove']",
@@ -4323,7 +4323,7 @@
         "restore_folders": {
           "type": "list[str] | None",
           "default": null,
-          "description": "(snapshot.restore) Folders in the backup to restore, from its `folders` in the snapshot list (`share`, `addons/local`, `ssl`, `media`). Default: none. Supervisor installs only."
+          "description": "(snapshot.restore) Folders in the backup to restore, from its `folders` in the snapshot list. Default: none. Supervisor installs only."
         },
         "include_homeassistant": {
           "type": "bool | None",
@@ -4333,7 +4333,7 @@
         "include_database": {
           "type": "bool | None",
           "default": null,
-          "description": "(snapshot.create) Custom backup: include the database (history); needs include_homeassistant=True."
+          "description": "(snapshot.create) Custom backup: include the database (history)."
         },
         "include_addons": {
           "type": "list[str] | None",
@@ -4348,7 +4348,7 @@
         "include_folders": {
           "type": "list[str] | None",
           "default": null,
-          "description": "(snapshot.create) Custom backup: folders to include (`share`, `addons/local`, `ssl`, `media`). Supervisor installs only."
+          "description": "(snapshot.create) Custom backup: folders to include; Home Assistant's refusal of a name lists the ones it takes. Supervisor installs only."
         },
         "safety_backup": {
           "type": "bool",
@@ -4363,7 +4363,7 @@
         "update_backup_settings": {
           "type": "dict[str, Any] | None",
           "default": null,
-          "description": "(snapshot.configure) The backup-before-update settings to change, sent to Home Assistant as given; Home Assistant validates them. It currently takes `core_backup_before_update` and `add_on_backup_before_update` (true/false) and `add_on_backup_retain_copies` (app update backups kept per app)."
+          "description": "(snapshot.configure) The backup-before-update settings to change, under the keys the snapshot list returns; sent to Home Assistant as given, which validates them."
         },
         "domain": {
           "type": "str | None",
