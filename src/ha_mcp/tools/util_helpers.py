@@ -149,8 +149,9 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 # alias of `remove` until 2027.9.
 BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
-    # Empties a dashboard with no backup and no hash check.
-    "lovelace/config/delete": "ha_config_delete_dashboard",
+    # Empties a dashboard with no backup and no hash check; the delete tool would
+    # remove the dashboard itself.
+    "lovelace/config/delete": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",
     "lovelace/dashboards/delete": "ha_config_delete_dashboard",
