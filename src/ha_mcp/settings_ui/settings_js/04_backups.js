@@ -148,8 +148,7 @@ async function saveBackupConfig() {
 // ---- Custom filesystem directories (issue #1567) ---------------------------
 // The list lives in the ha_mcp_tools custom component; the GET/POST endpoints
 // proxy to it via authenticated HA service calls. Cached so the sub-form
-// re-renders synchronously when the beta master / filesystem-tools toggle
-// flips, without re-fetching.
+// can be redrawn with the panel without re-fetching.
 // Consumed fields of the GET response: {available, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
@@ -283,13 +282,11 @@ async function saveFsCustomPaths() {
     }
     // Text typed during the save is not saved yet; leave it alone.
     const unchanged = ta.value === sent;
-    // Reflect the component's canonical normalized list; drop any rejected.
-    _fsCustomPathsData = {
-      ...(_fsCustomPathsData || {}),
-      available: true,
-      paths: unchanged ? data.paths || [] : ta.value.split('\n'),
-    };
-    if (unchanged) ta.value = (data.paths || []).join('\n');
+    if (unchanged) {
+      // Reflect the component's canonical normalized list; drop any rejected.
+      _fsCustomPathsData.paths = data.paths || [];
+      ta.value = _fsCustomPathsData.paths.join('\n');
+    }
     const rejected = data.rejected || [];
     statusEl.textContent = rejected.length
       ? t(

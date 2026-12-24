@@ -4575,7 +4575,7 @@ class TestBetaBlockRendersAtBottom:
 
 
 class TestBetaMasterToggleLiveRender:
-    """JSDOM coverage for live re-render on master flip."""
+    """JSDOM coverage for live dimming on master flip."""
 
     def _flags_payload(self, master_value: bool) -> dict:
         return {
@@ -5195,8 +5195,8 @@ class TestStrictMandatoryBpsSubFlagNesting:
     def test_parent_flip_live_rerenders_subrow(self, settings_script: str) -> None:
         """Render with the parent ON, then flip enable_mandatory_bps OFF via a
         DOM change event: the strict sub-row must dim + its <input> disable
-        synchronously (the parent's change handler mutates the live cache and
-        re-renders), and flipping the parent back ON must re-enable it. Guards
+        synchronously (the parent's change handler locks the nested rows in
+        place), and flipping the parent back ON must re-enable it. Guards
         the live-toggle UX that a page reload would otherwise mask."""
         result = run_script(
             settings_script,

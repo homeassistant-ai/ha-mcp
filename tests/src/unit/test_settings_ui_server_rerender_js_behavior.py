@@ -27,16 +27,20 @@ _FLAGS = {
 }
 
 
-def _run(settings_script: str, invoke: str) -> Any:
-    """Run ``invoke``, in which ``reply`` answers every POST, and return ``shown``."""
+def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
+    """Run ``invoke``, in which ``reply`` answers every POST, and return ``shown``.
+
+    An environment variable sets the flag ``pinned``.
+    """
+    flags = {k: {**v, "editable": k != pinned} for k, v in _FLAGS.items()}
     result = run_script(
         settings_script,
-        initial_html=MIN_DOM + '<input id="other" data-adv-field="other">',
+        initial_html=MIN_DOM,
         fetch_map={
             **DEFAULT_FETCHES,
             "/api/settings/features": {
                 "json": {
-                    "flags": _FLAGS,
+                    "flags": flags,
                     "beta_sub_flags": ["enable_code_mode", "enable_filesystem_tools"],
                 }
             },
@@ -175,16 +179,51 @@ def test_nested_rows_follow_the_value_the_server_holds(
     )
 
 
+@pytest.mark.parametrize("parent", ["enable_beta_features", "enable_filesystem_tools"])
+def test_a_note_replaces_the_paths_editor_while_it_is_locked(
+    parent: str, settings_script: str
+) -> None:
+    note = "Enable beta features and filesystem tools above to edit."
+    assert _run(
+        settings_script,
+        f"""
+        const note = document.getElementById('fsCustomPathsLock');
+        const look = () => [!!editor().closest('.hidden'),
+                            note.classList.contains('hidden'), note.textContent];
+        shown = [look()];
+        flag('{parent}').click();
+        shown.push(look());
+        """,
+    ) == [[False, True, ""], [True, False, note]]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "enable_tool_search",
+        "tool_search_max_results",
+        "enable_code_mode",
+        "enable_strict_mandatory_bps",
+    ],
+)
+def test_a_flag_set_by_the_environment_cannot_be_edited(
+    field: str, settings_script: str
+) -> None:
+    look = f"shown = flag('{field}').disabled;"
+    assert _run(settings_script, look, pinned=field) is True
+    assert _run(settings_script, look) is False
+
+
 @pytest.mark.parametrize(
     ("field", "values", "replies", "expected"),
     [
         ("enable_strict_mandatory_bps", [True], [_REFUSED], False),
         ("tool_search_max_results", [999], [_REFUSED], 5),
         ("enable_filesystem_tools", [False, True], [_REFUSED, _REFUSED], True),
-        ("enable_tool_search", [True, False], [_REFUSED, _REFUSED], False),
         ("enable_tool_search", [True, False], [_SAVED, _REFUSED], True),
         ("tool_search_max_results", [999, 7], [_REFUSED, _SAVED], 7),
         ("tool_search_max_results", [7, 999], [_SAVED, _REFUSED], 7),
+        ("enable_code_mode", [False, True, False], [_REFUSED, _SAVED, _SAVED], False),
     ],
 )
 def test_the_control_ends_on_the_value_the_server_holds(
@@ -220,24 +259,72 @@ def test_the_control_ends_on_the_value_the_server_holds(
     )
 
 
+def test_a_save_leaves_a_number_that_is_still_being_typed(
+    settings_script: str,
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            """
+            const field = flag('tool_search_max_results');
+            edit(field, '7', 'change');
+            field.value = '12';
+            await wait(20);
+            shown = field.value;
+            """,
+        )
+        == "12"
+    )
+
+
+def test_an_older_save_leaves_a_newer_edit_in_a_redrawn_control(
+    settings_script: str,
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            reply = async () => {{ await wait(100); {_SAVED} }};
+            edit(flag('tool_search_max_results'), '7', 'change');
+            await loadAdvancedSettings();
+            edit(flag('tool_search_max_results'), '9', 'change');
+            await wait(250);
+            shown = flag('tool_search_max_results').value;
+            """,
+        )
+        == "9"
+    )
+
+
 @pytest.mark.parametrize(
     ("field", "server_holds", "expected"),
     [
         # Without a re-read the toggle goes back and the rows stay.
-        ("enable_filesystem_tools", None, [True, "Could not confirm", False, 0]),
+        (
+            "enable_filesystem_tools",
+            None,
+            [True, "Could not confirm", "alert", False, 0],
+        ),
+        # The app could not read its saved options and sends its start values.
+        (
+            "enable_filesystem_tools",
+            "warned",
+            [True, "Could not confirm", "alert", False, 0],
+        ),
+        ("enable_filesystem_tools", True, [True, "Save failed", "alert", False, 0]),
         (
             "enable_filesystem_tools",
             False,
-            [False, "Saved. Restart required.", True, 0],
+            [False, "Saved. Restart required.", "status", True, 0],
         ),
-        ("enable_tool_security_policies", True, [True, "Saved.", False, 1]),
+        ("enable_tool_security_policies", True, [True, "Saved.", "status", False, 1]),
     ],
-    ids=["unknown", "landed", "landed-live"],
+    ids=["unknown", "start-values", "not-landed", "landed", "landed-live"],
 )
 def test_a_save_without_an_answer_reports_what_the_server_holds(
-    field: str, server_holds: bool | None, expected: list, settings_script: str
+    field: str, server_holds: bool | str | None, expected: list, settings_script: str
 ) -> None:
-    checked, toast, banner, policy_loads = _run(
+    checked, toast, *rest = _run(
         settings_script,
         f"""
         let policyLoads = 0;
@@ -246,17 +333,21 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
           if (init && init.method === 'POST') throw new Error('offline');
           const held = {json.dumps(server_holds)};
           if (held === null) throw new Error('offline');
-          return answer(200, {{flags: {{'{field}': {{value: held}}}}}});
+          return answer(200, {{
+            flags: {{'{field}': {{value: held === 'warned' ? false : held}}}},
+            ...(held === 'warned' ? {{warnings: ['start values']}} : {{}}),
+          }});
         }};
         flag('{field}').click();
         await wait(20);
         shown = [flag('{field}').checked,
                  document.querySelector('.ha-toast-msg').textContent,
+                 document.querySelector('.ha-toast').getAttribute('role'),
                  document.getElementById('restartNotice').classList.contains('show'),
                  policyLoads];
         """,
     )
-    assert [checked, banner, policy_loads] == [expected[0], *expected[2:]]
+    assert [checked, *rest] == [expected[0], *expected[2:]]
     assert toast.startswith(expected[1])
 
 
@@ -297,8 +388,9 @@ _SAVE_PATHS = """
             "200, {success: true, paths: ['share'], rejected: ['/etc']}",
             ["share", "Saved. Rejected (blocked or invalid): /etc", "status"],
         ),
+        ("200, {success: true, paths: ['share']}", ["share", "Saved.", "status"]),
     ],
-    ids=["failed", "rejected"],
+    ids=["failed", "rejected", "saved"],
 )
 def test_a_paths_save_reports_after_its_toggle_was_flipped(
     reply: str, expected: list[str], settings_script: str
@@ -314,13 +406,16 @@ def test_a_paths_save_reports_after_its_toggle_was_flipped(
         await wait(10);
         shown.push(button().disabled, editor().value, status().textContent,
                    status().getAttribute('role'));
+        await loadAdvancedSettings();
+        shown.push(editor().value);
         """,
-    ) == [True, "Saving…", False, *expected]
+    ) == [True, "Saving…", False, *expected, expected[0]]
 
 
 @pytest.mark.parametrize(
     ("rejected", "message"),
     [("[]", ""), ("['/etc']", "Saved. Rejected (blocked or invalid): /etc")],
+    ids=["saved", "rejected"],
 )
 def test_paths_typed_during_a_save_stay(
     rejected: str, message: str, settings_script: str

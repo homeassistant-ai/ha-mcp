@@ -198,6 +198,14 @@ def test_a_list_that_failed_to_load_stays_visible_under_a_search(
     assert shown == expected
 
 
+def test_paths_that_failed_to_load_are_filtered_while_locked() -> None:
+    fetches = {"/api/settings/fs-custom-paths": {"status": 500, "json": {}}}
+    assert _visible("search('fuzzy');", beta_on=False, fetches=fetches) == [
+        "Search & matching",
+        "Fuzzy-search threshold",
+    ]
+
+
 def test_paths_that_are_unavailable_by_design_are_filtered() -> None:
     unavailable = {"json": {"available": False, "reason": "not installed"}}
     fetches = {"/api/settings/fs-custom-paths": unavailable}

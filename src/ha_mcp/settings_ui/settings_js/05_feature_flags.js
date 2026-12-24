@@ -4,8 +4,8 @@
 // locales/en.json — edit that file, then run
 // scripts/generate_locales.py.
 // The master/sub-flag gating these rows describe is enforced by
-// config.py:_apply_feature_flag_overrides; the UI dims sub-rows and
-// re-renders live when the master toggle flips.
+// config.py:_apply_feature_flag_overrides; the UI dims sub-rows
+// live when the master toggle flips.
 const FEATURE_META = {
   enable_tool_search: {
     label: "Enable tool search",
@@ -316,7 +316,6 @@ function renderFeatureFlags(flags) {
       if (typeof f.min === 'number') input.min = f.min;
       if (typeof f.max === 'number') input.max = f.max;
       input.disabled = !f.editable;
-      if (!f.editable) input.dataset.readonly = '';
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         const parsed = parseInt(input.value, 10);
@@ -520,13 +519,18 @@ function renderAdvancedSubRows(parentEl, section, cssClass, gates) {
   });
 }
 
+// Counts the saves per field, so that only the latest one settles its control.
+const _flagSaves = {};
+
 // Saves a change made in this panel. Afterwards the control shows what the
 // server holds, unless the user has changed it again: that change has a save of
 // its own.
 async function commitFeatureFlag(control, fieldName, value) {
+  const save = _flagSaves[fieldName] = (_flagSaves[fieldName] || 0) + 1;
   applyNestedLocks();
   let saved = await saveFeatureFlag(fieldName, value);
   if (saved === null) saved = await confirmFeatureFlag(fieldName, value);
+  if (save !== _flagSaves[fieldName]) return saved;
   const held = _lastFeatureFlags[fieldName].value;
   const current = document.getElementsByName('feature:' + fieldName)[0];
   const prop = current.type === 'checkbox' ? 'checked' : 'value';
@@ -544,7 +548,10 @@ async function confirmFeatureFlag(fieldName, value) {
   let held;
   try {
     const resp = await fetch('./api/settings/features');
-    held = (await resp.json()).flags[fieldName].value;
+    const data = await resp.json();
+    // The app then answers with the values from its last start.
+    if (data.warnings) throw new Error(data.warnings.join(' '));
+    held = data.flags[fieldName].value;
   } catch (err) {
     console.error('confirmFeatureFlag failed:', err);
     updateStatus(t('errors.save_outcome_unknown', {},

@@ -112,7 +112,7 @@ function applyServerSearch() {
 }
 
 document.getElementById('serverSearch').addEventListener('input', applyServerSearch);
-// Loads, saves and toggles rebuild rows, so the filter is applied to the new ones.
+// Loads and saves rebuild rows, so the filter is applied to the new ones.
 new MutationObserver(applyServerSearch)
   .observe(document.getElementById('panel-server'), {childList: true, subtree: true});
 
