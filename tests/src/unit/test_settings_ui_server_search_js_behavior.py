@@ -56,6 +56,12 @@ def _visible(
                         _field("fuzzy_threshold", "search"),
                         _field("script_config_time_budget", "search"),
                         _field("code_mode_max_duration", "beta_codemode"),
+                        {
+                            **_field("strict_bps_ungated_tools", "strict_bps"),
+                            "type": "str",
+                            "value": "",
+                            "options": ["ha_call_service"],
+                        },
                     ],
                     # Puts a note between the sidecar heading and its section.
                     "is_stdio": False,
@@ -141,13 +147,21 @@ def test_a_nested_match_keeps_the_toggles_above_it(beta_on: bool) -> None:
     assert _visible("search('max duration');", beta_on=beta_on) == _NESTED
 
 
+def test_a_tool_of_strict_mode_is_found_below_both_its_toggles() -> None:
+    assert _visible("search('ha_call_service');") == [
+        "Attach best-practice skills on writes",
+        "Strict best-practices mode",
+        "Best-practices key per tool",
+    ]
+
+
 def test_switching_a_parent_on_keeps_it_in_view() -> None:
     toggle = (
         "document.querySelector('[name=\"feature:enable_mandatory_bps\"]').click();"
     )
     query = "search('strict');"
     filtered = _visible(query)
-    assert len(filtered) == 2
+    assert len(filtered) == 3
     assert _visible(query + toggle) == filtered
 
 
