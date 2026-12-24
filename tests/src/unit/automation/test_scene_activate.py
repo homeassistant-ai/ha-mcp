@@ -409,6 +409,7 @@ async def test_a_scene_that_reports_no_activation_is_named_unconfirmed(
     )
 
     assert not scene.ran
+    assert result["activated"] is None
     assert any("reported no activation" in w for w in result["warnings"])
 
 

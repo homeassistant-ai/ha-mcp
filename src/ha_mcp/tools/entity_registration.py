@@ -232,11 +232,12 @@ async def activate_scene(
     client: Any, response: dict[str, Any], entity_id: str, *, standalone: bool
 ) -> None:
     """Turn the scene on; raise when standalone, warn after a config write.
-    ``activated`` is None when the call got no answer and may have run."""
+    ``activated`` is None when the scene may or may not have run: the call got no
+    answer, or the scene did not confirm it."""
     activated: bool | None = False
     try:
         warnings = await turn_on_scene(client, entity_id)
-        activated = True
+        activated = None if warnings else True
     except ToolError as exc:
         if standalone:
             raise

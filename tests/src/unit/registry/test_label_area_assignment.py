@@ -9,6 +9,7 @@ and refusal here is Core's.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -103,8 +104,10 @@ async def test_core_refuses_an_unknown_area_before_the_label_is_created(
     component_core_client: HomeAssistantClient,
     area_registry: ar.AreaRegistry,
     label_registry: lr.LabelRegistry,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A typo leaves no half-done label behind, and every one is named."""
+    """A typo leaves no half-done label behind, and every one is named. It is no
+    fault of the component, so the log has no warning about one."""
     await set_up_call_action(hass)
     kitchen = area_registry.async_create("Kitchen")
 
@@ -119,6 +122,12 @@ async def test_core_refuses_an_unknown_area_before_the_label_is_created(
     assert [p["context"]["area_id"] for p in error["problems"]] == [
         "ghost_room",
         "phantom",
+    ]
+    assert not [
+        r
+        for r in caplog.records
+        if r.name.startswith("custom_components.ha_mcp_tools")
+        and r.levelno >= logging.WARNING
     ]
     assert not label_registry.labels
 
