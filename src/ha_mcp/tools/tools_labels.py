@@ -77,7 +77,7 @@ class LabelTools:
         Raises ToolError (SERVICE_CALL_FAILED) if the list call fails or returns
         an unexpected non-list envelope — a degraded response must not collapse
         to an empty registry, or callers would confidently report a real label
-        as missing (mirrors ``backup_manager._require_list``).
+        as missing (mirrors ``backup_ha_io.require_list``).
         """
         result = await registry_list_reply(self._client, "label")
         if not result.get("success"):

@@ -21,8 +21,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from .backup_entity_ids import _manager, restore_registry_icon, with_registry_icon
-from .backup_helper_target import stored_target
+from .backup_entity_ids import (
+    restore_registry_icon,
+    with_registry_icon,
+    without_unrecorded_icon,
+)
+from .backup_ha_io import entity_registry_rows, require_list, ws_send
+from .backup_helper_target import (
+    stored_live_target,
+    stored_safety_target,
+    stored_target,
+    update_payload,
+)
+from .backup_manager import DomainHandler
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError
 from .tools.zone_home import (
@@ -37,13 +48,10 @@ async def fetch_zone(client: Any, zone_id: str) -> Any:
     resolved by ``stored_target``: a bare id is a storage id, and only
     ``zone.<name>`` is the entity_id of a zone's registry entry, which also
     finds a renamed zone."""
-    bm = _manager()
-    zones = bm._require_list(
-        await bm._ws_send(client, {"type": "zone/list"}), "zone/list"
-    )
+    zones = require_list(await ws_send(client, {"type": "zone/list"}), "zone/list")
     stored = {str(zone.get("id")): zone for zone in zones}
     storage_id, _ = stored_target(
-        "zone", zone_id, stored, await bm._entity_registry_rows(client)
+        "zone", zone_id, stored, await entity_registry_rows(client)
     )
     zone = stored.get(storage_id) if storage_id else None
     if zone is None and is_home_zone_id(zone_id):
@@ -66,15 +74,12 @@ async def _recreate(client: Any, payload: dict[str, Any]) -> dict[str, Any]:
     it is; Core allows identical zones, so ``restore_zone`` names it in a
     warning. Any other zone, even one with the same name, is not touched.
     """
-    bm = _manager()
     fields = {k: v for k, v in payload.items() if k not in ("type", "zone_id")}
-    zones = bm._require_list(
-        await bm._ws_send(client, {"type": "zone/list"}), "zone/list"
-    )
+    zones = require_list(await ws_send(client, {"type": "zone/list"}), "zone/list")
     restored = next((z for z in zones if _without(z, "id") == fields), None)
     if restored is not None:
         return {**restored, "restore_mode": "already_recreated"}
-    created = await bm._ws_send(client, {**fields, "type": "zone/create"})
+    created = await ws_send(client, {**fields, "type": "zone/create"})
     return {**created, "restore_mode": "recreated"}
 
 
@@ -88,18 +93,15 @@ async def restore_zone(client: Any, zone_id: str, payload: dict[str, Any]) -> An
     zone created since the removal can hold the freed id; the update then
     writes it, after the restore's safety backup of it.
     """
-    bm = _manager()
     if "home_zone" in payload:
         warned = await yaml_settings_warning(client)
-        await bm._ws_send(
-            client, {"type": "config/core/update", **payload["home_zone"]}
-        )
+        await ws_send(client, {"type": "config/core/update", **payload["home_zone"]})
         home: dict[str, Any] = payload["home_zone"]
         return {**home, "warnings": warned} if warned else home
     recorded = "registry_icon" in payload
     registry_icon = payload.pop("registry_icon", None)
     try:
-        result = await bm._ws_send(client, dict(payload))
+        result = await ws_send(client, dict(payload))
     except HomeAssistantCommandError as err:
         if err.code != "not_found":
             raise
@@ -128,3 +130,37 @@ async def restore_zone(client: Any, zone_id: str, payload: dict[str, Any]) -> An
     if recorded:
         warnings += await restore_registry_icon(client, "zone", zone_id, registry_icon)
     return {**result, "warnings": warnings} if warnings else result
+
+
+def _holds_home_zone(config: Any) -> bool:
+    """Whether a snapshot holds the home zone of the general settings. It can
+    be filed under ``home``, an id a stored zone named Home may take later, so
+    its target is always ``zone.home``."""
+    return isinstance(config, dict) and "home_zone" in config
+
+
+async def _restore(client: Any, entity_id: str, config: Any) -> Any:
+    payload = update_payload("zone", entity_id, config)
+    return await restore_zone(client, payload["zone_id"], payload)
+
+
+async def _safety_target(client: Any, entity_id: str, config: Any) -> str | None:
+    if _holds_home_zone(config):
+        return HOME_ZONE
+    return await stored_safety_target("zone", client, entity_id, config)
+
+
+async def _live_target(client: Any, entity_id: str, config: Any) -> str | None:
+    if _holds_home_zone(config):
+        return HOME_ZONE
+    return await stored_live_target("zone", client, entity_id, config)
+
+
+HANDLER = DomainHandler(
+    "zone",
+    fetch_zone,
+    _restore,
+    safety_target=_safety_target,
+    live_target=_live_target,
+    compare=without_unrecorded_icon,
+)

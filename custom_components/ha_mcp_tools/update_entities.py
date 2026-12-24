@@ -86,14 +86,26 @@ def update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    return update_entities(hass, msg)
+    """The update states and, with ``page``, the Updates page made of the same
+    states (``updates_page``)."""
+    from homeassistant.components.update import DOMAIN
+
+    from .updates_page import updates_page
+
+    # No await between the two reads: the page is of the states listed.
+    states = hass.states.async_all(DOMAIN)
+    reply = update_entities(hass, msg)
+    if msg.get("page"):
+        reply["page"] = await updates_page(hass, states)
+    return reply
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="update_entities",
         schema={
-            vol.Optional("entity_id"): str,
+            vol.Exclusive("entity_id", "scope"): str,
+            vol.Exclusive("page", "scope"): bool,
         },
         handler=_update_entities,
     ),

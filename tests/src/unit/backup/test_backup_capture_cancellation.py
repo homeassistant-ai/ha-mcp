@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 
+from .._backup_core import replace_in_handler
 from .._template_helper_core import (
     create_template_sensor,
     set_template_state,
@@ -100,7 +101,7 @@ async def test_cancelled_capture_waits_for_writer_before_next_safety_capture(
     handler = manager.handler_for(DOMAIN)
     assert handler is not None
     restore = AsyncMock(wraps=handler.restore)
-    manager.register(bm.DomainHandler(DOMAIN, handler.fetch, restore))
+    replace_in_handler(manager, DOMAIN, restore=restore)
     first_reserved, second_reserved, release_writer = _hold_first_write(
         monkeypatch, manager.backup_dir, fails=worker_fails
     )

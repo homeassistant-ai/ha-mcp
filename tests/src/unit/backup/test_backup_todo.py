@@ -20,8 +20,6 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
-from ha_mcp.backup_helper_target import note_no_safety_backup
-from ha_mcp.backup_helper_target import safety_target as restore_safety_target
 from ha_mcp.backup_todo import (
     TodoListNotLoaded,
     current_key,
@@ -499,9 +497,7 @@ async def test_a_safety_backup_follows_the_item_by_its_uid(
     uid = await add_item(hass, "Pay")
     await write_item(hass, "update_item", uid, rename="Paid")
 
-    target = await restore_safety_target(
-        core_client, "todo_item", f"{LIST}::Pay", {"uid": uid}
-    )
+    target = await safety_target(core_client, f"{LIST}::Pay", {"uid": uid})
 
     assert target == f"{LIST}::{uid}"
 
@@ -583,10 +579,17 @@ async def test_a_diff_ignores_the_completed_time_an_older_snapshot_stored(
     assert result["unchanged"] is True
 
 
-async def test_the_warning_for_a_removed_item_names_its_summary() -> None:
-    outcome: dict[str, object] = {}
-    note_no_safety_backup(outcome, "todo_item", None, {"uid": "2", "summary": "Pay"})
-    assert outcome["warnings"] == [
+async def test_the_warning_for_a_removed_item_names_its_summary(
+    hass: HomeAssistant, snapshot_manager: bm.BackupManager, tasks: MockConfigEntry
+) -> None:
+    uid = await add_item(hass, "Pay")
+    path = await snapshot_manager.maybe_snapshot("todo_item", f"{LIST}::{uid}")
+    assert path is not None
+    await write_item(hass, "remove_item", uid)
+
+    result = await snapshot_manager.restore_snapshot(path.name)
+
+    assert result["warnings"] == [
         (
             "No safety backup was taken: todo_item Pay no longer exists, "
             "so this restore overwrites none of its state."

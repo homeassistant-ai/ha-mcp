@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
@@ -121,6 +122,21 @@ def handler_for(manager: bm.BackupManager, domain: str) -> bm.DomainHandler:
     handler = manager.handler_for(domain)
     assert handler is not None
     return handler
+
+
+def replace_in_handler(manager: bm.BackupManager, domain: str, **parts: Any) -> None:
+    """Replace parts of ``domain``'s handler, for its captures and for its stored
+    snapshots alike; the domain keeps its other rules."""
+    real = handler_for(manager, domain)
+
+    async def for_snapshot(
+        handler: bm.DomainHandler, client: HomeAssistantClient
+    ) -> bm.DomainHandler:
+        if real.for_snapshot is not None:
+            handler = await real.for_snapshot(handler, client)
+        return replace(handler, **parts)
+
+    manager.register(replace(real, **{**parts, "for_snapshot": for_snapshot}))
 
 
 async def manage_backup(client: HomeAssistantClient, **arguments: Any) -> Any:

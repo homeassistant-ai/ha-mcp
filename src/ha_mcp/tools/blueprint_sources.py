@@ -38,6 +38,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml  # type: ignore[import-untyped]
 
+from ..backup_files import fetch_file
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
@@ -249,10 +250,8 @@ async def _via_tools_entry(client: Any, domain: str, path: str) -> str | None:
     at all. None of those is a fault of the blueprint being asked for, so the
     catch is deliberately broad and only ever costs one debug line.
     """
-    from ..backup_manager import _fetch_file
-
     try:
-        content = await _fetch_file(client, f"blueprints/{domain}/{path}")
+        content = await fetch_file(client, f"blueprints/{domain}/{path}")
     except Exception as exc:  # noqa: BLE001
         logger.debug(
             "File & YAML Tools read of blueprint %r unavailable (%r)", path, exc

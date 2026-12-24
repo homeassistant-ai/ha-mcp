@@ -92,10 +92,8 @@ def parse_extra_yaml_write_keys(settings: Settings) -> list[str]:
     would mean a second copy to keep in lockstep for no gain: a denied key sent
     on the wire is dropped there anyway.
 
-    Lives in this module rather than next to the YAML tool because the backup
-    restore path needs it too, and ``backup_manager`` importing a ``tools_*``
-    module would add an import edge that binds ``tools_yaml_config``'s
-    module-level names at restore time.
+    Lives in this module rather than next to the YAML tool because the restore
+    of a YAML backup (``backup_yaml``) needs it too.
     """
     # Direct attribute access, matching ``_disabled_packages_keys``: a future
     # rename must raise loudly rather than silently return an empty list,

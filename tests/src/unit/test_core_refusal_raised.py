@@ -12,8 +12,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from homeassistant.components.websocket_api.const import ERR_NOT_FOUND
+from homeassistant.components.websocket_api.const import (
+    ERR_NOT_FOUND,
+    ERR_UNKNOWN_COMMAND,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceNotFound
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -26,7 +30,12 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client_error_responses import core_error_code, create_client_error_response
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools import tools_resources
-from ha_mcp.tools.helpers import read_or_warn, ws_failure_code
+from ha_mcp.tools.helpers import (
+    core_refusal_fields,
+    raise_core_refusal,
+    read_or_warn,
+    ws_failure_code,
+)
 from ha_mcp.tools.tools_resources import ResourceTools
 
 from ._tool_errors import error_body
@@ -338,3 +347,34 @@ async def test_a_render_error_raises_as_a_refusal_coded_template_error(
 
     assert refused.value.code == "template_error"
     assert "division by zero" in str(refused.value)
+
+
+async def test_a_raised_refusal_carries_cores_code_and_translation_fields(
+    core_client: HomeAssistantClient,
+) -> None:
+    """The frontend localizes a refusal from its translation key, domain and
+    placeholders; the message alone is English."""
+    reply = await core_client.send_websocket_message(
+        {"type": "call_service", "domain": "no_such_domain", "service": "act"}
+    )
+    core = ServiceNotFound("no_such_domain", "act")
+
+    with pytest.raises(ToolError) as exc_info:
+        raise_core_refusal("The call failed", reply, context={"asked": "act"})
+
+    body = error_body(exc_info)
+    assert body["asked"] == "act"
+    assert {key: body[key] for key in core_refusal_fields(reply)} == {
+        "ha_error_code": ERR_NOT_FOUND,
+        "translation_key": core.translation_key,
+        "translation_domain": core.translation_domain,
+        "translation_placeholders": core.translation_placeholders,
+    }
+
+
+async def test_a_refusal_without_translation_fields_carries_only_the_code(
+    core_client: HomeAssistantClient,
+) -> None:
+    reply = await core_client.send_websocket_message({"type": "no_such/command"})
+
+    assert core_refusal_fields(reply) == {"ha_error_code": ERR_UNKNOWN_COMMAND}

@@ -176,3 +176,31 @@ class TestBackupRestoreDiagnostics:
         assert "sensor.occupied is already in use" in message
         assert "Safety backup:" in message
         assert probe(result, "injected") == "0"
+
+    def test_a_recreated_subentry_is_named_by_its_new_id(
+        self, settings_script: str
+    ) -> None:
+        """Its entry is not new, so naming that one as recreated would mislead."""
+        outcome = {
+            "apply_status": "applied",
+            "verification_status": "matched",
+            "restore_mode": "recreated",
+            "entry_id": "e1",
+            "subentry_id": "s2",
+            "entity_id": "e1/s2",
+            "result": {"entry_id": "e1", "subentry_id": "s2"},
+        }
+        result = run_script(
+            settings_script,
+            initial_html=MIN_DOM,
+            fetch_map=DEFAULT_FETCHES,
+            settle_ms=300,
+            invoke=(
+                "document.body.setAttribute('data-message', "
+                f"backupRestoreOutcomeMessage({json.dumps(outcome)}));"
+            ),
+        )
+        _assert_clean_init(result)
+        message = probe(result, "message") or ""
+        assert "Recreated subentry: e1/s2" in message
+        assert "config entry" not in message

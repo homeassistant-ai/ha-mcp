@@ -55,8 +55,8 @@ def _has_valid_shape(
 ) -> bool:
     """True if every requested slice in ``result`` is its expected list/dict shape.
 
-    Mirrors the legacy path's ``_require_list``-style guard
-    (``backup_manager.py``) but never raises; the caller reports an unexpected
+    Mirrors the legacy path's ``require_list``-style guard
+    (``backup_ha_io.py``) but never raises; the caller reports an unexpected
     shape as the component's failure. A requested slice missing from ``result``
     entirely counts as a mismatch too: the contract is that a requested kind
     is always present (empty list, never absent) when the component answers.

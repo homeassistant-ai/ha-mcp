@@ -24,6 +24,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
 
+from .._backup_core import replace_in_handler
 from .._template_helper_core import create_template_sensor
 from ._template_backup_core import real_snapshot
 
@@ -102,7 +103,7 @@ def hold_restore(manager: bm.BackupManager) -> HeldRestore:
         await held.release.wait()
         return await handler.restore(client, entity_id, config)
 
-    manager.register(dataclasses.replace(handler, restore=restore))
+    replace_in_handler(manager, DOMAIN, restore=restore)
     return held
 
 

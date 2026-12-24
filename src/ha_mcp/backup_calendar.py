@@ -10,8 +10,10 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .backup_entity_ids import _manager
+from .backup_ha_io import require_list, rest_post, ws_send
+from .backup_manager import DomainHandler
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
+from .config import get_global_settings
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +46,7 @@ async def _find_calendar_event(
         if getattr(err, "status_code", None) == 404:
             return None
         raise
-    for event in _manager()._require_list(events, f"/calendars/{cal}"):
+    for event in require_list(events, f"/calendars/{cal}"):
         if not isinstance(event, dict) or event.get("uid") != uid:
             continue
         if recurrence_id is not None and event.get("recurrence_id") != recurrence_id:
@@ -71,12 +73,10 @@ async def _locate_calendar_event(
     Out-of-window events and cancelled ones Local Calendar hides also read as None.
     """
     try:
-        from .config import get_global_settings
-
         days = int(
             getattr(get_global_settings(), "auto_backup_calendar_lookahead_days", 7)
         )
-    except AttributeError, ImportError, ValueError, TypeError:
+    except AttributeError, ValueError, TypeError:
         days = 7
     days = max(1, min(365, days))
     now = datetime.now(UTC)
@@ -185,7 +185,7 @@ async def _restored_copy(
         if getattr(err, "status_code", None) == 404:
             return None
         raise
-    for found in _manager()._require_list(events, f"/calendars/{cal}"):
+    for found in require_list(events, f"/calendars/{cal}"):
         if (
             isinstance(found, dict)
             and _same_bound(_calendar_bound(found.get("start")), start)
@@ -217,7 +217,7 @@ async def _recreate_calendar_event(
     for key in ("description", "location"):
         if event.get(key):
             data[key] = event[key]
-    return await _manager()._rest_post(client, "services/calendar/create_event", data)
+    return await rest_post(client, "services/calendar/create_event", data)
 
 
 async def _restore_calendar_event(client: Any, entity_id: str, config: Any) -> Any:
@@ -255,7 +255,7 @@ async def _restore_calendar_event(client: Any, entity_id: str, config: Any) -> A
     if recurrence_id:
         message["recurrence_id"] = recurrence_id
     try:
-        return await _manager()._ws_send(client, message)
+        return await ws_send(client, message)
     except HomeAssistantCommandError as err:
         unsupported = err.code == "not_supported"
         # Local Calendar reports a missing event as a generic ``failed``, so
@@ -281,3 +281,8 @@ async def _restore_calendar_event(client: Any, entity_id: str, config: Any) -> A
             err,
         )
     return await _recreate_calendar_event(client, cal, event, start, end)
+
+
+HANDLER = DomainHandler(
+    "calendar_event", _fetch_calendar_event, _restore_calendar_event
+)

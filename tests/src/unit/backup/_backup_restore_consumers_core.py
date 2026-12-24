@@ -29,7 +29,7 @@ from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
-from .._backup_core import HEADER, manage_backup
+from .._backup_core import HEADER, manage_backup, replace_in_handler
 from .._template_helper_core import create_template_sensor, set_template_state
 from ._backup_restore_helpers import run_restore, settings_handlers
 
@@ -122,13 +122,11 @@ def restore_fails_with(
 ) -> None:
     """Make the restore of ``domain`` end in ``error``, once its safety
     snapshot is taken. Its read of Home Assistant stays the real one."""
-    real = manager.handler_for(domain)
-    assert real is not None
 
     async def restore(client: Any, entity_id: str, config: Any) -> Any:
         raise error
 
-    manager.register(bm.DomainHandler(domain, real.fetch, restore))
+    replace_in_handler(manager, domain, restore=restore)
 
 
 class FlowSpies(NamedTuple):
