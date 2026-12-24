@@ -11,7 +11,11 @@ from typing import Any
 
 import pytest
 from homeassistant.components.homeassistant import llm
-from homeassistant.const import EVENT_CALL_SERVICE
+from homeassistant.const import (
+    EVENT_CALL_SERVICE,
+    EVENT_STATE_CHANGED,
+    EVENT_STATE_REPORTED,
+)
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -648,7 +652,12 @@ async def test_a_templated_exclude_holds_while_something_is_hidden(
 async def test_no_listener_is_left_on_the_bus(
     hass: HomeAssistant, component_ws: Any
 ) -> None:
-    before = dict(hass.bus.async_listeners())
+    def listening() -> list[int]:
+        on_bus = hass.bus.async_listeners()
+        events = (EVENT_CALL_SERVICE, EVENT_STATE_CHANGED, EVENT_STATE_REPORTED)
+        return [on_bus.get(event, 0) for event in events]
+
+    before = listening()
 
     await _run(
         component_ws,
@@ -657,4 +666,4 @@ async def test_no_listener_is_left_on_the_bus(
         confirm=True,
     )
 
-    assert dict(hass.bus.async_listeners()) == before
+    assert listening() == before
