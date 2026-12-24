@@ -86,31 +86,43 @@ configuration:
       vypnuto. K projevům změn je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: 'Odstraňuje citlivé údaje (secrets) z odpovědí nástrojů dříve, než
-      se dostanou k asistentovi AI. Tyto údaje jsou nahrazeny zástupným znakem pro
-      nastaveno/prázdno (aby bylo možné odpovídat na otázku „je toto pověření nakonfigurováno?“):
-      volby aplikace (doplňku) a pole integrací označená jako hesla, soukromé klíče
-      ve volbách aplikace, níže uvedené názvy voleb aplikace, ID webhooků a šifrovací
-      klíč zálohy Home Assistant. Když Supervisor odmítne volby aplikace, jeho zpráva
-      cituje všechny z nich; jsou nahrazeny jako celek, včetně voleb, které nejsou
-      tajné. Žádné jiné tajemství není detekováno. Možnosti integrace, které nejsou
-      tajné, lze nahradit také, s varováním v odpovědi, pokud nelze předem přečíst
-      formulář, který označuje pole pro hesla. Heslo nebo klíč takto skrytý je rovněž
-      odstraněn z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se
-      přeskočí, protože nahrazování malých fragmentů by poškodilo nesouvisející výstup).
-      Nástroje pro přímý přístup k souborům nemusí důsledně respektovat možnost "Redigovat
-      tajemství" nebo viditelnost entit, protože jsou považovány za nástroje typu
-      nouzového východu. Čtení souborů vrací text souboru tak, jak je uložen, včetně
-      ID webhooků, mínus hesla a klíče, které server již skryl. Ve výchozím nastavení
-      vypnuto.'
+    description: 'Skrývá tajné údaje z odpovědí nástrojů předtím, než dorazí k AI
+      asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku
+      „je toto pověření nakonfigurováno?“ lze odpovědět): možnosti doplňků (add-on)
+      a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, níže
+      uvedené názvy, ID webhooků, šifrovací klíč zálohy Home Assistant a výchozí kód
+      zámku nebo alarmu. Když Supervisor odmítne možnosti doplňku, jeho zpráva cituje
+      všechny z nich; jsou nahrazeny jako celek, včetně necitlivých možností. Žádné
+      jiné tajné údaje nejsou detekovány. Tyto údaje jsou skryty vždy, když je toto
+      nastavení zapnuté; níže uvedený seznam je pouze doplňuje. Možnosti integrace,
+      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
+      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
+      skrytý tímto způsobem (nikoliv však ID webhooku nebo kód) je rovněž odstraněn
+      z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se přeskočí,
+      protože nahrazování malých fragmentů by poškodilo nesouvisející výstup. Nástroje
+      pro přímý přístup k souborům nemusí důsledně dodržovat „Redigovat tajemství“
+      nebo viditelnost entit, protože jsou považovány za nástroje záchranného typu.
+      Čtení souboru vrátí text souboru v uloženém stavu, včetně ID webhooků, mínus
+      hesla a klíče, které server již skryl. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
-    name: Další klíče možností aplikace k utajení
-    description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako
-      pole pro hesla, pro aplikace, jejichž schéma ukládá tajný údaj jako prostý text
-      (například backup_password). Názvy oddělte čárkami nebo novými řádky. Název
-      platí pro každou aplikaci; zápisem app_slug:name jej omezíte na jednu aplikaci.
-      Pojmenování skupiny možností zahrnuje každou možnost v ní. Používá se pouze
-      tehdy, když je zapnuto „Redigovat tajemství“. Ve výchozím nastavení prázdné.
+    name: Další názvy k utajení
+    description: 'Názvy k utajení oddělené čárkami nebo novými řádky. Název je možnost
+      doplňku (add-on), která se má skrýt jako pole hesla, pro doplňky, jejichž schéma
+      ukládá tajný údaj jako prostý text (například backup_password), a také pole
+      jakékoli odpovědi nástroje (například access_token). Napište app:name pouze
+      pro možnosti doplňků, app_slug:name pro jeden doplněk nebo entity_id:name (například
+      camera.front_door:access_token) pro jednu entitu: to platí tam, kde odpověď
+      obsahuje pole uvnitř záznamu dané entitě, přičemž odpověď, která jej obsahuje
+      v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná hodnota
+      v jiném poli, jako je token v entity_picture kamery, zůstává čitelná, pokud
+      toto pole není také uvedeno. Pole uvnitř textu, jako je obsah souboru YAML,
+      se neshoduje. Dokud seznam uvádí pole, zápis, který odešle zpět značku utajení,
+      je odmítnut, takže utajená hodnota se nikdy neuloží přes skutečnou; chcete-li
+      pole napsat, odeberte jej ze seznamu a přečtěte jej znovu. Pojmenování skupiny
+      možností pokrývá každou možnost v ní. Tento seznam pouze doplňuje vestavěná
+      utajení, která zde nelze vypnout. Skrývá pouze tehdy, když je zapnuto Redigovat
+      tajemství; odmítnutí takového zápisu platí vždy, když je pole uvedeno. Ve výchozím
+      nastavení prázdné.'
   legacy_component_fallback:
     name: Záložní řešení pro starší komponentu
     description: Použít omezené funkce dostupné bez ha_mcp_tools, pokud komponenta
@@ -283,12 +295,13 @@ configuration:
       provádí v uživatelském rozhraní nastavení webu, zůstávají k dispozici.
   backup_read_only:
     name: Nastavit správu záloh jako jen pro čtení
-    description: Umožnit asistentům AI vypisovat, zobrazovat a porovnávat zálohy úprav
-      a vypisovat úplné zálohy HA, když jsou povoleny akce se zálohami. Blokuje ruční
-      vytváření záloh, obnovení (včetně obnovení úprav) a mazání, včetně odpovídajících
-      zálohovacích služeb a příkazů v ha_call_service. Automatické zálohy před úpravami
-      pokračují. Akce se zálohami, které uživatel provádí v uživatelském rozhraní
-      nastavení webu, zůstávají k dispozici.
+    description: Umožnit AI asistentům zobrazovat seznam, prohlížet a provádět diff
+      úprav záloh a zobrazovat seznam úplných snapshotů HA, když jsou povoleny akce
+      snapshotů. Blokovat ruční vytváření, obnovení (včetně obnovení úprav), mazání
+      záloh a změny nastavení záloh v Home Assistant, včetně odpovídajících služeb
+      zálohování a příkazů v ha_call_service. Automatické zálohy před úpravami pokračují.
+      Akce zálohování, které uživatel provádí v uživatelském rozhraní nastavení webu,
+      zůstávají k dispozici.
   enable_settings_transfer_actions:
     name: Povolit ha_manage_backup exportovat a importovat nastavení
     description: Umožnit AI asistentům stáhnout soubor nastavení tohoto serveru a
@@ -302,10 +315,12 @@ configuration:
       nastavení.
   enable_snapshot_delete:
     name: Povolit smazání snímků
-    description: Umožnit ha_manage_backup mazat úplné zálohy Home Assistant. Záloha
-      může být poslední záchranou po chybné změně, proto ji musí uživatel zapnout.
-      Plánované zálohy, nejnovější záloha a zálohy mladší než minimální stáří zůstávají
-      chráněny.
+    description: Umožnit nástroji ha_manage_backup mazat úplné snapshoty Home Assistant.
+      Snapshot může být poslední záchranou po chybné změně, proto to musí uživatel
+      povolit. Plánované zálohy, nejnovější snapshot a snapshoty mladší než minimální
+      věk zůstávají chráněny. To také umožňuje změnit, kolik záloh Home Assistant
+      uchovává nebo po jakou dobu; Home Assistant smaže ty, které se již neuchovávají,
+      včetně plánovaných záloh.
   snapshot_delete_min_age_days:
     name: Minimální stáří snímku pro smazání (dny)
     description: Jak stará musí být záloha ve dnech, než ji bude možné smazat. Hodnota

@@ -78,29 +78,42 @@ configuration:
   redact_secrets:
     name: Redigera hemligheter
     description: 'Döljer hemligheter från verktygssvar innan de når AI-assistenten.
-      Dessa ersätts med en markör för satt/tom (så att "är denna autentiseringsuppgift
-      konfigurerad?" kan besvaras): appalternativ (tilläggsalternativ) och integrationsfält
-      märkta som lösenord, privata nycklar i appalternativ, de appoptionsnamn som
-      listas nedan, webhook-id:n och Home Assistant-säkerhetskopians krypteringsnyckel.
-      När Supervisor vägrar ett apps alternativ citerar meddelandet alla; de ersätts
-      som helhet, inklusive alternativ som inte är hemligheter. Inga andra hemligheter
-      upptäcks. Integrationsalternativ som inte är hemligheter kan också ersättas,
-      med en varning i svaret, när formuläret som märker lösenordsfälten inte kan
-      läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt tas också
-      bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över,
-      eftersom ersättning av små fragment skulle förstöra orelaterad utdata). Verktyg
-      för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller entitetssynlighet
-      konsekvent, eftersom de anses vara verktyg av typen flyktväg. En filläsning
-      returnerar filltext som den är lagrad, inklusive webhook-id:n, minus de lösenord
-      och nycklar som servern redan har döljt. Av som standard.'
+      Dessa ersätts med en markör för satt/tomt (så att "är den här inloggningsuppgiften
+      konfigurerad?" kan besvaras): app-alternativ (tillägg) och integrationsfält
+      som markerats som lösenord, privata nycklar i app-alternativ, namnen som listas
+      nedan, webhook-id:n, krypteringsnyckeln för Home Assistant-säkerhetskopior samt
+      standardkoden för ett lås eller larmpanel. När Supervisor vägrar ett apps alternativ
+      citerar meddelandet alla; de ersätts som helhet, inklusive alternativ som inte
+      är hemligheter. Inga andra hemligheter detekteras. Dessa döljs alltid när den
+      här inställningen är på; listan nedan lägger bara till fler. Integrationsalternativ
+      som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret
+      som markerar lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en
+      nyckel som döljs på detta sätt, även om det inte är ett webhook-id eller en
+      kod, tas också bort från alla senare verktygssvar (värden kortare än 6 tecken
+      hoppas över, eftersom utbyte av små fragment skulle skada orelaterad utdata).
+      Verktyg för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller
+      entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen räddningsväg.
+      En filläsning returnerar filtext som den är lagrad, inklusive webhook-id:n,
+      minus de lösenord och nycklar som servern redan har dolt. Av som standard.'
   redact_app_option_keys:
-    name: Extra appalternativnycklar att dölja
-    description: Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar
-      vars schema lagrar en hemlighet som klartext (till exempel backup_password).
-      Separera namn med kommatecken eller nya rader. Ett namn gäller för varje app;
-      skriv app_slug:name för att begränsa det till en app. Att namnge en alternativgrupp
-      täcker varje alternativ i den. Används endast när "Redigera hemligheter" är
-      aktiverat. Tom som standard.
+    name: Extra namn att dölja
+    description: 'Namn som ska döljas, separerade med kommatecken eller nya rader.
+      Ett namn är ett app-alternativ (tillägg) som ska döljas som ett lösenordsfält,
+      för appar vars schema lagrar en hemlighet som ren text (till exempel backup_password),
+      och även ett fält i ett verktygssvar (till exempel access_token). Skriv app:name
+      endast för app-alternativ, app_slug:name för en app, eller entity_id:name (till
+      exempel camera.front_door:access_token) för en entitet: det gäller där ett svar
+      innehåller fältet i entitetens egna post, och ett svar som innehåller det i
+      en annan form behåller det. Endast det listade fältet ersätts: samma värde i
+      ett annat fält, till exempel token i en kameras entity_picture, förblir läsbart
+      om inte det fältet också listas. Ett fält inuti text, till exempel innehållet
+      i en YAML-fil, matchas inte. Medan listan namnger ett fält vägras en skrivning
+      som skickar tillbaka en döljningsmarkör, så ett dolt värde sparas aldrig över
+      det verkliga; för att skriva fältet, ta bort det från listan och läs det igen.
+      Att namnge en alternativgrupp täcker varje alternativ i den. Denna lista lägger
+      bara till de inbyggda döljningarna, som inte kan stängas av här. Döljer endast
+      medan Redigera hemligheter är på; vägran av en sådan skrivning gäller när som
+      helst ett fält listas. Tom som standard.'
   legacy_component_fallback:
     name: Återgång till äldre komponent
     description: Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools
@@ -168,13 +181,14 @@ configuration:
       i webbinställningarnas gränssnitt förblir tillgängliga.
   backup_read_only:
     name: Gör säkerhetskopieringshanteringen skrivskyddad
-    description: Tillåt AI-assistenter att lista, visa och göra diff på redigeringssäkerhetskopior,
-      samt lista fullständiga HA-ögonblicksbilder när ögonblicksbildsåtgärder är aktiverade.
-      Blockera manuell skapande, återställning (inklusive redigeringsåterställningar)
-      och borttagning av säkerhetskopior, inklusive motsvarande säkerhetskopieringstjänster
+    description: Tillåt AI-assistenter att lista, visa och jämföra (diff) redigera
+      säkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när åtgärder för
+      ögonblicksbilder är aktiverade. Blockera manuell skapande av säkerhetskopior,
+      återställning (inklusive redigeringsåterställningar), borttagning och ändringar
+      av Home Assistants säkerhetskopieringsinställningar, inklusive motsvarande säkerhetskopieringstjänster
       och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering
-      fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbinställningarnas
-      gränssnitt förblir tillgängliga.
+      fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbgränssnittet
+      för inställningar förblir tillgängliga.
   enable_settings_transfer_actions:
     name: Tillåt ha_manage_backup att exportera och importera inställningar
     description: Tillåt AI-assistenter att ladda ner denna servers inställningsfil
@@ -188,10 +202,13 @@ configuration:
       importerat en.
   enable_snapshot_delete:
     name: Tillåt borttagning av ögonblicksbilder
-    description: Tillåt ha_manage_backup att ta bort fullständiga Home Assistant-ögonblicksbilder.
-      En ögonblicksbild kan vara den sista utvägen efter en felaktig ändring, så en
-      person måste aktivera detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden
-      och ögonblicksbilder som är yngre än minimiåldern förblir skyddade.
+    description: Tillåt ha_manage_backup att radera fullständiga Home Assistant-ögonblicksbilder.
+      En ögonblicksbild kan vara den sista utvägen efter en misstagen ändring, så
+      en person måste slå på detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden
+      och ögonblicksbilder som är yngre än minimiåldern förblir skyddade. Detta tillåter
+      också att ändra hur många säkerhetskopior Home Assistant behåller, eller hur
+      länge; Home Assistant raderar de som inte längre behålls, inklusive schemalagda
+      säkerhetskopior.
   snapshot_delete_min_age_days:
     name: Minsta ålder för ögonblicksbild att ta bort (dagar)
     description: Hur gammal en ögonblicksbild måste vara, i dagar, innan den kan tas

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "읽기 전용 모드",
     "features.read_only_mode.help": "모든 쓰기 도구를 끄고, 도구가 쓰기 또는 파괴적 호출을 하지 못하게 합니다. 읽기와 쓰기가 섞인 도구(백업, 앱(애드온), 에너지 환경설정, 음성 파이프라인, 활성화된 경우 코드 모드)는 쓰기 작업만 차단된 채 계속 사용할 수 있습니다. 웹 UI [%key:tabs.tools%] 탭의 토글과 같은 설정입니다. 기본값은 꺼짐입니다. 적용하려면 다시 시작해야 합니다.",
     "features.redact_secrets.label": "비밀 정보 가리기",
-    "features.redact_secrets.help": "AI 어시스턴트에 도달하기 전에 도구 응답에서 보안 정보를 가립니다. 이는 설정됨/비어 있음 마커로 대체됩니다(\"이 자격 증명이 설정되어 있습니까?\"라는 질문에 답할 수 있도록 유지됨). 비밀번호로 표시된 앱(애드온) 옵션 및 통합 필드, 앱 옵션의 비공개 키, 아래에 나열된 앱 옵션 이름, 웹훅 ID 및 Home Assistant 백업 암호화 키가 여기에 해당합니다. Supervisor가 앱의 옵션을 거부할 때 해당 메시지는 모든 옵션을 인용하며, 비밀이 아닌 옵션을 포함하여 전체가 대체됩니다. 다른 보안 정보는 감지되지 않습니다. 비밀번호 필드를 표시하는 양식을 미리 읽을 수 없는 경우, 비밀이 아닌 통합 옵션도 응답에 경고와 함께 대체될 수 있습니다. 이런 방식으로 가려진 비밀번호나 키는 이후의 모든 도구 응답에서도 제거됩니다(작은 조각을 대체하면 관련 없는 출력이 손상될 수 있으므로 6자 미만의 값은 건너뜁니다). 직접 파일 접근 도구는 탈출구(escape-hatch) 스타일의 도구로 취급되므로 \"[%key:features.redact_secrets.label%]\" 또는 엔티티 가시성을 일관되게 준수하지 않을 수 있습니다. 파일을 읽으면 서버가 이미 가린 비밀번호와 키를 제외하고 저장된 그대로의 파일 텍스트(웹훅 ID 포함)가 반환됩니다. 기본값은 꺼짐입니다.",
+    "features.redact_secrets.help": "AI 어시스턴트에 도달하기 전에 도구 응답에서 보안 정보를 가립니다. \"이 자격 증명이 구성되어 있습니까?\" 같은 질문에 답할 수 있도록 설정됨/비어 있음 표시로 대체됩니다. 대상은 앱(add-on) 옵션과 비밀번호로 표시된 연동 필드, 앱 옵션의 개인키, 아래에 나열된 이름, 웹훅 ID, Home Assistant 백업 암호화 키, 도어락 또는 경보 패널의 기본 코드입니다. Supervisor가 앱 옵션을 거부하면 해당 메시지에는 모든 옵션이 인용되며, 비밀이 아닌 옵션을 포함하여 전체가 대체됩니다. 다른 보안 정보는 감지되지 않습니다. 이 설정이 켜져 있는 동안에는 항상 가려지며, 아래 목록은 여기에 추가만 합니다. 비밀번호 필드를 표시하는 양식을 미리 읽을 수 없는 경우, 보안 정보가 아닌 연동 옵션도 응답에 경고와 함께 대체될 수 있습니다. 웹훅 ID나 코드는 아니지만 이런 방식으로 가려진 비밀번호나 키는 이후의 모든 도구 응답에서도 제거됩니다(작은 조각을 대체하면 관련 없는 출력이 손상될 수 있으므로 6자 미만의 값은 건너뜁니다). 직접 파일 액세스 도구는 탈출구(escape-hatch) 스타일의 도구로 간주되므로 \"[%key:features.redact_secrets.label%]\"이나 엔티티 가시성을 일관되게 따르지 않을 수 있습니다. 파일 읽기는 서버가 이미 가린 비밀번호와 키를 제외하고 웹훅 ID를 포함하여 저장된 그대로의 파일 텍스트를 반환합니다. 기본값은 꺼짐입니다.",
     "features.legacy_component_fallback.label": "레거시 컴포넌트 대체(fallback)",
     "features.legacy_component_fallback.help": "컴포넌트가 서버 버전과 일치하지 않거나 명령이 실패할 경우 ha_mcp_tools 없이 사용 가능한 제한된 기능을 사용합니다. 이전 동작을 유지하거나 업데이트할 수 없는 동안 활성화하세요. 시작 중에 도구는 여전히 재시도를 요청합니다. 기본값은 꺼져 있습니다. 외부 서버에만 적용됩니다.",
     "features.enable_mandatory_bps.label": "쓰기 시 모범 사례 스킬 첨부",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "ha_manage_backup이 설정을 내보내고 가져오도록 허용",
     "backup.fields.enable_settings_transfer_actions.help": "[%key:tabs.server%] 탭의 내보내기 및 가져오기 버튼과 마찬가지로, AI 어시스턴트가 ha_manage_backup을 통해 이 서버의 설정 파일을 다운로드하고 가져올 수 있도록 허용합니다. 가져오기를 수행해도 사람 전용 설정은 유지되지만, 보안 정책, 엔티티 가시성 또는 File & YAML Tools 권한을 변경하려면 개발자 도구 보안 정책 액세스 권한도 필요합니다. 또한 파일 내용에 따라 가져오기를 통해 개발자 모드, 도구, 기능이 켜지거나 비밀 정보 마스킹, SSL 인증, IPv6 허용 목록 등의 보호 기능이 꺼질 수 있으므로 AI 어시스턴트가 가져온 후에는 설정을 확인하세요.",
     "backup.fields.backup_read_only.label": "백업 관리 읽기 전용으로 설정",
-    "backup.fields.backup_read_only.help": "AI 어시스턴트가 편집 백업을 나열, 보기 및 비교(diff)하고, 스냅샷 작업이 활성화된 경우 전체 HA 스냅샷을 나열할 수 있도록 허용합니다. ha_call_service의 동등한 백업 서비스 및 명령을 포함하여 수동 백업 생성, 복원(편집 복원 포함) 및 삭제를 차단합니다. 자동 편집 전 백업은 계속 유지됩니다. 웹 설정 UI에서 사람이 수행하는 백업 작업은 계속 사용할 수 있습니다.",
+    "backup.fields.backup_read_only.help": "스냅샷 작업이 활성화된 경우 AI 어시스턴트가 백업을 나열, 보기, 차이점 비교 편집하고 전체 HA 스냅샷을 나열할 수 있도록 허용합니다. 수동 백업 생성, 복원(편집 복원 포함), 삭제 및 ha_call_service의 동등한 백업 서비스와 명령을 포함하여 Home Assistant의 백업 설정 변경을 차단합니다. 자동 편집 전 백업은 계속 유지됩니다. 웹 설정 UI에서 사람이 수행하는 백업 작업은 계속 사용할 수 있습니다.",
     "backup.fields.auto_backup_throttle_minutes.label": "자동 백업 제한 시간(분)",
     "backup.fields.auto_backup_throttle_minutes.help": "자동 백업이 동일한 엔티티를 캡처할 수 있는 주기입니다. 0은 모든 쓰기마다 캡처하고, 0보다 큰 N은 엔티티당 N분마다 최대 하나의 스냅샷을 캡처합니다.",
     "backup.fields.auto_backup_retain_per_entity.label": "자동 백업 보관(엔티티당)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "캘린더 조회 기간(일)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "편집 전 스냅샷을 위해 캘린더 이벤트를 조회할 미래 기간입니다.",
     "backup.fields.enable_snapshot_delete.label": "스냅숏 삭제 허용",
-    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup이 전체 Home Assistant 스냅샷을 삭제할 수 있도록 허용합니다. 실수로 변경한 후 스냅샷이 유일한 복구 방법일 수 있으므로 사용자가 직접 이 기능을 켜야 합니다. 예약된 백업, 최신 스냅샷 및 최소 연령보다 젊은 스냅샷은 계속 보호됩니다.",
+    "backup.fields.enable_snapshot_delete.help": "ha_manage_backup이 전체 Home Assistant 스냅샷을 삭제할 수 있도록 허용합니다. 잘못된 변경 후에 스냅샷이 마지막 복구 수단이 될 수 있으므로 사용자가 직접 이 기능을 켜야 합니다. 예약된 백업, 최신 스냅샷 및 최소 연령보다 젊은 스냅샷은 보호된 상태로 유지됩니다. 이를 통해 Home Assistant가 백업을 유지하는 개수나 기간을 변경할 수도 있으며, Home Assistant는 예약된 백업을 포함하여 더 이상 유지되지 않는 백업을 삭제합니다.",
     "backup.fields.snapshot_delete_min_age_days.label": "삭제 가능한 최소 스냅숏 보관 기간(일)",
     "backup.fields.snapshot_delete_min_age_days.help": "스냅샷을 삭제하기 전에 경과해야 하는 최소 기간(일)입니다. 0은 연령 제한을 끕니다. 최신 스냅샷과 예약된 백업은 계속 보호됩니다.",
     "backup.origins.addon": "Supervisor와 동기화됩니다. 저장 후 다시 시작해야 합니다.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant가 복원 흐름을 중단했습니다.",
     "backup.restore.fields": "필드: {fields}",
     "backup.restore.recreated_entry": "다시 생성된 설정 항목: {entry_id}",
+    "backup.restore.recreated_subentry": "다시 생성된 서브엔티티: {entity_id}",
     "backup.restore.entity_mapping": "엔티티 ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "엔티티 이름 변경을 확인할 수 없습니다: {created} → {target}. 다시 시도하기 전에 새 항목을 검토하세요.",
     "backup.restore.mapping_unavailable": "이 스냅샷에는 엔티티 매핑이 없습니다. 다시 생성된 도우미의 엔티티 ID가 변경되었을 수 있습니다.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "허용할 추가 IPv6 네트워크",
     "advanced.ipv6_allowed_networks.help": "IPv6 클라이언트는 루프백, 링크 로컬, 고유 로컬(fc00::/7) 및 Home Assistant 호스트가 직접 연결된 네트워크와 같은 로컬 네트워크에서만 이 서버의 자체 포트에 접근할 수 있습니다. IPv4는 영향을 받지 않습니다. 쉼표나 줄바꿈으로 구분하여 허용할 다른 IPv6 네트워크를 나열하세요(예: 2001:db8:5::/48). ::/0을 추가하면 라우터가 인바운드 IPv6를 허용하는 경우 인터넷을 포함한 모든 IPv6 클라이언트가 허용됩니다.",
     "advanced.fuzzy_threshold.label": "유사 검색 임계값",
-    "advanced.fuzzy_threshold.help": "낮은 값을 설정할수록 더 느슨한 엔티티 일치가 허용됩니다.",
+    "advanced.fuzzy_threshold.help": "값이 낮을수록 더 느슨한 엔티티 일치가 허용됩니다. HA-MCP 컴포넌트가 없을 때만 적용되며, 컴포넌트가 있는 경우 Home Assistant 자체 검색이 결정합니다.",
     "advanced.automation_config_time_budget.label": "자동화 설정 조회 시간 예산(초)",
     "advanced.automation_config_time_budget.help": "심층 검색이 자동화 설정을 가져오는 데 사용하는 최대 시간.",
     "advanced.script_config_time_budget.label": "스크립트 설정 조회 시간 예산(초)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "재시작 후에도 사용자 지정 도구를 유지하는 데 사용되는 JSON 파일.",
     "advanced.extra_yaml_write_keys.label": "추가 YAML 쓰기 허용 키",
     "advanced.extra_yaml_write_keys.help": "이 설치에서 YAML 중심 통합(예: alert2)을 위해 기본 키 외에 ha_config_set_yaml이 추가로 작성할 수 있는 최상위 키입니다. 줄당 하나의 키를 입력하거나 쉼표로 구분하세요. Home Assistant 자체의 신뢰 경계를 다시 정의하는 키는 추가할 수 없으며 무시됩니다.",
-    "advanced.redact_app_option_keys.label": "숨길 추가 앱 옵션 키",
-    "advanced.redact_app_option_keys.help": "스키마에 비밀 정보가 일반 텍스트로 저장되는 앱(예: backup_password)을 위해, 비밀번호 필드처럼 숨길 앱(추가 기능) 옵션 이름입니다. 쉼표나 새 줄로 이름을 구분하세요. 이름은 모든 앱에 적용되며, 특정 앱으로 제한하려면 app_slug:name 형식으로 작성하세요. 옵션 그룹 이름을 지정하면 그 안의 모든 옵션이 포함됩니다. '[%key:features.redact_secrets.label%]'가 켜져 있는 동안에만 사용됩니다. 기본값은 비어 있음입니다.",
+    "advanced.redact_app_option_keys.label": "가릴 추가 이름",
+    "advanced.redact_app_option_keys.help": "쉼표나 새 줄로 구분된 가릴 이름입니다. 이름은 스키마가 비밀을 일반 텍스트로 저장하는 앱(예: backup_password)의 경우 비밀번호 필드처럼 가려야 하는 앱(add-on) 옵션이며, 모든 도구 응답의 필드(예: access_token)이기도 합니다. 앱 옵션 전용인 경우 app:name, 단일 앱인 경우 app_slug:name, 단일 엔티티인 경우 entity_id:name(예: camera.front_door:access_token)으로 작성합니다. 이는 응답이 해당 엔티티 자체 레코드 내부에 필드를 보유하는 경우에 적용되며, 다른 형태로 보유하는 응답은 그대로 유지됩니다. 나열된 필드만 대체됩니다. 카메라의 entity_picture에 있는 토큰과 같이 다른 필드의 동일한 값은 해당 필드도 나열되지 않는 한 계속 읽을 수 있습니다. YAML 파일의 내용과 같이 텍스트 내부에 있는 필드는 일치하지 않습니다. 목록에 필드가 지정되어 있는 동안에는 가리기 마커를 다시 보내는 쓰기가 거부되므로, 가려진 값이 실제 값 위에 덮어써져 저장되지 않습니다. 필드에 쓰려면 목록에서 제거하고 다시 읽으십시오. 옵션 그룹을 지정하면 그 안에 있는 모든 옵션이 포함됩니다. 이 목록은 여기서 끌 수 없는 기본 가리기 기능에 추가될 뿐입니다. [%key:features.redact_secrets.label%]가 켜져 있는 동안에만 가려지며, 이러한 쓰기 거부는 필드가 나열될 때마다 적용됩니다. 기본값은 비어 있음입니다.",
     "advanced.sidecar_pin_port.label": "설정 UI 사이드카 포트",
     "advanced.sidecar_pin_port.help": "0은 첫 시작 시 빈 포트를 선택하고 이후 재시작 시 유지합니다. 범위 내의 포트는 선호하는 포트를 고정합니다(사용 중인 경우 빈 포트로 대체됨).",
     "advanced.enable_dev_mode.label": "개발자 모드",
@@ -653,10 +654,6 @@
     "Zones": "구역"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "일괄 제어",
-      "description": "명시적 작업 또는 하나의 결정론적 구조적 일괄 작업을 관리합니다."
-    },
     "ha_call_event": {
       "title": "이벤트 호출",
       "description": "Home Assistant 이벤트 버스에서 사용자 지정 이벤트를 실행합니다."
@@ -840,10 +837,6 @@
     "ha_get_logs": {
       "title": "로그 조회",
       "description": "여러 출처에서 Home Assistant 로그를 가져옵니다."
-    },
-    "ha_get_operation_status": {
-      "title": "작업 상태 조회",
-      "description": "기기 작업 하나 또는 여러 개의 상태를 WebSocket으로 실시간 확인해 가져옵니다."
     },
     "ha_get_overview": {
       "title": "시스템 개요 조회",

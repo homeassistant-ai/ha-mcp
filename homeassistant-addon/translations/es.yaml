@@ -86,35 +86,47 @@ configuration:
   redact_secrets:
     name: Redactar secretos
     description: 'Elimina los secretos de las respuestas de las herramientas antes
-      de que lleguen al asistente de IA. Estos se reemplazan por un marcador de establecido/vacío
-      (para que "¿está configurada esta credencial?" siga pudiendo responderse): las
-      opciones de la aplicación (complemento) y los campos de integración marcados
-      como contraseñas, las claves privadas en las opciones de la aplicación, los
-      nombres de las opciones de la aplicación que se enumeran a continuación, los
-      ID de webhook y la clave de cifrado de la copia de seguridad de Home Assistant.
-      Cuando Supervisor rechaza las opciones de una aplicación, su mensaje las cita
-      a todas; se reemplazan por completo, incluidas las opciones que no son secretas.
-      No se detecta ningún otro secreto. Las opciones de integración que no son secretos
+      de que lleguen al asistente de IA. Estos se reemplazan por un marcador de configurado/vacío
+      (para que se pueda responder a "¿está configurado este credencial?"): opciones
+      de app (complemento) y campos de integración marcados como contraseñas, claves
+      privadas en opciones de app, los nombres listados abajo, IDs de webhook, la
+      clave de cifrado de copias de seguridad de Home Assistant y el código predeterminado
+      de una cerradura o panel de alarma. Cuando Supervisor rechaza las opciones de
+      una app, su mensaje las cita todas por completo; se reemplazan en su conjunto,
+      incluidas las opciones que no son secretas. No se detecta ningún otro secreto.
+      Estos siempre se eliminan mientras esta configuración esté activada; la lista
+      de abajo solo se les añade. Las opciones de integración que no sean secretos
       también se pueden reemplazar, con una advertencia en la respuesta, cuando no
-      se puede leer de antemano el formulario que marca los campos de contraseña.
-      Una contraseña o clave redactada de esta manera también se elimina de todas
-      las respuestas de herramientas posteriores (se omiten los valores de menos de
-      6 caracteres, ya que reemplazar fragmentos diminutos corrompería resultados
-      no relacionados). Las herramientas de acceso directo a archivos pueden no respetar
-      "Redactar secretos" o la visibilidad de entidades de manera consistente, ya
-      que se consideran herramientas de tipo vía de escape. Una lectura de archivos
-      devuelve el texto del archivo tal como está almacenado, incluidos los ID de
-      webhook, menos las contraseñas y claves que el servidor ya haya redactado. Desactivado
-      de forma predeterminada.'
+      se pueda leer de antemano el formulario que marca los campos de contraseña.
+      Una contraseña o clave eliminada de este modo, aunque no sea un ID de webhook
+      o un código, también se elimina de cualquier respuesta posterior de la herramienta
+      (se omiten los valores de menos de 6 caracteres, ya que reemplazar fragmentos
+      diminutos corrompería la salida no relacionada). Las herramientas de acceso
+      directo a archivos pueden no respetar sistemáticamente "Redactar secretos" o
+      la visibilidad de las entidades, ya que se consideran herramientas de tipo vía
+      de escape. La lectura de un archivo devuelve el texto del archivo tal como está
+      almacenado, incluidos los IDs de webhook, menos las contraseñas y claves que
+      el servidor ya haya eliminado. Desactivado por defecto.'
   redact_app_option_keys:
-    name: Claves adicionales de opciones de aplicación para ocultar
-    description: Nombres de opciones de la aplicación (complemento) para ocultar como
-      los campos de contraseña, para aplicaciones cuyo esquema almacena un secreto
-      como texto plano (por ejemplo, backup_password). Separa los nombres con comas
-      o saltos de línea. Un nombre se aplica a todas las aplicaciones; escribe app_slug:name
-      para limitarlo a una sola aplicación. Nombrar un grupo de opciones abarca todas
-      las opciones que contiene. Se usa solo mientras la opción Redactar secretos
-      esté activada. Vacío por defecto.
+    name: Nombres adicionales para ocultar
+    description: 'Nombres que ocultar, separados por comas o saltos de línea. Un nombre
+      es una opción de app (complemento) que se debe ocultar como un campo de contraseña,
+      para apps cuyo esquema almacena un secreto como texto plano (por ejemplo, backup_password),
+      y también un campo de cualquier respuesta de herramienta (por ejemplo, access_token).
+      Escribe app:name solo para opciones de app, app_slug:name para una app, o entity_id:name
+      (por ejemplo, camera.front_door:access_token) para una entidad: esto se aplica
+      cuando una respuesta contiene el campo dentro del propio registro de esa entidad,
+      y una respuesta que lo contiene de otra forma lo mantiene. Solo se reemplaza
+      el campo listado: el mismo valor en otro campo, como el token en la entity_picture
+      de una cámara, sigue siendo legible a menos que ese campo también esté listado.
+      Un campo dentro de texto, como el contenido de un archivo YAML, no coincide.
+      Mientras la lista nombre un campo, se rechaza una escritura que devuelva un
+      marcador de ocultación, de modo que un valor oculto nunca se guarde sobre el
+      real; para escribir el campo, quítalo de la lista y léelo de nuevo. Nombrar
+      un grupo de opciones abarca todas las opciones que contiene. Esta lista solo
+      se añade a los ocultamientos integrados, que no se pueden desactivar aquí. Solo
+      se oculta mientras Redactar secretos esté activado; el rechazo de dicha escritura
+      se aplica siempre que se liste un campo. Vacío por defecto.'
   legacy_component_fallback:
     name: Alternativa para componentes heredados
     description: Usa las funciones limitadas disponibles sin ha_mcp_tools si el componente
@@ -187,15 +199,15 @@ configuration:
       interfaz de usuario de configuración web siguen estando disponibles.
   backup_read_only:
     name: Hacer que la gestión de copias de seguridad sea de solo lectura
-    description: Permitir que los asistentes de IA listen, vean y comparen (diff)
-      las copias de seguridad de edición, y listen las copias de seguridad completas
-      de HA cuando las acciones de copias de seguridad estén habilitadas. Bloquea
-      la creación, restauración (incluidas las restauraciones de edición) y eliminación
-      manuales de copias de seguridad, incluidos los servicios y comandos de copia
-      de seguridad equivalentes en ha_call_service. Las copias de seguridad automáticas
-      previas a la edición continúan. Las acciones de copias de seguridad que una
-      persona realiza en la interfaz de usuario de configuración web siguen estando
-      disponibles.
+    description: Permite que los asistentes de IA listen, vean y comparen copias de
+      seguridad mediante diff, y listen las instantáneas completas de HA cuando las
+      acciones de instantáneas estén habilitadas. Bloquea la creación, restauración
+      (incluidas las restauraciones de edición), eliminación y cambios manuales en
+      la configuración de copias de seguridad de Home Assistant, incluidos los servicios
+      y comandos de copia de seguridad equivalentes en ha_call_service. Las copias
+      de seguridad automáticas previas a la edición continúan. Las acciones de copia
+      de seguridad que una persona realiza en la interfaz de configuración web siguen
+      estando disponibles.
   enable_settings_transfer_actions:
     name: Permitir que ha_manage_backup exporte e importe ajustes
     description: Permite que los asistentes de IA descarguen el archivo de ajustes
@@ -210,11 +222,13 @@ configuration:
       ajustes después de que un asistente de IA importe uno.
   enable_snapshot_delete:
     name: Permitir la eliminación de instantáneas
-    description: Permitir que ha_manage_backup elimine copias de seguridad completas
-      de Home Assistant. Una copia de seguridad puede ser el último recurso después
-      de un cambio erróneo, por lo que una persona debe activar esto. Las copias de
-      seguridad programadas, la copia de seguridad más reciente y las copias de seguridad
-      más jóvenes que la edad mínima permanecen protegidas.
+    description: Permite que ha_manage_backup elimine instantáneas completas de Home
+      Assistant. Una instantánea puede ser la última vía de recuperación tras un cambio
+      erróneo, por lo que una persona debe activar esta opción. Las copias de seguridad
+      programadas, la instantánea más reciente y las instantáneas con una antigüedad
+      menor a la mínima se mantienen protegidas. Esto también permite cambiar cuántas
+      copias de seguridad conserva Home Assistant o durante cuánto tiempo; Home Assistant
+      elimina las que ya no se conservan, incluidas las copias de seguridad programadas.
   snapshot_delete_min_age_days:
     name: Antigüedad mínima de la instantánea para eliminarla (días)
     description: La antigüedad que debe tener una copia de seguridad, en días, antes

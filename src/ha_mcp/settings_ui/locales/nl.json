@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Alleen-lezen modus",
     "features.read_only_mode.help": "Schakelt alle schrijftools uit en verwijdert de mogelijkheid voor tools om schrijf- of destructieve aanroepen te doen. Gemengde lees-/schrijftools — back-ups, apps (add-ons), energievoorkeuren, spraakpijplijnen en codemodus wanneer ingeschakeld — blijven beschikbaar waarbij hun schrijfoperaties worden geblokkeerd. Dezelfde schakelaar als het web-ui-tabblad [%key:tabs.tools%]. Standaard uit. Vereist herstart om van kracht te worden.",
     "features.redact_secrets.label": "Geheimen redigeren",
-    "features.redact_secrets.help": "Maskeert geheimen in toolresponsen voordat ze de AI-assistent bereiken. Deze worden vervangen door een ingesteld/leeg-markeringsduiding (zodat \"is dit ijkgegeven geconfigureerd?\" beantwoordbaar blijft): app (add-on)-opties en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder vermelde app-optienamen, webhook-id's en de back-upcoderingssleutel van Home Assistant. Wanneer Supervisor de opties van een app weigert, citeert het bericht alle opties; deze worden in hun geheel vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd. Integratieopties die geen geheim zijn, kunnen eveneens worden vervangen, met een waarschuwing in de respons, wanneer het formulier dat de wachtwoordvelden markeert niet van tevoren kan worden gelezen. Een op deze manier gemaskeerd wachtwoord of sleutel wordt ook verwijderd uit elke latere toolrespons (waarden korter dan 6 tekens worden overgeslagen, aangezien het vervangen van kleine fragmenten gerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of zichtbaarheid van entiteiten mogelijk niet consistent, aangezien deze worden beschouwd als tools in 'escape-hatch'-stijl. Een gelezen bestand retourneert de bestandsinhoud zoals opgeslagen, inclusief webhook-id's, minus de wachtwoorden en sleutels die de server al heeft gemaskeerd. Standaard uit.",
+    "features.redact_secrets.help": "Verbergt geheimen in toolantwoorden voordat ze de AI-assistent bereiken. Deze worden vervangen door een marker voor ingesteld/leeg (zodat \"is dit inloggegeven geconfigureerd?\" beantwoordbaar blijft): opties van app (add-on) en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder vermelde namen, webhook-id's, de back-up-coderingssleutel van Home Assistant en de standaardcode van een slot of alarmpaneel. Wanneer Supervisor de opties van een app weigert, citeert het bericht ze allemaal; deze worden als geheel vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd. Deze worden altijd verborgen zolang deze instelling aan staat; de onderstaande lijst is hierop een aanvulling. Integratie-opties die geen geheim zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een wachtwoord of sleutel die op deze manier is verborgen, hoewel geen webhook-id of code, wordt ook verwijderd uit elk later toolantwoord (waarden korter dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of entiteitzichtbaarheid mogelijk niet consistent, aangezien dit wordt beschouwd als escape-hatch-achtige tools. Een gelezen bestand retourneert de bestandsinhoud zoals opgeslagen, inclusief webhook-id's, minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.",
     "features.legacy_component_fallback.label": "Terugvalmechanisme voor verouderde componenten",
     "features.legacy_component_fallback.help": "Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools als het component niet de versie van de server heeft of als een opdracht mislukt. Schakel dit in om het eerdere gedrag te behouden of zolang je niet kunt updaten. Tijdens het opstarten vragen tools nog steeds om het opnieuw te proberen. Standaard uitgeschakeld. Is alleen van toepassing op externe servers.",
     "features.enable_mandatory_bps.label": "Koppel best-practice vaardigheden aan schrijfbewerkingen",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Toestaan dat ha_manage_backup instellingen exporteert en importeert",
     "backup.fields.enable_settings_transfer_actions.help": "Stel AI-assistenten in staat om het instellingenbestand van deze server te downloaden en er een te importeren via ha_manage_backup, net zoals de Knoppen voor exporteren en importeren op het tabblad [%key:tabs.server%] doen. Een import behoudt de instellingen die alleen voor mensen zijn bedoeld, en het wijzigen van het beveiligingsbeleid, de zichtbaarheid van entiteiten of de machtigingen voor File & YAML Tools vereist ook toegang tot het beveiligingsbeleid voor ontwikkelaarstools. Een import kan ook de ontwikkelaarsmodus, tools en functies inschakelen, en beveiligingen zoals het maskeren van geheimen, SSL-verificatie en de IPv6-toelatingslijst uitschakelen, zoals het bestand aangeeft. Controleer daarom uw instellingen nadat een AI-assistent deze heeft geïmporteerd.",
     "backup.fields.backup_read_only.label": "Beheer van back-ups alleen-lezen maken",
-    "backup.fields.backup_read_only.help": "Sta AI-assistenten toe om back-ups voor bewerken te tonen, te bekijken en te vergelijken (diff), en volledige HA-snapshots weer te geven wanneer snapshotacties zijn ingeschakeld. Blokkeer handmatig aanmaken, herstellen (inclusief bewerkingsherstel) en verwijderen van back-ups, inclusief de equivalente back-upservices en -commando's in ha_call_service. Automatische back-ups van vóór een bewerking gaan door. De back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.",
+    "backup.fields.backup_read_only.help": "Hiermee kunnen AI-assistenten back-ups opzoeken, bekijken en bewerken via diff, en volledige HA-snapshots opzoeken wanneer snapshot-acties zijn ingeschakeld. Blokkeert handmatig aanmaken, herstellen (inclusief bewerkingsherstel), verwijderen van back-ups en wijzigingen in de back-upinstellingen van Home Assistant, inclusief de equivalente back-upservices en commando's in ha_call_service. Automatische back-ups vóór bewerkingen gaan door. De back-upacties die iemand uitvoert in de webinstellingen-UI blijven beschikbaar.",
     "backup.fields.auto_backup_throttle_minutes.label": "Throttle voor automatisch back-uppen (minuten)",
     "backup.fields.auto_backup_throttle_minutes.help": "Hoe vaak automatisch back-uppen dezelfde entiteit mag vastleggen. 0 legt bij elke schrijfaktie vast; N groter dan 0 legt maximaal één snapshot per N minuten per entiteit vast.",
     "backup.fields.auto_backup_retain_per_entity.label": "Bewaren van automatische back-ups (per entiteit)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Agenda vooruitblik (dagen)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Hoe ver vooruit kalendergebeurtenissen moeten worden opgevraagd voor snapshots van vóór een bewerking.",
     "backup.fields.enable_snapshot_delete.label": "Momentopname verwijdering toestaan",
-    "backup.fields.enable_snapshot_delete.help": "Sta ha_manage_backup toe om volledige Home Assistant-snapshots te verwijderen. Een snapshot is mogelijk de laatste redding na een vergissing, dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots die jonger zijn dan de minimumleeftijd blijven beschermd.",
+    "backup.fields.enable_snapshot_delete.help": "Hiermee kan ha_manage_backup volledige Home Assistant-snapshots verwijderen. Een snapshot is mogelijk de laatste reddingslijn na een vergissing, dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots die jonger zijn dan de minimumleeftijd blijven beschermd. Hierdoor kan ook worden gewijzigd hoeveel back-ups Home Assistant bewaart, of voor hoe lang; Home Assistant verwijdert degene die niet langer worden bewaard, inclusief geplande back-ups.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimale leeftijd momentopname om te verwijderen (dagen)",
     "backup.fields.snapshot_delete_min_age_days.help": "Hoe oud een snapshot moet zijn, in dagen, voordat het kan worden verwijderd. 0 schakelt de leeftijdsgrens uit; het nieuwste snapshot en geplande back-ups blijven beschermd.",
     "backup.origins.addon": "Gesynchroniseerd met Supervisor. Herstart vereist na opslaan.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant heeft het terugzetproces afgebroken.",
     "backup.restore.fields": "Velden: {fields}",
     "backup.restore.recreated_entry": "Configuratie-item opnieuw aangemaakt: {entry_id}",
+    "backup.restore.recreated_subentry": "Opnieuw aangemaakt subitem: {entity_id}",
     "backup.restore.entity_mapping": "Entiteits-ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Hernoemen van entiteit kon niet worden bevestigd: {created} → {target}. Inspecteer het nieuwe item voordat je het opnieuw probeert.",
     "backup.restore.mapping_unavailable": "Deze snapshot heeft geen entiteitstoewijzing; de opnieuw aangemaakte helper heeft mogelijk een nieuwe entiteits-ID.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Extra toegestane IPv6-netwerken",
     "advanced.ipv6_allowed_networks.help": "IPv6-clients bereiken de eigen poort van deze server alleen vanuit het lokale netwerk: loopback, link-local, unique local (fc00::/7) en de netwerken waarmee de Home Assistant-host direct is verbonden. IPv4 blijft ongewijzigd. Vermeld andere toe te staan IPv6-netwerken, gescheiden door komma's of nieuwe regels (bijvoorbeeld 2001:db8:5::/48). Het toevoegen van ::/0 staat elke IPv6-client toe, ook vanaf het internet als je router inkomend IPv6 doorlaat.",
     "advanced.fuzzy_threshold.label": "Fuzzy-zoekdrempel",
-    "advanced.fuzzy_threshold.help": "Lagere waarden staan lossere entiteitsovereenkomsten toe.",
+    "advanced.fuzzy_threshold.help": "Lagere waarden zorgen voor een lossere entiteitsovereenkomst. Geldt alleen zonder de HA-MCP-component; met de component beslist de eigen zoekfunctie van Home Assistant.",
     "advanced.automation_config_time_budget.label": "Tijdsbudget voor automatiseringsconfiguratie (s)",
     "advanced.automation_config_time_budget.help": "Maximale tijd die diep zoeken besteedt aan het ophalen van automatiseringsconfiguraties.",
     "advanced.script_config_time_budget.label": "Tijdsbudget voor scriptconfiguratie (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-bestand dat wordt gebruikt om aangepaste tools te behouden na herstarts.",
     "advanced.extra_yaml_write_keys.label": "Extra YAML-schrijfsleutels",
     "advanced.extra_yaml_write_keys.help": "Extra sleutels op het topniveau die ha_config_set_yaml kan wegschrijven naast de ingebouwde, voor YAML-gerichte integraties op deze installatie (bijv. alert2). Voer één sleutel per regel in of scheid sleutels met komma's. Sleutels die de eigen vertrouwensgrens van Home Assistant herdefiniëren, kunnen nooit worden toegevoegd en worden genegeerd.",
-    "advanced.redact_app_option_keys.label": "Extra app-optiesleutels om te verbergen",
-    "advanced.redact_app_option_keys.help": "Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden, voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld backup_password). Scheid namen met komma's of nieuwe regels. Een naam is van toepassing op elke app; schrijf app_slug:name om het te beperken tot één app. Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer \"[%key:features.redact_secrets.label%]\" aan staat. Standaard leeg.",
+    "advanced.redact_app_option_keys.label": "Extra te verbergen namen",
+    "advanced.redact_app_option_keys.help": "Namen om te anonimiseren, gescheiden door komma's of nieuwe regels. Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld, voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token). Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van toepassing wanneer een antwoord het veld bevat binnen het eigen record van die entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand, wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven, haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen, die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl [%key:features.redact_secrets.label%] aan staat; de weigering van een dergelijke schrijfactie is van toepassing wanneer een veld op de lijst staat. Standaard leeg.",
     "advanced.sidecar_pin_port.label": "Instellingen UI sidecar-poort",
     "advanced.sidecar_pin_port.help": "0 kiest een vrije poort bij de eerste start en behoudt deze voor latere herstarts; een poort in het bereik zet een voorkeurspoort vast (valt terug op een vrije poort als deze bezet is).",
     "advanced.enable_dev_mode.label": "Ontwikkelaarsmodus",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Pincode verwijderen"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Bulkbediening",
-      "description": "Beheer expliciete bewerkingen of één deterministische structurele bulkactie."
-    },
     "ha_call_event": {
       "title": "Roep Gebeurtenis aan",
       "description": "Voer een aangepaste gebeurtenis uit op de Home Assistant-gebeurtenisbus."
@@ -809,10 +806,6 @@
     "ha_get_logs": {
       "title": "Haal Logs op",
       "description": "Haal Home Assistant-logs op uit verschillende bronnen."
-    },
-    "ha_get_operation_status": {
-      "title": "Haal Operatiestatus op",
-      "description": "Haal de status op van één of meer apparaatbewerkingen met real-time WebSocket-verificatie."
     },
     "ha_get_overview": {
       "title": "Haal Systeemoverzicht op",

@@ -183,7 +183,7 @@
     "features.read_only_mode.label": "Skrivskyddat läge",
     "features.read_only_mode.help": "Stänger av alla skrivverktyg och tar bort möjligheten för verktyg att göra några skrivningar eller destruktiva anrop. Blandade läs-/skrivverktyg – säkerhetskopior, appar (tillägg), energipreferenser, röstpipeliner och kodläge när det är aktiverat – förblir tillgängliga men med sina skrivåtgärder blockerade. Samma reglage som på fliken [%key:tabs.tools%] i webbgränssnittet. Av som standard. Kräver omstart för att träda i kraft.",
     "features.redact_secrets.label": "Redigera hemligheter",
-    "features.redact_secrets.help": "Döljer hemligheter från verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tom (så att \"är denna autentiseringsuppgift konfigurerad?\" kan besvaras): appalternativ (tilläggsalternativ) och integrationsfält märkta som lösenord, privata nycklar i appalternativ, de appoptionsnamn som listas nedan, webhook-id:n och Home Assistant-säkerhetskopians krypteringsnyckel. När Supervisor vägrar ett apps alternativ citerar meddelandet alla; de ersätts som helhet, inklusive alternativ som inte är hemligheter. Inga andra hemligheter upptäcks. Integrationsalternativ som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret som märker lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom ersättning av små fragment skulle förstöra orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer \"[%key:features.redact_secrets.label%]\" eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen flyktväg. En filläsning returnerar filltext som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har döljt. Av som standard.",
+    "features.redact_secrets.help": "Döljer hemligheter från verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tomt (så att \"är den här inloggningsuppgiften konfigurerad?\" kan besvaras): app-alternativ (tillägg) och integrationsfält som markerats som lösenord, privata nycklar i app-alternativ, namnen som listas nedan, webhook-id:n, krypteringsnyckeln för Home Assistant-säkerhetskopior samt standardkoden för ett lås eller larmpanel. När Supervisor vägrar ett apps alternativ citerar meddelandet alla; de ersätts som helhet, inklusive alternativ som inte är hemligheter. Inga andra hemligheter detekteras. Dessa döljs alltid när den här inställningen är på; listan nedan lägger bara till fler. Integrationsalternativ som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret som markerar lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt, även om det inte är ett webhook-id eller en kod, tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom utbyte av små fragment skulle skada orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer \"[%key:features.redact_secrets.label%]\" eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen räddningsväg. En filläsning returnerar filtext som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har dolt. Av som standard.",
     "features.legacy_component_fallback.label": "Återgång till äldre komponent",
     "features.legacy_component_fallback.help": "Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools om komponenten inte är serverns version eller om ett kommando misslyckas. Aktivera detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under uppstart ber verktygen dig fortfarande att försöka igen. Av som standard. Gäller endast externa servrar.",
     "features.enable_mandatory_bps.label": "Bifoga bästa praxis-färdigheter vid skrivningar",
@@ -311,7 +311,7 @@
     "backup.fields.enable_settings_transfer_actions.label": "Tillåt ha_manage_backup att exportera och importera inställningar",
     "backup.fields.enable_settings_transfer_actions.help": "Tillåt AI-assistenter att ladda ner denna servers inställningsfil och importera en via ha_manage_backup, precis som knapparna Exportera och Importera på fliken [%key:tabs.server%] gör. En import behåller de inställningar som endast är till för människor, och att ändra säkerhetspolicyn, entitetssynligheten eller behörigheterna för File & YAML Tools kräver dessutom åtkomst till utvecklarverktyg för säkerhetspolicy. En import kan också aktivera utvecklarläge, verktyg och funktioner samt inaktivera skydd som hemlig maskering, SSL-verifiering och IPv6-tillåtningslistan, enligt filen, så kontrollera dina inställningar efter att en AI-assistent har importerat en.",
     "backup.fields.backup_read_only.label": "Gör säkerhetskopieringshanteringen skrivskyddad",
-    "backup.fields.backup_read_only.help": "Tillåt AI-assistenter att lista, visa och göra diff på redigeringssäkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när ögonblicksbildsåtgärder är aktiverade. Blockera manuell skapande, återställning (inklusive redigeringsåterställningar) och borttagning av säkerhetskopior, inklusive motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbinställningarnas gränssnitt förblir tillgängliga.",
+    "backup.fields.backup_read_only.help": "Tillåt AI-assistenter att lista, visa och jämföra (diff) redigera säkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när åtgärder för ögonblicksbilder är aktiverade. Blockera manuell skapande av säkerhetskopior, återställning (inklusive redigeringsåterställningar), borttagning och ändringar av Home Assistants säkerhetskopieringsinställningar, inklusive motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbgränssnittet för inställningar förblir tillgängliga.",
     "backup.fields.auto_backup_throttle_minutes.label": "Tidsbegränsning för automatisk säkerhetskopiering (minuter)",
     "backup.fields.auto_backup_throttle_minutes.help": "Hur ofta automatisk säkerhetskopiering får ta en ögonblicksbild av samma entitet. 0 tar en vid varje skrivning; N över 0 tar högst en ögonblicksbild per N minuter per entitet.",
     "backup.fields.auto_backup_retain_per_entity.label": "Sparade säkerhetskopior (per entitet)",
@@ -321,7 +321,7 @@
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Kalenderframåtblick (dagar)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Hur långt fram i tiden kalenderhändelser ska efterfrågas för ögonblicksbilder före redigering.",
     "backup.fields.enable_snapshot_delete.label": "Tillåt borttagning av ögonblicksbilder",
-    "backup.fields.enable_snapshot_delete.help": "Tillåt ha_manage_backup att ta bort fullständiga Home Assistant-ögonblicksbilder. En ögonblicksbild kan vara den sista utvägen efter en felaktig ändring, så en person måste aktivera detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden och ögonblicksbilder som är yngre än minimiåldern förblir skyddade.",
+    "backup.fields.enable_snapshot_delete.help": "Tillåt ha_manage_backup att radera fullständiga Home Assistant-ögonblicksbilder. En ögonblicksbild kan vara den sista utvägen efter en misstagen ändring, så en person måste slå på detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden och ögonblicksbilder som är yngre än minimiåldern förblir skyddade. Detta tillåter också att ändra hur många säkerhetskopior Home Assistant behåller, eller hur länge; Home Assistant raderar de som inte längre behålls, inklusive schemalagda säkerhetskopior.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minsta ålder för ögonblicksbild att ta bort (dagar)",
     "backup.fields.snapshot_delete_min_age_days.help": "Hur gammal en ögonblicksbild måste vara, i dagar, innan den kan tas bort. 0 stänger av åldersgränsen; den nyaste ögonblicksbilden och schemalagda säkerhetskopior förblir skyddade.",
     "backup.origins.addon": "Synkroniserad med Supervisor. Omstart krävs efter spara.",
@@ -363,6 +363,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant avbröt återställningsflödet.",
     "backup.restore.fields": "Fält: {fields}",
     "backup.restore.recreated_entry": "Återskapad konfigurationspost: {entry_id}",
+    "backup.restore.recreated_subentry": "Återskapad underpost: {entity_id}",
     "backup.restore.entity_mapping": "Entitets-ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Det gick inte att bekräfta namnbytet på entiteten: {created} → {target}. Inspektera den nya posten innan du försöker igen.",
     "backup.restore.mapping_unavailable": "Den här ögonblicksbilden saknar entitetsmappning; den återskapade hjälparen kan få ett nytt entitets-ID.",
@@ -521,7 +522,7 @@
     "advanced.ipv6_allowed_networks.label": "Extra IPv6-nätverk som tillåts",
     "advanced.ipv6_allowed_networks.help": "IPv6-klienter når denna servers egen port endast från det lokala nätverket: loopback, link-local, unique local (fc00::/7) och de nätverk som Home Assistant-värden är direkt ansluten till. IPv4 påverkas inte. Lista andra IPv6-nätverk att tillåta, separerade med kommatecken eller nya rader (till exempel 2001:db8:5::/48). Att lägga till ::/0 tillåter alla IPv6-klienter, inklusive från internet om din router släpper igenom inkommande IPv6.",
     "advanced.fuzzy_threshold.label": "Fuzzy-sökningströskel",
-    "advanced.fuzzy_threshold.help": "Lägre värden tillåter mer tillåtande entitetsmatchning.",
+    "advanced.fuzzy_threshold.help": "Lägre värden tillåter lösare entitetsmatchning. Gäller endast utan HA-MCP-komponenten; med den avgör Home Assistants egna sökning.",
     "advanced.automation_config_time_budget.label": "Tidsbudget för automatiseringskonfiguration (s)",
     "advanced.automation_config_time_budget.help": "Maximal tid som djup sökning lägger på att hämta automationskonfigurationer.",
     "advanced.script_config_time_budget.label": "Tidsbudget för skriptkonfiguration (s)",
@@ -577,8 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-fil som används för att spara anpassade verktyg mellan omstarter.",
     "advanced.extra_yaml_write_keys.label": "Extra YAML-skrivnycklar",
     "advanced.extra_yaml_write_keys.help": "Extra nycklar på toppnivå som ha_config_set_yaml kan skriva utöver de inbyggda, för YAML-först-integrationer på denna installation (t.ex. alert2). Ange en nyckel per rad eller separera nycklar med kommatecken. Nycklar som omdefinierar Home Assistants egna förtroendegräns kan aldrig läggas till och ignoreras.",
-    "advanced.redact_app_option_keys.label": "Extra appalternativnycklar att dölja",
-    "advanced.redact_app_option_keys.help": "Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar vars schema lagrar en hemlighet som klartext (till exempel backup_password). Separera namn med kommatecken eller nya rader. Ett namn gäller för varje app; skriv app_slug:name för att begränsa det till en app. Att namnge en alternativgrupp täcker varje alternativ i den. Används endast när \"[%key:features.redact_secrets.label%]\" är aktiverat. Tom som standard.",
+    "advanced.redact_app_option_keys.label": "Extra namn att dölja",
+    "advanced.redact_app_option_keys.help": "Namn som ska döljas, separerade med kommatecken eller nya rader. Ett namn är ett app-alternativ (tillägg) som ska döljas som ett lösenordsfält, för appar vars schema lagrar en hemlighet som ren text (till exempel backup_password), och även ett fält i ett verktygssvar (till exempel access_token). Skriv app:name endast för app-alternativ, app_slug:name för en app, eller entity_id:name (till exempel camera.front_door:access_token) för en entitet: det gäller där ett svar innehåller fältet i entitetens egna post, och ett svar som innehåller det i en annan form behåller det. Endast det listade fältet ersätts: samma värde i ett annat fält, till exempel token i en kameras entity_picture, förblir läsbart om inte det fältet också listas. Ett fält inuti text, till exempel innehållet i en YAML-fil, matchas inte. Medan listan namnger ett fält vägras en skrivning som skickar tillbaka en döljningsmarkör, så ett dolt värde sparas aldrig över det verkliga; för att skriva fältet, ta bort det från listan och läs det igen. Att namnge en alternativgrupp täcker varje alternativ i den. Denna lista lägger bara till de inbyggda döljningarna, som inte kan stängas av här. Döljer endast medan [%key:features.redact_secrets.label%] är på; vägran av en sådan skrivning gäller när som helst ett fält listas. Tom som standard.",
     "advanced.sidecar_pin_port.label": "Inställnings-UI sidovagnsport",
     "advanced.sidecar_pin_port.help": "0 väljer en ledig port vid första start och behåller den för senare omstarter; en port i intervallet låser fast en föredragen port (återgår till en ledig om den är upptagen).",
     "advanced.enable_dev_mode.label": "Utvecklarläge",
@@ -622,10 +623,6 @@
     "policies.operations.clear_pin": "Ta bort PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Masskontroll",
-      "description": "Hantera explicita åtgärder eller en deterministisk strukturell massåtgärd."
-    },
     "ha_call_event": {
       "title": "Anropa Händelse",
       "description": "Utför en anpassad händelse på Home Assistants händelsebuss."
@@ -809,10 +806,6 @@
     "ha_get_logs": {
       "title": "Hämta Loggar",
       "description": "Hämta Home Assistant-loggar från olika källor."
-    },
-    "ha_get_operation_status": {
-      "title": "Hämta Operationsstatus",
-      "description": "Hämta status för en eller flera enhetsoperationer med realtids WebSocket-verifiering."
     },
     "ha_get_overview": {
       "title": "Hämta Systemöversikt",
