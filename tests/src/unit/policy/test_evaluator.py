@@ -528,10 +528,12 @@ class TestListAndCommaArguments:
 @pytest.mark.parametrize("sent", [55, "55", " 55 ", "55.0"])
 def test_a_number_sent_as_text_is_judged_as_the_number(sent: object) -> None:
     """Home Assistant reads it as one, for a service and an Assist tool alike."""
-    for op, value in (("gt", 50), ("eq", 55), ("in", [55, 60])):
+    gating: list[tuple[PredicateOp, Any]] = [("gt", 50), ("eq", 55), ("in", [55, 60])]
+    for op, value in gating:
         rule = Predicate(path="args.x", op=op, value=value)
         assert match_predicate(rule, {"x": sent})
         assert not match_predicate(rule, {"x": "45"})
-    for op, value in (("neq", 55), ("not_in", [55, 60])):
+    approving: list[tuple[PredicateOp, Any]] = [("neq", 55), ("not_in", [55, 60])]
+    for op, value in approving:
         rule = Predicate(path="args.x", op=op, value=value)
         assert not match_predicate(rule, {"x": sent}, strict=True)
