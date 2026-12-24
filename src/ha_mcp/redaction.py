@@ -34,12 +34,19 @@ surfaces stop returning operator secrets verbatim:
    :class:`RedactSecretsMiddleware` (registered just outside the
    entity-visibility outbound scan, which stays innermost) scrubs any
    occurrence in any tool response or tool error to ``<redacted>``.
+5. **Fields the operator lists** (#3498): a name in
+   ``redact_app_option_keys`` without a scope also names a field of any tool
+   response, and ``<entity_id>:<name>`` a field of that entity's record. Only
+   that field's value is replaced; the value is not looked for elsewhere,
+   and a field inside text (a YAML file's content) is not matched.
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
 value. ``ha_manage_app``, the automation and script writes, the
 ``options`` of ``ha_set_entity``, the raw WebSocket routes and the config-entry flow writes reject
-submitted values that are (or contain) a sentinel, and the flow writes also
+submitted values that are (or contain) a sentinel, the middleware refuses
+them in any write tool's arguments while a response field is listed (5),
+and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
 into a live config (add-on writes still merge from the real, unredacted
@@ -72,6 +79,7 @@ from .error_wording import (
     REFUSED_MAPPING,
     quotes_refused_options,
 )
+from .errors import ErrorCode, create_error_response
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -188,8 +196,10 @@ def _iter_schema_entries(schema: Any) -> Iterable[dict[str, Any]]:
 def _listed_entries() -> list[tuple[str, str]]:
     """``(scope, name)`` pairs from ``redact_app_option_keys`` (#2843).
 
-    Entries are separated by commas or newlines. ``name`` applies to every
-    app (scope ``""``); ``<slug>:<name>`` to one app.
+    Entries are separated by commas or newlines. ``name`` (scope ``""``)
+    applies to every app and to any tool response, ``app:<name>`` to every app
+    only, ``<slug>:<name>`` to one app, and ``<entity_id>:<name>`` to that
+    entity's record (:class:`_ListedFields`).
     """
     entries: list[tuple[str, str]] = []
     for entry in re.split(r"[,\n]", get_global_settings().redact_app_option_keys):
@@ -210,8 +220,82 @@ def _operator_listed_option_keys(slug: str) -> frozenset[str]:
     return frozenset(
         name
         for scope, name in _listed_entries()
-        if not scope or _scope_matches(scope, slug)
+        if scope in ("", "app") or _scope_matches(scope, slug)
     )
+
+
+# Names the entity of a projected record that left ``entity_id`` out, from the
+# projection to the middleware, which drops it.
+_ENTITY_MARK = "_redact_entity_id"
+
+
+class _ListedFields:
+    """The listed names that also name a field of a tool response.
+
+    A name without a scope applies to every response. ``<entity_id>:<name>``
+    applies to everything inside a record that names the entity (its
+    ``entity_id`` key) or under a key that is the entity id; a response that
+    holds the field in another shape keeps it.
+    """
+
+    def __init__(self) -> None:
+        self.everywhere: frozenset[str] = frozenset()
+        self.by_entity: dict[str, frozenset[str]] = {}
+        for scope, name in _listed_entries():
+            if not scope:
+                self.everywhere |= {name}
+            elif "." in scope:
+                self.by_entity[scope] = self.by_entity.get(scope, frozenset()) | {name}
+
+    def __bool__(self) -> bool:
+        return bool(self.everywhere or self.by_entity)
+
+    def _names_for(self, entity_id: Any, inherited: frozenset[str]) -> frozenset[str]:
+        if not isinstance(entity_id, str):
+            return inherited
+        return inherited | self.by_entity.get(entity_id, frozenset())
+
+    def redact(self, obj: Any, names: frozenset[str] | None = None) -> tuple[Any, bool]:
+        """Copy of ``obj`` with each listed field's value replaced by a sentinel,
+        and whether any was. A group keeps its shape around its values. The value
+        itself is not looked for elsewhere."""
+        names = self.everywhere if names is None else names
+        if isinstance(obj, list):
+            items = [self.redact(item, names) for item in obj]
+            return [item for item, _ in items], any(hit for _, hit in items)
+        if not isinstance(obj, dict):
+            return obj, False
+        names = self._names_for(obj.get("entity_id", obj.get(_ENTITY_MARK)), names)
+        out: dict[Any, Any] = {}
+        changed = False
+        for key, value in obj.items():
+            if key == _ENTITY_MARK:
+                changed = True
+            elif key in names:
+                out[key] = _redact_stored(value, frozenset(), True)
+                changed = changed or out[key] != value
+            else:
+                inner = self._names_for(key if key in self.by_entity else None, names)
+                out[key], hit = self.redact(value, inner)
+                changed = changed or hit
+        return out, changed
+
+
+def mark_listed_entity(
+    record: dict[str, Any], projected: dict[str, Any]
+) -> dict[str, Any]:
+    """``projected`` with the entity it came from marked for the middleware, when
+    fields are listed for that entity and the projection left ``entity_id`` out."""
+    entity_id = record.get("entity_id")
+    if (
+        not projected
+        or "entity_id" in projected
+        or not isinstance(entity_id, str)
+        or not redaction_enabled()
+        or entity_id not in _ListedFields().by_entity
+    ):
+        return projected
+    return {**projected, _ENTITY_MARK: entity_id}
 
 
 def _schema_names(schema: Any) -> set[str]:
@@ -724,6 +808,91 @@ def scrub_known_secrets(text: str) -> str:
     return scrub_text(text, with_serialized_variants(known_secret_values()))
 
 
+def _redact_listed_fields_of(result: Any) -> None:
+    """Redact the listed fields in a tool result's structured content and in
+    each text block that holds JSON."""
+    listed = _ListedFields()
+    if not listed:
+        return
+    structured = getattr(result, "structured_content", None)
+    if structured is not None:
+        result.structured_content, _ = listed.redact(structured)
+    for block in getattr(result, "content", None) or []:
+        text = getattr(block, "text", None)
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            continue
+        redacted, changed = listed.redact(parsed)
+        if changed:
+            block.text = default_serializer(redacted)
+
+
+def _json_text_parsed(arguments: dict[str, Any]) -> dict[str, Any]:
+    """``arguments`` with each value that is JSON text parsed, as the tools read
+    it: a placeholder a client escaped (``\\u003c``) only shows once decoded."""
+    parsed = dict(arguments)
+    for key, value in arguments.items():
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(decoded, (dict, list)):
+                parsed[key] = decoded
+    return parsed
+
+
+async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
+    """Refuse a write whose arguments carry a redaction placeholder, while the
+    operator lists a response field, flag on or off.
+
+    A listed field can be redacted in any tool's read, also of a tool without a
+    guard of its own, and Home Assistant would store the placeholder that comes
+    back over the value it stands for. With no field listed nothing changes.
+    Read tools and the read actions of the mixed tools pass:
+    ``ha_report_issue`` quotes tool responses.
+    """
+    arguments = context.message.arguments or {}
+    if not _ListedFields():
+        return
+    paths = sentinel_option_keys(arguments) or sentinel_option_keys(
+        _json_text_parsed(arguments)
+    )
+    if not paths:
+        return
+    # Local imports: both modules import this one's package first.
+    from .read_only import READ_ONLY_EXEMPT_TOOLS, is_read_safe
+    from .tool_dispatch import CALL_PROXY_META_TOOLS
+    from .tools.helpers import raise_tool_error
+
+    if context.message.name in CALL_PROXY_META_TOOLS:
+        # The proxy sends the inner call through this middleware again.
+        return
+    ctx = getattr(context, "fastmcp_context", None)
+    tool = await ctx.fastmcp.get_tool(context.message.name) if ctx else None
+    if tool is not None and is_read_safe(tool):
+        return
+    exemption = READ_ONLY_EXEMPT_TOOLS.get(context.message.name)
+    if exemption is not None and exemption.blocked_write(arguments) is None:
+        return
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"arguments carry redaction placeholders at: {', '.join(paths)}. "
+            "Home Assistant would store them over the real values.",
+            suggestions=[
+                (
+                    "Send the real values, or change only the other fields with "
+                    "the tool's partial update (python_transform, patch or edits)."
+                )
+            ],
+        )
+    )
+
+
 class RedactSecretsMiddleware(Middleware):
     """Redact config credentials, and scrub known secret values and the app
     options a refusal of them quotes, in every tool response and tool error.
@@ -745,6 +914,7 @@ class RedactSecretsMiddleware(Middleware):
     async def on_call_tool(
         self, context: MiddlewareContext, call_next: CallNext
     ) -> Any:
+        await _refuse_redacted_arguments(context)
         try:
             result = await call_next(context)
         except Exception as exc:
@@ -764,6 +934,7 @@ class RedactSecretsMiddleware(Middleware):
         if not redaction_enabled():
             return result
         await self._redact_config_credentials(result)
+        _redact_listed_fields_of(result)
         secrets = with_serialized_variants(known_secret_values())
         for block in getattr(result, "content", None) or []:
             text = getattr(block, "text", None)
@@ -788,7 +959,10 @@ class RedactSecretsMiddleware(Middleware):
             return arg
         redactor = ConfigCredentialRedactor(self._get_client)
         redacted = await redactor.redact(parsed)
-        return json.dumps(redacted, indent=2, default=str) if redactor.changed else arg
+        redacted, listed = _ListedFields().redact(redacted)
+        if not (redactor.changed or listed):
+            return arg
+        return json.dumps(redacted, indent=2, default=str)
 
     async def _redact_config_credentials(self, result: Any) -> None:
         # Local import: redaction_configs imports this module.
