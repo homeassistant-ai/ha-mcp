@@ -26,11 +26,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import config_file_items
+from ha_mcp import backup_files
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.config import Settings
-from ha_mcp.tools import auto_backup
 from ha_mcp.tools.tools_filesystem import FilesystemTools
 from ha_mcp.visibility.model import VisibilityConfig
 
@@ -119,7 +119,7 @@ async def test_a_write_waiting_for_another_one_checks_the_file_it_left(
     would snapshot and replace a hidden definition the other write added."""
     await write_config_files(hass, {DEFINING: "# 30000\n"})
     enforce_hiding(set_config, HIDDEN)
-    real_lock = auto_backup.registry_update_lock
+    real_lock = backup_files.registry_update_lock
 
     @asynccontextmanager
     async def another_write_first(
@@ -129,7 +129,7 @@ async def test_a_write_waiting_for_another_one_checks_the_file_it_left(
         async with real_lock(registry, resource_id):
             yield
 
-    monkeypatch.setattr(auto_backup, "registry_update_lock", another_write_first)
+    monkeypatch.setattr(backup_files, "registry_update_lock", another_write_first)
 
     with pytest.raises(ToolError) as excinfo:
         await FilesystemTools(component_core_client).ha_write_file(

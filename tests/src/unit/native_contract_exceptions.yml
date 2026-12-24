@@ -801,11 +801,6 @@ exceptions:
   reason: HA-MCP's own backup kinds, not selector names.
 - path: src/ha_mcp/backup_registry_items.py
   rule: core-value
-  symbol: <module>
-  expr: '{''device'', ''entity''}'
-  reason: HA-MCP's own backup kinds, not selector names.
-- path: src/ha_mcp/backup_registry_items.py
-  rule: core-value
   symbol: _legacy_stamps
   expr: frozenset({'created_at', 'modified_at'})
   reason: 'Read only by the frozen no-component registry restore (_legacy_stamps, no_component_only), when the component''s registry_fields gives no answer: Core serves no list of its stamped registry fields without the component; the component path reads registry_fields.'

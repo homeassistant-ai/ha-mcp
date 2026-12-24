@@ -10,7 +10,7 @@ unique in these registries, so returning that row is right, and the alternative
 is Core's "already in use" refusal. A restore Core refuses for that reason names
 the item that holds the name, or says Core refused it. The diff finds the live
 item that holds a deleted item's name, and reports an id that differs. It
-compares the row of an entity and of a device through ``compared_row`` as well.
+compares the row of an entity and of a device through ``compare_row`` as well.
 
 Which keys a restore sends, which lists match in any order and which points in
 time a diff leaves out are asked of the component's
@@ -22,14 +22,20 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from functools import partial
 from typing import Any
 
-from .backup_entity_ids import _manager
+from .backup_ha_io import require_list, ws_send
+from .backup_manager import BackupRestoreError, DomainHandler
 from .client.rest_client import (
     HomeAssistantCommandError,
 )
 from .tools.component_advice import install_hint_if_absent
+from .tools.component_api import ask_component, component_failed
+from .tools.component_registries import fetch_registries_via_component
+from .tools.helpers import core_error_message
 from .tools.no_component import no_component_only
+from .utils.registry_update_lock import registry_update_lock
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +43,8 @@ logger = logging.getLogger(__name__)
 async def _rows(client: Any, kind: str) -> list[Any]:
     # Route the read through the component's ``registries`` command when
     # it answers (one in-process read of the registry) instead of dumping the
-    # whole registry via WS. Lazy import to avoid the backup_manager → tools →
-    # backup_manager cycle (same pattern as ``_fetch_device``). ``None`` from
-    # the helper means that no component answers; read the full list then.
-    from .tools.component_registries import fetch_registries_via_component
-
+    # whole registry via WS. ``None`` from the helper means that no component
+    # answers; read the full list then.
     component_result = await fetch_registries_via_component(client, [kind])
     if component_result is not None:
         return list(component_result.get(f"{kind}s") or [])
@@ -50,17 +53,13 @@ async def _rows(client: Any, kind: str) -> list[Any]:
 
 @no_component_only
 async def _core_rows(client: Any, message: dict[str, Any]) -> list[Any]:
-    rows: list[Any] = _manager()._require_list(
-        await _manager()._ws_send(client, message), message["type"]
-    )
+    rows: list[Any] = require_list(await ws_send(client, message), message["type"])
     return rows
 
 
 async def _category_rows(client: Any, scope: str) -> list[Any]:
     # Same component-first routing as ``_rows``; categories are scoped, so the
     # requested scope rides ``category_scopes``.
-    from .tools.component_registries import fetch_registries_via_component
-
     component_result = await fetch_registries_via_component(
         client, ["category"], category_scopes=[scope]
     )
@@ -116,11 +115,6 @@ async def _registry_fields(
     component is the tool's error (``component_failed``), and None only with
     ``legacy_component_fallback`` on.
     """
-    from .tools.component_api import (  # import cycle, as _rows
-        ask_component,
-        component_failed,
-    )
-
     params = {"registry": registry}
     if item_id is not None:
         params["item_id"] = item_id
@@ -271,7 +265,6 @@ async def _restore_item(
     an earlier restore of this backup created, and removing it takes it off
     everything that carries it.
     """
-    bm = _manager()
     extra_ids = extra_ids or {}
     noun = id_key.removesuffix("_id")
     registry = f"{noun}_registry"
@@ -288,7 +281,7 @@ async def _restore_item(
     else:
         rows = await _rows(client, noun)
     if any(r.get(id_key) == item_id for r in rows):
-        row = await bm._ws_send(
+        row = await ws_send(
             client,
             {
                 "type": f"config/{registry}/update",
@@ -316,24 +309,21 @@ async def _restore_item(
     if row is None:
         fields = {k: v for k, v in payload.items() if v is not None}
         try:
-            row = await bm._ws_send(
+            row = await ws_send(
                 client, {"type": f"config/{registry}/create", **extra_ids, **fields}
             )
         except HomeAssistantCommandError as err:
-            # Import cycle, as _rows.
-            from .tools.helpers import core_error_message
-
             core = core_error_message(err)
             holder = (
                 _holding_name(rows, payload) if err.code == "invalid_info" else None
             )
             if holder is None:
-                raise bm.BackupRestoreError(
+                raise BackupRestoreError(
                     f"{core}: the removed {noun} {item_id} was not created again. "
                     "Nothing was changed."
                 ) from err
             held_id = holder.get(id_key)
-            raise bm.BackupRestoreError(
+            raise BackupRestoreError(
                 f"{core}: the {noun} {held_id} holds the name {payload.get('name')!r}, "
                 f"so the removed {noun} {item_id} was not created again. It can be "
                 "the one an earlier restore of this backup created. Nothing was "
@@ -404,7 +394,7 @@ async def restore_area_or_floor(client: Any, entity_id: str, config: Any) -> Any
         raise ValueError(f"Unknown area/floor kind: {kind!r}")
     # ``floor_id`` is the id of a floor but a field of an area.
     stored = _without(config, "kind", f"{kind}_id")
-    async with _manager().registry_update_lock(kind, real_id):
+    async with registry_update_lock(kind, real_id):
         row = await _restore_item(
             client,
             f"{kind}_id",
@@ -442,9 +432,6 @@ async def _area_warnings(client: Any, stored: dict[str, Any], row: Any) -> list[
     return warnings
 
 
-REGISTRY_ITEM_DOMAINS = frozenset({"label", "category", "area_or_floor"})
-
-
 async def _restored_item(client: Any, domain: str, entity_id: str, config: Any) -> Any:
     """The live item that holds a deleted snapshot item's name, None when there
     is none.
@@ -469,11 +456,30 @@ async def _restored_item(client: Any, domain: str, entity_id: str, config: Any) 
     return row and {"kind": kind, **row}
 
 
-COMPARED_ROW_DOMAINS = REGISTRY_ITEM_DOMAINS | {"device", "entity"}
+async def compare_row(
+    domain: str,
+    client: Any,
+    data: dict[str, Any],
+    current: Any,
+    *,
+    recreated: bool = False,
+) -> Any:
+    """``current`` as a diff compares it; its warnings go into ``data``.
+    ``recreated`` domains are the ones a restore creates again when deleted."""
+    if isinstance(data["config"], dict):
+        current, data["warnings"] = await _compared_row(
+            client, domain, data["entity_id"], data["config"], current, recreated
+        )
+    return current
 
 
-async def compared_row(
-    client: Any, domain: str, entity_id: str, config: dict[str, Any], current: Any
+async def _compared_row(
+    client: Any,
+    domain: str,
+    entity_id: str,
+    config: dict[str, Any],
+    current: Any,
+    recreated: bool,
 ) -> tuple[Any, list[str]]:
     """The live registry row of a snapshot's item, as a diff compares it, and
     the warnings for the comparison.
@@ -507,7 +513,7 @@ async def compared_row(
             current = {**current, **in_order}
     if entry is None:
         readonly = _legacy_stamps()
-        if domain in REGISTRY_ITEM_DOMAINS:
+        if recreated:
             stamped = readonly
         else:
             stamped = ()
@@ -519,3 +525,29 @@ async def compared_row(
     elif stamped is None:  # Core no longer holds the entry
         return None, []
     return {**_without(current, *stamped), **_only(config, stamped)}, warnings
+
+
+# These ids never change on a rename, so a missing id means the item was
+# deleted; the restore creates it again, or finds the one an earlier restore
+# created.
+LABEL = DomainHandler(
+    "label",
+    fetch_label,
+    restore_label,
+    stable_ids=True,
+    compare=partial(compare_row, "label", recreated=True),
+)
+CATEGORY = DomainHandler(
+    "category",
+    fetch_category,
+    restore_category,
+    stable_ids=True,
+    compare=partial(compare_row, "category", recreated=True),
+)
+AREA_OR_FLOOR = DomainHandler(
+    "area_or_floor",
+    fetch_area_or_floor,
+    restore_area_or_floor,
+    stable_ids=True,
+    compare=partial(compare_row, "area_or_floor", recreated=True),
+)

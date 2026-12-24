@@ -4,9 +4,7 @@ A config subentry (a conversation agent or an AI task of an integration, for
 example) is keyed ``<entry_id>/<subentry_id>``. Its snapshot is read through the
 ``ha_mcp_tools`` component, since Core lists subentries without their data, and
 its restore replays the reconfigure flow, or creates the subentry again when it
-is gone. The engine pieces it shares with other domains stay in
-``backup_manager`` and are reached through ``_manager()``, as the other
-``backup_<domain>`` modules do.
+is gone.
 """
 
 from __future__ import annotations
@@ -14,20 +12,35 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
-from .backup_entity_ids import _manager
-from .backup_flow_helpers import (
-    _flow_failure_reason,
-    _FlowHelperReadError,
-    _log_flow_helper_failure,
+from .backup_flow_restore import (
+    apply_and_verify,
+    flow_failure_reason,
+    log_flow_failure,
+    verify_readback,
+)
+from .backup_ha_io import require_dict, require_list, ws_send
+from .backup_manager import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupReadError,
+    BackupRestoreError,
+    DomainHandler,
+    safe_failure_detail,
 )
 from .client.rest_client import HomeAssistantError
+from .redaction import placeholder_option_keys
+from .tools.component_api import component_supports, get_component_caps
+from .tools.config_entry_flow import OptionsFlowError
+from .tools.config_subentry_restore import (
+    recreate_config_subentry,
+    restore_config_subentry,
+)
 
 
 def _subentry_target(entity_id: str) -> tuple[str, str]:
     """``<entry_id>/<subentry_id>``, the id a config_subentry backup is keyed by."""
     entry_id, _, subentry_id = entity_id.partition("/")
     if not entry_id or not subentry_id:
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             "Config subentry backups are keyed by <entry_id>/<subentry_id>",
             "invalid_target",
         )
@@ -35,14 +48,10 @@ def _subentry_target(entity_id: str) -> tuple[str, str]:
 
 
 def _subentry_data(data: Any) -> dict[str, Any]:
-    from .redaction import placeholder_option_keys
-
     if not isinstance(data, dict):
-        raise _FlowHelperReadError(
-            "Config subentry data must be an object", "invalid_data"
-        )
+        raise BackupReadError("Config subentry data must be an object", "invalid_data")
     if placeholder_option_keys(data):
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             "Config subentry data contains redacted values; capture is incomplete",
             "redacted_data",
         )
@@ -56,22 +65,20 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
     cannot return it is an error, never a partial snapshot. A parent entry
     that no longer exists is an error too, not an entry without subentries.
     """
-    from .tools.component_api import component_supports, get_component_caps
-
     caps = await get_component_caps(client)
     if caps is None:
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             "The ha_mcp_tools component is not installed or did not answer, so "
             "subentry data cannot be read",
             "component_unavailable",
         )
     if not component_supports(caps):
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             "The ha_mcp_tools component is outdated, so subentry data cannot be read",
             "component_outdated",
         )
-    result = _manager()._require_dict(
-        await _manager()._ws_send(
+    result = require_dict(
+        await ws_send(
             client,
             {
                 "type": "ha_mcp_tools/config_entries",
@@ -82,20 +89,20 @@ async def _list_config_subentries(client: Any, entry_id: str) -> list[dict[str, 
         "ha_mcp_tools/config_entries",
     )
     if result.get("secret_scrub_degraded"):
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             "Config subentry secret scrub is degraded; capture is unsafe",
             "secret_scrub_degraded",
         )
-    entries = _manager()._require_list(result.get("entries"), "config_entries.entries")
+    entries = require_list(result.get("entries"), "config_entries.entries")
     if not entries:
-        raise _FlowHelperReadError(
+        raise BackupReadError(
             f"Config entry {entry_id} no longer exists", "parent_entry_missing"
         )
     return [
         sub
         for entry in entries
-        for sub in _manager()._require_list(
-            _manager()._require_dict(entry, "config entry").get("subentries") or [],
+        for sub in require_list(
+            require_dict(entry, "config entry").get("subentries") or [],
             "config_entries.subentries",
         )
         if isinstance(sub, dict)
@@ -134,47 +141,45 @@ async def _restore_config_subentry(
     is checked before anything is submitted; otherwise the forms are applied
     and the readback reports the mismatch.
     """
-    from .tools.config_subentry_restore import restore_config_subentry
-
     try:
         entry_id, subentry_id = _subentry_target(entity_id)
-        snapshot = _manager()._require_dict(config, "config subentry snapshot")
+        snapshot = require_dict(config, "config subentry snapshot")
         if (snapshot.get("entry_id"), snapshot.get("subentry_id")) != (
             entry_id,
             subentry_id,
         ) or not isinstance(snapshot.get("subentry_type"), str):
-            raise _FlowHelperReadError(
+            raise BackupReadError(
                 "snapshot does not match its target", "target_mismatch"
             )
         data = _subentry_data(snapshot.get("data"))
     except HomeAssistantError as err:
-        _log_flow_helper_failure("snapshot_validation", err)
-        raise _manager().BackupRestoreError(
+        log_flow_failure("snapshot_validation", err)
+        raise BackupRestoreError(
             f"Config subentry snapshot is invalid: {err}", reason="invalid_snapshot"
         ) from err
     try:
         subentries = await _list_config_subentries(client, entry_id)
         current = _subentry_row(subentries, entry_id, subentry_id)
-    except _manager()._CAPTURE_TRANSIENT_ERRORS as err:
-        _log_flow_helper_failure("subentry_preflight", err)
-        detail = _manager()._flow_safe_failure_detail("subentry_preflight", err)
-        raise _manager().BackupRestoreError(
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("subentry_preflight", err)
+        detail = safe_failure_detail(err)
+        raise BackupRestoreError(
             "Config subentry could not be checked"
             + (f" ({detail})" if detail else "")
             + "; restore was not attempted",
-            reason=_flow_failure_reason("subentry_preflight", err),
+            reason=flow_failure_reason(err),
         ) from err
     if current is None:
         return await _recreate_config_subentry(
             client, entity_id, snapshot, data, subentries
         )
     if recreate_only:  # absent at the safety capture: nothing may be edited
-        raise _manager().BackupRestoreError(
+        raise BackupRestoreError(
             "Config subentry reappeared after its safety capture; not restored",
             reason="entry_still_exists",
         )
     expected, keys = _subentry_expectation(snapshot, data)
-    return await _manager()._apply_and_verify(
+    return await apply_and_verify(
         "Config subentry",
         partial(
             restore_config_subentry,
@@ -187,7 +192,7 @@ async def _restore_config_subentry(
             snapshot.get("title"),
         ),
         partial(
-            _manager()._verify_readback,
+            verify_readback,
             partial(_fetch_config_subentry, client, entity_id),
             expected,
             keys,
@@ -220,9 +225,6 @@ async def _recreate_config_subentry(
     restoring the same snapshot twice does not add a second copy. The title
     is part of the match because sibling agents can differ by name alone.
     """
-    from .tools.config_entry_flow import OptionsFlowError
-    from .tools.config_subentry_restore import recreate_config_subentry
-
     entry_id, subentry_id = _subentry_target(entity_id)
     title = snapshot.get("title")
     recreated = next(
@@ -236,7 +238,7 @@ async def _recreate_config_subentry(
         None,
     )
     if recreated:
-        raise _manager().BackupRestoreError(
+        raise BackupRestoreError(
             f"Config subentry {subentry_id} is gone, but {entry_id}/{recreated} "
             "already holds this snapshot's data and title; a second copy was not "
             "created",
@@ -248,8 +250,8 @@ async def _recreate_config_subentry(
             client, entry_id, snapshot["subentry_type"], data, snapshot.get("title")
         )
     except OptionsFlowError as err:
-        _log_flow_helper_failure("subentry_recreation", err)
-        raise _manager().BackupRestoreError(
+        log_flow_failure("subentry_recreation", err)
+        raise BackupRestoreError(
             str(err)
             if err.reason or err.apply_status == "not_applied"
             else "Config subentry recreation did not complete normally; inspect "
@@ -260,11 +262,11 @@ async def _recreate_config_subentry(
         ) from err
     target = f"{entry_id}/{result['subentry_id']}"
     expected, keys = _subentry_expectation(snapshot, data)
-    verification = await _manager()._verify_readback(
+    verification = await verify_readback(
         partial(_fetch_config_subentry, client, target), expected, keys
     )
     if verification != "matched":
-        raise _manager().BackupRestoreError(
+        raise BackupRestoreError(
             f"Config subentry was recreated as {target} but its data or title "
             "could not be verified",
             apply_status="applied",
@@ -272,3 +274,12 @@ async def _recreate_config_subentry(
             entity_id=target,
         )
     return {**result, "original_subentry_id": subentry_id, "entity_id": target}
+
+
+HANDLER = DomainHandler(
+    "helper_config_subentry",
+    _fetch_config_subentry,
+    _restore_config_subentry,
+    recreate=partial(_restore_config_subentry, recreate_only=True),
+    forces_safety_backup=True,
+)

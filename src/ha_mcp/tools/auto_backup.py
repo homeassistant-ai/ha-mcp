@@ -29,13 +29,11 @@ from __future__ import annotations
 import functools
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable
 from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..backup_flow_helpers import _is_flow_helper_domain
 from ..backup_manager import (
     _CAPTURE_TRANSIENT_ERRORS,
     MandatoryBackupError,
@@ -44,13 +42,11 @@ from ..backup_manager import (
 from ..client.rest_client import HomeAssistantAuthError
 from ..config import get_global_settings
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
-from ..utils.registry_update_lock import registry_update_lock
 from .helpers import (
     exception_to_structured_error,
     raise_tool_error,
     tool_error_from_response,
 )
-from .resource_patch import resource_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -437,12 +433,11 @@ def with_auto_backup(
             if id_resolver is not None and backup_client is not None and entity_id:
                 # An alias is guarded and snapshotted as the item it names.
                 target_id = await id_resolver(backup_client, snap_domain, entity_id)
-            async with _template_write_context(
-                backup_client,
-                settings,
-                snap_domain,
-                target_id,
-            ):
+            # The domain's guard keeps the check, the capture and the mutation in
+            # one critical section, also while auto-backup is disabled: a restore
+            # can hold it, and takes its own safety backup.
+            manager = get_backup_manager(backup_client, settings)
+            async with manager.write_guard(snap_domain, target_id):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)
                 skipped = None
                 if enabled:
@@ -469,51 +464,6 @@ def with_auto_backup(
         return wrapper
 
     return decorator
-
-
-@asynccontextmanager
-async def _template_write_context(
-    client: Any, settings: Any, domain: str, entity_id: str
-) -> AsyncIterator[None]:
-    """Keep a write's check, capture and mutation in one critical section.
-
-    Flow helpers and integrations share the restore critical section. The lock
-    is needed even when ordinary auto-backup is disabled: restores of existing
-    flow helpers require a safety snapshot before replacing their current
-    options.
-
-    Dashboard resources take their per-resource write lock here, so the
-    snapshot, the tool's own read (an ``edits=`` patch) and its write cannot
-    interleave with another write through this server. Writes from the Home
-    Assistant UI or other processes are not serialized, so the snapshot can
-    predate an edit made there that the write then replaces. The resource
-    tools must not take the lock again: ``asyncio.Lock`` is not reentrant.
-
-    File tools share one lock rather than one per path, because a link and its
-    target are the same file under two names. YAML edits take it as well: a
-    theme file is written by both, and two snapshots taken before either write
-    would let a restore of the later one remove the earlier change.
-    """
-    # Both options-update tools take stable config-entry IDs. Alias-based helper
-    # removal and dotted subentry targets have separate resolution paths.
-    if (
-        entity_id
-        and client is not None
-        and "." not in entity_id
-        and (domain == "integration" or await _is_flow_helper_domain(client, domain))
-    ):
-        manager = get_backup_manager(client, settings)
-        async with manager.config_entry_write_guard(entity_id):
-            yield
-    elif domain == "dashboard_resource" and entity_id:
-        async with resource_write_lock(entity_id):
-            yield
-    elif domain in ("file", "yaml") and entity_id:
-        # YAML edits too: ha_config_set_yaml and ha_write_file both write themes/.
-        async with registry_update_lock("file", "all_files"):
-            yield
-    else:
-        yield
 
 
 async def _run_precheck(

@@ -25,6 +25,7 @@ from pytest_homeassistant.common import (
 
 from ha_mcp import backup_manager
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_handlers import register_default_handlers
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
@@ -87,7 +88,7 @@ async def _set_up_orphan(hass: HomeAssistant) -> dr.DeviceEntry:
 async def _capture(client: HomeAssistantClient, device_id: str) -> Any:
     """The auto-backup capture read for a device, through the backup manager."""
     mgr = backup_manager.BackupManager(get_global_settings(), client)
-    backup_manager.register_default_handlers(mgr, client)
+    register_default_handlers(mgr)
     handler = mgr.handler_for("device")
     assert handler is not None
     return await handler.fetch(client, device_id)

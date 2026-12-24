@@ -12,6 +12,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .backup_manager import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    DomainHandler,
+    MandatoryBackupError,
+)
 from .client.rest_client import HomeAssistantError
 
 
@@ -47,3 +52,26 @@ async def restore_scene(client: Any, entity_id: str, config: Any) -> Any:
     return await client.upsert_scene_config(
         config, entity_id, resolved_id=scene_key(config)
     )
+
+
+async def _safety_target(client: Any, entity_id: str, config: Any) -> str | None:
+    try:
+        return await current_scene_key(client, entity_id, config)
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        raise MandatoryBackupError(
+            f"the stored scenes could not be read: {type(err).__name__}",
+            safe_detail="the stored scenes could not be read",
+        ) from err
+
+
+async def _live_target(_client: Any, entity_id: str, config: Any) -> str:
+    return scene_key(config) or entity_id
+
+
+HANDLER = DomainHandler(
+    "scene",
+    fetch_scene,
+    restore_scene,
+    safety_target=_safety_target,
+    live_target=_live_target,
+)

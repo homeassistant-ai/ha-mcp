@@ -33,6 +33,7 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.settings_ui import build_settings_handlers
 
+from ._backup_core import replace_in_handler
 from ._calendars import calendar_config_dir, local_calendar
 from ._core_client import refused_url
 from ._template_helper_core import create_template_sensor
@@ -259,7 +260,7 @@ async def test_settings_diff_rejects_invalid_template_snapshot_before_fetch(
     handler = manager.handler_for("helper_template")
     assert handler is not None
     fetch = AsyncMock(wraps=handler.fetch)
-    manager.register(bm.DomainHandler("helper_template", fetch, handler.restore))
+    replace_in_handler(manager, "helper_template", fetch=fetch)
 
     status, payload = await _call(
         component_core_client, "diff_backup", template_snapshot.name

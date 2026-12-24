@@ -21,11 +21,11 @@ import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from ha_mcp import backup_ha_io, config
 from ha_mcp import backup_manager as bm
-from ha_mcp import config
+from ha_mcp.backup_handlers import register_default_handlers
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.errors import ErrorCode
-from ha_mcp.tools import helpers
 
 from .._template_helper_core import set_template_state, state_template
 from ._template_backup_core import legacy_snapshot, real_snapshot
@@ -340,10 +340,10 @@ async def test_template_safety_failure_keeps_reason_and_safe_diagnostic(
     await set_template_state(hass, template_entry, "current")
     # A fresh manager checks its directory again on its first capture.
     restoring = bm.BackupManager(settings, component_core_client)
-    bm.register_default_handlers(restoring, component_core_client)
+    register_default_handlers(restoring)
     expected_detail: str | None
     if failure == "upstream":
-        native_connect = helpers.get_connected_ws_client
+        native_connect = backup_ha_io.get_connected_ws_client
         connects = 0
 
         async def unreachable_after_preflight(*args: Any, **kwargs: Any) -> Any:
@@ -356,7 +356,7 @@ async def test_template_safety_failure_keeps_reason_and_safe_diagnostic(
             return await native_connect(*args, **kwargs)
 
         monkeypatch.setattr(
-            helpers, "get_connected_ws_client", unreachable_after_preflight
+            backup_ha_io, "get_connected_ws_client", unreachable_after_preflight
         )
         expected_detail = None
     elif failure == "directory":

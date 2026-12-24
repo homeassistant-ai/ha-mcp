@@ -27,6 +27,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_handlers import register_default_handlers
 from ha_mcp.client.exceptions import HomeAssistantCommandError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
@@ -41,7 +42,7 @@ async def manager(
     for domain in ("config", "zone", "person", "tag"):
         assert await async_setup_component(hass, domain, {})
     mgr = bm.BackupManager(get_global_settings(), core_client)
-    bm.register_default_handlers(mgr, core_client)
+    register_default_handlers(mgr)
     yield mgr
     await hass.async_block_till_done()
 
@@ -117,7 +118,7 @@ async def test_backup_domains_include_only_loaded_storage_collections(
 ) -> None:
     assert await async_setup_component(hass, "counter", {})
     mgr = bm.BackupManager(get_global_settings(), component_core_client)
-    bm.register_default_handlers(mgr, component_core_client)
+    register_default_handlers(mgr)
 
     domains = await mgr.supported_domains()
     assert "helper_counter" in domains
@@ -129,7 +130,7 @@ async def test_ha_config_set_helper_edits_have_a_backup_handler(
     core_client: HomeAssistantClient, helper_type: str
 ) -> None:
     mgr = bm.BackupManager(get_global_settings(), core_client)
-    bm.register_default_handlers(mgr, core_client)
+    register_default_handlers(mgr)
     assert f"helper_{helper_type}" in await mgr.supported_domains()
 
 
@@ -292,7 +293,7 @@ async def test_a_storage_type_not_loaded_is_not_restored_as_a_flow_helper(
     for domain in ("config", "counter"):
         assert await async_setup_component(hass, domain, {})
     mgr = bm.BackupManager(get_global_settings(), component_core_client)
-    bm.register_default_handlers(mgr, component_core_client)
+    register_default_handlers(mgr)
     created = await _send(
         component_core_client, {"type": "counter/create", "name": "Kept counter"}
     )

@@ -46,6 +46,7 @@ from ha_mcp.tools.config_entry_backup import (
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
+from .._backup_core import replace_in_handler
 from .._component_core import ws_result
 from .._core_setup import write_secrets
 
@@ -603,15 +604,11 @@ async def test_a_subentry_that_reappears_after_an_empty_capture_is_not_edited(
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
-    handler = manager.handler_for(DOMAIN_KEY)
-    assert handler is not None
 
     async def absent_at_capture(client: Any, entity_id: str) -> None:
         return None
 
-    manager.register(
-        bm.DomainHandler(DOMAIN_KEY, fetch=absent_at_capture, restore=handler.restore)
-    )
+    replace_in_handler(manager, DOMAIN_KEY, fetch=absent_at_capture)
 
     with (
         _spy(component_core_client, "start_config_subentry_flow") as start,
