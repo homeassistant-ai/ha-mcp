@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
+from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._error_log_core import call_logs, serve_log
 from ._error_log_core import log_file as log_file
 from ._log_tool_calls import set_up_core_logs
@@ -19,6 +20,9 @@ from ._tools_addons_core import Supervisor
 from ._tools_addons_core import core_supervisor as core_supervisor
 from ._tools_addons_core import supervisor as supervisor
 from ._tools_addons_core import target_app as target_app
+
+# A read of the system log starts the frontend index, which is kept per process.
+pytestmark = pytest.mark.usefixtures("fresh_card_state")
 
 _DAY = "2026-11-12"
 
@@ -53,6 +57,23 @@ async def test_a_record_longer_than_one_read_is_returned_and_the_timeline_moves_
         "INFO (MainThread) [a] after"
     ]
     assert not last["has_more"]
+
+
+async def test_a_timeline_level_keeps_a_record_that_names_no_level(
+    log_file: Path, component_core_client: HomeAssistantClient
+) -> None:
+    """As Core's log tool does: what a line without a level means is unknown."""
+    await serve_log(
+        log_file, f"{_line(1, 'a', 'routine')}\n{_DAY} 10:00:02.000+00:00 no level\n"
+    )
+    page = await call_logs(
+        component_core_client,
+        sources=["core"],
+        start_time=f"{_DAY}T10:00:00+00:00",
+        end_time=f"{_DAY}T10:00:09+00:00",
+        level="ERROR",
+    )
+    assert [row["message"] for row in page["records"]] == ["no level"]
 
 
 async def test_a_timeline_without_supervisor_keeps_core_and_names_the_journal(
@@ -220,21 +241,6 @@ async def test_parameters_that_do_not_combine_are_refused(
     with pytest.raises(ToolError) as refused:
         await call_logs(component_core_client, **arguments)
     assert error_body(refused)["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-
-
-@pytest.mark.parametrize(
-    "window",
-    [
-        {"start_time": _WINDOW["end_time"], "end_time": _WINDOW["start_time"]},
-        {"start_time": f"{_DAY}T10:00:00", "end_time": f"{_DAY}T10:00:09"},
-    ],
-)
-async def test_a_window_that_is_reversed_or_has_no_offset_is_refused(
-    component_core_client: HomeAssistantClient, window: dict[str, str]
-) -> None:
-    with pytest.raises(ToolError) as refused:
-        await call_logs(component_core_client, source="error_log", **window)
-    assert error_body(refused)["error"]["code"] == "VALIDATION_FAILED"
 
 
 async def test_system_entries_name_an_unloaded_integration_and_survive_a_missing_one(

@@ -1,7 +1,7 @@
 """Filter Core and journal records by event time and page whole timestamp groups."""
 
 import math
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from itertools import groupby
 from typing import Any
 
@@ -11,7 +11,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
 from .component_command import ComponentCommand
-from .supervisor_log import read_journal
+from .core_tool import llm_context
+from .supervisor_log import log_format, read_journal
 
 _MAX_FILE_BYTES = 1_000_000
 
@@ -22,7 +23,13 @@ def _lines(text: str) -> list[str]:
 
 
 def _requests(
-    name: str, start: datetime, end: datetime, count: int, raw: bool, skip: int
+    name: str,
+    start: datetime,
+    end: datetime,
+    count: int,
+    raw: bool,
+    skip: int,
+    line_format: str | None,
 ) -> list[dict[str, str]]:
     """The journal reads for one source.
 
@@ -35,9 +42,10 @@ def _requests(
     begin = f"realtime={start.timestamp():.6f}:"
     if raw:
         span = f"{begin}{end.timestamp():.6f}"
+        chosen = {"format": line_format} if line_format else {}
         return [
-            {"source": name, "range": f"{span}:{skip}:{count}"},
-            {"source": name, "range": f"{span}:{skip + count}:1"},
+            {"source": name, "range": f"{span}:{skip}:{count}", **chosen},
+            {"source": name, "range": f"{span}:{skip + count}:1", **chosen},
         ]
     stop = math.floor(end.timestamp()) + 1
     return [
@@ -68,12 +76,15 @@ async def _source(
     count: int,
     raw: bool,
     skip: int,
+    line_format: str | None = None,
 ) -> dict[str, Any]:
-    if name == "core" and (path := hass.data.get(KEY_DATA_LOGGING)):
+    # Only the journal has formats, so one that is asked for is read there.
+    path = None if line_format else hass.data.get(KEY_DATA_LOGGING)
+    if name == "core" and path:
         return await _file_source(hass, path, start, end, count, skip, raw)
     wanted = entries = count - 1 if raw else count
     while True:
-        reads = _requests(name, start, end, entries, raw, skip)
+        reads = _requests(name, start, end, entries, raw, skip, line_format)
         reply = await read_journal(hass, reads[0])
         if not reply.get("byte_limited") or entries == 1:
             break
@@ -103,11 +114,13 @@ def _merge(
     limit: int,
     search: str,
     errors: dict[str, str],
+    floor: int | None = None,
 ) -> dict[str, Any]:
     """Merge the sources as Core's log tool does (``system_log/llm.py``).
 
     A source whose bounded read holds no record from ``start`` on is put in
-    ``errors``: the read gives no later time to continue from.
+    ``errors``: the read gives no later time to continue from. ``floor`` is
+    Core's minimum level: a record without a level is always kept.
     """
     from homeassistant.components.system_log.llm import (
         _LOG_QUERY_ORDER_MARGIN,
@@ -143,7 +156,9 @@ def _merge(
         rows.extend(
             (row.time, name, row.message)
             for row in records
-            if start <= row.time <= end and search.casefold() in row.message.casefold()
+            if start <= row.time <= end
+            and (floor is None or row.level is None or row.level >= floor)
+            and search.casefold() in row.message.casefold()
         )
     rows.sort(key=lambda row: row[0])
     selected: list[dict[str, Any]] = []
@@ -234,23 +249,46 @@ def _raw_page(msg: dict[str, Any], batch: dict[str, Any]) -> dict[str, Any]:
 
 
 def _window(msg: dict[str, Any]) -> tuple[datetime, datetime] | None:
-    try:
-        start, end = (
-            datetime.fromisoformat(msg[key]) for key in ("start_time", "end_time")
-        )
-    except ValueError:
+    """The window as Core's log tool reads it: local time without an offset."""
+    from homeassistant.components.system_log.llm import _parse_time
+
+    start, end = (_parse_time(msg[key]) for key in ("start_time", "end_time"))
+    if start is None or end is None or end < start:
         return None
-    if not start.tzinfo or not end.tzinfo or end < start:
-        return None
-    return start.astimezone(UTC), end.astimezone(UTC)
+    return start, end
+
+
+async def _window_refusal(hass: HomeAssistant, msg: dict[str, Any]) -> str:
+    """What Core's log tool answers for a window ``_window`` cannot use: it
+    refuses one before it opens any log."""
+    from homeassistant.components.system_log.llm import SystemLogGetLogsTool
+    from homeassistant.helpers.llm import ToolInput
+
+    tool = SystemLogGetLogsTool({"core": ""}, ["core"])
+    window = {key: msg[key] for key in ("start_time", "end_time")}
+    context = llm_context(hass, msg["ha_mcp_context"])
+    answer = await tool.async_call(hass, ToolInput(tool.name, window), context)
+    return str(answer.data["error"])
+
+
+def _query_level(value: Any) -> str:
+    """A minimum level, checked against the levels Core's log tool takes."""
+    from homeassistant.components.system_log.llm import _LOG_QUERY_LEVELS
+
+    level: str = vol.All(str, vol.Lower, vol.In(_LOG_QUERY_LEVELS))(value)
+    return level
 
 
 async def _log_time_window(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    from homeassistant.components.system_log.llm import LOG_QUERY_READ_LINES
+    from homeassistant.components.system_log.llm import (
+        _LEVEL_NUMBERS,
+        LOG_QUERY_READ_LINES,
+    )
 
     if not (window := _window(msg)):
-        return {"error": "Use ordered ISO timestamps with UTC offsets.", "status": 400}
+        return {"error": await _window_refusal(hass, msg), "status": 400}
     start, end = window
+    floor = _LEVEL_NUMBERS[msg["level"].upper()] if "level" in msg else None
     raw = msg["raw"]
     names = msg["sources"]
     if raw and len(names) != 1:
@@ -260,7 +298,9 @@ async def _log_time_window(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     errors: dict[str, str] = {}
     statuses: set[int | None] = set()
     for name in names:
-        batch = await _source(hass, name, start, end, count, raw, msg["offset"])
+        batch = await _source(
+            hass, name, start, end, count, raw, msg["offset"], msg.get("format")
+        )
         if "lines" not in batch:
             errors[name] = batch["error"]
             statuses.add(batch.get("status"))
@@ -274,7 +314,7 @@ async def _log_time_window(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     if errors and not batches:
         text = " ".join(f"{name}: {error}" for name, error in errors.items())
         return {"error": text, "status": statuses.pop() if len(statuses) == 1 else None}
-    result = _merge(batches, start, end, msg["limit"], msg["search"], errors)
+    result = _merge(batches, start, end, msg["limit"], msg["search"], errors, floor)
     if errors:
         result["errors"] = errors
     return result
@@ -291,7 +331,9 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("end_time"): str,
             vol.Required("limit"): vol.All(int, vol.Range(min=1, max=500)),
             vol.Optional("search", default=""): str,
+            vol.Optional("level"): _query_level,
             vol.Optional("raw", default=False): bool,
+            vol.Optional("format"): log_format,
             vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
         },
         handler=_log_time_window,
