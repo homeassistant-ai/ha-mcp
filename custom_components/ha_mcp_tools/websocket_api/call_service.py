@@ -51,7 +51,7 @@ from homeassistant.helpers.target import (
     async_extract_excluded_entity_ids,
     async_extract_referenced_entity_ids,
 )
-from homeassistant.helpers.template import Template
+from homeassistant.helpers.template import Template, is_template_string
 
 from ..component_command import ComponentCommand
 from ..const import DOMAIN
@@ -218,12 +218,14 @@ async def _selection(
     rendered in ``args`` too: one like ``random`` would give Core another target
     than the one judged here."""
     # Only the target is prepared: templates elsewhere are Core's tool's to render.
+    # Core renders the names in ``data`` too, so a templated one may be a target's.
+    data = args.get("data", {})
     config: dict[str, Any] = {
         "action": args["action"],
         "data": {
             key: value
-            for key, value in args.get("data", {}).items()
-            if key in _TARGET_FIELDS
+            for key, value in data.items()
+            if key in _TARGET_FIELDS or is_template_string(key)
         },
     }
     if target := args.get("target"):
@@ -235,14 +237,16 @@ async def _selection(
         ):
             raise HomeAssistantError(f"{text} takes too long to render")
     prepared = async_prepare_call_from_config(hass, config, validate_config=True)
-    selection: dict[str, Any] = {}
-    for source, rendered in (
-        ("data", prepared["service_data"]),
-        ("target", prepared["target"]),
-    ):
-        if rendered:
-            args[source] = {**args[source], **rendered}
-            selection |= rendered
+    if rendered := prepared["service_data"] or {}:
+        rest = {key: data[key] for key in data.keys() - config["data"].keys()}
+        args["data"] = {**rest, **rendered}
+    if aimed := prepared["target"] or {}:
+        args["target"] = aimed
+    selection = {
+        key: value
+        for key, value in {**rendered, **aimed}.items()
+        if key in _TARGET_FIELDS
+    }
     if TargetKey.ENTITY_ID in selection:
         selection[TargetKey.ENTITY_ID] = cv.comp_entity_ids(
             selection[TargetKey.ENTITY_ID]
@@ -255,7 +259,7 @@ def _texts(value: Any) -> Iterator[str]:
     if isinstance(value, str):
         yield value
     elif isinstance(value, (dict, list)):
-        for item in value.values() if isinstance(value, dict) else value:
+        for item in (*value, *value.values()) if isinstance(value, dict) else value:
             yield from _texts(item)
 
 

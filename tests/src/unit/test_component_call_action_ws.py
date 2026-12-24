@@ -412,6 +412,30 @@ async def test_a_call_that_spares_a_member_of_a_targeted_group_does_not_run(
     assert room.calls == []
 
 
+async def test_a_target_under_a_templated_field_name_is_judged_and_confirmed(
+    component_ws: Any, room: Devices
+) -> None:
+    """Core renders the names in ``data`` too."""
+    named = {"{{ 'entity_id' }}": "light.room"}
+
+    refused = await _run(
+        component_ws,
+        action="light.turn_on",
+        data={**named, "exclude": {"entity_id": "light.c"}},
+    )
+    assert refused == {"overreach": {"light.room": ["light.c"]}}
+    assert room.calls == []
+
+    ran = await _run(
+        component_ws,
+        action="light.turn_on",
+        data={**named, "{{ 'bright' ~ 'ness' }}": 40, "transition": 0},
+        confirm=True,
+    )
+    assert (ran["ok"], ran["targets"]) == (True, ["light.room"])
+    assert [call.data.get("brightness") for call in room.calls] == [40]
+
+
 @pytest.mark.parametrize(
     "target",
     [
