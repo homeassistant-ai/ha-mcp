@@ -28,21 +28,20 @@ One YAML file per snapshot, named
       alias: Kitchen lights
       trigger: ...
 
-Domain handlers
----------------
-``DomainHandler`` pairs a backup-domain string with two coroutines:
+``.recreated/`` beside the snapshots holds what ``Replacement`` records.
 
-- ``fetch(client, entity_id) -> config dict``  — read pre-write state
-- ``restore(client, entity_id, config) -> result`` — re-apply the saved state
-
-Helper handlers are built on lookup and resolve the collection or flow
-against the connected Home Assistant when called.
+Domains
+-------
+The engine knows no backup domain. ``DomainHandler`` is the seam: a domain's
+fetch, its restore and the rules in which it differs from the engine's defaults
+live in that domain's module, and ``backup_handlers`` lists them.
 """
 
 from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import logging
 import os
 import re
@@ -51,28 +50,24 @@ import threading
 import time
 import weakref
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager, nullcontext, suppress
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import (
+    AbstractAsyncContextManager,
+    asynccontextmanager,
+    nullcontext,
+    suppress,
+)
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime
-from functools import cached_property, partial
+from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, NotRequired, TypedDict
 
 import yaml  # type: ignore[import-untyped]
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 
-from .backup_calendar import _fetch_calendar_event, _restore_calendar_event
-from .backup_dashboards import (
-    _DASHBOARD_KIND,
-    dashboard_comparison,
-    dashboard_snapshot,
-    fetch_dashboard,
-    restore_dashboard,
-    valid_dashboard_capture,
-)
 from .backup_diff import (
     _TEXT_KIND,
     DiffResponse,
@@ -81,88 +76,20 @@ from .backup_diff import (
     _build_text_diff_response,
     _compute_json_patch,
     _summarize_patch_counts,
-    json_equal,
 )
-from .backup_entities import (
-    fetch_entity,
-    restore_entity,
-    restore_locks,
-)
-from .backup_entity_ids import (
-    update_with_registry_icon,
-    with_registry_icon,
-)
-from .backup_files import (
-    _fetch_file,
-    _fetch_file_as_stored,
-    _restore_file,
-    file_read_error_code,
-)
-from .backup_flow_helpers import (
-    _flow_entry_id,
-    _flow_failure_reason,
-    _flow_label,
-    _flow_recreated_outcome,
-    _flow_type,
-    _FlowHelperBackupSkip,
-    _FlowHelperReadError,
-    _is_flow_helper_domain,
-    _is_flow_snapshot_domain,
-    _is_helper_domain,
-    _log_flow_helper_failure,
-    _recreate_flow_helper,
-    _restore_flow_helper,
-    _validate_flow_snapshot,
-)
-from .backup_flow_helpers import fetch_any_helper as _fetch_any_helper
-from .backup_flow_helpers import restore_any_helper as _restore_any_helper
-from .backup_groups import fetch_group, restore_group
-from .backup_helper_target import comparison_target as _comparison_target
-from .backup_helper_target import note_no_safety_backup as _note_no_safety_backup
-from .backup_helper_target import (
-    raise_with_restore_outcome as _raise_with_restore_outcome,
-)
-from .backup_helper_target import require_holds as _require_holds
-from .backup_helper_target import safety_target as _safety_target
-from .backup_integrations import fetch_integration, restore_integration
-from .backup_registry_items import COMPARED_ROW_DOMAINS as _COMPARED_ROW_DOMAINS
-from .backup_registry_items import _without
-from .backup_registry_items import compared_row as _compared_row
-from .backup_registry_items import fetch_area_or_floor as _fetch_area_or_floor
-from .backup_registry_items import fetch_category as _fetch_category
-from .backup_registry_items import fetch_label as _fetch_label
-from .backup_registry_items import restore_area_or_floor as _restore_area_or_floor
-from .backup_registry_items import restore_category as _restore_category
-from .backup_registry_items import restore_label as _restore_label
-from .backup_scenes import fetch_scene, restore_scene
 from .backup_snapshot_identity import (
     listing_aliases,
-    listing_ids,
     matches_listing_identity,
     might_name_multiple_stems,
 )
 from .backup_snapshot_identity import (
     safe_entity_id as _safe_entity_id,
 )
-from .backup_subentries import (
-    _fetch_config_subentry,
-    _restore_config_subentry,
-)
-from .backup_tags import restore_tag, tag_snapshot
-from .backup_todo import fetch_todo_item, restore_todo_item
-from .backup_todo import snapshot_item as todo_snapshot_item
-from .backup_zones import fetch_zone, restore_zone
-from .client.rest_client import (
-    HomeAssistantAuthError,
-    HomeAssistantCommandError,
-    HomeAssistantConnectionError,
-    HomeAssistantError,
-)
+from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .config import get_global_settings
-from .errors import ErrorCode, get_error_code
+from .errors import ErrorCode
 from .utils.config_write_lock import file_write_lock
 from .utils.data_paths import get_data_dir
-from .utils.registry_update_lock import registry_update_lock
 
 if TYPE_CHECKING:
     from .server import HomeAssistantSmartMCPServer
@@ -194,6 +121,24 @@ _CAPTURE_TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (
     yaml.YAMLError,
     ToolError,
 )
+
+
+type ApplyStatus = Literal["not_applied", "unknown", "applied"]
+
+
+class BackupReadError(HomeAssistantError):
+    """A domain could not read a usable snapshot. The message is locally
+    authored and names no stored value, so it is safe to show; ``reason`` is
+    its diagnostic code."""
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class BackupCaptureSkipped(BackupReadError):
+    """The item exists and has nothing to back up, by design. Best-effort
+    capture logs it at INFO."""
 
 
 class MandatoryBackupError(Exception):
@@ -236,7 +181,7 @@ class BackupRestoreError(HomeAssistantError):
         self,
         message: str,
         *,
-        apply_status: Literal["not_applied", "unknown", "applied"] = "not_applied",
+        apply_status: ApplyStatus = "not_applied",
         verification_status: Literal[
             "not_run", "matched", "mismatched", "unavailable"
         ] = "not_run",
@@ -280,11 +225,13 @@ def _skipped(key: str, cause: str) -> str:
     return f"No pre-write backup of {key} was taken: {cause}"
 
 
-def _flow_safe_failure_detail(step: str, error: BaseException) -> str | None:
+def safe_failure_detail(error: BaseException) -> str | None:
+    """What may be shown of a failure: never a remote message, which can carry
+    configuration values."""
     if isinstance(error, MandatoryBackupError):
         return error.safe_detail
-    if isinstance(error, _FlowHelperReadError):
-        return str(error)  # locally authored, names no option values
+    if isinstance(error, BackupReadError):
+        return str(error)
     if isinstance(error, HomeAssistantCommandError) and error.code:
         # HA's structured code, not its message: unknown_command is the
         # ha_mcp_tools component being absent.
@@ -312,25 +259,78 @@ def _validate_snapshot_envelope(data: dict[str, Any]) -> None:
     for key in ("domain", "entity_id"):
         if not isinstance(data[key], str) or (key == "domain" and not data[key]):
             raise InvalidBackupSnapshotError(f"Snapshot has invalid {key}")
-    if data.get("kind") == _DASHBOARD_KIND and not valid_dashboard_capture(
-        data["config"]
-    ):
-        raise InvalidBackupSnapshotError("Snapshot has invalid config")
 
 
-def _handler_config(data: dict[str, Any]) -> Any:
-    """The config a domain handler restores from a snapshot."""
-    if data["domain"] == "dashboard":
-        return dashboard_snapshot(data)[0]
-    return data["config"]
+def _require_holds(config: Any, stored: Any, entity_id: str) -> None:
+    """Block a restore whose safety backup would hold another item than the
+    one it overwrites: an entity_id the registry cannot follow, renamed since
+    the backup, can name another item."""
+    held = config.get("id") if isinstance(config, dict) else None
+    if held != stored:
+        raise BackupRestoreError(
+            f"Restore blocked: the safety backup would hold {held}, not {stored}, "
+            f"which this restore overwrites: {entity_id} names another item since "
+            "this backup. Nothing was changed.",
+            reason="backup_capture_failed",
+            suggestions=[
+                f"Find the current entity_id of {stored} with ha_search",
+                f"If {stored} has no entity, rename the entity that holds {entity_id}",
+            ],
+        )
 
 
-def _restore_is_flow_driven(domain: str, is_flow: bool) -> bool:
-    """A snapshot domain whose restore drives a Core flow, which can apply it
-    partly: a flow helper, a config subentry or an integration entry."""
-    return is_flow or domain in (
-        "helper_config_subentry",
-        "integration",
+def _raise_with_restore_outcome(
+    err: BaseException, outcome: dict[str, Any]
+) -> NoReturn:
+    """Raise a failed restore write's error with the restore's outcome, so its
+    caller still learns the safety backup to revert with.
+
+    Every error keeps the outcome as ``restore_outcome`` for the Settings
+    handler and is raised again as it is. A tool error reaches the MCP client
+    as its JSON text alone, so it is raised as a copy with the outcome in that
+    text as ``data``, chained to the original so logs keep where it failed.
+    """
+    err.restore_outcome = outcome  # type: ignore[attr-defined]
+    original: BaseException = err
+    if not isinstance(err, ToolError):
+        raise original
+    try:
+        reply = json.loads(str(err))
+    except ValueError:
+        reply = None  # raised below, outside this handler, to keep its context
+    if not isinstance(reply, dict):
+        raise original
+    data = reply.get("data")
+    reply["data"] = {**data, **outcome} if isinstance(data, dict) else outcome
+    carried = ToolError(
+        json.dumps(reply, indent=2, default=str), log_level=err.log_level
+    )
+    carried.__dict__.update(err.__dict__)
+    raise carried from err
+
+
+def _no_safety_backup_warning(
+    handler: DomainHandler, target: str | None, config: Any
+) -> str:
+    """Say why a restore goes ahead without a safety backup."""
+    if target is None:  # safety_target: the item no longer exists
+        held = config if isinstance(config, dict) else {}
+        gone = (
+            handler.gone_label(held)
+            if handler.gone_label
+            else f"{handler.domain} {held.get('id')}"
+        )
+    elif handler.stable_ids:
+        gone = target
+    else:
+        return (
+            f"No safety backup was taken: nothing was found under {target}. If it "
+            "was renamed since this backup, the restore overwrites its current state "
+            "without one."
+        )
+    return (
+        f"No safety backup was taken: {gone} no longer exists, so this restore "
+        "overwrites none of its state."
     )
 
 
@@ -365,27 +365,6 @@ _FILENAME_RE = re.compile(
 # blueprint); the cap bounds the number of publication attempts.
 _MAX_SAME_SECOND = 100
 
-# Domains whose snapshot ``config`` is raw text (file/YAML content) rather
-# than a structured dict. They carry a ``kind: "text"`` marker in the
-# snapshot payload and diff via a unified text diff instead of JSON-Patch
-# (#1579 PR2). Dashboard snapshots carry ``kind: "dashboard_settings"``
-# (backup_dashboards); everything else is the implicit ``"dict"`` kind.
-#
-# ``yaml_file`` is a whole-file YAML-config snapshot: same fetch as ``file``
-# (read_file), but restored via edit_yaml_config(action="replace_file") because
-# write_file rejects config files by default. It backs the pre-restore safety
-# snapshot and the legacy-store restore (#1579).
-#
-# ``blueprint_<domain>`` snapshots the blueprint's raw YAML text (#2329): core
-# stores blueprints as files, and ``blueprint/save`` takes the same YAML string
-# back, so the round trip is text on both ends. Its handler is built on use
-# (``handler_for``) for a domain of word characters; the tools ask Core, through
-# the component, which domains keep blueprints.
-_TEXT_DOMAINS = frozenset({"file", "yaml", "yaml_file"})
-# A blueprint domain becomes a directory name in the snapshot's file reads, so
-# only one that is a single plain name gets a handler (HA-MCP's path jail).
-_BLUEPRINT_SNAPSHOT_DOMAIN = re.compile(r"blueprint_(\w+)", re.ASCII)
-
 # Pre-#1579 backups (``.ha_mcp_tools_backups/*.bak``) are surfaced through the
 # same scope="edits" actions under a synthetic name ``legacy:<filename>``. The
 # ":" never appears in a real snapshot filename (see ``_FILENAME_RE``), so the
@@ -401,17 +380,182 @@ FetchFn = Callable[[Any, str], Awaitable[Any]]
 RestoreFn = Callable[[Any, str, Any], Awaitable[Any]]
 
 
+class Replacement:
+    """The id of the item a restore created for a deleted one.
+
+    A created item can get a new id, so the deleted one stays absent; the record,
+    kept beside the snapshots, is how a repeated restore finds it.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    async def read(self) -> str | None:
+        """The recorded id, None when no restore recreated the item."""
+        try:
+            return await _await_backup_io(self._path.read_text, "utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            raise BackupRestoreError(
+                "The record of an earlier restore could not be read "
+                f"({type(err).__name__}); nothing was changed",
+                reason="replacement_unreadable",
+            ) from err
+
+    def _save(self, new_id: str) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=self._path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(new_id)
+            os.replace(tmp_name, self._path)
+        finally:
+            with suppress(OSError):
+                Path(tmp_name).unlink()
+
+    async def record(self, new_id: str) -> bool:
+        """Whether the record was saved. The item exists either way, so a
+        failure is the caller's to report, not the restore's to fail on."""
+        try:
+            await _await_backup_io(self._save, new_id)
+        except OSError as err:
+            logger.warning(
+                "Auto-backup: could not record a recreated item: %s",
+                type(err).__name__,
+            )
+            return False
+        return True
+
+
+RecreateFn = Callable[[Any, str, Any, Replacement], Awaitable[Any]]
+type _Snapshot = dict[str, Any]
+
+
+@dataclass(frozen=True)
+class LegacyStore:
+    """Whole-item backups from before the edits store (pre-#1579), which one
+    domain can still list, read and restore."""
+
+    # The entries and, when they could not be listed, why.
+    entries: Callable[[Any], Awaitable[tuple[list[dict[str, Any]], str | None]]]
+    # One entry; raises FileNotFoundError or ValueError.
+    read: Callable[[Any, str], Awaitable[dict[str, Any]]]
+    # The live item an entry is compared with.
+    fetch_live: FetchFn
+
+
 @dataclass(frozen=True)
 class DomainHandler:
-    """Per-domain fetch + restore pair.
+    """What one backup domain does, and the rules in which it differs.
 
-    ``domain`` is the backup-domain key — exactly what the decorator
-    passes as ``domain=`` and what gets baked into snapshot filenames.
+    ``domain`` is the backup-domain key: exactly what the decorator passes as
+    ``domain=`` and what gets baked into snapshot filenames. ``fetch`` reads the
+    item's pre-write state, None when it does not exist; ``restore`` writes a
+    snapshot's config back. Every other field is optional, and a domain sets
+    only the ones it needs: left out, the engine's default applies.
     """
 
     domain: str
     fetch: FetchFn
     restore: RestoreFn
+    _: KW_ONLY
+
+    # --- naming: which item an id means
+    # The id a snapshot is filed under, for the one the caller gave.
+    normalize_id: Callable[[str], str] | None = None
+    # Every stored id that counts as this one, the one a snapshot is filed under
+    # included: in a filtered listing, a bulk delete and rotation.
+    stored_ids: Callable[[str], tuple[str, ...]] | None = None
+    # Whether this id is only an alias; ``snapshot_identity`` of the fetched
+    # config, which this field needs, is then the id to file the snapshot under.
+    is_alias: Callable[[Any, str], Awaitable[bool]] | None = None
+    # The item a snapshot (its entity_id and config) belongs to, when its
+    # header and file name cannot be trusted to say. Raises ValueError or
+    # HomeAssistantError when it cannot tell.
+    snapshot_identity: Callable[[str, Any], str] | None = None
+
+    # --- capture
+    # The ``kind`` marker of the domain's snapshots; ``"text"`` ones are diffed
+    # as text.
+    kind: str | None = None
+    # Held around a tool's write and the capture before it.
+    write_guard: (
+        Callable[[BackupManager, Any, str], AbstractAsyncContextManager[Any]] | None
+    ) = None
+
+    # --- reading a snapshot back
+    # This handler with the rules of a stored snapshot, when those depend on what
+    # Home Assistant offers now.
+    for_snapshot: Callable[[DomainHandler, Any], Awaitable[DomainHandler]] | None = None
+    # Refuse a corrupt snapshot (InvalidBackupSnapshotError) before its item is
+    # read or anything is changed; returns the id it restores to.
+    validate_snapshot: Callable[[_Snapshot], str] | None = None
+    # The config ``restore`` takes, for a snapshot in an older format.
+    stored_config: Callable[[_Snapshot], Any] | None = None
+
+    # --- restore
+    # Held from before the safety backup until the restore is done.
+    restore_guard: (
+        Callable[[BackupManager, Any, _Snapshot], AbstractAsyncContextManager[Any]]
+        | None
+    ) = None
+    # The id the safety backup is taken under; None when the item is gone.
+    safety_target: Callable[[Any, str, Any], Awaitable[str | None]] | None = None
+    # The restore can apply partly, so its safety backup is taken whatever the
+    # settings say, and what it finds is not compared with the snapshot's id.
+    forces_safety_backup: bool = False
+    # Read the target before the safety backup; an absent one needs none.
+    probe_target: bool = False
+    # The error for a target found and then missing from its safety backup.
+    safety_missing: Callable[[], MandatoryBackupError] | None = None
+    # Creates the item again; used instead of ``restore`` when no safety backup
+    # was taken, which means the item is absent only with
+    # ``forces_safety_backup``. Must refuse to edit one that is back.
+    recreate: RecreateFn | None = None
+    # The error to report for a failed step (``snapshot_validation``,
+    # ``safety_preflight``, ``safety_backup`` or ``apply``), None for the
+    # engine's own.
+    restore_failure: (
+        Callable[[str, BaseException, ApplyStatus], BackupRestoreError | None] | None
+    ) = None
+    # What a finished restore reports beside its result.
+    restored_outcome: Callable[[Any, str], dict[str, Any]] | None = None
+    # How the warning for a missing safety backup names an item that is gone.
+    gone_label: Callable[[dict[str, Any]], str] | None = None
+    # A rename never changes an item's id, so a missing one means it was deleted.
+    stable_ids: bool = False
+
+    # --- diff
+    # The id the snapshot's item has now.
+    live_target: Callable[[Any, str, Any], Awaitable[str | None]] | None = None
+    # The live config as the diff compares it, given what ``fetch`` found (None
+    # for a missing item). May trim the snapshot's config and set its
+    # ``warnings``.
+    compare: Callable[[Any, _Snapshot, Any], Awaitable[Any]] | None = None
+
+    # --- the store from before #1579; one registered domain at most has it
+    legacy: LegacyStore | None = None
+
+    def __post_init__(self) -> None:
+        if self.recreate is not None and not self.forces_safety_backup:
+            raise ValueError("recreate needs forces_safety_backup")
+        if self.is_alias is not None and self.snapshot_identity is None:
+            raise ValueError("is_alias needs snapshot_identity")
+
+
+@dataclass(frozen=True)
+class HandlerFamily:
+    """Domains named by a pattern, whose handlers are built on lookup."""
+
+    # The handler for a name of this pattern, None for any other. A handler is
+    # never registered, so a mistyped name stays out of ``supported_domains``,
+    # and ``stored_ids`` and ``legacy`` have no effect on it.
+    handler: Callable[[str], DomainHandler | None]
+    # What ``supported_domains`` lists among the registered domains.
+    domains: Callable[[Any], Awaitable[list[str]]]
+    # The pattern listed after them all, for names ``domains`` cannot list.
+    placeholder: str | None = None
 
 
 # ----------------------------- backup manager -------------------------------
@@ -523,6 +667,7 @@ class BackupManager:
         self._settings = settings
         self._client = client
         self._handlers: dict[str, DomainHandler] = {}
+        self._families: list[HandlerFamily] = []
         # Throttle tracker: maps "domain:entity_id" -> monotonic-time of
         # the last successful capture. Auto-pruned past TRACKER_SOFT_CAP
         # so a long-running server editing many distinct entities cannot
@@ -619,39 +764,49 @@ class BackupManager:
     def register(self, handler: DomainHandler) -> None:
         self._handlers[handler.domain] = handler
 
+    def register_family(self, family: HandlerFamily) -> None:
+        self._families.append(family)
+
     def handler_for(self, domain: str) -> DomainHandler | None:
-        handler = self._handlers.get(domain)
-        if handler is None and _is_helper_domain(domain):
-            # Built per call, never registered (also blueprint_<domain> below):
-            # a typo stays out of supported_domains().
-            handler = DomainHandler(
-                domain,
-                partial(_fetch_any_helper, helper_type=_flow_type(domain)),
-                partial(_restore_any_helper, helper_type=_flow_type(domain)),
-            )
-        if handler is None and (
-            blueprint := _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain)
-        ):
-            handler = DomainHandler(
-                domain,
-                partial(_fetch_blueprint, domain=blueprint[1]),
-                partial(_restore_blueprint, domain=blueprint[1]),
-            )
-        return handler
+        if (registered := self._handlers.get(domain)) is not None:
+            return registered
+        built = (family.handler(domain) for family in self._families)
+        return next((handler for handler in built if handler is not None), None)
 
     async def supported_domains(self) -> list[str]:
-        """Registered domains and the helper collections of this installation."""
-        from .tools.component_helper_collections import storage_helper_types
-
-        domains = [*self._handlers, "blueprint_<domain>"]
-        if "helper_config_subentry" in self._handlers:
-            domains.extend(
-                f"helper_{kind}" for kind in await storage_helper_types(self._client)
-            )
+        """Registered domains and those the families name on this installation."""
+        named = [*self._handlers]
+        for family in self._families:
+            named.extend(await family.domains(self._client))
         return [
-            *sorted(domains),
-            "helper_<flow helper type>",
+            *sorted(named),
+            *(family.placeholder for family in self._families if family.placeholder),
         ]
+
+    def write_guard(
+        self, domain: str, entity_id: str
+    ) -> AbstractAsyncContextManager[Any]:
+        """What a tool's write to ``domain:entity_id`` and its capture hold."""
+        handler = self.handler_for(domain) if entity_id else None
+        if handler is None or handler.write_guard is None:
+            return nullcontext()
+        return handler.write_guard(self, self._client, entity_id)
+
+    def _stored_ids(self, entity_id: str, domain: str | None) -> tuple[str, ...]:
+        """The stored ids ``entity_id`` stands for in a ``domain`` snapshot;
+        ``domain`` None means a listing across every domain."""
+        handlers = (
+            self._handlers.values() if domain is None else [self.handler_for(domain)]
+        )
+        found = [
+            stored
+            for handler in handlers
+            if handler is not None and handler.stored_ids is not None
+            for stored in handler.stored_ids(entity_id)
+        ]
+        if domain is None or not found:
+            found.insert(0, entity_id)
+        return tuple(dict.fromkeys(found))
 
     # ----- capture -------------------------------------------------------
 
@@ -659,7 +814,7 @@ class BackupManager:
     async def _config_entry_admission(self, exclusive: bool) -> AsyncIterator[None]:
         """Drain guarded writes before a restore can expose an unknown new ID.
 
-        Ordinary writes remain parallel across entries. Flow-helper restores pause
+        Ordinary writes remain parallel across entries. Exclusive restores pause
         them server-wide until creation, renaming and verification finish: the
         replacement can be visible before the create response gives us its ID.
         Admission precedes entry locking so already queued writes can drain.
@@ -671,7 +826,7 @@ class BackupManager:
         if task in state.admissions:
             if exclusive and not state.admissions[task]:
                 raise RuntimeError(
-                    "Cannot start a helper restore inside an entry write"
+                    "Cannot start an exclusive restore inside an entry write"
                 )
             yield
             return
@@ -688,7 +843,7 @@ class BackupManager:
         else:
             if state.restore_owner or state.restores_waiting:
                 logger.info(
-                    "Auto-backup: config-entry write waiting for a helper restore (%s)",
+                    "Auto-backup: config-entry write waiting for an exclusive restore (%s)",
                     state.restore_entity_id or "awaiting admission",
                 )
             while state.restore_owner or state.restores_waiting:
@@ -708,7 +863,7 @@ class BackupManager:
     async def config_entry_write_guard(
         self, entity_id: str, *, exclusive: bool = False
     ) -> AsyncIterator[None]:
-        """Serialize entry writes; flow-helper restores also reserve admission."""
+        """Serialize entry writes; an exclusive restore also reserves admission."""
         async with self._config_entry_admission(exclusive):
             task = asyncio.current_task()
             assert task is not None
@@ -766,8 +921,7 @@ class BackupManager:
         ``holds`` is the id the captured item must have; another item raises
         ``BackupRestoreError`` before anything is written.
         """
-        # Core lowercases an entity_id: one entity, one snapshot name.
-        entity_id = entity_id.lower() if domain == "entity" else entity_id
+        entity_id = self._normalized_id(domain, entity_id)
         if not force:
             await self.ensure_directory_ready()
         handler = self._resolve_snapshot_handler(
@@ -779,20 +933,12 @@ class BackupManager:
                     _skipped(f"{domain}:{entity_id}", "directory unusable")
                 )
             return None
-        entity_id = entity_id.removeprefix("group.") if domain == "group" else entity_id
-        if "." in entity_id and await _is_flow_helper_domain(self._client, domain):
-            config = await self._fetch_config_for_snapshot(
-                handler,
-                entity_id,
-                f"{domain}:{entity_id}",
-                mandatory=mandatory,
-                skip_reasons=skip_reasons,
-            )
-            if config is _SNAPSHOT_SKIP:
-                return None
-            entity_id = _flow_entry_id(entity_id, config, _flow_type(domain))
-            # Resolve before bookkeeping, but read options again under the lock:
-            # another write may complete while this alias capture waits.
+        resolved = await self._resolve_alias(
+            handler, entity_id, mandatory=mandatory, skip_reasons=skip_reasons
+        )
+        if resolved is None:
+            return None
+        entity_id = resolved
         key = f"{domain}:{entity_id}"
         lock = self._locks.setdefault(key, asyncio.Lock())
         async with lock:
@@ -818,12 +964,46 @@ class BackupManager:
             if holds is not None:
                 _require_holds(config, holds, entity_id)
             path = await self._write_and_rotate(
-                domain, entity_id, key, config, tool_name, now, mandatory=mandatory
+                handler, entity_id, key, config, tool_name, now, mandatory=mandatory
             )
             if path is None and skip_reasons is not None:
                 # A failed write, or a snapshot that vanished before capture completed.
                 skip_reasons.append(_skipped(key, "snapshot not saved"))
             return path
+
+    def _normalized_id(self, domain: str, entity_id: str) -> str:
+        handler = self.handler_for(domain)
+        if handler is None or handler.normalize_id is None:
+            return entity_id
+        return handler.normalize_id(entity_id)
+
+    async def _resolve_alias(
+        self,
+        handler: DomainHandler,
+        entity_id: str,
+        *,
+        mandatory: bool,
+        skip_reasons: list[str] | None,
+    ) -> str | None:
+        """The id an alias stands for, None when its item cannot be captured."""
+        if (
+            handler.is_alias is None
+            or handler.snapshot_identity is None
+            or not await handler.is_alias(self._client, entity_id)
+        ):
+            return entity_id
+        config = await self._fetch_config_for_snapshot(
+            handler,
+            entity_id,
+            f"{handler.domain}:{entity_id}",
+            mandatory=mandatory,
+            skip_reasons=skip_reasons,
+        )
+        if config is _SNAPSHOT_SKIP:
+            return None
+        # Resolved before bookkeeping; the capture reads the item again under
+        # the lock, since another write may complete while it waits.
+        return handler.snapshot_identity(entity_id, config)
 
     def _resolve_snapshot_handler(
         self, domain: str, entity_id: str, *, force: bool, mandatory: bool
@@ -879,7 +1059,7 @@ class BackupManager:
     ) -> Any:
         """Fetch the pre-write config; return ``_SNAPSHOT_SKIP`` to skip capture.
 
-        A handled transient fetch failure logs a WARNING, a ``_FlowHelperBackupSkip``
+        A handled transient fetch failure logs a WARNING, a ``BackupCaptureSkipped``
         an INFO; both return the sentinel (or raise ``MandatoryBackupError`` under
         ``mandatory``). A fetch that returns None because the entity did not exist
         logs a DEBUG and returns the sentinel. Any other value is the config.
@@ -888,16 +1068,16 @@ class BackupManager:
             config = await handler.fetch(self._client, entity_id)
         except _CAPTURE_TRANSIENT_ERRORS as err:
             # Degraded fetches (a non-list WS envelope from an auth-scope change
-            # or API drift) raise rather than return None (``_require_list``).
+            # or API drift) raise rather than return None.
             # Auto-backup skips the snapshot instead of crashing the pipeline;
             # in a diff/restore the error reaches the tool layer. WARNING marks
             # "fetch broke", INFO a by-design skip, DEBUG "entity didn't exist".
             if mandatory:
                 raise MandatoryBackupError(
                     f"could not back up {key}: {type(err).__name__}: {err}",
-                    safe_detail=_flow_safe_failure_detail("capture", err),
+                    safe_detail=safe_failure_detail(err),
                 ) from err
-            if isinstance(err, _FlowHelperBackupSkip):
+            if isinstance(err, BackupCaptureSkipped):
                 logger.info("Auto-backup: not backing up %s — %s", key, err)
             else:
                 logger.warning(
@@ -908,7 +1088,7 @@ class BackupManager:
                 )
             if skip_reasons is not None:
                 # Only locally authored detail: a remote error may carry values.
-                detail = _flow_safe_failure_detail("capture", err)
+                detail = safe_failure_detail(err)
                 skip_reasons.append(_skipped(key, detail or type(err).__name__))
             return _SNAPSHOT_SKIP
         if config is None:
@@ -923,7 +1103,7 @@ class BackupManager:
 
     async def _write_and_rotate(
         self,
-        domain: str,
+        handler: DomainHandler,
         entity_id: str,
         key: str,
         config: Any,
@@ -940,7 +1120,7 @@ class BackupManager:
         """
         try:
             path = await _await_backup_io(
-                self._write_snapshot, domain, entity_id, config, tool_name
+                self._write_snapshot, handler, entity_id, config, tool_name
             )
         except (OSError, yaml.YAMLError) as err:
             if mandatory:
@@ -973,7 +1153,7 @@ class BackupManager:
                 # files from a rotation already running in the executor.
                 with self._snapshot_pin_lock:
                     protected = frozenset(self._protected_snapshot_names)
-                await _await_backup_io(self._rotate, domain, entity_id, protected)
+                await _await_backup_io(self._rotate, handler, entity_id, protected)
             except OSError as err:
                 logger.warning(
                     "Auto-backup: rotation failed for %s — %s: %s",
@@ -1020,7 +1200,11 @@ class BackupManager:
         )
 
     def _write_snapshot(
-        self, domain: str, entity_id: str, config: Any, tool_name: str | None
+        self,
+        handler: DomainHandler,
+        entity_id: str,
+        config: Any,
+        tool_name: str | None,
     ) -> Path:
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
@@ -1032,16 +1216,14 @@ class BackupManager:
         ts = _now_ts()
         payload: dict[str, Any] = {
             "schema_version": SCHEMA_VERSION,
-            "domain": domain,
+            "domain": handler.domain,
             "entity_id": entity_id,
             "captured": _now_iso(),
             "tool": tool_name,
             "config": config,
         }
-        if domain in _TEXT_DOMAINS or _BLUEPRINT_SNAPSHOT_DOMAIN.fullmatch(domain):
-            payload["kind"] = _TEXT_KIND
-        elif domain == "dashboard":
-            payload["kind"] = _DASHBOARD_KIND
+        if handler.kind is not None:
+            payload["kind"] = handler.kind
         body = yaml.safe_dump(payload, default_flow_style=False, sort_keys=False)
         # mkstemp creates a unique 0600 inode before any configuration is written.
         fd, tmp_name = tempfile.mkstemp(
@@ -1055,7 +1237,7 @@ class BackupManager:
                 raise
             with stream:
                 stream.write("# ha_mcp_backup\n" + body)
-            target = self._publish_snapshot(tmp_name, domain, safe, ts)
+            target = self._publish_snapshot(tmp_name, handler.domain, safe, ts)
         finally:
             with suppress(OSError):
                 Path(tmp_name).unlink()
@@ -1113,17 +1295,16 @@ class BackupManager:
         it could destroy another entity's only restore point.
 
         Only the header is read. ``_write_snapshot`` emits ``entity_id`` before
-        ``config`` (which is the whole automation, dashboard or file), so the
+        ``config`` (which can be a whole file), so the
         read stops at the ``config:`` line and never parses the body: every
         listing row opens its file, and an unfiltered listing of hundreds of
-        whole-file snapshots has to stay a header read per row. Helper
-        snapshots are the exception: template snapshots from before #2632
-        used entity aliases as headers, so the stable identity of every
-        flow-helper snapshot is read from config.entry_id.
+        whole-file snapshots has to stay a header read per row. The
+        exception is a domain whose header can hold an alias
+        (``snapshot_identity``): its payload is read whole.
         """
-        domain = path.name.split(".", 1)[0]
-        if _is_helper_domain(domain):
-            return self._entry_snapshot_identity(path, _flow_type(domain))
+        handler = self.handler_for(path.name.split(".", 1)[0])
+        if handler is not None and handler.snapshot_identity is not None:
+            return self._snapshot_identity(path, handler.snapshot_identity)
         try:
             with path.open(encoding="utf-8") as handle:
                 header: list[str] = []
@@ -1144,8 +1325,10 @@ class BackupManager:
         found = loaded.get("entity_id")
         return found if isinstance(found, str) else None
 
-    def _entry_snapshot_identity(self, path: Path, helper_type: str) -> str | None:
-        """Validate new/changed helper YAML once, including legacy alias headers.
+    def _snapshot_identity(
+        self, path: Path, identify: Callable[[str, Any], str]
+    ) -> str | None:
+        """Validate new/changed YAML once, including legacy alias headers.
 
         Rotation still enumerates and stats the history to discover imported or
         changed files, but it does not repeatedly parse unrelated YAML bodies.
@@ -1175,17 +1358,7 @@ class BackupManager:
                 )
                 entity_id = data.get("entity_id")
                 if isinstance(entity_id, str):
-                    # Local history survives a collection being unloaded.
-                    # Stored items carry an id, flows an entry_id.
-                    config = data.get("config")
-                    if (
-                        isinstance(config, dict)
-                        and "id" in config
-                        and "entry_id" not in config
-                    ):
-                        identity = entity_id
-                    else:
-                        identity = _flow_entry_id(entity_id, config, helper_type)
+                    identity = identify(entity_id, data.get("config"))
             except (ValueError, HomeAssistantError) as err:
                 # A stable malformed file is cached as unowned, never deleted.
                 # Parser messages may contain option values; retain only type.
@@ -1224,12 +1397,16 @@ class BackupManager:
             self._entry_identity_cache.pop(name, None)
 
     def _rotate(
-        self, domain: str, entity_id: str, protected: frozenset[str] = frozenset()
+        self,
+        handler: DomainHandler,
+        entity_id: str,
+        protected: frozenset[str] = frozenset(),
     ) -> None:
+        domain = handler.domain
+        ids = self._stored_ids(entity_id, domain)
         candidates: set[Path] = set()
-        if _is_helper_domain(domain):
-            # Template snapshots from before #2632 used the entity alias as
-            # their filename/header.
+        if handler.snapshot_identity is not None:
+            # An older snapshot can carry an alias as its filename and header.
             candidates.update(self._dir.glob(f"{domain}.*.yaml"))
             names = {path.name for path in candidates}
             # Only this domain's history was listed; other domains keep theirs.
@@ -1241,9 +1418,8 @@ class BackupManager:
                 ]:
                     del self._entry_identity_cache[name]
         else:
-            for safe in listing_aliases(entity_id, domain):
+            for safe in listing_aliases(ids):
                 candidates.update(self._dir.glob(f"{domain}.{safe}.*.yaml"))
-        ids = listing_ids(entity_id, domain)
         files = sorted(
             (p for p in candidates if self._payload_entity_id(p) in ids),
             key=_snapshot_order,
@@ -1284,14 +1460,13 @@ class BackupManager:
         # ``entity_id`` comparison: filenames hold the sanitized form (see
         # ``_safe_entity_id``: any char outside ``[A-Za-z0-9._-]`` becomes ``_``),
         # so composite IDs like ``area:foo`` would otherwise never match a filter
-        # passed in original form; a group snapshot's id matches with and without
-        # its ``group.`` prefix (``listing_ids``). The stem only narrows the
-        # candidates: sanitising is lossy in both directions (``user/motion.yaml``'s
-        # pre-digest stem IS ``user_motion.yaml``'s current stem), so each stem
-        # match is confirmed against the id the payload stores before it counts
-        # as this entity's.
+        # passed in original form; an id can stand for several stored ones
+        # (``_stored_ids``). The stem only narrows the candidates: sanitising is
+        # lossy in both directions (``user/motion.yaml``'s pre-digest stem IS
+        # ``user_motion.yaml``'s current stem), so each stem match is confirmed
+        # against the id the payload stores before it counts as this entity's.
         safe_filter = (
-            set(listing_aliases(entity_id, domain))
+            set(listing_aliases(self._stored_ids(entity_id, domain)))
             if entity_id and not might_name_multiple_stems(entity_id)
             else None
         )
@@ -1323,24 +1498,22 @@ class BackupManager:
             return None
         if domain and meta["domain"] != domain:
             return None
-        if (
-            safe_filter
-            and not _is_helper_domain(meta["domain"])
-            and meta["entity_id"] not in safe_filter
-        ):
+        handler = self.handler_for(meta["domain"])
+        by_payload = handler is not None and handler.snapshot_identity is not None
+        if safe_filter and not by_payload and meta["entity_id"] not in safe_filter:
             return None
         # Every row reports the id its payload names, not its stem: a filter
         # needs the stored id to settle the stem ambiguity anyway, and a stem
         # shown to the caller — digest or pre-digest — is a value the filter
         # would refuse or misroute, where the stored id is what the settings
         # UI and ha_manage_backup can send straight back and get that entity's
-        # whole history. Flow-helper payloads also supply the stable config-entry
-        # ID; other domains need only the header. A file that cannot identify
-        # itself keeps its stem in an unfiltered
-        # listing and is left out of a filtered one.
+        # whole history. A file that cannot identify itself keeps its stem in an
+        # unfiltered listing and is left out of a filtered one.
         payload_id = self._payload_entity_id(path)
         if entity_id and not matches_listing_identity(
-            payload_id, entity_id, meta["entity_id"], meta["domain"]
+            payload_id,
+            self._stored_ids(entity_id, meta["domain"]),
+            meta["entity_id"],
         ):
             return None
         if payload_id is not None:
@@ -1420,7 +1593,7 @@ class BackupManager:
                 raise ValueError("older_than_days must be >= 0")
             cutoff = time.time() - (older_than_days * 86400)
         for meta in self.list_snapshots(domain=domain, entity_id=entity_id):
-            if entity_id and meta["entity_id"] not in listing_ids(
+            if entity_id and meta["entity_id"] not in self._stored_ids(
                 entity_id, meta["domain"]
             ):
                 continue
@@ -1496,50 +1669,63 @@ class BackupManager:
         self._protect_snapshot(name)
         try:
             data = await self._read_restore_snapshot(name)
-            try:
-                is_flow = await _is_flow_snapshot_domain(self._client, data["domain"])
-            except (ToolError, HomeAssistantError) as err:  # nothing is sent yet
-                _raise_with_restore_outcome(
-                    err,
-                    {
-                        "restored_from": name,
-                        "domain": data["domain"],
-                        "entity_id": data["entity_id"],
-                        "safety_backup": None,
-                        "apply_status": "not_applied",
-                        "verification_status": "not_run",
-                    },
-                )
-            if is_flow:
-                try:
-                    snapshot = _validate_flow_snapshot(
-                        data["entity_id"], data["config"], _flow_type(data["domain"])
-                    )
-                    entity_id = snapshot["entry_id"]
-                except InvalidBackupSnapshotError as err:
-                    _log_flow_helper_failure("snapshot_validation", err)
-                    raise BackupRestoreError(
-                        str(err),
-                        reason="invalid_snapshot",
-                        restored_from=name,
-                        domain=data["domain"],
-                        entity_id=data["entity_id"],
-                        safety_backup=None,
-                    ) from err
-                data["entity_id"] = entity_id
-                guard: Any = self.config_entry_write_guard(entity_id, exclusive=True)
-            elif data["domain"] == "entity":
-                guard = restore_locks(self._client, data["config"])
-            elif data["domain"] == "integration":  # its restore drives an options flow
-                guard = self.config_entry_write_guard(data["entity_id"])
-            else:
-                guard = nullcontext()
+            handler = await self._restore_handler(name, data)
+            guard = (
+                handler.restore_guard(self, self._client, data)
+                if handler.restore_guard is not None
+                else nullcontext()
+            )
             async with guard:
                 return await self._restore_snapshot_data(
-                    name, data, take_safety_backup=take_safety_backup, is_flow=is_flow
+                    name, data, handler, take_safety_backup=take_safety_backup
                 )
         finally:
             self._unprotect_snapshot(name)
+
+    async def _snapshot_handler(self, domain: str) -> DomainHandler | None:
+        handler = self.handler_for(domain)
+        if handler is None or handler.for_snapshot is None:
+            return handler
+        return await handler.for_snapshot(handler, self._client)
+
+    async def _restore_handler(self, name: str, data: dict[str, Any]) -> DomainHandler:
+        """The handler that restores a snapshot, once it accepted the snapshot;
+        ``data`` then names the item it restores to."""
+        outcome: dict[str, Any] = {
+            "restored_from": name,
+            "domain": data["domain"],
+            "entity_id": data["entity_id"],
+            "safety_backup": None,
+        }
+        try:
+            handler = await self._snapshot_handler(data["domain"])
+        except (ToolError, HomeAssistantError) as err:  # nothing is sent yet
+            _raise_with_restore_outcome(
+                err,
+                {
+                    **outcome,
+                    "apply_status": "not_applied",
+                    "verification_status": "not_run",
+                },
+            )
+        if handler is None:
+            raise BackupRestoreError(
+                f"No restore handler registered for domain {data['domain']!r}",
+                reason="unsupported_domain",
+                **outcome,
+            )
+        if handler.validate_snapshot is not None:
+            try:
+                data["entity_id"] = handler.validate_snapshot(data)
+            except InvalidBackupSnapshotError as err:
+                failure = (
+                    handler.restore_failure("snapshot_validation", err, "not_applied")
+                    if handler.restore_failure is not None
+                    else None
+                ) or BackupRestoreError(str(err), reason="invalid_snapshot")
+                failure.outcome = {**outcome, **failure.outcome}
+                raise failure from err
+        return handler
 
     def _pin_name(self, name: str) -> str:
         """The name rotation sees: a ``previous:`` snapshot of the current
@@ -1565,46 +1751,32 @@ class BackupManager:
         self,
         name: str,
         data: dict[str, Any],
+        handler: DomainHandler,
         *,
         take_safety_backup: bool,
-        is_flow: bool,
     ) -> dict[str, Any]:
-        domain = data["domain"]
         entity_id = data["entity_id"]
-        config = _handler_config(data)
-        handler = self.handler_for(domain)
-        if handler is None:
-            raise BackupRestoreError(
-                f"No restore handler registered for domain {domain!r}",
-                reason="unsupported_domain",
-                restored_from=name,
-                domain=domain,
-                entity_id=entity_id,
-                safety_backup=None,
-            )
-
+        config = data["config"]
+        if handler.stored_config is not None:
+            config = handler.stored_config(data)
         safety_path: Path | None = None
         outcome: dict[str, Any] = {
             "restored_from": name,
-            "domain": domain,
+            "domain": handler.domain,
             "entity_id": entity_id,
             "safety_backup": None,
         }
-        apply_status: Literal["not_applied", "unknown", "applied"] = "not_applied"
+        apply_status: ApplyStatus = "not_applied"
         step = "safety_preflight"
         try:
             needs_safety = (
-                not is_flow or await handler.fetch(self._client, entity_id) is not None
+                not handler.probe_target
+                or await handler.fetch(self._client, entity_id) is not None
             )
-            # Existing flow helpers, subentries and integration entries always
-            # require a fresh recovery point: their flows can apply a restore
-            # partly.
-            if needs_safety and (
-                _restore_is_flow_driven(domain, is_flow) or take_safety_backup
-            ):
+            if needs_safety and (handler.forces_safety_backup or take_safety_backup):
                 step = "safety_backup"
                 safety_path = await self._capture_restore_safety(
-                    domain, entity_id, outcome, config, is_flow=is_flow
+                    handler, entity_id, outcome, config
                 )
                 if safety_path is not None:
                     self._protect_snapshot(safety_path.name)
@@ -1614,66 +1786,61 @@ class BackupManager:
             step = "apply"
             # Commit to the absent-target branch: if an entry reappeared since
             # preflight, recreation refuses instead of editing it without safety.
-            restore = (
-                partial(_restore_config_subentry, recreate_only=True)
-                if domain == "helper_config_subentry" and safety_path is None
-                else _helper_restore(handler, is_flow)
-                if needs_safety
-                else partial(_recreate_flow_helper, helper_type=_flow_type(domain))
-            )
-            result = await restore(self._client, entity_id, config)
-        except BackupRestoreError as err:
-            if is_flow and step != "apply":
-                _log_flow_helper_failure(step, err)
-            err.outcome = {**outcome, **err.outcome}
-            raise
-        except _RESTORE_ERRORS as err:
-            if is_flow:
-                label = _flow_label(_flow_type(domain))
-                _log_flow_helper_failure(step, err)
-                message = _flow_safe_failure_detail(step, err) or (
-                    f"{label} helper restore was not attempted; inspect the target and backup storage"
-                    if apply_status == "not_applied"
-                    else f"{label} helper restore outcome is unknown; inspect current options before retrying"
+            if handler.recreate is not None and safety_path is None:
+                result = await handler.recreate(
+                    self._client,
+                    entity_id,
+                    config,
+                    self._replacement(handler.domain, entity_id),
                 )
-                raise BackupRestoreError(
-                    message,
-                    apply_status=apply_status,
-                    reason=_flow_failure_reason(step, err),
-                    **outcome,
-                ) from err
+            else:
+                result = await handler.restore(self._client, entity_id, config)
+        except _RESTORE_ERRORS as err:
+            failure = (
+                handler.restore_failure(step, err, apply_status)
+                if handler.restore_failure is not None
+                else None
+            )
+            if failure is not None:
+                failure.outcome = {**outcome, **failure.outcome}
+                raise failure from err
+            if isinstance(err, BackupRestoreError):
+                err.outcome = {**outcome, **err.outcome}
+                raise
             # The error keeps its own type and code; the safety backup to revert
             # with and any warnings ride along for the caller.
             _raise_with_restore_outcome(err, {**outcome, "apply_status": apply_status})
         finally:
             if safety_path is not None:
                 self._unprotect_snapshot(safety_path.name)
-        if is_flow:
-            outcome.update(apply_status="applied", verification_status="matched")
-            outcome.update(_flow_recreated_outcome(result, entity_id))
+        if handler.restored_outcome is not None:
+            outcome.update(handler.restored_outcome(result, entity_id))
         return {**outcome, "result": result}
+
+    def _replacement(self, domain: str, entity_id: str) -> Replacement:
+        name = f"{domain}.{_safe_entity_id(entity_id)}"
+        return Replacement(self._dir / ".recreated" / name)
 
     async def _capture_restore_safety(
         self,
-        domain: str,
+        handler: DomainHandler,
         entity_id: str,
-        outcome: dict[str, Any] | None = None,
-        config: Any = None,
-        *,
-        is_flow: bool,
+        outcome: dict[str, Any],
+        config: Any,
     ) -> Path | None:
         """Take a restore's recovery point; a failed capture raises and blocks it."""
-        flow_driven = _restore_is_flow_driven(domain, is_flow)
-        if not flow_driven and not getattr(self._settings, "enable_auto_backup", False):
+        checked = not handler.forces_safety_backup
+        if checked and not getattr(self._settings, "enable_auto_backup", False):
             return None  # auto-backup off: no safety backup is promised
         # The restore overwrites the current state, so the throttle that a
         # recent snapshot of an older state set does not apply.
-        target = await _safety_target(self._client, domain, entity_id, config)
-        checked = not flow_driven and outcome is not None
+        target: str | None = entity_id
+        if handler.safety_target is not None:
+            target = await handler.safety_target(self._client, entity_id, config)
         path = None
         if target is not None:  # None: the item the restore writes is gone
             path = await self.maybe_snapshot(
-                domain,
+                handler.domain,
                 target,
                 tool_name="ha_manage_backup.restore.safety",
                 force=True,
@@ -1682,18 +1849,10 @@ class BackupManager:
                 if checked and isinstance(config, dict)
                 else None,
             )
-        if path is None and is_flow:
-            raise MandatoryBackupError(
-                f"{_flow_label(_flow_type(domain))} helper no longer exists; "
-                "restore was not attempted"
-            )
-        if path is None and target is not None and domain == "entity":
-            # Renamed since the lookup: the restore finds the entity by its
-            # entry id and would overwrite it without a safety backup.
-            message = "the entity was renamed while its safety backup was taken; retry"
-            raise MandatoryBackupError(message, safe_detail=message)
+            if path is None and handler.safety_missing is not None:
+                raise handler.safety_missing()
         if checked and path is None:
-            _note_no_safety_backup(outcome, domain, target, config)
+            outcome["warnings"] = [_no_safety_backup_warning(handler, target, config)]
         return path
 
     # ----- diff ----------------------------------------------------------
@@ -1705,50 +1864,19 @@ class BackupManager:
         _validate_snapshot_envelope(data)
         data["warnings"] = []
         domain = data["domain"]
-        is_flow = await _is_flow_snapshot_domain(self._client, domain)
-        if is_flow:
-            snapshot = _validate_flow_snapshot(
-                data["entity_id"], data["config"], _flow_type(domain)
-            )
-            data["entity_id"] = snapshot["entry_id"]
-        handler = self.handler_for(domain)
+        handler = await self._snapshot_handler(domain)
         if handler is None:
             raise LookupError(f"No diff handler registered for domain {domain!r}")
-        target = await _comparison_target(self._client, domain, data)
-        current = await handler.fetch(self._client, target) if target else None
-        if domain == "dashboard":
-            _stored, legacy = dashboard_snapshot(data)
-            current = dashboard_comparison(current, legacy=legacy)
-        elif domain == "dashboard_resource" and current is None:
-            # A re-created resource carries a Core-generated id, which is not
-            # a difference the snapshot can restore.
-            live = await _dashboard_resource_like(self._client, data["config"])
-            if live is not None:
-                current = {**live, "id": data["config"].get("id")}
-        elif domain in _COMPARED_ROW_DOMAINS and isinstance(data["config"], dict):
-            current, data["warnings"] = await _compared_row(
-                self._client, domain, data["entity_id"], data["config"], current
+        if handler.validate_snapshot is not None:
+            data["entity_id"] = handler.validate_snapshot(data)
+        target: str | None = data["entity_id"]
+        if handler.live_target is not None:
+            target = await handler.live_target(
+                self._client, data["entity_id"], data["config"]
             )
-        if (
-            isinstance(current, dict)
-            and isinstance(data["config"], dict)
-            and "registry_icon" not in data["config"]
-        ):
-            # A snapshot from before registry icons were recorded: its restore
-            # leaves the registry alone, so the icon is no difference.
-            current.pop("registry_icon", None)
-        if domain == "todo_item" and isinstance(data["config"], dict):
-            current = todo_snapshot_item(data["config"], current)
-            # Older snapshots carry the list's completion time, which the
-            # fetch now leaves out.
-            data["config"].pop("completed", None)
-        if is_flow and current is not None:
-            # Both MCP and Settings preview this comparison. Registry metadata
-            # is recreation-only; an existing-entry restore applies options.
-            data["config"] = {
-                key: data["config"][key] for key in ("entry_id", "options")
-            }
-            current = {key: current[key] for key in ("entry_id", "options")}
+        current = await handler.fetch(self._client, target) if target else None
+        if handler.compare is not None:
+            current = await handler.compare(self._client, data, current)
         return data, current
 
     async def diff_snapshot(self, name: str) -> DiffResponse | DiffResponseText:
@@ -1806,8 +1934,21 @@ class BackupManager:
 
     # ----- legacy store (pre-#1579 .ha_mcp_tools_backups/) ---------------
 
+    def _legacy(self) -> tuple[DomainHandler, LegacyStore] | None:
+        """The domain that reads the legacy store, and the store."""
+        return next(
+            ((h, h.legacy) for h in self._handlers.values() if h.legacy is not None),
+            None,
+        )
+
+    def _require_legacy(self) -> tuple[DomainHandler, LegacyStore]:
+        found = self._legacy()
+        if found is None:
+            raise LookupError("No handler registered for the legacy backups")
+        return found
+
     async def list_legacy(self) -> tuple[list[dict[str, Any]], str | None]:
-        """List pre-#1579 ``.bak`` backups via the component service.
+        """List the pre-#1579 ``.bak`` backups.
 
         Each entry is normalized to a synthetic ``name`` (``legacy:<file>``)
         plus ``source="legacy"`` and the decode hints (``file_path`` /
@@ -1817,7 +1958,10 @@ class BackupManager:
         outdated, unconfigured, or absent — ``list`` still works — and the reason
         (when set) lets the caller flag the omission.
         """
-        backups, unavailable_reason = await _list_legacy_backups(self._client)
+        if (found := self._legacy()) is None:
+            return [], None
+        handler, store = found
+        backups, unavailable_reason = await store.entries(self._client)
         out: list[dict[str, Any]] = []
         for b in backups:
             filename = b.get("filename")
@@ -1826,7 +1970,7 @@ class BackupManager:
             out.append(
                 {
                     "name": f"{LEGACY_PREFIX}{filename}",
-                    "domain": "yaml_file",
+                    "domain": handler.domain,
                     "entity_id": b.get("file_path"),
                     "timestamp": b.get("timestamp"),
                     "size": b.get("size"),
@@ -1837,19 +1981,12 @@ class BackupManager:
         return out, unavailable_reason
 
     async def read_legacy(self, filename: str) -> dict[str, Any]:
-        """Read one legacy ``.bak`` (raw content + decode hints).
-
-        Maps a service-level failure to the same error types the edits-store
-        read raises, so the tool layer's existing handling applies unchanged: a
-        missing backup → ``FileNotFoundError``, anything else → ``ValueError``.
+        """Read one legacy ``.bak`` (raw content + decode hints), with the errors
+        the edits-store read raises: ``FileNotFoundError`` for a missing backup,
+        ``ValueError`` for any other failure.
         """
-        info = await _read_legacy_backup(self._client, filename)
-        if not info.get("success", False):
-            err = str(info.get("error", ""))
-            if file_read_error_code(info) == "not_found":
-                raise FileNotFoundError(filename)
-            raise ValueError(f"Cannot read legacy backup {filename!r}: {err}")
-        return info
+        _handler, store = self._require_legacy()
+        return await store.read(self._client, filename)
 
     async def list_edits_and_legacy(
         self,
@@ -1862,10 +1999,10 @@ class BackupManager:
 
         ``list_snapshots`` is sync (dir glob, run off-thread); the legacy store
         is an async component service call — so the merge lives here, off the
-        sync path, keeping the tool layer source-agnostic. Legacy maps to the
-        ``yaml_file`` domain and is merged only on an unfiltered (or explicitly
-        ``yaml_file``) list: its decoded ``entity_id`` is a best-effort path,
-        not the sanitized form the entity filter matches on.
+        sync path, keeping the tool layer source-agnostic. Legacy is merged
+        only on a list unfiltered or filtered by the domain that reads it: its
+        decoded ``entity_id`` is a best-effort path, not the sanitized form the
+        entity filter matches on.
 
         Legacy entries get reserved room within ``limit`` so a full edits store
         (>= ``limit`` snapshots) can't truncate the few historical legacy
@@ -1877,7 +2014,12 @@ class BackupManager:
         with the ``.bak`` history silently missing (#1996).
         """
         await self.ensure_directory_ready()
-        want_legacy = domain in (None, "yaml_file") and entity_id is None
+        found = self._legacy()
+        want_legacy = (
+            found is not None
+            and domain in (None, found[0].domain)
+            and entity_id is None
+        )
         legacy: list[dict[str, Any]] = []
         warnings: list[str] = []
         if want_legacy:
@@ -1897,6 +2039,7 @@ class BackupManager:
         return entries, warnings
 
     async def _diff_legacy(self, filename: str) -> DiffResponseText:
+        handler, store = self._require_legacy()
         info = await self.read_legacy(filename)
         stored = info.get("content")
         if not isinstance(stored, str):
@@ -1906,10 +2049,10 @@ class BackupManager:
         # against; show the stored content as a full add (entity_missing form).
         current: Any = None
         if file_path and not info.get("path_ambiguous", True):
-            current = await _fetch_file(self._client, file_path)
+            current = await store.fetch_live(self._client, file_path)
         return _build_text_diff_response(
             f"{LEGACY_PREFIX}{filename}",
-            "yaml_file",
+            handler.domain,
             file_path or filename,
             info.get("timestamp"),
             stored,
@@ -1919,6 +2062,7 @@ class BackupManager:
     async def _restore_legacy(
         self, filename: str, *, take_safety_backup: bool = True
     ) -> dict[str, Any]:
+        handler, _store = self._require_legacy()
         info = await self.read_legacy(filename)
         file_path = info.get("file_path")
         if not file_path or info.get("path_ambiguous", True):
@@ -1931,9 +2075,6 @@ class BackupManager:
         content = info.get("content")
         if not isinstance(content, str):
             raise ValueError(f"Legacy backup {filename!r} has no readable content")
-        handler = self._handlers.get("yaml_file")
-        if handler is None:
-            raise LookupError("No restore handler registered for domain 'yaml_file'")
         # Pre-restore safety: capture the file's CURRENT whole content so this
         # overwrite is itself undoable. MANDATORY (fail-closed): a legacy restore
         # overwrites the entire config file, so — unlike the per-key
@@ -1946,7 +2087,7 @@ class BackupManager:
         safety_path: Path | None = None
         if take_safety_backup:
             safety_path = await self.maybe_snapshot(
-                "yaml_file",
+                handler.domain,
                 file_path,
                 tool_name="ha_manage_backup.restore.legacy.safety",
                 force=True,
@@ -1955,7 +2096,7 @@ class BackupManager:
         result = await handler.restore(self._client, file_path, content)
         return {
             "restored_from": f"{LEGACY_PREFIX}{filename}",
-            "domain": "yaml_file",
+            "domain": handler.domain,
             "entity_id": file_path,
             "safety_backup": safety_path.name if safety_path else None,
             "result": result,
@@ -1987,7 +2128,10 @@ def get_backup_manager(client: Any, settings: Any) -> BackupManager:
             mgr._locks = previous._locks
             mgr._protected_snapshot_names = previous._protected_snapshot_names
             mgr._snapshot_pin_lock = previous._snapshot_pin_lock
-        register_default_handlers(mgr, client)
+        # The one link to the domains, which import this module.
+        from .backup_handlers import register_default_handlers
+
+        register_default_handlers(mgr)
         try:
             client._auto_backup_manager = mgr
         except AttributeError, TypeError:
@@ -2004,672 +2148,3 @@ def backup_manager_for_server(
     settings = get_global_settings()
     client = getattr(server, "client", None)
     return get_backup_manager(client, settings) if client is not None else None
-
-
-# --------------------------- domain handlers --------------------------------
-#
-# Fetchers READ the entity's current config; restorers WRITE it back.
-# Each pair calls the same HA endpoint that the underlying ``ha_config_set_*``
-# / ``ha_config_remove_*`` tool already uses, so restore re-applies cleanly.
-
-
-async def _rest_get_or_none(client: Any, path: str) -> Any:
-    """Fetch via the client's internal ``_request``; return None on 404.
-
-    The client doesn't expose a public ``get(path)`` — the convention is
-    to call the typed wrappers (``get_automation_config``,
-    ``get_states``, etc.) which internally call ``_request``. Domains
-    without a typed wrapper use this helper. Narrow exception handling
-    catches expected REST/transport failures; programming errors (e.g.
-    ``AttributeError`` from a typo in the path) propagate.
-    """
-    try:
-        return await client._request("GET", path)
-    except HomeAssistantError as err:
-        if getattr(err, "status_code", None) == 404:
-            return None
-        raise
-
-
-async def _rest_post(client: Any, path: str, payload: Any) -> Any:
-    """POST via the client's internal ``_request`` helper."""
-    return await client._request("POST", path, json=payload)
-
-
-async def _ws_send(client: Any, message: Mapping[str, Any]) -> Any:
-    """Send a WS command using the same lazy-connect pattern as other tools.
-
-    Builds a one-shot WS client each call. Latency is acceptable because
-    captures are off the critical path (the wrapped write runs regardless)
-    and are throttled per-entity by default.
-    """
-    # Import inside the function to avoid an import cycle:
-    # backup_manager → tools.helpers → ... (tools depend on backup_manager).
-    from .tools.helpers import get_connected_ws_client
-
-    ws_client, error = await get_connected_ws_client(
-        client.base_url, client.token, verify_ssl=client.verify_ssl
-    )
-    if error or ws_client is None:
-        # ``error`` is get_connected_ws_client's nested envelope; the flat
-        # ``error["message"]`` read is a defensive fallback.
-        if isinstance(error, dict):
-            err_obj = error.get("error", error)
-            msg = (
-                err_obj.get("message") if isinstance(err_obj, dict) else None
-            ) or error.get("message", "WS connect failed")
-        else:
-            msg = "WS connect failed"
-        # Typed so ``_CAPTURE_TRANSIENT_ERRORS`` catches it (a bare ``RuntimeError``
-        # would break the best-effort write); a rejected token reports AUTH_*.
-        auth = str(get_error_code(error or {})).startswith("AUTH_")
-        raise (HomeAssistantAuthError if auth else HomeAssistantConnectionError)(msg)
-    try:
-        fields = {key: value for key, value in message.items() if key != "type"}
-        envelope = await ws_client.send_command(message["type"], **fields)
-    finally:
-        # Best-effort close: narrow to transport/network errors; let
-        # other exceptions propagate so they show up in logs rather
-        # than getting silently swallowed during cleanup.
-        try:
-            await ws_client.disconnect()
-        except (TimeoutError, OSError, ConnectionError) as err:
-            logger.debug(
-                "Auto-backup: ws disconnect failed (transport-level): %s: %s",
-                type(err).__name__,
-                err,
-            )
-    # ``send_command`` returns ``{"success": True, "result": <inner>}``
-    # — unwrap so fetch / restore handlers downstream see the inner
-    # shape directly (a list for the registry ``<type>/list`` calls, a dict
-    # for others such as ``todo/item/list``). Without the unwrap the
-    # ``_require_list`` checks in every fetch handler would see the
-    # envelope as a non-list and raise a spurious degraded-fetch error.
-    if isinstance(envelope, dict) and "result" in envelope:
-        return envelope["result"]
-    return envelope
-
-
-# Automation / Script — reuse the typed client helpers, which handle
-# id-resolution (entity_id ↔ unique_id) and unwrap response envelopes
-# identically to how ``ha_config_set_<domain>`` itself fetches state for
-# the existing optimistic-locking flow. Going through these helpers
-# guarantees the snapshot's ``config`` shape matches what the restorer
-# will re-POST. A bare script id skips them and is read as a storage key only,
-# as the scene fetch in backup_scenes does.
-
-
-async def _fetch_automation(client: Any, entity_id: str) -> Any:
-    """Fetch the stored body verbatim."""
-    try:
-        return await client.get_automation_config(entity_id)
-    except HomeAssistantError as err:
-        if getattr(err, "status_code", None) == 404:
-            return None
-        raise
-
-
-async def _restore_automation(client: Any, entity_id: str, config: Any) -> Any:
-    return await client.upsert_automation_config(config, identifier=entity_id)
-
-
-async def _fetch_script(client: Any, entity_id: str) -> Any:
-    # A bare id is a storage key: its snapshot holds only the script stored there.
-    try:
-        if not entity_id.startswith("script."):
-            return await client._request("GET", client.config_path("script", entity_id))
-        result = await client.get_script_config(entity_id)
-    except HomeAssistantError as err:
-        if getattr(err, "status_code", None) == 404:
-            return None
-        raise
-    # get_script_config returns a wrapper {"config": <body>, "script_id": ...};
-    # the inner body is what upsert_script_config takes.
-    return result.get("config", result) if isinstance(result, dict) else result
-
-
-async def _restore_script(client: Any, entity_id: str, config: Any) -> Any:
-    # Resolving a removed bare key could reach the script whose entity is
-    # script.<id> and overwrite it.
-    key = None if entity_id.startswith("script.") else entity_id
-    return await client.upsert_script_config(config, entity_id, resolved_id=key)
-
-
-def _require_list(value: Any, endpoint: str) -> list[Any]:
-    """Return ``value`` if it's a list, else raise.
-
-    The WS registry-list fetchers below distinguish two cases that used
-    to both collapse to ``None`` (which the diff/capture callers read as
-    "entity missing"): a genuine miss (entity not in the list) stays
-    ``None``, but an unexpected non-list envelope — a degraded response
-    from an auth-scope change or API drift — raises instead. The raise
-    funnels through the diff tool's ``exception_to_structured_error`` and
-    the capture pipeline's ``_CAPTURE_TRANSIENT_ERRORS`` warning, so a
-    broken fetch is never reported as a confident ``entity_missing``.
-    """
-    if not isinstance(value, list):
-        raise HomeAssistantError(
-            f"Expected a list from {endpoint!r}, got {type(value).__name__}"
-        )
-    return value
-
-
-def _require_dict(value: Any, endpoint: str) -> dict[str, Any]:
-    """Return ``value`` if it's a dict, else raise.
-
-    Dict-shaped counterpart to :func:`_require_list` for replies and rows
-    that are dicts. A non-dict body is a degraded/malformed reply
-    (auth-scope change, API drift), not a genuine miss. Raising funnels it
-    through the diff tool's ``exception_to_structured_error`` and the
-    capture pipeline's ``_CAPTURE_TRANSIENT_ERRORS`` warning, instead of
-    collapsing to ``None`` — which callers read as ``entity_missing``.
-    """
-    if not isinstance(value, dict):
-        raise HomeAssistantError(
-            f"Expected a dict from {endpoint!r}, got {type(value).__name__}"
-        )
-    return value
-
-
-# Dashboard resources — WS lovelace/resources commands. Rows store the
-# resource type as ``type``; the create/update field is ``res_type``. A restore
-# of a deleted resource re-creates it under a new id, so a snapshot falls back
-# to the row that holds its url and type; Core does not keep urls unique, so a
-# row that only shares the url is another resource and is left alone.
-async def _dashboard_resources(client: Any) -> list[Any]:
-    return _require_list(
-        await _ws_send(client, {"type": "lovelace/resources"}), "lovelace/resources"
-    )
-
-
-async def _fetch_dashboard_resource(client: Any, entity_id: str) -> Any:
-    resources = await _dashboard_resources(client)
-    return next((r for r in resources if str(r.get("id")) == entity_id), None)
-
-
-async def _dashboard_resource_like(client: Any, config: dict[str, Any]) -> Any:
-    """The live row with the snapshot's url and type, else ``None``."""
-    resources = await _dashboard_resources(client)
-    return next(
-        (
-            r
-            for r in resources
-            if r.get("url") == config["url"] and r.get("type") == config.get("type")
-        ),
-        None,
-    )
-
-
-async def _restore_dashboard_resource(client: Any, entity_id: str, config: Any) -> Any:
-    payload = _without(config, "id", "type")
-    if "type" in config:  # Core imported old ``resources:`` entries without one
-        payload["res_type"] = config["type"]
-    update = {"type": "lovelace/resources/update", "resource_id": entity_id}
-    async with registry_update_lock("dashboard_resource", entity_id):  # the tool's lock
-        try:
-            return await _ws_send(client, {**update, **payload})
-        except HomeAssistantCommandError as err:
-            if err.code != "not_found":  # not_found: deleted since the snapshot
-                raise
-    live = await _dashboard_resource_like(client, config)
-    if live is not None:  # an earlier restore re-created it
-        return live
-    if "type" not in config:  # create requires one; never guess it
-        raise BackupRestoreError(
-            f"Dashboard resource {config['url']!r} was stored without a type, and "
-            "Home Assistant needs one to create it; create it again with a type",
-            reason="invalid_snapshot",
-        )
-    return await _ws_send(client, {"type": "lovelace/resources/create", **payload})
-
-
-# Devices — config/device_registry/{list,update}. ``ha_set_device`` mutates
-# the user-editable registry fields (name_by_user / area_id / disabled_by /
-# labels); restore re-applies exactly those. A device deleted by
-# ``ha_remove_device`` cannot be recreated through the registry, so for that
-# path the snapshot is an informational pre-delete record and restore is
-# best-effort.
-
-
-async def _fetch_device(client: Any, device_id: str) -> Any:
-    # Route the single-device capture through the component's ``device_get`` when
-    # available (one in-process read of the raw DeviceEntry) instead of dumping the
-    # whole registry — the same pre-write snapshot ``ha_set_device`` /
-    # ``ha_remove_device`` capture. Lazy import: backup_manager → tools →
-    # backup_manager cycle. ``None``: no component, so scan the full list.
-    from .tools.component_devices import fetch_device_via_component
-
-    result = await fetch_device_via_component(client, device_id)
-    if result is not None:
-        return result.get("device")
-    items = await _ws_send(client, {"type": "config/device_registry/list"})
-    if not isinstance(items, list):
-        return None
-    for item in items:
-        if item.get("id") == device_id:
-            return item
-    return None
-
-
-async def _restore_device(client: Any, entity_id: str, config: Any) -> Any:
-    # Re-apply the captured registry state. Uses the same field NAMES as
-    # ``_update_device_internal`` but, unlike that partial-update path, always
-    # sends all four — restore reverts the device to the snapshot, so a
-    # captured ``None`` area/name is intentionally re-applied (cleared).
-    return await _ws_send(
-        client,
-        {
-            "type": "config/device_registry/update",
-            "device_id": entity_id,
-            "name_by_user": config.get("name_by_user"),
-            "area_id": config.get("area_id"),
-            "disabled_by": config.get("disabled_by"),
-            "labels": config.get("labels", []),
-        },
-    )
-
-
-def _helper_restore(handler: DomainHandler, is_flow: bool) -> Any:
-    """The restore of the type the restore read, for a helper ``handler_for``
-    builds; any other handler restores itself."""
-    restore = handler.restore
-    if isinstance(restore, partial) and restore.func is _restore_any_helper:
-        chosen = _restore_flow_helper if is_flow else _restore_helper
-        return partial(chosen, **restore.keywords)
-    return restore
-
-
-async def _restore_helper(
-    client: Any, entity_id: str, config: Any, helper_type: str
-) -> Any:
-    payload = _without(config, "id")
-    payload["type"] = f"{helper_type}/update"
-    payload[f"{helper_type}_id"] = config.get("id", entity_id)
-    item_id = payload[f"{helper_type}_id"]
-    if helper_type == "tag":
-        return await restore_tag(client, item_id, payload)
-    if helper_type == "zone":
-        return await restore_zone(client, item_id, payload)
-    return await update_with_registry_icon(client, helper_type, item_id, payload)
-
-
-async def _registry_snapshot(client: Any, helper_type: str, item: dict) -> Any:
-    """The stored item plus its registry icon, and for a tag its registry name."""
-    if helper_type == "tag":
-        return await tag_snapshot(client, item)
-    return await with_registry_icon(client, helper_type, item)
-
-
-# Files & YAML (#1579 PR2) — capture is MCP-side via the ha_mcp_tools
-# services, mirroring every other handler (the component runs in a
-# separate process and cannot reach the shared backup store). ``file``
-# snapshots the whole file content; ``yaml`` snapshots one config-key
-# subtree, because ``write_file`` by default rejects the config files that
-# ``ha_config_set_yaml`` edits — restore must route through
-# ``edit_yaml_config``. Both store the content as ``kind: "text"``.
-
-
-async def _fetch_yaml(client: Any, entity_id: str) -> Any:
-    """Read the current YAML subtree for a ``{file}::{yaml_path}`` target.
-
-    Delegates the round-trip subtree extraction to the ha_mcp_tools
-    ``read_file`` service (its ``yaml_path`` param): the component carries
-    ``ruamel`` (a manifest requirement, so comments and HA tags like
-    ``!secret`` / ``!include`` survive), whereas the MCP server's runtime
-    does not. Returns the subtree text, or None when the file or key is
-    absent (new-key write — nothing to snapshot). A non-not-found read
-    failure raises so the capture pipeline logs it at WARNING rather than
-    silently producing no backup (the mandatory gate let this write through
-    on the promise that it is backed up).
-    """
-    from .tools.tools_filesystem import call_mcp_tools_service
-    from .tools.util_helpers import unwrap_service_response
-
-    # Split on the LAST "::": yaml_path never contains "::" but a file path
-    # legally can, so partitioning from the right keeps an exotic filename
-    # from being mis-split into the wrong (file, key) pair.
-    file, sep, yaml_path = entity_id.rpartition("::")
-    if not sep or not file or not yaml_path:
-        return None
-    result = await call_mcp_tools_service(
-        client, "read_file", {"path": file, "yaml_path": yaml_path}
-    )
-    if not isinstance(result, dict):
-        return None
-    result = unwrap_service_response(result)
-    if not result.get("success", False):
-        error = str(result.get("error", ""))
-        if file_read_error_code(result) in {"not_found", "not_a_file"}:
-            return None
-        raise HomeAssistantError(f"read_file failed for {file!r}: {error}")
-    # The component extracts the subtree (it has ruamel); None = key absent.
-    return result.get("subtree")
-
-
-async def _restore_yaml(client: Any, entity_id: str, config: Any) -> Any:
-    """Re-apply a captured YAML subtree via the edit_yaml_config service.
-
-    ``write_file`` by default rejects the config files these snapshots come
-    from, so YAML restore goes through ``edit_yaml_config`` with
-    ``action="replace"``.
-
-    The operator's extra write keys (#1887) must ride along: the write that
-    produced this snapshot was allowed only because of them, so omitting
-    them here would make an auto-captured backup unrestorable. Note the
-    asymmetry with ``disabled_packages_keys``, whose default is permissive
-    and can therefore be left off.
-    """
-    from .config import get_global_settings
-    from .tools.config_write_helpers import add_repair_issues
-    from .tools.tools_filesystem import call_mcp_tools_service
-    from .tools.util_helpers import unwrap_service_response
-    from .tools.yaml_extra_keys import effective_extra_yaml_write_keys
-
-    # Split on the LAST "::" (see _fetch_yaml) so an exotic file path
-    # containing "::" still restores to the right file and key.
-    file, sep, yaml_path = entity_id.rpartition("::")
-    if not sep or not file or not yaml_path:
-        raise ValueError(f"Invalid yaml snapshot target: {entity_id!r}")
-    service_data: dict[str, Any] = {
-        "file": file,
-        "action": "replace",
-        "yaml_path": yaml_path,
-        "content": str(config),
-    }
-    extra_keys = await effective_extra_yaml_write_keys(client, get_global_settings())
-    if extra_keys:
-        service_data["extra_allowed_keys"] = extra_keys
-    result = await call_mcp_tools_service(client, "edit_yaml_config", service_data)
-    if isinstance(result, dict):
-        result = unwrap_service_response(result)
-        if not result.get("success", False):
-            raise HomeAssistantError(
-                f"edit_yaml_config restore failed for {entity_id!r}: "
-                f"{result.get('error')}"
-            )
-        await add_repair_issues(client, result)
-    return result
-
-
-async def _restore_yaml_file(client: Any, entity_id: str, config: Any) -> Any:
-    """Re-write a whole YAML config file via edit_yaml_config(replace_file).
-
-    ``entity_id`` is the config-relative file path. ``write_file`` by default
-    rejects HA config files, so a whole-file restore goes through edit_yaml_config's
-    ``replace_file`` action (#1579): it validates the path against the same
-    allowlist and writes the content verbatim + atomically.
-    """
-    from .tools.tools_filesystem import call_mcp_tools_service
-    from .tools.util_helpers import unwrap_service_response
-
-    result = await call_mcp_tools_service(
-        client,
-        "edit_yaml_config",
-        {
-            "file": entity_id,
-            "action": "replace_file",
-            "yaml_path": "",
-            "content": str(config),
-        },
-    )
-    if isinstance(result, dict):
-        result = unwrap_service_response(result)
-        if not result.get("success", False):
-            raise HomeAssistantError(
-                f"edit_yaml_config replace_file restore failed for "
-                f"{entity_id!r}: {result.get('error')}"
-            )
-    return result
-
-
-async def _list_legacy_backups(client: Any) -> tuple[list[dict[str, Any]], str | None]:
-    """Fetch pre-#1579 ``.bak`` backups via the component list_legacy_backups
-    service.
-
-    Returns ``(backups, unavailable_reason)``. The legacy store is
-    best-effort: when the component isn't configured
-    (tools entry not set up), or is missing entirely, the entry list is ``[]``
-    and ``unavailable_reason`` carries the human-readable cause — a
-    ``HomeAssistantError`` or any ``ToolError`` out of
-    ``call_mcp_tools_service`` (all its caller-token gates included) lands
-    here (also logged at debug), so the edits ``list`` still works and the
-    caller can surface the degradation as a warning. A ``success: False``
-    service response degrades silently as before. Genuine programming errors
-    propagate.
-    """
-    from .tools.helpers import extract_structured_error_reason
-    from .tools.tools_filesystem import call_mcp_tools_service
-    from .tools.util_helpers import unwrap_service_response
-
-    try:
-        result = await call_mcp_tools_service(client, "list_legacy_backups", {})
-    except (HomeAssistantError, ToolError) as err:
-        logger.debug("legacy backup list unavailable: %s", err)
-        return [], extract_structured_error_reason(err) or str(err)
-    if not isinstance(result, dict):
-        return [], None
-    result = unwrap_service_response(result)
-    if not result.get("success", False):
-        return [], None
-    backups = result.get("backups")
-    return (backups, None) if isinstance(backups, list) else ([], None)
-
-
-async def _read_legacy_backup(client: Any, filename: str) -> dict[str, Any]:
-    """Read a legacy backup; a service that cannot be called is ``success: False``
-    with no ``error_code``, which a missing backup has."""
-    from .tools.helpers import extract_structured_error_reason
-    from .tools.tools_filesystem import call_mcp_tools_service
-    from .tools.util_helpers import unwrap_service_response
-
-    try:
-        result = await call_mcp_tools_service(
-            client, "read_legacy_backup", {"filename": filename}
-        )
-    except (HomeAssistantError, ToolError) as err:
-        # The human reason, not str(err) verbatim: a ToolError's string is
-        # the whole JSON envelope, which would reach the tool layer as an
-        # unreadable JSON-in-JSON message (#1996's original symptom).
-        logger.debug("legacy backup read unavailable: %s", err)
-        return {
-            "success": False,
-            "error": extract_structured_error_reason(err) or str(err),
-        }
-    if not isinstance(result, dict):
-        return {"success": False, "error": f"no response for {filename!r}"}
-    return unwrap_service_response(result)
-
-
-# Blueprints (#2329) — ``ha_manage_blueprints`` can unlink a blueprint file that
-# core will not rebuild (``action="delete"``) or overwrite one
-# (``action="save"``), so the pre-write snapshot is the only way back.
-# ``entity_id`` is the blueprint path inside ``blueprints/<domain>/`` (e.g.
-# ``user/motion.yaml``) and the snapshot ``config`` is the raw YAML text,
-# restored through ``blueprint/save``.
-
-
-async def _fetch_blueprint(client: Any, path: str, domain: str) -> Any:
-    """Fetch a blueprint's YAML for snapshotting, best copy first.
-
-    Delegates to the shared tier ladder in ``tools.blueprint_sources`` — the
-    one ``ha_manage_blueprints(action="get")`` falls back to — but only its
-    installed-file tiers: the embedded read, the component's ``blueprint_get``
-    text, and the tools entry's ``read_file``. The ``source_url`` re-fetch
-    ``get`` may fall back to is deliberately NOT a snapshot source: it is what
-    the author publishes now, so a restore from it could silently write
-    different YAML than the delete or overwrite destroyed.
-
-    ``None`` means there is nothing to snapshot (no installed-file tier could
-    serve it); the decorator logs that skip and the write proceeds
-    un-backed-up, which is the best-effort contract.
-    """
-    from .tools.blueprint_sources import resolve_blueprint_source
-
-    found = await resolve_blueprint_source(client, domain, path, source_url=None)
-    return found.text
-
-
-async def _restore_blueprint(client: Any, path: str, config: Any, domain: str) -> Any:
-    """Re-install a captured blueprint via ``blueprint/save``."""
-    response = await client.send_websocket_message(
-        {
-            "type": "blueprint/save",
-            "domain": domain,
-            "path": path,
-            "yaml": str(config),
-            "allow_override": True,
-        }
-    )
-    if not isinstance(response, dict) or not response.get("success"):
-        error = response.get("error") if isinstance(response, dict) else response
-        raise HomeAssistantError(f"blueprint/save restore failed for {path!r}: {error}")
-    return response.get("result") or {}
-
-
-async def _entity_registry_rows(client: Any) -> list[dict[str, Any]]:
-    """Read the native registry, refusing partial or malformed identity data."""
-    rows = _require_list(
-        await _ws_send(client, {"type": "config/entity_registry/list"}),
-        "entity registry",
-    )
-    seen: set[str] = set()
-    result = []
-    for raw_row in rows:
-        row = _require_dict(raw_row, "entity registry row")
-        entity_id = row.get("entity_id")
-        if not isinstance(entity_id, str) or "." not in entity_id or entity_id in seen:
-            raise _FlowHelperReadError(
-                "Entity registry has ambiguous identities", "ambiguous_registry"
-            )
-        seen.add(entity_id)
-        result.append(row)
-    return result
-
-
-async def _verify_readback(
-    read: Callable[[], Awaitable[Any]], expected: Any, keys: tuple[str, ...]
-) -> Literal["matched", "mismatched", "unavailable"]:
-    """Bound readback after a dispatched apply, including uncertain replies."""
-    try:
-        async with asyncio.timeout(5):
-            restored = await read()
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        _log_flow_helper_failure("readback", err)
-        return "unavailable"
-    actual = {key: restored[key] for key in keys} if restored is not None else None
-    if json_equal(expected, actual):
-        return "matched"
-    logger.warning("Flow helper restore step=readback reason=mismatch")
-    return "mismatched"
-
-
-async def _apply_and_verify(
-    label: str,
-    apply: Callable[[], Awaitable[Any]],
-    verify: Callable[[], Awaitable[Literal["matched", "mismatched", "unavailable"]]],
-) -> Any:
-    """Run a flow-driven restore, then confirm it by reading the result back."""
-    from .tools.config_entry_flow import OptionsFlowError
-
-    try:
-        result = await apply()
-    except OptionsFlowError as err:
-        logger.warning(
-            "Flow helper restore step=flow failed: %s apply_status=%s reason=%s "
-            "fields=%s cause=%s",
-            type(err).__name__,
-            err.apply_status,
-            err.reason,
-            list(err.fields),
-            type(err.__cause__).__name__ if err.__cause__ else None,
-        )
-        if err.apply_status == "not_applied":
-            raise BackupRestoreError(
-                str(err)
-                if err.reason
-                else f"{label} flow refused the restore; nothing was applied",
-                reason=err.reason,
-                fields=list(err.fields),
-            ) from err
-        raise BackupRestoreError(
-            f"{label} restore did not complete normally; inspect it before retrying",
-            apply_status=err.apply_status,
-            verification_status=await verify(),
-            reason=err.reason,
-            fields=list(err.fields),
-        ) from err
-    verification = await verify()
-    if verification != "matched":
-        outcome = "is unavailable" if verification == "unavailable" else "did not match"
-        ran = result if isinstance(result, dict) else {}
-        applied = ran.get("apply_status", "applied")
-        said = "was applied" if applied == "applied" else "may not have been applied"
-        raise BackupRestoreError(
-            f"{label} restore {said}: verification {outcome}; inspect it first",
-            apply_status=applied,
-            verification_status=verification,
-            **({"flow_end": ran["flow_end"]} if ran.get("flow_end") else {}),
-        )
-    return result
-
-
-async def _check_entity_collision(
-    client: Any, target: str, *, owned_entry_id: str | None = None
-) -> None:
-    """Check both registered and state-only occupants; never take another ID."""
-    registry = await _entity_registry_rows(client)
-    owned_ids = {
-        row["entity_id"]
-        for row in registry
-        if owned_entry_id is not None and row.get("config_entry_id") == owned_entry_id
-    }
-    states = _require_list(await client.get_states(), "entity states")
-    state_ids = {_require_dict(row, "entity state").get("entity_id") for row in states}
-    occupied = {row["entity_id"] for row in registry} | state_ids
-    if target in occupied and target not in owned_ids:
-        raise BackupRestoreError(
-            f"The saved entity ID {target} is occupied; it will not be overwritten",
-            reason="entity_id_collision",
-            conflicting_entity_id=target,
-        )
-
-
-# --------------------------- registry assembly ------------------------------
-
-
-def register_default_handlers(mgr: BackupManager, _client: Any) -> None:
-    mgr.register(DomainHandler("automation", _fetch_automation, _restore_automation))
-    mgr.register(DomainHandler("script", _fetch_script, _restore_script))
-    mgr.register(DomainHandler("scene", fetch_scene, restore_scene))
-    mgr.register(DomainHandler("dashboard", fetch_dashboard, restore_dashboard))
-    mgr.register(
-        DomainHandler(
-            "dashboard_resource", _fetch_dashboard_resource, _restore_dashboard_resource
-        )
-    )
-    mgr.register(DomainHandler("label", _fetch_label, _restore_label))
-    mgr.register(DomainHandler("category", _fetch_category, _restore_category))
-    mgr.register(DomainHandler("group", fetch_group, restore_group))
-    mgr.register(
-        DomainHandler("calendar_event", _fetch_calendar_event, _restore_calendar_event)
-    )
-    restore_zone_item = partial(_restore_helper, helper_type="zone")
-    mgr.register(DomainHandler("zone", fetch_zone, restore_zone_item))
-    mgr.register(
-        DomainHandler("area_or_floor", _fetch_area_or_floor, _restore_area_or_floor)
-    )
-    mgr.register(DomainHandler("todo_item", fetch_todo_item, restore_todo_item))
-    mgr.register(DomainHandler("entity", fetch_entity, restore_entity))
-    mgr.register(DomainHandler("device", _fetch_device, _restore_device))
-    mgr.register(DomainHandler("integration", fetch_integration, restore_integration))
-    mgr.register(DomainHandler("file", _fetch_file_as_stored, _restore_file))
-    mgr.register(DomainHandler("yaml", _fetch_yaml, _restore_yaml))
-    # Whole-file YAML config: same fetch as "file" (read_file), but restored via
-    # edit_yaml_config(replace_file) since write_file by default rejects config files.
-    # Backs the legacy-restore write path and its pre-restore safety snapshot.
-    mgr.register(DomainHandler("yaml_file", _fetch_file_as_stored, _restore_yaml_file))
-    mgr.register(
-        DomainHandler(
-            "helper_config_subentry", _fetch_config_subentry, _restore_config_subentry
-        )
-    )

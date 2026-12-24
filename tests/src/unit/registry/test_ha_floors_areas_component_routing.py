@@ -235,8 +235,8 @@ async def _core_row(
     client: HomeAssistantClient, message: dict[str, Any], key: str, value: str
 ) -> dict[str, Any]:
     """The row Core's own list command answers for ``value``."""
-    reply = await client.send_websocket_message(message)
-    (row,) = [r for r in reply["result"] if r[key] == value]
+    rows = await client.run_ws_command(message)
+    (row,) = [r for r in rows if r[key] == value]
     return dict(row)
 
 

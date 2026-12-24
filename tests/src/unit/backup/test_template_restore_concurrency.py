@@ -19,9 +19,9 @@ import pytest
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
+from ha_mcp import backup_flow_helpers
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools import config_entry_flow
 
 from .._core_client import refused_url
 from .._template_helper_core import (
@@ -67,9 +67,9 @@ def _state(manager: bm.BackupManager, name: str) -> str:
 def options_flow() -> Iterator[AsyncMock]:
     """A spy on the options-flow restore; Core still runs the flow."""
     with patch.object(
-        config_entry_flow,
+        backup_flow_helpers,
         "restore_config_entry_options",
-        wraps=config_entry_flow.restore_config_entry_options,
+        wraps=backup_flow_helpers.restore_config_entry_options,
     ) as spy:
         yield spy
 

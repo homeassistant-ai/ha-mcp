@@ -698,7 +698,9 @@ async def test_an_area_restore_waits_for_the_registry_update_lock(
             asked.set()
         return registry_update_lock(registry_name, resource_id)
 
-    monkeypatch.setattr("ha_mcp.backup_manager.registry_update_lock", watched_lock)
+    monkeypatch.setattr(
+        "ha_mcp.backup_registry_items.registry_update_lock", watched_lock
+    )
     async with registry_update_lock("area", area.id):
         restore = asyncio.ensure_future(backup_manager.restore_snapshot(snapshot))
         try:
@@ -734,7 +736,9 @@ async def test_a_restore_reads_areas_and_categories_through_the_component(
         answers.append(await reads(*args, **kwargs))
         return answers[-1]
 
-    monkeypatch.setattr(component_registries, "fetch_registries_via_component", spied)
+    monkeypatch.setattr(
+        "ha_mcp.backup_registry_items.fetch_registries_via_component", spied
+    )
     areas = ar.async_get(hass)
     area = areas.async_create("Hall", icon="mdi:door")
     areas.async_update(area.id, name="Corridor")

@@ -23,6 +23,8 @@ from .error_wording import missing_reference
 # A module factory takes (module, exports, require), trailing ones omitted when unused.
 _MODULE_ID = r"\d+(?:e\d+)?"
 _MOD_RE = re.compile(r"[{,](" + _MODULE_ID + r")\([\w$]+(?:,[\w$]+){0,2}\)\{")
+# webpack's ``__webpack_require__.j``, set by the entry: ``r.j="59509"``.
+_RUNTIME_ID_RE = re.compile(r'\b[\w$]+\.j="(\d+)"')
 # The app runtime's chunk file name, ``u=e=>(({id:"name"}[e]||e)+"."+{id:"hash"}[e]+".js")``.
 _CHUNK_MAP_RE = re.compile(
     r'\.u=([\w$]+)=>\(\(\{([^}]*)\}\[\1\]\|\|\1\)\+"\."\+\{([^}]*)\}\[\1\]\+"\.js"\)'
@@ -36,6 +38,9 @@ _ALIAS_RE = re.compile(
 
 _ENGINE_JS = r"""
 var REG = {}, CACHE = {}, STRUCTS = {}, PURE = {}, MODS = {}, SETTLED;
+// QuickJS has no Intl. Declared, the frontend's own guards (Intl?.Collator)
+// take their fallback instead of ending in a ReferenceError.
+var Intl;
 var ANY = new Proxy(function () {}, {
   get: function (t, k) {
     if (k === Symbol.toPrimitive) return function () { return ''; };
@@ -176,7 +181,7 @@ function engine(op, p) {
       load(String(p.id));
       var module = { exports: {} };
       var lazyReq = function (id) { return lazy(String(id)); };
-      ['d', 'r', 'n', 'o', 'g', 'a', 't', 'e', 'nmd'].forEach(function (k) { lazyReq[k] = req[k]; });
+      ['d', 'r', 'n', 'o', 'g', 'a', 't', 'e', 'j', 'nmd'].forEach(function (k) { lazyReq[k] = req[k]; });
       REG[String(p.id)](module, module.exports, lazyReq);
       MODS[String(p.id)] = module.exports;
       return { value: Object.keys(module.exports) };
@@ -467,8 +472,11 @@ class FrontendBuild:
         self._expressions: set[str] = set()
         self._source_files: dict[str, list[tuple[Path, int]]] | None = None
         self._located: dict[str, str | None] = {}
+        self._runtime_id: str | None = None
         self._index()
-        self._engine = quickjs.Function("engine", _ENGINE_JS, own_executor=True)
+        # Modules import some bindings only under the app's runtime id.
+        engine = f"{_ENGINE_JS}\nreq.j = {json.dumps(self._runtime_id)};"
+        self._engine = quickjs.Function("engine", engine, own_executor=True)
         self._engine._threadpool.submit(
             self._engine.set_memory_limit, 256 * 1024 * 1024
         ).result()
@@ -496,7 +504,10 @@ class FrontendBuild:
         app = next(self._dir.glob("app.*.js"), None)
         if app is None:
             return []
-        chunk_map = _CHUNK_MAP_RE.search(app.read_text(encoding="utf-8"))
+        entry = app.read_text(encoding="utf-8")
+        runtime_id = _RUNTIME_ID_RE.search(entry)
+        self._runtime_id = runtime_id.group(1) if runtime_id else None
+        chunk_map = _CHUNK_MAP_RE.search(entry)
         if chunk_map is None:
             raise ValueError("the app entry's chunk map changed shape")
         names = dict(re.findall(r'(\d+):"([^"]+)"', chunk_map.group(2)))

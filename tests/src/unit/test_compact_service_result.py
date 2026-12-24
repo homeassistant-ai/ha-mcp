@@ -21,7 +21,6 @@ import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_service import ServiceTools
 
 DOMAIN = "propagation"
@@ -50,7 +49,7 @@ def register_propagation(
 def call_service(
     core_client: HomeAssistantClient,
 ) -> Any:
-    tools = ServiceTools(core_client, DeviceControlTools(client=core_client))
+    tools = ServiceTools(core_client)
 
     async def call(**arguments: Any) -> dict[str, Any]:
         result: dict[str, Any] = await tools.ha_call_service(

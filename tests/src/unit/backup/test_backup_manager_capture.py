@@ -520,17 +520,6 @@ async def test_supported_domains_are_sorted_with_flow_helpers_last(
     assert {"automation", "label", "zone"} <= set(domains)
 
 
-async def test_a_manager_without_handlers_supports_only_the_ones_built_on_use(
-    core_client: HomeAssistantClient, backup_settings: config.Settings
-) -> None:
-    empty = bm.BackupManager(backup_settings, core_client)
-
-    assert await empty.supported_domains() == [
-        "blueprint_<domain>",
-        "helper_<flow helper type>",
-    ]
-
-
 async def test_the_manager_is_cached_on_its_client(
     core_client: HomeAssistantClient, backup_settings: config.Settings
 ) -> None:
@@ -561,4 +550,11 @@ async def test_default_handlers_cover_every_write_tool_domain(
         "integration",
         "helper_input_boolean",
         "helper_timer",
+        "helper_config_subentry",
+        "helper_<flow helper type>",
+        "blueprint_<domain>",
+        "dashboard_resource",
+        "file",
+        "yaml",
+        "yaml_file",
     }

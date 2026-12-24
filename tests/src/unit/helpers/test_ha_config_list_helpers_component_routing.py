@@ -83,10 +83,10 @@ async def _renamed_boolean(hass: HomeAssistant, client: HomeAssistantClient) -> 
     """An input_boolean created as one name whose entity was renamed since."""
     suffix = uuid.uuid4().hex[:8]
     old_name, new_name = f"Old Name {suffix}", f"New Name {suffix}"
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_boolean/create", "name": old_name, "icon": "mdi:flash"}
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id(
         "input_boolean", "input_boolean", storage_id
@@ -161,10 +161,8 @@ async def test_persons_are_listed_from_both_groups_of_cores_answer(
     assert await async_setup_component(
         hass, "person", {"person": [{"id": "bob", "name": "Bob"}]}
     )
-    created = await client.send_websocket_message(
-        {"type": "person/create", "name": "Alice"}
-    )
-    alice = created["result"]["id"]
+    created = await client.run_ws_command({"type": "person/create", "name": "Alice"})
+    alice = created["id"]
     answer = await core_result(client, type="person/list")
 
     resp = await list_helpers(client, helper_type="person")
@@ -183,7 +181,7 @@ async def test_a_tag_carries_the_name_core_gives_it(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     assert await async_setup_component(hass, "tag", {})
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
+    await client.run_ws_command({"type": "tag/create", "tag_id": "tag-42"})
     (core_item,) = await core_result(client, type="tag/list")
 
     resp = await list_helpers(client, helper_type="tag")
@@ -680,8 +678,8 @@ async def test_all_types_lists_every_helper_with_its_type(
     renamed = await _renamed_boolean(hass, client)
     entry, _ = _template_helper(hass)
     MockConfigEntry(domain="met", title="Weather").add_to_hass(hass)
-    await client.send_websocket_message({"type": "person/create", "name": "Alice"})
-    await client.send_websocket_message({"type": "tag/create", "tag_id": "tag-42"})
+    await client.run_ws_command({"type": "person/create", "name": "Alice"})
+    await client.run_ws_command({"type": "tag/create", "tag_id": "tag-42"})
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent:

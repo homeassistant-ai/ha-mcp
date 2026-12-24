@@ -1,4 +1,5 @@
-"""The category ``ha_manage_updates`` files an update entity under."""
+"""The category ``ha_manage_updates`` gives an update entity on an
+installation without the component, where no entity class is read."""
 
 from typing import Any
 
@@ -24,18 +25,13 @@ def _integration_category(platform: str | None, attributes: dict[str, Any]) -> s
     return "other"
 
 
-def bridge_category(
-    platform: str | None, attributes: dict[str, Any], hassio_kind: str | None
-) -> str:
-    """A component row's category: a Supervisor update's kind as the component
-    read it from Core's own hassio entity class, else by its integration and
-    Core's attributes."""
-    return hassio_kind or _integration_category(platform, attributes)
-
-
 @no_component_only
-def categorize_update(platform: str | None, attributes: dict[str, Any]) -> str:
-    """Categorize an update entity by its integration and Core's attributes."""
+def categorize_update(
+    platform: str | None, attributes: dict[str, Any]
+) -> tuple[str, str | None]:
+    """An update entity's category by its integration and Core's attributes,
+    and which of Supervisor's updates it is (None for any other)."""
     if platform == "hassio":
-        return _HASSIO_TITLES.get(attributes.get("title") or "", "addons")
-    return _integration_category(platform, attributes)
+        kind = _HASSIO_TITLES.get(attributes.get("title") or "", "addons")
+        return kind, kind
+    return _integration_category(platform, attributes), None

@@ -213,6 +213,32 @@ async def test_the_safety_backup_follows_a_renamed_item(
     assert (await stored_item(core_client, platform, "item_a"))["name"] == "Item A"
 
 
+@pytest.mark.parametrize(("domain", "platform", "fields"), _ITEMS)
+async def test_a_diff_follows_a_renamed_item(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    snapshot_manager: bm.BackupManager,
+    entity_registry: er.EntityRegistry,
+    domain: str,
+    platform: str,
+    fields: dict[str, Any],
+) -> None:
+    """The preview is of the item the restore writes, not a missing one, nor
+    the one that has the backup's entity_id now."""
+    await set_up(hass, platform)
+    await create_named(core_client, platform, "Item A", **fields)
+    await create_named(core_client, platform, "Item B", **fields)
+    path = await snapshot_manager.maybe_snapshot(domain, f"{platform}.item_b")
+    assert path is not None
+    move_entity(entity_registry, platform, "item_b", f"{platform}.renamed")
+
+    unmoved = await snapshot_manager.diff_snapshot(path.name)
+    move_entity(entity_registry, platform, "item_a", f"{platform}.item_b")
+    taken = await snapshot_manager.diff_snapshot(path.name)
+
+    assert unmoved["unchanged"] is taken["unchanged"] is True
+
+
 async def test_a_removed_zone_whose_entity_id_names_another_is_recreated(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,

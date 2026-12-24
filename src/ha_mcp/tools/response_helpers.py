@@ -19,6 +19,7 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
+from ..redaction import mark_listed_entity
 from .coercion import parse_string_list_param
 from .component_api import get_component_caps
 from .helpers import (
@@ -84,7 +85,9 @@ def project_entity_record(
         return record, None
     if fields is not None:
         keep = set(fields)
-        record = {k: v for k, v in record.items() if k in keep}
+        record = mark_listed_entity(
+            record, {k: v for k, v in record.items() if k in keep}
+        )
     attr_warn: str | None = None
     if attribute_keys is not None:
         attrs = record.get("attributes")
@@ -239,7 +242,10 @@ def project_records(
     if fields is None:
         return records
     keep = set(fields)
-    return [{k: v for k, v in r.items() if k in keep} for r in records]
+    return [
+        mark_listed_entity(r, {k: v for k, v in r.items() if k in keep})
+        for r in records
+    ]
 
 
 def result_fields_warning(

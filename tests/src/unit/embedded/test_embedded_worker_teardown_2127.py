@@ -183,20 +183,16 @@ def test_teardown_bounds_a_task_that_ignores_cancellation(monkeypatch, caplog) -
 # The server modules it loads are dropped after it, or a later start is warm.
 @pytest.mark.usefixtures("bundled_server_modules")
 async def test_shutdown_server_resources_runs_every_step(monkeypatch) -> None:
-    """Listener stop, pool disconnect, and server close are all awaited."""
+    """The pool disconnect and the server close are both awaited."""
     ws_client = server_module("client.websocket_client")
-    ws_listener = server_module("client.websocket_listener")
 
-    stop_listener = AsyncMock(name="stop_websocket_listener")
     pool_disconnect = AsyncMock(name="websocket_manager.disconnect")
-    monkeypatch.setattr(ws_listener, "stop_websocket_listener", stop_listener)
     monkeypatch.setattr(ws_client.websocket_manager, "disconnect", pool_disconnect)
 
     server = AsyncMock(name="server")
 
     await wt.shutdown_server_resources(server)
 
-    stop_listener.assert_awaited_once()
     pool_disconnect.assert_awaited_once()
     server.close.assert_awaited_once()
 
@@ -216,10 +212,8 @@ async def test_shutdown_server_resources_bounded_abandons_a_swallowing_hang(
     cancellation.
     """
     ws_client = server_module("client.websocket_client")
-    ws_listener = server_module("client.websocket_listener")
 
     monkeypatch.setattr(wt, "TEARDOWN_TIMEOUT_SECONDS", 0.05)
-    monkeypatch.setattr(ws_client.websocket_manager, "disconnect", AsyncMock())
     release = asyncio.Event()
     cancellation_seen = asyncio.Event()
     hang_task: asyncio.Task[Any] | None = None
@@ -235,7 +229,7 @@ async def test_shutdown_server_resources_bounded_abandons_a_swallowing_hang(
                 cancellation_seen.set()
                 continue
 
-    monkeypatch.setattr(ws_listener, "stop_websocket_listener", swallowing_hang)
+    monkeypatch.setattr(ws_client.websocket_manager, "disconnect", swallowing_hang)
 
     try:
         with caplog.at_level(logging.WARNING, logger=wt.__name__):
@@ -261,17 +255,13 @@ async def test_shutdown_server_resources_isolates_step_failures(
 ) -> None:
     """A raising step is logged and the later steps still run."""
     ws_client = server_module("client.websocket_client")
-    ws_listener = server_module("client.websocket_listener")
 
-    stop_listener = AsyncMock(side_effect=RuntimeError("listener boom"))
     pool_disconnect = AsyncMock(side_effect=OSError("socket boom"))
-    monkeypatch.setattr(ws_listener, "stop_websocket_listener", stop_listener)
     monkeypatch.setattr(ws_client.websocket_manager, "disconnect", pool_disconnect)
 
     server = AsyncMock(name="server")
 
     await wt.shutdown_server_resources(server)
 
-    stop_listener.assert_awaited_once()
     pool_disconnect.assert_awaited_once()
     server.close.assert_awaited_once()

@@ -61,7 +61,7 @@ async def redirected_client(
 async def test_a_call_to_home_assistants_own_url_runs_the_service(
     core_client: HomeAssistantClient, calls: list[ServiceCall]
 ) -> None:
-    await ServiceTools(core_client, None).ha_call_service(
+    await ServiceTools(core_client).ha_call_service(
         domain="test", service="record", wait=False
     )
 
@@ -74,7 +74,7 @@ async def test_a_redirected_call_is_a_connection_failure_not_a_success(
     calls: list[ServiceCall],
 ) -> None:
     with pytest.raises(ToolError) as exc_info:
-        await ServiceTools(redirected_client, None).ha_call_service(
+        await ServiceTools(redirected_client).ha_call_service(
             domain="test", service="record", wait=False
         )
 

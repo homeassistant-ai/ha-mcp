@@ -26,9 +26,9 @@ from starlette.responses import JSONResponse
 from .. import backup_manager
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
-from ..backup_flow_helpers import _FlowHelperReadError
 from ..backup_manager import (
     _CAPTURE_TRANSIENT_ERRORS,
+    BackupReadError,
     BackupRestoreError,
     MandatoryBackupError,
     SnapshotInUseError,
@@ -140,7 +140,7 @@ async def _diff_backup(
         return _bad_request(str(err), code=ErrorCode.RESOURCE_NOT_FOUND, status=404)
     except TodoListNotLoaded as err:
         return _bad_request(str(err), code=ErrorCode.ENTITY_UNAVAILABLE, status=409)
-    except _FlowHelperReadError as err:
+    except BackupReadError as err:
         return JSONResponse(
             create_error_response(
                 ErrorCode.CONFIG_VALIDATION_FAILED,

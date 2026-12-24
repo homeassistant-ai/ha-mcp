@@ -53,11 +53,10 @@ async def _create(
     """Stored input_booleans, each with the storage id and entity of its name."""
     await _set_up(hass)
     for item_id in item_ids:
-        created = await client.send_websocket_message(
+        created = await client.run_ws_command(
             {"type": "input_boolean/create", "name": item_id}
         )
-        assert created["success"], created
-        assert created["result"]["id"] == item_id
+        assert created["id"] == item_id
     await hass.async_block_till_done()
 
 
@@ -81,9 +80,8 @@ async def _give_my_entity_id_to_other(
 
 
 async def _stored_name(client: HomeAssistantClient, item_id: str) -> str:
-    listed = await client.send_websocket_message({"type": "input_boolean/list"})
-    assert listed["success"], listed
-    return str(next(i for i in listed["result"] if i["id"] == item_id)["name"])
+    listed = await client.run_ws_command({"type": "input_boolean/list"})
+    return str(next(i for i in listed if i["id"] == item_id)["name"])
 
 
 def _updated(sent: Any) -> list[str]:
@@ -237,11 +235,10 @@ async def test_registry_fields_of_an_update_go_to_the_helper_s_own_entity(
     await _create(hass, core_client, mine, other)
     await _give_my_entity_id_to_other(hass, entity_registry, mine, other)
     area_id = f"porch_area_{uuid.uuid4().hex[:8]}"
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": "config/area_registry/create", "name": area_id}
     )
-    assert created["success"], created
-    area_id = created["result"]["area_id"]
+    area_id = created["area_id"]
 
     with sent_messages(core_client) as sent:
         result = await _update(core_client, helper_id=mine, area_id=area_id)
@@ -294,10 +291,9 @@ async def test_a_failed_update_of_a_helper_without_an_entity_names_no_guessed_on
     another helper's, so the error of a write Core refuses must not name it."""
     for domain in ("config", "input_number"):
         assert await async_setup_component(hass, domain, {})
-    created = await component_core_client.send_websocket_message(
+    await component_core_client.run_ws_command(
         {"type": "input_number/create", "name": mine, "min": 0, "max": 10}
     )
-    assert created["success"], created
     await hass.async_block_till_done()
     entity_registry.async_remove(f"input_number.{mine}")
     await hass.async_block_till_done()

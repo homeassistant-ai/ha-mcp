@@ -18,9 +18,25 @@ from __future__ import annotations
 
 from typing import Any
 
-from .backup_entity_ids import _manager
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
+from .backup_ha_io import ws_send
+from .backup_manager import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupRestoreError,
+    DomainHandler,
+    InvalidBackupSnapshotError,
+)
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
+from .tools.dashboard_read_errors import CONFIG_NOT_FOUND_CODE
+from .tools.helpers import tool_error_ha_code
+from .tools.tools_config_dashboards import (
+    _component_dashboard_config,
+    _dashboards_via_component,
+    _get_dashboard_config_internal,
+    _resolve_dashboard,
+)
 
 # Keys of Core's stored dashboard item that lovelace/dashboards/update does not
 # take. Without the component, which reads Core's update schema, a restore sends
@@ -29,7 +45,7 @@ _ROW_ONLY_FIELDS = ("id", "url_path", "mode")
 _DASHBOARD_KIND = "dashboard_settings"
 
 
-def valid_dashboard_capture(config: Any) -> bool:
+def _valid_capture(config: Any) -> bool:
     """The shape a ``_DASHBOARD_KIND`` snapshot's config must have."""
     if not isinstance(config, dict) or set(config) != {"dashboard", "config"}:
         return False
@@ -39,7 +55,7 @@ def valid_dashboard_capture(config: Any) -> bool:
     )
 
 
-def dashboard_snapshot(data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+def _snapshot(data: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     """A snapshot's ``{"dashboard", "config"}`` value, and whether it is a
     legacy body-only snapshot (one written without ``_DASHBOARD_KIND``)."""
     if data.get("kind") == _DASHBOARD_KIND:
@@ -69,18 +85,7 @@ async def fetch_dashboard(client: Any, entity_id: str) -> Any:
     the legacy ``lovelace/config`` read (``_get_dashboard_config_internal``, which
     handles the WS envelope, force-cache-bypass, and structured error wrapping).
     The component refuses YAML bodies, so those capture through legacy unchanged.
-    Imported lazily to avoid an import cycle.
     """
-    from ha_mcp._vendor.fastmcp.exceptions import ToolError
-
-    from .tools.dashboard_read_errors import CONFIG_NOT_FOUND_CODE
-    from .tools.helpers import tool_error_ha_code
-    from .tools.tools_config_dashboards import (
-        _component_dashboard_config,
-        _get_dashboard_config_internal,
-        _resolve_dashboard,
-    )
-
     # The set/delete tools accept the canonical url_path, HA's internal
     # (underscored) dashboard id and the ``default`` alias for Core's
     # ``lovelace`` item. ``_get_dashboard_config_internal`` does NOT
@@ -133,13 +138,11 @@ def _config_write(url_path: str | None, body: Any) -> dict[str, Any]:
 
 
 async def _save(client: Any, url_path: str, config: Any) -> Any:
-    return await _manager()._ws_send(client, _config_write(url_path, config))
+    return await ws_send(client, _config_write(url_path, config))
 
 
 async def _saved(client: Any, url_path: str, config: Any) -> bool:
     """Write; ``False`` when Core has no dashboard at ``url_path``."""
-    from .tools.dashboard_read_errors import CONFIG_NOT_FOUND_CODE
-
     try:
         await _save(client, url_path, config)
     except HomeAssistantCommandError as err:
@@ -150,8 +153,6 @@ async def _saved(client: Any, url_path: str, config: Any) -> bool:
 
 
 async def restore_dashboard(client: Any, entity_id: str, config: Any) -> Any:
-    from .tools.tools_config_dashboards import _resolve_dashboard
-
     row = config["dashboard"]
     body = config["config"]
     if row is None:
@@ -170,7 +171,6 @@ async def restore_dashboard(client: Any, entity_id: str, config: Any) -> Any:
 
 
 async def _recreate(client: Any, row: dict[str, Any], body: Any) -> Any:
-    bm = _manager()
     url_path = row["url_path"]
     # Rows captured by an older component carry ``icon: None`` for an unset
     # icon, which Core's create schema rejects; an omitted field takes Core's
@@ -184,7 +184,7 @@ async def _recreate(client: Any, row: dict[str, Any], body: Any) -> Any:
         "allow_single_word": True,
     }
     try:
-        await bm._ws_send(client, create)
+        await ws_send(client, create)
     except HomeAssistantCommandError as err:
         # Deleting ``lovelace`` re-registers Core's built-in panel there, so
         # create raises url_already_exists, sent as home_assistant_error.
@@ -200,7 +200,6 @@ async def _restore_settings(
     client: Any, dashboard_id: str, row: dict[str, Any]
 ) -> None:
     """Put back the row's settings after its config; ``icon: None`` clears it."""
-    bm = _manager()
     update_fields = await _update_fields(client)
     if update_fields:
         fields = {k: v for k, v in row.items() if k in update_fields}
@@ -211,9 +210,9 @@ async def _restore_settings(
         fields.setdefault("icon", None)
     update = {"type": "lovelace/dashboards/update", "dashboard_id": dashboard_id}
     try:
-        await bm._ws_send(client, {**update, **fields})
-    except bm._CAPTURE_TRANSIENT_ERRORS as err:
-        raise bm.BackupRestoreError(
+        await ws_send(client, {**update, **fields})
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        raise BackupRestoreError(
             f"The config of dashboard {row['url_path']} was restored, but its "
             "settings may not have been.",
             apply_status="unknown",
@@ -224,8 +223,6 @@ async def _restore_settings(
 async def _update_fields(client: Any) -> list[str] | None:
     """The keys Core's ``lovelace/dashboards/update`` schema accepts, from the
     component; ``None`` without a component that reports them."""
-    from .tools.tools_config_dashboards import _dashboards_via_component
-
     result = await _dashboards_via_component(client, "list")
     fields = result.get("update_fields") if result else None
     return fields if isinstance(fields, list) else None
@@ -239,7 +236,7 @@ async def _restore_default_store(client: Any, body: Any) -> dict[str, Any]:
             "at /lovelace again, as before; its saved title and icon are not "
             "restored."
         }
-    await _manager()._ws_send(client, _config_write(None, body))
+    await ws_send(client, _config_write(None, body))
     return {
         "note": "The config was restored to Home Assistant's default dashboard "
         "store, shown at /lovelace. At the next restart Home Assistant moves it "
@@ -249,8 +246,6 @@ async def _restore_default_store(client: Any, body: Any) -> dict[str, Any]:
 
 async def _restore_body(client: Any, entity_id: str, config: Any) -> Any:
     """Restore a snapshot's body alone to the dashboard it was taken from."""
-    from .tools.tools_config_dashboards import _resolve_dashboard
-
     url_path = "lovelace" if entity_id == "default" else entity_id
     if await _saved(client, url_path, config):
         return None
@@ -264,7 +259,7 @@ async def _restore_body(client: Any, entity_id: str, config: Any) -> Any:
         # No row: the body was captured from Core's default store, which only
         # becomes a ``lovelace`` dashboard at the next Home Assistant start.
         return await _restore_default_store(client, config)
-    raise _manager().BackupRestoreError(
+    raise BackupRestoreError(
         f"Dashboard {url_path} no longer exists, and this snapshot holds no "
         "dashboard settings to re-create it from. Nothing was changed.",
         reason="entry_deleted",
@@ -277,9 +272,28 @@ async def _restore_body(client: Any, entity_id: str, config: Any) -> Any:
     )
 
 
-def dashboard_comparison(current: Any, *, legacy: bool) -> Any:
+def _validate(data: dict[str, Any]) -> str:
+    if data.get("kind") == _DASHBOARD_KIND and not _valid_capture(data["config"]):
+        raise InvalidBackupSnapshotError("Snapshot has invalid config")
+    entity_id: str = data["entity_id"]
+    return entity_id
+
+
+async def _compare(_client: Any, data: dict[str, Any], current: Any) -> Any:
     """The live value to diff a snapshot against: a legacy snapshot compares
     with the live body."""
+    _stored, legacy = _snapshot(data)
     if current is None or not legacy:
         return current
     return current["config"]
+
+
+HANDLER = DomainHandler(
+    "dashboard",
+    fetch_dashboard,
+    restore_dashboard,
+    kind=_DASHBOARD_KIND,
+    validate_snapshot=_validate,
+    stored_config=lambda data: _snapshot(data)[0],
+    compare=_compare,
+)

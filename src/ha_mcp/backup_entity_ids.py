@@ -1,7 +1,7 @@
 """Give a recreated flow helper's entities their saved IDs and names.
 
-Split out of ``backup_manager`` (#2632), which imports this module; the manager's
-own helpers are reached lazily so its tests can patch them in place.
+Also the registry icon a snapshot of a stored item (a helper, tag or zone)
+carries beside the item itself.
 """
 
 from __future__ import annotations
@@ -11,17 +11,18 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from ._vendor.websockets.exceptions import WebSocketException
+from .backup_flow_restore import log_flow_failure
+from .backup_ha_io import check_entity_collision, entity_registry_rows, ws_send
+from .backup_manager import _CAPTURE_TRANSIENT_ERRORS, BackupRestoreError
 from .client.rest_client import HomeAssistantError
-from .utils.registry_update_lock import registry_update_locks
+from .utils.registry_update_lock import registry_update_lock, registry_update_locks
 
 # How long a restore waits for Core to register a recreated entry's entity.
 RECREATED_ENTITY_WAIT_S = 5.0
-
-
-def _manager() -> Any:
-    from . import backup_manager
-
-    return backup_manager
+_ICON_RESTORE_ERRORS: tuple[type[BaseException], ...] = (
+    *_CAPTURE_TRANSIENT_ERRORS,
+    WebSocketException,
+)
 
 
 async def created_entity(client: Any, entry_id: str, unique_id: str) -> dict[str, Any]:
@@ -30,7 +31,7 @@ async def created_entity(client: Any, entry_id: str, unique_id: str) -> dict[str
         while True:
             rows: list[dict[str, Any]] = [
                 row
-                for row in await _manager()._entity_registry_rows(client)
+                for row in await entity_registry_rows(client)
                 if row.get("config_entry_id") == entry_id
                 and row.get("unique_id") == unique_id
             ]
@@ -43,15 +44,14 @@ async def created_entity(client: Any, entry_id: str, unique_id: str) -> dict[str
 
 def entity_id_locks(*entity_ids: str) -> AbstractAsyncContextManager[None]:
     """Hold the registry lock of each entity ID, in a stable order."""
-    lock = _manager().registry_update_lock
-    return registry_update_locks("entity", *entity_ids, lock=lock)
+    return registry_update_locks("entity", *entity_ids, lock=registry_update_lock)
 
 
 async def registry_row(
     client: Any, platform: str, unique_id: str
 ) -> dict[str, Any] | None:
     """The entity-registry row of ``platform``'s entity with ``unique_id``."""
-    rows = await _manager()._entity_registry_rows(client)
+    rows = await entity_registry_rows(client)
     return next(
         (
             row
@@ -83,7 +83,6 @@ async def restore_registry_icon(
 ) -> list[str]:
     """Write the recorded registry icon back; problems come back as warnings,
     because the stored item was already restored."""
-    bm = _manager()
     try:
         entity = await registry_row(client, platform, item_id)
         if entity is None:
@@ -95,8 +94,8 @@ async def restore_registry_icon(
                     f"{platform} {item_id} has no entity."
                 )
             ]
-        async with bm.registry_update_lock("entity", entity["entity_id"]):
-            await bm._ws_send(
+        async with registry_update_lock("entity", entity["entity_id"]):
+            await ws_send(
                 client,
                 {
                     "type": "config/entity_registry/update",
@@ -104,7 +103,7 @@ async def restore_registry_icon(
                     "icon": registry_icon,
                 },
             )
-    except (*bm._CAPTURE_TRANSIENT_ERRORS, WebSocketException) as err:
+    except _ICON_RESTORE_ERRORS as err:
         return [f"The {platform} was restored, but its registry icon was not: {err}"]
     return []
 
@@ -115,13 +114,28 @@ async def update_with_registry_icon(
     """``<platform>/update`` without the snapshot's registry icon, then the icon."""
     recorded = "registry_icon" in payload
     registry_icon = payload.pop("registry_icon", None)
-    result = await _manager()._ws_send(client, payload)
+    result = await ws_send(client, payload)
     warnings = (
         await restore_registry_icon(client, platform, item_id, registry_icon)
         if recorded
         else []
     )
     return {**result, "warnings": warnings} if warnings else result
+
+
+async def without_unrecorded_icon(
+    _client: Any, data: dict[str, Any], current: Any
+) -> Any:
+    """``current`` as a snapshot from before registry icons were recorded
+    compares with it: its restore leaves the registry alone, so the icon is no
+    difference."""
+    if (
+        isinstance(current, dict)
+        and isinstance(data["config"], dict)
+        and "registry_icon" not in data["config"]
+    ):
+        current.pop("registry_icon", None)
+    return current
 
 
 def _recreated_unique_id(saved: dict[str, Any], old_entry: str, new_entry: str) -> str:
@@ -137,19 +151,18 @@ async def _restore_entity_ids(
     A failure part-way reports the entities already restored, so the outcome
     names every rename that did happen.
     """
-    bm = _manager()
     mapping: list[dict[str, str]] = []
     try:
         for saved in saved_rows:
             await _restore_entity_id(
                 client, entry_id, original_entry_id, saved, mapping
             )
-    except bm.BackupRestoreError as err:
+    except BackupRestoreError as err:
         err.outcome.setdefault("entity_id_mapping", mapping)
         raise
-    except bm._CAPTURE_TRANSIENT_ERRORS as err:
-        bm._log_flow_helper_failure("entity_rename", err)
-        raise bm.BackupRestoreError(
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("entity_rename", err)
+        raise BackupRestoreError(
             "A recreated entity could not be found or restored",
             reason="upstream_error",
             entity_id_mapping=mapping,
@@ -166,7 +179,6 @@ async def _restore_entity_id(
     mapping: list[dict[str, str]],
 ) -> None:
     """Rename one recreated entity to its saved ID/name and record it."""
-    bm = _manager()
     unique_id = _recreated_unique_id(saved, original_entry_id, entry_id)
     row = await created_entity(client, entry_id, unique_id)
     source, target = row["entity_id"], saved["entity_id"]
@@ -175,18 +187,18 @@ async def _restore_entity_id(
         row = await created_entity(client, entry_id, unique_id)
         source = row["entity_id"]
         if source not in locked_ids:
-            raise bm.BackupRestoreError(
+            raise BackupRestoreError(
                 "Recreated entity ID changed while waiting to restore it",
                 reason="entity_identity_mismatch",
                 verification_status="mismatched",
             )
         if source.split(".")[0] != target.split(".")[0]:
-            raise bm.BackupRestoreError(
+            raise BackupRestoreError(
                 "Recreated entity has an unexpected domain",
                 reason="entity_identity_mismatch",
                 verification_status="mismatched",
             )
-        await bm._check_entity_collision(client, target, owned_entry_id=entry_id)
+        await check_entity_collision(client, target, owned_entry_id=entry_id)
         update: dict[str, Any] = {
             "type": "config/entity_registry/update",
             "entity_id": source,
@@ -197,10 +209,10 @@ async def _restore_entity_id(
             update["name"] = saved.get("name")
         if len(update) > 2:
             try:
-                await bm._ws_send(client, update)
-            except bm._CAPTURE_TRANSIENT_ERRORS as err:
-                bm._log_flow_helper_failure("entity_rename", err)
-                raise bm.BackupRestoreError(
+                await ws_send(client, update)
+            except _CAPTURE_TRANSIENT_ERRORS as err:
+                log_flow_failure("entity_rename", err)
+                raise BackupRestoreError(
                     "The recreated helper's entity rename outcome is unknown",
                     reason="entity_rename_outcome_unknown",
                     entity_id_mapping=[
@@ -211,7 +223,7 @@ async def _restore_entity_id(
                 ) from err
         actual = await created_entity(client, entry_id, unique_id)
         if actual["entity_id"] != target or actual.get("name") != saved.get("name"):
-            raise bm.BackupRestoreError(
+            raise BackupRestoreError(
                 "Recreated entity identity did not match",
                 reason="entity_identity_mismatch",
                 verification_status="mismatched",

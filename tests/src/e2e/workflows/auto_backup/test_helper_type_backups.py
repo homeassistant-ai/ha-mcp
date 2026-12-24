@@ -137,10 +137,9 @@ async def test_tag_edit_is_backed_up_and_restored(
                 },
             )
         else:
-            created = await ha_client.send_websocket_message(
+            await ha_client.run_ws_command(
                 {"type": "tag/create", "tag_id": tag_id, "description": "front door"}
             )
-            assert created.get("success"), created
         try:
             await asyncio.sleep(_HA_PROPAGATION_SETTLE_SECONDS)
             await mcp.call_tool_success(
@@ -157,10 +156,10 @@ async def test_tag_edit_is_backed_up_and_restored(
             await _restore(mcp, backup_name)
             item = await _listed_item(mcp, "tag", tag_id)
             assert item["description"] == "front door"
-            rows = await ha_client.send_websocket_message(
+            rows = await ha_client.run_ws_command(
                 {"type": "config/entity_registry/list"}
             )
-            (entity,) = [r for r in rows["result"] if r.get("unique_id") == tag_id]
+            (entity,) = [r for r in rows if r.get("unique_id") == tag_id]
             assert entity["name"] == ("E2E Backup Tag" if named else None)
         finally:
             await safe_call_tool(

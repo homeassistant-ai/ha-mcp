@@ -243,16 +243,14 @@ async def _dashboard(
     config: dict[str, Any] | str | None,
 ) -> str:
     """Create a storage dashboard (with ``config`` saved, if given); its id."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "lovelace/dashboards/create", "url_path": url_path, "title": title}
     )
-    assert created["success"], created
     if config is not None:
-        saved = await client.send_websocket_message(
+        await client.run_ws_command(
             {"type": "lovelace/config/save", "url_path": url_path, "config": config}
         )
-        assert saved["success"], saved
-    return str(created["result"]["id"])
+    return str(created["id"])
 
 
 async def test_without_lovelace_the_list_and_default_dashboard_are_counted(
@@ -310,10 +308,9 @@ async def test_a_dashboard_deleted_during_the_search_is_a_scan_gap(
     ):
         search = asyncio.ensure_future(_search(core_client, ["dashboard"]))
         await held.arrived.wait()
-        deleted = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {"type": "lovelace/dashboards/delete", "dashboard_id": dashboard_id}
         )
-        assert deleted["success"], deleted
         held.release.set()
         response = await search
 
@@ -369,13 +366,12 @@ async def test_component_verdicts_become_dashboard_records(
     client = component_core_client
     await _load(hass, "lovelace")
     await _dashboard(client, "energy-board", "Energy Registry", MARKER_VIEWS)
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/config/save",
             "config": {"title": "My Custom Home", **MARKER_VIEWS},
         }
     )
-    assert saved["success"], saved
 
     with received(hass, LOVELACE_CONFIG, DASHBOARDS) as seen:
         response = await _search(client, ["dashboard"], query="marker")

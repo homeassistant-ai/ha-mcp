@@ -7,6 +7,7 @@ the entry the store is unavailable, which the listing reports as a warning.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -261,6 +262,30 @@ async def test_the_listing_tool_reports_an_unavailable_legacy_store_as_a_warning
 
     assert degraded["success"] is True
     assert "omitted" in degraded["warnings"][0]
+
+
+async def test_the_listing_tool_reports_a_legacy_store_that_cannot_be_read(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    file_snapshot_manager: bm.BackupManager,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty list alone would say there are no legacy backups."""
+    await _legacy(hass, **{BAK: "a: 1\n"})
+    iterdir = Path.iterdir
+
+    def unreadable(path: Path) -> Iterator[Path]:
+        if path.name == ".ha_mcp_tools_backups":
+            raise OSError("disk error")
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", unreadable)
+
+    result = await manage_backup(core_client, scope="edits", action="list")
+
+    assert result["data"]["backups"] == []
+    (warning,) = result["warnings"]
+    assert "could not be listed" in warning and "disk error" in warning
 
 
 async def test_the_listing_tool_has_no_warnings_when_the_legacy_store_is_available(

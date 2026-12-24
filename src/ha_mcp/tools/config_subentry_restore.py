@@ -9,6 +9,7 @@ whether or not it saved anything, so the caller's readback decides.
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +23,14 @@ from .config_entry_flow import (
     subentry_create_lock,
 )
 from .config_entry_flow_introspect import _FlowType, abort_failed_flow
+
+logger = logging.getLogger(__name__)
+
+
+class SubentryRecreationError(OptionsFlowError):
+    """A failed create; ``subentry_id`` is the subentry it added all the same."""
+
+    subentry_id: str | None = None
 
 
 @dataclass
@@ -46,6 +55,10 @@ class _SubentryFlowProgress(_OptionsFlowProgress):
         )
 
 
+class _RecreationProgress(_SubentryFlowProgress):
+    error_type = SubentryRecreationError
+
+
 def _feed_title_as_name(
     progress: _SubentryFlowProgress, step: dict[str, Any], title: str | None
 ) -> None:
@@ -53,8 +66,7 @@ def _feed_title_as_name(
 
     Many subentry flows (Kitchen Sink's entity, the conversation agents) pop
     the form's ``name`` into the subentry title, so the snapshot's data never
-    holds it; without this the recreated subentry would carry the form's
-    default name, or the form would refuse a required one.
+    holds it; without this a form would refuse a required one.
     """
     schema = step.get("data_schema")
     declared = (
@@ -142,6 +154,17 @@ async def restore_config_subentry(
     }
 
 
+async def _aborted_unfinished(client: Any, flow_id: str) -> bool:
+    """Whether a failed create's flow was still open, and is now aborted. Core
+    adds the subentry as it closes the flow, never for an aborted one."""
+    try:
+        await client.abort_config_subentry_flow(flow_id)
+    except Exception:
+        logger.debug("Flow %s was not aborted", flow_id, exc_info=True)
+        return False
+    return True
+
+
 async def recreate_config_subentry(
     client: Any,
     entry_id: str,
@@ -151,16 +174,29 @@ async def recreate_config_subentry(
 ) -> dict[str, Any]:
     """Create a deleted subentry again from its data; a field no form takes is
     refused before a form Home Assistant marks as last."""
-    progress = _SubentryFlowProgress(entry_id, config=dict(data), fixed={})
+    progress = _RecreationProgress(entry_id, config=dict(data), fixed={})
     async with subentry_create_lock(entry_id):
         before = await _subentry_ids(client, entry_id)
         if before is None:
             # Without the listing the new subentry could not be identified.
             raise progress.failure()
-        await _walk_snapshot(client, progress, subentry_type, None, title)
+        try:
+            await _walk_snapshot(client, progress, subentry_type, None, title)
+        except SubentryRecreationError as err:
+            if (
+                err.apply_status == "unknown"
+                and err.flow_id
+                and await _aborted_unfinished(client, err.flow_id)
+            ):
+                progress.apply_status = "not_applied"
+                raise progress.failure() from err
+            if err.apply_status != "not_applied":
+                # Under the lock, so not another create's subentry.
+                err.subentry_id = await _created_subentry_id(client, entry_id, before)
+            raise
         subentry_id = await _created_subentry_id(client, entry_id, before)
     if subentry_id is None:
-        raise OptionsFlowError(
+        raise SubentryRecreationError(
             "Subentry recreation returned no new identity",
             apply_status="applied",
             entry_id=entry_id,

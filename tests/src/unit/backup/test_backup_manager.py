@@ -151,7 +151,7 @@ async def test_a_diff_larger_than_the_cap_is_cut_short_and_flagged(
     item_id = await create_item(core_client, "input_select", {"options": many})
     captured = await snapshot_manager.maybe_snapshot("helper_input_select", item_id)
     assert captured is not None
-    updated = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "input_select/update",
             "input_select_id": item_id,
@@ -159,7 +159,6 @@ async def test_a_diff_larger_than_the_cap_is_cut_short_and_flagged(
             "options": ["only"],
         }
     )
-    assert updated["success"], updated
 
     result = await snapshot_manager.diff_snapshot(captured.name)
 

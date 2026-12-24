@@ -1,7 +1,7 @@
 """How an off-host Supervisor call reports a WebSocket that gave no answer.
 
 Off-host, Supervisor calls go through Core's ``supervisor/api`` WebSocket
-command. ``send_websocket_message`` raises ``HomeAssistantCommandNotSent`` when
+command. ``run_ws_command`` raises ``HomeAssistantCommandNotSent`` when
 the command provably never left: no attempt obtained a client (raised from the
 acquisition error), or the socket was not ready to send. That error keeps its
 own classification. Once a command may have left, a no-answer failure is a

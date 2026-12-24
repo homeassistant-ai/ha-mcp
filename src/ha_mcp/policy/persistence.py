@@ -9,7 +9,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from ..renamed_tools import RENAMED_TOOLS, RETIRED_ACTIONS, current_tool_name
+from ..renamed_tools import (
+    RENAMED_TOOLS,
+    RETIRED_ACTIONS,
+    SETTINGS_NOT_INHERITED,
+    current_tool_name,
+)
 from .model import Policy, Predicate, Rule
 
 logger = logging.getLogger(__name__)
@@ -54,13 +59,19 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
     re-keying is not the place to change which rule answers for a tool that
     only ever had one.
     """
-    if not any(rule.tool_name in RENAMED_TOOLS for rule in policy.rules):
+
+    def follows(rule: Rule) -> bool:
+        # An approval of a tool in SETTINGS_NOT_INHERITED approves nothing of
+        # the wider tool that replaced it; a gate on one still gates.
+        return rule.tool_name in RENAMED_TOOLS and not (
+            policy.rule_effect == "allow" and rule.tool_name in SETTINGS_NOT_INHERITED
+        )
+
+    if not any(map(follows, policy.rules)):
         return policy
 
     resolved: list[tuple[Rule, bool]] = [
-        (_renamed(rule, policy), True)
-        if rule.tool_name in RENAMED_TOOLS
-        else (rule, False)
+        (_renamed(rule, policy), True) if follows(rule) else (rule, False)
         for rule in policy.rules
     ]
     authored: dict[str, int] = {

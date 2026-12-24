@@ -7,7 +7,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-import ha_mcp.backup_manager as bm
+from ha_mcp.backup_dashboards import fetch_dashboard
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 _CONFIG = {"views": [{"title": "Overview"}]}
@@ -28,7 +28,7 @@ async def test_fetch_dashboard_maps_default_alias_to_lovelace(
     }
     assert await async_setup_component(hass, "lovelace", {})
 
-    got = await bm.fetch_dashboard(core_client, "default")
+    got = await fetch_dashboard(core_client, "default")
 
     assert got is not None
     assert got["config"] == _CONFIG
@@ -47,6 +47,6 @@ async def test_legacy_read_of_lovelace_leaves_core_to_pick_the_store(
     )
     assert saved["success"] is True
 
-    got = await bm.fetch_dashboard(core_client, "lovelace")
+    got = await fetch_dashboard(core_client, "lovelace")
 
     assert got == {"dashboard": None, "config": _CONFIG}

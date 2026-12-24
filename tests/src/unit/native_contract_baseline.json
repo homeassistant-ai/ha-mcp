@@ -3,7 +3,7 @@
     {
       "expr": "('hidden_by', 'disabled_by')",
       "frozen": true,
-      "line": 336,
+      "line": 350,
       "rule": "core-value",
       "symbol": "_write_back",
       "why": "every value is a RegistryEntry value"
@@ -16,21 +16,6 @@
       "rule": "core-value",
       "symbol": "take_control_config",
       "why": "every value is a automation config value"
-    }
-  ],
-  "src/ha_mcp/tools/bulk_selector.py": [
-    {
-      "expr": "_NON_AGGREGATE_ROOT_DOMAINS = frozenset({'scene'})",
-      "line": 38,
-      "rule": "string-list",
-      "symbol": "<module>"
-    },
-    {
-      "expr": "row.get('hidden_by') is not None",
-      "line": 617,
-      "rule": "core-value",
-      "symbol": "_load_hidden_entities",
-      "why": "'hidden_by' tested against None"
     }
   ],
   "src/ha_mcp/tools/config_entry_flow.py": [
@@ -426,26 +411,10 @@
     {
       "expr": "platform == 'hassio'",
       "frozen": true,
-      "line": 39,
+      "line": 34,
       "rule": "core-value",
       "symbol": "categorize_update",
       "why": "integration domain value compared with 'platform'"
-    }
-  ],
-  "src/ha_mcp/utils/domain_handlers.py": [
-    {
-      "expr": "['state', 'unit_of_measurement']",
-      "line": 182,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a Selector value"
-    },
-    {
-      "expr": "['state', 'device_class']",
-      "line": 190,
-      "rule": "core-value",
-      "symbol": "<module>",
-      "why": "every value is a Selector value"
     }
   ],
   "src/ha_mcp/utils/fuzzy_search.py": [

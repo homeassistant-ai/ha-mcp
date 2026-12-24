@@ -101,13 +101,8 @@ Read = tuple[dict[str, Any], dict[str, Any]]
 async def _energy_get(hass: HomeAssistant, client: HomeAssistantClient) -> Read:
     """The saved energy preferences with their contract: (response, payload)."""
     assert await async_setup_component(hass, "energy", {})
-    saved = await client.send_websocket_message(
-        {"type": "energy/save_prefs", "energy_sources": []}
-    )
-    assert saved["success"] is True
-    prefs = (await client.send_websocket_message({"type": "energy/get_prefs"}))[
-        "result"
-    ]
+    await client.run_ws_command({"type": "energy/save_prefs", "energy_sources": []})
+    prefs = await client.run_ws_command({"type": "energy/get_prefs"})
     result = await EnergyTools(client).ha_manage_energy_prefs(
         mode="get", include_schema=True
     )

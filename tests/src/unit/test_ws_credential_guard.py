@@ -13,7 +13,7 @@ available.
 
 import json
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -58,7 +58,7 @@ async def supervisor_calls(
 
 
 def _tools(client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(client, MagicMock())
+    return ServiceTools(client)
 
 
 async def _sandbox_ws_send(

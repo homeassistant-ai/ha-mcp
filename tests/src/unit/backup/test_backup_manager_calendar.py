@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
 
+from ha_mcp import backup_ha_io
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -30,7 +31,6 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
-from ha_mcp.tools import helpers
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import place_snapshot
@@ -511,7 +511,7 @@ async def test_an_update_that_gets_no_answer_is_not_answered_with_a_duplicate(
         snapshot_manager, core_client, f"calendar.fam::{dinner['uid']}"
     )
     monkeypatch.setattr(
-        helpers, "get_connected_ws_client", AsyncMock(side_effect=error)
+        backup_ha_io, "get_connected_ws_client", AsyncMock(side_effect=error)
     )
 
     with pytest.raises(type(error)):

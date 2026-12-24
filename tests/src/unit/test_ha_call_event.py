@@ -49,7 +49,7 @@ def _listen(hass: HomeAssistant, event_type: str, times: int) -> None:
 
 @pytest.fixture
 def tools(core_client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(core_client, None)
+    return ServiceTools(core_client)
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ async def test_the_component_reports_counts_without_a_separate_lookup(
     """The component reads the audience in the same pass as the fire."""
     _listen(hass, "my_event", 2)
 
-    result = await ServiceTools(component_core_client, None).ha_call_event("my_event")
+    result = await ServiceTools(component_core_client).ha_call_event("my_event")
 
     assert (result["listener_count"], result["wildcard_listener_count"]) == (
         2,
@@ -299,7 +299,7 @@ async def test_a_non_admin_gets_the_admin_required_error(
     fired = async_capture_events(hass, "my_event")
 
     with pytest.raises(ToolError) as exc_info:
-        await ServiceTools(read_only_client, None).ha_call_event("my_event")
+        await ServiceTools(read_only_client).ha_call_event("my_event")
 
     assert error_of(exc_info)["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert fired == []
@@ -319,7 +319,7 @@ async def test_a_non_admins_refused_probe_stops_before_the_fire(
         sent_messages(read_only_client) as sent,
         pytest.raises(ToolError) as exc_info,
     ):
-        await ServiceTools(read_only_client, None).ha_call_event("my_event")
+        await ServiceTools(read_only_client).ha_call_event("my_event")
 
     assert error_of(exc_info)["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert fired == []
@@ -339,7 +339,7 @@ async def test_a_rejected_token_is_named_and_nothing_else_is_sent(
     )
     try:
         with sent_messages(client) as sent, pytest.raises(ToolError) as exc_info:
-            await ServiceTools(client, None).ha_call_event("my_event")
+            await ServiceTools(client).ha_call_event("my_event")
 
         error = error_of(exc_info)
         assert error["code"] != "AUTH_INSUFFICIENT_PERMISSIONS"
@@ -443,7 +443,7 @@ async def test_an_unanswered_rest_fire_is_partial_not_an_error(
     """The POST went out; Home Assistant may have fired the event."""
     monkeypatch.setattr(event_call, "EVENT_LISTENER_LOOKUP_BUDGET_SECONDS", 0)
 
-    result = await ServiceTools(silent_client, None).ha_call_event(EVENT_STATE_CHANGED)
+    result = await ServiceTools(silent_client).ha_call_event(EVENT_STATE_CHANGED)
 
     assert result["success"] is True
     assert result["partial"] is True
@@ -456,7 +456,7 @@ async def test_a_refused_connection_is_an_error_not_a_partial_success(
 ) -> None:
     """A connect failure happens before the request: nothing was dispatched."""
     with pytest.raises(ToolError) as exc_info:
-        await ServiceTools(unreachable_client, None).ha_call_event("my_event")
+        await ServiceTools(unreachable_client).ha_call_event("my_event")
 
     assert error_of(exc_info)["code"] == "CONNECTION_FAILED"
 
@@ -467,7 +467,7 @@ async def test_a_component_that_lost_call_event_falls_back_to_cores_fire(
 ) -> None:
     """A component downgraded under a running server answers unknown_command:
     the event goes through Core's own fire_event instead."""
-    tools = ServiceTools(component_core_client, None)
+    tools = ServiceTools(component_core_client)
     await tools.ha_call_event("warm_up")
     hass.data[websocket_api.DOMAIN].pop(event_call.WS_CALL_EVENT)
     fired = async_capture_events(hass, "my_event")

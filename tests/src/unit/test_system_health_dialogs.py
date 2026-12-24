@@ -9,12 +9,13 @@ stand-in Supervisor of ``_tools_addons_core``.
 
 from pathlib import Path
 
+import pytest
 from aiohasupervisor.models.homeassistant import HomeAssistantStats
 from aiohasupervisor.models.resolution import ResolutionInfo, UnhealthyReason
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
@@ -84,15 +85,16 @@ async def test_without_hassio_the_section_carries_cores_refusal(
     """Core serves its Supervisor relay only with hassio loaded; the section
     says what Core answered instead of a sentence of its own."""
     await _set_up_frontend(hass, tmp_path)
-    reply = await core_client.send_websocket_message(
-        {"type": "supervisor/api", "endpoint": "/resolution/info", "method": "get"}
-    )
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(
+            {"type": "supervisor/api", "endpoint": "/resolution/info", "method": "get"}
+        )
 
     result = await SystemTools(core_client).ha_get_system_health(include="supervisor")
 
     assert result["supervisor"] == {
-        "error": core_error_message(reply["error"]),
-        "error_code": reply["error_code"],
+        "error": core_error_message(refused.value),
+        "error_code": refused.value.code,
     }
 
 

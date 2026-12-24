@@ -234,10 +234,6 @@
     "tests/src/e2e/workflows/config/test_ws_event_waiter.py::_entity_id_from_response",
     "tests/src/e2e/workflows/core/test_service.py::get_entity_id_from_response"
   ],
-  "cf05a2024943": [
-    "tests/src/unit/test_config_param_no_string_schema.py::test_list_param_does_not_advertise_string",
-    "tests/src/unit/test_config_param_no_string_schema.py::test_param_does_not_advertise_string"
-  ],
   "d29ab431ea8a": [
     "tests/src/e2e/tools/test_dev_mode_tools.py::_reset_settings_state",
     "tests/src/e2e/tools/test_security_policy_tool.py::_reset_settings_state"

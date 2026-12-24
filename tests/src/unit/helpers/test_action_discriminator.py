@@ -42,9 +42,8 @@ async def _refusal(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]
 
 
 async def _stored(client: HomeAssistantClient) -> list[dict[str, Any]]:
-    listed = await client.send_websocket_message({"type": "input_boolean/list"})
-    assert listed["success"], listed
-    items: list[dict[str, Any]] = listed["result"]
+    listed = await client.run_ws_command({"type": "input_boolean/list"})
+    items: list[dict[str, Any]] = listed
     return items
 
 

@@ -2,18 +2,15 @@
 
 A flow helper is a config entry, so edits and deletions reaching it through
 the integration tools back it up as ``helper_<type>``, through its options,
-like ha_config_set_helper does (#2632). The same list decides whether a type
-the component's listing did not cover is a failed read or no helper at all.
+like ha_config_set_helper does (#2632).
 """
 
 from typing import Any
 
-from ..backup_flow_helpers import (
-    _FlowHelperBackupSkip,
-    _FlowHelperReadError,
-)
+from ..backup_helpers import is_flow_helper_domain
 from ..errors import ErrorCode, create_error_response
-from .helper_flows import helper_flow_types, listed_helper_flows
+from .flow_helper_lookup import get_entry_id_for_flow_helper
+from .helper_flows import helper_flow_types
 from .helpers import raise_tool_error
 
 
@@ -33,10 +30,7 @@ async def flow_helper_entry_target(client: Any, domain: str, helper_id: str) -> 
     """The config entry a flow helper's entity_id names, so a write by any of
     its entities takes the entry's write guard and snapshot, as one by entry
     id does."""
-    from ..backup_flow_helpers import _is_flow_helper_domain  # import cycle
-    from .flow_helper_lookup import get_entry_id_for_flow_helper
-
-    if "." not in helper_id or not await _is_flow_helper_domain(client, domain):
+    if "." not in helper_id or not await is_flow_helper_domain(client, domain):
         return helper_id
     entry_id, _ = await get_entry_id_for_flow_helper(
         client, domain.removeprefix("helper_"), helper_id
@@ -85,27 +79,6 @@ def removal_backup_id(kwargs: dict[str, Any]) -> str:
 
 def flow_helper_backup_domain(kwargs: dict[str, Any]) -> str:
     return f"helper_{kwargs.get('helper_type')}"
-
-
-async def uncovered_flow_helper_error(
-    client: Any, helper_type: str
-) -> _FlowHelperReadError:
-    """Why the component's helper listing did not cover ``helper_type``.
-
-    A helper flow Core lists is missing there when the component's own read of
-    Core's loader failed (custom helper integrations drop out): a failed read.
-    A type Core does not list is no helper at all, so there is nothing to back
-    up. A failed read of Core's list raises instead.
-    """
-    if helper_type in await listed_helper_flows(client, helper_type):
-        return _FlowHelperReadError(
-            f"The component cannot authoritatively read {helper_type} helpers",
-            f"{helper_type}_read_unsupported",
-        )
-    return _FlowHelperBackupSkip(
-        f"{helper_type} is not a helper flow this Home Assistant lists",
-        "unknown_helper_type",
-    )
 
 
 async def resolve_config_entry_backup_domain(

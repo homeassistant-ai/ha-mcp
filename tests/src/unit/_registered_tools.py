@@ -42,7 +42,6 @@ def _register_module(mcp: Any, module: Any, func_name: str | None) -> None:
             mcp,
             MagicMock(),
             smart_tools=MagicMock(),
-            device_tools=MagicMock(),
             server=MagicMock(),
         )
 

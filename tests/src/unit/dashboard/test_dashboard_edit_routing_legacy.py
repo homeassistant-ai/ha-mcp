@@ -265,10 +265,9 @@ async def test_only_a_save_core_refused_outright_is_reported_unwritten(
             async with held_command(hass, SAVE) as held:
                 task = asyncio.create_task(set_dashboard(client, **edit))
                 await held.reached_by(task)
-                deleted = await client.send_websocket_message(
+                await client.run_ws_command(
                     {"type": "lovelace/dashboards/delete", "dashboard_id": dashboard_id}
                 )
-                assert deleted["success"], deleted
                 held.release.set()
                 with pytest.raises(ToolError) as caught:
                     await asyncio.gather(task)

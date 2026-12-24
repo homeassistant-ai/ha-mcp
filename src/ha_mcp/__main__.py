@@ -500,17 +500,6 @@ async def cleanup_resources() -> None:
     """Clean up all server resources gracefully."""
     logger.info("Cleaning up server resources...")
 
-    # Close WebSocket listener service if running
-    try:
-        from ha_mcp.client.websocket_listener import stop_websocket_listener
-
-        await stop_websocket_listener()
-        logger.debug("WebSocket listener stopped")
-    except ImportError:
-        logger.debug("WebSocket listener module not available")
-    except Exception as e:  # noqa: BLE001
-        logger.warning(f"WebSocket listener cleanup failed: {e}")
-
     # Close WebSocket manager connections
     try:
         from ha_mcp.client.websocket_client import websocket_manager

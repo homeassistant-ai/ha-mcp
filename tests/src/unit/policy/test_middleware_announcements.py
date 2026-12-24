@@ -35,7 +35,7 @@ from ._middleware_core import (
 
 LOCK = {"domain": "lock"}
 GATED = Policy(rules=[Rule(tool_name="ha_call_service")])
-BULK = Policy(rules=[Rule(tool_name="ha_bulk_control")])
+SERVICE_CALLS = Policy(rules=[Rule(tool_name="ha_call_service")])
 
 
 async def _held(
@@ -207,16 +207,16 @@ async def test_each_replacement_row_in_a_burst_is_announced(
     assert announced[1] == leftover.token
 
 
-async def test_a_selector_call_is_announced_as_single_use(
+async def test_an_area_call_is_announced_as_single_use(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """A dynamic-selector gate announces no expiry it cannot honour."""
+    """The gate on an area target announces no expiry it cannot honour."""
     fired = async_capture_events(hass, APPROVAL_REQUESTED_EVENT)
 
     await _held(
-        gate(BULK, ApprovalQueue(), get_client=lambda: core_client),
-        "ha_bulk_control",
-        {"selector": {"domain": "light"}},
+        gate(SERVICE_CALLS, ApprovalQueue(), get_client=lambda: core_client),
+        "ha_call_service",
+        {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}},
     )
     await hass.async_block_till_done()
 
@@ -225,7 +225,7 @@ async def test_a_selector_call_is_announced_as_single_use(
     assert "expires_at" not in event.data
 
 
-async def test_a_removed_selector_entry_is_never_announced(
+async def test_a_removed_area_entry_is_never_announced(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """The single-use entry is gone by the time the retry branch runs.
@@ -236,12 +236,16 @@ async def test_a_removed_selector_entry_is_never_announced(
     fired = async_capture_events(hass, APPROVAL_REQUESTED_EVENT)
     queue = ApprovalQueue()
     mw = gate(
-        BULK,
+        SERVICE_CALLS,
         queue,
         get_client=_client_after_one_failed_lookup(core_client),
     )
 
-    await _held(mw, "ha_bulk_control", {"selector": {"domain": "light"}})
+    await _held(
+        mw,
+        "ha_call_service",
+        {"domain": "light", "service": "turn_off", "target": {"area_id": "hall"}},
+    )
     await hass.async_block_till_done()
 
     assert fired == []
