@@ -252,7 +252,8 @@ class _ListedFields:
 
     def redact(self, obj: Any, names: frozenset[str] | None = None) -> tuple[Any, bool]:
         """Copy of ``obj`` with each listed field's value replaced by a sentinel,
-        and whether any was. The value itself is not looked for elsewhere."""
+        and whether any was. A group keeps its shape around its values. The value
+        itself is not looked for elsewhere."""
         names = self.everywhere if names is None else names
         if isinstance(obj, list):
             items = [self.redact(item, names) for item in obj]
@@ -264,13 +265,22 @@ class _ListedFields:
         changed = False
         for key, value in obj.items():
             if key in names:
-                out[key] = sentinel_replacement(value)
+                out[key] = _redact_stored(value, frozenset(), True)
                 changed = changed or out[key] != value
             else:
                 inner = self._names_for(key if key in self.by_entity else None, names)
                 out[key], hit = self.redact(value, inner)
                 changed = changed or hit
         return out, changed
+
+
+def redact_listed_entity_fields(record: dict[str, Any]) -> dict[str, Any]:
+    """An entity's record with its listed fields redacted, for a projection:
+    the middleware finds the entity by the ``entity_id`` one can leave out."""
+    if not redaction_enabled():
+        return record
+    redacted: dict[str, Any] = _ListedFields().redact(record)[0]
+    return redacted
 
 
 def _schema_names(schema: Any) -> set[str]:

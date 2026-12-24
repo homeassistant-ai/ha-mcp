@@ -21,7 +21,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.redaction import REDACTED_SET
+from ha_mcp.redaction import REDACTED_EMPTY, REDACTED_SET
 
 from .._real_server import build_server
 
@@ -83,6 +83,77 @@ async def test_a_listed_field_is_hidden_where_its_entry_applies(
         shown = REDACTED_SET if entity_id in hidden else token
         assert structured["data"]["attributes"] == {"access_token": shown, "ok": "x"}
         assert (token in text) is (entity_id not in hidden)
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        (
+            "ha_get_state",
+            {"entity_id": "input_boolean.front", "fields": ["attributes"]},
+        ),
+        (
+            "ha_call_service",
+            {
+                "domain": "input_boolean",
+                "service": "turn_on",
+                "data": {"entity_id": "input_boolean.front"},
+                "result_fields": ["attributes"],
+            },
+        ),
+        (
+            "ha_search",
+            {
+                "domain_filter": "input_boolean",
+                "result_fields": ["friendly_name"],
+            },
+        ),
+    ],
+    ids=["a state", "a service result", "a search"],
+)
+async def test_an_entitys_listed_field_is_hidden_when_the_caller_leaves_its_id_out(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    arguments: dict[str, Any],
+) -> None:
+    config = {"input_boolean": {"front": {"name": "Secret Door"}}}
+    assert await async_setup_component(hass, "input_boolean", config)
+
+    text, _, is_error = await _call(
+        core_client,
+        monkeypatch,
+        tool,
+        arguments,
+        keys="input_boolean.front:friendly_name",
+    )
+
+    assert not is_error, text
+    assert "Secret Door" not in text
+    assert REDACTED_SET in text
+
+
+async def test_a_listed_group_keeps_its_names_and_which_values_are_empty(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upload = {"password": "", "logins": [{"user": "ann"}]}
+    hass.states.async_set("sensor.front", "on", {"upload": upload})
+
+    _, structured, _ = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_state",
+        {"entity_id": "sensor.front"},
+        keys="upload",
+    )
+
+    assert structured["data"]["attributes"]["upload"] == {
+        "password": REDACTED_EMPTY,
+        "logins": [{"user": REDACTED_SET}],
+    }
 
 
 @pytest.mark.parametrize(
