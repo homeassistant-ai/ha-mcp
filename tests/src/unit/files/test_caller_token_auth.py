@@ -435,7 +435,7 @@ async def test_a_component_that_changed_version_behind_the_server_is_told_to_upd
 
 @pytest.fixture
 def tools(core_client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(core_client, None)
+    return ServiceTools(core_client)
 
 
 @pytest.mark.parametrize("domain", ["ha_mcp_tools", "HA_MCP_TOOLS", "  ha_mcp_tools  "])

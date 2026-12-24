@@ -28,10 +28,6 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.bulk_selector import (
-    BulkSelectorResolution,
-    resolve_bulk_selector,
-)
 from ha_mcp.tools.component_devices import WS_DEVICE_LIST
 from ha_mcp.tools.component_registries import WS_REGISTRIES
 from ha_mcp.tools.config_write_helpers import apply_entity_category
@@ -109,30 +105,6 @@ def _core_lists(seen: dict[str, list[Any]]) -> list[str]:
         for command in (_AREAS, _FLOORS, _LABELS, _DEVICES)
         for _ in seen[command]
     ]
-
-
-async def _select_ground_lights(client: HomeAssistantClient) -> BulkSelectorResolution:
-    """``ha_bulk_control``'s selector for the lights on the Ground floor."""
-    return await resolve_bulk_selector(
-        client,
-        {"domain": "light", "floor_ids": ["ground"]},
-        action="off",
-        parameters=None,
-        timeout_seconds=None,
-        validate_first=False,
-    )
-
-
-async def test_a_bulk_selector_reads_the_registries_from_the_component(
-    hass: HomeAssistant, client: HomeAssistantClient, unfiltered: None
-) -> None:
-    with _reads(hass) as seen:
-        resolution = await _select_ground_lights(client)
-
-    assert resolution.resolved_entity_ids == ("light.lamp",)
-    assert resolution.selected_area_ids == ("kitchen",)
-    assert _core_lists(seen) == []
-    assert _asked(seen) == ["area", "device", "floor"]
 
 
 async def test_an_area_search_reads_the_registries_from_the_component(

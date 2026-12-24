@@ -23,17 +23,15 @@ from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
-# Mapping from service name to the expected resulting primary state. The single
-# source of truth (imported by both ``tools_service`` and ``device_control``): it
-# is the confirmation HINT the server hands the component's ``call_service`` /
-# ``bulk_call_service`` command so the component confirms only on REACHING that
+# Mapping from service name to the expected resulting primary state: the
+# confirmation HINT the server hands the component's ``call_action`` command, so
+# the component confirms only on REACHING that
 # state (skipping a multi-phase service's intermediate states and attribute-only
 # noise) and short-circuits an idempotent no-op. ``.get(service)`` is ``None`` for
 # every service without a known primary state (``set_temperature`` /
 # ``set_fan_mode`` / …) — a ``None`` hint keeps today's any-first-event
-# confirmation. Lives here (a low-level module both consumers already import from)
-# so the two write paths share one map with no import cycle. The legacy
-# WS-subscribe verifier (``tools_service._verify_state_change``) reads it too.
+# confirmation. The verifier without the component
+# (``tools_service._verify_state_change``) reads it too.
 _SERVICE_TO_STATE: dict[str, str] = {
     "turn_on": "on",
     "turn_off": "off",

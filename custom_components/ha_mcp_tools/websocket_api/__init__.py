@@ -216,41 +216,12 @@ server uses them only when the component's version equals its own.
   event type travels in the message body, so Core accepts the same names its
   WebSocket ``fire_event`` command does; the server keeps ``state_changed`` on
   its REST path because ``APIEventView`` rebuilds that payload's state dicts.
-* ``ha_mcp_tools/call_service`` — the FIRST write command. Fires exactly one
-  ``hass.services.async_call`` in-process and returns the REAL pre→post state
-  transition for the target ``entity_ids`` — event-confirmed via an
-  ``EVENT_STATE_CHANGED`` listener registered BEFORE the dispatch (closing the
-  fast-entity race). The server's optional ``expected_state`` hint governs only WHEN
-  the confirming state is settled — the waiter confirms on reaching it (skipping a
-  multi-phase service's intermediate states and attribute-only noise) and immediate-
-  matches an idempotent no-op — but the RETURNED transition is always the real
-  observed one, never the hint. All awaiting work (the dispatch, the immediate-match,
-  the bounded confirmation wait) runs in :func:`_call_service`. A component-side
-  domain block refuses ``domain == "ha_mcp_tools"`` (case/whitespace-normalized)
-  BEFORE any ``has_service``/dispatch, independent of (and in addition to) the
-  server-side guard — so this second write path can NEVER be turned into an
-  in-process invoker of the admin-gated ``ha_mcp_tools.*`` services
-  (``get_caller_token`` → arbitrary config-dir file/YAML writes). A confirmation
-  timeout is reported as ``partial`` (``success`` still holds); a failure BEFORE
-  the dispatch raises, a failure AFTER it does not (the call already landed).
-  A call asking for a response also returns ``changed_states``, every state
-  written under the call's context (Core's REST call lists the same) followed
-  by each target's state that is none of them, and a response Core rejects after the service ran comes back as ``response_error``.
-  A ``HomeAssistantError`` such a call raises comes back as ``service_error``
-  (``translation_key``, ``message``): it may have run.
-* ``ha_mcp_tools/bulk_call_service`` — the BATCH write command (D5a). One frame
-  runs the D1 ``ha_mcp_tools`` domain block for EVERY operation FIRST, before any
-  dispatch or listener: a batch is fail-closed — one refused op raises the whole
-  frame and NOTHING dispatches, so no partial batch can smuggle a
-  ``ha_mcp_tools.*`` (or unknown-service) op past the guard. It then registers ALL
-  confirmation listeners in one synchronous pass BEFORE any dispatch
-  (register-before-fire is trivially correct for the batch), fires the operations
-  (``parallel`` by default, or sequentially), and waits on ONE shared deadline for
-  every op's transition. A per-op ``async_call`` failure under ``parallel`` is
-  captured on that op's result (``error`` + ``dispatched: false``) WITHOUT aborting
-  the others; a post-dispatch confirmation timeout is ``partial``, never a failure.
-  The batch handler reuses the single
-  ``call_service`` guard / transition / diff helpers.
+* ``ha_mcp_tools/call_action`` — runs an action through Core's
+  ``homeassistant__call_action`` tool and returns Core's answer with the states
+  of what it reached, the entities its target holds and those that did not
+  report in time. It refuses the ``ha_mcp_tools`` domain, leaves the ``hidden``
+  entities out of a target, and does not run a call whose target spares a member
+  of a group it also targets. See ``call_service.py``.
 * ``ha_mcp_tools/template_diagnose`` — renders a template in-process and reports
   the stage (``compile`` / ``render`` / ``timeout`` / ``none``) and, for a
   failure, the error with the template ``line`` and ``source_line`` it points
@@ -403,7 +374,6 @@ from .. import (
 from ..component_command import ComponentCommand
 from ..const import COMPONENT_VERSION
 from . import (
-    bulk,
     call_event,
     call_service,
     config_entries,
@@ -430,7 +400,6 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     automation_config,
     backup_agents,
     blueprint_checks,
-    bulk,
     call_event,
     call_service,
     config_entries,

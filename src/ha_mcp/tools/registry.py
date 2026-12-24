@@ -48,10 +48,8 @@ class _ServerLike(Protocol):
     dict-shaped response from the WRONG client implementation (e.g.
     ``HomeAssistantWebSocketClient.get_states() -> dict[str, Any]``, vs.
     the REST client's ``list[dict[str, Any]]``) silently fails open
-    downstream instead of raising -- see
-    ``_find_group_member_conflicts`` in ``tools_service.py``.
-    ``mcp``/``smart_tools``/``device_tools`` stay ``Any``, matching their
-    own already-``Any`` typing on ``HomeAssistantSmartMCPServer`` itself.
+    downstream instead of raising. ``mcp``/``smart_tools`` stay ``Any``,
+    matching their own typing on ``HomeAssistantSmartMCPServer`` itself.
 
     Declared as read-only ``@property`` methods, not plain attributes: a
     bare ``client: HomeAssistantClient`` class-level annotation implies a
@@ -71,10 +69,6 @@ class _ServerLike(Protocol):
     @property
     def smart_tools(self) -> Any:
         """The lazily-created SmartSearchTools instance."""
-
-    @property
-    def device_tools(self) -> Any:
-        """The lazily-created DeviceControlTools instance."""
 
 
 # Preset module groups for common use cases
@@ -118,7 +112,6 @@ class ToolsRegistry:
         self._enabled_modules = enabled_modules
         # These are now lazily initialized via server properties
         self._smart_tools = None
-        self._device_tools = None
         self._modules_registered = False
         # Discover modules at init time (fast - no imports)
         self._discovered_modules = self._discover_tool_modules()
@@ -129,13 +122,6 @@ class ToolsRegistry:
         if self._smart_tools is None:
             self._smart_tools = self.server.smart_tools
         return self._smart_tools
-
-    @property
-    def device_tools(self) -> Any:
-        """Lazily get device_tools from server."""
-        if self._device_tools is None:
-            self._device_tools = self.server.device_tools
-        return self._device_tools
 
     def _get_enabled_module_list(self) -> set[str] | None:
         """Parse enabled_modules config into a set of module names.
@@ -255,7 +241,6 @@ class ToolsRegistry:
         # the modules that don't need it.
         kwargs = {
             "smart_tools": self.smart_tools,
-            "device_tools": self.device_tools,
             "server": self.server,
         }
 

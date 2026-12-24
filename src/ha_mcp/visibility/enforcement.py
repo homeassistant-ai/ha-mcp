@@ -914,6 +914,13 @@ async def active_identifier_aliases(
     whose last-good config and hidden set it shares: the config-file check
     that asks has no later gate to catch an unloadable config.
     """
+    matcher = await enforced_matcher(client, tool_name)
+    return matcher.identifier_aliases if matcher else None
+
+
+async def enforced_matcher(client: Any, tool_name: str) -> HiddenMatcher | None:
+    """The hidden-set matcher while enforce mode is active; refuses the call
+    when it cannot be established."""
     config = await _load_config_or_last_good(tool_name)
     if config is None:
         _raise_enforced(tool_name, _CONFIG_LOAD_FAILED_REASON)
@@ -923,7 +930,7 @@ async def active_identifier_aliases(
         matcher = await _hidden_cache.get(config, client)
     except VisibilityDataUnavailable:
         _raise_enforced(tool_name, _FAIL_CLOSED_REASON)
-    return matcher.identifier_aliases
+    return matcher
 
 
 def refuse_hidden_config_file(tool_name: str) -> NoReturn:
