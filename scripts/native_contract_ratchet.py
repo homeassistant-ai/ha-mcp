@@ -82,6 +82,10 @@ FIX: dict[str, str] = {
         "let Core (through the component) refuse and pass its own error on; "
         "suggestions may be added beside it"
     ),
+    scan.JUDGED_READ: (
+        "send the input and pass Core's verdict on; keep the comparison only "
+        "where Home Assistant gives no verdict of its own"
+    ),
     scan.RESULT_PROSE: (
         "return what Core answers through the component; hints and pointers "
         "beside Core's own warning or error are fine, but never in its place "

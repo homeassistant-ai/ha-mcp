@@ -928,7 +928,7 @@ exceptions:
   rule: refusal
   symbol: _raise_supervisor_api_failure
   expr: create_error_response(ErrorCode.VALIDATION_FAILED, error_text)
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/app_supervisor_calls.py
   rule: refusal
   symbol: _validate_supervisor_slug
@@ -1008,12 +1008,12 @@ exceptions:
   rule: refusal
   symbol: raise_core_rejection
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, f''Home Assistant rejected the {domain}: {core_text}'', suggestions=suggestions, context=error_context)'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/automation_errors.py
   rule: refusal
   symbol: raise_if_core_rejected
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, f"Home Assistant rejected the {domain}''s id: {core_text}", suggestions=suggestions, context={**context, ''failed_section'': ''id''})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/automation_errors.py
   rule: result-prose
   symbol: raise_core_rejection
@@ -1328,7 +1328,7 @@ exceptions:
   rule: refusal
   symbol: _raise_incompatible
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Blueprint failed validation: '' + ''; ''.join((str(e) for e in errors)), context={**context, ''validation_errors'': errors}, suggestions=[''The blueprint is not compatible with this Home Assistant installation'', "Update Home Assistant to satisfy the blueprint''s minimum version requirement"])'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/blueprint_write.py
   rule: result-prose
   symbol: _assert_importable
@@ -1388,7 +1388,7 @@ exceptions:
   rule: refusal
   symbol: core_tool_answer
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, str(error.get(''error_text'') or error.get(''error'')), context={''core_error'': error})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/component_automation.py
   rule: core-value
   symbol: automation_describe
@@ -1440,6 +1440,11 @@ exceptions:
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"subentry_id names a config subentry, which helper_type ''{helper_type}'' does not have", context={''helper_type'': helper_type, ''subentry_id'': subentry_id}, suggestions=[''Omit helper_type to remove that subentry'', ''Omit subentry_id to remove the helper''])'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_entry_flow.py
+  rule: judged-read
+  symbol: config_entry_of_domain
+  expr: expected_domain is not None and actual_domain != expected_domain
+  reason: Compares two of the caller's own arguments through the entry they name; Home Assistant never sees the expected domain.
+- path: src/ha_mcp/tools/config_entry_flow.py
   rule: refusal
   symbol: _reject_redaction_sentinels
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"config contains redaction placeholder values for: {'', ''.join(placeholder_keys)}. These came from a redacted read, not real values — omit these keys to keep the current values, or submit the real value.", context={''parameter'': ''config''})'
@@ -1468,7 +1473,7 @@ exceptions:
   rule: refusal
   symbol: raise_rejected_answer
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''Home Assistant rejected the answer'', suggestions=[FLOW_STILL_OPEN], context={''flow_id'': flow_id, ''errors'': step.get(''errors''), ''step'': redacted_step(step)})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/config_entry_flow_errors.py
   rule: refusal
   symbol: reject_reconfigure_conflicts
@@ -1773,7 +1778,7 @@ exceptions:
   rule: refusal
   symbol: validate_energy_proposal
   expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Home Assistant Core rejected the proposed energy preferences'', context={''proposal_validation'': result})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/core_contract.py
   rule: result-prose
   symbol: _contract_bridge
@@ -1808,7 +1813,7 @@ exceptions:
   rule: refusal
   symbol: _raise_describe_error
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"''{card_type}'' is not a known card type.", suggestions=[''Use one of: '' + '', ''.join(result.get(''card_types'', []))], context={''action'': ''describe'', ''card_type'': card_type})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the component's answer that the installed frontend has no such card, with the types it has.
 - path: src/ha_mcp/tools/dashboard_card_describe.py
   rule: result-prose
   symbol: _raise_describe_error
@@ -1918,7 +1923,7 @@ exceptions:
   rule: refusal
   symbol: check_options
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, verdict[''refusal''], context={''entity_id'': entity_id, ''options'': {domain: values}})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/entity_param_parsing.py
   rule: refusal
   symbol: _parse_aliases_param
@@ -2110,6 +2115,11 @@ exceptions:
   expr: create_error_response(code, f"catalog=True runs Home Assistant's own integration search through the ha_mcp_tools custom component, which {state}.")
   reason: Tells the user what needs the HA-MCP component (native-core-contracts.md asks for that hint).
 - path: src/ha_mcp/tools/flow_helper_lookup.py
+  rule: judged-read
+  symbol: get_entry_id_for_flow_helper
+  expr: platform != helper_type
+  reason: Compares two of the caller's own arguments through the entity's registry entry, so a delete never lands on another integration's entry.
+- path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: refusal
   symbol: _raise_platform_mismatch
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{target} is not a {helper_type} helper: it belongs to the ''{platform}'' integration. Nothing was changed.", context={''target'': target, ''helper_type'': helper_type, ''platform'': platform}, suggestions=[retry])'
@@ -2295,10 +2305,15 @@ exceptions:
   expr: _RETRY_IS_SAFE = ['GitHub may be slow; this is safe to retry']
   reason: HA-MCP's own suggestions.
 - path: src/ha_mcp/tools/helper_flows.py
+  rule: judged-read
+  symbol: require_helper_type
+  expr: helper_type not in flow_types
+  reason: The list is read from Home Assistant on this call; helper_type is this tool's own parameter, which no Home Assistant command takes.
+- path: src/ha_mcp/tools/helper_flows.py
   rule: refusal
   symbol: _raise_unknown_helper_type
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''Unknown helper_type {helper_type!r}: it is neither a storage helper nor one of the helper flows this Home Assistant lists.'', context={''helper_type'': helper_type}, suggestions=[''Storage helpers: '' + '', ''.join(sorted(storage_types)), ''Helper flows on this instance: '' + '', ''.join(sorted(flow_types)), ''Zones: ha_get_zone, ha_set_zone and ha_remove_zone''])'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: The list is read from Home Assistant on this call; helper_type is this tool's own parameter, which no Home Assistant command takes.
 - path: src/ha_mcp/tools/helpers.py
   rule: refusal
   symbol: _parse_json_dict_param
@@ -2454,6 +2469,11 @@ exceptions:
   symbol: _finished
   expr: '{''message'': f''{target.domain} integration created''}'
   reason: HA-MCP's own report of what the tool did.
+- path: src/ha_mcp/tools/integration_ws_commands.py
+  rule: judged-read
+  symbol: _refuse_own_matter_fabric
+  expr: payload['fabric_index'] == active
+  reason: 'HA-MCP safeguard: Home Assistant would remove its own fabric and lose the device.'
 - path: src/ha_mcp/tools/integration_ws_commands.py
   rule: refusal
   symbol: _refuse_own_matter_fabric
@@ -2665,6 +2685,11 @@ exceptions:
   expr: warnings.append(f'{subject} the tail of a record whose header could not be included because {gate}; they are returned as a partial record.')
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/log_sources_logbook.py
+  rule: judged-read
+  symbol: LogbookLogSourceMixin._logbook_page_request
+  expr: cursor and (scope != cursor.scope or (order, search, end) != (cursor.order, cursor.search, cursor.end))
+  reason: The tool's own page cursor against the call that sends it back.
+- path: src/ha_mcp/tools/log_sources_logbook.py
   rule: refusal
   symbol: LogbookLogSourceMixin._logbook_page_request
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Use this Logbook cursor with the same window, filters and order.')
@@ -2814,6 +2839,16 @@ exceptions:
   symbol: <module>
   expr: _TIMESTAMP_METADATA_FIELDS = {'last_changed', 'last_updated', 'last_reported', 'when', 'last_triggered'}
   reason: 'HA-MCP presentation: timestamps shown in local time (native-core-contracts.md).'
+- path: src/ha_mcp/tools/scene_capture.py
+  rule: judged-read
+  symbol: read_captures
+  expr: empty
+  reason: 'Home Assistant serves no capture command: an entity or device without a state has nothing to save, and nothing was written.'
+- path: src/ha_mcp/tools/scene_capture.py
+  rule: judged-read
+  symbol: read_captures
+  expr: missing
+  reason: 'Home Assistant serves no capture command: an entity or device without a state has nothing to save, and nothing was written.'
 - path: src/ha_mcp/tools/scene_capture.py
   rule: result-prose
   symbol: _device_members
@@ -3298,7 +3333,7 @@ exceptions:
   rule: refusal
   symbol: AddOnTools._execute_config_mode
   expr: 'create_validation_error(verdict.get(''message'') or ''Supervisor did not validate the proposed options.'', parameter=parameter, context={''slug'': slug}, suggestions=[f"Check the options against ha_get_app(slug=''{slug}'')''s schema"])'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/tools_addons.py
   rule: refusal
   symbol: AddOnTools._execute_registry_action
@@ -3725,6 +3760,16 @@ exceptions:
   expr: '(''assist_pipeline'', ''assist_satellite'', ''conversation'', ''stt'', ''tts'', ''wake_word'', ''timer_list'', ''wyoming'', ''cloud'')'
   reason: 'The integrations the tool serves (the Voice assistants panel''s); no Core or frontend object lists them, and each one''s commands and schemas are read from Core''s registry.'
 - path: src/ha_mcp/tools/tools_blueprints.py
+  rule: judged-read
+  symbol: check_blueprint_domain
+  expr: domain not in domains
+  reason: The list is read from Home Assistant on this call; Home Assistant answers a domain it keeps no blueprints for with an empty list and no error.
+- path: src/ha_mcp/tools/tools_blueprints.py
+  rule: judged-read
+  symbol: BlueprintTools._require_installed
+  expr: path not in blueprints_data
+  reason: The list is read from Home Assistant on this call; no Home Assistant command reads one blueprint, so its list says which exist.
+- path: src/ha_mcp/tools/tools_blueprints.py
   rule: refusal
   symbol: BlueprintTools._delete_blueprint
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"Deletion not confirmed. Set confirm=True to delete blueprint ''{path}''.", context={''domain'': domain, ''path'': path}, suggestions=[f''Re-run with confirm=True: ha_manage_blueprints(action="delete", domain="{domain}", path="{path}", confirm=True)'', f''Inspect it first: ha_manage_blueprints(action="get", domain="{domain}", path="{path}")''])'
@@ -3738,7 +3783,7 @@ exceptions:
   rule: refusal
   symbol: check_blueprint_domain
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"Invalid domain ''{domain}''. Home Assistant keeps blueprints for: {'', ''.join(domains) or ''no domain''}", context={''domain'': domain, ''valid_domains'': domains})'
-  reason: Passes on the rejection Core, Supervisor or the installed frontend gave, or refuses against a list read from them.
+  reason: The list is read from Home Assistant on this call; Home Assistant answers a domain it keeps no blueprints for with an empty list and no error.
 - path: src/ha_mcp/tools/tools_blueprints.py
   rule: result-prose
   symbol: BlueprintTools._delete_blueprint
@@ -4295,6 +4340,16 @@ exceptions:
   expr: 'create_error_response(ErrorCode.IMAGE_SERIALIZATION_FAILED, ''Rendered dashboard images could not be packaged into the MCP response.'', details=str(exc), context={''capture_count'': len(captures), ''render_path'': target.render_path})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/tools_dev.py
+  rule: judged-read
+  symbol: DevTools._writable_setting
+  expr: setting not in rows
+  reason: HA-MCP's own settings.
+- path: src/ha_mcp/tools/tools_dev.py
+  rule: judged-read
+  symbol: DevTools._apply_set_tool
+  expr: known and tool not in known
+  reason: HA-MCP's own tools.
+- path: src/ha_mcp/tools/tools_dev.py
   rule: refusal
   symbol: DevTools._apply_set_tool
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, "tool='*' is a policy wildcard, not a specific tool; its rule would gate (or, in an allow list, approve) every tool. Use set_policy to author a wildcard rule deliberately.")
@@ -4704,6 +4759,11 @@ exceptions:
   symbol: IntegrationTools.ha_remove_helpers_integrations
   expr: '{''warning'': ''This will delete the helper or integration. Recovery is not guaranteed.''}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
+- path: src/ha_mcp/tools/tools_labels.py
+  rule: judged-read
+  symbol: LabelTools._require_areas_exist
+  expr: unknown
+  reason: The list is read from Home Assistant on this call; Home Assistant answers an unknown area with 'Unknown error', and only once the label is already written.
 - path: src/ha_mcp/tools/tools_labels.py
   rule: refusal
   symbol: LabelTools._parse_areas_param
@@ -5579,6 +5639,11 @@ exceptions:
   symbol: _gather_diagnostics
   expr: 'warnings.append(f''entity state unavailable: {err}'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
+- path: src/ha_mcp/tools/trace_lookup.py
+  rule: judged-read
+  symbol: _core_global_context
+  expr: domain is not None and entry_domain != domain
+  reason: Compares the caller's own domain argument with the run Home Assistant returned for the context.
 - path: src/ha_mcp/tools/trace_lookup.py
   rule: refusal
   symbol: _core_global_context

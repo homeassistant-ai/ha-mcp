@@ -3,7 +3,7 @@
 #2632 moves every tool onto what Home Assistant serves: Core's registries,
 schemas, flows and errors, through the component, with Core's API as the
 fallback. A copy kept by hand drifts the day Core changes. This module finds
-four kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
+five kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
 them fail.
 
 - ``core-value``: a value from one of Core's vocabularies, read from the
@@ -20,6 +20,10 @@ them fail.
 - ``refusal``: an error the server raises itself for input it judges invalid
   (``create_validation_error``, or an ``ErrorCode`` among ``REFUSAL_CODES``),
   before or instead of Core's answer.
+- ``judged-read``: an ``if`` that compares the input with something the
+  function read (a value from an ``await``) and then refuses it, itself or
+  through a function of the same file: the verdict is the server's even though
+  the list is Core's. It is keyed by the comparison, apart from the refusal.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
   server builds; text joined with ``+`` or ``%`` or built with ``.format``
@@ -50,12 +54,21 @@ from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
 
-type Rule = Literal["core-value", "string-list", "refusal", "result-prose"]
+type Rule = Literal[
+    "core-value", "string-list", "refusal", "judged-read", "result-prose"
+]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
+JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
-RULES: tuple[Rule, ...] = (CORE_VALUE, STRING_LIST, REFUSAL, RESULT_PROSE)
+RULES: tuple[Rule, ...] = (
+    CORE_VALUE,
+    STRING_LIST,
+    REFUSAL,
+    JUDGED_READ,
+    RESULT_PROSE,
+)
 
 # core-value is scanned across both production trees; the other rules cover
 # the code that builds tool results: the tools, the clients and the component.
@@ -86,6 +99,8 @@ REFUSAL_CODES = frozenset(
         "CONFIG_VALIDATION_FAILED",
     }
 )
+# Answering "not found" for a name missing from a list is a verdict too.
+VERDICT_CODES = REFUSAL_CODES | {"ENTITY_NOT_FOUND", "RESOURCE_NOT_FOUND"}
 ERROR_BUILDERS = frozenset({"create_error_response", "create_validation_error"})
 NO_COMPONENT_DECORATOR = "no_component_only"
 # Lists Python itself reads, never data.
@@ -339,6 +354,85 @@ def _error_code(node: ast.AST) -> str | None:
     return None
 
 
+def _refuses(node: ast.AST) -> bool:
+    """Whether ``node`` holds an error that judges the input."""
+    return any(
+        _decorator_name(call.func) == "create_validation_error"
+        or any(
+            _error_code(argument) in VERDICT_CODES
+            for argument in (*call.args, *(k.value for k in call.keywords))
+        )
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call)
+    )
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+
+def _inputs(node: ast.AST) -> set[str]:
+    """The names in ``node`` that are no constant (``LIMIT``, ``module.LIMIT``)."""
+    constants = {
+        id(n.value)
+        for n in ast.walk(node)
+        if isinstance(n, ast.Attribute) and n.attr.isupper()
+    }
+    return {
+        n.id
+        for n in ast.walk(node)
+        if isinstance(n, ast.Name) and id(n) not in constants and not n.id.isupper()
+    }
+
+
+def _assigned(function: ast.AST) -> list[tuple[set[str], ast.expr]]:
+    """Every assignment in ``function``: the names it sets and the value."""
+    return [
+        (_names(target), node.value)
+        for node in ast.walk(function)
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+        and node.value is not None
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+    ]
+
+
+def _read_names(function: ast.AST) -> set[str]:
+    """The names in ``function`` that hold an awaited value or come from one."""
+    values = _assigned(function)
+    read: set[str] = set()
+    while True:
+        found = {
+            name
+            for targets, value in values
+            if _names(value) & read
+            or any(isinstance(n, ast.Await) for n in ast.walk(value))
+            for name in targets
+        }
+        if found <= read:
+            return read
+        read |= found
+
+
+def _against_read(node: ast.AST, read: set[str]) -> bool:
+    """Whether ``node`` holds a comparison of something in ``read`` with an
+    input: a name that is neither read nor a constant."""
+    for test in ast.walk(node):
+        if not isinstance(test, ast.Compare):
+            continue
+        # "x is None" beside another such test only counts the parameters given.
+        sides = [
+            set() if isinstance(side, ast.Compare) else _inputs(side)
+            for side in (test.left, *test.comparators)
+        ]
+        for operator, left, right in zip(test.ops, sides, sides[1:], strict=False):
+            if isinstance(operator, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) and any(
+                one & read and other - read
+                for one, other in ((left, right), (right, left))
+            ):
+                return True
+    return False
+
+
 class _Scanner(ast.NodeVisitor):
     """Walk one file, tracking the definition each node sits in."""
 
@@ -353,6 +447,10 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
+        # This file's functions that refuse, and the names each function read.
+        self.refusers: set[str] = set()
+        # With them, the names that hold a comparison of an input with those.
+        self.read: list[tuple[set[str], set[str]]] = []
 
     def _add(self, rule: Rule, node: ast.AST, detail: str = "") -> None:
         self.findings.append(
@@ -377,7 +475,16 @@ class _Scanner(ast.NodeVisitor):
         self.frozen += frozen
         if self.results and isinstance(node, ast.ClassDef):
             self._constants(node.body)
+        read = set() if isinstance(node, ast.ClassDef) else _read_names(node)
+        mismatches = {
+            name
+            for targets, value in (_assigned(node) if read else ())
+            if _against_read(value, read)
+            for name in targets
+        }
+        self.read.append((read, mismatches))
         self.generic_visit(node)
+        self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
 
@@ -388,6 +495,12 @@ class _Scanner(ast.NodeVisitor):
     def visit_Module(self, node: ast.Module) -> None:
         if self.results:
             self._constants(node.body)
+            self.refusers = {
+                child.name
+                for child in ast.walk(node)
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and _refuses(child)
+            }
         self.generic_visit(node)
 
     def _constants(self, body: list[ast.stmt]) -> None:
@@ -476,7 +589,26 @@ class _Scanner(ast.NodeVisitor):
                     break
         self.generic_visit(node)
 
-    # refusal and result-prose
+    # judged-read, refusal and result-prose
+
+    def visit_If(self, node: ast.If) -> None:
+        if self.results and self.read and self._judges_read(node):
+            self._add(JUDGED_READ, node.test)
+        self.generic_visit(node)
+
+    def _judges_read(self, node: ast.If) -> bool:
+        read, mismatches = self.read[-1]
+        return (
+            _against_read(node.test, read) or bool(_names(node.test) & mismatches)
+        ) and any(
+            _refuses(statement)
+            or any(
+                _decorator_name(call.func) in self.refusers
+                for call in ast.walk(statement)
+                if isinstance(call, ast.Call)
+            )
+            for statement in node.body
+        )
 
     def visit_Call(self, node: ast.Call) -> None:
         if self.results:

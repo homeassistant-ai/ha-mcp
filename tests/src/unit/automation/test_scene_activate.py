@@ -19,10 +19,12 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant import config as conf_util
+from homeassistant.components.scene import Scene
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import setup_test_component_platform
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_manager import get_backup_manager
@@ -67,8 +69,15 @@ def _disable(hass: HomeAssistant) -> None:
     )
 
 
-def _lose(hass: HomeAssistant) -> None:
-    hass.states.async_set("scene.film_night", "unavailable")
+class _FarScene(Scene):
+    """An integration's scene whose device cannot be reached."""
+
+    _attr_name = "Far"
+    _attr_available = False
+    ran = False
+
+    async def async_activate(self, **kwargs: Any) -> None:
+        self.ran = True
 
 
 def _tv(hass: HomeAssistant) -> str:
@@ -302,36 +311,43 @@ async def test_core_activates_a_scene_through_the_component(
     assert _tv(hass) == "on"
 
 
-@pytest.mark.parametrize(
-    ("break_scene", "code", "step"),
-    [
-        (_disable, "ENTITY_NOT_FOUND", "enabled=True"),
-        (_lose, "ENTITY_UNAVAILABLE", "Retry once the integration"),
-    ],
-    ids=["disabled", "unavailable"],
-)
-async def test_a_scene_core_skips_is_not_reported_as_activated(
-    hass: HomeAssistant,
-    component_core_client: HomeAssistantClient,
-    break_scene: Callable[[HomeAssistant], object],
-    code: str,
-    step: str,
+async def _refusal(client: HomeAssistantClient, scene_id: str) -> dict[str, Any]:
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(client).ha_config_set_scene(
+            scene_id=scene_id, activate=True
+        )
+    return error_of(exc)
+
+
+async def test_a_disabled_scene_is_not_reported_as_activated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Core's action tool answers success although it has no such entity."""
+    await set_up_call_action(hass)
+    await _disabled_scene(hass, {"input_boolean.tv": {"state": "on"}})
+
+    error = await _refusal(component_core_client, "scene.film_night")
+
+    assert error["code"] == "ENTITY_NOT_FOUND"
+    assert "enabled=True" in error["suggestions"][0]
+    assert _tv(hass) == "off"
+
+
+async def test_an_unreachable_scene_is_not_reported_as_activated(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
     """Core's action tool answers success although it skipped the scene."""
     await set_up_call_action(hass)
-    await _scene(hass, {"input_boolean.tv": {"state": "on"}})
-    break_scene(hass)
+    scene = _FarScene()
+    setup_test_component_platform(hass, "scene", [scene])
+    assert await async_setup_component(hass, "scene", {"scene": {"platform": "test"}})
     await hass.async_block_till_done()
 
-    with pytest.raises(ToolError) as exc:
-        await ConfigSceneTools(component_core_client).ha_config_set_scene(
-            scene_id="scene.film_night", activate=True
-        )
+    error = await _refusal(component_core_client, "scene.far")
 
-    error = error_of(exc)
-    assert error["code"] == code
-    assert step in error["suggestions"][0]
-    assert _tv(hass) == "off"
+    assert error["code"] == "ENTITY_UNAVAILABLE"
+    assert "Retry once the integration" in error["suggestions"][0]
+    assert not scene.ran
 
 
 async def test_a_scene_core_only_restored_is_unavailable_not_missing(
@@ -342,12 +358,8 @@ async def test_a_scene_core_only_restored_is_unavailable_not_missing(
     await setup_scenes(hass, [], yaml_only=[gone])
     await remove_yaml_only_scenes(hass)
 
-    with pytest.raises(ToolError) as exc:
-        await ConfigSceneTools(component_core_client).ha_config_set_scene(
-            scene_id="scene.gone", activate=True
-        )
+    error = await _refusal(component_core_client, "scene.gone")
 
-    error = error_of(exc)
     assert error["code"] == "ENTITY_UNAVAILABLE"
     assert "ha_remove_entity(entity_id='scene.gone')" in error["suggestions"][0]
 
@@ -363,12 +375,9 @@ async def test_only_one_literal_scene_is_activated(
     await set_up_call_action(hass)
     await _scene(hass, {"input_boolean.tv": {"state": "on"}})
 
-    with pytest.raises(ToolError) as exc:
-        await ConfigSceneTools(component_core_client).ha_config_set_scene(
-            scene_id=scene_id, activate=True
-        )
+    error = await _refusal(component_core_client, scene_id)
 
-    assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
+    assert error["code"] == "ENTITY_NOT_FOUND"
     assert _tv(hass) == "off"
 
 
