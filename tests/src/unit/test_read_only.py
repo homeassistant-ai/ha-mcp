@@ -749,11 +749,9 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         # carry no mutation capability of their own in read-only mode.
         "value",
         "expected_current",
-        # Unconditional-overwrite escape hatch on set_engine_theme, itself a
-        # blocked action in read-only mode.
+        # Unconditional overwrite on set_engine_theme, itself a blocked action.
         "force",
-        # How much of Core's answer the 'list' read returns.
-        "detail_level",
+        "detail_level",  # how much of Core's answer the 'list' read returns
     },
     "ha_manage_backup": {
         # Consumed only under the (scope, action) dispatch the predicate
