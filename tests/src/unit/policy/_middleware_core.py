@@ -27,9 +27,10 @@ from .._module_clock import set_module_clock
 
 START = datetime(2026, 1, 1, 12, tzinfo=UTC)
 
-LOCK_SELECTOR_ARGS = {
-    "selector": {"domain": "lock", "area_ids": ["entry"]},
-    "action": "lock",
+LOCK_AREA_ARGS = {
+    "domain": "lock",
+    "service": "lock",
+    "target": {"area_id": "entry"},
 }
 
 

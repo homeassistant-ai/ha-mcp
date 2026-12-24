@@ -562,9 +562,8 @@ async def _raw_resource_url(
     masks inline URLs as "[inline]", so proving the stored URL is a
     self-contained data: URI needs this side channel.
     """
-    result = await ha_client.send_websocket_message({"type": "lovelace/resources"})
-    resources = result.get("result") if isinstance(result, dict) else result
-    for res in resources or []:
+    resources = await ha_client.run_ws_command({"type": "lovelace/resources"})
+    for res in resources:
         if str(res.get("id")) == str(resource_id):
             return res.get("url")
     return None

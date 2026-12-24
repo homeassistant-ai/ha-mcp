@@ -23,6 +23,7 @@ from ha_mcp.policy.model import Policy
 from ha_mcp.policy.persistence import load_policy
 from ha_mcp.renamed_tools import (
     RENAMED_TOOLS,
+    SETTINGS_NOT_INHERITED,
     adapt_retired_arguments,
     current_tool_name,
     rename_retired_keys,
@@ -98,6 +99,23 @@ class TestStoredToolConfig:
 
         name = "ha_dev_manage_mcp_server"
         assert effective_llm_api_exposed(name, [], overrides) is exposed
+
+    @pytest.mark.parametrize("retired", sorted(SETTINGS_NOT_INHERITED))
+    def test_a_disabled_batch_tool_does_not_disable_ha_call_service(
+        self, config_path: Path, retired: str
+    ) -> None:
+        """Both were on offer side by side, so disabling one said nothing about
+        the other; the update must not take ha_call_service away."""
+        config_path.write_text(
+            json.dumps({"tools": {retired: "disabled"}, "llm_api": {retired: False}}),
+            encoding="utf-8",
+        )
+
+        loaded = load_tool_config()
+
+        assert loaded["tools"] == {}
+        assert loaded["llm_api"] == {}
+        assert env_pinned_tools(Settings(disabled_tools=retired)) == {}
 
     def test_an_llm_api_override_follows_the_rename(self, config_path: Path) -> None:
         """The second name-keyed map in the same file, and the riskier one.
@@ -223,6 +241,30 @@ class TestStoredPolicy:
         name = current_tool_name(rule)
         assert evaluate(name, {"action": approved}, policy) is Verdict.ALLOW
         assert evaluate(name, {"action": asks}, policy) is Verdict.REQUIRE_APPROVAL
+
+    def test_an_approved_batch_tool_does_not_approve_ha_call_service(
+        self, tmp_path: Path
+    ) -> None:
+        """It could switch devices; ha_call_service also sends raw commands."""
+        document = {"rule_effect": "allow", "rules": [{"tool_name": "ha_bulk_control"}]}
+
+        policy = _loaded(tmp_path, document)
+
+        call = {"domain": "light", "service": "turn_on"}
+        assert evaluate("ha_call_service", call, policy) is Verdict.REQUIRE_APPROVAL
+
+    def test_a_gate_on_the_batch_tools_rows_holds_every_call_and_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        """The rows are gone, so the rule could never match again."""
+        when = {"path": "args.operations.*.entity_id", "op": "eq", "value": "lock.a"}
+        policy = _loaded(
+            tmp_path, {"rules": [{"tool_name": "ha_bulk_control", "when": [when]}]}
+        )
+
+        call = {"domain": "light", "service": "turn_on"}
+        rule = find_matching_rule("ha_call_service", call, policy, list(call))
+        assert getattr(rule, "retired_argument", None) == "operations"
 
     def test_a_gate_on_one_half_covers_the_merged_tool(self, tmp_path: Path) -> None:
         policy = _loaded(tmp_path, {"rules": [{"tool_name": "ha_dev_manage_server"}]})

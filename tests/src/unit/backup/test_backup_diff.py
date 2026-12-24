@@ -58,7 +58,7 @@ async def _set_options(
     client: HomeAssistantClient, snapshot: Path, item_id: str, options: list[str]
 ) -> None:
     """Give the select ``options``; its name stays the one ``snapshot`` holds."""
-    updated = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "input_select/update",
             "input_select_id": item_id,
@@ -66,7 +66,6 @@ async def _set_options(
             "options": options,
         }
     )
-    assert updated["success"], updated
 
 
 def _edit_snapshot(snapshot: Path, config: Any) -> None:

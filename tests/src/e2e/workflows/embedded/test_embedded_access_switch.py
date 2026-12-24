@@ -34,27 +34,23 @@ _READY_TIMEOUT_S = 300
 
 
 async def _switch_id(ha_client: Any, unique_id: str) -> str:
-    entries = await ha_client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    assert entries.get("success"), entries
+    entries = await ha_client.run_ws_command({"type": "config/entity_registry/list"})
     [entity_id] = [
         e["entity_id"]
-        for e in entries["result"]
+        for e in entries
         if e.get("unique_id") == f"{_EMBEDDED_ENTRY_ID}_{unique_id}"
     ]
     return str(entity_id)
 
 
 async def _set_switch_enabled(ha_client: Any, entity_id: str, enabled: bool) -> None:
-    result = await ha_client.send_websocket_message(
+    await ha_client.run_ws_command(
         {
             "type": "config/entity_registry/update",
             "entity_id": entity_id,
             "disabled_by": None if enabled else "user",
         }
     )
-    assert result.get("success"), result
 
 
 async def _has_state(ha_client: Any, entity_id: str) -> bool:

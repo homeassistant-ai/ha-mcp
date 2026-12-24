@@ -191,17 +191,17 @@ class TestGetAutomation:
         need the component; Core's broader Related set stands in under its
         own key (#2967) and the warning says which is which."""
         await with_related_and_repairs(hass)
-        row = await core_client.send_websocket_message(
+        row = await core_client.run_ws_command(
             {"type": "config/entity_registry/get", "entity_id": ENTITY_ID}
         )
-        related = await core_client.send_websocket_message(
+        related = await core_client.run_ws_command(
             {"type": "search/related", "item_type": "automation", "item_id": ENTITY_ID}
         )
 
         result = await tools.ha_config_get_automation(entity_id=ENTITY_ID)
 
-        assert result["entity"] == row["result"]
-        assert result["related"] == related["result"]
+        assert result["entity"] == row
+        assert result["related"] == related
         assert result["validation"] is None
         assert result["references"] is None
         assert len(result["warnings"]) == 1

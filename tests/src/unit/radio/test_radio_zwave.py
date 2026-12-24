@@ -193,7 +193,7 @@ async def test_ha_call_service_returns_a_backups_events_too(
 
     server.async_send_command.side_effect = backup
 
-    out = await ServiceTools(core_client, None).ha_call_service(
+    out = await ServiceTools(core_client).ha_call_service(
         ws_command="zwave_js/backup_nvm", data={"entry_id": entry.entry_id}
     )
 

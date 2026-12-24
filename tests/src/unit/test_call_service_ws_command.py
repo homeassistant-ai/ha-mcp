@@ -27,7 +27,7 @@ from ._tool_errors import error_body, error_of
 
 @pytest.fixture
 def tools(core_client: HomeAssistantClient) -> ServiceTools:
-    return ServiceTools(core_client, None)
+    return ServiceTools(core_client)
 
 
 @pytest.fixture

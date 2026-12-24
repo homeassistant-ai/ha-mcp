@@ -396,10 +396,10 @@ async def test_a_stack_cards_list_written_as_an_object_is_saved_with_the_fronten
         MandatoryBPS=False,
     )
 
-    stored = await component_core_client.send_websocket_message(
+    stored = await component_core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
     )
-    assert stored["result"]["views"][0]["cards"][0]["cards"] == {"item": [{}]}
+    assert stored["views"][0]["cards"][0]["cards"] == {"item": [{}]}
     assert any(
         w.startswith("views[0].cards[0] (grid): ") for w in result.get("warnings", [])
     ), result
@@ -418,10 +418,10 @@ async def test_a_stack_cards_list_written_as_an_object_is_refused_without_the_co
     )
 
     assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
-    stored = await core_client.send_websocket_message(
+    stored = await core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
     )
-    assert stored["result"] == stored_config
+    assert stored == stored_config
 
 
 async def test_a_replacement_with_a_malformed_stack_is_refused_without_the_component(
@@ -453,10 +453,10 @@ async def test_a_view_added_beside_a_stored_malformed_stack_is_written_without_t
         MandatoryBPS=False,
     )
 
-    stored = await core_client.send_websocket_message(
+    stored = await core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
     )
-    assert stored["result"]["views"] == [{"cards": [_STACK]}, {"cards": []}]
+    assert stored["views"] == [{"cards": [_STACK]}, {"cards": []}]
 
 
 async def test_a_dashboard_created_with_a_malformed_stack_is_not_left_behind(
@@ -475,10 +475,8 @@ async def test_a_dashboard_created_with_a_malformed_stack_is_not_left_behind(
         )
 
     assert "'views[0].cards[0].cards'" in error_of(exc_info)["message"]
-    listed = await core_client.send_websocket_message(
-        {"type": "lovelace/dashboards/list"}
-    )
-    assert all(row["url_path"] != "new-dash" for row in listed["result"])
+    listed = await core_client.run_ws_command({"type": "lovelace/dashboards/list"})
+    assert all(row["url_path"] != "new-dash" for row in listed)
 
 
 async def test_a_custom_cards_option_is_written_without_the_component(
@@ -495,10 +493,10 @@ async def test_a_custom_cards_option_is_written_without_the_component(
         MandatoryBPS=False,
     )
 
-    stored = await core_client.send_websocket_message(
+    stored = await core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": SEARCH_URL_PATH}
     )
-    assert stored["result"]["views"][0]["cards"][0]["cards"] == {"item": [{}]}
+    assert stored["views"][0]["cards"][0]["cards"] == {"item": [{}]}
 
 
 async def test_dashboard_python_transform_result_is_named(

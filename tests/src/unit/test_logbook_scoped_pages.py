@@ -56,16 +56,14 @@ async def test_scoped_pages_are_cores_own_rows_with_what_caused_them(
     filters: dict[str, Any] = {"entity_ids": ["light.kitchen"]}
     if scope == "both":
         filters["device_ids"] = [kitchen_device]
-    native = (
-        await component_core_client.send_websocket_message(
-            {
-                "type": CORE_COMMAND,
-                "start_time": (end - timedelta(hours=1)).isoformat(),
-                "end_time": end.isoformat(),
-                **filters,
-            }
-        )
-    )["result"]
+    native = await component_core_client.run_ws_command(
+        {
+            "type": CORE_COMMAND,
+            "start_time": (end - timedelta(hours=1)).isoformat(),
+            "end_time": end.isoformat(),
+            **filters,
+        }
+    )
     assert any("context_user_id" in row for row in native)
 
     params = call_kwargs(

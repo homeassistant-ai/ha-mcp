@@ -74,10 +74,10 @@ async def test_a_stored_helper_s_entity_names_the_call_that_removes_it(
     names removes the stored item."""
     assert await async_setup_component(hass, platform, {})
     # Core restores a deleted helper's registry entry by name (test design rule 6).
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": f"{platform}/create", "name": f"Porch {uuid.uuid4().hex[:8]}"} | fields
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     entity_id = entity_registry.async_get_entity_id(platform, platform, storage_id)
     assert entity_id is not None
     # The entity_id no longer says which item it belongs to; the registry does.
@@ -95,8 +95,8 @@ async def test_a_stored_helper_s_entity_names_the_call_that_removes_it(
         await IntegrationTools(core_client).ha_remove_helpers_integrations(
             helper_type=platform, target=storage_id, confirm=True, wait=False
         )
-    listed = await core_client.send_websocket_message({"type": f"{platform}/list"})
-    assert storage_id not in {str(item["id"]) for item in listed["result"]}
+    listed = await core_client.run_ws_command({"type": f"{platform}/list"})
+    assert storage_id not in {str(item["id"]) for item in listed}
 
 
 @pytest.mark.usefixtures("config")

@@ -283,14 +283,14 @@ class TestComponentLookup:
             labels={label.label_id},
             categories={"automation": category.category_id},
         )
-        row = await core_client.send_websocket_message(
+        row = await core_client.run_ws_command(
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
 
         with config_reads(core_client) as reads, sent_messages(core_client) as sent:
             got = await tools.ha_config_get_automation(entity_id=entity_id)
 
-        assert got["entity"] == row["result"]
+        assert got["entity"] == row
         assert got["validation"] is None
         assert got["references"]["entities"] == ["light.porch"]
         assert got["references"]["blueprint"] is None

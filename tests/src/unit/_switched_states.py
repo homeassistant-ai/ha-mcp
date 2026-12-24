@@ -25,6 +25,7 @@ from homeassistant.components.climate import (
     ClimateEntityFeature,
     HVACMode,
 )
+from homeassistant.components.cover import CoverEntity
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.components.lock import LockEntity
 from homeassistant.components.media_player import (
@@ -50,6 +51,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.group import IntegrationSpecificGroup
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import setup_test_component_platform
@@ -157,12 +159,16 @@ class Light(_Device, LightEntity):
         entity_id: str,
         state: str,
         members: list[str] | None,
+        integration_group: bool = False,
     ) -> None:
         super().__init__(devices, entity_id, state)
         self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
         self._attr_is_on = state == "on"
         self._attr_brightness = 255
-        if members is not None:
+        if members is not None and integration_group:
+            # As Core's MQTT, ZHA and Hue groups keep their members: by unique id.
+            self.group = IntegrationSpecificGroup(self, members)
+        elif members is not None:
             # A group light, as Core's group lights report their members.
             self._attr_extra_state_attributes = {ATTR_ENTITY_ID: members}
 
@@ -199,6 +205,24 @@ class Switch(_Device, SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.receive("turn_off", kwargs, self.to_off)
+
+
+class Cover(_Device, CoverEntity):
+    def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
+        super().__init__(devices, entity_id, state)
+        self._attr_is_closed = state == "closed"
+
+    async def async_open_cover(self, **kwargs: Any) -> None:
+        def follow() -> None:
+            self._attr_is_closed = False
+
+        await self.receive("open_cover", kwargs, follow)
+
+    async def async_close_cover(self, **kwargs: Any) -> None:
+        def follow() -> None:
+            self._attr_is_closed = True
+
+        await self.receive("close_cover", kwargs, follow)
 
 
 class Number(_Device, NumberEntity):
@@ -238,7 +262,9 @@ class Climate(_Device, ClimateEntity):
     """A thermostat in one HVAC mode, its target starting at 19 °C."""
 
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
+    _attr_supported_features = (
+        ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.TURN_ON
+    )
 
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
         super().__init__(devices, entity_id, state)
@@ -251,6 +277,9 @@ class Climate(_Device, ClimateEntity):
             self._attr_native_target_temperature = kwargs[ATTR_TEMPERATURE]
 
         await self.receive("set_temperature", kwargs, follow)
+
+    async def async_turn_on(self) -> None:
+        await self.receive("turn_on", {}, lambda: None)
 
 
 class MediaPlayer(_Device, MediaPlayerEntity):
@@ -280,7 +309,8 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         await self.receive("media_pause", {}, follow)
 
 
-_DEVICES: dict[str, type[Switch | Number | Lock | Climate | MediaPlayer]] = {
+_DEVICES: dict[str, type[Switch | Number | Lock | Climate | MediaPlayer | Cover]] = {
+    "cover": Cover,
     "switch": Switch,
     "number": Number,
     "lock": Lock,
@@ -314,11 +344,13 @@ async def set_up_devices(
     hass: HomeAssistant,
     states: dict[str, str],
     members: dict[str, list[str]] | None = None,
+    integration_groups: bool = False,
 ) -> Devices:
     """One device per entity id in its starting state (``unavailable`` for one
     Core cannot reach), with Core's integration set up for each domain.
 
-    A light in ``members`` is a group light listing those members.
+    A light in ``members`` is a group light listing those members, with
+    ``integration_groups`` through Core's group helper.
     """
     devices = Devices()
     by_domain: dict[str, list[Entity]] = {}
@@ -326,7 +358,13 @@ async def set_up_devices(
         domain = entity_id.split(".", 1)[0]
         device: _Device
         if domain == "light":
-            device = Light(devices, entity_id, state, (members or {}).get(entity_id))
+            device = Light(
+                devices,
+                entity_id,
+                state,
+                (members or {}).get(entity_id),
+                integration_groups,
+            )
         else:
             device = _DEVICES[domain](devices, entity_id, state)
         by_domain.setdefault(domain, []).append(device)
@@ -336,6 +374,14 @@ async def set_up_devices(
     await hass.async_block_till_done()
     hass.bus.async_listen(EVENT_CALL_SERVICE, devices.heard)
     return devices
+
+
+async def set_up_call_action(hass: HomeAssistant) -> None:
+    """Core's ``homeassistant__call_action`` tool, which the component calls. A
+    real installation has it: the component's manifest depends on ``llm``, and
+    Core sets ``homeassistant`` up first."""
+    for domain in ("homeassistant", "llm"):
+        assert await async_setup_component(hass, domain, {})
 
 
 def recording_service(

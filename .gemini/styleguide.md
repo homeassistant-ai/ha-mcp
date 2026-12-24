@@ -139,7 +139,7 @@ Accepted natural-name exceptions are:
 
 - `ha_restart`, `ha_reload_core`, `ha_eval_template`
 - `ha_report_issue`
-- `ha_read_file`, `ha_write_file`, `ha_bulk_control`, `ha_search`
+- `ha_read_file`, `ha_write_file`, `ha_search`
 
 When no verb fits, update this list rather than forcing an inaccurate name.
 This section is the single source of truth for tool naming.
@@ -332,15 +332,15 @@ when a reliable completion signal exists. An optional `wait` parameter
 defaults to `True`:
 
 - Configuration operations poll until the entity is queryable or removed.
-- State-changing service calls poll for the expected state transition.
+- State-changing service calls wait for their targets to report a state.
 - Fire-and-forget automation triggers and external async operations return
   immediately.
 - Query tools return immediately and do not expose `wait`.
 
 Use the shared helpers in `src/ha_mcp/tools/ws_waiters.py`:
 `wait_for_entity_registered()`, `wait_for_entity_removed()`, and
-`wait_for_state_change()`. For bulk work, callers may use `wait=False` and
-then batch-verify.
+`wait_for_state_change()`. A service call through the component confirms all
+its targets from Home Assistant's own events, so it needs none of them.
 
 ## Tool Consolidation and Module Size
 
@@ -362,9 +362,12 @@ callable for those clients without listing it: add a retired tool name to
 call under the current name, adds a warning with the refresh steps to the
 result and logs the first use. Never declare the old name in the tool's schema
 or register it as a second tool; either puts it back in `tools/list`. A tool
-folded into another goes in `RENAMED_TOOLS` as well, with an adapter in
-`_RETIRED_ARGUMENT_ADAPTERS` that maps its old arguments onto the tool that
-serves it now. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
+folded into another goes in `RENAMED_TOOLS` as well. Do not adapt its old
+arguments to the tool that serves it now: the call is refused with a pointer to
+the stale tool list (`_RETIRED_ARGUMENT_ADAPTERS` holds older folds and gets no
+new entry). When that tool stood beside the retired one and does more,
+add the retired name to `SETTINGS_NOT_INHERITED`, so that an approval or a
+disabled state stored for it does not carry over. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
 whose meaning or format changed stays rejected, and the unknown-parameter
 rejection names a stale tool list as the likely cause.
 

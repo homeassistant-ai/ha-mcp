@@ -33,7 +33,6 @@ def _make_registry(
         client=client,
         mcp=FastMCP("registry"),
         smart_tools=None,
-        device_tools=None,
     )
     discover = pkgutil.iter_modules
 

@@ -82,10 +82,10 @@ async def _button(hass: HomeAssistant, client: HomeAssistantClient) -> Button:
     """A stored input_button whose entity was renamed away from its storage id,
     so deleting it by entity_id needs the registry's unique_id."""
     suffix = uuid.uuid4().hex[:8]
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_button/create", "name": f"My Button {suffix}"}
     )
-    storage_id = created["result"]["id"]
+    storage_id = created["id"]
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id("input_button", "input_button", storage_id)
     assert entity_id is not None
@@ -135,8 +135,8 @@ async def _remove_flow(client: HomeAssistantClient, target: str) -> dict[str, An
 
 
 async def _stored_buttons(client: HomeAssistantClient) -> list[str]:
-    listed = await client.send_websocket_message({"type": "input_button/list"})
-    return [item["id"] for item in listed["result"]]
+    listed = await client.run_ws_command({"type": "input_button/list"})
+    return [item["id"] for item in listed]
 
 
 async def _assert_deleted_by_the_legacy_resolve(

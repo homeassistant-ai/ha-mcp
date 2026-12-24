@@ -97,10 +97,9 @@ async def _assert_collision_refused(
     entry_ids.remove(blocker_id)
 
     async def target_is_free():
-        listed = await ha_client.send_websocket_message(
+        registry = await ha_client.run_ws_command(
             {"type": "config/entity_registry/list"}
         )
-        registry = listed["result"]
         states = await ha_client.get_states()
         return all(row["entity_id"] != target for row in [*registry, *states])
 

@@ -176,7 +176,7 @@ jobs:
           # Do NOT push :latest from dev builds. :latest is reserved for stable
           # releases (release-publish.yml pushes :latest + :stable together).
           # Dev builds run on every push to master, so tagging :latest here
-          # clobbers the default tag with bleeding-edge dev between the biweekly
+          # clobbers the default tag with bleeding-edge dev between the twice-monthly
           # stable releases. The dev channel is :dev (rolling) + :dev-<sha>. (#1475)
           tags: |
             ${{ env.REGISTRY }}/${{ github.repository }}:dev

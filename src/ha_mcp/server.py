@@ -88,7 +88,7 @@ class HomeAssistantSmartMCPServer:
     """Home Assistant MCP Server with smart tools and fuzzy search.
 
     Uses lazy initialization to improve startup time:
-    - Client, smart_tools, device_tools are created on first access
+    - Client and smart_tools are created on first access
     - Tool modules are discovered at startup but imported when first called
     """
 
@@ -106,7 +106,6 @@ class HomeAssistantSmartMCPServer:
 
         # Lazy initialization placeholders
         self._smart_tools: Any = None
-        self._device_tools: Any = None
         self._tools_registry: ToolsRegistry | None = None
         # Populated by _apply_settings_visibility from tool_config.json on startup
         self._user_pinned_tools: list[str] = []
@@ -159,16 +158,6 @@ class HomeAssistantSmartMCPServer:
             self._smart_tools = create_smart_search_tools(self.client)
             logger.debug("Lazily created SmartSearchTools")
         return self._smart_tools
-
-    @property
-    def device_tools(self) -> Any:
-        """Lazily create and return the device control tools."""
-        if self._device_tools is None:
-            from .tools.device_control import create_device_control_tools
-
-            self._device_tools = create_device_control_tools(self.client)
-            logger.debug("Lazily created DeviceControlTools")
-        return self._device_tools
 
     @property
     def tools_registry(self) -> ToolsRegistry:

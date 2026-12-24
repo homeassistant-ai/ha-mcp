@@ -49,14 +49,13 @@ async def _registry_disable(ha_client: Any, entity_id: str) -> None:
     ha_set_entity refuses to registry-disable an automation, so this goes
     through Core's registry command directly.
     """
-    reply = await ha_client.send_websocket_message(
+    await ha_client.run_ws_command(
         {
             "type": "config/entity_registry/update",
             "entity_id": entity_id,
             "disabled_by": "user",
         }
     )
-    assert reply.get("success") is True, reply
 
     async def _state_gone() -> bool:
         states = await ha_client.get_states()
@@ -386,7 +385,7 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
     """The automation_config bridge finds Core's validator on this Core: a
     missing one would answer ``unavailable`` and every write would fall back
     to Core's REST answer without the bridge."""
-    reply = await ha_client.send_websocket_message(
+    reply = await ha_client.run_ws_command(
         {
             "type": "ha_mcp_tools/automation_config",
             "action": "validate",
@@ -396,9 +395,8 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
             },
         }
     )
-    assert reply.get("success") is True, reply
-    assert reply["result"]["status"] == "failed_triggers", reply
-    assert "Invalid trigger 'battery.low' specified" in reply["result"]["error"], reply
+    assert reply["status"] == "failed_triggers", reply
+    assert "Invalid trigger 'battery.low' specified" in reply["error"], reply
 
 
 async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> None:
@@ -417,11 +415,10 @@ async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> No
             got = await mcp.call_tool_success(
                 "ha_config_get_automation", {"entity_id": entity_id}
             )
-            core = await ha_client.send_websocket_message(
+            core = await ha_client.run_ws_command(
                 {"type": "config/entity_registry/get", "entity_id": entity_id}
             )
-            assert core.get("success") is True, core
-            assert set(got["entity"]) == set(core["result"]), (got, core)
+            assert set(got["entity"]) == set(core), (got, core)
             assert {"aliases", "capabilities"} <= set(got["entity"]), got
         finally:
             await _remove(mcp_client, config_id)

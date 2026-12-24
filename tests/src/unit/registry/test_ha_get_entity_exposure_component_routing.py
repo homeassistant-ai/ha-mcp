@@ -73,8 +73,8 @@ async def test_the_listing_keeps_cores_map_and_names_each_entity(
     with observed(hass, CORE_LIST) as lists:
         resp = await EntityTools(client).ha_get_entity()
 
-    reply = await client.send_websocket_message({"type": CORE_LIST})
-    assert resp["exposed_entities"] == reply["result"]["exposed_entities"]
+    reply = await client.run_ws_command({"type": CORE_LIST})
+    assert resp["exposed_entities"] == reply["exposed_entities"]
     assert resp["exposed_entities"] == {
         **_core_map(home),
         "scene.movie": {"cloud.alexa": True},

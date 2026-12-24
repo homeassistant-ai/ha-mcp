@@ -139,10 +139,9 @@ async def test_schedule_create_stores_ranges_that_touch(
         ("12:00", "14:00"),
     ]
     # Removing the schedule cancels the timer for its next block.
-    removed = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "schedule/delete", "schedule_id": item_id}
     )
-    assert removed["success"], removed
 
 
 async def test_input_select_update_takes_new_options_with_an_initial_among_them(

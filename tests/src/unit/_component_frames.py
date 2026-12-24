@@ -105,7 +105,7 @@ async def held(
         core_handler(core, connection, msg)
 
     if client is not None:
-        await client.send_websocket_message({"type": "ping"})
+        await client.run_ws_command({"type": "ping"})
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 1.0)
     websocket_api.async_register_command(
         hass, command, websocket_api.async_response(wait_then_answer), schema
@@ -117,7 +117,7 @@ async def held(
         websocket_api.async_register_command(hass, command, core_handler, schema)
         await hass.async_block_till_done(wait_background_tasks=True)
         if client is not None:
-            await client.send_websocket_message({"type": "ping"})
+            await client.run_ws_command({"type": "ping"})
 
 
 def drop_connection_on(

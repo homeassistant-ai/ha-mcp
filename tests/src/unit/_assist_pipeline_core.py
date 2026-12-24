@@ -114,9 +114,7 @@ async def agent(
 
 
 async def core_result(client: HomeAssistantClient, **message: Any) -> Any:
-    reply = await client.send_websocket_message(message)
-    assert reply["success"], reply
-    return reply["result"]
+    return await client.run_ws_command(message)
 
 
 async def stored_pipeline(

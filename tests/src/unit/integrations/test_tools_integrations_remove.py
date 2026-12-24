@@ -59,11 +59,10 @@ async def tools(
 
 async def _button(hass: HomeAssistant, client: HomeAssistantClient) -> tuple[str, str]:
     """A stored input_button, freshly named: its storage id and entity_id."""
-    created = await client.send_websocket_message(
+    created = await client.run_ws_command(
         {"type": "input_button/create", "name": f"Button {uuid.uuid4().hex[:8]}"}
     )
-    assert created["success"], created
-    storage_id = str(created["result"]["id"])
+    storage_id = str(created["id"])
     await hass.async_block_till_done()
     entity_id = er.async_get(hass).async_get_entity_id(
         "input_button", "input_button", storage_id
@@ -82,9 +81,8 @@ async def _disable(hass: HomeAssistant, entity_id: str) -> None:
 
 async def _stored_buttons(client: HomeAssistantClient) -> set[str]:
     """The storage ids Core still holds."""
-    listed = await client.send_websocket_message({"type": "input_button/list"})
-    assert listed["success"], listed
-    return {str(item["id"]) for item in listed["result"]}
+    listed = await client.run_ws_command({"type": "input_button/list"})
+    return {str(item["id"]) for item in listed}
 
 
 async def _remove(tools: IntegrationTools, target: str, **kwargs: Any) -> Any:

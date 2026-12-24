@@ -1,10 +1,11 @@
-"""A service that ran but whose response Core rejected is no failed call.
+"""The error of a service that failed after it ran says it may have run.
 
 Core runs a service asked for its response, then refuses the response when it
-is not a mapping (``service_reponse_invalid``). The write has landed by then.
-Through the component, ``ha_call_service`` says the call ran and Core rejected
-its response. Without it, Core's REST POST answers only a server error, so the
-tool's error says the service may have run and sends nothing again. The service is a
+is not a mapping. The write has landed by then, as it may have when a service
+raises. Through the component Core's own error comes back, and the event Core
+fires when it starts an action says whether it did. Without it, Core's REST
+POST answers only a server error, so the tool's error says the same of every
+call that asked for a response. Nothing is sent again. The service is a
 handler in Core's ``hass.services`` registered with an optional response; it
 writes a state and returns nothing. Core's own ``light`` services take no
 response request at all, so the confirmable one here is ``test.turn_on``.
@@ -26,13 +27,13 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client import websocket_client
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
-from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.service_response import (
     RESPONSE_CALL_FAILED_HINT,
     SERVICE_FAILED_AFTER_DISPATCH_HINT,
 )
 from ha_mcp.tools.tools_service import ServiceTools
 
+from ._switched_states import set_up_call_action
 from ._tool_errors import error_of
 
 
@@ -76,6 +77,11 @@ class Counter:
         return None
 
 
+@pytest.fixture(autouse=True)
+async def _call_action(hass: HomeAssistant) -> None:
+    await set_up_call_action(hass)
+
+
 @pytest.fixture
 def counter(hass: HomeAssistant) -> Counter:
     return Counter(hass)
@@ -86,38 +92,13 @@ def _may_have_run_hints(exc: pytest.ExceptionInfo[ToolError]) -> list[str]:
     return [hint for hint in suggestions if RESPONSE_CALL_FAILED_HINT in hint]
 
 
-def _rejected(resp: dict[str, object]) -> None:
-    """The call ran; Core's refusal of the response is reported as such."""
-    assert resp["success"] is True
-    assert resp["service_response"] is None
-    error = resp["response_error"]
-    assert isinstance(error, dict)
-    assert error["translation_key"] == "service_reponse_invalid"
-
-
-async def test_a_confirmed_call_whose_response_core_rejects_ran_once_and_says_so(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, counter: Counter
-) -> None:
-    """Through the component: its frame ran the service, so it is not sent again."""
-    resp = await ServiceTools(
-        component_core_client, DeviceControlTools(component_core_client)
-    ).ha_call_service(
-        domain="test", service="turn_on", entity_id="test.a", return_response=True
-    )
-
-    _rejected(resp)
-    state = hass.states.get("test.a")
-    assert state is not None and state.state == "on"
-    assert counter.calls == 1
-
-
 async def test_without_the_component_a_rejected_response_is_not_called_again(
     hass: HomeAssistant, core_client: HomeAssistantClient, counter: Counter
 ) -> None:
     with pytest.raises(ToolError) as exc:
-        await ServiceTools(
-            core_client, DeviceControlTools(core_client)
-        ).ha_call_service(domain="counter", service="bump", return_response=True)
+        await ServiceTools(core_client).ha_call_service(
+            domain="counter", service="bump", return_response=True
+        )
 
     (hint,) = _may_have_run_hints(exc)
     assert COMPONENT_INSTALL_HINT in hint
@@ -126,18 +107,18 @@ async def test_without_the_component_a_rejected_response_is_not_called_again(
     assert counter.calls == 1
 
 
-@pytest.mark.parametrize("service", ["fail", "crash", "invalid"])
-async def test_a_response_call_that_fails_after_it_ran_is_not_sent_again(
+@pytest.mark.parametrize("service", ["bump", "fail", "crash", "invalid"])
+async def test_a_call_that_fails_after_it_ran_says_so_and_is_not_sent_again(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     counter: Counter,
     service: str,
 ) -> None:
-    """The component dispatched it, so the error is reported, not re-posted."""
+    """``bump`` returns no response, which Core rejects; the others raise."""
     with pytest.raises(ToolError) as exc:
-        await ServiceTools(
-            component_core_client, DeviceControlTools(component_core_client)
-        ).ha_call_service(domain="counter", service=service, return_response=True)
+        await ServiceTools(component_core_client).ha_call_service(
+            domain="counter", service=service
+        )
 
     assert counter.calls == 1
     state = hass.states.get("sensor.count")
@@ -163,9 +144,7 @@ async def test_a_failed_response_call_does_not_wait_for_its_target_to_change(
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 1.0)
 
     with pytest.raises(ToolError) as exc:
-        await ServiceTools(
-            component_core_client, DeviceControlTools(component_core_client)
-        ).ha_call_service(
+        await ServiceTools(component_core_client).ha_call_service(
             domain="test", service="toggle", entity_id="test.a", return_response=True
         )
 
@@ -192,13 +171,13 @@ async def test_a_response_call_core_refuses_by_schema_stays_a_validation_error(
     )
 
     with pytest.raises(ToolError) as exc:
-        await ServiceTools(
-            component_core_client, DeviceControlTools(component_core_client)
-        ).ha_call_service(domain="counter", service="strict", return_response=True)
+        await ServiceTools(component_core_client).ha_call_service(
+            domain="counter", service="strict", return_response=True
+        )
 
-    assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert error_of(exc)["code"] == "VALIDATION_FAILED"
     assert calls == []
-    assert _may_have_run_hints(exc) == []
+    assert SERVICE_FAILED_AFTER_DISPATCH_HINT not in str(exc.value)
 
 
 async def test_a_rejected_response_inside_the_service_is_its_failure(
@@ -224,9 +203,9 @@ async def test_a_rejected_response_inside_the_service_is_its_failure(
         )
 
     with pytest.raises(ToolError) as exc:
-        await ServiceTools(
-            component_core_client, DeviceControlTools(component_core_client)
-        ).ha_call_service(domain="counter", service="outer", return_response=True)
+        await ServiceTools(component_core_client).ha_call_service(
+            domain="counter", service="outer", return_response=True
+        )
 
     assert finished == []
     assert SERVICE_FAILED_AFTER_DISPATCH_HINT in error_of(exc)["suggestions"]

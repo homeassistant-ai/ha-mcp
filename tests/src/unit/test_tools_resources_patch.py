@@ -47,18 +47,17 @@ def _legacy_url(content: str) -> str:
 
 
 async def _rows(client: HomeAssistantClient) -> list[dict[str, Any]]:
-    reply = await client.send_websocket_message({"type": "lovelace/resources"})
-    assert reply["success"] is True, reply
-    rows: list[dict[str, Any]] = reply["result"]
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": "lovelace/resources"}
+    )
     return rows
 
 
 async def _create(client: HomeAssistantClient, res_type: str, url: str) -> str:
-    reply = await client.send_websocket_message(
+    row = await client.run_ws_command(
         {"type": "lovelace/resources/create", "res_type": res_type, "url": url}
     )
-    assert reply["success"] is True, reply
-    resource_id: str = reply["result"]["id"]
+    resource_id: str = row["id"]
     return resource_id
 
 
@@ -329,10 +328,9 @@ class TestPatchRefusals:
                 )
             )
             await asyncio.wait_for(held.arrived.wait(), timeout=10)
-            reply = await core_client.send_websocket_message(
+            await core_client.run_ws_command(
                 {"type": "lovelace/resources/delete", "resource_id": resource_id}
             )
-            assert reply["success"] is True, reply
             held.release.set()
             with pytest.raises(ToolError) as exc_info:
                 await asyncio.wait_for(patch, timeout=60)
@@ -412,7 +410,7 @@ class TestWriteSerialization:
         resource_id = await _create_inline(core_client, CARD)
         path = await auto_backup.maybe_snapshot("dashboard_resource", resource_id)
         assert path is not None
-        reply = await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {
                 "type": "lovelace/resources/update",
                 "resource_id": resource_id,
@@ -420,7 +418,6 @@ class TestWriteSerialization:
                 "url": "/local/moved.js",
             }
         )
-        assert reply["success"] is True, reply
 
         async with held_command(hass, "lovelace/resources/update") as held:
             async with resource_write_lock(resource_id):

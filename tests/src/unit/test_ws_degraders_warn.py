@@ -37,7 +37,6 @@ from ha_mcp.tools.config_write_helpers import (
     fetch_entity_category,
     fetch_registry_entry,
 )
-from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 from ha_mcp.tools.tools_search import SearchTools
@@ -360,7 +359,7 @@ async def test_ws_command_without_an_answer_is_a_structured_unverified_error(
     one the tool knows as a read, so the outcome is unverified."""
     assert await async_setup_component(hass, "repairs", {})
     socket = await pooled_socket(core_client)
-    tools = ServiceTools(core_client, DeviceControlTools(core_client))
+    tools = ServiceTools(core_client)
 
     with (
         dropped_on(hass, "repairs/list_issues", socket),

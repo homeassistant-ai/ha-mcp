@@ -3919,76 +3919,6 @@
     "source_file": "tools_search.py"
   },
   {
-    "name": "ha_bulk_control",
-    "title": "Bulk Control",
-    "description": "Manage explicit operations or one deterministic structural bulk action.\n\nWhen NOT to use: use ``ha_call_service`` for service-specific payloads or\nbackend-native group targeting, and ``ha_search`` for fuzzy name discovery.\n\n**Operations mode** (``operations``, no ``selector``): put every target in\nthis one call. Parallel execution is the default, and invalid items are\nreported without aborting valid operations in the same batch — but a batch\nin which every item fails validation dispatches nothing and fails the call.\nA batch that targets a group/aggregate entity together with one or more of\nits own individual members also fails closed (nothing dispatched): Home\nAssistant applies the action to every member when the group is targeted\nregardless of what else is listed, so a member row cannot exclude that\nmember from the group's own action. Use selector mode with\n``exclude_entity_ids`` when a group action must exclude specific members.\n\n**Selector mode** (``selector`` + ``action``): use exact area or floor IDs\nwhen exclusions must be applied after recursively expanding generic\naggregate membership. Resolves a frozen visible leaf set before dispatch;\nit is not transactional, so Home Assistant may still report per-leaf\nfailures. A selector resolving to more than 100 entities fails closed\ninstead of dispatching a partial/oversized batch — narrow it (a more\nspecific area/floor, or add ``exclude_entity_ids``) and retry. Set\n``dry_run`` to preview the resolved set without changing state.",
-    "inputSchema": {
-      "properties": {
-        "operations": {
-          "type": "list[SkipValidation[BulkControlOperation]]",
-          "description": "Explicit entity operations. Each item requires exact entity_id and action. Use action='off', not service='turn_off'."
-        },
-        "parallel": {
-          "type": "bool",
-          "description": "Dispatch operations concurrently (default) or one at a time when False.",
-          "default": true
-        },
-        "selector": {
-          "type": "SkipValidation[BulkControlSelector] | None",
-          "description": "Optional exact structural scope using domain plus area_ids and/or floor_ids, with optional exclude_entity_ids.",
-          "default": null
-        },
-        "action": {
-          "type": "str | None",
-          "description": "One device action applied to every resolved leaf.",
-          "default": null
-        },
-        "parameters": {
-          "type": "dict[str, Any] | None",
-          "description": "Optional action parameters for selector mode.",
-          "default": null
-        },
-        "timeout_seconds": {
-          "type": "float | None",
-          "constraints": {
-            "ge": 0,
-            "le": 60,
-            "allow_inf_nan": false,
-            "strict": true
-          },
-          "description": "Selector mode only: confirmation wait in seconds for every resolved entity. In operations mode set timeout_seconds on each operation instead; a top-level value is rejected in operations mode.",
-          "default": null
-        },
-        "validate_first": {
-          "type": "bool",
-          "constraints": {
-            "strict": true
-          },
-          "description": "Selector mode only: report ENTITY_NOT_FOUND for a target that does not exist. In operations mode set validate_first on each operation instead; a top-level False is rejected in operations mode.",
-          "default": true
-        },
-        "dry_run": {
-          "type": "bool",
-          "constraints": {
-            "strict": true
-          },
-          "description": "Selector mode only; True is rejected in operations mode.",
-          "default": false
-        }
-      }
-    },
-    "annotations": {
-      "readOnlyHint": false,
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "openWorldHint": false
-    },
-    "tags": [
-      "Service & Device Control"
-    ],
-    "source_file": "tools_service.py"
-  },
-  {
     "name": "ha_call_event",
     "title": "Call Event",
     "description": "Execute a custom event on the Home Assistant event bus.\n\nWhen NOT to use: for controlling entities (lights, switches, climate) — use\nha_call_service instead. To run an automation now, use\nha_config_set_automation(entity_id=..., run_actions=True).\n\nUse this to publish custom event types consumed by event-triggered automations,\nNode-RED flows, or custom integrations that subscribe to specific event types.\n\nCaveats: Events are fire-and-forget; a successful dispatch reports the\nbus accepted the event and how many listeners were registered for it,\nnot that any of them acted. A timeout means dispatch is unconfirmed.\nlistener_count covers the exact event type; wildcard_listener_count\ncovers match-all listeners (the recorder is one, and it only stores the\nevent). The counts come from the component's dispatch reply when it\nserves the fire, otherwise from a GET /api/events lookup taken before\ndispatch; a route that cannot report them omits both fields.\n\nThe response carries the event's context_id (and context) when Home\nAssistant reports it. An automation triggered by this event records that\nid as the parent_id of its run's context, so looking up that automation\ntrace proves whether a listener acted — which the counts cannot show,\nbecause an event trigger that filters on event_data still registers as a\nlistener when the payload does not match.\n\nEvents fire in-process through the ha_mcp_tools component when it is\ninstalled, otherwise over Home Assistant's own WebSocket fire_event\ncommand; both carry the event type in the message body, so any type Core\naccepts fires as written and Core's rejection comes back as the error\ntext (for example its 64-character event-type limit). state_changed\nalone keeps the REST route, because only that route rebuilds its\nold_state/new_state payloads into State objects; there event_type must\nbe a plain name with no / \\ ? # or % characters.",
@@ -4022,53 +3952,58 @@
   {
     "name": "ha_call_service",
     "title": "Call Service",
-    "description": "Call any Home Assistant service or WebSocket command: the catch-all escape hatch.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nWhen to use: a service no dedicated tool covers. Services follow the\npattern domain.service (e.g., light.turn_on, climate.set_temperature);\nha_list_services lists them with their fields.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n\nResult compaction (default ON): ``result`` is trimmed to the targeted\nentity's record (drops parent-group propagation) and stripped of\n``context`` / ``last_*`` metadata and heavy attribute lists\n(``effect_list``, ``hue_scenes``).\n\nFor detailed service documentation, use ha_get_skill_guide.\n\n**WebSocket command escape hatch (advanced):**\nSome Home Assistant operations are WebSocket-only commands, not\nregistered services. Pass ``ws_command`` (instead of domain/service) to\nsend one no dedicated tool covers, with its parameters in ``data``:\nha_call_service(ws_command=\"<command type>\", data={...}).\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
+    "description": "Call any Home Assistant service or WebSocket command: the catch-all escape hatch.\n\nWhen NOT to use: a dedicated tool that covers the job. It validates the\nrequest, reports the outcome in its own terms, and stays available where\na security policy gates this tool. For example: turn an automation on or\noff or run it now with ha_config_set_automation (enabled / run_actions);\nstart or stop a script, or run actions, with ha_config_set_script (run /\nrun_sequence); activate a scene with ha_config_set_scene (activate);\nmanage apps (add-ons) with ha_manage_app; handle updates and Repairs\nissues with ha_manage_updates; set an integration's log level with\nha_set_integration (log_level).\n\nWhen to use: a service no dedicated tool covers. ha_list_services lists\nthe services with their targets and fields. One call acts on many devices\nat once through target. ws_command reaches the operations Home Assistant\noffers only as WebSocket commands.\n\nEXAMPLES:\n- ha_call_service(\"light\", \"turn_on\", entity_id=\"light.living_room\")\n- ha_call_service(\"climate\", \"set_temperature\", entity_id=\"climate.thermostat\", data={\"temperature\": 22})\n- ha_call_service(\"light\", \"turn_off\", target={\"floor_id\": \"upstairs\", \"exclude\": {\"entity_id\": \"light.nursery\"}})\n- ha_call_service(ws_command=\"<command type>\", data={...})\n\n``result`` lists the targeted entities' states after the call, changed\nor not, and without a target the states the call changed. Heavy\nattribute lists are left out.\n\nUnavailable in Read Only Mode, including read-like services and WebSocket\ncommands. Use dedicated read tools while that mode is enabled.",
     "inputSchema": {
       "properties": {
         "domain": {
           "type": "str | None",
-          "description": "Service domain (e.g. 'light', 'climate', 'automation'). Required for a service call.",
+          "description": "Service domain, e.g. 'light', 'climate' or 'automation'. Required for a service call.",
           "default": null
         },
         "service": {
           "type": "str | None",
-          "description": "Service name within domain (e.g. 'turn_on', 'set_temperature', 'trigger'). Required for a service call.",
+          "description": "Service name within the domain, e.g. 'turn_on' or 'set_temperature'. Required for a service call.",
           "default": null
         },
         "entity_id": {
           "type": "str | None",
-          "description": "Entity ID(s) the service call targets — one ID ('light.living_room') or several comma-separated ('light.a,light.b'). Optional for services that don't target a specific entity.",
+          "description": "Entity ID(s) the call targets: one, or several comma-separated ('light.a,light.b'). Short for target.entity_id.",
           "default": null
         },
         "data": {
           "type": "dict[str, Any] | None",
-          "description": "Extra service-call parameters beyond entity_id (e.g. {'temperature': 22} for climate.set_temperature). Also carries the raw command payload when ws_command is set, without 'type', 'id' and keys starting with '_'. If entity_id is also present in data, the entity_id parameter wins.",
+          "description": "The service's own fields, e.g. {'temperature': 22}. With the ha_mcp_tools component, templates in it are rendered, as in a script action. With ws_command, the command's own fields, without 'type', 'id' and keys starting with '_'.",
+          "default": null
+        },
+        "target": {
+          "type": "dict[str, Any] | None",
+          "description": "Home Assistant's target block as in a script action, e.g. {'area_id': 'kitchen', 'exclude': {'entity_id': 'light.sink'}}. Needs the ha_mcp_tools component. ws_command='extract_from_target' with data={'target': {...}} lists what a target reaches without acting.",
           "default": null
         },
         "return_response": {
           "type": "bool",
-          "description": "If True, the service's response data is returned once, as the top-level 'service_response' key — never nested inside 'result'. With the ha_mcp_tools component, a response Home Assistant rejects after the service ran still succeeds, with 'response_error' and a warning not to call it again.",
+          "description": "Only without the ha_mcp_tools component: ask for the service's response data. With the component it always comes back, as service_response.",
           "default": false
         },
         "wait": {
           "type": "bool",
-          "description": "If True (default), wait for the entity state to change before returning. Applies only to state-changing services called with a single entity_id. A comma-separated multi-target does not get confirmed by this: without return_response it falls through to a legacy path that polls for the literal composite entity_id and times out after 10s. Set wait=False for multi-target calls.",
+          "description": "Wait up to 10 seconds for the targeted entities to report the change (default). Applies to the common on/off, open/close, lock, set and media services; with the ha_mcp_tools component, entities that did not report are listed in unconfirmed.",
           "default": true
         },
         "verbose": {
           "type": "bool",
-          "description": "Return HA's raw changed-state records unchanged. With return_response=True the response data still surfaces once as the top-level service_response key, never nested in result. Large for nested-group targets — prefer result_fields / result_attribute_keys.",
+          "description": "Return every changed state in 'result' in full. Large for nested groups; prefer result_fields / result_attribute_keys.",
           "default": false
         },
         "result_fields": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each record in 'result' to only these top-level keys (e.g. ['entity_id', 'state']). Setting this DISABLES default compaction — no entity-id filter, no metadata strip — and applies the explicit projection instead."
+          "description": "Keep only these top-level keys of each state in 'result' (e.g. ['entity_id', 'state']), in place of the default compaction."
         },
         "result_attribute_keys": {
           "type": "str | list[str] | None",
           "default": null,
-          "description": "Project each record's 'attributes' dict to only these keys (e.g. ['brightness', 'rgb_color']). Setting this DISABLES default compaction. Requires 'attributes' to be present in result_fields (or result_fields=None)."
+          "description": "Keep only these keys of each state's 'attributes' (e.g. ['brightness', 'rgb_color']), in place of the default compaction."
         },
         "ws_command": {
           "type": "str | None",
@@ -4081,41 +4016,6 @@
       "readOnlyHint": false,
       "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false
-    },
-    "tags": [
-      "Service & Device Control"
-    ],
-    "source_file": "tools_service.py"
-  },
-  {
-    "name": "ha_get_operation_status",
-    "title": "Get Operation Status",
-    "description": "Get the status of one or more device operations with real-time WebSocket verification.\n\nBulk checks poll all operations concurrently under one shared\ntimeout_seconds window and report per-item failures inside\ndetailed_results instead of aborting the batch.\n\nUse this to track the operation_ids that ha_bulk_control returns.\nFor current entity states, use ha_get_state instead.",
-    "inputSchema": {
-      "properties": {
-        "operation_id": {
-          "type": "str | list[str]",
-          "description": "Single operation ID, or a list of IDs for a bulk status check."
-        },
-        "timeout_seconds": {
-          "type": "float",
-          "constraints": {
-            "ge": 0,
-            "allow_inf_nan": false
-          },
-          "description": "Seconds to wait for a pending operation to finish before returning its status. 0 returns the current status at once.",
-          "default": 8
-        }
-      },
-      "required": [
-        "operation_id"
-      ]
-    },
-    "annotations": {
-      "readOnlyHint": true,
-      "destructiveHint": false,
-      "idempotentHint": true,
       "openWorldHint": false
     },
     "tags": [

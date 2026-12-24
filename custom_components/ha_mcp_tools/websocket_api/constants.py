@@ -8,7 +8,6 @@ from ..oauth_redirect_allowlist import MAX_OAUTH_CALLBACK_LENGTH, MAX_OAUTH_CALL
 
 __all__ = [
     "ALL_SEARCH_TYPES",
-    "CALL_SERVICE_DEFAULT_TIMEOUT",
     "CALL_SERVICE_MAX_TIMEOUT",
     "CONFIG_SEARCH_TYPES",
     "DEFAULT_LIMIT",
@@ -50,13 +49,7 @@ LIMITS = {"max_results": MAX_RESULTS, "max_body_bytes": MAX_BODY_BYTES}
 DEFAULT_LIMIT = 10
 
 
-# ``call_service`` confirmation-wait bounds. The default mirrors the legacy
-# ``ha_call_service`` 10s subscribe-and-sample window; the cap bounds a
-# caller-supplied ``timeout`` (schema ``vol.Range``) so a single write frame can
-# never park the WS connection for longer than this. ``blocking=True`` only means
-# HA finished DISPATCHING — a mesh device (Zigbee/Z-Wave) may still be settling —
-# so the wait is bounded and its expiry is ``partial``, never a failure (D4).
-CALL_SERVICE_DEFAULT_TIMEOUT = 10.0
+# How long ``call_action`` may wait for its targets to report.
 CALL_SERVICE_MAX_TIMEOUT = 60.0
 
 

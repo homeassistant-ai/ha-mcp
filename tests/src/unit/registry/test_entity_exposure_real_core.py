@@ -360,10 +360,10 @@ async def test_expose_to_after_another_write_returns_the_entry_after_both(
     assert applied(written, device)
     assert written.options["conversation"]["should_expose"] is True
     assert types[-2:] == ["homeassistant/expose_entity", "config/entity_registry/get"]
-    core = await core_client.send_websocket_message(
+    core = await core_client.run_ws_command(
         {"type": "config/entity_registry/get", "entity_id": entry.entity_id}
     )
-    assert result["entity_entry"] == core["result"]
+    assert result["entity_entry"] == core
 
 
 async def test_bulk_expose_to_writes_once_per_value_for_all_ids(

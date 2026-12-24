@@ -193,8 +193,9 @@ async def test_a_statistics_maintenance_command_runs_cores_job(
 
 
 async def _system_log(client: HomeAssistantClient) -> list[dict[str, Any]]:
-    reply = await client.send_websocket_message({"type": "system_log/list"})
-    entries: list[dict[str, Any]] = reply["result"]
+    entries: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": "system_log/list"}
+    )
     return entries
 
 
@@ -446,9 +447,7 @@ async def test_a_purge_returns_the_recorders_oldest_state(
     oldest = recorder_mock.states_manager.oldest_ts
     assert oldest is not None and oldest > old
     assert result["recorder"] == {
-        **(await component_client.send_websocket_message({"type": "recorder/info"}))[
-            "result"
-        ],
+        **await component_client.run_ws_command({"type": "recorder/info"}),
         "enabled": True,
         "purge_keep_days": recorder_mock.keep_days,
         "auto_purge": recorder_mock.auto_purge,
