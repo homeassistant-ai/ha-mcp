@@ -40,6 +40,7 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
+from ha_mcp import backup_ha_io
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import auto_backup
@@ -588,6 +589,35 @@ async def test_a_create_whose_answer_is_lost_is_not_repeated(
 
     ((kept, _),) = _planes(hass).items()
     assert lost.value.outcome["apply_status"] == "unknown"
+    assert lost.value.outcome["entity_id"] == f"e1/{kept}"
+    assert again.value.outcome["reason"] == "already_recreated"
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_lost_create_is_not_repeated_when_its_data_cannot_be_read(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """The component stops answering once the subentry is there."""
+    _entry(hass, form="crashes_after_adding", s1=("Default name", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    _remove_s1(hass)
+    connect = backup_ha_io.get_connected_ws_client
+
+    async def lost_once_added(*args: Any, **kwargs: Any) -> Any:
+        if _planes(hass):
+            raise ConnectionError("connection lost")
+        return await connect(*args, **kwargs)
+
+    with (
+        patch.object(backup_ha_io, "get_connected_ws_client", lost_once_added),
+        pytest.raises(bm.BackupRestoreError) as lost,
+    ):
+        await manager.restore_snapshot(name)
+    with pytest.raises(bm.BackupRestoreError) as again:
+        await manager.restore_snapshot(name)
+
+    ((kept, _),) = _planes(hass).items()
     assert lost.value.outcome["entity_id"] == f"e1/{kept}"
     assert again.value.outcome["reason"] == "already_recreated"
 

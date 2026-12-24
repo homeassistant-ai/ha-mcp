@@ -265,12 +265,13 @@ async def _holds_snapshot(
     client: Any, target: str, snapshot: dict[str, Any], data: dict[str, Any]
 ) -> bool:
     """Whether the subentry found after a failed create is the snapshot's, not
-    one somebody added meanwhile."""
+    one somebody added meanwhile. One that cannot be read counts as the
+    snapshot's: disowning it would let the next restore add a second copy."""
     try:
         row = await _fetch_config_subentry(client, target)
     except _CAPTURE_TRANSIENT_ERRORS as err:
         log_flow_failure("subentry_recreation", err)
-        return False
+        return True
     return (
         row is not None
         and row["subentry_type"] == snapshot["subentry_type"]
