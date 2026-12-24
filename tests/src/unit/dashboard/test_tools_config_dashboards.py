@@ -14,7 +14,6 @@ Core stores a dashboard under an id slugified from its url_path
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -276,12 +275,12 @@ class TestDeleteDashboard:
         assert "resolved-path" not in await _listed_url_paths(core_client)
 
     @pytest.mark.usefixtures("lovelace")
-    async def test_unresolvable_url_path_raises_resource_not_found(
+    async def test_an_identifier_core_lists_nothing_under_gets_cores_not_found(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """No registry match: the canonical RESOURCE_NOT_FOUND shape with
-        top-level ``action`` and ``url_path`` matching the idempotent
-        already-deleted success branch, naming the dashboards that exist."""
+        """No registry match: the delete still goes to Core, and its own
+        ``not_found`` answer comes back, where the tool used to answer for it
+        without asking."""
         await _create_dashboard(core_client, "real-dash")
 
         with pytest.raises(ToolError) as exc_info:
@@ -292,8 +291,10 @@ class TestDeleteDashboard:
         body = error_body(exc_info)
         assert body["success"] is False
         assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-        assert "ghost-dash" in body["error"]["message"]
-        assert "real-dash" in json.dumps(body)
+        assert body["ha_error_code"] == "not_found"
+        assert body["error"]["message"] == (
+            "Failed to delete dashboard: Unable to find dashboard_id ghost-dash"
+        )
         assert body["action"] == "delete"
         assert body["url_path"] == "ghost-dash"
         # The pre-#1300 hard-coded resource_type / identifier are dropped —
@@ -330,12 +331,12 @@ class TestDeleteDashboard:
         assert "lovelace/dashboards/delete" not in _sent_types(spy)
 
     @pytest.mark.usefixtures("lovelace")
-    async def test_already_deleted_returns_idempotent_success_shape(
+    async def test_a_dashboard_deleted_meanwhile_gets_cores_not_found(
         self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Another client deletes the dashboard between the registry read and
-        the delete: Core's ``not_found`` reply is the idempotent success shape,
-        with the ``action`` + ``url_path`` keys the 404 path mirrors."""
+        the delete: Core's ``not_found`` answer is passed on, not reported as
+        a delete this call made."""
         await _create_dashboard(core_client, "stale-dash")
         real_fetch = tools_config_dashboards.fetch_dashboards_list
 
@@ -355,21 +356,22 @@ class TestDeleteDashboard:
             fetch_then_deleted_elsewhere,
         )
 
-        result = await DashboardConfigTools(core_client).ha_config_delete_dashboard(
-            url_path="stale-dash"
-        )
+        with pytest.raises(ToolError) as exc_info:
+            await DashboardConfigTools(core_client).ha_config_delete_dashboard(
+                url_path="stale-dash"
+            )
 
-        assert result["success"] is True
-        assert result["action"] == "delete"
-        assert result["url_path"] == "stale-dash"
-        assert "resource_type" not in result
-        assert "identifier" not in result
+        body = error_body(exc_info)
+        assert body["ha_error_code"] == "not_found"
+        assert body["error"]["message"] == (
+            "Failed to delete dashboard: Unable to find dashboard_id stale_dash"
+        )
 
     @pytest.mark.usefixtures("lovelace")
     async def test_not_found_text_without_core_code_is_a_failure(
         self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Only Core's ``not_found`` code means already deleted, not message text."""
+        """Core's code decides what a refusal is, not its message text."""
         await _create_dashboard(core_client, "stale-dash")
         # Core fails to remove the dashboard's storage file.
         monkeypatch.setattr(

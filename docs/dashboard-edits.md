@@ -40,8 +40,9 @@ An existing dashboard with no saved config still rejects a supplied hash.
 A stale hash rejects the configuration change. Read the dashboard again before
 retrying. A patch that changes nothing does not save or emit a dashboard update.
 
-Patch requests cannot include sidebar metadata (`title`, `icon`, `require_admin`,
-`show_in_sidebar`); the tool rejects that combination before editing the dashboard.
+`patch` and `python_transform` requests cannot include dashboard metadata (`title`,
+`icon`, `require_admin`, `show_in_sidebar`, `set_default`); the tool rejects that
+combination before editing the dashboard.
 Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 `config`, or `python_transform`.
 
@@ -88,4 +89,7 @@ the config outcome is unknown. Read the dashboard before retrying either part.
 
 A successful API save does not guarantee durable disk storage: Core logs
 some persistence errors.
-YAML dashboards and conversion away from a strategy dashboard remain protected.
+YAML dashboards remain protected. An edit that drops a strategy dashboard's
+strategy is Home Assistant's "Take control": the first call is refused with the
+notice Home Assistant shows for it, and `take_control=True` confirms it once
+the user accepts. It needs the `ha_mcp_tools` component.

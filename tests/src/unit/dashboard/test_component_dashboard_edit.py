@@ -15,9 +15,11 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import hass_frontend
 import pytest
 from homeassistant.components.lovelace import LOVELACE_DATA
 from homeassistant.components.lovelace.dashboard import LovelaceYAML
@@ -310,7 +312,35 @@ async def test_a_strategy_dashboard_is_not_converted_to_a_custom_one(
     assert result["success"] is keep_strategy
     if not keep_strategy:
         assert result["error"]["code"] == "strategy_conversion"
+        # The texts of the installed frontend's "Take control" dialog.
+        texts = await hass.async_add_executor_job(_save_config_texts)
+        assert result["error"]["message"] == f"{texts['para']} {texts['para_sure']}"
         assert await _stored(component_ws) == original
+
+
+def _save_config_texts() -> dict[str, str]:
+    folder = Path(hass_frontend.where()) / "static/translations/lovelace"
+    # Not the regional variants, such as ``en-GB-<hash>.json``.
+    [path] = folder.glob("en-[0-9a-f]*.json")
+    prefix = "ui.panel.lovelace.editor.save_config."
+    return {
+        key.removeprefix(prefix): text
+        for key, text in json.loads(path.read_text("utf-8")).items()
+        if key.startswith(prefix)
+    }
+
+
+async def test_take_control_replaces_a_strategy_with_the_users_config(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    await _dashboard(hass, component_ws, {"strategy": {"type": "original-states"}})
+
+    result = await _edit(
+        hass, {"url_path": URL, "config": {"views": []}, "take_control": True}
+    )
+
+    assert result["success"] is True
+    assert await _stored(component_ws) == {"views": []}
 
 
 async def test_a_patch_cannot_remove_the_strategy(

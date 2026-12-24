@@ -332,7 +332,8 @@ class TestSetDashboardListCallDedup:
         self, core_client: HomeAssistantClient
     ) -> None:
         """A hyphenless identifier matching nothing: the pre-resolver's list
-        serves the existence check, and the create goes to Core."""
+        serves the existence check, Core's panels say it is no built-in
+        dashboard, and the create goes to Core."""
         await _create(core_client, "other-dash")
 
         with sent_messages(core_client) as spy:
@@ -342,6 +343,7 @@ class TestSetDashboardListCallDedup:
 
         assert sent_types(spy) == [
             "lovelace/dashboards/list",
+            "get_panels",
             "lovelace/dashboards/create",
         ]
 
@@ -591,7 +593,8 @@ class TestSetDashboardUrlPathCreationContract:
         )
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "cannot be converted" in body["error"]["message"]
+        # Without the component the notice cannot be read: the write names it.
+        assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert "Take Control" in body["error"]["suggestion"]
         assert (await _stored(core_client, "map"))["result"] == _STRATEGY
 
@@ -645,7 +648,7 @@ class TestSetDashboardUrlPathCreationContract:
         )
 
         assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "cannot be converted" in body["error"]["message"]
+        assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert body["action"] == "python_transform"
         assert (await _stored(core_client, "map"))["result"] == _STRATEGY
 
