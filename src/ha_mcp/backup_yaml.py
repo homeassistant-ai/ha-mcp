@@ -39,10 +39,9 @@ async def _fetch_yaml(client: Any, entity_id: str) -> Any:
     """Read the current YAML subtree for a ``{file}::{yaml_path}`` target.
 
     Delegates the round-trip subtree extraction to the ha_mcp_tools
-    ``read_file`` service (its ``yaml_path`` param): the component carries
-    ``ruamel`` (a manifest requirement, so comments and HA tags like
-    ``!secret`` / ``!include`` survive), whereas the MCP server's runtime
-    does not. Returns the subtree text, or None when the file or key is
+    ``read_file`` service (its ``yaml_path`` param): the component bundles
+    ``ruamel`` (so comments and HA tags like ``!secret`` / ``!include``
+    survive), whereas the MCP server's runtime does not. Returns the subtree text, or None when the file or key is
     absent (new-key write — nothing to snapshot). A non-not-found read
     failure raises so the capture pipeline logs it at WARNING rather than
     silently producing no backup (the mandatory gate let this write through

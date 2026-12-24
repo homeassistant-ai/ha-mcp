@@ -526,15 +526,17 @@ async def test_a_deleted_twin_is_created_again_beside_the_identical_one(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
     """Core allows two identical subentries: the one still there is no sign
-    that the deleted one was restored."""
+    that the deleted one was restored, but the user is told of it."""
     _entry(hass, s1=("Kitchen", PLANE), s2=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _remove_s1(hass)
 
-    await manager.restore_snapshot(name)
+    result = await manager.restore_snapshot(name)
 
     assert list(_planes(hass).values()) == [("Kitchen", PLANE)] * 2
+    (warning,) = result["result"]["warnings"]
+    assert warning.startswith("e1/s2 already held")
 
 
 @pytest.mark.usefixtures("planes")

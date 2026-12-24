@@ -510,7 +510,8 @@ def flow_helper_handler(helper: DomainHandler, helper_type: str) -> DomainHandle
         safety_target=None,
         live_target=None,
         probe_target=True,
-        # A repeated restore stops at the entity ids the first one gave back.
+        # A repeated restore needs no record: the entity ids the first one gave
+        # back are taken.
         recreate=lambda client, entry_id, config, _replacement: _recreate_flow_helper(
             client, entry_id, config, helper_type
         ),

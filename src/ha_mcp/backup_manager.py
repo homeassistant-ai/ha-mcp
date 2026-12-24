@@ -57,7 +57,7 @@ from contextlib import (
     nullcontext,
     suppress,
 )
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
@@ -459,6 +459,7 @@ class DomainHandler:
     domain: str
     fetch: FetchFn
     restore: RestoreFn
+    _: KW_ONLY
 
     # --- naming: which item an id means
     # The id a snapshot is filed under, for the one the caller gave.

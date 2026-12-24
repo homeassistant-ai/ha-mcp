@@ -309,19 +309,28 @@ async def _recreate_config_subentry(
     async def recreated_as(subentry_id: str) -> dict[str, Any]:
         """Record the new subentry; what the restore reports about it."""
         target = f"{entry_id}/{subentry_id}"
-        named = {
+        named: dict[str, Any] = {
             "restore_mode": "recreated",
             "entry_id": entry_id,
             "subentry_id": subentry_id,
             "entity_id": target,
         }
-        if await replacement.record(target):
-            return named
-        warning = (
-            f"{target} was created, but the backup folder could not record it: "
-            "restoring this backup again adds a second copy."
-        )
-        return {**named, "warnings": [warning]}
+        warnings = [
+            (
+                f"{entry_id}/{row['subentry_id']} already held this backup's data "
+                "and title. If an earlier restore created it, remove one of the two."
+            )
+            for row in found.siblings
+            if row.get("subentry_type") == snapshot["subentry_type"]
+            and json_equal(row.get("data"), data)
+            and row.get("title") == snapshot.get("title")
+        ]
+        if not await replacement.record(target):
+            warnings.append(
+                f"{target} was created, but the backup folder could not record it: "
+                "restoring this backup again adds a second copy."
+            )
+        return {**named, "warnings": warnings} if warnings else named
 
     try:
         result = await recreate_config_subentry(
