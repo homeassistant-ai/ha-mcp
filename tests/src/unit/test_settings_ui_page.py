@@ -34,6 +34,8 @@ _PANELS = (
     "entity-visibility",
     "accessibility",
 )
+# Several lines long at phone width.
+_SUMMARY = "Shows every word of a long tool summary on a phone. " * 4 + "The end."
 _PER_REQUEST_TOKENS = (
     "__HA_MCP_THEME_PREFS__",
     "__HA_MCP_I18N__",
@@ -205,7 +207,7 @@ class TestPolicyScopeNotice:
 
 
 class TestNarrowLayout:
-    """#3472: the toolbar and tab strip must stay within the viewport."""
+    """#3472, #3445: the page fits a phone and stays usable on it."""
 
     @staticmethod
     def _declarations(css: str, selector: str) -> dict[str, str]:
@@ -231,14 +233,16 @@ class TestNarrowLayout:
         return float(start.removesuffix("px")), float(end.removesuffix("px"))
 
     @pytest.fixture
-    def phone(self) -> Iterator[Page]:
+    def phone(self, request: pytest.FixtureRequest) -> Iterator[Page]:
         """The served page, script included, in Chromium at a 320px viewport.
 
-        In German: its longer theme option widens the page as soon as
-        ``.header-actions`` cannot shrink, which the English one does not.
+        In German unless a test names a language: its longer theme option
+        widens the page as soon as ``.header-actions`` cannot shrink, which the
+        English one does not.
         """
+        query = f"ha_lang={getattr(request, 'param', 'de')}".encode()
         page = render_settings_html(
-            Request({"type": "http", "headers": [], "query_string": b"ha_lang=de"})
+            Request({"type": "http", "headers": [], "query_string": query})
         )
         url = "http://settings.test/mcp/settings"
         try:
@@ -274,6 +278,34 @@ class TestNarrowLayout:
                 " - document.documentElement.clientWidth"
             )
         )
+
+    @staticmethod
+    def _open_tools(document: Page, *, llm_api: bool = False) -> None:
+        """Load the Tools tab with enough disabled tools to scroll, unfolded."""
+        document.route(
+            "**/api/settings/tools",
+            lambda route: route.fulfill(
+                json={
+                    "tools": [
+                        {
+                            "name": f"ha_made_up_{number}",
+                            "title": f"Made up {number}",
+                            "description": _SUMMARY,
+                            "primary_tag": "Search",
+                            "category": "read",
+                        }
+                        for number in range(20)
+                    ],
+                    "states": {
+                        f"ha_made_up_{number}": "disabled" for number in range(20)
+                    },
+                    "llm_api_available": llm_api,
+                }
+            ),
+        )
+        document.reload()
+        document.locator(".group-name").click()
+        document.locator(".tool").last.wait_for()
 
     def test_header_controls_stay_inside_a_phone_viewport(self, phone: Page) -> None:
         """The title and selects must not push the page sideways on a phone."""
@@ -317,6 +349,74 @@ class TestNarrowLayout:
 
         assert phone.locator(f"#panel-{panel}").is_visible()
         assert self._overflow(phone) <= 0
+
+    @pytest.mark.parametrize("panel", ["entity-visibility", "accessibility"])
+    def test_a_tab_introduction_is_not_cut_off(self, phone: Page, panel: str) -> None:
+        phone.locator(f"#tab-{panel}").click()
+
+        assert phone.locator(f"#panel-{panel} > .tool-desc").evaluate(
+            "(intro) => intro.scrollWidth <= intro.clientWidth"
+        )
+
+    @pytest.mark.parametrize("llm_api", [False, True])
+    @pytest.mark.parametrize("phone", ["de", "ar"], indirect=True)
+    def test_a_tool_row_is_a_card_on_a_phone(self, phone: Page, llm_api: bool) -> None:
+        """The whole summary, then every switch inside the row below it."""
+        self._open_tools(phone, llm_api=llm_api)
+        row = phone.locator(".tool").first
+        summary = row.locator(".tool-desc")
+
+        assert summary.inner_text() == _SUMMARY
+        assert summary.evaluate("(text) => text.scrollWidth <= text.clientWidth")
+        card, text = row.bounding_box(), summary.bounding_box()
+        assert card is not None
+        assert text is not None
+        groups = row.locator(".toggle-group").all()
+        assert len(groups) == (4 if llm_api else 3)
+        for group in groups:
+            box = group.bounding_box()
+            assert box is not None
+            assert box["y"] >= text["y"] + text["height"]
+            assert box["x"] >= card["x"]
+            assert box["x"] + box["width"] <= card["x"] + card["width"]
+        assert self._overflow(phone) <= 0
+
+    def test_a_disabled_switch_hides_its_checkbox(self, phone: Page) -> None:
+        self._open_tools(phone)
+        checkbox = phone.locator(".tool .switch input:disabled").first
+
+        assert checkbox.evaluate("(box) => getComputedStyle(box).opacity") == "0"
+
+    def test_the_tabs_stay_in_view_and_open_at_the_top(self, phone: Page) -> None:
+        """Far down a list the strip sits under the toolbar, above the rows."""
+        self._open_tools(phone)
+        phone.evaluate("scrollTo(0, 2000)")
+
+        assert phone.evaluate("scrollY") == 2000
+        # The strip covers the rows here: hit-testing finds a tab, not a row.
+        assert phone.evaluate(
+            "() => document.elementFromPoint(100, 80).matches('.tab')"
+            " && document.elementFromPoint(100, 20).closest('.header') !== null"
+        )
+
+        phone.locator("#themeToggle").focus()
+        assert phone.evaluate("scrollY") == 2000, "focus in the toolbar scrolled"
+
+        phone.locator("#tab-server").click()
+
+        assert phone.evaluate("scrollY") == 0
+
+    def test_a_jump_stops_below_the_tabs(self, phone: Page) -> None:
+        self._open_tools(phone)
+
+        row, strip = phone.evaluate("""() => {
+            const row = document.querySelectorAll('.tool')[9];
+            row.scrollIntoView({block: 'start'});
+            return [row.getBoundingClientRect().top,
+                document.querySelector('.tabs').getBoundingClientRect().bottom];
+        }""")
+
+        assert row >= strip
 
     def test_a_failed_restart_message_stays_inside_its_button(
         self, phone: Page

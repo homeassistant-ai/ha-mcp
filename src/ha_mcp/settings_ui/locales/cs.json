@@ -736,8 +736,7 @@
       "description": "Vytvořit nebo aktualizovat skupinu entit Home Assistant založenou na službě pomocí služby group.set."
     },
     "ha_config_set_helper": {
-      "title": "Vytvořit nebo aktualizovat pomocníka",
-      "description": "Vytvořte nebo aktualizujte pomocníky Home Assistant: typy úložišť, každý pomocník"
+      "title": "Vytvořit nebo aktualizovat pomocníka"
     },
     "ha_config_set_label": {
       "title": "Vytvořit nebo aktualizovat štítek",
@@ -812,8 +811,7 @@
       "description": "Získat přehled systému přátelský k AI s inteligentní kategorizací."
     },
     "ha_get_state": {
-      "title": "Získat stav entity",
-      "description": "Získat aktuální stav, stav a atributy jedné nebo více entit (světla, spínače, senzory, klima, žaluzie, zámky, fa"
+      "title": "Získat stav entity"
     },
     "ha_get_system_health": {
       "title": "Získat stav systému (vč. sítí ZHA / Z-Wave / Thread / Matter)",
@@ -868,8 +866,7 @@
       "description": "Spravovat záznamník v Home Assistant, jeho dlouhodobé statistiky a protokoly."
     },
     "ha_manage_pipeline": {
-      "title": "Správa Assist",
-      "description": "Správa služby Assist prostřednictvím příkazů WebSocket a služeb jejích integrací a volání nástrojů registru rozhraní LLM API"
+      "title": "Správa Assist"
     },
     "ha_manage_radio": {
       "title": "Spravovat rádia (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Spravovat témata frontend Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Spravovat aktualizace",
-      "description": "Správa aktualizací Home Assistant (list, get, refresh, install, skip, clear_skipped, set_channel) a problémů Repairs (ignore"
+      "title": "Spravovat aktualizace"
     },
     "ha_read_file": {
       "title": "Číst soubor",
@@ -928,8 +924,7 @@
       "description": "Provede restart Home Assistant."
     },
     "ha_search": {
-      "title": "Hledat",
-      "description": "Hledat entity (světla, senzory, vypínače, klima atd.) podle názvu, domény nebo oblasti — A uvnitř automatizace/skriptu/ů"
+      "title": "Hledat"
     },
     "ha_set_area_or_floor": {
       "title": "Vytvořit, aktualizovat nebo změnit uspořádání oblastí nebo pater",

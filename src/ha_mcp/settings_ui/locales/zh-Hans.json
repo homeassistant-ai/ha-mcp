@@ -767,8 +767,7 @@
       "description": "通过 group.set 服务创建或更新基于服务的 Home Assistant 实体分组。"
     },
     "ha_config_set_helper": {
-      "title": "创建或更新辅助实体",
-      "description": "创建或更新 Home Assistant 辅助元素：存储类型、每个辅助元素"
+      "title": "创建或更新辅助实体"
     },
     "ha_config_set_label": {
       "title": "创建或更新标签",
@@ -899,8 +898,7 @@
       "description": "管理 Home Assistant 的记录器、长期统计信息以及日志。"
     },
     "ha_manage_pipeline": {
-      "title": "管理语音助手",
-      "description": "通过集成自身的 WebSocket 命令和服务管理 Assist，并调用 LLM API 注册的工具"
+      "title": "管理语音助手"
     },
     "ha_manage_radio": {
       "title": "管理无线电（Z-Wave / Zigbee / Matter / Thread）",
@@ -915,8 +913,7 @@
       "description": "管理 Home Assistant 前端主题。"
     },
     "ha_manage_updates": {
-      "title": "管理更新",
-      "description": "Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore"
+      "title": "管理更新"
     },
     "ha_read_file": {
       "title": "读取文件",

@@ -767,8 +767,7 @@
       "description": "Erstelle oder aktualisiere eine dienstbasierte Home Assistant Entitätsgruppe über den Dienst group.set."
     },
     "ha_config_set_helper": {
-      "title": "Helfer erstellen/aktualisieren",
-      "description": "Home Assistant-Helfer erstellen oder aktualisieren: Speichertypen, jeder Helfer"
+      "title": "Helfer erstellen/aktualisieren"
     },
     "ha_config_set_label": {
       "title": "Label erstellen/aktualisieren",
@@ -899,8 +898,7 @@
       "description": "Den Home Assistant-Recorder, seine langfristigen Statistiken und seine Protokolle verwalten."
     },
     "ha_manage_pipeline": {
-      "title": "Assist verwalten",
-      "description": "Verwalte Assist über die WebSocket-Befehle und -Dienste der Integrationen und rufe die Tools des LLM-API-Registers auf"
+      "title": "Assist verwalten"
     },
     "ha_manage_radio": {
       "title": "Funknetzwerke verwalten",
@@ -915,8 +913,7 @@
       "description": "Verwaltet Home-Assistant-Oberflächen-Themes."
     },
     "ha_manage_updates": {
-      "title": "Updates verwalten",
-      "description": "Home Assistant-Updates verwalten (auflisten, abrufen, aktualisieren, installieren, überspringen, clear_skipped, set_channel) und Reparaturprobleme (ignore"
+      "title": "Updates verwalten"
     },
     "ha_read_file": {
       "title": "Datei lesen",

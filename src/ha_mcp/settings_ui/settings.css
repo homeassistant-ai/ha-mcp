@@ -203,6 +203,10 @@
     padding: 0 16px;
     overflow-x: auto;
     scrollbar-width: none;
+    position: sticky;
+    top: 56px;
+    z-index: 5;
+    background: var(--bg);
   }
   .tabs::-webkit-scrollbar { display: none; }
   .tab {
@@ -220,6 +224,10 @@
   .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
   .panel { display: none; padding-top: 24px; }
   .panel.active { display: block; }
+  /* A jump or a focus move must not leave its target under the toolbar and the
+     tab strip. Not scroll-padding on the page: focusing a control in those two
+     would then scroll it. */
+  .panel * { scroll-margin-top: 113px; }
 
   /* ── ALERTS (HA ha-alert) ────────────────────────────────────────────── */
   /* Faithful to ha-alert: a full background tinted to 12% of the type color,
@@ -352,7 +360,7 @@
 
   /* ── INDIVIDUAL TOOLS ────────────────────────────────────────────────── */
   .tool {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
     padding: 12px 16px; border-bottom: 1px solid var(--border);
     transition: background 0.1s;
   }
@@ -363,10 +371,7 @@
   .tool-info { flex: 1; min-width: 0; }
   .tool-name { font-size: 0.875rem; font-weight: 500; }
   .tool-meta { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
-  .tool-desc {
-    font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .tool-desc { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
 
   /* ── RIGHT TO LEFT ───────────────────────────────────────────────────── */
   /* The layout mirrors through logical properties; these are the rest. */
@@ -404,7 +409,8 @@
      an 18px thumb (3px inset) that travels 24px. Off = quiet gray fill +
      border + muted thumb; on = primary fill + white thumb. */
   .switch { position: relative; display: inline-block; width: var(--switch-w); height: var(--switch-h); }
-  .switch input[type="checkbox"] { opacity: 0; width: 0; height: 0; margin: 0; }
+  .switch input[type="checkbox"],
+  .switch input[type="checkbox"]:disabled { opacity: 0; width: 0; height: 0; margin: 0; }
   .slider {
     position: absolute; cursor: pointer;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -440,7 +446,7 @@
   /* Radio & checkbox — Material look (HA uses ha-radio / ha-checkbox). Native
      controls are restyled with appearance:none so they match the page instead
      of the browser default. The switch's hidden checkbox is excluded by the
-     higher-specificity .switch rule above. */
+     .switch rule above, which has to name :disabled to outrank the one below. */
   input[type="radio"],
   input[type="checkbox"] {
     appearance: none; -webkit-appearance: none;
@@ -1047,7 +1053,8 @@
 
     /* One control per line, aligned under its label + help. */
     .feature-row,
-    .adv-row {
+    .adv-row,
+    .tool {
       flex-direction: column;
       align-items: stretch;
       gap: 10px;
@@ -1056,6 +1063,7 @@
     .adv-control { width: 100%; justify-content: flex-start; }
     .adv-control input[type="text"],
     .adv-control select { width: 100%; }
+    .tool-toggles { flex-wrap: wrap; }
 
     /* Backups: stack the row body above its actions; drop the desktop indents. */
     .backup-row { flex-direction: column; align-items: stretch; }

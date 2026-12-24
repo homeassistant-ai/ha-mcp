@@ -899,8 +899,7 @@
       "description": "מנהל את רכיב recorder של Home Assistant, את הסטטיסטיקה לטווח ארוך ואת היומנים."
     },
     "ha_manage_pipeline": {
-      "title": "ניהול Assist",
-      "description": "ניהול Assist באמצעות פקודות WebSocket ושירותים של האינטגרציות שלו, והפעלת הכלים של רישום ה־LLM APIs"
+      "title": "ניהול Assist"
     },
     "ha_manage_radio": {
       "title": "ניהול תקשורת אלחוטית (Z-Wave / Zigbee / Matter / Thread)",

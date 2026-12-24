@@ -767,8 +767,7 @@
       "description": "group.set 서비스를 통해 서비스 기반 Home Assistant 엔티티 그룹을 만들거나 수정합니다."
     },
     "ha_config_set_helper": {
-      "title": "헬퍼 생성·수정",
-      "description": "Home Assistant 헬퍼 생성 또는 업데이트: 저장소 유형, 모든 헬퍼"
+      "title": "헬퍼 생성·수정"
     },
     "ha_config_set_label": {
       "title": "라벨 생성·수정",
@@ -899,8 +898,7 @@
       "description": "Home Assistant의 레코더, 장기 통계 및 로그를 관리합니다."
     },
     "ha_manage_pipeline": {
-      "title": "Assist 관리",
-      "description": "통합 생태계 자체의 WebSocket 명령 및 서비스를 통해 Assist를 관리하고 LLM API 레지스트리의 도구를 호출합니다."
+      "title": "Assist 관리"
     },
     "ha_manage_radio": {
       "title": "무선 통신 관리(Z-Wave / Zigbee / Matter / Thread)",
@@ -915,8 +913,7 @@
       "description": "Home Assistant 프런트엔드 테마를 관리합니다."
     },
     "ha_manage_updates": {
-      "title": "업데이트 관리",
-      "description": "Home Assistant 업데이트 관리(목록 조회, 가져오기, 새로 고침, 설치, 건너뛰기, clear_skipped, set_channel) 및 수리 문제(무시"
+      "title": "업데이트 관리"
     },
     "ha_read_file": {
       "title": "파일 읽기",
@@ -959,8 +956,7 @@
       "description": "Home Assistant를 재시작합니다."
     },
     "ha_search": {
-      "title": "검색",
-      "description": "이름, 도메인, 영역으로 엔티티(조명, 센서, 스위치, 냉난방 등)를 검색하고, 자동화·스크립트·장면 내부까지 함께 찾습니다."
+      "title": "검색"
     },
     "ha_set_area_or_floor": {
       "title": "구역 또는 층 생성, 업데이트 또는 순서 변경",
