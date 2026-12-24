@@ -199,6 +199,8 @@ async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> 
     kept = {eid for eid in indirect if not ({eid} | _members(hass, eid)) & hidden}
     if kept != indirect or named & hidden:
         _set_target(call.args, (found.referenced - hidden) | kept)
+    if every and not declared:
+        return _Target()  # which of the integration's entities it runs on is unknown
     targets = frozenset(reached - hidden | kept)
     missing = {
         "entity": found.referenced - named,

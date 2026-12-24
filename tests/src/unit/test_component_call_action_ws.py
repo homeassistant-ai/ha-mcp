@@ -222,7 +222,8 @@ async def test_all_of_an_integrations_own_action_leaves_a_hidden_entity_out(
     hass: HomeAssistant, component_ws: Any, devices: Devices
 ) -> None:
     """Such an action, ``sonos.set_sleep_timer`` for one, runs on entities of
-    another domain than its own."""
+    another domain than its own. This one does not describe which, so the reply
+    does not take the integration's switch for a target."""
     async_register_platform_entity_service(
         hass,
         "test",
@@ -241,7 +242,7 @@ async def test_all_of_an_integrations_own_action_leaves_a_hidden_entity_out(
 
     assert seen["ok"], seen
     assert devices.targets() == ["light.a"]
-    assert "light.b" not in seen["targets"]
+    assert seen["targets"] is None
 
 
 @pytest.mark.parametrize("domain", ["ha_mcp_tools", "HA_MCP_Tools", " ha_mcp_tools"])
