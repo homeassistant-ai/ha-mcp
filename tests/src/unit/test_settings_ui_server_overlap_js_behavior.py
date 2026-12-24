@@ -78,9 +78,19 @@ def test_an_older_read_does_not_undo_what_a_newer_one_showed(
         ("loadPolicyState", "", _UNREAD, True),
         ("loadPolicyState", _UNREAD, "extra = {};", False),
         ("loadPolicyState", "rereads = false;", "", False),
+        ("loadPolicyState", "rereads = 503;", "", False),
         ("loadPolicyState", "", "rereads = false;", False),
         ("redraw", "", _UNREAD, True),
         ("redraw", _UNREAD, "extra = {};", False),
+    ],
+    ids=[
+        "newer-unread",
+        "older-unread",
+        "older-offline",
+        "older-503",
+        "newer-offline",
+        "first-newer-unread",
+        "first-older-unread",
     ],
 )
 def test_the_page_keeps_the_newest_answer_about_the_flags(

@@ -104,7 +104,8 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
 
 
 _LOST = "throw new Error('offline');"
-# ``held`` is what the server has; a POST changes it and a GET reports it.
+# ``held`` is what the server has; a POST changes it and a GET reports it. With
+# ``rereads`` false a GET gets no answer, with 503 it gets that status.
 _SERVER = f"""
     const held = {json.dumps(_FLAGS)};
     let paths = {{available: false, reason: 'Filesystem tools are disabled.'}};
@@ -126,9 +127,11 @@ _SERVER = f"""
         }}
         return answer(200, {{}});
       }}
-      const now = rereads && JSON.stringify({{flags: held, ...extra}});
+      const status = rereads;
+      const now = JSON.stringify({{flags: held, ...extra}});
       await wait(slow);
-      if (!now) throw new Error('offline');
+      if (status === 503) return answer(503, {{}});
+      if (!status) throw new Error('offline');
       return answer(200, JSON.parse(now));
     }};
 """
