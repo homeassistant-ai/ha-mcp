@@ -187,21 +187,28 @@ def offered_by_ui(
 
 
 async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """``{refusal, checked: [keys]}`` for the options of ``domain``. Where the
-    editor has selects for them, an option or value it does not offer is refused,
-    but for an option the entry already stores. It has no opinion on a domain it
-    shows none for, nor on an entity without a state or a registry entry."""
+    """``{refusal, checked: [keys], save}`` for the options of ``domain``. Where
+    the editor has selects for them, an option or value it does not offer is
+    refused, but for an option the entry already stores. It has no opinion on a
+    domain it shows none for, nor on an entity without a state or a registry
+    entry. ``save`` is what to store: Core's update replaces the options of a
+    domain, so it holds the stored ones too, as the UI sends them back; null
+    drops one and no options at all clear them."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import area_registry as ar
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from homeassistant.helpers.json import json_bytes
 
+    domain = msg["domain"]
     given = {key: value for key, value in msg["options"].items() if value is not None}
     entry = er.async_get(hass).async_get(msg["entity_id"].lower())
+    stored: dict[str, Any] = dict(entry.options.get(domain, {})) if entry else {}
+    kept = {k: v for k, v in stored.items() if k not in msg["options"]}
+    save = {**kept, **given} if msg["options"] else {}
     state = hass.states.get(msg["entity_id"])
-    if not given or entry is None or state is None or entry.domain != msg["domain"]:
-        return {"refusal": None, "checked": []}
+    if not given or entry is None or state is None or entry.domain != domain:
+        return {"refusal": None, "checked": [], "save": save}
 
     async def ask(message: dict[str, Any]) -> Any:
         # The editor's own lists; it may read nothing else through this.
@@ -243,7 +250,6 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
             raise HomeAssistantError(
                 f"The installed frontend's entity settings did not open: {err}"
             ) from err
-    domain = msg["domain"]
     offered = ui["offered"] if ui["domain"] == domain else {}
     checked = [key for key in given if key in offered]
     refused = [
@@ -254,9 +260,9 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     ] + [
         f"The entity settings have no '{key}'. They offer: {', '.join(offered)}"
         for key in given
-        if offered and key not in offered and key not in entry.options.get(domain, {})
+        if offered and key not in offered and key not in stored
     ]
-    return {"refusal": "; ".join(refused) or None, "checked": checked}
+    return {"refusal": "; ".join(refused) or None, "checked": checked, "save": save}
 
 
 async def _exposure_settings(

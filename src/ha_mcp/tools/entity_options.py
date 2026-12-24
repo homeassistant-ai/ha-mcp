@@ -18,11 +18,13 @@ from .helpers import exception_to_structured_error, raise_tool_error
 
 async def check_options(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Refuse a value the UI's entity settings do not offer, which the component
-    reads from the installed frontend. Returns the options it did not judge; a
-    sensor's are left to :func:`write_sensor_options`."""
+    reads from the installed frontend. Returns the options it did not judge, and
+    what to save per domain: those given beside the ones stored. A sensor's are
+    left to :func:`write_sensor_options`."""
     rest: dict[str, dict[str, Any]] = {}
+    save: dict[str, dict[str, Any]] = {}
     for domain, values in (options or {}).items():
         verdict = domain != "sensor" and await ask_component(
             client,
@@ -40,9 +42,10 @@ async def check_options(
                 )
             )
         checked = verdict["checked"] if verdict else []
+        save[domain] = verdict["save"] if verdict else values
         if left := {key: v for key, v in values.items() if key not in checked}:
             rest[domain] = left
-    return rest
+    return rest, save
 
 
 async def write_sensor_options(
@@ -112,12 +115,14 @@ async def apply_options_updates(
     has_registry_updates: bool,
     updates_made: list[str],
     include_entity_entry: bool,
+    save: dict[str, dict[str, Any]],
     written: dict[str, dict[str, Any]],
     fetch_entity: Callable[[str], Awaitable[dict[str, Any]]],
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Apply per-domain options updates. Returns (entity_entry, options_succeeded).
 
-    ``written`` are the options already saved (:func:`write_sensor_options`).
+    ``save`` holds what is stored for each domain (:func:`check_options`), and
+    ``written`` the options already saved (:func:`write_sensor_options`).
 
     Per-domain options updates: HA's WS schema requires `options_domain`
     and `options` to be sent paired one domain per call (the API takes a
@@ -135,7 +140,7 @@ async def apply_options_updates(
             "type": "config/entity_registry/update",
             "entity_id": entity_id,
             "options_domain": opts_domain,
-            "options": opts_sub,
+            "options": save[opts_domain],
         }
         try:
             opts_result = await client.run_ws_command(opts_msg)

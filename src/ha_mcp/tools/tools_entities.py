@@ -727,7 +727,7 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            unread = await check_options(self._client, entity_id, parsed_options)
+            unread, save = await check_options(self._client, entity_id, parsed_options)
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -763,6 +763,7 @@ class EntityTools:
                 registry_updated,
                 updates_made,
                 include_entity_entry,
+                save,
                 written,
                 self._fetch_entity,
             )
@@ -925,7 +926,9 @@ class EntityTools:
                 description=(
                     "Per-domain entity registry options (e.g. sensor 'display_precision', "
                     "weather 'temperature_unit'). Pass a dict mapping domain to a sub-dict, "
-                    'e.g. {"sensor": {"display_precision": 2}}. A value the UI does not '
+                    'e.g. {"sensor": {"display_precision": 2}}. The other options of the '
+                    "domain are kept; null clears one (without the ha_mcp_tools component "
+                    "a non-empty dict replaces them all). A value the UI does not "
                     "offer is refused with the ones it does. One stored unchecked that "
                     "the entity does not use is in options_not_applied with what it "
                     "shows; options_not_checked names those nothing could confirm. "

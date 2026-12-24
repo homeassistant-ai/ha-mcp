@@ -206,6 +206,27 @@ async def test_cores_tool_keeps_the_sensor_options_not_sent(
 
 @pytest.mark.usefixtures("targets")
 @pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_another_domains_options_not_sent_are_kept_and_null_clears_one(
+    core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+) -> None:
+    """Core's update replaces them; the UI sends the stored ones back."""
+    tools = EntityTools(core_client)
+
+    async def stored_after(options: dict[str, Any]) -> Any:
+        await tools.ha_set_entity(
+            entity_id="weather.target", options={"weather": options}
+        )
+        return _options(entity_registry, "weather.target").get("weather")
+
+    await stored_after({"temperature_unit": "°F"})
+    both = {"temperature_unit": "°F", "wind_speed_unit": "mph"}
+    assert await stored_after({"wind_speed_unit": "mph"}) == both
+    assert await stored_after({"temperature_unit": None}) == {"wind_speed_unit": "mph"}
+    assert not await stored_after({})
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
 async def test_a_refused_update_names_the_sensor_options_already_saved(
     core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
 ) -> None:
@@ -272,9 +293,9 @@ async def test_an_option_the_entity_uses_is_a_plain_success(
     )
 
     assert not {"options_not_applied", "options_not_checked", "warnings"} & set(result)
-    # Core adds a sensor's suggested precision beside them.
-    stored = _options(entity_registry, f"{domain}.target")[domain]
-    assert {key: stored[key] for key in options} == options
+    # Core adds a sensor's suggested precision beside them; null clears one.
+    stored = _options(entity_registry, f"{domain}.target").get(domain, {})
+    assert {key: stored.get(key) for key in options} == options
 
 
 @pytest.mark.usefixtures("targets")
