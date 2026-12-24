@@ -287,7 +287,6 @@ async def test_unknown_attribute_key_warns_once_for_every_record(
 async def test_attribute_keys_without_attributes_in_fields_warn_they_were_ignored(
     hass: HomeAssistant, call_service: Any
 ) -> None:
-    """Mirrors ``ha_get_state``'s ``attribute_keys_no_effect`` warning."""
     register_propagation(hass, [("light.target", ATTRIBUTES)])
 
     response = await call_service(
@@ -298,4 +297,22 @@ async def test_attribute_keys_without_attributes_in_fields_warn_they_were_ignore
 
     assert response["result"] == [{"entity_id": "light.target", "state": "on"}]
     assert len(response["warnings"]) == 1
-    assert "result_attribute_keys was ignored" in response["warnings"][0]
+    assert "had no effect" in response["warnings"][0]
+
+
+async def test_unknown_fields_are_named_as_the_callers_parameter(
+    hass: HomeAssistant, call_service: Any
+) -> None:
+    """Beside an attribute filter, too: that would only say it had no effect."""
+    register_propagation(hass, [("light.target", ATTRIBUTES)])
+
+    response = await call_service(
+        entity_id="light.target",
+        result_fields=["stat"],
+        result_attribute_keys=["brightness"],
+    )
+
+    assert response["result"] == [{}]
+    (warning,) = response["warnings"]
+    assert warning.startswith("result_fields ['stat']")
+    assert "'state'" in warning

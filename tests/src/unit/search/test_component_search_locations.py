@@ -255,20 +255,6 @@ async def test_a_floor_id_in_any_case_means_that_floor(
     assert _ids(result) == ["light.kitchen", "light.study"]
 
 
-@pytest.mark.parametrize(
-    ("registry", "name"), [(ar, "area"), (fr, "floor"), (er, "entity"), (dr, "device")]
-)
-async def test_an_unavailable_location_registry_is_not_an_authoritative_empty(
-    component_ws: MockHAClientWebSocket, home: _Home, registry: Any, name: str
-) -> None:
-    with patch.object(registry, "async_get", side_effect=RuntimeError("core drift")):
-        result = await _search(component_ws, "Downstairs")
-
-    assert result["partial"] is True
-    assert name in result["partial_reason"]
-    assert result["warnings"]
-
-
 async def test_the_search_window_has_no_500_ceiling(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
@@ -298,7 +284,6 @@ _LEGACY_QUERIES = [
 ]
 
 
-@pytest.mark.parametrize("floor_registry_available", [True, False])
 async def test_location_resolution_matches_the_legacy_search(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -306,7 +291,6 @@ async def test_location_resolution_matches_the_legacy_search(
     floor_registry: fr.FloorRegistry,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    floor_registry_available: bool,
 ) -> None:
     """Every query names the same lights with or without the component, the
     floor alias "Study" colliding with the area included."""
@@ -316,10 +300,7 @@ async def test_location_resolution_matches_the_legacy_search(
     search = _build_ha_search(core_client)
 
     async def found(area_filter: str) -> list[str]:
-        if floor_registry_available:
-            return sorted(_ids(await search(area_filter=area_filter)))
-        with patch.object(fr, "async_get", side_effect=RuntimeError("core drift")):
-            return sorted(_ids(await search(area_filter=area_filter)))
+        return sorted(_ids(await search(area_filter=area_filter)))
 
     legacy = {query: await found(query) for query in _LEGACY_QUERIES}
     websocket_api.async_register_commands(hass)

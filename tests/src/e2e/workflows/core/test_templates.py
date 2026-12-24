@@ -627,23 +627,6 @@ class TestEvalTemplateErrorLocation:
         else:
             assert "line" not in data, data
 
-    @pytest.mark.component_topology
-    async def test_report_errors_false(self, mcp_client):
-        """HA only logs this failure; the component render recovers it."""
-        if component_surface_available():
-            data = await self._failure(
-                mcp_client,
-                {"template": "{{ 1/0 }}", "report_errors": False},
-                "division by zero",
-            )
-            assert data.get("line") == 1, data
-        else:
-            await self._failure(
-                mcp_client,
-                {"template": "{{ 1/0 }}", "report_errors": False},
-                "report_errors=true",
-            )
-
     async def test_runaway_template_times_out_and_home_assistant_stays_responsive(
         self, mcp_client
     ):

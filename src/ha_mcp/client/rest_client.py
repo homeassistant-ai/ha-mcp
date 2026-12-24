@@ -341,7 +341,7 @@ class HomeAssistantClient:
                     f"Failed to connect to Home Assistant: {e}"
                 ) from e
             except httpx.TimeoutException as e:
-                raise HomeAssistantConnectionError(f"Request timeout: {e}") from e
+                raise HomeAssistantConnectionError(f"Request timeout: {e!r}") from e
             except httpx.HTTPError as e:
                 raise HomeAssistantConnectionError(f"HTTP error: {e}") from e
 
@@ -1354,7 +1354,7 @@ class HomeAssistantClient:
                 f"Failed to discover entity_id for unique_id {unique_id}: {e}",
                 exc_info=True,
             )
-            return {"entity_not_verified": True, "entity_check_error": str(e)}
+            return {"entity_not_verified": True, "entity_check_error": e}
         if entity_id is None:
             return {"entity_not_verified": True}
         logger.debug(f"Found actual entity_id for unique_id {unique_id}: {entity_id}")

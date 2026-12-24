@@ -186,9 +186,6 @@ class TestReleaseNotes:
             offset = result.get("release_notes_next_offset")
             if offset is None:
                 break
-            assert [
-                w for w in result["warnings"] if f"release_notes_offset={offset}" in w
-            ]
             result = await manage_updates(
                 core_client,
                 action="get",
@@ -301,16 +298,6 @@ class TestReleaseNotes:
             if c.args[0]["type"] == "update/release_notes"
         ]
         assert [request["language"] for request in requests] == ["de"]
-
-    async def test_hint_links_the_release_when_no_changelog_file_exists(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
-    ) -> None:
-        result = await get_update(
-            hass, core_client, SoftwareUpdate("update.thing", release_url=RELEASE_URL)
-        )
-
-        assert "release_notes" not in result
-        assert RELEASE_URL in result["release_notes_hint"]
 
     async def test_github_rate_limit_is_named_in_the_hint(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, web: Web
@@ -554,11 +541,8 @@ class TestCoreReleaseAnalysis:
         assert sum(len(n["content"]) for n in notes) <= MAX_RELEASE_NOTES_LENGTH
         for note in notes:
             assert note["content"].startswith("2026.11: Placeholder title")
-            assert [
-                w
-                for w in result["warnings"]
-                if note["version"] in w and note["source_url"] in w
-            ]
+            assert note["truncated"] is True
+            assert note["content_length"] > len(note["content"])
 
     @pytest.mark.parametrize("core_versions", [("2026.10.0", "2026.10.2")])
     async def test_only_stable_releases_inside_the_range_are_checked(

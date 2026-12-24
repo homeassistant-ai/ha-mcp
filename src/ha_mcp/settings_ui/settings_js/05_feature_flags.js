@@ -21,7 +21,7 @@ const FEATURE_META = {
   },
   read_only_mode: {
     label: "Read Only Mode",
-    help: "Toggles all write tools off, and removes ability for tools to make any write or destructive calls. Mixed read/write tools — backups, Apps (add-ons), energy preferences, voice pipelines, and code mode when enabled — stay available with their write operations blocked. Same toggle as the web UI Tools tab. Off by default. Requires restart to take effect.",
+    help: "Toggles all write tools off, and removes ability for tools to make any write or destructive calls. A tool that both reads and writes, and whose reads no other tool offers, stays available with its write operations blocked. Same toggle as the web UI Tools tab. Off by default. Requires restart to take effect.",
   },
   redact_secrets: {
     label: "Redact Secrets",

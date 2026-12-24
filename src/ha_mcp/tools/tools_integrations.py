@@ -270,8 +270,8 @@ class IntegrationTools:
                 description=(
                     "When entry_id is set, add options_form: the steps of the "
                     "entry's options flow as the integration declares them, read "
-                    "without starting the flow; a warning says when that is not "
-                    "possible. A helper with a form per type (template) returns them "
+                    "without starting the flow; a warning says when only the "
+                    "running flow has them. A helper with a form per type (template) returns them "
                     "all. A form that is built while the "
                     "flow runs is marked fields_depend_on_answers; "
                     "ha_set_integration(entry_id=...) without config shows it. "
@@ -316,7 +316,7 @@ class IntegrationTools:
                     "be several MB: pair with diagnostics_fields or "
                     "diagnostics_truncate_at_bytes. When Home Assistant answers "
                     "404, handlers says which of config_entry and device the "
-                    "integration can dump; without handlers, error says why."
+                    "integration can dump; without handlers, handlers_error says why."
                 ),
                 default=False,
             ),

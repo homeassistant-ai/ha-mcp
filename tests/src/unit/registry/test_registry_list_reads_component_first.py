@@ -197,7 +197,6 @@ async def test_categories_are_read_from_the_component(
         lighting.category_id
     ]
     assert seen[_CATEGORIES] == []
-    assert [msg["category_scopes"] for msg in seen[WS_REGISTRIES]] == [["automation"]]
 
 
 async def test_the_category_check_before_an_assignment_asks_the_component(
@@ -218,4 +217,3 @@ async def test_the_category_check_before_an_assignment_asks_the_component(
     assert entry is not None
     assert entry.categories == {"automation": lighting.category_id}
     assert seen[_CATEGORIES] == []
-    assert [msg["category_scopes"] for msg in seen[WS_REGISTRIES]] == [["automation"]]

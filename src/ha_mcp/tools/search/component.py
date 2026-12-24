@@ -9,10 +9,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from ha_mcp._vendor.fastmcp import Context
-
 from ...client.rest_client import (
-    HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
@@ -418,7 +415,7 @@ def _shape_component_search_response(
     the count / partial-mirror finalisation, so a ``fields=`` projection and
     the enforce-mode scrub both see the merged envelope.
     """
-    response = _new_search_response(req.query, req.parsed_search_types)
+    response = _new_search_response(req)
     _emit_intent_skip_warning(response, req.body_skipped_by_intent_gate)
 
     if req.registry_eligible:
@@ -529,14 +526,12 @@ class ComponentSearchMixin(LegacySearchMixin):
     async def _ha_search_via_component(
         self,
         req: _ResolvedSearch,
-        ctx: Context | None,
         *,
         visibility: VisibilityWire | None = None,
     ) -> tuple[dict[str, Any] | None, bool]:
         """Serve ha_search from the component; ``None`` ⇒ run the legacy path.
 
-        The flag says whether the component answered: it is false for a
-        response the failure fallback took from the legacy path.
+        The flag says whether the component answered.
 
         ``visibility`` is the serialized hide config the component applies
         in-process (``None`` ⇒ no filter: the filter is inactive, or its
@@ -551,81 +546,36 @@ class ComponentSearchMixin(LegacySearchMixin):
             if not _dashboard_split_serviceable(req):
                 return await self._dashboards_only_search(req), True
             return await self._component_search_with_dashboards(
-                req, ctx, visibility=visibility
+                req, visibility=visibility
             )
         try:
             raw = await self._send_component_search(req, visibility)
         except Exception as exc:  # noqa: BLE001
-            return await self._component_search_fallback(req, ctx, exc), False
+            self._component_search_failed(req, exc)
+            return None, False
         response = _shape_component_search_response(req, raw.get("result") or {})
         await _scrub_component_config_buckets(response, self._client)
         return response, True
 
-    async def _component_search_fallback(
-        self, req: _ResolvedSearch, ctx: Context | None, exc: Exception
-    ) -> dict[str, Any] | None:
-        """Apply the component-search failure taxonomy (design § 4).
-
-        Returns the legacy-served response, or ``None`` when the caller should
-        run the legacy path itself with no diagnostic:
-
-        - ``unknown_command`` (component downgraded mid-session, so the cached
-          positive caps are stale): invalidate the caps and return ``None`` so
-          the caller falls back **silently** — an expected, non-actionable
-          transition.
-        - any other ``HomeAssistantCommandError`` (a component handler bug) or a
-          ``HomeAssistantCommandTimeout`` (the component WS search timed out):
-          serve the correct result from the legacy path, append a ``warnings[]``
-          entry, and ``log.warning`` — correct results now, breakage visible.
-        - ``HomeAssistantConnectionError`` - a pooled-WS drop, or a failed
-          (re)connect: served the same way. The legacy path reads
-          ``/api/states`` over REST and the entity registry through the
-          ``run_ws_command`` bridge, so a component-side fault degrades
-          to partial results rather than escaping. The bridge shares this
-          pooled connection, so a dead transport raises there too (#1947) and
-          the registry-unavailable warning names what was skipped. When no
-          legacy surface answers either, the legacy search raises its
-          structured error instead.
-
-        Each fallback named here runs when no component answers or with
-        ``legacy_component_fallback`` on; by default an outdated or failing component
-        is the tool's error (``component_failed``).
-        """
-        if isinstance(exc, (HomeAssistantCommandError, HomeAssistantCommandTimeout)):
-            if is_unknown_command(exc):
-                invalidate_caps(self._client)
-                component_failed("ha_mcp_tools/search", repr(exc), exc)
-                return None
-            waited = {
-                "operation": "ha_search (reply_timeout)",
-                "timeout_seconds": req.reply_timeout,
-            }
-            timed_out = isinstance(exc, HomeAssistantCommandTimeout)
-            component_failed(
-                "ha_mcp_tools/search",
-                f"refused: {exc!r}",
-                exc,
-                context=waited if timed_out else None,
-            )
-            warning = f"component search path failed ({exc}); served via legacy path"
-            log_message = "ha_mcp_tools/search failed; fell back to legacy: %r"
-        else:
-            component_failed("ha_mcp_tools/search", f"not answered: {exc!r}", exc)
-            warning = (
-                f"component search connection error ({exc}); served via legacy path"
-            )
-            log_message = (
-                "ha_mcp_tools/search connection error; fell back to legacy: %r"
-            )
-        legacy = await self._legacy_ha_search(req, ctx)
-        legacy.setdefault("warnings", []).append(warning)
-        logger.warning(log_message, exc)
-        return legacy
+    def _component_search_failed(self, req: _ResolvedSearch, exc: Exception) -> None:
+        """Raise the component's failure (``component_failed``). Only with
+        ``legacy_component_fallback`` on does this return, and the caller runs the
+        legacy path. ``unknown_command`` (the component changed mid-session) also
+        drops the cached handshake."""
+        if is_unknown_command(exc):
+            invalidate_caps(self._client)
+        waited = {
+            "operation": "ha_search (reply_timeout)",
+            "timeout_seconds": req.reply_timeout,
+        }
+        timed_out = isinstance(exc, HomeAssistantCommandTimeout)
+        component_failed(
+            "ha_mcp_tools/search", repr(exc), exc, context=waited if timed_out else None
+        )
 
     async def _component_search_with_dashboards(
         self,
         req: _ResolvedSearch,
-        ctx: Context | None,
         *,
         visibility: VisibilityWire | None,
     ) -> tuple[dict[str, Any] | None, bool]:
@@ -660,7 +610,8 @@ class ComponentSearchMixin(LegacySearchMixin):
             # search uncancellably.
             dashboard_task.cancel()
             await asyncio.wait([dashboard_task])
-            return await self._component_search_fallback(req, ctx, exc), False
+            self._component_search_failed(req, exc)
+            return None, False
         except BaseException:
             # Cancellation / shutdown of THIS coroutine: settle the leg before
             # propagating, so no cancelled task outlives the call, then

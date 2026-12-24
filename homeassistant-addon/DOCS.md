@@ -457,14 +457,7 @@ Downgrading to a release without allow-list support reads an allow list as a req
 
 Toggles all write tools off, and removes ability for tools to make any write or destructive calls. Write-capable tools disappear from the AI's tool list, and any write operation that still reaches the server (for example through the tool-search proxies) is blocked with a structured `READ_ONLY_MODE` error the AI understands.
 
-Mixed read/write tools whose read functionality exists nowhere else stay available with their write operations blocked:
-
-- `ha_config_get_dashboard` — config/list/search reads; optional screenshot rendering is a beta feature that uses a separate screenshot engine (see [beta documentation](../docs/beta.md))
-- `ha_manage_backup` — only listing and viewing per-edit backups
-- `ha_manage_app` — only HTTP GET proxy reads of app (add-on) APIs
-- `ha_manage_energy_prefs` — only `mode='get'` and dry-run previews (`mode='set'`, `dry_run=true`)
-- `ha_manage_pipeline` — only the listing, Assist's read commands and the LLM API tools Home Assistant annotates as read-only
-- `ha_manage_custom_tool` — only `list_saved=true`
+A tool that both reads and writes, and whose reads no other tool offers, stays available with its write operations blocked: `ha_manage_backup`, for example, still lists and views backups.
 
 **When to enable:**
 - Using the AI for analysis, audits, and suggestions only

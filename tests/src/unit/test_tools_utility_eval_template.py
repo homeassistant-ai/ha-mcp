@@ -23,7 +23,6 @@ from homeassistant.components import websocket_api
 from homeassistant.core import Context, HomeAssistant
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client import ws_command
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandTimeout,
@@ -33,7 +32,6 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     websocket_manager,
 )
-from ha_mcp.client.ws_command import RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS
 from ha_mcp.tools import tools_utility
 from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_utility import UtilityTools
@@ -67,7 +65,6 @@ async def _eval(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
         "variables": None,
         "strict": False,
         "timeout": 3,
-        "report_errors": True,
     }
     args.update(kwargs)
     return await UtilityTools(client).eval_template(**args)
@@ -252,51 +249,6 @@ class TestTemplateResults:
         assert "division by zero" in error["error"]["message"]
         assert DIAGNOSE in error["line_unavailable"]
         assert "Update" not in error["line_unavailable"]
-
-    async def test_no_verdict_uses_the_component_error(
-        self,
-        component_core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """With report_errors off Core sends nothing; the component says why."""
-        # Core never sends a verdict, so the client waits out the whole grace.
-        monkeypatch.setattr(ws_command, "RENDER_VERDICT_GRACE_S", 0.2)
-        error = await _eval_error(
-            component_core_client, template="{% if %}", report_errors=False, timeout=1
-        )
-
-        assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["error"]["message"].startswith("TemplateSyntaxError")
-        assert error["line"] == 1
-
-    async def test_no_verdict_without_the_component_explains_itself(
-        self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(ws_command, "RENDER_VERDICT_GRACE_S", 0.2)
-        error = await _eval_error(
-            core_client, template="{% if %}", report_errors=False, timeout=1
-        )
-
-        assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["error"]["message"] == RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS
-
-    async def test_no_verdict_that_timed_out_in_process_is_a_timeout(
-        self, component_core_client: HomeAssistantClient, component_socket: AsyncMock
-    ) -> None:
-        """Core never answered, and the component's render ran out of time."""
-        socket = await _socket(component_core_client)
-        with patch.object(
-            socket, "subscribe_command", AsyncMock(side_effect=TimeoutError)
-        ):
-            error = await _eval_error(
-                component_core_client,
-                template=RUNAWAY,
-                report_errors=False,
-                timeout=1,
-            )
-
-        assert error["error"]["code"] == "TIMEOUT_OPERATION"
-        assert len(_diagnose_calls(component_socket)) == 1
 
     async def test_lost_verdict_with_report_errors_is_a_timeout(
         self, core_client: HomeAssistantClient

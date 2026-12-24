@@ -24,7 +24,7 @@ from ._search_tool import search_tools_on
 from ._tool_errors import error_body, error_of
 
 STATES = "ha_mcp_tools/states"
-NO_EFFECT = "attribute_keys was ignored"
+NO_EFFECT = "had no effect"
 
 
 @pytest.fixture(autouse=True)
@@ -284,3 +284,16 @@ async def test_a_matching_attribute_key_in_a_bulk_read_does_not_warn(
 
     assert resp["data"]["states"]["light.kitchen"]["attributes"] == {"brightness": 255}
     assert _warnings(resp) == []
+
+
+async def test_unknown_fields_name_the_available_ones_beside_an_attribute_filter(
+    tools: SearchTools,
+) -> None:
+    resp = await tools.ha_get_state(
+        entity_id="light.kitchen", fields=["stat"], attribute_keys=["brightness"]
+    )
+
+    assert resp["data"] == {}
+    (warning,) = _warnings(resp)
+    assert warning.startswith("fields ['stat']")
+    assert "'state'" in warning

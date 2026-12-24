@@ -60,17 +60,9 @@ def format_history_response(response: dict[str, Any]) -> dict[str, Any]:
                 totals[key] = _local_timestamp(totals[key], timezone)
             continue
         entity["states"] = [_readable_row(row, timezone) for row in entity["states"]]
-    metadata.update(
-        home_assistant_timezone=name,
-        timestamp_format=f"ISO 8601 ({name})",
-        note=(
-            f"History event times use {name}. When Core omits lc, last_changed "
-            "falls back to last_updated; it may not be the actual state-change time "
-            "with significant_changes_only or a window-start snapshot. "
-            "Attributes, unknown fields and query bounds are unchanged."
-            " UTC is used if HA's timezone is unavailable."
-        ),
-    )
+    metadata.update(home_assistant_timezone=name, timestamp_format=f"ISO 8601 ({name})")
+    # The wrapper's note says the timestamps kept their native format.
+    metadata.pop("note", None)
     return response
 
 

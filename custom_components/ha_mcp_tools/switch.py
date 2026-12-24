@@ -136,7 +136,7 @@ class ServerReadOnlyModeSwitch(SwitchEntity):
                 set_read_only_mode, self._config_dir, enabled
             )
         except ReadOnlyStateError as err:
-            raise HomeAssistantError(f"Could not change Read Only Mode: {err}") from err
+            raise HomeAssistantError(str(err)) from err
         self._read_only = enabled
         self._attr_available = True
         self.async_write_ha_state()

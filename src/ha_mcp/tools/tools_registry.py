@@ -187,12 +187,12 @@ def _build_entity_maps(
 
 
 async def _fetch_entity_rows(client: Any, warnings: list[str]) -> list[dict[str, Any]]:
-    """Entity-registry rows for the device<->entity maps; a refused read is ``[]``
+    """Entity-registry rows for the device<->entity maps; a failed read is ``[]``
     with the reason in ``warnings``.
 
     ``device_list`` carries no per-device entity join (only ``device_get`` does),
     so the full-detail list and the single-device legacy fallback still read the
-    whole ``config/entity_registry/list``. A lost connection propagates.
+    whole ``config/entity_registry/list``.
     """
     rows: list[dict[str, Any]] = await read_or_warn(
         client.run_ws_command({"type": "config/entity_registry/list"}),

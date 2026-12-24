@@ -97,7 +97,7 @@ async def test_a_protocol_error_from_the_server_raises_homeassistanterror(
 ) -> None:
     error = MCPError(code=-32000, message="boom")
     async with serve(list_error=error) as srv:
-        with pytest.raises(HomeAssistantError, match="ha_search"):
+        with pytest.raises(HomeAssistantError, match=r"ha_search: .*boom"):
             await call(hass, mirrored_tool(srv.port), {})
 
     assert srv.calls == []
@@ -155,7 +155,7 @@ async def test_a_slow_tool_call_times_out_as_homeassistanterror(
     monkeypatch.setattr(llm_api, "CALL_TOOL_TIMEOUT_SECONDS", 0.5)
     async with serve() as srv:
         srv.call_delay = 1.0
-        with pytest.raises(HomeAssistantError, match="ha_search"):
+        with pytest.raises(HomeAssistantError, match=r"ha_search: \w"):
             await call(hass, mirrored_tool(srv.port), {})
 
     assert srv.calls == [("ha_search", {})]

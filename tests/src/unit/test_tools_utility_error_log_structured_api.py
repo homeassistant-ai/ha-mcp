@@ -259,7 +259,7 @@ class TestWarningsAreMergedNotClobbered:
         )
         joined = " ".join(result["warnings"])
         assert "NOT evidence" in joined
-        assert "do not apply when structured=True" in joined
+        assert "limit, order ignored: structured=True" in joined
 
     async def test_wrong_source_param_warning_does_not_clobber_drift(
         self, log_file: Path, component_core_client: HomeAssistantClient
@@ -273,21 +273,27 @@ class TestWarningsAreMergedNotClobbered:
 
 
 class TestEmptyFetch:
-    @pytest.mark.parametrize("raw", [EMPTY_LOG, "\n\n   \n"])
-    async def test_empty_fetch_on_the_default_path_warns_too(
-        self, log_file: Path, component_core_client: HomeAssistantClient, raw: str
+    @pytest.mark.parametrize("structured", [False, True])
+    @pytest.mark.parametrize("offset", [0, 900])
+    async def test_an_empty_page_carries_no_alarm(
+        self,
+        log_file: Path,
+        component_core_client: HomeAssistantClient,
+        structured: bool,
+        offset: int,
     ) -> None:
-        """The same fetch must not be blessed by one mode and refused by the other.
-
-        `structured=False` is the default, so most agents are on this path: an
-        empty fetch there used to answer success with an empty `log`, which
-        reads back to the user as "no errors in the log".
-        """
-        result = await error_log(log_file, component_core_client, raw)
+        """An empty log file and a page past the end are ordinary answers; a
+        failed fetch raises instead."""
+        result = await error_log(
+            log_file,
+            component_core_client,
+            EMPTY_LOG,
+            structured=structured,
+            offset=offset,
+        )
         assert result["success"] is True
-        assert result["log"].strip() == ""
-        assert "empty or failed fetch" in result["warnings"][0]
-        assert "NOT evidence" in result["warnings"][0]
+        assert result["has_more"] is False
+        assert "warnings" not in result
 
     async def test_empty_filter_result_is_not_reported_as_an_empty_fetch(
         self, log_file: Path, component_core_client: HomeAssistantClient
@@ -644,43 +650,3 @@ class TestErrorLogPagination:
     ) -> None:
         result = await error_log(log_file, component_core_client, SAMPLE_LOG)
         assert "start of the available history" not in result["note"]
-
-
-class TestEmptyWindowAtAnOffset:
-    """An empty window means different things at the newest edge and deep in
-    history, and the wrong one sends the caller after an outage that is not
-    happening (or blesses a failed fetch as a clean log)."""
-
-    @pytest.mark.parametrize("structured", [False, True])
-    async def test_empty_page_past_the_end_is_benign(
-        self,
-        log_file: Path,
-        component_core_client: HomeAssistantClient,
-        structured: bool,
-    ) -> None:
-        result = await error_log(
-            log_file,
-            component_core_client,
-            EMPTY_LOG,
-            structured=structured,
-            offset=900,
-        )
-        joined = " ".join(result["warnings"])
-        assert "offset=900" in joined
-        # The failed-fetch alarm must not fire on a routine last page.
-        assert "NOT evidence" not in joined
-
-    @pytest.mark.parametrize("structured", [False, True])
-    async def test_empty_fetch_at_offset_zero_still_warns_loudly(
-        self,
-        log_file: Path,
-        component_core_client: HomeAssistantClient,
-        structured: bool,
-    ) -> None:
-        """A running instance always logs something."""
-        result = await error_log(
-            log_file, component_core_client, EMPTY_LOG, structured=structured
-        )
-        joined = " ".join(result["warnings"])
-        assert "NOT evidence" in joined
-        assert "offset=" not in joined

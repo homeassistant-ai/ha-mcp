@@ -10,9 +10,6 @@ import voluptuous as vol
 from homeassistant.core import HomeAssistant
 
 from ..component_command import ComponentCommand
-from .registry import (
-    _substrate_unavailable,
-)
 
 # All ws_* modules log through the websocket_api logger, so one logger
 # setting covers the whole command surface.
@@ -124,19 +121,10 @@ async def _services_list_prep(
 
 
 async def _fetch_service_descriptions(hass: HomeAssistant) -> Mapping[str, Any]:
-    """core ``async_get_all_descriptions(hass)``; function-local import test seam.
-
-    A non-``Mapping`` return is core drift, NOT an empty catalog: RAISE
-    ``HomeAssistantError`` rather than serving a well-formed empty catalog the
-    server would trust as authoritative. A raising ``async_get_all_descriptions``
-    already propagates the same way.
-    """
+    """core ``async_get_all_descriptions(hass)``; function-local import test seam."""
     from homeassistant.helpers.service import async_get_all_descriptions
 
-    result = await async_get_all_descriptions(hass)
-    if not isinstance(result, Mapping):
-        raise _substrate_unavailable("service descriptions")
-    return result
+    return await async_get_all_descriptions(hass)
 
 
 async def _fetch_service_translations(

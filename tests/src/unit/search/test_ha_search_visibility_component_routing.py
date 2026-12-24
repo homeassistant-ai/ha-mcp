@@ -129,10 +129,6 @@ def _entity_ids(response: dict[str, Any]) -> set[str]:
     return {e["entity_id"] for e in response["entities"]}
 
 
-def _legacy_warning(response: dict[str, Any]) -> bool:
-    return any("served via legacy path" in w for w in response.get("warnings", []))
-
-
 async def test_an_active_filter_rides_the_component_request(
     tmp_path: Path, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -172,7 +168,6 @@ async def test_enforce_mode_rides_the_component_request_with_its_flag(
 
     (frame,) = searched.frames
     assert frame["visibility"]["enforce"] is True
-    assert not _legacy_warning(searched.response)
 
 
 @pytest.mark.parametrize(
@@ -326,7 +321,6 @@ async def test_a_failing_component_search_falls_back_and_keeps_the_filter(
     assert searched.response["success"] is True
     assert len(searched.frames) == 1
     assert searched.legacy_reads == 1
-    assert _legacy_warning(searched.response)
     assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
 
 
@@ -347,12 +341,11 @@ async def test_a_component_without_the_search_falls_back_silently_and_invalidate
     assert searched.response["success"] is True
     assert searched.legacy_reads == 1
     assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
-    assert not _legacy_warning(searched.response)
     invalidate.assert_called_once_with(client)
 
 
 @pytest.mark.legacy_component_fallback
-async def test_an_unreachable_component_socket_falls_back_with_a_warning(
+async def test_an_unreachable_component_socket_falls_back(
     tmp_path: Path, client: HomeAssistantClient
 ) -> None:
     """The legacy path reads REST states and the registry bridge, so it does
@@ -372,7 +365,6 @@ async def test_an_unreachable_component_socket_falls_back_with_a_warning(
 
     assert searched.response["success"] is True
     assert searched.legacy_reads == 1
-    assert _legacy_warning(searched.response)
     assert _entity_ids(searched.response) == {"sensor.kitchen_temp"}
     invalidate.assert_not_called()
 

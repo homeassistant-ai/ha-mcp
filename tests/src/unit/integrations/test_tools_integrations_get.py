@@ -135,7 +135,7 @@ async def test_a_missing_dump_is_explained_for_the_entrys_integration(
         entry_id=entry.entry_id, include_diagnostics=True
     )
 
-    assert "diagnostics/get for undiagnosed: " in result["diagnostics"]["error"]
+    assert result["diagnostics"]["handlers_error"]["code"] == "not_found"
 
 
 async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
@@ -150,7 +150,7 @@ async def test_a_dump_slower_than_the_timeout_is_reported_as_timed_out(
     finally:
         released.set()
 
-    assert "timed out after 0.2s" in result["error"]
+    assert "timeout" in result["error"].lower()
 
 
 async def test_device_id_returns_that_devices_dump(

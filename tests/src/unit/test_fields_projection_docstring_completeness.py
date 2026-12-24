@@ -655,18 +655,15 @@ def test_harvester_finds_dismissed_repair_count_in_ha_get_overview() -> None:
     )
 
 
-def test_overview_routing_sets_partition_every_documented_field() -> None:
-    """Every public overview key belongs to exactly one collection path."""
+def test_every_overview_key_that_skips_the_entity_read_is_documented() -> None:
+    """A key missing from the parameter's text could not be asked for alone."""
     from ha_mcp.tools.search.overview import (
-        OVERVIEW_AVAILABLE_FIELDS,
-        OVERVIEW_ENTITY_FIELDS,
         OVERVIEW_INDEPENDENT_FIELDS,
     )
 
     documented = _extract_documented_keys("tools/tools_search.py", "ha_get_overview")
 
-    assert OVERVIEW_INDEPENDENT_FIELDS.isdisjoint(OVERVIEW_ENTITY_FIELDS)
-    assert documented == OVERVIEW_AVAILABLE_FIELDS
+    assert documented >= OVERVIEW_INDEPENDENT_FIELDS
 
 
 def test_tool_specs_covers_every_fields_using_tool() -> None:

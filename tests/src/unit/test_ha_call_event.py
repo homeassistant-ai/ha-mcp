@@ -18,7 +18,11 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant.components import websocket_api
-from homeassistant.const import EVENT_STATE_CHANGED, MATCH_ALL
+from homeassistant.const import (
+    EVENT_STATE_CHANGED,
+    MATCH_ALL,
+    MAX_LENGTH_EVENT_EVENT_TYPE,
+)
 from homeassistant.core import HomeAssistant, State, callback
 from pytest_homeassistant.common import async_capture_events
 
@@ -35,7 +39,7 @@ from ._receipt_faults import revoke, wait_for_socket_close
 from ._tool_errors import error_of
 
 # Core refuses a longer event type (its MAX_LENGTH_EVENT_EVENT_TYPE).
-TOO_LONG_EVENT = "e" * 65
+TOO_LONG_EVENT = "e" * (MAX_LENGTH_EVENT_EVENT_TYPE + 1)
 
 
 def _wildcards(hass: HomeAssistant) -> int:
@@ -278,17 +282,18 @@ async def test_an_invalid_call_is_refused_before_anything_fires(
 
 
 @pytest.mark.parametrize("component", [False, True], ids=["core", "component"])
-async def test_cores_rejection_comes_back_with_event_advice(
+async def test_cores_rejection_comes_back(
     hass: HomeAssistant, tools: ServiceTools, component: bool
 ) -> None:
-    """Core's 64-character limit is the error, with a hint at the cause."""
+    """Core names its length limit."""
     if component:
         async_register_commands(hass)
 
     with pytest.raises(ToolError) as exc_info:
         await tools.ha_call_event(TOO_LONG_EVENT)
 
-    assert any("64 characters" in s for s in error_of(exc_info)["suggestions"])
+    error = error_of(exc_info)
+    assert str(MAX_LENGTH_EVENT_EVENT_TYPE) in error["message"]
 
 
 async def test_a_non_admin_gets_the_admin_required_error(

@@ -204,8 +204,6 @@ async def test_history_times_are_in_has_timezone_and_attributes_are_untouched(
     assert row["attributes"] == attributes
     assert result["metadata"]["timestamp_format"].startswith("ISO 8601")
     timezone_warnings = [
-        warning
-        for warning in result.get("warnings", [])
-        if "Could not fetch Home Assistant timezone" in warning
+        warning for warning in result.get("warnings", []) if "time zone" in warning
     ]
     assert bool(timezone_warnings) is fetch_failed

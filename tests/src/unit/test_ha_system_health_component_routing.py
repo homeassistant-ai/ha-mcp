@@ -157,11 +157,11 @@ async def test_the_snapshot_and_cores_own_reads_give_the_same_sections(
         # Core no longer answers the snapshot: with the setting on (this
         # test's marker), each section reads Core itself.
         without.delitem(hass.data["websocket_api"], WS_SYSTEM_SNAPSHOT)
-        core = await tools.ha_get_system_health(include="dead_entities")
+        core = await tools.ha_get_system_health(include=["dead_entities"])
     invalidate_caps(client)
 
     with observed(hass, WS_SYSTEM_SNAPSHOT) as frames:
-        snapshot = await tools.ha_get_system_health(include="dead_entities")
+        snapshot = await tools.ha_get_system_health(include=["dead_entities"])
 
     assert len(frames) == 1
     assert snapshot["dead_entities"] == core["dead_entities"]
@@ -177,7 +177,7 @@ async def test_one_snapshot_replaces_every_read_it_covers(
     hass: HomeAssistant, client: HomeAssistantClient, stale: str
 ) -> None:
     with _reads(hass, client) as reads:
-        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
+        resp = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
 
     assert reads.counts() == {
         WS_SYSTEM_SNAPSHOT: 1,
@@ -194,7 +194,7 @@ async def test_zwave_reads_its_entry_without_the_snapshot(
     """The snapshot's states and entity registry are the large slices; Z-Wave
     needs only its entry, which the component's ``config_entries`` read gives."""
     with observed(hass, WS_SYSTEM_SNAPSHOT) as frames:
-        resp = await SystemTools(client).ha_get_system_health(include="zwave_network")
+        resp = await SystemTools(client).ha_get_system_health(include=["zwave_network"])
 
     assert frames == []
     assert resp["zwave_network"]["config_entry"]["domain"] == "zwave_js"
@@ -214,7 +214,7 @@ async def test_a_downgraded_component_sends_the_section_to_core(
         patch.object(tools_system, "invalidate_caps", wraps=invalidate_caps) as drop,
         observed(hass, ENTRIES) as entries,
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
+        resp = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
 
     assert len(entries) == 1
     assert _orphans(resp) == {ORPHAN}
@@ -234,7 +234,7 @@ async def test_an_unanswered_snapshot_sends_the_section_to_core_and_keeps_the_co
     ):
         async with held(hass, WS_SYSTEM_SNAPSHOT, monkeypatch):
             resp = await SystemTools(client).ha_get_system_health(
-                include="dead_entities"
+                include=["dead_entities"]
             )
 
     assert len(entries) == 1
@@ -256,7 +256,7 @@ async def test_a_snapshot_whose_socket_drops_sends_the_section_to_core(
         observed(hass, ENTRIES) as entries,
         dropped(hass, WS_SYSTEM_SNAPSHOT, socket),
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
+        resp = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
 
     assert len(entries) == 1
     assert _orphans(resp) == {ORPHAN}
@@ -276,7 +276,7 @@ async def test_a_snapshot_with_no_socket_sends_the_section_to_core(
         ),
         observed(hass, ENTRIES) as entries,
     ):
-        resp = await SystemTools(client).ha_get_system_health(include="dead_entities")
+        resp = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
 
     assert len(entries) == 1
     assert _orphans(resp) == {ORPHAN}

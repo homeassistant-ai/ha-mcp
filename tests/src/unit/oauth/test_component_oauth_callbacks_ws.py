@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from custom_components.ha_mcp_tools.const import (
@@ -163,7 +162,8 @@ async def test_more_callbacks_than_the_cap_save_nothing(
 
     message = await _refused(component_ws, allowlist=lines)
 
-    assert f"at most {MAX_OAUTH_CALLBACKS} callbacks" in message
+    assert f"at most {MAX_OAUTH_CALLBACKS}" in message
+    assert "allowlist" in message
     assert dict(entry.options) == {}
 
 
@@ -176,29 +176,6 @@ async def test_reset_restores_the_default_list(
 
     assert result["allowlist"] == list(DEFAULT_OAUTH_REDIRECT_ALLOWLIST)
     assert OPT_OAUTH_REDIRECT_ALLOWLIST not in entry.options
-
-
-async def test_an_update_naming_neither_change_is_refused(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    entry = add_server_entry(hass, options={"server_port": 9584})
-
-    message = await _refused(component_ws)
-
-    assert "needs allowlist or reset" in message
-    assert dict(entry.options) == {"server_port": 9584}
-
-
-async def test_an_install_without_the_server_entry_is_told_so(
-    hass: HomeAssistant, component_ws: MockHAClientWebSocket
-) -> None:
-    MockConfigEntry(domain="ha_mcp_tools", data={"entry_type": "tools"}).add_to_hass(
-        hass
-    )
-
-    message = await _refused(component_ws, allowlist=[CALLBACK])
-
-    assert "no ha_mcp_tools in-process server" in message
 
 
 @pytest.mark.parametrize(

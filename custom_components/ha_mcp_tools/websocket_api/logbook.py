@@ -37,20 +37,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.json import json_bytes
+from homeassistant.loader import IntegrationNotLoaded
 from homeassistant.util import dt as dt_util
 
 from ..component_command import ComponentCommand
 from .logbook_page import read_logbook_page
 from .seam import PreSerializedResult
-
-
-def _parse_time(value: str, label: str) -> datetime:
-    """Parse an ISO datetime the way Core's handlers do, or raise."""
-    parsed = dt_util.parse_datetime(value)
-    if parsed is None:
-        raise HomeAssistantError(f"Invalid {label}")
-    result: datetime = dt_util.as_utc(parsed)
-    return result
 
 
 def _empty_result(msg_id: int, page: dict[str, Any] | None) -> bytes:
@@ -98,26 +90,17 @@ async def _logbook_events(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> PreSerializedResult:
     """Validate the request and run Core's query + encoding in the executor."""
-    start_time = _parse_time(msg["start_time"], "start_time")
-    if end_time_str := msg.get("end_time"):
-        end_time = _parse_time(end_time_str, "end_time")
-    else:
-        end_time = dt_util.utcnow()
+    start_time = dt_util.as_utc(msg["start_time"])
+    end_time = dt_util.as_utc(msg.get("end_time") or dt_util.utcnow())
 
     entity_ids = msg.get("entity_ids")
     device_ids = msg.get("device_ids")
     context_id = msg.get("context_id")
     page = msg.get("page")
     action_calls = msg.get("action_calls", False)
-    if action_calls and (entity_ids or device_ids or context_id):
-        raise HomeAssistantError("Action calls accept a time window only")
-    if context_id and (entity_ids or device_ids):
-        # Core's processor asserts on this; fail with a shaped error instead.
-        raise HomeAssistantError(
-            "context_id cannot be combined with entity_ids or device_ids"
-        )
 
-    if entity_ids:
+    # Core's processor refuses ids beside either of these, so it gets them whole.
+    if entity_ids and not (action_calls or context_id):
         entity_ids = async_filter_entities(hass, entity_ids)
         if not entity_ids and not device_ids:
             # Everything has been filtered away
@@ -129,28 +112,27 @@ async def _logbook_events(
     if "logbook" not in hass.data:
         # Core's processor reads its config from ``hass.data[DOMAIN]``; without
         # the integration loaded the query cannot run (the REST/WS views are
-        # registered by logbook too). Surface a clear error instead of a
-        # KeyError; the server's command-error path reports it.
-        raise HomeAssistantError(
-            "The logbook integration is not set up on this instance; enable it "
-            "to query logbook events."
-        )
+        # registered by logbook too).
+        raise HomeAssistantError(str(IntegrationNotLoaded("logbook")))
 
     event_types = (
         (EVENT_CALL_SERVICE,)
         if action_calls
         else async_determine_event_types(hass, entity_ids, device_ids)
     )
-    event_processor = EventProcessor(
-        hass,
-        event_types,
-        entity_ids,
-        device_ids,
-        context_id,
-        timestamp=False,
-        include_entity_name=not action_calls,
-        action_calls=action_calls,
-    )
+    try:
+        event_processor = EventProcessor(
+            hass,
+            event_types,
+            entity_ids,
+            device_ids,
+            context_id,
+            timestamp=False,
+            include_entity_name=not action_calls,
+            action_calls=action_calls,
+        )
+    except AssertionError as err:  # Core's refusal of a combination of filters
+        raise HomeAssistantError(str(err)) from err
     payload = await get_instance(hass).async_add_executor_job(
         _serialize_logbook_result,
         msg["id"],
@@ -167,8 +149,8 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="logbook_events",
         schema={
             vol.Optional("action_calls"): bool,
-            vol.Required("start_time"): str,
-            vol.Optional("end_time"): str,
+            vol.Required("start_time"): cv.datetime,
+            vol.Optional("end_time"): cv.datetime,
             vol.Optional("entity_ids"): [cv.entity_id],
             vol.Optional("device_ids"): [str],
             vol.Optional("context_id"): str,

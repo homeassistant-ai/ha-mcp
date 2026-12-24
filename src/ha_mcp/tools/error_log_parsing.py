@@ -39,13 +39,6 @@ _TRUNCATION_MARK = "…[truncated]"
 # Tie-breaker for issues with equal counts: a same-count CRITICAL outranks an
 # INFO. Ordering only, not a filter.
 _LEVEL_SEVERITY = {"CRITICAL": 4, "ERROR": 3, "WARNING": 2, "INFO": 1, "DEBUG": 0}
-# Shared by both response paths, because an empty fetch reads as an all-clear on
-# either one: an agent that receives no log content and no warning reports "no
-# errors" to the user. Only the remedy differs, so each path appends its own.
-_EMPTY_FETCH_WARNING = (
-    "A running Home Assistant always logs something, so this is an empty or "
-    "failed fetch, NOT evidence that the log is clean."
-)
 
 # Supervisor-backed installs (add-on, HAOS, supervised) read HA Core's journald
 # stream, where every line is wrapped in ANSI colour codes:
@@ -501,31 +494,22 @@ def _parse_error_log_structured(
         "by_component": component_table,
     }
 
-    # An empty summary has three causes and they need different answers, so the
-    # branch keys on `matched_lines` — the pre-filter count. Keying on the raw
+    # An empty summary has several causes and they need different answers (no lines
+    # at all is an ordinary empty log and gets no warning), so the branch keys on `matched_lines` — the pre-filter count. Keying on the raw
     # unparseable count instead reports format drift for an ordinary filtered
     # result, because tracebacks alone push a healthy log past 90% unparseable.
     # Degraded-operation notices go in the top-level `warnings` list — the one
     # channel this repo's tools use — never a singular `warning` string.
-    if extracted.matched == 0:
-        if extracted.unparseable > 0:
-            result["warnings"] = [
-                (
-                    f"No log lines could be parsed ({extracted.unparseable} of "
-                    f"{total_raw_lines} did not match the expected Home Assistant log "
-                    "format). This summary is NOT evidence that the log is clean - "
-                    "re-run with structured=False to read the raw text."
-                )
-            ]
-        else:
-            result["warnings"] = [
-                (
-                    f"No log entries arrived to parse ({total_raw_lines} lines "
-                    f"fetched, none of them log entries). {_EMPTY_FETCH_WARNING} "
-                    "Re-run with structured=False to see the raw response."
-                )
-            ]
-    elif not parsed:
+    if extracted.matched == 0 and extracted.unparseable > 0:
+        result["warnings"] = [
+            (
+                f"No log lines could be parsed ({extracted.unparseable} of "
+                f"{total_raw_lines} did not match the expected Home Assistant log "
+                "format). This summary is NOT evidence that the log is clean - "
+                "re-run with structured=False to read the raw text."
+            )
+        ]
+    elif extracted.matched and not parsed:
         result["warnings"] = [
             (
                 f"None of the {extracted.matched} parsed log entries matched the "

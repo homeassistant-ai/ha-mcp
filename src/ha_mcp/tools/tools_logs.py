@@ -12,15 +12,18 @@ Consolidation and Module Size.
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
-from pydantic import Field
+from pydantic import Field, NonNegativeInt, TypeAdapter
 
-from .._vendor.fastmcp.exceptions import ToolError
-from ..client.error_log_journald import is_cursor_token, parse_cursor_token
+from ..client.error_log_journald import parse_cursor_token
 from ..client.journal_window import parse_window_token
-from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
+from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .error_log_parsing import _DEFAULT_TOP_N
-from .helpers import log_tool_usage, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    log_tool_usage,
+    raise_tool_error,
+)
 from .log_common import (
     MAX_LIMIT,
     _collect_log_warnings,
@@ -31,67 +34,40 @@ from .log_sources import _SYSTEM_LOG_MESSAGE_CAP, CoreLogSourcesMixin
 from .log_sources_fault import FaultLogSourceMixin
 from .log_sources_logbook import LogbookLogSourceMixin
 from .log_sources_supervisor import SupervisorLogSourcesMixin
-from .logbook_cursor import LOGBOOK_CURSOR_PREFIX, LogbookCursor
+from .logbook_cursor import LogbookCursor
+from .response_helpers import warn_ignored
 from .supervisor_log_reader import exact_log_window, selected_journal
 from .tool_hints import read_only_hints
 
-
-def _validate_offset_token(source: str, token: str) -> str:
-    """Check ``token`` is a ``next_offset`` value ``source`` itself returns."""
-    if source == "logbook" and token.startswith(LOGBOOK_CURSOR_PREFIX):
-        parse: Callable[[str], object] = LogbookCursor.parse
-    elif source in ("supervisor", "system_service"):
-        parse = parse_window_token
-    elif source == "error_log":
-        if not is_cursor_token(token):
-            raise ToolError(
-                "Invalid 'offset' token for source='error_log'; pass the "
-                "'next_offset' value a previous response returned",
-                log_level=TOOL_ERROR_LOG_LEVEL,
-            )
-        parse = parse_cursor_token
-    elif source == "logbook":
-        raise ToolError(
-            "Invalid 'offset' token for source='logbook'; pass an integer or "
-            "the 'next_offset' value a previous response returned",
-            log_level=TOOL_ERROR_LOG_LEVEL,
-        )
-    else:
-        raise ToolError(
-            "Cursor tokens only apply to source='error_log', 'supervisor', "
-            "'system_service' and 'logbook'; "
-            f"source='{source}' takes a non-negative integer offset",
-            log_level=TOOL_ERROR_LOG_LEVEL,
-        )
-    try:
-        parse(token)
-    except ValueError as e:
-        raise ToolError(
-            f"Invalid 'offset' token for source='{source}' ({e}); pass the "
-            "'next_offset' value a previous response returned",
-            log_level=TOOL_ERROR_LOG_LEVEL,
-        ) from e
-    return token
+_POSITION: TypeAdapter[int] = TypeAdapter(NonNegativeInt)
+_OFFSET_TOKENS: dict[str, Callable[[str], object]] = {
+    "error_log": parse_cursor_token,
+    "logbook": LogbookCursor.parse,
+    "supervisor": parse_window_token,
+    "system_service": parse_window_token,
+}
 
 
 def _validate_log_offset(source: str, offset: int | str) -> int | str:
-    """Validate a paging anchor: an integer, or a cursor token a page returned."""
-    if isinstance(offset, str):
-        text = offset.strip()
-        if not text:
-            # An empty string means "no anchor"; MCP clients stringify 0.
-            return 0
-        if not text.lstrip("-").isdigit():
-            return _validate_offset_token(source, text)
-        # Clients that stringify integers used to reach the integer schema;
-        # keep that working now that the union admits strings.
-        offset = int(text)
-    if offset < 0:
-        raise ToolError(
-            f"'offset' must not be negative, got {offset}",
-            log_level=TOOL_ERROR_LOG_LEVEL,
+    """A paging anchor: a position, also as text, or the cursor token a page of
+    ``source`` returned."""
+    if isinstance(offset, int):
+        return offset
+    text = offset.strip()
+    # An empty string means "no anchor"; MCP clients stringify integers.
+    if not text:
+        return 0
+    try:
+        if text.isdigit() or source not in _OFFSET_TOKENS:
+            return _POSITION.validate_python(text)
+        _OFFSET_TOKENS[source](text)
+    except ValueError as e:
+        exception_to_structured_error(
+            e,
+            context={"source": source, "offset": text},
+            suggestions=["Pass the next_offset of the page before as offset"],
         )
-    return offset
+    return text
 
 
 def _with_warnings(result: dict[str, Any], *groups: list[str]) -> dict[str, Any]:
@@ -104,10 +80,13 @@ def _with_warnings(result: dict[str, Any], *groups: list[str]) -> dict[str, Any]
 
 def _unused(**given: object) -> list[str]:
     """A warning naming the parameters given that this read does not use."""
-    names = [name for name, value in given.items() if value]
-    if not names:
-        return []
-    return [f"Parameters {', '.join(names)} do not apply to this read; ignored."]
+    reply: dict[str, list[str]] = {}
+    warn_ignored(
+        reply,
+        [name for name, value in given.items() if value],
+        "not used by this read",
+    )
+    return reply.get("warnings", [])
 
 
 class LogTools(
@@ -281,12 +260,12 @@ class LogTools(
                     limit,
                     offset,
                     search,
-                    order,
                     level,
                     log_format if sources is None else None,
                 ),
                 _unused(
                     **unused_here,
+                    order=order == "newest",
                     slug=sources is not None and slug,
                     log_format=sources is not None and log_format,
                 ),
@@ -546,7 +525,7 @@ def register_logs_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
             ),
         ] = None,
         offset: Annotated[
-            int | str,
+            NonNegativeInt | str,
             Field(
                 description=(
                     "For a Logbook cursor, pass next_offset as offset with the same filters, "

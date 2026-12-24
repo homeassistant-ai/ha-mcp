@@ -509,11 +509,11 @@ async def test_five_minute_statistics_carry_their_own_first_row(
 ) -> None:
     result = await _late_five_minute_statistics(hass, component_core_client)
 
-    assert f"purge_keep_days: {recorded.keep_days}" in _warnings(result)
-    assert (
-        f"First short-term statistic for sensor.power: {(START + HOUR).isoformat()}"
-        in _warnings(result)
-    )
+    assert result["data"]["recorder"] == {
+        "first_short_term_statistics": {"sensor.power": (START + HOUR).isoformat()},
+        "auto_purge": recorded.auto_purge,
+        "purge_keep_days": recorded.keep_days,
+    }
 
 
 async def test_a_recorder_without_states_says_so(

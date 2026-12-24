@@ -74,8 +74,8 @@ class TestEnvelope:
     async def test_config_without_answer_falls_back_to_utc_unconverted(
         self, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The wrapper stays; the zone is UTC and the note says nothing was
-        converted."""
+        """The wrapper stays; the zone is UTC, nothing is converted and
+        the failure is named."""
         monkeypatch.setattr(
             client,
             "get_config",
@@ -88,8 +88,8 @@ class TestEnvelope:
 
         assert result["data"] == {"last_changed": "2026-06-12T12:00:00+00:00"}
         assert result["metadata"]["home_assistant_timezone"] == "UTC"
-        assert "UTC" in result["metadata"]["note"]
         assert "converted" not in result["metadata"]["note"].lower()
+        assert "connection refused" in result["warnings"][0]
 
     async def test_note_names_the_converted_fields_and_utc_windows(
         self, client: HomeAssistantClient

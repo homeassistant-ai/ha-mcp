@@ -171,18 +171,13 @@ async def _finished(
         "issue_id": target.issue_id,
         "fixed": fixed,
         "step": step,
-        "message": "Home Assistant fixed the issue and removed it from Repairs."
-        if fixed
-        else "The fix flow ended without fixing the issue."
-        if fixed is False
-        else "The fix flow ended.",
     }
     if next_flow := step.get("next_flow"):
         response["next_flow"] = next_flow
     if outcome.new_flows:
         response["new_flows"] = outcome.new_flows
     if next_flow or outcome.new_flows:
-        response["message"] += " " + _CONTINUE_NEXT_FLOW
+        response["message"] = _CONTINUE_NEXT_FLOW
     if outcome.unsent:
         warnings.append(unsent_answers_warning(outcome.unsent))
     if warnings:

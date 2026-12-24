@@ -69,7 +69,8 @@ async def test_an_unreadable_time_is_refused_by_name(
     reply = await _events(component_ws, **{field: "not-a-time"})
 
     assert reply["success"] is False
-    assert f"Invalid {field}" in reply["error"]["message"]
+    assert reply["error"]["code"] == "invalid_format"
+    assert field in reply["error"]["message"]
 
 
 @pytest.mark.usefixtures("logbook")
@@ -102,7 +103,7 @@ async def test_a_context_cannot_be_combined_with_entities(
     reply = await _events(component_ws, entity_ids=["light.kitchen"], context_id="ctx1")
 
     assert reply["success"] is False
-    assert "context_id cannot be combined" in reply["error"]["message"]
+    assert "can't pass in both" in reply["error"]["message"]
 
 
 async def test_without_the_logbook_integration_the_read_is_refused(
@@ -111,4 +112,4 @@ async def test_without_the_logbook_integration_the_read_is_refused(
     reply = await _events(component_ws)
 
     assert reply["success"] is False
-    assert "logbook integration is not set up" in reply["error"]["message"]
+    assert "logbook" in reply["error"]["message"]

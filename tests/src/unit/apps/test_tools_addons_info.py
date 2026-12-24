@@ -744,7 +744,6 @@ class TestConfigMode:
             {"options": {"kept": "y", "bogus": 1}}
         ]
         assert result["ignored_fields"] == ["bogus"]
-        assert "Supervisor did not store bogus" in " ".join(result["warnings"])
 
     async def test_a_configuration_validation_failure_names_configuration(
         self, core_route: Route

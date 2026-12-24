@@ -264,21 +264,10 @@ async def add_database_usage(
         return
     except HomeAssistantCommandTimeout as exc:
         result["database_usage"] = {"error": f"No database usage report: {exc}"}
-        if refresh:
-            # This side stopped waiting; Core's analysis goes on and is cached.
-            result.setdefault("warnings", []).append(
-                "Home Assistant is still analyzing the database; read "
-                "database_usage again without refresh_database_usage for its report"
-            )
         return
     usage = reply.get("result")
     if usage is None:
         result["database_usage"] = None
-        result.setdefault("warnings", []).append(
-            "Home Assistant has no database usage report yet: it keeps one for an "
-            "hour after analyzing the database. Pass refresh_database_usage=True "
-            "to analyze it now"
-        )
         return
     entities = sorted(usage.get("entities") or [], key=lambda row: -row["states"])
     statistics = sorted(
@@ -616,50 +605,8 @@ async def _read_zha_devices_directly(ws_client: Any, *, full: bool) -> dict[str,
     return zha_network
 
 
-def parse_includes(include: str | None) -> set[str]:
-    """Parse the comma-separated include parameter into a set of section names."""
-    if not include:
-        return set()
-    return {s.strip().lower() for s in include.split(",") if s.strip()}
-
-
-def warn_unknown_includes(result: dict[str, Any], includes: set[str]) -> None:
-    """Append a warning to ``result`` for any unrecognized include sections.
-
-    Extracted verbatim from ``ha_get_system_health``.
-    """
-    VALID_INCLUDES = {
-        "repairs",
-        "zha_network",
-        "zha_network_full",
-        "zwave_network",
-        "thread_network",
-        "matter_network",
-        "integration_startup",
-        "database_usage",
-        "supervisor",
-        "config_check",
-        "dead_entities",
-        "config_flows",
-        "config_entry_health",
-    }
-    unknown = includes - VALID_INCLUDES
-    if unknown:
-        result.setdefault("warnings", []).append(
-            f"Unknown include sections ignored: {', '.join(sorted(unknown))}"
-        )
-    for section, replacement in (
-        ("diagnostics", "ha_get_integration(entry_id=..., include_diagnostics=True)"),
-        ("themes", "ha_manage_theme(action='list')"),
-    ):
-        if section in unknown:
-            result["warnings"].append(f"'{section}' moved to {replacement}")
-
-
 def stub_ws_unavailable(
     result: dict[str, Any],
-    includes: set[str],
-    ws_backed: set[str],
     *,
     want_repairs: bool,
     want_zha: bool,
@@ -669,11 +616,8 @@ def stub_ws_unavailable(
     want_startup: bool,
     want_database_usage: bool,
 ) -> None:
-    """Stub each requested WS-backed section as an error and add a summary
-    warning when the health WebSocket is unavailable.
-
-    Extracted verbatim from ``ha_get_system_health``.
-    """
+    """Stub each requested WS-backed section as an error when the health
+    WebSocket is unavailable."""
     ws_error = "requires the system_health WebSocket, which is unavailable"
     if want_repairs:
         result["repairs"] = {"error": ws_error}
@@ -689,12 +633,6 @@ def stub_ws_unavailable(
         result["integration_startup"] = {"error": ws_error}
     if want_database_usage:
         result["database_usage"] = {"error": ws_error}
-    unavailable = sorted(includes & ws_backed)
-    if unavailable:
-        result.setdefault("warnings", []).append(
-            "These sections require the system_health WebSocket, "
-            f"which is unavailable: {', '.join(unavailable)}"
-        )
 
 
 async def add_version_notices(client: Any, result: dict[str, Any]) -> None:

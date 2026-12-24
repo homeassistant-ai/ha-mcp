@@ -38,6 +38,7 @@ from ha_mcp.tools.config_write_helpers import (
 )
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
+from ha_mcp.tools.tools_registry import RegistryTools
 from ha_mcp.tools.tools_search import SearchTools
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.tools_services import ServiceDiscoveryTools
@@ -237,8 +238,8 @@ class TestEmptyResultVersusUnaskedQuestion:
         core_client: HomeAssistantClient,
         smart: SmartSearchTools,
     ) -> None:
-        """The count is pre-seeded to 0, so a failed read would otherwise
-        assert "0 notifications" about something nobody could read."""
+        """A zero would assert "0 notifications" about something nobody could
+        read, so the failed read leaves the count off."""
         assert await async_setup_component(hass, persistent_notification.DOMAIN, {})
         persistent_notification.async_create(hass, "Disk almost full")
         socket = await pooled_socket(core_client)
@@ -248,10 +249,9 @@ class TestEmptyResultVersusUnaskedQuestion:
                 fields=["notification_count"]
             )
 
-        assert result["notification_count"] == 0
-        assert [w.split(":")[0] for w in result["warnings"]] == [
-            "notifications unavailable"
-        ]
+        assert "notification_count" not in result
+        [warning] = result["warnings"]
+        assert warning.startswith("Could not read notifications: ")
 
 
 class TestEnrichmentAbsenceIsNotAnAnswer:
@@ -369,3 +369,19 @@ async def test_ws_command_without_an_answer_is_a_structured_unverified_error(
     body = error_body(exc)
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["status"] == "applied_but_unverified"
+
+
+async def test_devices_without_their_entities_say_why(
+    hass: HomeAssistant, core_client: HomeAssistantClient, registries: None
+) -> None:
+    """A dropped entity read leaves the devices, not an empty entity list alone."""
+    socket = await pooled_socket(core_client)
+
+    with dropped_on(hass, "config/entity_registry/list", socket):
+        response = await RegistryTools(core_client).ha_get_device(detail_level="full")
+
+    assert response["success"] is True
+    assert any(
+        w.startswith("Could not read the devices' entities: ")
+        for w in response["warnings"]
+    )

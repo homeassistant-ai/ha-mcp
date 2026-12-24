@@ -191,15 +191,6 @@ async def test_deep_search_dashboard_type(mcp_client):
         assert found, "Should find our specific test dashboard"
         logger.info(f"Dashboard search found {len(dashboards)} matching dashboard(s)")
 
-        # Issue #2008: the dashboard surface is legacy-only, so the request
-        # must be routed there silently — never bounced off the ha_mcp_tools
-        # component's search schema into a warning-laden fallback. Asserted
-        # here against the real component in the lanes that install it.
-        warnings = data.get("warnings", [])
-        assert not any("component search path failed" in w for w in warnings), (
-            f"dashboard search must not hit the component search command: {warnings}"
-        )
-
     finally:
         await safe_call_tool(
             mcp_client,

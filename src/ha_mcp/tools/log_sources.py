@@ -30,7 +30,6 @@ from .core_log_reader import CoreLogWindow, core_log_window
 from .core_refusals import raise_core_refusal
 from .error_log_parsing import (
     _DEFAULT_TOP_N,
-    _EMPTY_FETCH_WARNING,
     _ERROR_LOG_HEADER_LOOKBACK_LINES,
     _attach_error_log_pagination,
     _error_log_window_lines,
@@ -55,6 +54,7 @@ from .log_common import (
     _coerce_limit,
 )
 from .no_component import no_component_only
+from .response_helpers import warn_ignored
 from .util_helpers import normalize_log_level
 
 logger = logging.getLogger(__name__)
@@ -447,14 +447,7 @@ class CoreLogSourcesMixin:
             )
             if given
         ]
-        if ignored:
-            # Append: the parser may already have warned about format drift, and
-            # overwriting that would drop the "this is NOT an all-clear" notice.
-            result.setdefault("warnings", []).append(
-                f"Parameter(s) {', '.join(ignored)} do not apply when "
-                "structured=True; the summary ranks the whole fetched window "
-                "by occurrence count. Use top_n to bound the output."
-            )
+        warn_ignored(result, ignored, "structured=True ranks the whole fetched window")
         return result
 
     async def _widen_error_log_for_record_header(
@@ -636,43 +629,6 @@ class CoreLogSourcesMixin:
             data["filters_applied"] = filters_applied
         return data, step, cursor_skip, older_matches_remain
 
-    @staticmethod
-    def _apply_empty_window_warning(
-        data: dict[str, Any],
-        raw_text: str,
-        offset: int | str,
-        structured: bool,
-        integration: str | None = None,
-    ) -> None:
-        """Tell an empty terminal page apart from an empty fetch.
-
-        At ``offset=0`` an empty response is the alarming case: a running
-        instance always logs something, so nothing at the newest edge means the
-        fetch produced nothing — without saying so, an agent reports "no errors
-        in the log". Deeper into history an empty window is just the end of the
-        record, and ``_EMPTY_FETCH_WARNING`` would send the caller after an
-        outage that is not happening; the structured parser emits it
-        unconditionally, so it is replaced there rather than contradicted. An
-        integration that has logged nothing is no outage either.
-        """
-        if raw_text.strip():
-            return
-        if offset or integration:
-            kept = [
-                w for w in data.get("warnings", []) if _EMPTY_FETCH_WARNING not in w
-            ]
-            data["warnings"] = kept + [
-                f"No log content at offset={offset}: the recorded history ends "
-                "before this window. Lower 'offset' to reach the entries that exist."
-                if offset
-                else f"Core's log backlog holds no lines from '{integration}'."
-            ]
-        elif not structured:
-            # The structured path's parser emits its own version of this.
-            data.setdefault("warnings", []).append(
-                f"The fetch returned no log content. {_EMPTY_FETCH_WARNING}"
-            )
-
     async def _get_error_log(
         self,
         limit: int | None = None,
@@ -779,9 +735,6 @@ class CoreLogSourcesMixin:
                         refetch_failed=refetch_failed,
                     )
                 )
-            self._apply_empty_window_warning(
-                data, raw_text, offset, structured, integration
-            )
             if integration:
                 data.setdefault("filters_applied", {})["integration"] = integration
             if page.warning:

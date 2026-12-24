@@ -80,11 +80,7 @@ async def _fetch_raw_diagnostics(
         result["error"] = f"{e}. {NON_ADMIN_TOKEN_WARNING}"
     except HomeAssistantConnectionError as e:
         logger.warning("Diagnostics fetch failed: %s", e)
-        result["error"] = (
-            f"Diagnostics fetch timed out after {timeout_seconds:.1f}s"
-            if e.timed_out
-            else str(e)
-        )
+        result["error"] = str(e)
     except (HomeAssistantAuthError, HomeAssistantAPIError) as e:
         result["error"] = str(e)
         if isinstance(e, HomeAssistantAPIError) and e.status_code == 404:
@@ -108,7 +104,10 @@ async def _explain_not_found(client: Any, domain: str, result: dict[str, Any]) -
         )
         result["handlers"] = dumpable["handlers"]
     except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
-        result["error"] += f"; diagnostics/get for {domain}: {failure_text(e)}"
+        result["handlers_error"] = {
+            "code": getattr(e, "code", None),
+            "message": failure_text(e),
+        }
 
 
 async def fetch_integration_diagnostics(

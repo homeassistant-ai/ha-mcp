@@ -103,8 +103,7 @@ async def _config_entries_prep(
 
     Unlike ``search`` (which skips the read for an entity-only query),
     ``config_entries`` ALWAYS emits ``options``, so the ``secrets.yaml`` read is
-    unconditional. The blocking ``open()`` + ``yaml.safe_load`` runs in the
-    executor via :meth:`hass.async_add_executor_job`, keeping
+    unconditional. The blocking read runs in the executor via :meth:`hass.async_add_executor_job`, keeping
     :func:`_do_config_entries` a pure in-memory read. The ``degraded`` flag (a
     present-but-unreadable ``secrets.yaml``) rides through so the response can signal
     that ``options`` may be unredacted. See :func:`_load_secret_scrub`. A list

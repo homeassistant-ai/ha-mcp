@@ -197,7 +197,7 @@ class TestRealStateRead:
         for rendered in _both_representations(result):
             assert rendered["data"] == {"entity_id": "person.allowed"}
             assert _omitted(rendered) == "data.state"
-            assert any("attribute_keys" in w for w in rendered["warnings"][:-1])
+            assert any("attribute filter" in w for w in rendered["warnings"][:-1])
 
 
 class TestOtherResultShapes:

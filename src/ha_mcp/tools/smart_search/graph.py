@@ -36,9 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ...client.exceptions import HomeAssistantCommandError
-from ..component_api import (
-    is_unknown_command,
-)
+from ..component_api import is_unknown_command
 from ..no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -181,6 +179,7 @@ def reset_unsupported_cache(client: Any) -> None:
     _UNSUPPORTED.pop(client, None)
 
 
+@no_component_only
 def _parse_related(payload: Any) -> GraphResult | None:
     """Map a ``search/related`` result onto buckets.
 
