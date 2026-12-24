@@ -969,7 +969,9 @@ dimension. What it covers:
 - **Writes naming a hidden entity are concealed too.** The inbound argument scan
   applies to *every* tool, including service calls: a `ha_call_service` targeting
   a hidden entity_id is concealed as not-found, so an agent cannot confirm the
-  entity by trying to control it.
+  entity by trying to control it. A `target` that reaches a hidden entity without
+  naming it (an area, floor, device or label, `all`, or a template) leaves it out
+  and acts on the rest. A visible group still acts on all its members.
 - **Bare script, scene and automation keys are concealed as well.** The
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
@@ -1146,9 +1148,11 @@ How the wait looks depends on the client:
   telling it to wait for your approval and call again.
 
 Nested calls inside custom scripts always use the blocking wait, because
-resuming a script could repeat earlier actions. Selector-based bulk calls
-and scene writes with `capture_devices` can only use their own approval
-within the original wait window; a fresh call requires a fresh approval.
+resuming a script could repeat earlier actions. A service call whose target
+Home Assistant works out while it runs (an area, floor, device or label, or
+`all`) or with a template in any argument, and a scene write with
+`capture_devices`, can only use their own approval within the original wait
+window; a fresh call requires a fresh approval.
 
 A rule in **Tool Security Policies** holds the call and shows it in the
 settings UI, which only helps while that tab is open. Every held request is
@@ -1195,9 +1199,8 @@ The event data carries `token`, `tool_name`, `args`, `created_at` and
 `tool_name` and `when`, and a `reason` when the rule reads an argument its tool
 no longer takes, so it holds every call of that tool. A policy
 can also gate a call no rule matched, through one of the fail-safes for raw
-WebSocket commands, for selector-based bulk calls and for scene writes with
-`capture_entities` or `capture_devices`. Then there is no
-rule to name and the key is absent.
+WebSocket commands and for scene writes with `capture_entities` or
+`capture_devices`. Then there is no rule to name and the key is absent.
 
 Two things to know about `args`: each value is capped, so a long one is
 shortened with an `omitted` marker and the settings UI stays the place to
@@ -1214,8 +1217,8 @@ single-use requests below, where each fresh call gets its own. Only a request
 that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
-A selector-based `ha_bulk_control` request, and a `ha_config_set_scene`
-request with `capture_devices`, is announced with `single_use: true` and
+A `ha_call_service` request whose target Home Assistant works out while it
+runs or that holds a template, and a `ha_config_set_scene` request with `capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
 TTL. Approving it later does nothing, and the agent has to call the tool
@@ -1379,8 +1382,7 @@ long one is cut short; to see it whole, open the request in the settings UI.
 
 The PIN in these is plain text, so an agent with enough access can read it.
 It can only use it by firing `ha_mcp_approval_response`, and these are the
-tools that can make that happen: `ha_call_event`, `ha_call_service`,
-`ha_bulk_control` (it runs scripts), `ha_config_set_automation` and
+tools that can make that happen: `ha_call_event`, `ha_call_service`, `ha_config_set_automation` and
 `ha_config_set_script` (an automation or script it writes can fire the event),
 plus `ha_write_file` if you added `automations.yaml` or `scripts.yaml` as a
 custom write path. The safest setup gates every one of them unconditionally:

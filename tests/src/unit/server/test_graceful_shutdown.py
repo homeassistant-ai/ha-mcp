@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from ha_mcp.client import websocket_listener
 from ha_mcp.client.websocket_client import websocket_manager
 
 from .._graceful_shutdown_core import (
@@ -43,12 +42,9 @@ def test_stop_signal_stops_the_server_and_releases_its_connections(
 ) -> None:
     """SIGTERM (Docker or systemd stopping it) and SIGINT (Ctrl-C) shut down cleanly.
 
-    The server is cancelled, the WebSocket listener and connections and the
-    server's own client are closed, and the process exits 0 with no error
+    The server is cancelled, the WebSocket connections and the server's own client are closed, and the process exits 0 with no error
     logged (asyncio's own Ctrl-C handling would log a hard stop).
     """
-    stop_listener = AsyncMock(wraps=websocket_listener.stop_websocket_listener)
-    monkeypatch.setattr(websocket_listener, "stop_websocket_listener", stop_listener)
     disconnect = AsyncMock(wraps=websocket_manager.disconnect)
     monkeypatch.setattr(websocket_manager, "disconnect", disconnect)
     server = SignalledServer(signum)
@@ -57,7 +53,6 @@ def test_stop_signal_stops_the_server_and_releases_its_connections(
         entry_points.web(server)
 
     assert server.cancelled
-    stop_listener.assert_awaited_once()
     disconnect.assert_awaited_once()
     assert server.closes == 1
     assert exited.value.code == 0
@@ -104,11 +99,6 @@ def test_failing_cleanup_steps_are_logged_and_the_rest_still_run(
 ) -> None:
     """A cleanup step that fails does not skip the next ones or fail the exit."""
     monkeypatch.setattr(
-        websocket_listener,
-        "stop_websocket_listener",
-        AsyncMock(side_effect=OSError("listener socket gone")),
-    )
-    monkeypatch.setattr(
         websocket_manager,
         "disconnect",
         AsyncMock(side_effect=ConnectionResetError("peer reset")),
@@ -127,7 +117,7 @@ def test_failing_cleanup_steps_are_logged_and_the_rest_still_run(
 
     assert server.closes == 1
     assert exited.value.code == 0
-    for failure in ("listener socket gone", "peer reset", "http pool close failed"):
+    for failure in ("peer reset", "http pool close failed"):
         assert failure in caplog.text
 
 

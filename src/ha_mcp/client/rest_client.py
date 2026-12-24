@@ -488,8 +488,8 @@ class HomeAssistantClient:
         Silently returning ``[]`` here would let a genuine fetch failure
         masquerade as "this instance has zero entities", which no real,
         running Home Assistant instance produces; callers that need to
-        verify something against the live entity set (e.g. a bulk-control
-        safety check) would otherwise treat that failure as "verified,
+        verify something against the live entity set (e.g. a safety
+        check) would otherwise treat that failure as "verified,
         nothing to worry about" instead of "could not verify".
         """
         logger.debug("Fetching all entity states")

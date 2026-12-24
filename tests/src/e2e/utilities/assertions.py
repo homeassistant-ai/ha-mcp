@@ -137,8 +137,7 @@ def looks_like_success(data: dict[str, Any]) -> bool:
 
     Shared by ``assert_mcp_success`` and ``assert_mcp_failure`` so the two
     cannot disagree about what "success" means. Several tools succeed
-    WITHOUT a ``success`` key (``pending_restart``, bulk-operation
-    payloads), so a bare ``data.get("success")`` check treats those as
+    WITHOUT a ``success`` key (such as ``pending_restart``), so a bare ``data.get("success")`` check treats those as
     failures -- which is fine for the success assertion (it lists them
     explicitly) but silently accepted them as failures on the other side.
     """
@@ -214,7 +213,7 @@ def assert_mcp_failure(
 
     # Check that operation actually failed. Uses the shared success
     # predicate, not a bare data.get("success"): a tool that succeeds
-    # without a success key (pending_restart, bulk-operation payloads)
+    # without a success key (such as pending_restart)
     # would otherwise be accepted here as a failure, so a regression that
     # made an expected-failure call SUCCEED could pass unnoticed.
     if looks_like_success(data):

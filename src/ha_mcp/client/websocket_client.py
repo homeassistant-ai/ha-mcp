@@ -539,20 +539,6 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         Subsequent event deliveries arrive as
         ``{"id": N, "type": "event", "event": {...}}`` with the same ``id``.
 
-        The previous implementation called ``send_command`` (which discards
-        the message_id it generated) and then looked for
-        ``response["result"]["subscription"]``, a field HA does not send.
-        That branch never matched, so this function always raised
-        ``"Failed to get subscription ID"`` — even though the underlying
-        subscription on HA's side WAS established. The ``WebSocketListenerService``
-        treated the raised exception as a startup failure and left
-        ``_listener_started = False``, so every device-control call
-        repeatedly retried (and re-failed) and ``OperationManager.process_state_change``
-        was never invoked, leaving every async operation in PENDING until
-        ``OperationManager.get_operation`` flipped it to TIMEOUT after
-        the 10s ``timeout_ms`` budget. Surfaced during PR #1375 HAOS log
-        audit (3x "Failed to get subscription ID" per bulk-control test).
-
         Args:
             event_type: Specific event type to subscribe to (None for all)
 

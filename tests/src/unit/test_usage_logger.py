@@ -419,7 +419,7 @@ def service_tools(
         """A service without a schema, as many integrations register one."""
 
     hass.services.async_register("test", "echo", echo)
-    return ServiceTools(core_client, None)
+    return ServiceTools(core_client)
 
 
 async def _call(service_tools: ServiceTools, data: dict[str, Any]) -> None:

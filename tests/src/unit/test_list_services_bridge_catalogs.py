@@ -58,7 +58,7 @@ async def test_a_command_is_dispatchable_exactly_when_ha_call_service_sends_it(
     monkeypatch.setattr(settings, "backup_read_only", False)
     rows = (await _list(component_core_client))["services"]
     assert len(rows) == len(hass.data["websocket_api"])
-    tools = ServiceTools(component_core_client, None)
+    tools = ServiceTools(component_core_client)
 
     for command, row in rows.items():
         sent.reset_mock()
@@ -95,7 +95,7 @@ async def test_a_refusal_leaves_out_the_suggestions_every_error_of_its_code_has(
     rows = (await _list(component_core_client, query="call_service"))["services"]
 
     with pytest.raises(ToolError) as raised:
-        await ServiceTools(component_core_client, None).ha_call_service(
+        await ServiceTools(component_core_client).ha_call_service(
             ws_command="call_service"
         )
     assert rows["call_service"]["refusal"] == error_of(raised)["message"]

@@ -22,15 +22,12 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from ha_mcp._vendor.fastmcp import Context, FastMCP
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.backup import register_backup_tools
-from ha_mcp.tools.device_control import DeviceControlTools
 from ha_mcp.tools.tools_hacs import HacsTools
 from ha_mcp.tools.tools_history import HistoryTools
 from ha_mcp.tools.tools_traces import TraceTools
 
 from ._deep_search_core import search_tools
 from ._hacs_marketplace import CARD_ID, MAIN, MAIN_ID, set_up_marketplace, stored
-from ._operations import operations_without_listener as operations_without_listener
-from ._switched_states import Devices, set_up_devices
 from ._trace_fixtures import automation_run, store_runs
 
 Step = tuple[float, float, str]
@@ -257,100 +254,6 @@ async def test_marketplace_search_reports_status_fetch_filter_and_match(
             (3, 3, f"matched {matched} repositories"),
         ],
     )
-
-
-# --- bulk_device_control ------------------------------------------------------
-
-TWO_OPS = [
-    {"entity_id": "light.a", "action": "on"},
-    {"entity_id": "light.b", "action": "off"},
-]
-
-
-@pytest.fixture
-async def devices(hass: HomeAssistant) -> Devices:
-    return await set_up_devices(hass, {"light.a": "off", "light.b": "on"})
-
-
-@pytest.mark.usefixtures("devices")
-async def test_sequential_bulk_reports_each_dispatched_op(
-    core_client: HomeAssistantClient,
-) -> None:
-    log = ProgressLog()
-
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(op) for op in TWO_OPS], parallel=False, ctx=log.context
-    )
-
-    assert result["successful_commands"] == 2
-    assert_reported(
-        log,
-        [
-            (0, 2, "dispatching operations"),
-            (1, 2, "light.a on dispatched"),
-            (2, 2, "light.b off dispatched"),
-            (2, 2, "dispatched 2 op(s)"),
-        ],
-    )
-
-
-@pytest.mark.usefixtures("devices")
-async def test_parallel_bulk_reports_only_the_dispatch_and_its_end(
-    core_client: HomeAssistantClient,
-) -> None:
-    log = ProgressLog()
-
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(op) for op in TWO_OPS], parallel=True, ctx=log.context
-    )
-
-    assert result["successful_commands"] == 2
-    assert_reported(
-        log,
-        [(0, 2, "dispatching operations"), (2, 2, "dispatched 2 op(s)")],
-    )
-
-
-async def test_a_component_batch_with_an_unconfirmed_op_is_not_announced_confirmed(
-    component_core_client: HomeAssistantClient, devices: Devices
-) -> None:
-    """Progress counts only the dispatched ops and leaves each op's outcome to
-    its result."""
-    devices.behaviour["light.b"] = "stay"
-    log = ProgressLog()
-
-    result = await DeviceControlTools(component_core_client).bulk_device_control(
-        operations=[
-            *({**op, "timeout_seconds": 0} for op in TWO_OPS),
-            {"action": "on"},
-        ],
-        ctx=log.context,
-    )
-
-    assert [op["confirmed"] for op in result["results"][:2]] == [True, False]
-    assert_reported(
-        log,
-        [(2, 2, "dispatched via component; each op's result shows its outcome")],
-    )
-    (_, _, message) = log.reports[0]
-    assert "confirmed" not in (message or "")
-
-
-@pytest.mark.usefixtures("devices")
-async def test_a_client_that_hangs_up_on_progress_still_gets_every_op_dispatched(
-    core_client: HomeAssistantClient,
-) -> None:
-    """Each report is still attempted, and the dispatch result still returned."""
-    log = ProgressLog(ConnectionError("transport gone"))
-
-    result = await DeviceControlTools(core_client).bulk_device_control(
-        operations=[dict(TWO_OPS[0])], parallel=False, ctx=log.context
-    )
-
-    assert result["successful_commands"] == 1
-    assert len(result["operation_ids"]) == 1
-    assert len(log.reports) == 3
-    assert log.logged == []
 
 
 # --- ha_manage_backup ---------------------------------------------------------

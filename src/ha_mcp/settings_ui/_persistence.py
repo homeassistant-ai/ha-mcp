@@ -28,9 +28,9 @@ from ..instance_identifier import canonical_config_tool_name
 from ..llm_exposure import LLM_API_CONFIG_KEY
 from ..renamed_tools import (
     RENAMED_TOOLS,
-    current_tool_name,
     granted_to_every_folded_name,
     rename_retired_keys,
+    settings_tool_name,
 )
 from ..runtime_config import atomic_write_json as _atomic_write_json
 from ..utils.data_paths import get_data_dir
@@ -133,13 +133,13 @@ def _seed_tool_config_from_env(settings: Settings) -> dict[str, str]:
     disabled_raw = getattr(settings, "disabled_tools", "")
     if disabled_raw:
         for raw_name in disabled_raw.split(","):
-            name = current_tool_name(canonical_config_tool_name(raw_name.strip()))
+            name = settings_tool_name(canonical_config_tool_name(raw_name.strip()))
             if name:
                 tools[name] = "disabled"
     pinned_raw = getattr(settings, "pinned_tools", "")
     if pinned_raw:
         for raw_name in pinned_raw.split(","):
-            name = current_tool_name(canonical_config_tool_name(raw_name.strip()))
+            name = settings_tool_name(canonical_config_tool_name(raw_name.strip()))
             if name and name not in tools:
                 tools[name] = "pinned"
     return tools
@@ -245,12 +245,12 @@ def env_pinned_tools(settings: Settings | None = None) -> dict[str, str]:
     pinned_by: dict[str, set[str]] = {}
     for raw_name in (settings.disabled_tools or "").split(","):
         raw = raw_name.strip()
-        name = current_tool_name(canonical_config_tool_name(raw))
+        name = settings_tool_name(canonical_config_tool_name(raw))
         if name:
             disabled_by.setdefault(name, set()).add(raw)
     for raw_name in (settings.pinned_tools or "").split(","):
         raw = raw_name.strip()
-        name = current_tool_name(canonical_config_tool_name(raw))
+        name = settings_tool_name(canonical_config_tool_name(raw))
         if name:
             pinned_by.setdefault(name, set()).add(raw)
 
