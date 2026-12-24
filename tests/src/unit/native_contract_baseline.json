@@ -411,7 +411,7 @@
     {
       "expr": "platform == 'hassio'",
       "frozen": true,
-      "line": 39,
+      "line": 34,
       "rule": "core-value",
       "symbol": "categorize_update",
       "why": "integration domain value compared with 'platform'"
