@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from homeassistant.components.homeassistant import llm
 from homeassistant.const import EVENT_CALL_SERVICE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
@@ -286,6 +286,28 @@ async def test_a_template_that_changes_is_followed_to_the_light_it_picked(
 
     assert seen["targets"] == devices.targets()
     assert seen["unconfirmed"] == []
+
+
+async def test_a_poll_that_finds_nothing_new_does_not_confirm_a_stuck_cover(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    covers = await set_up_devices(hass, {"cover.garage": "closed"})
+    covers.behaviour["cover.garage"] = "stay"
+    garage = covers.by_id["cover.garage"]
+
+    def poll() -> None:
+        garage.async_set_context(Context())
+        garage.async_write_ha_state()
+
+    covers.on_call = lambda: hass.loop.call_later(WAIT_S / 3, poll)
+    seen = await _run(
+        component_ws,
+        action="cover.open_cover",
+        target={"entity_id": "cover.garage"},
+        confirm=True,
+    )
+
+    assert seen["unconfirmed"] == ["cover.garage"]
 
 
 async def test_a_slow_target_template_does_not_stop_home_assistant(

@@ -380,6 +380,8 @@ def _observe(hass: HomeAssistant, call: _Call) -> Callable[[], None]:
             return
         if event.context.id == call.context.id:
             call.changed[state.entity_id] = state
+        elif event.event_type == EVENT_STATE_REPORTED:
+            return  # a poll that found nothing new says nothing about the call
         call.saw_write(state)
 
     @callback
