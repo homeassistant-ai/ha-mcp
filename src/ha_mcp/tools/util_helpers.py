@@ -16,9 +16,10 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
+from ..errors import ErrorCode, create_error_response
 from ..redaction import sentinel_option_keys
 from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
-from .helpers import core_error_message
+from .helpers import core_error_message, raise_tool_error
 from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
@@ -96,31 +97,6 @@ async def search_related(
     return cast(dict[str, Any], result["result"])
 
 
-def summarize_theme_listing(raw_themes: dict[str, Any]) -> dict[str, Any]:
-    """Summarize a ``frontend/get_themes`` result into names, modes and defaults.
-
-    Returns theme NAMES and the mode names of each theme's ``modes`` block, not
-    the full per-theme CSS variable dicts (installed community themes can carry
-    hundreds of variables; listings are a discovery/verify surface, not a
-    content dump).
-    """
-    themes_value = raw_themes.get("themes")
-    if not isinstance(themes_value, dict):
-        themes_value = {}
-    theme_names = sorted(themes_value)
-    return {
-        "themes": theme_names,
-        "count": len(theme_names),
-        "modes": {
-            name: sorted(theme["modes"])
-            for name, theme in sorted(themes_value.items())
-            if "modes" in theme
-        },
-        "default_theme": raw_themes.get("default_theme"),
-        "default_dark_theme": raw_themes.get("default_dark_theme"),
-    }
-
-
 def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
     """Extract service_response from HA call_service result.
 
@@ -148,6 +124,8 @@ def unwrap_service_response(result: dict[str, Any]) -> dict[str, Any]:
 # alias of `remove` until 2027.9.
 BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "lovelace/config/save": "ha_config_set_dashboard",
+    # Empties a dashboard with no backup and no hash check.
+    "lovelace/config/delete": "ha_config_delete_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",
     "lovelace/dashboards/delete": "ha_config_delete_dashboard",
@@ -378,6 +356,21 @@ def redacted_values_refusal(params: Mapping[str, Any] | None) -> WsRefusal | Non
         ],
         "data",
     )
+
+
+def refuse_redacted_values(
+    params: Mapping[str, Any] | None, context: dict[str, Any] | None = None
+) -> None:
+    """Raise ``redacted_values_refusal`` as the tool's error."""
+    if refusal := redacted_values_refusal(params):
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                refusal.message,
+                context=context,
+                suggestions=refusal.suggestions,
+            )
+        )
 
 
 async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] | None:
