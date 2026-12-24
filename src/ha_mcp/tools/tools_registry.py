@@ -192,9 +192,7 @@ async def _fetch_entity_rows(client: Any, warnings: list[str]) -> list[dict[str,
 
     ``device_list`` carries no per-device entity join (only ``device_get`` does),
     so the full-detail list and the single-device legacy fallback still read the
-    whole ``config/entity_registry/list``. Entity-registry failure is non-fatal
-    (the caller just loses the entity list / hidden filter), matching the prior
-    concurrent-fetch behaviour.
+    whole ``config/entity_registry/list``. A lost connection propagates.
     """
     rows: list[dict[str, Any]] = await read_or_warn(
         client.run_ws_command({"type": "config/entity_registry/list"}),
