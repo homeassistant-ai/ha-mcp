@@ -1,11 +1,22 @@
 name: SemVer Release
 
-# Biweekly stable releases + manual urgent releases from master
+# Stable releases twice a month, on a new monthly Home Assistant Core, and
+# manual urgent releases from master
 # Normal commits to master only create dev releases (via publish-dev.yml)
 on:
   schedule:
-    # Every other Wednesday at 10:00 UTC (biweekly-gate skips odd weeks)
-    - cron: '0 10 * * 3'
+    # The 1st and 15th of each month at 10:00 UTC
+    - cron: '0 10 1,15 * *'
+  # A push that changes the pinned Core; the resolve job releases only for a
+  # new monthly Core (2026.11 -> 2026.12, 2026.12 -> 2027.1), not for a patch.
+  # The pin moves only after CI passes on that Core, so master then holds the
+  # fixes it needed. A push run starts release-publish.yml, the mirror sync
+  # and the site deploy when it completes; a run dispatched with the workflow
+  # token would not.
+  push:
+    branches: [master]
+    paths:
+      - tests/test_constants.py
   workflow_dispatch:
     inputs:
       force:
@@ -35,48 +46,130 @@ env:
   PYTHON_VERSION: "3.14"
 
 jobs:
-  # Skip on odd ISO weeks (biweekly cadence) unless manually triggered
-  biweekly-gate:
-    name: Biweekly schedule gate
-    # Releases of this repository only; the release jobs depend on this one.
+  # The branch head once the run holds the lock, not the commit that started
+  # it: a run can queue behind another master writer, and semantic-release
+  # refuses to push from a commit master has left. Every job checks out the
+  # branch and stops unless it is at this revision, so the release is the
+  # commit the checks saw.
+  resolve:
+    name: Resolve the revision to release
+    # Releases of this repository only; every other job depends on this one.
     if: github.repository == 'homeassistant-ai/ha-mcp'
     runs-on: ubuntu-latest
     outputs:
-      should_run: ${{ steps.gate.outputs.should_run }}
+      sha: ${{ steps.head.outputs.sha }}
+      # 'false' for a push that is not a new monthly Core; empty otherwise.
+      release: ${{ steps.core.outputs.release }}
     steps:
-      - name: Check if this is a release week
-        id: gate
+      - name: Read the branch head
+        id: head
         run: |
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            echo "should_run=true" >> $GITHUB_OUTPUT
-            echo "Manual or non-scheduled trigger, proceeding"
+          sha=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_REF" | cut -f1)
+          if [ -z "$sha" ]; then
+            echo "::error::Could not read the head of $GITHUB_REF."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Head of $GITHUB_REF: $sha"
+
+      - name: Release a pushed Core pin only for a new monthly Core
+        id: core
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          # The head this run releases, which a later push may have moved.
+          AFTER: ${{ steps.head.outputs.sha }}
+        run: |
+          set -euo pipefail
+
+          # The pinned Core's year.month at a commit, e.g. 2026.12
+          core_month() {
+            gh api -H "Accept: application/vnd.github.raw" \
+              "repos/$REPO/contents/tests/test_constants.py?ref=$1" \
+              | sed -n 's/^_DEFAULT_HA_TEST_IMAGE = ".*:\([0-9]\{4\}\.[0-9]\{1,2\}\)\.[0-9][^"]*"$/\1/p'
+          }
+
+          old=$(core_month "$BEFORE")
+          new=$(core_month "$AFTER")
+          if [ -z "$old" ] || [ -z "$new" ]; then
+            echo "::error::Could not read the Core pin (before: '$old', after: '$new')."
+            exit 1
+          fi
+
+          newest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -n 1)
+          if [ "$old" = "$new" ] || [ "$newest" != "$new" ]; then
+            echo "Core pin went from $old to $new: not a new monthly release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          WEEK=$((10#$(date +%V)))
-          if [ $((WEEK % 2)) -eq 0 ]; then
-            echo "should_run=true" >> $GITHUB_OUTPUT
-            echo "Even week ($WEEK), proceeding with release"
-          else
-            echo "should_run=false" >> $GITHUB_OUTPUT
-            echo "Odd week ($WEEK), skipping release"
-          fi
+
+          echo "Core pin moved from $old to $new; releasing."
 
   # Check for changes since last release (skip if no changes)
   check-changes:
     name: Check for releasable changes
-    needs: biweekly-gate
-    if: needs.biweekly-gate.outputs.should_run == 'true'
+    needs: resolve
+    if: needs.resolve.outputs.release != 'false'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read  # this run's earlier attempts
     outputs:
       has_changes: ${{ steps.check.outputs.has_changes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.ref }}
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Stop if the branch moved since the run started
+        env:
+          CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$CHECKED_SHA" ]; then
+            echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
+            exit 1
+          fi
+
+      # Another release run can release this run's commit while this one waits
+      # for the lock. sync-integration-mirror.yml finds a run's release as the
+      # first stable tag that holds the commit that started the run, so a
+      # second release from this run would never reach the mirror.
+      - name: Find a release that already holds the commit that started the run
+        id: superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(git tag -l 'v[0-9]*' --contains "$GITHUB_SHA")
+          tag=$(echo "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n 1)
+          if [ -n "$tag" ] && [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
+            # A full rerun of a run that released would end green with the
+            # release, app build and publish jobs all skipped. It cannot be
+            # resumed either: the jobs after the release stay skipped. Only
+            # "Re-run failed jobs" on the attempt that released keeps them.
+            for attempt in $(seq 1 $((GITHUB_RUN_ATTEMPT - 1))); do
+              released=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$attempt/jobs?per_page=100" \
+                --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
+              # The job pushes the tag before its later steps, so a failed
+              # release job may have released as well.
+              if [ -n "$released" ] && [ "$released" != skipped ]; then
+                echo "::error::The release job of attempt $attempt of this run ended with $released, and $tag holds this run's commit. A rerun of all jobs cannot finish that release. Publish what is still missing by dispatching its workflow: addon-publish.yml and _update-addon-config.yml with the version, release-publish.yml, deploy.yml."
+                exit 1
+              fi
+            done
+          fi
+          if [ -n "$tag" ]; then
+            echo "::warning::$tag already holds the commit that started this run; not releasing again."
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check for releasable commits since last tag
         id: check
+        if: steps.superseded.outputs.tag == ''
         run: |
           # Get latest non-dev tag
           LATEST_TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*dev*' 2>/dev/null || echo "")
@@ -114,14 +207,25 @@ jobs:
   # Validate Docker build before committing to a release
   validate-docker:
     name: Validate Docker Build
-    # Releases of this repository only, like biweekly-gate.
-    if: github.repository == 'homeassistant-ai/ha-mcp'
+    needs: resolve
+    if: needs.resolve.outputs.release != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.ref }}
           persist-credentials: false
           submodules: true
+
+      - name: Stop if the branch moved since the run started
+        env:
+          CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$CHECKED_SHA" ]; then
+            echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -136,11 +240,11 @@ jobs:
 
   # Semantic versioning and release creation
   semantic-release:
-    needs: [check-changes, validate-docker]
+    needs: [resolve, check-changes, validate-docker]
     if: needs.check-changes.outputs.has_changes == 'true'
     # This display name is load-bearing: sync-integration-mirror.yml's gate
-    # matches the triggering run's jobs by this exact name to decide whether a
-    # release happened. Rename it together with that gate's matcher.
+    # and release-publish.yml match the triggering run's jobs by this exact
+    # name to decide whether a release happened. Rename it together with both.
     name: Semantic Release
     runs-on: ubuntu-latest
     outputs:
@@ -166,10 +270,21 @@ jobs:
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        ref: ${{ github.ref }}
         fetch-depth: 0
         submodules: true
         # Priority: GitHub App token > RELEASE_TOKEN (PAT) > GITHUB_TOKEN
         token: ${{ steps.app-token.outputs.token || secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+
+    - name: Stop if the branch moved since the run started
+      env:
+        CHECKED_SHA: ${{ needs.resolve.outputs.sha }}
+      run: |
+        head=$(git rev-parse HEAD)
+        if [ "$head" != "$CHECKED_SHA" ]; then
+          echo "::error::The branch moved from $CHECKED_SHA to $head after the run started; run the release again."
+          exit 1
+        fi
 
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
       with:
