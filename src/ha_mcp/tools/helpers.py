@@ -695,9 +695,11 @@ def raise_core_refusal(
     suggestions: list[str] | None = None,
     suffix: str = "",
 ) -> NoReturn:
-    """Raise a failed WebSocket command as ``{what}: <error>{suffix}``, the
-    error without the client's prefix, coded by :func:`ws_failure_code` with
-    Core's own code and translation fields kept (:func:`core_refusal_fields`)."""
+    """Raise a failed ``send_websocket_message`` reply as
+    ``{what}: <error>{suffix}``, the error without the client's prefix, coded by
+    :func:`ws_failure_code` with Core's own code and translation fields kept
+    (:func:`core_refusal_fields`). ``core_refusals`` has the one for a refusal
+    ``run_ws_command`` raised."""
     raise_tool_error(
         create_error_response(
             ws_failure_code(result),
@@ -725,23 +727,6 @@ async def read_or_warn[T](
             f"(Core code: {err.code or 'none'})"
         )
         return default
-
-
-def raise_entity_refusal(
-    what: str,
-    result: dict[str, Any],
-    entity_id: str,
-    suggestions: list[str] | None = None,
-) -> NoReturn:
-    """:func:`raise_core_refusal` for a command on one entity; when Core does
-    not know the entity, the caller is also told how to find a valid id."""
-    unknown = result.get("error_code") == "not_found"
-    raise_core_refusal(
-        what,
-        result,
-        {"entity_id": entity_id},
-        ["Use ha_search() to find valid entity IDs"] if unknown else suggestions,
-    )
 
 
 def refuse_blank_name(name: str | None, context: dict[str, Any]) -> None:

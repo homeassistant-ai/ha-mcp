@@ -14,6 +14,7 @@ from typing import Any
 
 import attr
 import pytest
+from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
@@ -45,6 +46,16 @@ def _device(hass: HomeAssistant, domain: str, **kwargs: Any) -> dr.DeviceEntry:
     return dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, **kwargs
     )
+
+
+async def test_the_device_of_an_unknown_entity_is_cores_refusal(
+    tools: RegistryTools,
+) -> None:
+    error = await rejected_call_body(tools.ha_get_device(entity_id="light.missing"))
+
+    assert error["error"]["code"] == "ENTITY_NOT_FOUND"
+    assert error["error"]["message"].endswith(": Entity not found")
+    assert error["ha_error_code"] == "not_found"
 
 
 async def test_summary_list_is_compact_and_full_keeps_cores_row(
@@ -392,7 +403,9 @@ async def test_radio_refusal_warns_in_cores_words(
     assert expected in [c.args[0] for c in spy.call_args_list]
 
     # Contract: top-level list[str], never nested under ``device``.
-    assert f"{warning}: Unknown command." in result["warnings"], result
+    assert any(
+        w.startswith(f"{warning}: Unknown command.") for w in result["warnings"]
+    ), result
     assert "warnings" not in result["device"]
     assert not {
         "zha_device",
@@ -461,3 +474,18 @@ async def test_a_rename_reply_says_nothing_home_assistant_did_not_report(
 
     assert result["device_entry"]["name_by_user"] == "Hall Lamp"
     assert "note" not in result
+
+
+@pytest.mark.parametrize("single", [True, False], ids=["one device", "full list"])
+async def test_a_refused_entity_registry_is_not_a_device_without_entities(
+    hass: HomeAssistant, tools: RegistryTools, single: bool
+) -> None:
+    dev = _device(hass, "hue", identifiers={("hue", "0xAABB")}, name="Lamp")
+    er.async_get(hass).async_get_or_create("light", "hue", "lamp", device_id=dev.id)
+
+    with registry_lookup_failing(hass, "config/entity_registry/list"):
+        result = await tools.ha_get_device(
+            **({"device_id": dev.id} if single else {"detail_level": "full"})
+        )
+
+    assert any(ERR_HOME_ASSISTANT_ERROR in w for w in result["warnings"]), result

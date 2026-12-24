@@ -68,7 +68,7 @@ from ..errors import ErrorCode, create_entity_not_found_error, create_error_resp
 from ..renamed_tools import current_tool_name
 from ..strict_bps import STRICT_BPS_GATED_TOOLS
 from ..tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
-from ..tools.component_devices import device_list_reply
+from ..tools.component_devices import device_list_rows
 from ..tools.helpers import raise_tool_error
 from . import resolver
 from .hidden_matcher import (
@@ -754,10 +754,10 @@ async def _refresh_hidden_set(client: Any) -> HiddenMatcher:
     """
     coros: list[Any] = [
         client.get_states(),
-        client.send_websocket_message({"type": "config/entity_registry/list"}),
-        device_list_reply(client),
-        client.send_websocket_message({"type": "config/area_registry/list"}),
-        client.send_websocket_message({"type": "config_entries/get"}),
+        client.run_ws_command({"type": "config/entity_registry/list"}),
+        device_list_rows(client),
+        client.run_ws_command({"type": "config/area_registry/list"}),
+        client.run_ws_command({"type": "config_entries/get"}),
     ]
     fetched = await asyncio.gather(*coros, return_exceptions=True)
     # In this order: with Home Assistant down, the component fails too, and the
@@ -782,11 +782,10 @@ async def _refresh_hidden_set(client: Any) -> HiddenMatcher:
     )
 
 
-def _listed_rows(reply: Any) -> list[Any]:
-    """The rows of a list read; a refused or malformed one raises like any
-    other failed fetch."""
-    rows = reply.get("result") if isinstance(reply, dict) else None
-    if not (reply.get("success") and isinstance(rows, list)):
+def _listed_rows(rows: Any) -> list[Any]:
+    """The rows of a list read; a malformed one raises like any other failed
+    fetch."""
+    if not isinstance(rows, list):
         raise VisibilityDataUnavailable("registry or entry list unusable")
     return rows
 
@@ -799,12 +798,12 @@ def _place_names(devices: Any, areas: Any, entries: Any) -> set[str]:
     told from its device's.
     """
     names: set[str] = set()
-    for reply, keys in (
+    for listed, keys in (
         (devices, ("name", "name_by_user")),
         (areas, ("name",)),
         (entries, ("title",)),
     ):
-        for row in _listed_rows(reply):
+        for row in _listed_rows(listed):
             if isinstance(row, dict):
                 names.update(v for k in keys if isinstance(v := row.get(k), str))
     return names

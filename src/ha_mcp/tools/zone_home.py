@@ -13,12 +13,14 @@ from typing import Any
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from .component_advice import component_unusable_warning
 from .component_api import ask_component
-from .helpers import exception_to_structured_error, raise_core_refusal
+from .core_refusals import raise_core_refusal
+from .helpers import exception_to_structured_error
 from .ws_waiters import wait_for_state_attributes
 
 HOME_ZONE = "zone.home"
@@ -54,10 +56,10 @@ async def yaml_settings_warning(client: Any) -> list[str]:
 async def send_zone_write(
     client: Any, message: dict[str, Any], context: dict[str, Any]
 ) -> dict[str, Any]:
-    """Core's reply to a zone write. When the reply is lost, the error says
-    that Core may have taken the change."""
+    """Core's result of a zone write. When the reply is lost, the error says
+    that Core may have taken the change; its refusal raises."""
     try:
-        result: dict[str, Any] = await client.send_websocket_message(message)
+        result: dict[str, Any] = await client.run_ws_command(message)
     except HomeAssistantCommandNotSent:
         raise
     except HomeAssistantConnectionError as exc:
@@ -84,12 +86,13 @@ async def set_home_zone(
     """Write the given fields with ``config/core/update`` and read
     ``zone.home`` back; Core refuses the whole update for a field it does not
     take."""
-    result = await send_zone_write(
-        client, {"type": "config/core/update", **given}, {"zone_id": zone_id}
-    )
-    if not result.get("success"):
+    try:
+        await send_zone_write(
+            client, {"type": "config/core/update", **given}, {"zone_id": zone_id}
+        )
+    except HomeAssistantCommandError as refusal:
         raise_core_refusal(
-            "Failed to update the home zone", result, {"zone_id": zone_id}
+            "Failed to update the home zone", refusal, {"zone_id": zone_id}
         )
     response: dict[str, Any] = {
         "success": True,

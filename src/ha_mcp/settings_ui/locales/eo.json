@@ -736,8 +736,7 @@
       "description": "Kreu aŭ ĝisdatigu serv-bazitan entan grupon de Home Assistant per la servo group.set."
     },
     "ha_config_set_helper": {
-      "title": "Krei aŭ Ĝisdatigi Helpanton",
-      "description": "Krei aŭ ĝisdatigi Home Assistant helpantojn: stoktipoj, ĉiu helpanto"
+      "title": "Krei aŭ Ĝisdatigi Helpanton"
     },
     "ha_config_set_label": {
       "title": "Krei aŭ Ĝisdatigi Etikedon",
@@ -812,8 +811,7 @@
       "description": "Akiru AI-amikan sisteman superrigardon kun inteligenta kategoriigo."
     },
     "ha_get_state": {
-      "title": "Akiri Entan Staton",
-      "description": "Akiru aktualan statuson, staton, kaj atributojn de unu aŭ pluraj entoj (lumoj, ŝaltiloj, sensiloj, klimato, kovriloj, seruroj, fa"
+      "title": "Akiri Entan Staton"
     },
     "ha_get_system_health": {
       "title": "Ricevi sistemsanon (inkl. retojn ZHA / Z-Wave / Thread / Matter)",
@@ -868,8 +866,7 @@
       "description": "Administri la registrilon de Home Assistant, ĝiajn longperspektivajn statistikojn kaj ĝiajn logojn."
     },
     "ha_manage_pipeline": {
-      "title": "Administri Assist",
-      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj, kaj voki la ilojn de la LLM API-registro"
+      "title": "Administri Assist"
     },
     "ha_manage_radio": {
       "title": "Administri Radiojn (Z-Wave / Zigbee / Matter / Thread)",
@@ -884,8 +881,7 @@
       "description": "Administri fasajn temojn de Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Administri Ĝisdatigojn",
-      "description": "Administri ĝisdatigojn de Home Assistant (listigi, akiri, refreŝigi, instali, preterlasi, clear_skipped, set_channel) kaj problemojn de Riparoj (ignori"
+      "title": "Administri Ĝisdatigojn"
     },
     "ha_read_file": {
       "title": "Legi Dosieron",
@@ -928,8 +924,7 @@
       "description": "Plenumi restartigon de Home Assistant."
     },
     "ha_search": {
-      "title": "Serĉi",
-      "description": "Serĉi entojn (lumoj, sensiloj, ŝaltiloj, klimato, ktp.) laŭ nomo, domajno, aŭ areo — KAJ ene de aŭtomatigo/skripto/j"
+      "title": "Serĉi"
     },
     "ha_set_area_or_floor": {
       "title": "Krei, Ĝisdatigi aŭ Reordigi Areojn aŭ Etaĝojn",

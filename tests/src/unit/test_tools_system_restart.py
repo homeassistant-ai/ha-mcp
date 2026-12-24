@@ -204,8 +204,8 @@ async def test_a_lost_websocket_reports_only_what_the_client_knows(
         gateway.upgrade_status = 502
     with patch.object(
         gateway_client,
-        "send_websocket_message",
-        wraps=gateway_client.send_websocket_message,
+        "run_ws_command",
+        wraps=gateway_client.run_ws_command,
     ) as ws:
         restart = SystemTools(gateway_client).ha_restart(confirm=True)
         if accept_upgrade:

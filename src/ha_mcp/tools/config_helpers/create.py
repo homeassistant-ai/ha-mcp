@@ -2,8 +2,7 @@
 
 from typing import Any
 
-from ...client.rest_client import HomeAssistantError
-from ...errors import create_error_response
+from ...client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from ...utils.registry_update_lock import registry_update_lock
 from ..component_helper_collections import (
     collection_payload,
@@ -12,13 +11,12 @@ from ..component_helper_collections import (
     write_helper_item,
 )
 from ..config_write_helpers import apply_entity_category
-from ..helpers import raise_tool_error, ws_failure_code
+from ..core_refusals import failure_text, later_write_warning, raise_core_refusal
 from ..ws_waiters import wait_for_entity_registered
 from .core_payload import (
     with_create_defaults,
 )
 from .icon_route import icon_targets, note_hidden_icon
-from .registry import _ws_error_msg
 from .schemas import (
     _attach_helper_skill,
     _helper_response,
@@ -62,19 +60,20 @@ async def _apply_create_entity_registry(
         update_message["area_id"] = area_id if area_id else None
     if labels is not None:
         update_message["labels"] = labels
-    async with registry_update_lock("entity", entity_id):
-        update_result = await client.send_websocket_message(update_message)
-    if update_result.get("success"):
-        if icon is not None:
-            helper_data["icon"] = icon if icon else None
-        if area_id is not None:
-            helper_data["area_id"] = area_id if area_id else None
-        if labels is not None:
-            helper_data["labels"] = labels
-    else:
+    try:
+        async with registry_update_lock("entity", entity_id):
+            await client.run_ws_command(update_message)
+    except HomeAssistantError as failure:
         warnings.append(
-            f"Helper created but entity registry update failed: {_ws_error_msg(update_result)}"
+            later_write_warning("Helper created", "entity registry update", failure)
         )
+        return
+    if icon is not None:
+        helper_data["icon"] = icon if icon else None
+    if area_id is not None:
+        helper_data["area_id"] = area_id if area_id else None
+    if labels is not None:
+        helper_data["labels"] = labels
 
 
 async def _apply_create_category(
@@ -134,17 +133,14 @@ async def _execute_create_simple_helper(
         _attach_helper_skill(create_response, MandatoryBPS)
         return create_response
 
-    result = await client.send_websocket_message(message)
-    if not result.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ws_failure_code(result),
-                f"Failed to create helper: {result.get('error', 'Unknown error')}",
-                context=_simple_helper_error_context(helper_type, name=name),
-            )
+    try:
+        helper_data = await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            "Failed to create helper",
+            refusal,
+            _simple_helper_error_context(helper_type, name=name),
         )
-
-    helper_data = result.get("result", {})
     warnings: list[str] = []
     entity_id, lookup_error = await _created_entity_id(client, helper_type, helper_data)
     given = [
@@ -221,7 +217,7 @@ async def _created_entity_id(
     try:
         entity_id = await registry_entity_id(client, helper_type, helper_data.get("id"))
     except (HomeAssistantError, OSError, TimeoutError) as err:
-        return None, str(err)
+        return None, failure_text(err)
     return entity_id, None
 
 

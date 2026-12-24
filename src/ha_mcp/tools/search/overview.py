@@ -126,17 +126,10 @@ OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
 def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
-    """The component's slices in the shapes ``get_system_overview`` reads.
-
-    ``states`` and ``services`` stay bare lists; the two registries get the
-    ``{success, result}`` envelope ``_extract_registry_list`` and
-    ``load_hidden_set`` unwrap.
-    """
+    """The component's slices ``get_system_overview`` reads."""
     return {
-        "states": result["states"],
-        "services": result["services"],
-        "area_registry": {"success": True, "result": result["area_registry"]},
-        "entity_registry": {"success": True, "result": result["entity_registry"]},
+        key: result[key]
+        for key in ("states", "services", "area_registry", "entity_registry")
     }
 
 
@@ -272,7 +265,7 @@ class OverviewMixin(SearchToolsBase):
         try:
             # A refusal warns with Core's code: the pre-seeded zero alone would
             # report "none pending" for a section that never ran.
-            notifications = await read_or_warn(
+            notifications: list[dict[str, Any]] = await read_or_warn(
                 self._client.run_ws_command({"type": "persistent_notification/get"}),
                 [],
                 refused,

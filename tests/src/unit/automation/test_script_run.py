@@ -369,8 +369,8 @@ async def test_run_sequence_holds_its_actions_to_the_service_guards(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as send,
         pytest.raises(ToolError),
     ):

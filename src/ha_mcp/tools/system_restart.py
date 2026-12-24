@@ -14,8 +14,12 @@ from ..client.exceptions import (
     HomeAssistantNotReached,
     http_failure_status,
 )
-from ..client.rest_client import HomeAssistantConnectionError
+from ..client.rest_client import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ..errors import ErrorCode, create_error_response
+from .core_refusals import failure_warning
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
 from .helpers import exception_to_structured_error, raise_tool_error
 
@@ -74,16 +78,15 @@ def _schedule_embedded_restart(client: Any, data: dict[str, Any]) -> None:
     task.add_done_callback(RESTART_TASKS.discard)
 
 
-async def _core_info(client: Any, msg_type: str) -> dict[str, Any] | None:
-    """Core's reply to an info command, or None when Core does not answer it."""
+async def _core_info(client: Any, msg_type: str, warnings: list[str]) -> dict[str, Any]:
+    """Core's reply to an info command; empty, with the reason in
+    ``warnings``, when Core refused or did not answer it."""
     try:
-        info = await client.send_websocket_message({"type": msg_type})
-    except HomeAssistantConnectionError:
-        return None
-    if not info.get("success"):
-        return None
-    result = info.get("result")
-    return result if isinstance(result, dict) else None
+        info: dict[str, Any] = await client.run_ws_command({"type": msg_type})
+    except (HomeAssistantConnectionError, HomeAssistantCommandError) as exc:
+        warnings.append(failure_warning(f"{msg_type} failed", exc))
+        return {}
+    return info
 
 
 async def _safe_mode_description(client: Any) -> str | None:
@@ -115,8 +118,8 @@ async def _embedded_precheck(client: Any, *, safe_mode: bool) -> list[str]:
         )
     # A missing field (a renamed key) means the check was not made,
     # so it warns like an unanswered command instead of passing silently.
-    recorder = await _core_info(client, "recorder/info")
-    if recorder is None or not isinstance(recorder.get("migration_in_progress"), bool):
+    recorder = await _core_info(client, "recorder/info", warnings)
+    if not isinstance(recorder.get("migration_in_progress"), bool):
         warnings.append(
             "Could not read the recorder status to check for a database "
             "upgrade; Home Assistant refuses to restart during one."
@@ -139,8 +142,8 @@ async def _embedded_precheck(client: Any, *, safe_mode: bool) -> list[str]:
                 ],
             )
         )
-    backup = await _core_info(client, "backup/info")
-    state = backup.get("state") if backup else None
+    backup = await _core_info(client, "backup/info", warnings)
+    state = backup.get("state")
     if not isinstance(state, str):
         warnings.append(
             "Could not read the backup status to check for a running "

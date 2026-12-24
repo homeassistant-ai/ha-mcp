@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
-from contextlib import ExitStack
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -35,6 +34,7 @@ from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools, register_search_tools
 
+from ._client_spies import sent_messages
 from ._overview_search import _no_sidecar
 from ._overview_search import smart as smart
 from ._overview_search import tools as tools
@@ -155,18 +155,9 @@ def full_collection(smart: SmartSearchTools) -> Iterator[AsyncMock]:
 
 @pytest.fixture
 def sent(core_client: HomeAssistantClient) -> Iterator[AsyncMock]:
-    """A spy on every WebSocket command ``core_client`` sends, through
-    ``run_ws_command`` or the older bridge; Core still answers each."""
-    spy = AsyncMock()
-    with ExitStack() as stack:
-        for name in ("run_ws_command", "send_websocket_message"):
-            original = getattr(core_client, name)
-
-            async def call(message: Any, *args: Any, _send: Any = original, **kw: Any):
-                await spy(message)
-                return await _send(message, *args, **kw)
-
-            stack.enter_context(patch.object(core_client, name, side_effect=call))
+    """A spy on every WebSocket command ``core_client`` sends; Core still
+    answers each."""
+    with sent_messages(core_client) as spy:
         yield spy
 
 

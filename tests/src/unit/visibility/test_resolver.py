@@ -28,8 +28,12 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools.component_devices import device_list_reply
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
+from ha_mcp.tools.component_devices import device_list_rows
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.gate import component_visibility_state
 from ha_mcp.visibility.model import VisibilityConfig
@@ -125,12 +129,10 @@ class Core:
         self.hass.states.async_set(entity_id, "on")
 
     async def registry(self) -> Any:
-        return await self.client.send_websocket_message(
-            {"type": "config/entity_registry/list"}
-        )
+        return await self.client.run_ws_command({"type": "config/entity_registry/list"})
 
     async def devices(self) -> Any:
-        return await device_list_reply(self.client)
+        return await device_list_rows(self.client)
 
     async def states(self) -> list[dict[str, Any]]:
         states: list[dict[str, Any]] = await self.client.get_states()
@@ -154,13 +156,11 @@ async def core(hass: HomeAssistant, core_client: HomeAssistantClient) -> Core:
 
 
 @pytest.fixture
-async def unconfigured(core_client: HomeAssistantClient) -> Any:
+async def unconfigured(core_client: HomeAssistantClient) -> HomeAssistantCommandError:
     """Core refuses the registry list: its ``config`` integration is not set up."""
-    reply = await core_client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    assert reply["success"] is False
-    return reply
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command({"type": "config/entity_registry/list"})
+    return refused.value
 
 
 # --- an unusable registry ----------------------------------------------------------
@@ -176,7 +176,7 @@ async def test_an_unusable_registry_fails_open_and_says_so(
 
     assert hidden == set()
     assert any("unavailable" in w for w in warnings)
-    assert any("unusable" in r.message for r in caplog.records)
+    assert any("could not be read" in r.message for r in caplog.records)
 
 
 async def test_a_registry_read_that_got_no_answer_fails_open(
@@ -186,7 +186,7 @@ async def test_a_registry_read_that_got_no_answer_fails_open(
     the transport error itself."""
     with patch.object(
         core.client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("socket closed")),
     ):
         payloads = await asyncio.gather(core.registry(), return_exceptions=True)
@@ -196,7 +196,7 @@ async def test_a_registry_read_that_got_no_answer_fails_open(
         hidden, _ = hidden_entity_ids(payload, VisibilityConfig(enabled=True))
 
     assert hidden == set()
-    assert any("unusable" in r.message for r in caplog.records)
+    assert any("could not be read" in r.message for r in caplog.records)
 
 
 async def test_a_disabled_filter_is_silent_on_an_unusable_registry(
@@ -543,14 +543,13 @@ async def assist(core: Core, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
 
     async def resolve(config: VisibilityConfig, *, expose_new: bool) -> set[str]:
-        reply = await core.client.send_websocket_message(
+        await core.client.run_ws_command(
             {
                 "type": "homeassistant/expose_new_entities/set",
                 "assistant": "conversation",
                 "expose_new": expose_new,
             }
         )
-        assert reply["success"], reply
         save_visibility_config(tmp_path, config)
         hidden, _ = await load_hidden_set(
             await core.registry(),

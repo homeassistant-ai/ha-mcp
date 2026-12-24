@@ -21,9 +21,14 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools.coercion import parse_json_param, parse_string_list_param
 from ha_mcp.tools.config_write_helpers import apply_entity_category
+from ha_mcp.tools.core_refusals import failure_text
 from ha_mcp.tools.diagnostics_helpers import parse_diagnostics_fields
 from ha_mcp.tools.response_helpers import build_pagination_metadata, project_fields
 from ha_mcp.tools.util_helpers import (
@@ -336,7 +341,7 @@ class TestGetLoggerLevels:
         self, logger_client: HomeAssistantClient
     ) -> None:
         for integration, level in (("mqtt", "DEBUG"), ("ollama", "ERROR")):
-            reply = await logger_client.send_websocket_message(
+            await logger_client.run_ws_command(
                 {
                     "type": "logger/integration_log_level",
                     "integration": integration,
@@ -344,7 +349,6 @@ class TestGetLoggerLevels:
                     "persistence": "once",
                 }
             )
-            assert reply["success"], reply
 
         levels = await get_logger_levels(logger_client, [])
 
@@ -364,10 +368,12 @@ class TestGetLoggerLevels:
         self, core_client: HomeAssistantClient
     ) -> None:
         """Without the logger integration Core does not know the command."""
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command({"type": "logger/log_info"})
         warnings: list[str] = []
 
         assert await get_logger_levels(core_client, warnings) == {}
-        assert warnings == ["log levels unavailable: logger/log_info failed"]
+        assert warnings == [f"log levels unavailable: {failure_text(refused.value)}"]
 
     async def test_no_answer_is_an_empty_map(
         self, logger_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
@@ -375,8 +381,8 @@ class TestGetLoggerLevels:
         """A lost connection degrades to an empty map instead of propagating."""
         monkeypatch.setattr(
             logger_client,
-            "send_websocket_message",
-            AsyncMock(side_effect=ConnectionError("websocket gone")),
+            "run_ws_command",
+            AsyncMock(side_effect=HomeAssistantConnectionError("websocket gone")),
         )
 
         assert await get_logger_levels(logger_client, []) == {}
@@ -399,9 +405,8 @@ async def _listed_issues(
 ) -> list[dict[str, Any]]:
     """Core's ``repairs/list_issues`` rows."""
     assert await async_setup_component(hass, "repairs", {})
-    reply = await client.send_websocket_message({"type": "repairs/list_issues"})
-    assert reply["success"], reply
-    issues: list[dict[str, Any]] = reply["result"]["issues"]
+    listed = await client.run_ws_command({"type": "repairs/list_issues"})
+    issues: list[dict[str, Any]] = listed["issues"]
     return issues
 
 
@@ -489,14 +494,14 @@ class TestApplyEntityCategoryWriter:
         category = _category(hass)
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("ws disconnected")),
         )
         result: dict[str, Any] = {}
 
         await _apply(core_client, kitchen, category, result)
 
-        assert any("failed to set category" in w for w in result["warnings"])
+        assert any("may have been applied" in w for w in result["warnings"])
         assert any("ws disconnected" in w for w in result["warnings"])
         assert "category_warning" not in result
 
@@ -531,8 +536,8 @@ class TestApplyEntityCategoryWriter:
 
         with patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as sent:
             await _apply(core_client, kitchen, category, result)
 

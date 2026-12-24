@@ -184,7 +184,7 @@ class TestEntityManagement:
             {"entity_id": "sensor.nonexistent_entity_xyz", "name": "Test Name"},
         )
         assert not data.get("success", False), "Should fail for non-existent entity"
-        assert data["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert data["error"]["code"] == "ENTITY_NOT_FOUND"
 
         logger.info("Non-existent entity error handling verified")
 

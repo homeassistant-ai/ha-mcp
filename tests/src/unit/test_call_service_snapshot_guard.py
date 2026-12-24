@@ -107,8 +107,13 @@ class Spies(NamedTuple):
     """Call-through spies on the client: Core still answers every call."""
 
     ws: AsyncMock
+    collected: AsyncMock
     services: AsyncMock
     requests: AsyncMock
+
+    def assert_no_command(self) -> None:
+        self.ws.assert_not_awaited()
+        self.collected.assert_not_awaited()
 
 
 @pytest.fixture
@@ -116,9 +121,14 @@ def sent(core_client: HomeAssistantClient) -> Iterator[Spies]:
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as ws,
+        patch.object(
+            core_client,
+            "collect_ws_command",
+            wraps=core_client.collect_ws_command,
+        ) as collected,
         patch.object(
             core_client, "call_service", wraps=core_client.call_service
         ) as services,
@@ -126,7 +136,7 @@ def sent(core_client: HomeAssistantClient) -> Iterator[Spies]:
             core_client, "guarded_request", wraps=core_client.guarded_request
         ) as requests,
     ):
-        yield Spies(ws, services, requests)
+        yield Spies(ws, collected, services, requests)
 
 
 class TestServiceMode:
@@ -149,7 +159,7 @@ class TestServiceMode:
 
         assert "enable_snapshot_actions=false" in error_of(excinfo)["message"]
         sent.services.assert_not_awaited()
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     async def test_backup_read_only_refuses_service(
         self,
@@ -211,7 +221,7 @@ class TestWsCommandMode:
             )
 
         assert "enable_snapshot_actions=false" in error_of(excinfo)["message"]
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     async def test_backup_read_only_refuses_write(
         self,
@@ -228,7 +238,7 @@ class TestWsCommandMode:
             )
 
         assert "backup_read_only=true" in error_of(excinfo)["message"]
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     @pytest.mark.parametrize(("command", "data"), SNAPSHOT_READ_WS)
     async def test_backup_read_only_allows_listing(
@@ -248,7 +258,7 @@ class TestWsCommandMode:
         )
 
         assert result["success"] is True
-        sent.ws.assert_awaited_once_with({"type": command, **(data or {})}, listen=0)
+        sent.collected.assert_awaited_once_with({"type": command, **(data or {})}, 0)
 
     @pytest.mark.parametrize(("command", "data"), SNAPSHOT_DELETE_WS)
     async def test_snapshot_delete_always_redirects_to_ha_manage_backup(
@@ -267,7 +277,7 @@ class TestWsCommandMode:
         error = error_of(excinfo)
         assert "deletion is only available" in error["message"]
         assert "ha_manage_backup(scope='snapshot'" in error["suggestion"]
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     async def test_non_backup_supervisor_endpoint_is_not_gated(
         self,
@@ -312,7 +322,7 @@ class TestCodeModeBridges:
         )
 
         assert "enable_snapshot_actions=false" in result["error"]
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     @pytest.mark.parametrize(
         "message",
@@ -343,7 +353,7 @@ class TestCodeModeBridges:
         )
 
         assert "ha_manage_backup(scope='snapshot'" in result["error"]
-        sent.ws.assert_not_awaited()
+        sent.assert_no_command()
 
     @pytest.mark.parametrize(
         "message",

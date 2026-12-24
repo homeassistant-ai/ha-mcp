@@ -474,7 +474,7 @@ async def test_unreachable_category_registry_refuses_the_write(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             side_effect=HomeAssistantConnectionError("offline"),
         ),
         patch.object(
@@ -579,6 +579,9 @@ class TestCollidingIds:
         )
         stored = await stored_scripts(hass)
         assert {key: body["alias"] for key, body in stored.items()} == aliases
+        # Core reloads after it answered: still running, that reload would
+        # register the script again behind the delete.
+        await hass.async_block_till_done()
 
         removed = await tools.ha_config_remove_script(script_id=script_id)
 

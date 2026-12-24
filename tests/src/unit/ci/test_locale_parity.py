@@ -53,6 +53,7 @@ import pytest
 from ha_mcp.settings_ui import FEATURE_GATED_TOOLS, primary_tag
 from ha_mcp.settings_ui.i18n import PLACEHOLDER_RE
 from ha_mcp.settings_ui.locale_policy import BEST_EFFORT_LOCALES
+from ha_mcp.transforms.compact_params import summary
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -270,20 +271,11 @@ def _catalogs_by_surface(locale: str) -> dict[str, dict[str, str]]:
     }
 
 
-def _summary_paragraph(tool: dict[str, Any]) -> str:
-    """A tool description's first paragraph, joined onto one line.
-
-    What a translator reads as the sentence, as opposed to the shorter text
-    the row displays — see ``_english_tool_sources`` for why the two differ.
-    """
-    return " ".join(str(tool.get("description") or "").split("\n\n")[0].split())
-
-
 def _english_tool_sources() -> dict[str, str]:
     """The English tool texts a settings UI catalog translates.
 
     ``en.json`` leaves ``tools`` empty — English for those comes from the tool
-    definitions at runtime — so these 176 strings live in no catalog and the
+    definitions at runtime — so these strings live in no catalog and the
     baseline did not cover them. An edit to a docstring therefore left every
     locale describing the old behaviour with nothing going red:
     ``ha_dev_manage_settings`` gained the Tools/Policies/Backups surfaces and
@@ -298,34 +290,18 @@ def _english_tool_sources() -> dict[str, str]:
     one the UI shows, so where the stub and the parsed text differ, both are
     pinned.
 
-    What gets hashed is the summary *paragraph*, while the row displays its
-    first physical line cut at 120 characters — the same text for 84 of the 88
-    tools. ``ha_config_set_helper`` wraps its summary and the Chinese catalog
-    translates the half that wraps off, so hashing the displayed text would
-    leave its wrapped second line free to move while a shipped
-    translation states it. The copy checks stay on the displayed text, because
-    a paste is of what was on screen.
+    What gets hashed is the summary paragraph, which is also what the row
+    displays and the sync translates.
     """
     rendered = _english_tool_texts()
     parsed = _english_tool_texts(as_rendered=False)
-    summaries = {
-        f"{str(tool['name'])}.description": _summary_paragraph(tool)
-        for tool in extract_tools.extract_tools()
-    }
     sources = dict(rendered)
     for key, text in parsed.items():
-        # ``summaries`` is keyed by ``.description`` alone, so every title takes
-        # the default arm and is pinned as its own parsed text. The default is
-        # load-bearing: tightening it to ``summaries[key]`` drops every title
-        # key out of the baseline.
-        pinned = summaries.get(key, text)
         # A key whose rendered text differs is showing a stub. The suffix marks
         # the other rendering, whatever produced it — a docstring for a
         # description, the ``title=`` kwarg for ``ha_config_set_yaml.title``.
         if text != rendered.get(key):
-            sources[f"{key}{PARSED_RENDERING_SUFFIX}"] = pinned
-        else:
-            sources[key] = pinned
+            sources[f"{key}{PARSED_RENDERING_SUFFIX}"] = text
     return sources
 
 
@@ -564,20 +540,17 @@ def test_translations_are_checked_against_current_english() -> None:
 def test_the_baseline_hashes_more_than_the_first_line() -> None:
     """Hashing the paragraph only covers a wrapped clause while one wraps.
 
-    ``_english_tool_sources`` pins the summary paragraph rather than the line
-    the row is built from, so a clause wrapping off that line cannot move
-    unseen. If ``extract_tools()`` ever truncated ``description`` to its first
-    line, exactly one key would move — reading like an ordinary wording edit —
-    and the wrapped clause would drop out of coverage with nothing saying so.
-
-    Deliberately measured against the *physical* first line rather than the
-    displayed one: the 120-character cut makes two more descriptions differ on
-    its own, which would hold this green with the wrap gone.
+    A clause that wraps off a docstring's first line is part of the summary the
+    row shows. If ``extract_tools()`` ever truncated ``description`` to its
+    first line, exactly one key would move — reading like an ordinary wording
+    edit — and the wrapped clause would drop out of coverage with nothing
+    saying so.
     """
     wrapping = sorted(
         str(tool["name"])
         for tool in extract_tools.extract_tools()
-        if _summary_paragraph(tool) != str(tool.get("description") or "").split("\n")[0]
+        if summary(tool.get("description"))
+        != str(tool.get("description") or "").split("\n")[0]
     )
 
     assert wrapping, (
@@ -585,39 +558,6 @@ def test_the_baseline_hashes_more_than_the_first_line() -> None:
         "hashing the paragraph discriminates nothing — either every summary "
         "now fits one line, or extract_tools() began truncating description "
         "to its first line"
-    )
-
-
-def test_no_gated_stub_pins_a_paragraph_the_ui_hides() -> None:
-    """A stub equal to its parsed text takes the ``else`` arm in the pin.
-
-    That arm pins the summary paragraph under the plain key, while a reader
-    with the feature flag off sees the stub — so a gated tool whose summary
-    wraps would have text pinned that no reader of that tool can see. None
-    wraps today; this fails when one starts to, which is when the arm needs
-    splitting.
-    """
-    rendered = _english_tool_texts()
-    parsed = _english_tool_texts(as_rendered=False)
-    hidden = []
-    for tool in extract_tools.extract_tools():
-        name = str(tool["name"])
-        key = f"{name}.description"
-        if name not in FEATURE_GATED_TOOLS or rendered.get(key) != parsed.get(key):
-            continue
-        # Against the physical first line, as in the sibling guard: whether the
-        # summary wraps is a property of the docstring, not of the display cut.
-        if (
-            _summary_paragraph(tool)
-            != str(tool.get("description") or "").split("\n")[0]
-        ):
-            hidden.append(name)
-
-    assert not hidden, (
-        f"{sorted(hidden)} show a stub whose text equals their parsed first "
-        "line while their summary wraps, so _english_tool_sources pins the "
-        "paragraph under the plain key and the stub stops being the pinned "
-        "text. Split the else arm before this ships."
     )
 
 
@@ -762,23 +702,13 @@ def _renderable_groups_and_tools() -> tuple[frozenset[str], frozenset[str]]:
     return groups, names
 
 
-# ``settings_js/`` renders a tool row's description as
-# ``(t.description || '').split('\n')[0].slice(0, 120)``. Both cuts model the
-# same thing — the text a translator can actually see and paste.
-_DISPLAYED_DESCRIPTION_CHARS = 120
-
-
 @cache
 def _english_tool_texts(*, as_rendered: bool = True) -> dict[str, str]:
     """English tool titles and descriptions, keyed like a flat catalog.
 
     What a translator has on screen is what a paste is of, so that is what a
-    translated value is compared against: ``settings_js/`` cuts a description
-    at the first newline and then at 120 characters, and both halves of that
-    cut belong here. Leaving the second one out let a paste of the two
-    descriptions that outrun 120 characters — ``ha_get_state`` at 130 and
-    ``ha_search`` at 171 — byte-differ from the text they were pasted from,
-    and pass.
+    translated value is compared against: the summary paragraph, as
+    ``_get_tool_metadata`` sends it and the row shows it.
 
     A feature-gated tool has two English renderings, and which one a
     translator is looking at depends on a setting. With its flag off — the
@@ -798,15 +728,10 @@ def _english_tool_texts(*, as_rendered: bool = True) -> dict[str, str]:
         stub = FEATURE_GATED_TOOLS.get(name) if as_rendered else None
         if stub is not None:
             texts[f"{name}.title"] = stub["title"]
-            # A stub reaches the row through the same field as a docstring
-            # (``_render_stub`` feeds ``description``), so it takes the same cut.
-            texts[f"{name}.description"] = stub["description"][
-                :_DISPLAYED_DESCRIPTION_CHARS
-            ]
+            texts[f"{name}.description"] = stub["description"]
             continue
         texts[f"{name}.title"] = str(tool.get("title") or "")
-        first_line = str(tool.get("description") or "").split("\n")[0]
-        texts[f"{name}.description"] = first_line[:_DISPLAYED_DESCRIPTION_CHARS]
+        texts[f"{name}.description"] = summary(tool.get("description"))
     return texts
 
 
@@ -1014,13 +939,11 @@ def test_generated_addon_projections_are_translated(locale: str) -> None:
 def test_settings_catalog_tools_are_translated(locale: str) -> None:
     """Exactness says every tool is present, not that any was translated.
 
-    88 titles and 88 descriptions is the largest translated surface in the
+    Tool titles and descriptions are the largest translated surface in the
     repo, and nothing looked at the values. The exactness rule above also
     obliges every tool-adding PR to touch six languages before it can go
     green, which is pressure toward pasting the English in — this is what
-    notices. nl, pl and sv carry all 176 today; the values #2180 dropped for
-    the sync to rewrite leave de, fr and ru at 169 and es, it and zh-Hans
-    at 175.
+    notices.
     """
     english = _english_tool_texts()
     catalog = _settings_catalog(locale).get("tools", {})
@@ -1140,9 +1063,8 @@ LITERAL_PARITY_EXCEPTIONS: dict[
 def _english_tool_sent_to_translators() -> dict[str, str]:
     """The English a tool translation is written against, as the sync sends it.
 
-    A tool title or description exists in more than one rendering -- the row's
-    first physical line cut at 120 characters, the parsed docstring, and the
-    summary paragraph the baseline hashes -- and accepting whichever one
+    A feature-gated tool's title or description exists in two renderings -- the
+    stub and the parsed docstring -- and accepting whichever one
     matches lets a fault present in the real source hide behind another. It
     does not have to be guessed: ``_plan_settings`` feeds the engine
     ``_english_tool_texts()`` and nothing else (``scripts/translate_locales.py``,

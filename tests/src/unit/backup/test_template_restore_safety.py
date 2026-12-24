@@ -252,7 +252,8 @@ async def test_serialized_restores_capture_immediate_predecessor(
     # The second restore has asked for the guard the first one holds.
     await asyncio.wait_for(attempts.get(), 2)
     held.release.set()
-    _, result = await asyncio.wait_for(asyncio.gather(one, two), 5)
+    await asyncio.wait_for(asyncio.gather(one, two), 5)
+    result = two.result()
 
     assert stored_state(manager, result["safety_backup"]) == state_template("first")
     assert template_entry.options["state"] == state_template("second")

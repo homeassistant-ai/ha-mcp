@@ -7,8 +7,8 @@ from itertools import islice
 from typing import Any
 
 from ...visibility.resolver import load_hidden_set
-from ..component_devices import device_areas, device_list_reply, entity_area
-from ..component_registries import registry_list_reply
+from ..component_devices import device_areas, device_list_rows, entity_area
+from ..component_registries import registry_list_rows
 from ..helpers import exception_to_structured_error
 from ._base import _SearchBase
 from ._config import _simplify_states_summary
@@ -24,9 +24,9 @@ class SystemOverviewMixin(_SearchBase):
         states = await self.client.get_states()
         optional_results = await asyncio.gather(
             self.client.get_services(),
-            registry_list_reply(self.client, "area"),
-            self.client.send_websocket_message({"type": "config/entity_registry/list"}),
-            device_list_reply(self.client),
+            registry_list_rows(self.client, "area"),
+            self.client.run_ws_command({"type": "config/entity_registry/list"}),
+            device_list_rows(self.client),
             return_exceptions=True,
         )
         return [states, *optional_results]
@@ -60,8 +60,7 @@ class SystemOverviewMixin(_SearchBase):
             offset: Number of entities to skip for pagination (default: 0)
             prefetched_slices: The ``ha_mcp_tools/overview`` component's reads
                 (``states``, ``services``, ``area_registry``, ``entity_registry``)
-                in one round-trip: bare ``states``/``services`` lists, the two
-                registries in the ``{success, result}`` envelope. Its entity rows
+                in one round-trip, each as a bare list. Its entity rows
                 carry the area Core resolves (``effective_area_id``), so no
                 device registry is read. ``None`` (default) fetches Core's own
                 reads, the device registry included.

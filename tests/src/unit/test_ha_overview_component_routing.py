@@ -130,12 +130,9 @@ def _legacy_reads(client: HomeAssistantClient) -> Iterator[list[AsyncMock]]:
         patch.object(client, "get_states", wraps=client.get_states) as states,
         patch.object(client, "get_services", wraps=client.get_services) as services,
         patch.object(client, "get_config", wraps=client.get_config) as config,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as bridge,
         patch.object(client, "run_ws_command", wraps=client.run_ws_command) as run,
     ):
-        yield [states, services, config, bridge, run]
+        yield [states, services, config, run]
 
 
 def _total(spies: list[AsyncMock]) -> int:
@@ -146,10 +143,8 @@ def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> b
     """Beside the component's ``overview``, only Core's config and notifications
     are read, Core's own config and repairs tools through the component's
     ``llm_tool_call``, and the component's hidden set when a filter is active."""
-    states, services, config, bridge, run = spies
-    sent = sorted(
-        call.args[0]["type"] for spy in (bridge, run) for call in spy.await_args_list
-    )
+    states, services, config, run = spies
+    sent = sorted(call.args[0]["type"] for call in run.await_args_list)
     expected = [
         "persistent_notification/get",
         "ha_mcp_tools/llm_tool_call",
@@ -277,11 +272,11 @@ class TestFallbacks:
         command; Core answers ``unknown_command`` → legacy, no warning."""
         monkeypatch.delitem(hass.data["websocket_api"], _OVERVIEW)
 
-        resp, (states, _, config, bridge, _) = await _overview(client)
+        resp, (states, _, config, run) = await _overview(client)
 
         states.assert_awaited_once()
         config.assert_awaited_once()
-        sent = [c.args[0]["type"] for c in bridge.await_args_list]
+        sent = [c.args[0]["type"] for c in run.await_args_list]
         assert sent.count("config/entity_registry/list") == 1
         # Core's own config and repairs tools still answer through the component.
         assert sent.count("ha_mcp_tools/llm_tool_call") == 2

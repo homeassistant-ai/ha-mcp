@@ -2,14 +2,16 @@
 
 from typing import Any, Literal, NoReturn
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
 from .component_helper_collections import (
     removal_call,
     storage_helper_types,
     stored_collection_types,
 )
+from .core_refusals import raise_core_refusal
 from .helper_flows import helper_flow_types, listed_helper_flows
-from .helpers import get_entity_state_or_none, raise_tool_error, ws_failure_code
+from .helpers import get_entity_state_or_none, raise_tool_error
 
 YAML_HELPER_REMOVAL = (
     "YAML-configured helpers must be removed by editing the configuration file."
@@ -58,34 +60,27 @@ async def _read_registry_entry(
     """Read ``entity_id``'s entity-registry entry, or ``(None, reason)``.
 
     On Core's ``not_found`` the entity's state decides between
-    ``not_registry_managed`` and ``not_in_registry``. A ``success: false``
-    reply other than ``not_found``, and a reply without an entry, raise a
-    ToolError: neither proves the entity is absent. A registry read that got
-    no answer (HomeAssistantConnectionError, HomeAssistantAuthError) and a
-    non-404 HomeAssistantAPIError from the state read propagate to the
-    caller's except chain.
+    ``not_registry_managed`` and ``not_in_registry``. Any other refusal, and a
+    reply without an entry, raise a ToolError: neither proves the entity is
+    absent. A registry read that got no answer (HomeAssistantConnectionError,
+    whose ``__cause__`` is the rejection for a refused token), and any failure
+    of the state read but a 404, propagate to the caller's except chain.
     """
-    result = await client.send_websocket_message(
-        {"type": "config/entity_registry/get", "entity_id": entity_id}
-    )
-    if not isinstance(result, dict):
-        _raise_unexpected_registry_reply(entity_id, result)
-    if not result.get("success"):
+    try:
+        entry = await client.run_ws_command(
+            {"type": "config/entity_registry/get", "entity_id": entity_id}
+        )
+    except HomeAssistantCommandError as refusal:
         # Core answers an unknown entity with not_found; any other failure (a
         # proxy block, a malformed request) is no evidence of absence.
-        if result.get("error_code") != "not_found":
-            raise_tool_error(
-                create_error_response(
-                    ws_failure_code(result),
-                    f"Reading the entity registry for {entity_id} failed: "
-                    f"{result.get('error') or 'unknown error'}",
-                    context={"entity_id": entity_id},
-                    suggestions=result.get("suggestions"),
-                )
+        if refusal.code != "not_found":
+            raise_core_refusal(
+                f"Reading the entity registry for {entity_id} failed",
+                refusal,
+                {"entity_id": entity_id},
             )
         return None, await _absence_reason(client, entity_id)
 
-    entry = result.get("result")
     if not isinstance(entry, dict) or not entry:
         _raise_unexpected_registry_reply(entity_id, entry)
     return entry, "ok"

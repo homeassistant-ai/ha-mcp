@@ -26,9 +26,13 @@ from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 from zwave_js_server.const import NodeStatus
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.tools import tools_registry
-from ha_mcp.tools.helpers import core_error_message
+from ha_mcp.tools.core_refusals import failure_text
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
@@ -124,22 +128,26 @@ async def test_the_device_a_replaced_node_leaves_behind_gets_cores_answer(
         config_entry_id=zwave_js.entry_id,
         identifiers={("zwave_js", f"{HOME_ID}-{NODE_ID}-134:3:100")},
     )
-    core = await core_client.send_websocket_message(
-        {"type": "zwave_js/node_status", "device_id": dev.id}
-    )
+    refusal: HomeAssistantCommandError | None = None
+    try:
+        core = await core_client.run_ws_command(
+            {"type": "zwave_js/node_status", "device_id": dev.id}
+        )
+    except HomeAssistantCommandError as err:
+        refusal = err
 
     result = await tools.ha_get_device(device_id=dev.id)
 
     device = result["device"]
     assert device["integration_type"] == "zwave_js"
-    if core["success"]:
+    if refusal is None:
         assert device["node_id"] == NODE_ID
-        assert device["node_status"] == core["result"]
+        assert device["node_status"] == core
         assert "warnings" not in result
     else:
         assert device.keys().isdisjoint({"node_id", "node_status"})
         assert result["warnings"] == [
-            f"Z-Wave node status unavailable: {core_error_message(core['error'])}"
+            f"Z-Wave node status unavailable: {failure_text(refusal)}"
         ]
 
 
@@ -156,7 +164,7 @@ async def test_pre_provisioned_zwave_device_gets_no_node_id(
     """A SmartStart device provisioned with a name but not yet included has no
     node: Core names it ``provision_<dsk>`` and its status read refuses. A
     block of the DSK must not be reported as its node id."""
-    provisioned = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "zwave_js/provision_smart_start_node",
             "entry_id": zwave_js.entry_id,
@@ -175,11 +183,14 @@ async def test_pre_provisioned_zwave_device_gets_no_node_id(
             "device_name": "Porch sensor",
         }
     )
-    assert provisioned["success"] is True
     dev = dr.async_get(hass).async_get_device_by_identifier(
         ("zwave_js", f"provision_{_DSK}"), zwave_js.entry_id
     )
     assert dev is not None
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(
+            {"type": "zwave_js/node_status", "device_id": dev.id}
+        )
 
     result = await tools.ha_get_device(device_id=dev.id)
 
@@ -188,7 +199,7 @@ async def test_pre_provisioned_zwave_device_gets_no_node_id(
     assert "node_id" not in device
     assert "node_status" not in device
     assert result["warnings"] == [
-        f"Z-Wave node status unavailable: Node for device {dev.id} can't be found"
+        f"Z-Wave node status unavailable: {failure_text(refused.value)}"
     ]
 
 
@@ -273,7 +284,7 @@ async def test_unanswered_radio_read_still_returns_the_device(
     async def read_without_answer(client: HomeAssistantClient, *args: Any) -> None:
         with patch.object(
             client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("Connection lost")),
         ) as no_answer:
             unanswered.append(no_answer)

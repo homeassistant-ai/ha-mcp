@@ -377,7 +377,7 @@ async def test_area_label_add_that_gets_no_answer_frees_the_area(
     locks = _LockWaits(monkeypatch, "area", target_area)
     no_answer = patch.object(
         client,
-        "send_websocket_message",
+        "run_ws_command",
         side_effect=HomeAssistantConnectionError("Home Assistant did not answer"),
     )
     pending = await _after_lock_wait(

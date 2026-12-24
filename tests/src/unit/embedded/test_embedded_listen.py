@@ -12,7 +12,6 @@ import errno
 import os
 import socket
 import sys
-import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -280,20 +279,10 @@ def process_info(
 
     resolve = bundled_server.bundled_module
 
-    # Home Assistant installs integration requirements while the suite runs, and
-    # those would count as changed after this process started. Read the start
-    # through psutil, but never earlier than now.
-    now = time.time()
-    started = SimpleNamespace(
-        Process=lambda: SimpleNamespace(
-            create_time=lambda: max(psutil.Process().create_time(), now)
-        )
-    )
-
     def native_dependency(name: str):
         if name == "psutil" and not getattr(request, "param", True):
             raise ImportError("missing psutil native extension")
-        return started if name == "psutil" else resolve(name)
+        return psutil if name == "psutil" else resolve(name)
 
     monkeypatch.setattr(bundled_server, "bundled_module", native_dependency)
 

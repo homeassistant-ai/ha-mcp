@@ -390,7 +390,7 @@ async def test_registry_rows_come_from_the_component(
     lookup = AsyncMock(wraps=scene_discovery.resolve_entities_via_component)
     with (
         patch.object(scene_discovery, "resolve_entities_via_component", lookup),
-        _spy(component_core_client, "send_websocket_message") as legacy,
+        _spy(component_core_client, "run_ws_command") as legacy,
     ):
         result = await ConfigSceneTools(component_core_client).ha_config_get_scene(
             query="Movie"

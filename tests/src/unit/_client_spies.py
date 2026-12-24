@@ -12,10 +12,9 @@ from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
 @contextmanager
 def sent_messages(client: HomeAssistantClient) -> Iterator[AsyncMock]:
-    """Spy on the client's WebSocket bridge."""
-    with patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    ) as spy:
+    """Spy on every WebSocket command the client sends (``collect_ws_command``
+    sends through ``run_ws_command``)."""
+    with patch.object(client, "run_ws_command", wraps=client.run_ws_command) as spy:
         yield spy
 
 
@@ -32,9 +31,7 @@ def routing_spies(
 ) -> Iterator[tuple[AsyncMock, AsyncMock]]:
     """Spies on the legacy bridge and the pooled component socket."""
     with (
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as legacy,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as legacy,
         patch.object(socket, "send_command", wraps=socket.send_command) as component,
     ):
         yield legacy, component

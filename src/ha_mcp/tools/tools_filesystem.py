@@ -27,6 +27,7 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import raise_file_read_failure, with_auto_backup
 from .coercion import JSON_STRING_COERCION
@@ -38,11 +39,11 @@ from .component_api import (
 )
 from .config_entry_flow import COMPONENT_DOMAIN as MCP_TOOLS_DOMAIN
 from .config_file_visibility import refuse_changing_hidden_definitions
+from .core_refusals import raise_core_refusal
 from .file_edit_refusal import raise_edit_file_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
-    raise_core_refusal,
     raise_tool_error,
     register_tool_methods,
 )
@@ -202,7 +203,10 @@ async def _fetch_caller_token(client: Any) -> str:
     if not isinstance(token, str) or not token:
         reported = unwrapped.get("error") if isinstance(unwrapped, dict) else None
         if isinstance(reported, str) and reported:
-            raise_core_refusal("ha_mcp_tools.get_caller_token", unwrapped)
+            raise_core_refusal(
+                "ha_mcp_tools.get_caller_token",
+                HomeAssistantCommandError(reported, unwrapped.get("error_code")),
+            )
         raise_tool_error(
             create_error_response(
                 ErrorCode.INTERNAL_ERROR,

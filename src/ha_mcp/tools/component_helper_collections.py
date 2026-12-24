@@ -19,7 +19,7 @@ from typing import Any, NoReturn
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
-    HomeAssistantAPIError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
@@ -33,6 +33,7 @@ from .component_api import (
     is_unknown_command,
 )
 from .config_helpers.listing import listed_items, yaml_helper_hint
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import exception_to_structured_error, raise_tool_error
 from .no_component import no_component_only
 
@@ -336,14 +337,8 @@ def native_result(
 
 async def _platform_entities(client: Any, platform: str) -> list[dict[str, Any]]:
     """The platform's registry entries; a failed read raises, never reads as none."""
-    listed = await client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    if not listed.get("success"):
-        raise HomeAssistantAPIError(
-            f"entity registry read failed: {listed.get('error', 'Unknown error')}"
-        )
-    return [e for e in listed.get("result") or [] if e.get("platform") == platform]
+    rows = await client.run_ws_command({"type": "config/entity_registry/list"})
+    return [row for row in rows if row["platform"] == platform]
 
 
 async def registry_entity_id(
@@ -380,17 +375,15 @@ async def stored_helper_target(
     storage id, so a failed registry read only leaves the entity unnamed. A
     failed list read is an error rather than reading as no stored helper.
     """
-    listed = await client.send_websocket_message({"type": f"{helper_type}/list"})
-    if not listed.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"Failed to fetch {helper_type} config list: "
-                f"{listed.get('error', 'Unknown error')}",
-                context={"helper_type": helper_type, "target": target},
-            )
+    try:
+        listed = await client.run_ws_command({"type": f"{helper_type}/list"})
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"Failed to fetch {helper_type} config list",
+            refusal,
+            {"helper_type": helper_type, "target": target},
         )
-    stored = listed_items(listed.get("result"))
+    stored = listed_items(listed)
     if not any(str(item.get("id")) == target for item in stored):
         if target.startswith(f"{helper_type}."):
             return None
@@ -398,7 +391,8 @@ async def stored_helper_target(
     try:
         entity = await registry_entity_id(client, helper_type, target)
     except (HomeAssistantError, OSError, TimeoutError) as err:
-        return target, None, f"the entity registry could not be read ({err})"
+        why = failure_text(err)
+        return target, None, f"the entity registry could not be read ({why})"
     reason = None if entity else f"the {helper_type} has no entity in the registry"
     return target, entity, reason
 

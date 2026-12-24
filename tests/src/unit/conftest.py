@@ -310,6 +310,16 @@ def _no_frontend_engine_kept_by_the_test() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _no_package_installs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Core reports a missing requirement as not installable. An install would
+    replace packages in the environment every worker and subprocess imports
+    from, and a process starting at that moment finds one missing."""
+    monkeypatch.setattr(
+        "homeassistant.util.package.install_package", lambda *_, **__: False
+    )
+
+
+@pytest.fixture(autouse=True)
 def _clear_update_check_memo():
     """Clear ``get_update_info``'s in-memory ``lru_cache`` before each test.
 

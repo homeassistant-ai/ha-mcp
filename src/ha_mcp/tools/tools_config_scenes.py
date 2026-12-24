@@ -17,6 +17,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
     SceneIdNotAnEntityError,
     SceneResolution,
@@ -49,6 +50,7 @@ from .config_write_helpers import (
     merge_validation_meta,
     refuse_write_by_bare_id_of_another_key,
 )
+from .core_refusals import raise_entity_refusal
 from .entity_registration import (
     LOOKUP_ERRORS,
     activate_scene,
@@ -59,7 +61,6 @@ from .helpers import (
     core_error_message,
     exception_to_structured_error,
     log_tool_usage,
-    raise_entity_refusal,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
@@ -1236,31 +1237,28 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 if not scene_id.startswith("scene."):
                     raise
                 platform, disabled = e.platform, e.disabled
-        reply = await self._client.send_websocket_message(
-            {
-                "type": "call_service",
-                "domain": "scene",
-                "service": "delete",
-                "target": {"entity_id": scene_id},
-            },
-            expected_error_codes=frozenset({"service_validation_error"}),
-        )
-        if not reply.get("success"):
-            refusal = (
-                reply.get("translation_key")
-                if reply.get("translation_domain") == "scene"
-                else None
+        try:
+            await self._client.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": "scene",
+                    "service": "delete",
+                    "target": {"entity_id": scene_id},
+                },
+                expected_error_codes=frozenset({"service_validation_error"}),
             )
-            core = core_error_message(reply.get("error", ""))
-            if refusal == "entity_not_scene" and isinstance(
+        except HomeAssistantCommandError as refusal:
+            key = refusal.translation_domain == "scene" and refusal.translation_key
+            core = core_error_message(refusal)
+            if key == "entity_not_scene" and isinstance(
                 target, SceneIdNotAnEntityError
             ):
                 raise_scene_id_refusal(target.identifier, target.storage_key, core=core)
-            if refusal in ("entity_not_scene", "entity_not_dynamically_created"):
+            if key in ("entity_not_scene", "entity_not_dynamically_created"):
                 await raise_scene_not_storage_error(
                     self._client, scene_id, platform, core=core, disabled=disabled
                 )
-            raise_entity_refusal("Could not delete scene", reply, scene_id)
+            raise_entity_refusal("Could not delete scene", refusal, scene_id)
         return {"scene_id": scene_id, "deleted_with": "scene.delete"}
 
 

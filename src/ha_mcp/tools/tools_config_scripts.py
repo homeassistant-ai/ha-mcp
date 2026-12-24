@@ -16,8 +16,6 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     HomeAssistantAPIError,
-    HomeAssistantAuthError,
-    HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
@@ -855,11 +853,7 @@ class ConfigScriptTools:
         service = "turn_on" if run == "start" else "turn_off"
         try:
             await self._client.call_service("script", service, data)
-        except (
-            HomeAssistantAPIError,
-            HomeAssistantAuthError,
-            HomeAssistantConnectionError,
-        ) as exc:
+        except LOOKUP_ERRORS as exc:
             exception_to_structured_error(
                 exc,
                 context={"action": run, "script_id": script_id, "entity_id": entity_id},

@@ -12,6 +12,7 @@ from .client.exceptions import (
     HomeAssistantCommandError,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
+    TemplateRenderTimeout,
 )
 from .client.rest_client import NON_ADMIN_TOKEN_WARNING
 from .errors import (
@@ -65,6 +66,11 @@ def _classify_api_status(
 def _request_timeout(
     error: Exception, context: dict[str, Any] | None
 ) -> dict[str, Any]:
+    if isinstance(error, TemplateRenderTimeout):
+        # The render's own wait ran out, not a request's: keep its message.
+        return create_error_response(
+            ErrorCode.TIMEOUT_OPERATION, str(error), context=context
+        )
     timing = context or {}
     return create_timeout_error(
         timing.get("operation") or timing.get("command") or "request",
@@ -91,8 +97,10 @@ def core_error_code(
     ``node_not_found``) mark an item Core does not hold (e.g. a YAML-configured
     helper): a service when Core says so, an entity when ``entity_id`` names
     one. ``unauthorized`` is Core refusing the token's user, e.g. an admin-only
-    command on a non-admin token. Assist pipeline runs spell their codes with
-    hyphens (``pipeline-not-found``), read the same way.
+    command on a non-admin token. ``timeout`` is Core giving up on its own wait.
+    Every other code, and none at all, is ``SERVICE_CALL_FAILED``. Assist
+    pipeline runs spell their codes with hyphens (``pipeline-not-found``), read
+    the same way.
     """
     code = code.replace("-", "_") if code is not None else None
     if code in ("service_validation_error", "not_supported") or (
@@ -171,7 +179,9 @@ def create_client_error_response(
         return _classify_api_status(error, message, context)
     if isinstance(error, HomeAssistantCommandError):
         return _command_error_response(error, context)
-    if isinstance(error, (TimeoutError, HomeAssistantCommandTimeout)):
+    if isinstance(
+        error, (TimeoutError, HomeAssistantCommandTimeout, TemplateRenderTimeout)
+    ):
         return _request_timeout(error, context)
     # A socket that drops mid-write reaches a direct ``send_command`` caller raw.
     if isinstance(error, (ConnectionError, httpx.NetworkError, WebSocketException)):

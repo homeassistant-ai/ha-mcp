@@ -373,7 +373,7 @@ class TestStrictResolver:
         self, core_client: HomeAssistantClient
     ) -> None:
         """A typo'd category is noted, not treated as unusable data."""
-        registry = await core_client.send_websocket_message(
+        registry = await core_client.run_ws_command(
             {"type": "config/entity_registry/list"}
         )
         config = VisibilityConfig(
@@ -393,7 +393,7 @@ class TestStrictResolver:
     ) -> None:
         (tmp_path / VISIBILITY_FILENAME).write_text("{ corrupt", encoding="utf-8")
         monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
-        registry = await core_client.send_websocket_message(
+        registry = await core_client.run_ws_command(
             {"type": "config/entity_registry/list"}
         )
 

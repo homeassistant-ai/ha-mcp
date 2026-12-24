@@ -313,8 +313,8 @@ async def test_an_unanswered_registry_update_does_not_stop_the_others(
     entity_registry: er.EntityRegistry,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One entity's update gets no answer: it is named in a warning, and the
-    other two entities still get the area."""
+    """One entity's update gets no answer: a warning names it and the area it
+    may have got, and the other two entities still get theirs."""
     await set_up(hass, "utility_meter")
     area_id = area_registry.async_create("Hallway").id
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", HELD_WAIT_S)
@@ -327,8 +327,9 @@ async def test_an_unanswered_registry_update_does_not_stop_the_others(
             area_id=area_id,
         )
 
-        [raised] = [w for w in result["warnings"] if "raised" in w]
-        others = [e for e in result["entity_ids"] if e not in raised]
+        [unanswered] = [w for w in result["warnings"] if "may have been applied" in w]
+        assert "area_id" in unanswered
+        others = [e for e in result["entity_ids"] if e not in unanswered]
         assert len(others) == 2
         for entity_id in others:
             entity = entity_registry.async_get(entity_id)

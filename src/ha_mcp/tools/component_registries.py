@@ -131,52 +131,43 @@ async def fetch_registries_via_component(
     return result
 
 
-async def registry_list_reply(client: Any, kind: str) -> dict[str, Any]:
+async def registry_list_rows(client: Any, kind: str) -> list[dict[str, Any]]:
     """What Core answers for ``config/<kind>_registry/list``, the component asked first.
 
-    ``kind`` is ``area``, ``floor`` or ``label``. The component's rows come in
-    the envelope ``send_websocket_message`` returns for the list command, so a
-    caller reads either answer the same way. Without the component's answer
-    Core's command is sent, and its reply or its exception is the caller's.
+    ``kind`` is ``area``, ``floor`` or ``label``. Without the component's
+    answer Core's command is sent, and its refusal or its transport error is
+    the caller's.
     """
     via_component = await fetch_registries_via_component(client, [kind])
     if via_component is not None:
-        return {"success": True, "result": via_component[_LIST_SLICES[kind]]}
-    return await core_registry_list_reply(client, kind)
+        rows: list[dict[str, Any]] = via_component[_LIST_SLICES[kind]]
+        return rows
+    return await core_registry_list_rows(client, kind)
 
 
 @no_component_only
-async def core_registry_list_reply(client: Any, kind: str) -> dict[str, Any]:
-    """Core's ``config/<kind>_registry/list`` reply (``device`` included)."""
-    reply: dict[str, Any] = await client.send_websocket_message(
+async def core_registry_list_rows(client: Any, kind: str) -> list[dict[str, Any]]:
+    """Core's ``config/<kind>_registry/list`` rows (``device`` included)."""
+    rows: list[dict[str, Any]] = await client.run_ws_command(
         {"type": f"config/{kind}_registry/list"}
     )
-    return reply
-
-
-async def registry_list_rows(client: Any, kind: str) -> list[Any]:
-    """The rows of :func:`registry_list_reply`; a reply that is not a success
-    is raised as ``HomeAssistantCommandError``."""
-    reply = await registry_list_reply(client, kind)
-    if not reply.get("success"):
-        raise HomeAssistantCommandError.from_reply(reply)
-    rows: list[Any] = reply["result"]
     return rows
 
 
-async def category_list_reply(client: Any, scope: str) -> dict[str, Any]:
-    """:func:`registry_list_reply` for the categories of ``scope``."""
+async def category_list_rows(client: Any, scope: str) -> list[dict[str, Any]]:
+    """:func:`registry_list_rows` for the categories of ``scope``."""
     via_component = await fetch_registries_via_component(
         client, ["category"], category_scopes=[scope]
     )
     if via_component is not None:
-        return {"success": True, "result": via_component["categories"][scope]}
-    return await _core_category_list_reply(client, scope)
+        rows: list[dict[str, Any]] = via_component["categories"][scope]
+        return rows
+    return await _core_category_list_rows(client, scope)
 
 
 @no_component_only
-async def _core_category_list_reply(client: Any, scope: str) -> dict[str, Any]:
-    reply: dict[str, Any] = await client.send_websocket_message(
+async def _core_category_list_rows(client: Any, scope: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = await client.run_ws_command(
         {"type": "config/category_registry/list", "scope": scope}
     )
-    return reply
+    return rows

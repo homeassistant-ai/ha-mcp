@@ -34,9 +34,7 @@ def _routes(
     """Spies on the three routes a search can take; each calls through."""
     with (
         patch.object(client, "get_states", wraps=client.get_states) as states,
-        patch.object(
-            client, "send_websocket_message", wraps=client.send_websocket_message
-        ) as legacy,
+        patch.object(client, "run_ws_command", wraps=client.run_ws_command) as legacy,
         patch.object(
             component_socket, "send_command", wraps=component_socket.send_command
         ) as component,
@@ -198,3 +196,33 @@ async def test_unified_component_large_dashboard_window_is_serviceable(
     # The component served it: its search command ran and no state was read.
     assert _searches(component)
     states.assert_not_called()
+
+
+async def test_a_renamed_helper_is_found_under_its_current_name_and_id(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core keeps the name and id a helper was created with in its storage
+    (#1794)."""
+    _setup_visibility_disabled(tmp_path, monkeypatch)
+    assert await async_setup_component(
+        hass, "input_boolean", {"input_boolean": {"quokka": {"name": "Quokka porch"}}}
+    )
+    entity_registry.async_update_entity(
+        "input_boolean.quokka",
+        name="Wombat gate",
+        new_entity_id="input_boolean.wombat_gate",
+    )
+    await hass.async_block_till_done()
+
+    result = await _build_ha_search(component_core_client)(
+        query="wombat gate", search_types=["helper"]
+    )
+
+    (helper,) = result["helpers"]
+    assert helper["entity_id"] == "input_boolean.wombat_gate"
+    assert helper["name"] == "Wombat gate"
+    assert helper["match_in_name"] is True

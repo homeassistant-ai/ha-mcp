@@ -17,6 +17,7 @@ import pytest
 from homeassistant.auth.const import GROUP_ID_USER
 from homeassistant.components.http import ban
 from homeassistant.components.websocket_api.const import (
+    ERR_NOT_FOUND,
     SIGNAL_WEBSOCKET_CONNECTED,
     SIGNAL_WEBSOCKET_DISCONNECTED,
 )
@@ -39,6 +40,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantClient,
+    HomeAssistantCommandError,
 )
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
@@ -568,14 +570,13 @@ async def test_an_admin_only_service_refused_to_a_non_admin_raises_admin_require
 
 
 @pytest.mark.usefixtures("probe_answered")
-async def test_other_websocket_service_failures_raise_api_errors(
+async def test_other_websocket_service_failures_raise_cores_refusal(
     read_only_client: HomeAssistantClient,
 ) -> None:
-    with pytest.raises(HomeAssistantAPIError) as exc:
+    with pytest.raises(HomeAssistantCommandError) as exc:
         await read_only_client.call_service("light", "nope")
 
-    assert not isinstance(exc.value, HomeAssistantAuthError)
-    assert exc.value.status_code == 400
+    assert exc.value.code == ERR_NOT_FOUND
     assert "not found" in str(exc.value)
 
 

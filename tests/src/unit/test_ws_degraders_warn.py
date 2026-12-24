@@ -1,10 +1,9 @@
 """Degrading on a missing registry is fine; degrading silently is not.
 
-Since #1947 ``send_websocket_message`` raises on a dead transport instead of
-returning a failure envelope. The enrichment call sites deliberately keep
-serving a partial answer rather than failing the whole call, but a thin
-result must say what was skipped and why, otherwise "the area registry never
-arrived" is indistinguishable from "there are no areas".
+``run_ws_command`` raises on a dead transport (#1947). The enrichment call
+sites deliberately keep serving a partial answer rather than failing the whole
+call, but a thin result must say what was skipped and why, otherwise "the area
+registry never arrived" is indistinguishable from "there are no areas".
 
 Every read is answered by Core. A read that gets no answer is one Core drops
 or holds (``_command_faults``), or a client whose WebSocket send raises.
@@ -68,7 +67,7 @@ def dead_socket(core_client: HomeAssistantClient) -> Iterator[None]:
     """Every WebSocket read of ``core_client`` gets no answer; REST still works."""
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("ws gone")),
     ):
         yield

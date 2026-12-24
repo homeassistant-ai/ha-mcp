@@ -215,10 +215,7 @@ class TestCategoryCRUD:
         assert data["error"]["code"] == "RESOURCE_NOT_FOUND", (
             f"Expected error code RESOURCE_NOT_FOUND, got: {data.get('error')}"
         )
-        error_msg = str(data.get("error", "")).lower()
-        assert "not found" in error_msg, (
-            f"Expected 'not found' in error message, got: {data.get('error')}"
-        )
+        assert data["ha_error_code"] == "invalid_info"
 
 
 @pytest.mark.asyncio

@@ -580,7 +580,7 @@ class ComponentSearchMixin(LegacySearchMixin):
         - ``HomeAssistantConnectionError`` - a pooled-WS drop, or a failed
           (re)connect: served the same way. The legacy path reads
           ``/api/states`` over REST and the entity registry through the
-          ``send_websocket_message`` bridge, so a component-side fault degrades
+          ``run_ws_command`` bridge, so a component-side fault degrades
           to partial results rather than escaping. The bridge shares this
           pooled connection, so a dead transport raises there too (#1947) and
           the registry-unavailable warning names what was skipped. When no

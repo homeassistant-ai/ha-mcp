@@ -58,6 +58,7 @@ Each tool row shows a capability tier badge: **read-only → writes → deletes*
 ## Tests
 
 - `tests/src/unit/test_settings_ui_*.py` — one file per subject, named after it (`routes`, `page`, `features`, `policy_and_conditions`, ...). The entries below are the ones with something to know before running them.
+- `tests/src/unit/test_settings_ui_page.py` — the served page; its viewport tests need Chromium (`uv run playwright install chromium`; skipped otherwise, but run in CI).
 - `tests/src/unit/test_settings_ui_i18n.py` — catalog validation, fallback, locale priority, and safe inline serialization.
 - `tests/src/unit/test_settings_ui*_js_behavior.py` — JS behavior, one file per subject (needs jsdom: `npm install` in `tests/js/`; skipped otherwise, but runs in CI).
 - `tests/src/unit/test_settings_ui_handler_selection.py` — full-server vs sidecar handler dispatch.

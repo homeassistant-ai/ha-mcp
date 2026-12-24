@@ -12,12 +12,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from homeassistant.components.automation.trace import AutomationTrace
 from homeassistant.components.script.trace import ScriptTrace
 from homeassistant.components.trace import async_store_trace
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers.trace import TraceElement
 from homeassistant.helpers.trigger.models import NotTriggeredInfo
+from homeassistant.setup import async_setup_component
 
 STORED_TRACES = 10
 
@@ -26,6 +28,14 @@ STORED_TRACES = 10
 _NOT_TRIGGERED = NotTriggeredInfo(
     reason="threshold_entity_not_found", data={"entity_id": "sensor.missing"}
 )
+
+
+@pytest.fixture
+async def trace_store(hass: HomeAssistant) -> None:
+    """Core's trace store, which serves the ``trace/*`` commands, and the
+    entity registry's commands, which name an automation's trace key."""
+    assert await async_setup_component(hass, "trace", {})
+    assert await async_setup_component(hass, "config", {})
 
 
 def _finish(

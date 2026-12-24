@@ -22,7 +22,7 @@ from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
 from .._backup_target_identity_core import create_named, entity_of, move_entity
-from .._command_faults import dropped_on, pooled_socket
+from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing
 from .._helper_tool_core import set_up
 from .._helper_tool_core import tools as tools
 from .._zone_icon_core import icon_of
@@ -185,6 +185,22 @@ async def test_an_icon_core_s_schema_declares_stays_in_the_stored_item(
     item = await stored(component_core_client, "input_boolean", "lamp")
     assert item["icon"] == "mdi:lamp"
     assert icon_of(er.async_get(hass), result["entity_id"]) is None
+
+
+async def test_a_refused_check_for_a_hiding_registry_icon_is_a_warning(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The icon is stored, but may stay invisible under the entity's own."""
+    await set_up(hass, "input_boolean")
+
+    with registry_lookup_failing(hass):
+        result = await HelperConfigTools(component_core_client).ha_config_set_helper(
+            helper_type="input_boolean", name="Lamp", icon="mdi:lamp", wait=False
+        )
+
+    item = await stored(component_core_client, "input_boolean", "lamp")
+    assert item["icon"] == "mdi:lamp"
+    assert any("hides the stored one" in w for w in result["warnings"])
 
 
 async def test_without_the_component_an_icon_goes_to_the_entity_registry(

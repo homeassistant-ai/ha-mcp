@@ -71,8 +71,8 @@ async def test_blueprint_automation_failure_is_the_blueprint(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=core_client.run_ws_command),
     ) as ask_core:
         assert await failed_section_from_core(core_client, config) == "blueprint"
 
@@ -89,8 +89,8 @@ async def test_legacy_root_keys_are_checked_under_cores_names(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
-        AsyncMock(wraps=core_client.send_websocket_message),
+        "run_ws_command",
+        AsyncMock(wraps=core_client.run_ws_command),
     ) as ask_core:
         got = await failed_section_from_core(
             core_client, {"trigger": triggers, "action": actions}
