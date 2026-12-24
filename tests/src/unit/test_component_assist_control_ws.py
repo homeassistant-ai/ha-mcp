@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
@@ -539,6 +539,27 @@ async def test_a_setpoint_ignored_after_the_turn_on_is_unconfirmed(
     )
 
     assert [call.command for call in devices.calls] == ["turn_on", "set_humidity"]
+    assert reply["unconfirmed"] == ["humidifier.a"]
+
+
+async def test_turning_on_late_does_not_confirm_a_setpoint_that_was_ignored(
+    hass: HomeAssistant, component_ws: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report of the turn-on can come after Core sent the setpoint."""
+    devices = await set_up_devices(hass, {"humidifier.a": "off"})
+    devices.behaviour["humidifier.a"] = "follow_late"
+    monkeypatch.setattr(
+        devices.by_id["humidifier.a"], "async_set_humidity", AsyncMock()
+    )
+    expose(hass, "humidifier.a")
+
+    reply = await _call(
+        component_ws,
+        "humidifier__HassHumidifierSetpoint",
+        args={"name": "humidifier.a", "humidity": 45},
+    )
+
+    assert hass.states.is_state("humidifier.a", "on")
     assert reply["unconfirmed"] == ["humidifier.a"]
 
 

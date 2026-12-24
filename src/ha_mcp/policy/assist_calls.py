@@ -16,6 +16,8 @@ from ..tools.smart_search.graph import is_entity_id_shaped
 from .service_calls import UNSEEN
 
 ASSIST_TOOL = "ha_call_assist"
+# What the view adds to the arguments the tool takes.
+VIEWED_ARGUMENT = "entity_id"
 
 
 def _named_entity(args: dict[str, Any]) -> str | None:
@@ -46,12 +48,12 @@ def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     named = entity_id or UNSEEN
     data = args.get("data") or {}
     if not isinstance(data, dict):
-        return {**args, "entity_id": named, "data": UNSEEN}
+        return {**args, VIEWED_ARGUMENT: named, "data": UNSEEN}
     given = {key: value for key, value in data.items() if not _is_blank(value)}
     domain = entity_id.partition(".")[0] if entity_id else UNSEEN
     return {
         **args,
-        "entity_id": named,
+        VIEWED_ARGUMENT: named,
         "data": {
             **dict.fromkeys(data, UNSEEN),
             "domain": domain,

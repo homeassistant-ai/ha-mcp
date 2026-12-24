@@ -7,7 +7,7 @@ and their validation. ``calls`` keeps
 what each device received. A device follows the call by default; ``behaviour``
 makes one ``stay`` as it is, settle ``on`` or ``off`` whatever was asked, be
 ``remove``d, ``fail_once`` before it follows, ``time_out`` without a word,
-``fail_late``, after the 0.2 s that an intent waits, or
+``fail_late``, after the 0.2 s that an intent waits, ``follow_late``, or
 follow and then fail the call (``fail_after``). Core hands no call to an
 unavailable entity, so an unavailable device does its ``on``, ``off`` or
 ``remove`` when Core fires a call naming it: it comes back, or goes away,
@@ -144,6 +144,8 @@ class _Device(Entity):
             return
         if how == "time_out":
             raise TimeoutError
+        if how == "follow_late":
+            await asyncio.sleep(SECOND_PHASE_S)
         if how == "fail_late":
             await asyncio.sleep(0.3)
             raise HomeAssistantError(f"{self.entity_id} gave up")

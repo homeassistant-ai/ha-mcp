@@ -94,6 +94,8 @@ class _Call:
     # Targets whose new state is still awaited -> the state that confirms, or
     # None when any write does.
     pending: dict[str, str | None] = field(default_factory=dict)
+    # Pending target -> the attributes that a confirming write has.
+    carries: dict[str, dict[str, Any]] = field(default_factory=dict)
     settled: asyncio.Event = field(default_factory=asyncio.Event)
     reached_action: bool = False
     changed: dict[str, State] = field(default_factory=dict)
@@ -101,6 +103,9 @@ class _Call:
     def saw_write(self, state: State) -> None:
         """A targeted entity wrote ``state``; settled once all of them did."""
         if state.entity_id not in self.pending:
+            return
+        carried = self.carries.get(state.entity_id, {})
+        if any(state.attributes.get(key) != carried[key] for key in carried):
             return
         if self.pending[state.entity_id] in (None, state.state):
             del self.pending[state.entity_id]

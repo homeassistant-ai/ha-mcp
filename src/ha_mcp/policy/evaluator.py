@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
-from .assist_calls import ASSIST_TOOL, assist_call_view, reaches_unseen
+from .assist_calls import ASSIST_TOOL, VIEWED_ARGUMENT, assist_call_view, reaches_unseen
 from .model import Policy, Predicate, Rule
 from .service_calls import (
     SERVICE_TOOL,
@@ -478,6 +478,8 @@ def _retired_argument(
     """
     if rule.tool_name != tool_name:
         return None
+    if tool_name == ASSIST_TOOL:
+        declared = {*declared, VIEWED_ARGUMENT}
     for predicate in rule.when:
         parts = _arg_segments(predicate.path)
         if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):

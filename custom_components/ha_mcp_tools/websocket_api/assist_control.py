@@ -93,7 +93,8 @@ class _ControlCall:
     def expect(self, service: str, data: dict[str, Any]) -> list[str]:
         """The entities ``service`` is about to act on, awaited from now on: the
         end state of a service that sets nothing else, any write for another.
-        The last one counts, as setting a humidifier first turns it on."""
+        The last one counts, as setting a humidifier first turns it on, and the
+        write of an earlier one that is still awaited does not confirm it."""
         named = data.get(ATTR_ENTITY_ID, [])
         entity_ids = [named] if isinstance(named, str) else [*named]
         self.targets.update(entity_ids)
@@ -102,6 +103,10 @@ class _ControlCall:
             expected = self.service_states.get(service) if bare else None
             for entity_id in entity_ids:
                 self.watched.settled.clear()
+                if entity_id in self.watched.pending:
+                    self.watched.carries[entity_id] = {
+                        key: data[key] for key in data if key != ATTR_ENTITY_ID
+                    }
                 self.watched.pending[entity_id] = _confirming_state(
                     self.hass, entity_id, expected
                 )
