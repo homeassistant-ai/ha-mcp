@@ -1,3 +1,24 @@
+// Strict best-practices mode locks its guide's row, so a save of the mode has
+// to update that row. Only what the mode decides is taken from the answer: an
+// edit on the Tools tab that is not saved yet stays.
+async function refreshBpsLock() {
+  let data;
+  try {
+    const resp = await fetch('./api/settings/tools');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    data = await resp.json();
+  } catch (err) {
+    console.error('refreshBpsLock failed:', err);
+    return;
+  }
+  const locked = data.bps_locked_tools || [];
+  for (const name of [...bpsLockedTools, ...locked]) {
+    toolLlm[name] = (data.llm_api || {})[name];
+  }
+  bpsLockedTools = new Set(locked);
+  render();
+}
+
 async function loadTools() {
   let resp;
   try {

@@ -412,6 +412,8 @@ async function saveToggle(fieldName, value) {
   if (saved === false) {
     cacheFlagValue(fieldName, !value);
     renderFeatureFlags(_lastFeatureFlags);
+  } else if (saved && ['enable_mandatory_bps', ...MANDATORY_BPS_SUB_FLAGS].includes(fieldName)) {
+    refreshBpsLock();
   }
   return saved;
 }
