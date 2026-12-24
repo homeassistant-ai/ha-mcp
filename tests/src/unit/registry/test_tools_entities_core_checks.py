@@ -206,6 +206,56 @@ async def test_cores_tool_keeps_the_sensor_options_not_sent(
 
 @pytest.mark.usefixtures("targets")
 @pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_stored_sensor_options_may_be_sent_back_and_the_entry_is_not_read_again(
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    sent: AsyncMock,
+) -> None:
+    """Core's tool does not take the precision Core itself suggests."""
+    entity_registry.async_update_entity_options(
+        "sensor.target", "sensor", {"suggested_display_precision": 1}
+    )
+    options = {"suggested_display_precision": 1, "display_precision": 3}
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="sensor.target", options={"sensor": options}
+    )
+
+    assert _options(entity_registry, "sensor.target")["sensor"] == options
+    assert result["entity_entry"]["options"]["sensor"] == options
+    assert "config/entity_registry/get" not in sent_types(sent)
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+@pytest.mark.parametrize(
+    "other",
+    [{"name": "Renamed"}, {"new_entity_id": "sensor.other"}, {"disabled_by": "user"}],
+    ids=["name", "entity-id", "disabled"],
+)
+async def test_another_setting_among_the_sensor_options_changes_nothing(
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    other: dict[str, Any],
+) -> None:
+    """Core's tool takes the entry's other settings too."""
+    before = entity_registry.async_get("sensor.target")
+
+    body = await rejected_call_body(
+        EntityTools(core_client).ha_set_entity(
+            entity_id="sensor.target",
+            options={"sensor": {"display_precision": 1, **other}},
+        )
+    )
+
+    [key] = other
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert f"'{key}'" in body["error"]["message"]
+    assert entity_registry.async_get("sensor.target") == before
+
+
+@pytest.mark.usefixtures("targets")
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
 async def test_another_domains_options_not_sent_are_kept_and_null_clears_one(
     core_client: HomeAssistantClient, entity_registry: er.EntityRegistry
 ) -> None:

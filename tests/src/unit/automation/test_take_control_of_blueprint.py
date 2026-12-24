@@ -296,13 +296,12 @@ async def test_the_blueprint_version_is_what_gets_snapshotted(
 async def test_take_control_does_not_wait_on_the_blueprint_usage_index(
     tools: AutomationConfigTools, component_core_client: HomeAssistantClient
 ) -> None:
-    """No usage-index lookup is made, because the conversion cannot clear it.
+    """No usage-index lookup is made, because the conversion need not clear it.
 
-    Verified live against Home Assistant 2026.9: after taking control the
-    blueprint still counts the automation as a user and deleting it is still
-    refused -- an automation reload does not change that. A wait here would
-    always time out, charging every caller for a guarantee that cannot hold.
-    The default ``wait=True`` is where such a wait would live.
+    Verified live against Home Assistant 2026.12: while the converted config
+    runs exactly as the blueprint's did, the blueprint still counts the
+    automation as a user, and a reload does not change that. A wait here would
+    then always time out. The default ``wait=True`` is where it would live.
     """
     with patch.object(
         component_core_client,

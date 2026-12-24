@@ -320,6 +320,11 @@ class TestShowAsOnIntegrationEntity:
                             "ha_set_entity",
                             {
                                 "entity_id": self.TARGET,
-                                "options": {"sensor": dict(original_sensor_options)},
+                                "options": {
+                                    "sensor": {
+                                        "display_precision": None,
+                                        **original_sensor_options,
+                                    }
+                                },
                             },
                         )

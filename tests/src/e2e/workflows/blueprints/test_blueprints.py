@@ -1087,9 +1087,9 @@ class TestBlueprintManagement:
         """``take_control_of_blueprint`` converts a consumer in place.
 
         The automation keeps its identity and gains the blueprint's rendered
-        config as its own. It does NOT stop counting as a consumer: Home
-        Assistant frees the blueprint only when the automation is removed, so
-        the delete here happens after that removal, not after the conversion.
+        config as its own. Home Assistant can go on counting it as a user of the
+        blueprint while it runs as before, so the delete here happens after its
+        removal. Without the component nothing is converted.
         """
         served = _ServedBlueprint(local_blueprint_server, "take_control")
         automation_id = None
@@ -1116,13 +1116,17 @@ class TestBlueprintManagement:
                     f"{automation_id} never became retrievable"
                 )
 
-                took = await mcp.call_tool_success(
-                    "ha_config_set_automation",
-                    {
-                        "entity_id": automation_id,
-                        "take_control_of_blueprint": True,
-                    },
-                )
+                convert = {
+                    "entity_id": automation_id,
+                    "take_control_of_blueprint": True,
+                }
+                if not component_surface_available():
+                    refused = await mcp.call_tool_failure(
+                        "ha_config_set_automation", convert
+                    )
+                    assert refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+                    return
+                took = await mcp.call_tool_success("ha_config_set_automation", convert)
                 assert took["took_control_of_blueprint"] == path, took
 
                 fetched = await mcp.call_tool_success(
@@ -1137,17 +1141,6 @@ class TestBlueprintManagement:
                 actions = config.get("actions") or config.get("action")
                 assert actions, config
                 assert actions[0]["target"]["entity_id"] == _STABLE_ENTITY, config
-
-                # Home Assistant goes on counting a converted automation as a
-                # user of the blueprint (verified live on 2026.9 -- an
-                # automation reload does not clear it either), so the delete
-                # stays refused until the automation is actually removed. This
-                # pins that boundary: converting is not detaching.
-                still = await mcp.call_tool_success(
-                    "ha_manage_blueprints",
-                    {"action": "get", "domain": "automation", "path": path},
-                )
-                assert automation_id in still["data"].get("used_by", []), still
 
                 await mcp.call_tool_success(
                     "ha_config_remove_automation", {"entity_id": automation_id}

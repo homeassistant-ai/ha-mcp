@@ -741,7 +741,7 @@ class EntityTools:
                 parsed_categories,
             )
 
-            written = await write_sensor_options(
+            written, sensor_entry = await write_sensor_options(
                 self._client, entity_id, parsed_options, updates_made
             )
             # Phase 3: Send entity registry update (covers all fields except expose_to)
@@ -752,7 +752,7 @@ class EntityTools:
             ) = await self._execute_registry_update(
                 entity_id, message, updates_made, new_entity_id, written
             )
-            entity_entry = core_result.pop("entity_entry", {})
+            entity_entry = core_result.pop("entity_entry", sensor_entry)
 
             # Phase 4: Per-domain options; Phases 3-6 run under one hold of the lock
             entity_entry, options_succeeded = await apply_options_updates(
@@ -765,7 +765,6 @@ class EntityTools:
                 include_entity_entry,
                 save,
                 written,
-                self._fetch_entity,
             )
             core_result |= await read_options_back(
                 self._client,

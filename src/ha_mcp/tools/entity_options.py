@@ -1,6 +1,5 @@
 """How ha_set_entity checks, writes and reads back per-domain entity options."""
 
-from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..client.exceptions import (
@@ -53,24 +52,25 @@ async def write_sensor_options(
     entity_id: str,
     options: dict[str, dict[str, Any]] | None,
     updates_made: list[str],
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """The sensor options Core's own settings tool wrote, which the component
-    calls; what that tool refuses raises before anything is written. Empty when
-    there are none, or no component to call it."""
+    calls, and the registry entry then; what that tool refuses raises before
+    anything is written. Both empty when there are none, or no component to call
+    it."""
     sensor = (options or {}).get("sensor")
     if not sensor:
-        return {}
+        return {}, {}
     reply = await ask_component(
         client, "sensor_options", entity_id=entity_id, options=sensor
     )
     if reply is None:
-        return {}
+        return {}, {}
     if not reply["registered"]:
         details = reply["error"].get("error_text")
         raise_tool_error(create_entity_not_found_error(entity_id, details=details))
     core_tool_answer(reply)
     updates_made.append(f"options[sensor]={sensor}")
-    return {"sensor": sensor}
+    return {"sensor": sensor}, reply["entity_entry"]
 
 
 async def read_options_back(
@@ -117,7 +117,6 @@ async def apply_options_updates(
     include_entity_entry: bool,
     save: dict[str, dict[str, Any]],
     written: dict[str, dict[str, Any]],
-    fetch_entity: Callable[[str], Awaitable[dict[str, Any]]],
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Apply per-domain options updates. Returns (entity_entry, options_succeeded).
 
@@ -130,8 +129,6 @@ async def apply_options_updates(
     therefore split into one registry update per domain.
     """
     options_succeeded = dict(written)
-    if written and include_entity_entry:
-        entity_entry = await fetch_entity(entity_id)
 
     for opts_domain, opts_sub in (parsed_options or {}).items():
         if opts_domain in written:

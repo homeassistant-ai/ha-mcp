@@ -24,7 +24,7 @@ from . import card_definitions as cd
 from . import page_scripts
 from .card_page import PAGE_MEMORY, FrontendPage
 from .component_command import ComponentCommand
-from .core_tool import call_core_tool
+from .core_tool import _raised, call_core_tool
 from .error_wording import unknown_entity
 
 if TYPE_CHECKING:
@@ -136,20 +136,46 @@ def _do_exposure_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
 
 async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """The answer of Core's tool to ``options`` for a sensor: it refuses one it
-    does not take, or writes them all beside those stored. ``registered`` is
-    false for an entity without a registry entry, which it refuses too."""
+    does not take, or writes them all beside those stored; ``entity_entry`` is
+    the entry then. ``registered`` is false for an entity without a registry
+    entry, which it refuses too.
+
+    The tool also takes the entry's other settings, so the options are first
+    held to the part of its own schema for a sensor's. One the entry stores
+    already, like the precision Core suggests, may be sent back unchanged."""
+    import probatio
+    from homeassistant.components.config.llm import (
+        _SENSOR_OPTIONS,
+        UpdateEntitySettingsTool,
+    )
     from homeassistant.helpers import entity_registry as er
 
     # Core's update command lowercases the id it is sent; its tool does not.
     entity_id = msg["entity_id"].lower()
-    ok, answer = await call_core_tool(
-        hass,
-        msg["ha_mcp_context"],
-        "config__update_entity_settings",
-        {**msg["options"], "entity_id": entity_id},
-    )
-    registered = er.async_get(hass).async_get(entity_id) is not None
-    return {"ok": ok, "answer" if ok else "error": answer, "registered": registered}
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    stored: dict[str, Any] = dict(entry.options.get("sensor", {})) if entry else {}
+    options = {
+        key: value
+        for key, value in msg["options"].items()
+        if key in _SENSOR_OPTIONS or key not in stored or stored[key] != value
+    }
+    schema = UpdateEntitySettingsTool.parameters.schema.items()
+    try:
+        probatio.Schema({k: v for k, v in schema if str(k) in _SENSOR_OPTIONS})(options)
+    except probatio.Invalid as err:
+        ok, answer = False, _raised(err)
+    else:
+        ok, answer = await call_core_tool(
+            hass,
+            msg["ha_mcp_context"],
+            "config__update_entity_settings",
+            {**options, "entity_id": entity_id},
+        )
+    reply = {"ok": ok, "answer" if ok else "error": answer, "registered": bool(entry)}
+    if ok and (saved := registry.async_get(entity_id)):
+        reply["entity_entry"] = saved.extended_dict
+    return reply
 
 
 class _Answer:

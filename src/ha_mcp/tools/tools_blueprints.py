@@ -729,12 +729,11 @@ class BlueprintTools:
                 f"them at another blueprint with {set_tool}"
             ),
             (
-                f"Removing the {domain}s is what frees the blueprint. Taking "
-                f"control of them ({set_tool}({id_param}=<{domain} id>, "
-                "take_control_of_blueprint=True)) "
-                "converts them to standalone configs but does NOT release the "
-                f"blueprint: Home Assistant keeps counting a converted {domain} "
-                "as a user until it is removed"
+                f"Or take control of the {domain}s to keep them without the "
+                f"blueprint: {set_tool}({id_param}=<{domain} id>, "
+                "take_control_of_blueprint=True). Home Assistant still counts one "
+                "as a user while its config runs exactly as the blueprint's did, "
+                "until it is edited or removed"
             ),
         ]
 
