@@ -503,7 +503,9 @@ async def test_blueprint_change_that_breaks_an_automation_is_reported(
             # Core holds only an unavailable placeholder for it, whose
             # reference readers answer empty sets; the read names the
             # blueprint and warns that it is all there is.
-            assert got["references"] == {"blueprint": path}, got
+            # Only the component can name the blueprint of what did not load.
+            expected = {"blueprint": path} if component_surface_available() else None
+            assert got["references"] == expected, got
             assert got["warnings"], got
         finally:
             # Home Assistant refuses to delete a blueprint an automation uses.

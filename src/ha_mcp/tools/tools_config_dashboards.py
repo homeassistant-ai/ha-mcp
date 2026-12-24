@@ -1063,18 +1063,23 @@ async def _resolve_dashboard(
     if dashboards is None:
         return None, None
 
-    for d in dashboards:
-        if d.get("id") == identifier or d.get("url_path") == identifier:
-            url_path = d.get("url_path") or ""
-            entry_id = d.get("id") or ""
-            if not url_path or not entry_id:
-                # Malformed registry entry — neither form is safe to
-                # forward. Skip rather than return empty strings that
-                # would be silently used by callers (e.g.
-                # ``delete_dashboard`` would forward ``resolved_id=""``).
-                continue
-            return {"url_path": url_path, "id": entry_id}, dashboards
+    # The url_path first: ``floor_plan`` may be one dashboard's path and the id
+    # of another (``floor-plan``).
+    for form in ("url_path", "id"):
+        for d in dashboards:
+            # A row without both forms has none that is safe to forward.
+            if d.get(form) == identifier and d.get("url_path") and d.get("id"):
+                return {"url_path": d["url_path"], "id": d["id"]}, dashboards
     return None, dashboards
+
+
+async def _is_existing_dashboard(client: Any, kwargs: dict[str, Any]) -> bool:
+    """False when the set tool's call creates a dashboard whose path is another
+    one's internal id (``allow_single_word``), so a backup would hold that one."""
+    if not kwargs.get("allow_single_word"):
+        return True
+    match, _ = await _resolve_dashboard(client, kwargs["url_path"])
+    return match is None or match["url_path"] == kwargs["url_path"]
 
 
 @overload
@@ -2431,7 +2436,11 @@ class DashboardConfigTools:
             open_world=True,
         ),
     )
-    @with_auto_backup(domain="dashboard", id_param="url_path")
+    @with_auto_backup(
+        domain="dashboard",
+        id_param="url_path",
+        target_exists=_is_existing_dashboard,
+    )
     @log_tool_usage
     async def ha_config_set_dashboard(
         self,

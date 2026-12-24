@@ -259,7 +259,7 @@ def _skip_replayed(queue: asyncio.Queue[dict[str, Any]]) -> bool:
     running = False
     while not queue.empty():
         event = queue.get_nowait().get("event") or {}
-        running = running or event.get("manager_state") != "idle"
+        running = event.get("manager_state") != "idle"
     return running
 
 

@@ -22,7 +22,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import ErrorCode
 from ha_mcp.tools import backup_snapshot
-from ha_mcp.tools.backup_snapshot import create_backup
+from ha_mcp.tools.backup_snapshot import _skip_replayed, create_backup
 
 from .._backup_snapshot_core import (
     PASSWORD,
@@ -37,6 +37,7 @@ from .._backup_snapshot_core import (
 )
 from .._backup_snapshot_core import backup_install as backup_install
 from .._backup_snapshot_core import tool_sockets as tool_sockets
+from .._command_faults import pooled_socket
 from .._held_command import held_command
 from .._ws_transport import abort_transport, until
 
@@ -274,10 +275,35 @@ class TestBusyOrSlow:
             await hass.async_block_till_done()
             held.release.set()
             await until(lambda: len(supervisor.jobs) == 2)
-            assert not call.done()
+            # Time for the call to list the backups, if it took that end for its own.
+            ended_early, _ = await asyncio.wait({call}, timeout=0.5)
             supervisor.release()
+            assert not ended_early
             with pytest.raises(ToolError, match="lists 2 new backups"):
                 await call
+
+    async def test_an_earlier_backup_whose_end_is_already_queued_is_over(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        backup_install: BackupInstall,
+    ) -> None:
+        """Taken as still running, it made the call skip its own backup's end and
+        wait until the timeout."""
+        supervisor = await backup_install.supervisor()
+        await backup_install.configure(agent_ids=["hassio.local"], password=PASSWORD)
+        supervisor.hold = True
+        await backup_install.command("backup/generate_with_automatic_settings")
+        socket = await pooled_socket(core_client)
+        _, running = await socket.subscribe_command("backup/subscribe_events")
+        _, ended = await socket.subscribe_command("backup/subscribe_events")
+        assert _skip_replayed(running) is True
+
+        supervisor.release()
+        await hass.async_block_till_done()
+        await socket.send_command("ping")  # Core answers it after those events.
+
+        assert _skip_replayed(ended) is False
 
     async def test_another_running_backup_is_reported_before_starting(
         self,

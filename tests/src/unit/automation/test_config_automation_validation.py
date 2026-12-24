@@ -271,3 +271,19 @@ async def test_use_blueprint_empty_lists_are_stripped(
     assert "use_blueprint" in stored
     assert "triggers" not in stored
     assert "action" not in stored
+
+
+async def test_an_empty_list_id_beside_a_blueprint_is_still_an_id(
+    tools: AutomationConfigTools,
+) -> None:
+    """Dropping the empty lists dropped it too, and a new automation was made."""
+    with pytest.raises(ToolError, match="Config contains 'id' field"):
+        await tools.ha_config_set_automation(
+            config={
+                "id": [],
+                "alias": "Motion Light",
+                "use_blueprint": {"path": "homeassistant/motion_light.yaml"},
+                "triggers": [],
+            },
+            MandatoryBPS=False,
+        )

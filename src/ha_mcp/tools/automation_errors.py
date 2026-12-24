@@ -200,6 +200,17 @@ def _platform_condition(config: dict[str, Any]) -> bool:
     )
 
 
+# An automation's list fields, in both spellings Core takes.
+ROOT_LIST_KEYS = (
+    "triggers",
+    "trigger",
+    "conditions",
+    "condition",
+    "actions",
+    "action",
+)
+
+
 def _item_wrapped(value: Any) -> bool:
     """A list some MCP clients send as an object (#2548)."""
     return isinstance(value, dict) and list(value) == ["item"]
@@ -218,7 +229,11 @@ def text_suggestions(core_text: str, config: dict[str, Any]) -> list[str]:
             "A condition uses 'platform' (trigger syntax); conditions use "
             "'condition', e.g. {'condition': 'state', ...}."
         )
-    if wrapped := [k for k, v in config.items() if v == "" or _item_wrapped(v)]:
+    if wrapped := [
+        key
+        for key in ROOT_LIST_KEYS
+        if config.get(key) == "" or _item_wrapped(config.get(key))
+    ]:
         suggestions.append(
             f"Check {', '.join(wrapped)}: a list is sent as a JSON array, not as "
             '{"item": ...} or "". If it still arrives that way, pass the whole '

@@ -91,7 +91,14 @@ async def test_automation_item_wrapped_list_is_named(
     automations: AutomationConfigTools, key: str, wrapped: dict[str, Any]
 ) -> None:
     """Core refuses it; the hint beside its error says which list and what to send."""
-    config = {"alias": "x", "triggers": [_TRIGGER], "actions": [_ACTION], key: wrapped}
+    config = {
+        "alias": "x",
+        "description": "",
+        "variables": {"item": 42},
+        "triggers": [_TRIGGER],
+        "actions": [_ACTION],
+        key: wrapped,
+    }
     error = error_of(await _automation_rejected(automations, config))
     assert error["code"] == "VALIDATION_FAILED"
     [hint] = [text for text in error["suggestions"] if "JSON-encoded string" in text]
