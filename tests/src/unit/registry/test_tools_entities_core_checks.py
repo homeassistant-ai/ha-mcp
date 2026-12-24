@@ -189,6 +189,28 @@ async def test_stored_options_are_no_failure_when_the_state_cannot_be_read(
     assert _options(entity_registry, "number.target")["number"] == options["number"]
 
 
+@pytest.mark.usefixtures("targets")
+async def test_a_disabled_entitys_options_are_reported_as_not_checked(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """It has no state, so nothing shows whether it can use the unit."""
+    entity_registry.async_update_entity(
+        "number.target", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    options = {"number": {"unit_of_measurement": "kWh"}}
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="number.target", options=options
+    )
+
+    assert "Entity not found" in result["warnings"][0]
+    assert "options_not_applied" not in result
+    assert _options(entity_registry, "number.target")["number"] == options["number"]
+
+
 @pytest.mark.parametrize(
     "options",
     [

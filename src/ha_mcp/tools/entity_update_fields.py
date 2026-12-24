@@ -8,7 +8,7 @@ from ..errors import ErrorCode, create_entity_not_found_error, create_error_resp
 from .component_api import ask_component
 from .core_refusals import failure_warning, raise_core_refusal
 from .entity_registry_reads import NotInRegistry
-from .helpers import clearable_value, get_entity_state_or_none, raise_tool_error
+from .helpers import clearable_value, raise_tool_error
 
 
 async def automatic_entity_id(
@@ -78,16 +78,16 @@ async def options_not_applied(
     ``config/entity_registry/update`` stores any option, and the entity decides
     whether it can use one, such as a unit it cannot convert to. Its state after
     the write is that decision, for each option the state has under the same
-    name. A state that cannot be read is a warning: the options are stored.
+    name. A state that cannot be read, or that a disabled entity does not have,
+    is a warning: the options are stored.
     """
     if not options:
         return {}
     try:
-        state = await get_entity_state_or_none(client, entity_id)
+        shown = (await client.get_entity_state(entity_id))["attributes"]
     except HomeAssistantError as unread:
         what = "The options were stored, but reading what the entity shows failed"
         return {"warnings": [failure_warning(what, unread)]}
-    shown = state["attributes"] if state else {}
     ignored = {
         domain: unused
         for domain, values in options.items()
