@@ -261,24 +261,6 @@ def _subentry_expectation(
     return {"data": data}, ("data",)
 
 
-async def _holds_snapshot(
-    client: Any, target: str, snapshot: dict[str, Any], data: dict[str, Any]
-) -> bool:
-    """Whether the subentry found after a failed create is the snapshot's, not
-    one somebody added meanwhile. One that cannot be read counts as the
-    snapshot's: disowning it would let the next restore add a second copy."""
-    try:
-        row = await _fetch_config_subentry(client, target)
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        log_flow_failure("subentry_recreation", err)
-        return True
-    return (
-        row is not None
-        and row["subentry_type"] == snapshot["subentry_type"]
-        and json_equal(row["data"], data)
-    )
-
-
 async def _recreate_config_subentry(
     client: Any, entity_id: str, config: Any, replacement: Replacement
 ) -> dict[str, Any]:
@@ -338,11 +320,9 @@ async def _recreate_config_subentry(
         )
     except SubentryRecreationError as err:
         log_flow_failure("subentry_recreation", err)
+        # Not compared with the snapshot: an integration may store fields of its
+        # own, and disowning its subentry would let a retry add a second copy.
         added = err.subentry_id
-        if added and not await _holds_snapshot(
-            client, f"{entry_id}/{added}", snapshot, data
-        ):
-            added = None
         raise BackupRestoreError(
             str(err)
             if err.reason or err.apply_status == "not_applied"

@@ -67,9 +67,9 @@ class PlaneFlow(ConfigSubentryFlow):
     ``keeps_model``, a reconfigure that ends with its own abort reason for
     ``own_reason``, and one that refuses without saving for ``refuses``. A
     create stores a ``model`` of its own for ``adds_model``, fails once the
-    plane is added for ``crashes_after_adding``, and before it is added for
-    ``crashes_for_900_w`` when the plane has that power. For
-    ``crashes_beside_another`` only somebody else's plane is added by then."""
+    plane is added for ``crashes_after_adding`` (``_model``: with a ``model``
+    of its own), and before it is added for ``crashes_for_900_w`` when the
+    plane has that power."""
 
     def _form(self) -> str:
         form: str = self._get_entry().data.get("form", "named")
@@ -94,9 +94,9 @@ class PlaneFlow(ConfigSubentryFlow):
         title = data.pop("name", "Default name")
         if self._form() == "crashes_for_900_w" and data["modules_power"] == 900:
             raise RuntimeError("the flow got nowhere")
-        if self._form() == "crashes_beside_another":
-            data["modules_power"] = 900  # the plane someone else adds meanwhile
-        if self._form() in ("crashes_after_adding", "crashes_beside_another"):
+        if self._form() == "crashes_after_adding_model":
+            data["model"] = "B"
+        if self._form().startswith("crashes_after_adding"):
             plane = ConfigSubentry(
                 data=MappingProxyType(data),
                 subentry_type="plane",
@@ -573,11 +573,15 @@ async def test_a_mismatched_recreation_is_reported_and_not_repeated(
 
 
 @pytest.mark.usefixtures("planes")
+@pytest.mark.parametrize("form", ["crashes_after_adding", "crashes_after_adding_model"])
 async def test_a_create_whose_answer_is_lost_is_not_repeated(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    form: str,
 ) -> None:
     """The subentry was added, but the reply does not say so."""
-    _entry(hass, form="crashes_after_adding", s1=("Default name", PLANE))
+    _entry(hass, form=form, s1=("Default name", PLANE))
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     _remove_s1(hass)
@@ -652,25 +656,6 @@ async def test_a_failed_create_does_not_claim_another_restores_subentry(
     assert failed.outcome["entity_id"] == "e1/s2"
     with pytest.raises(bm.BackupRestoreError) as again:
         await manager.restore_snapshot(names[1])
-    assert again.value.outcome.get("reason") != "already_recreated"
-
-
-@pytest.mark.usefixtures("planes")
-async def test_a_failed_create_does_not_claim_a_subentry_the_user_added(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
-) -> None:
-    """Claiming it would tell the user to remove their own new plane."""
-    _entry(hass, form="crashes_beside_another", s1=("Kitchen", PLANE))
-    manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
-    _remove_s1(hass)
-
-    with pytest.raises(bm.BackupRestoreError) as failed:
-        await manager.restore_snapshot(name)
-    with pytest.raises(bm.BackupRestoreError) as again:
-        await manager.restore_snapshot(name)
-
-    assert failed.value.outcome["entity_id"] == "e1/s1"
     assert again.value.outcome.get("reason") != "already_recreated"
 
 
