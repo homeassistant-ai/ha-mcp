@@ -580,9 +580,25 @@ Leave it on. Turn it off only for models with very small context windows; write 
 
 **Default:** `true`
 
-Blocks the six best-practice write tools (automations, scripts, scenes, helpers, dashboards, raw YAML) until the client proves it read the best practices. A blocked call returns an error that tells the client to read the best-practices skill with `ha_get_skill_guide` and pass back the acknowledgment key it gets there. While this is on, `ha_get_skill_guide` cannot be disabled, because it is the only source of the key.
+Blocks the config write tools (automations, scripts, scenes, helpers, dashboards, raw YAML), `ha_call_service` and `ha_manage_pipeline` until the client proves it read the best practices. A blocked call returns an error that tells the client to read the best-practices skill with `ha_get_skill_guide` and pass back the acknowledgment key it gets there. While this is on, `ha_get_skill_guide` cannot be disabled, because it is the only source of the key.
 
 Has no effect while `enable_mandatory_bps` is off. Requires app restart to take effect.
+
+### strict_bps_ungated_tools
+
+**Default:** `""` (empty)
+
+Names, separated by commas, of tools that need no acknowledgment key while `enable_strict_mandatory_bps` is on. Empty means that every tool strict mode covers needs the key: `ha_config_set_automation`, `ha_config_set_script`, `ha_config_set_scene`, `ha_config_set_helper`, `ha_config_set_dashboard`, `ha_config_set_yaml`, `ha_call_service` and `ha_manage_pipeline`. In the web UI this is the list of checkboxes under **Strict best-practices mode**.
+
+`ha_call_service` and `ha_manage_pipeline` can run and change automations. Naming them here gives clients a way around the key on the other tools.
+
+Requires app restart to take effect.
+
+**Example Configuration:**
+
+```yaml
+strict_bps_ungated_tools: ha_call_service
+```
 
 ### ha_tool_concurrency
 

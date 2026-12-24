@@ -1,4 +1,5 @@
-"""A service call's response data: Core's reply envelope and its refusals."""
+"""A service call's response data and errors: Core's reply envelope, its refusals
+and the suggestions for a failed call."""
 
 from __future__ import annotations
 
@@ -37,6 +38,19 @@ RESPONSE_CALL_FAILED_HINT = (
     "The service may have run before Home Assistant refused its response: check "
     "its effect before calling it again."
 )
+
+
+def service_call_suggestions(
+    domain: str, service: str, entity_id: str | None
+) -> list[str]:
+    """Build common error suggestions for service call failures."""
+    return [
+        f"Verify {entity_id} exists using ha_get_state()"
+        if entity_id
+        else "Specify an entity_id for targeted service calls",
+        f"Check available services for {domain} domain using ha_get_skill_guide",
+        "Use ha_search() to find correct entity IDs",
+    ]
 
 
 async def response_call_failed_hint(client: Any, return_response: bool) -> str | None:

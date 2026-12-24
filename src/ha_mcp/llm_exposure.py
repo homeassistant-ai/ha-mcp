@@ -39,6 +39,8 @@ from typing import TYPE_CHECKING, Any
 
 from ha_mcp._vendor.fastmcp.server.middleware import Middleware
 
+from .server_tool_text import SKILL_TOOL_NAME
+
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp.server.middleware import CallNext, MiddlewareContext
     from ha_mcp._vendor.fastmcp.tools import Tool
@@ -114,7 +116,16 @@ def effective_llm_api_exposed(
     tags: Sequence[str] | set[str],
     overrides: Mapping[str, Any],
 ) -> bool:
-    """Return the effective exposure: user override if set, else the default."""
+    """Return the effective exposure: user override if set, else the default.
+
+    The skill guide is exposed whatever the override says while strict
+    best-practices mode is in force: an agent offered a gated tool without the
+    only source of its key could never call it.
+    """
+    from .strict_bps import strict_bps_effective
+
+    if name == SKILL_TOOL_NAME and strict_bps_effective():
+        return True
     override = overrides.get(name)
     if isinstance(override, bool):
         return override

@@ -216,6 +216,12 @@ When calling a service with `ha_call_service`, pass its domain and service name
 separately, for example `domain="light"` and `service="turn_on"`. Use the exact
 lowercase names returned by `ha_list_services`, including any hyphens.
 
+Strict best-practices mode, on by default, blocks `ha_call_service`,
+`ha_manage_pipeline` and the config write tools until the agent reads
+`ha_get_skill_guide` and passes the key it finds there as `BestPracticeKey`. The
+settings page lists these tools under **Strict best-practices mode**; untick one
+to use it without the key.
+
 Use `ha_get_system_health(include="zha_network")` for signal readings or
 `include="zha_network_full"` for complete device records. With `ha_mcp_tools`,
 the ZHA, Z-Wave (`zwave_network`) and Matter (`matter_network`) sections show

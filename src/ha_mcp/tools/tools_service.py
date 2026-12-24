@@ -29,6 +29,7 @@ from ..errors import (
     create_validation_error,
 )
 from ..read_only import WS_READS, require_write_access
+from ..strict_bps import BestPracticeKeyParam
 from .backup_access import guard_snapshot_route
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
 from .component_advice import raise_component_unusable
@@ -55,6 +56,7 @@ from .service_calls import ServiceCall, send_service_call, service_call_reply
 from .service_response import (
     COMPONENT_RESPONSE_UNCONFIRMED_WARNING,
     response_call_failed_hint,
+    service_call_suggestions,
     split_return_response_envelope,
 )
 from .tool_hints import write_hints
@@ -139,19 +141,6 @@ _NON_STATE_CHANGING_DOMAINS = {
 #: How long a single service call waits for its target to confirm the change,
 #: on the component path and the legacy one alike.
 CONFIRMATION_TIMEOUT_S = 10.0
-
-
-def _build_service_suggestions(
-    domain: str, service: str, entity_id: str | None
-) -> list[str]:
-    """Build common error suggestions for service call failures."""
-    return [
-        f"Verify {entity_id} exists using ha_get_state()"
-        if entity_id
-        else "Specify an entity_id for targeted service calls",
-        f"Check available services for {domain} domain using ha_get_skill_guide",
-        "Use ha_search() to find correct entity IDs",
-    ]
 
 
 class ServiceTools(EventCallMixin):
@@ -523,7 +512,7 @@ class ServiceTools(EventCallMixin):
                 "service": service,
                 "entity_id": entity_id,
             },
-            suggestions=_build_service_suggestions(domain, service, entity_id),
+            suggestions=service_call_suggestions(domain, service, entity_id),
         )
         return None  # unreachable: exception_to_structured_error always raises
 
@@ -538,7 +527,7 @@ class ServiceTools(EventCallMixin):
     ) -> NoReturn:
         """Raise a structured ToolError for an unexpected ha_call_service failure;
         ``hint`` leads the suggestions when the service may have run."""
-        suggestions = _build_service_suggestions(domain, service, entity_id)
+        suggestions = service_call_suggestions(domain, service, entity_id)
         if hint:
             suggestions.insert(0, hint)
         if entity_id:
@@ -901,6 +890,9 @@ class ServiceTools(EventCallMixin):
                 ),
             ),
         ] = None,
+        # BestPracticeKey (#3517): consumed by StrictBpsMiddleware, never read
+        # here — see strict_bps.py for the declaration contract.
+        BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
         """Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 

@@ -52,6 +52,7 @@ async def test_a_prefixed_call_is_held_by_the_policy_gate(
     )
     monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
     monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         await _held(
@@ -82,6 +83,7 @@ async def test_a_prefixed_proxied_call_is_held_by_the_policy_gate(
     monkeypatch.setenv("ENABLE_TOOL_SECURITY_POLICIES", "true")
     monkeypatch.setenv("ENABLE_TOOL_SEARCH", "true")
     monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "7")
+    monkeypatch.setenv("ENABLE_STRICT_MANDATORY_BPS", "false")
     server = build_server(monkeypatch, core_client)
     async with Client(server.mcp) as client:
         await _held(

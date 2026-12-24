@@ -179,6 +179,14 @@ configuration:
       kiadója. A fenti „Legjobb gyakorlatokon alapuló útmutatók csatolása íráskor”
       opció algeordnetéje, és inaktív, amíg a szülő ki van kapcsolva. Az érvénybelépéshez
       újraindítás szükséges.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: YAML-konfiguráció szerkesztésének engedélyezése (béta)
     description: Béta funkció. Lehetővé teszi az AI-asszisztensek számára, hogy felső
