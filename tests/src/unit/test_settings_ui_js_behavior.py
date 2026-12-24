@@ -4564,7 +4564,7 @@ class TestBetaBlockRendersAtBottom:
         )
 
 
-class TestBetaMasterToggleLiveRender:
+class TestBetaMasterToggleLocksInPlace:
     """JSDOM coverage for live dimming on master flip."""
 
     def _flags_payload(self, master_value: bool) -> dict:
@@ -5182,7 +5182,7 @@ class TestStrictMandatoryBpsSubFlagNesting:
             "sub-row <input> must be interactive when the parent is on"
         )
 
-    def test_parent_flip_live_rerenders_subrow(self, settings_script: str) -> None:
+    def test_parent_flip_locks_the_subrow(self, settings_script: str) -> None:
         """Render with the parent ON, then flip enable_mandatory_bps OFF via a
         DOM change event: the strict sub-row must dim + its <input> disable
         synchronously (the parent's change handler locks the nested rows in

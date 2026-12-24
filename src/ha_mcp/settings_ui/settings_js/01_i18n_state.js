@@ -291,7 +291,7 @@ let READ_ONLY_EXEMPT = new Set();
 // absence as false renders the switch off-and-editable, and the next save
 // would overwrite an enabled server value with it.
 function flagReported(flag) {
-  return !!flag && flag.value !== undefined && flag.value !== null;
+  return !!flag && !flag.unknown && flag.value !== undefined && flag.value !== null;
 }
 
 // Reset every flag-backed switch to "unknown". Shared by loadPolicyState's
@@ -315,16 +315,14 @@ async function loadPolicyState() {
   // Read it from /api/settings/features
   // where it appears via FEATURE_FLAG_FIELDS. readOnlyState piggybacks
   // on the same fetch (read_only_mode is in the same flags payload).
+  const asked = performance.now();
   try {
     const fresp = await fetch('./api/settings/features');
     if (fresp.ok) {
       const fdata = await fresp.json();
-      // The payload also carries is_addon, which envLockedNoteHtml needs
-      // for its add-on-vs-standalone wording. Landing straight on the
-      // Policies tab never runs loadFeatureFlags(), so pick it up here too.
-      if (typeof fdata.is_addon === 'boolean') IS_ADDON_MODE = fdata.is_addon;
-      paintSettingsFileError(fdata.settings_file_error);
+      noteFeaturesAnswer(fdata);
       const flags = fdata.flags || {};
+      updateFeatureFlags(flags, asked);
       const flag = flags['enable_tool_security_policies'];
       policyState.enabled = !!(flag && flag.value);
       policyState.enabledKnown = flagReported(flag);

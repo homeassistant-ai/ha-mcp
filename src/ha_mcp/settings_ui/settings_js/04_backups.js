@@ -149,7 +149,8 @@ async function saveBackupConfig() {
 // The list lives in the ha_mcp_tools custom component; the GET/POST endpoints
 // proxy to it via authenticated HA service calls. Cached because the list can
 // arrive before the panel is drawn.
-// Consumed fields of the GET response: {available, paths, deny_floor, reason}
+// Consumed fields of the GET response:
+// {available, load_failed, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
 
@@ -159,7 +160,7 @@ async function loadFsCustomPaths() {
     if (!resp.ok) {
       _fsCustomPathsData = {
         available: false,
-        loadFailed: true,
+        load_failed: true,
         reason: `HTTP ${resp.status}`,
         paths: [],
         deny_floor: [],
@@ -170,7 +171,7 @@ async function loadFsCustomPaths() {
   } catch (err) {
     _fsCustomPathsData = {
       available: false,
-      loadFailed: true,
+      load_failed: true,
       reason: t('errors.network', {message: String(err)}, 'Network error: ' + String(err)),
       paths: [],
       deny_floor: [],
@@ -213,7 +214,7 @@ function renderFsCustomPathsSubForm() {
   } else if (!d.available) {
     const note = document.createElement('div');
     note.className = 'feature-locked-note';
-    if (d.loadFailed) row.classList.add('load-error');
+    if (d.load_failed) row.classList.add('load-error');
     note.textContent =
       d.reason || t('filesystem.custom.unavailable', {}, 'Custom paths are currently unavailable.');
     control.appendChild(note);
@@ -287,13 +288,15 @@ async function saveFsCustomPaths() {
     // Reflect the component's canonical normalized list; drop any rejected.
     if (unchanged) ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
-    statusEl.textContent = rejected.length
+    const outcome = rejected.length
       ? t(
           'filesystem.custom.saved_rejected',
           {paths: rejected.join(', ')},
           `Saved. Rejected (blocked or invalid): ${rejected.join(', ')}`
         )
-      : unchanged ? t('status.saved', {}, 'Saved.') : '';
+      : t('status.saved', {}, 'Saved.');
+    statusEl.textContent = unchanged ? outcome : outcome + ' ' + t(
+      'filesystem.custom.newer_text', {}, 'Your changes since then are not saved yet.');
   } catch (err) {
     btn.disabled = false;
     setStatusAlert(statusEl, true);

@@ -83,7 +83,7 @@ def _visible(
               || (getComputedStyle(el).display !== 'none' && shown(el.parentElement));
             const names = [...panel.querySelectorAll(
               'h2, .feature-name, .adv-name, .feature-help:only-child, .adv-help:only-child,'
-              + '.danger-btn')]
+              + '.adv-section-note, .danger-btn')]
               .filter(shown).map(el => el.textContent);
             panel.querySelectorAll('#featuresBody, .adv-section').forEach(card => {
               if (shown(card) && ![...card.children].some(shown)) names.push('empty card');
@@ -212,9 +212,18 @@ def test_paths_that_failed_to_load_are_filtered_while_locked() -> None:
     ids=["load-error", "editor", "lock-note"],
 )
 def test_the_search_follows_a_toggle_that_locks_rows(query: str, beta_on: bool) -> None:
-    toggle = (
-        "document.querySelector('[name=\"feature:enable_beta_features\"]').click();"
-    )
+    toggle = f"""
+        const load = window.fetch;
+        window.fetch = globalThis.fetch = async (url, init) => {{
+          const resp = await load(url, init);
+          if (init || !url.includes('/features')) return resp;
+          const body = await resp.json();
+          body.flags.enable_beta_features.value = {json.dumps(not beta_on)};
+          return {{ok: true, status: 200, json: async () => body}};
+        }};
+        document.querySelector('[name="feature:enable_beta_features"]').click();
+        await new Promise(r => setTimeout(r, 20));
+    """
     search = f"search('{query}');"
     failed = {"/api/settings/fs-custom-paths": {"status": 500, "json": {}}}
     fetches = failed if query == "fuzzy" else {}
@@ -242,6 +251,23 @@ def test_the_options_of_a_dropdown_are_not_searched() -> None:
     fetches = {"/api/settings/advanced": {"json": {"fields": [choice]}}}
     assert "Fuzzy-search threshold" in _visible("", fetches=fetches)
     assert _visible("search('zebra');", fetches=fetches) == []
+
+
+def test_the_text_in_an_editor_is_not_searched() -> None:
+    """A textarea's markup holds the text it was drawn with, not the current one."""
+    editor = {**_field("custom_instructions", "tools_surface"), "type": "str"}
+    editor |= {"multiline": True, "value": "zebra"}
+    fetches = {"/api/settings/advanced": {"json": {"fields": [editor]}}}
+    assert "Custom server instructions" in _visible("", fetches=fetches)
+    assert _visible("search('zebra');", fetches=fetches) == []
+
+
+def test_paths_the_server_could_not_load_stay_visible_under_a_search() -> None:
+    failed = {"available": False, "load_failed": True, "reason": "Could not reach"}
+    fetches = {"/api/settings/fs-custom-paths": {"json": failed}}
+    assert "Custom filesystem paths (advanced)" in _visible(
+        "search('fuzzy');", fetches=fetches
+    )
 
 
 def test_paths_that_are_unavailable_by_design_are_filtered() -> None:

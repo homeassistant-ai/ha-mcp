@@ -196,19 +196,59 @@ async function loadFeatureFlags() {
   if (Array.isArray(data.beta_sub_flags)) {
     BETA_SUB_FLAGS = new Set(data.beta_sub_flags);
   }
-  if (typeof data.is_addon === 'boolean') {
-    IS_ADDON_MODE = data.is_addon;
-  }
+  noteFeaturesAnswer(data);
   renderFeatureFlags(data.flags || {});
+}
+
+// For every read of /api/settings/features. While the app's saved options cannot
+// be read, the ones from its last start stand in for them: those are not known.
+function noteFeaturesAnswer(data) {
+  if (typeof data.is_addon === 'boolean') IS_ADDON_MODE = data.is_addon;
+  if (data.warnings) {
+    console.warn('[ha-mcp] saved options not read:', data.warnings);
+    Object.values(data.flags || {}).forEach(flag => {
+      if (flag.origin === 'addon') flag.unknown = true;
+    });
+  }
+  paintSettingsNotice(data);
 }
 
 // The flags as the server last confirmed them: what a failed save goes back to.
 let _lastFeatureFlags = {};
 
+// Records what the server holds for one flag and shows it, unless a save made in
+// this panel is still pending: commitFeatureFlag shows its outcome.
+function showFeatureFlag(fieldName, state) {
+  const last = _lastFeatureFlags[fieldName];
+  if (!last) return;
+  const control = document.getElementsByName('feature:' + fieldName)[0];
+  if (control && !(fieldName in _flagSaves)) {
+    const {value, unknown} = {...last, ...state};
+    if (control.type === 'checkbox') {
+      control.checked = value;
+      control.indeterminate = !!unknown;
+    } else if (control.value === String(last.value)) {
+      // Only then: other text is still being typed.
+      control.value = value;
+    }
+  }
+  Object.assign(last, state);
+  applyNestedLocks();
+}
+
+// Shows a later read in the rows already drawn. A save that was answered after
+// ``asked``, the time of the request, is newer than the read.
+function updateFeatureFlags(flags, asked) {
+  Object.entries(flags).forEach(([fieldName, {value, unknown = false}]) => {
+    const last = _lastFeatureFlags[fieldName];
+    if (!last || fieldName in _flagSaves || last.savedAt >= asked) return;
+    if (value !== last.value || unknown !== !!last.unknown) showFeatureFlag(fieldName, {value, unknown});
+  });
+}
+
 // Dims and disables the rows nested under a switched-off toggle. It works on the
-// rows in place, so their values, typed text and messages stay. The nested
-// toggles keep their values too: switching a parent off and on again restores
-// the user's selections. Server-side rejection stays the authoritative guard.
+// rows in place, so their values, typed text and messages stay. The server
+// refuses only some of these settings while their parent is off.
 function applyNestedLocks() {
   document.querySelectorAll('[data-gates]').forEach(row => {
     const locked = row.dataset.gates.split(' ')
@@ -293,13 +333,20 @@ function renderFeatureFlags(flags) {
       input.type = 'checkbox';
       input.name = 'feature:' + fieldName;
       input.checked = !!f.value;
+      input.indeterminate = !!f.unknown;
       input.disabled = !f.editable;
       if (!f.editable) input.dataset.readonly = '';
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         commitFeatureFlag(input, fieldName, input.checked).then(saved => {
-          // It applies right away, so the other tabs have to follow it.
-          if (saved && fieldName === 'enable_tool_security_policies') loadPolicyState();
+          if (!saved) return;
+          const betaOn = isMaster && input.checked;
+          // The policies apply right away, so the other tabs have to follow. With
+          // the master off, the server reports the flags below it as off.
+          if (betaOn || fieldName === 'enable_tool_security_policies') loadPolicyState();
+          // The paths could not be read before; an editor keeps its text.
+          if ((betaOn || (fieldName === 'enable_filesystem_tools' && input.checked))
+              && !_fsCustomPathsData?.available) loadFsCustomPaths();
         });
       });
       const slider = document.createElement('span');
@@ -318,7 +365,14 @@ function renderFeatureFlags(flags) {
       input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
       input.addEventListener('change', () => {
         const parsed = parseInt(input.value, 10);
-        if (Number.isFinite(parsed)) commitFeatureFlag(input, fieldName, parsed);
+        if (Number.isFinite(parsed)) {
+          commitFeatureFlag(input, fieldName, parsed);
+          return;
+        }
+        // Emptied: back to the value the server holds once a pending save is done.
+        Promise.resolve(_flagSaves[fieldName]).then(() => {
+          if (input.value === '') input.value = _lastFeatureFlags[fieldName].value;
+        });
       });
       control.appendChild(input);
     }
@@ -393,6 +447,7 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
     input.type = 'checkbox';
     input.name = 'feature:' + fieldName;
     input.checked = !!f.value;
+    input.indeterminate = !!f.unknown;
     if (!f.editable) input.dataset.readonly = '';
     input.setAttribute('aria-labelledby', 'label-feature-' + fieldName);
     input.addEventListener('change', () => commitFeatureFlag(input, fieldName, input.checked));
@@ -518,7 +573,7 @@ function renderAdvancedSubSection(section, cssClass, gates) {
   });
 }
 
-// The latest save per field.
+// The latest save per field, while it is pending.
 const _flagSaves = {};
 
 // Saves a change made in this panel. A save of the same field first waits until
@@ -529,13 +584,15 @@ async function commitFeatureFlag(control, fieldName, value) {
   // A click clears the dash before the server has confirmed anything.
   control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
   applyNestedLocks();
+  const prop = control.type === 'checkbox' ? 'checked' : 'value';
+  const committed = control[prop];
   const save = Promise.resolve(_flagSaves[fieldName]).then(async () =>
     await saveFeatureFlag(fieldName, value) ?? confirmFeatureFlag(fieldName, value));
   _flagSaves[fieldName] = save;
   const saved = await save;
-  const prop = control.type === 'checkbox' ? 'checked' : 'value';
-  if (save === _flagSaves[fieldName] && String(control[prop]) === String(value)) {
-    control[prop] = _lastFeatureFlags[fieldName].value;
+  if (save === _flagSaves[fieldName]) {
+    delete _flagSaves[fieldName];
+    if (control[prop] === committed) control[prop] = _lastFeatureFlags[fieldName].value;
   }
   // Also while a later save is still pending.
   control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
@@ -549,6 +606,7 @@ async function confirmFeatureFlag(fieldName, value) {
   let held;
   try {
     const resp = await fetch('./api/settings/features');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     // Values from the app's last start or defaults, not the saved ones.
     const unread = data.settings_file_error || data.warnings;
@@ -556,13 +614,12 @@ async function confirmFeatureFlag(fieldName, value) {
     held = data.flags[fieldName].value;
   } catch (err) {
     console.error('confirmFeatureFlag failed:', err);
-    _lastFeatureFlags[fieldName].unknown = true;
     updateStatus(t('errors.save_outcome_unknown', {},
       'Could not confirm the change. It may or may not have been applied — ' +
       'reload to see what the server has.'), false, true);
     return null;
   }
-  Object.assign(_lastFeatureFlags[fieldName], {value: held, unknown: false});
+  Object.assign(_lastFeatureFlags[fieldName], {value: held, unknown: false, savedAt: performance.now()});
   if (held !== value) return false;
   // The write landed; only its answer was lost.
   reportFlagSaved(fieldName !== 'enable_tool_security_policies');
@@ -603,13 +660,8 @@ async function saveFeatureFlag(fieldName, value) {
     });
   } catch (e) {
     updateStatus(t('errors.save_failed_detail', {message: e.message}, 'Save failed: ' + e.message), false, true);
-    // null, not false: the request was never answered, so we do NOT know
-    // whether it landed. `!saved` still holds for callers that only care
-    // about "didn't succeed"; the toggle handlers check for null and
-    // re-read before asserting which value the server has. An `!resp.ok`
-    // below stays `false` — there the server answered, so nothing was
-    // written and a re-read would only risk turning a known state into
-    // an unknown one.
+    // The request was never answered, so it may have landed.
+    showFeatureFlag(fieldName, {unknown: true});
     return null;
   }
   let data = null;
@@ -640,8 +692,11 @@ async function saveFeatureFlag(fieldName, value) {
     // write_settings_overrides returns before or from the atomic
     // write - and a supervisor validation refusal keeps its real status
     // code, so it lands as `false` and still reverts.
-    if (data?.error?.code === 'CONNECTION_FAILED') return null;
-    if (!data && (resp.status === 502 || resp.status === 504)) return null;
+    if (data?.error?.code === 'CONNECTION_FAILED'
+        || (!data && (resp.status === 502 || resp.status === 504))) {
+      showFeatureFlag(fieldName, {unknown: true});
+      return null;
+    }
     return false;
   }
   // Unified restart flow — save persists the change but does NOT fire
@@ -651,8 +706,8 @@ async function saveFeatureFlag(fieldName, value) {
   // button is hidden (no supervisor to drive it) but the banner still
   // surfaces "restart required" as guidance.
   reportFlagSaved(data?.restart_required);
-  // The other tabs save flags too, so the cache is kept here.
-  if (_lastFeatureFlags[fieldName]) Object.assign(_lastFeatureFlags[fieldName], {value, unknown: false});
+  // The other tabs save flags too, so this panel follows them here.
+  showFeatureFlag(fieldName, {value, unknown: false, savedAt: performance.now()});
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what
   // it persisted — which a caller can fall back on when the follow-up

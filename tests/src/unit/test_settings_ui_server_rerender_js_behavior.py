@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from ._js_harness import run_script
+from ._js_harness import _assert_clean_init, run_script
 from ._settings_ui_dom import DEFAULT_FETCHES, MIN_DOM
 
 
@@ -23,6 +23,7 @@ _FLAGS = {
     "enable_mandatory_bps": _flag(True),
     "enable_strict_mandatory_bps": _flag(False),
     "enable_tool_security_policies": _flag(False),
+    "read_only_mode": _flag(False),
     "enable_filesystem_tools": _flag(True),
     "enable_yaml_config_editing": _flag(True),
     "enable_yaml_edit_confirm": _flag(True),
@@ -43,10 +44,12 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
 
     An environment variable sets the flag ``pinned``.
     """
-    flags = {k: {**v, "editable": k != pinned} for k, v in _FLAGS.items()}
+    flags = dict(_FLAGS)
+    if pinned:
+        flags[pinned] = {**flags[pinned], "origin": "env", "editable": False}
     result = run_script(
         settings_script,
-        initial_html=MIN_DOM,
+        initial_html=MIN_DOM + '<div id="settingsFileNotice"></div>',
         fetch_map={
             **DEFAULT_FETCHES,
             "/api/settings/features": {
@@ -97,6 +100,7 @@ def _run(settings_script: str, invoke: str, pinned: str | None = None) -> Any:
         + invoke
         + "console.log('shown', JSON.stringify(shown));",
     )
+    _assert_clean_init(result)
     logged = next(e["args"] for e in result.console if e["args"][0] == "shown")
     return json.loads(logged[1])
 
@@ -166,6 +170,7 @@ def test_the_rows_keep_their_order_whichever_load_comes_last(
             "feature:enable_tool_search",
             "feature:tool_search_max_results",
             "feature:enable_tool_security_policies",
+            "feature:read_only_mode",
             "feature:redact_secrets",
             "adv:redact_app_option_keys",
             "feature:enable_mandatory_bps",
@@ -565,7 +570,7 @@ def test_a_paths_save_reports_after_its_toggle_was_flipped(
 
 @pytest.mark.parametrize(
     ("rejected", "message"),
-    [("[]", ""), ("['/etc']", "Saved. Rejected (blocked or invalid): /etc")],
+    [("[]", "Saved."), ("['/etc']", "Saved. Rejected (blocked or invalid): /etc")],
     ids=["saved", "rejected"],
 )
 def test_paths_typed_during_a_save_stay(
@@ -581,4 +586,289 @@ def test_paths_typed_during_a_save_stay(
         await wait(10);
         shown = [editor().value, status().textContent, button().disabled];
         """,
-    ) == ["www\ntyped", message, False]
+    ) == [
+        "www\ntyped",
+        f"{message} Your changes since then are not saved yet.",
+        False,
+    ]
+
+
+# ``held`` is what the server has; a POST changes it and a GET reports it.
+_SERVER = f"""
+    const held = {json.dumps(_FLAGS)};
+    let paths = {{available: false, reason: 'Filesystem tools are disabled.'}};
+    let rereads = true;
+    window.fetch = globalThis.fetch = async (url, init) => {{
+      if (url.includes('fs-custom-paths')) return answer(200, paths);
+      if (!url.includes('/features')) return load(url, init);
+      if (init?.method === 'POST') {{
+        for (const [name, value] of Object.entries(JSON.parse(init.body).flags)) {{
+          held[name].value = value;
+        }}
+        return answer(200, {{}});
+      }}
+      if (!rereads) throw new Error('offline');
+      return answer(200, JSON.parse(JSON.stringify({{flags: held}})));
+    }};
+"""
+
+
+@pytest.mark.parametrize("parent", ["enable_beta_features", "enable_filesystem_tools"])
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ("{available: true, paths: ['share']}", "share"),
+        ("{available: false, reason: 'need a restart'}", "need a restart"),
+    ],
+    ids=["applied", "needs-restart"],
+)
+def test_switching_the_file_tools_on_asks_for_the_paths_again(
+    parent: str, answer: str, expected: str, settings_script: str
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_SERVER}
+            flag('{parent}').click();
+            await loadFsCustomPaths();
+            paths = {answer};
+            flag('{parent}').click();
+            await wait(20);
+            shown = editor()?.value
+              ?? document.querySelector('.fs-custom-paths-sub .feature-locked-note').textContent;
+            """,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize("parent", ["enable_beta_features", "enable_filesystem_tools"])
+def test_switching_the_file_tools_off_and_on_keeps_the_typed_paths(
+    parent: str, settings_script: str
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            editor().value = 'typed';
+            flag('{parent}').click();
+            await wait(10);
+            flag('{parent}').click();
+            await wait(20);
+            shown = editor().value;
+            """,
+        )
+        == "typed"
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "reply", "expected"),
+    [("99.5", _REFUSED, "5"), ("7.5", _SAVED, "7"), ("", _SAVED, "5")],
+)
+def test_a_number_goes_back_to_what_the_server_holds(
+    typed: str, reply: str, expected: str, settings_script: str
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            reply = async () => {{ {reply} }};
+            edit(flag('tool_search_max_results'), '{typed}', 'change');
+            await wait(20);
+            shown = flag('tool_search_max_results').value;
+            """,
+        )
+        == expected
+    )
+
+
+def test_a_number_emptied_during_a_save_shows_the_saved_value(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        """
+        const field = flag('tool_search_max_results');
+        reply = async () => { await wait(20); return answer(200, {}); };
+        edit(field, '7', 'change');
+        edit(field, '', 'change');
+        shown = [field.value];
+        await wait(50);
+        shown.push(field.value);
+        """,
+    ) == ["", "7"]
+
+
+@pytest.mark.parametrize(("typed", "expected"), [("", "60"), ("7.5", "7")])
+@pytest.mark.parametrize("field", ["fuzzy_threshold", "code_mode_max_duration"])
+def test_an_advanced_number_shows_what_is_saved(
+    field: str, typed: str, expected: str, settings_script: str
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            const field = document.querySelector('[data-adv-field="{field}"]');
+            edit(field, '{typed}', 'change');
+            shown = field.value;
+            """,
+        )
+        == expected
+    )
+
+
+def test_options_from_the_last_start_are_shown_as_not_known(
+    settings_script: str,
+) -> None:
+    """The environment sets one flag; its value is known without the app's options."""
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        Object.values(held).forEach(f => {{ f.origin = 'addon'; }});
+        held.redact_secrets.origin = 'env';
+        let warnings = {{warnings: ['start values']}};
+        const online = window.fetch;
+        window.fetch = globalThis.fetch = async (url, init) => {{
+          const resp = await online(url, init);
+          const body = await resp.json();
+          return answer(200, url.includes('/features') ? {{...body, ...warnings}} : body);
+        }};
+        const notice = document.getElementById('settingsFileNotice');
+        const look = () => [
+          ...['read_only_mode', 'enable_beta_features', 'enable_strict_mandatory_bps',
+              'redact_secrets'].map(name => flag(name).indeterminate),
+          document.getElementById('read-only-mode-toggle').indeterminate,
+          duration().disabled, notice.classList.contains('show'),
+          notice.textContent.startsWith('The saved app (add-on) options')];
+        const refresh = async () => {{ await loadPolicyState(); syncReadOnlyToggle(); }};
+        ['featuresBody', 'betaBody'].forEach(id => {{
+          document.getElementById(id).innerHTML = '';
+        }});
+        await loadFeatureFlags();
+        await refresh();
+        shown = [look()];
+        warnings = {{}};
+        await refresh();
+        shown.push(look());
+        """,
+    ) == [[True, True, True, False, True, True, True, True], [False] * 8]
+
+
+def test_a_refused_read_after_a_lost_save_is_logged_as_such(
+    settings_script: str,
+) -> None:
+    logged = _run(
+        settings_script,
+        """
+        shown = [];
+        const log = console.error;
+        console.error = (...args) => { shown.push(args.map(String).join(' ')); };
+        window.fetch = globalThis.fetch = async (url, init) => {
+          if (init?.method === 'POST') throw new Error('offline');
+          return answer(500, {});
+        };
+        flag('enable_code_mode').click();
+        await wait(20);
+        console.error = log;
+        """,
+    )
+    assert logged == ["confirmFeatureFlag failed: Error: HTTP 500"]
+
+
+def test_switching_the_beta_master_on_shows_the_saved_nested_toggles(
+    settings_script: str,
+) -> None:
+    """With the master off, the server reports the nested flags as off."""
+    assert _run(
+        settings_script,
+        f"""
+        {_SERVER}
+        held.enable_beta_features.value = false;
+        held.enable_code_mode.value = false;
+        ['featuresBody', 'betaBody'].forEach(id => {{
+          document.getElementById(id).innerHTML = '';
+        }});
+        await loadFeatureFlags();
+        const look = () => [flag('enable_code_mode').checked, duration().disabled];
+        shown = [look()];
+        held.enable_code_mode.value = true;
+        flag('enable_beta_features').click();
+        await wait(20);
+        shown.push(look());
+        """,
+    ) == [[False, True], [True, False]]
+
+
+@pytest.mark.parametrize("rereads", ["true", "false"])
+@pytest.mark.parametrize(
+    ("switch", "field"),
+    [
+        ("read-only-mode-toggle", "read_only_mode"),
+        ("policy-master-toggle", "enable_tool_security_policies"),
+    ],
+)
+def test_a_save_on_another_tab_updates_the_toggle(
+    switch: str, field: str, rereads: str, settings_script: str
+) -> None:
+    """First a lost save here leaves a dash, then the other tab saves."""
+    assert _run(
+        settings_script,
+        f"""
+        const toggle = flag('{field}');
+        const look = () => toggle.indeterminate ? 'unknown' : toggle.checked;
+        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        toggle.click();
+        await wait(20);
+        shown = [look()];
+        {_SERVER}
+        rereads = {rereads};
+        const other = document.getElementById('{switch}');
+        other.checked = true;
+        other.dispatchEvent(new Event('change'));
+        await wait(20);
+        shown.push(look());
+        """,
+    ) == ["unknown", True]
+
+
+def test_a_lost_save_on_another_tab_leaves_a_dash(settings_script: str) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+            const other = document.getElementById('read-only-mode-toggle');
+            other.checked = true;
+            other.dispatchEvent(new Event('change'));
+            await wait(20);
+            shown = flag('read_only_mode').indeterminate;
+            """,
+        )
+        is True
+    )
+
+
+def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_SERVER}
+            const online = window.fetch;
+            window.fetch = globalThis.fetch = async (url, init) => {{
+              const resp = await online(url, init);
+              if (!init) await wait(40);
+              return resp;
+            }};
+            const read = loadPolicyState();
+            await wait(5);
+            flag('enable_tool_search').click();
+            await read;
+            shown = flag('enable_tool_search').checked;
+            """,
+        )
+        is True
+    )

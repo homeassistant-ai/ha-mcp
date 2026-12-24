@@ -50,13 +50,8 @@ async function loadAdvancedSettings() {
   _advancedFields.forEach(f => {
     (bySection[f.section] ||= []).push(f);
   });
-  // Render each section into its dedicated container. Sections from
-  // ADVANCED_SETTINGS_FIELDS that are NOT in the Server Settings tab
-  // (e.g. "beta_codemode" is rendered under the Beta master toggle by
-  // Chunk 3b, not here, and "connection" was removed from the panel
-  // per user feedback) are skipped at this surface — they have no
-  // container in panel-server. renderAdvancedSection is a no-op when
-  // its target container is missing.
+  // Each section has its own container, except those renderAdvancedSubRows
+  // draws below their toggles and "connection", which the page does not show.
   renderAdvancedSection('advSearch', bySection.search || []);
   renderAdvancedSection('advOperations', bySection.operations || []);
   renderAdvancedSection('advToolsSurface', bySection.tools_surface || []);
@@ -75,10 +70,11 @@ async function loadAdvancedSettings() {
   });
 }
 
-// The text a row shows, without its dropdowns and a hidden editor or note.
+// The text a row shows. A dropdown lists every choice and a textarea holds the
+// text it was drawn with, so neither counts.
 function shownText(row) {
   const shown = row.cloneNode(true);
-  shown.querySelectorAll('.hidden, select').forEach(el => el.remove());
+  shown.querySelectorAll('.hidden, select, textarea').forEach(el => el.remove());
   return shown.textContent.toLowerCase();
 }
 
@@ -243,9 +239,15 @@ function renderAdvancedSection(containerId, fields) {
 // (the Server Settings panel and the code-mode sub-rows). A NaN value (an
 // empty/garbage number field committing on blur) is dropped, and any prior
 // pending value for the field is cleared so a stale earlier edit can't be
-// persisted by the already-armed debounce.
+// persisted by the already-armed debounce. A number field then shows what is
+// saved: the parsed number, or the last value when it was emptied.
 function commitAdvancedEdit(field, value) {
-  if (typeof value === 'number' && Number.isNaN(value)) { delete _advancedDirty[field]; return; }
+  if (typeof value === 'number') {
+    const dropped = Number.isNaN(value);
+    document.querySelector(`[data-adv-field="${field}"]`).value =
+      dropped ? _advancedFields.find(f => f.field === field).value : value;
+    if (dropped) { delete _advancedDirty[field]; return; }
+  }
   _advancedDirty[field] = value;
   scheduleAdvancedSave();
 }
@@ -350,7 +352,8 @@ async function saveAdvancedSettings() {
     // in-flight POST — its re-armed save reloads later), or (b) the user is in
     // an advanced field. A later save reloads once safe.
     if (Object.keys(_advancedDirty).length === 0 && !editingAdvancedField()) {
-      // Await so a reload failure surfaces via toast rather than leaving stale data.
+      // A failed load shows its error in the first section; this toast is for an
+      // error while drawing.
       try {
         await loadAdvancedSettings();
       } catch (reloadErr) {
