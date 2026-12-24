@@ -198,6 +198,34 @@ def test_the_report_names_new_commands_and_spent_entries() -> None:
     assert "`a/omitted`" not in spent
 
 
+def test_an_unread_module_makes_no_command_look_dropped() -> None:
+    """A command may be registered by a module that could not be imported, so
+    its entry stays; a Supervisor route no longer served still has to go."""
+    report = coverage.Report(
+        versions={},
+        native={},
+        sent=set(),
+        listed=coverage.Listed(
+            omitted={"a/unread": "why", "GET /gone": "why"}, open={}
+        ),
+        unknown={"b/unread"},
+        unread={"homeassistant.components.a": "No module named 'a_library'"},
+        unnamed={},
+    ).markdown()
+    spent = _section(report, "To remove")
+    assert "`GET /gone`" in spent and "`a/unread`" not in spent
+    assert "could not be imported" in _section(report, "Called by the frontend")
+
+
+def test_a_frontend_without_its_build_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job fails instead of reporting that the frontend calls nothing."""
+    monkeypatch.setattr("hass_frontend.where", lambda: tmp_path)
+    with pytest.raises(RuntimeError):
+        sources.frontend_calls({"a/list"}, set())
+
+
 def test_the_gaps_file_gives_every_command_one_reason() -> None:
     path = SCRIPTS.parent / coverage.GAPS_NAME
     listed = coverage.load_gaps(path.read_text(encoding="utf-8"))

@@ -131,12 +131,18 @@ class Report(NamedTuple):
             if command in self.sent
             else "not offered any more"
             for command in listed
-            if command in self.sent or command not in self.native
+            if command in self.sent
+            or (command not in self.native and not self._may_be_unread(command))
         }
         lines += self._table(f"To remove from `{GAPS_NAME}`", stale)
         lines += self._table(
             "Called by the frontend, found in neither Core nor Supervisor",
-            dict.fromkeys(self.unknown, ""),
+            {
+                command: "perhaps in a module that could not be imported"
+                if self._may_be_unread(command)
+                else ""
+                for command in self.unknown
+            },
         )
         lines += self._table("Core modules that could not be imported", self.unread)
         lines += self._table(
@@ -144,6 +150,11 @@ class Report(NamedTuple):
             {text: ", ".join(sorted(where)) for text, where in self.unnamed.items()},
         )
         return "\n".join(lines) + "\n"
+
+    def _may_be_unread(self, command: str) -> bool:
+        """Whether a Core module that could not be imported may register
+        ``command``; a Supervisor route starts with its method."""
+        return bool(self.unread) and " " not in command
 
     def _table(self, title: str, rows: dict[str, str]) -> list[str]:
         lines = ["", f"## {title} ({len(rows)})", ""]

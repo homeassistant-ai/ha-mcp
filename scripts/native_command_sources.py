@@ -188,6 +188,8 @@ def frontend_calls(core: set[str], routes: set[tuple[str, str]]) -> FrontendCall
                 for url, verb in JS_HELPER_CALL.findall(text)
             }
             requests |= {request for request in passed if served_by(request, routes)}
+    if not commands:
+        raise RuntimeError(f"The frontend's build in {build} gave no commands")
     # A template nested in another cannot be read this way.
     return FrontendCalls(commands, {r for r in requests if "$" not in r[1]})
 
