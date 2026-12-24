@@ -524,7 +524,7 @@ const _flagSaves = {};
 // Saves a change made in this panel. A save of the same field first waits until
 // the one before it has settled, so answers cannot overtake each other. Then the
 // control shows what the server holds, unless the user has changed it again. A
-// toggle whose saved value is not known is shown as undecided.
+// toggle whose saved value is not known shows that until a save or a re-read works.
 async function commitFeatureFlag(control, fieldName, value) {
   applyNestedLocks();
   const save = Promise.resolve(_flagSaves[fieldName]).then(async () =>
@@ -534,7 +534,7 @@ async function commitFeatureFlag(control, fieldName, value) {
   const prop = control.type === 'checkbox' ? 'checked' : 'value';
   if (save === _flagSaves[fieldName] && String(control[prop]) === String(value)) {
     control[prop] = _lastFeatureFlags[fieldName].value;
-    control.indeterminate = saved === null;
+    control.indeterminate = !!_lastFeatureFlags[fieldName].unknown;
     applyNestedLocks();
   }
   return saved;
@@ -553,12 +553,13 @@ async function confirmFeatureFlag(fieldName, value) {
     held = data.flags[fieldName].value;
   } catch (err) {
     console.error('confirmFeatureFlag failed:', err);
+    _lastFeatureFlags[fieldName].unknown = true;
     updateStatus(t('errors.save_outcome_unknown', {},
       'Could not confirm the change. It may or may not have been applied — ' +
       'reload to see what the server has.'), false, true);
     return null;
   }
-  _lastFeatureFlags[fieldName].value = held;
+  Object.assign(_lastFeatureFlags[fieldName], {value: held, unknown: false});
   if (held !== value) return false;
   // The write landed; only its answer was lost.
   reportFlagSaved(fieldName !== 'enable_tool_security_policies');
@@ -648,7 +649,7 @@ async function saveFeatureFlag(fieldName, value) {
   // surfaces "restart required" as guidance.
   reportFlagSaved(data?.restart_required);
   // The other tabs save flags too, so the cache is kept here.
-  if (_lastFeatureFlags[fieldName]) _lastFeatureFlags[fieldName].value = value;
+  if (_lastFeatureFlags[fieldName]) Object.assign(_lastFeatureFlags[fieldName], {value, unknown: false});
   // The parsed body (truthy, so `if (!ok)` call sites are unaffected), not
   // a bare true: both save paths echo `applied` — the server stating what
   // it persisted — which a caller can fall back on when the follow-up

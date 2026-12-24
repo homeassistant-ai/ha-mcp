@@ -7,42 +7,36 @@ function editingAdvancedField() {
   return !!document.activeElement?.closest('[data-adv-field]');
 }
 
-async function loadAdvancedSettings() {
-  // Mirrors loadFeatureFlags' 3-arm error handling: surface network /
-  // HTTP / parse failures in the first section container so the user
-  // (and field debuggers reading the page) can see what went wrong.
-  // Console-log too so devtools has a stack.
-  // Connection section was removed; fall back to
-  // advSearch — the first remaining section — for error display.
-  const errSlot = document.getElementById('advSearch');
+// Returns {data}, or {errorHtml} saying what went wrong.
+async function fetchAdvancedSettings() {
   let resp;
   try {
     resp = await fetch('./api/settings/advanced');
   } catch (err) {
     console.error('loadAdvancedSettings fetch failed:', err);
-    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
-      '<div class="adv-row"><div class="adv-help">' +
-      tHtml('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching <code>/api/settings/advanced</code>).') +
-      '</div></div>';
-    return;
+    return {errorHtml: tHtml('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching <code>/api/settings/advanced</code>).')};
   }
   if (!resp.ok) {
-    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
-      `<div class="adv-row"><div class="adv-help">` +
-      `${escapeHtml(t('advanced.errors.http', {status: resp.status}, `Advanced settings unavailable (HTTP ${resp.status}).`))}</div></div>`;
-    return;
+    console.error('loadAdvancedSettings failed: HTTP', resp.status);
+    return {errorHtml: escapeHtml(t('advanced.errors.http', {status: resp.status}, `Advanced settings unavailable (HTTP ${resp.status}).`))};
   }
-  let data;
   try {
-    data = await resp.json();
+    return {data: await resp.json()};
   } catch (err) {
     console.error('loadAdvancedSettings JSON parse failed:', err);
-    if (errSlot && !editingAdvancedField()) errSlot.innerHTML =
-      '<div class="adv-row"><div class="adv-help">' +
-      escapeHtml(t('advanced.errors.json', {}, 'Advanced settings response was not valid JSON.')) + '</div></div>';
+    return {errorHtml: escapeHtml(t('advanced.errors.json', {}, 'Advanced settings response was not valid JSON.'))};
+  }
+}
+
+async function loadAdvancedSettings() {
+  const {data, errorHtml} = await fetchAdvancedSettings();
+  if (editingAdvancedField()) return;
+  if (errorHtml) {
+    // Shown in the first section, so the user can see what went wrong.
+    const errSlot = document.getElementById('advSearch');
+    if (errSlot) errSlot.innerHTML = `<div class="adv-row"><div class="adv-help">${errorHtml}</div></div>`;
     return;
   }
-  if (editingAdvancedField()) return;
   _advancedFields = data.fields || [];
   if (typeof data.is_addon === 'boolean') {
     IS_ADDON_MODE = data.is_addon;

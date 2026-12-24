@@ -426,6 +426,16 @@
     transform: translateX(calc(var(--switch-w) - var(--switch-thumb) - 6px));
     background: var(--switch-thumb-on);
   }
+  /* The saved value is not known: a dash in the middle, neither on nor off. */
+  input:indeterminate + .slider {
+    background: var(--switch-track-off);
+    border-color: var(--switch-track-off-border);
+  }
+  .switch input:indeterminate + .slider::before {
+    height: 4px; top: calc((var(--switch-h) - 6px) / 2); border-radius: 2px;
+    inset-inline-start: calc((var(--switch-w) - 2px - var(--switch-thumb)) / 2);
+    transform: none; background: var(--control-idle);
+  }
   input:disabled + .slider { cursor: not-allowed; opacity: 0.38; }
   .switch input:focus-visible + .slider {
     outline: 2px solid var(--accent); outline-offset: 2px;
@@ -461,9 +471,6 @@
   input[type="checkbox"]:checked { background: var(--accent); }
   input[type="radio"]:checked::before,
   input[type="checkbox"]:checked::before { transform: scale(1); }
-  /* The saved value is not known: a dash instead of a checkmark. */
-  input[type="checkbox"]:indeterminate { border-color: var(--accent); background: var(--accent); }
-  input[type="checkbox"]:indeterminate::before { clip-path: inset(40% 0); transform: scale(1); }
   input[type="radio"]:focus-visible,
   input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   input[type="radio"]:disabled,

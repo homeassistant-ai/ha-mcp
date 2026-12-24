@@ -377,7 +377,7 @@ def test_saves_of_one_setting_run_one_after_another(settings_script: str) -> Non
 def test_a_save_without_an_answer_reports_what_the_server_holds(
     field: str, server_holds: bool | str | None, expected: list, settings_script: str
 ) -> None:
-    checked, toast, *rest = _run(
+    state, toast, *rest = _run(
         settings_script,
         f"""
         let policyLoads = 0;
@@ -402,35 +402,46 @@ def test_a_save_without_an_answer_reports_what_the_server_holds(
                  policyLoads];
         """,
     )
-    assert [checked, *rest] == [expected[0], *expected[2:]]
+    assert [state, *rest] == [expected[0], *expected[2:]]
     assert toast.startswith(expected[1])
 
 
-def test_the_rows_below_a_toggle_stay_locked_while_its_value_is_unknown(
+def test_a_toggle_stays_unknown_until_the_server_confirms_a_value(
     settings_script: str,
 ) -> None:
-    """The next click on it settles the value."""
+    """An unanswered save, then a refused one, then two confirmed ones."""
     assert _run(
         settings_script,
-        """
-        const look = () => [toggle.checked, toggle.indeterminate, duration().disabled];
+        f"""
         const toggle = flag('enable_code_mode');
         const online = window.fetch;
-        window.fetch = globalThis.fetch = async () => { throw new Error('offline'); };
-        toggle.click();
-        await wait(20);
-        shown = [look()];
+        const click = async () => {{
+          toggle.click();
+          await wait(20);
+          shown.push([toggle.indeterminate ? 'unknown' : toggle.checked, duration().disabled]);
+        }};
+        shown = [];
+        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        await click();
         window.fetch = globalThis.fetch = online;
-        toggle.click();
-        toggle.click();
-        await wait(20);
-        shown.push(look());
+        reply = async () => {{ {_REFUSED} }};
+        await click();
+        reply = async () => {{ {_SAVED} }};
+        await click();
+        await click();
         """,
-    ) == [[True, True, True], [True, False, False]]
+    ) == [["unknown", True], ["unknown", True], [False, True], [True, False]]
 
 
 @pytest.mark.parametrize(
-    "result", ["load(url)", "answer(500, {})", "Promise.reject(new Error('offline'))"]
+    "result",
+    [
+        "load(url)",
+        "answer(500, {})",
+        "Promise.reject(new Error('offline'))",
+        "{ok: true, json: async () => { throw new Error('not JSON'); }}",
+    ],
+    ids=["loaded", "refused", "offline", "not-json"],
 )
 def test_a_load_leaves_an_advanced_field_that_is_being_edited(
     result: str, settings_script: str
