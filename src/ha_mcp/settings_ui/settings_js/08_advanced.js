@@ -81,7 +81,6 @@ function shownText(row) {
 // Filters the Server Settings tab by the text each setting shows.
 function applyServerSearch() {
   const q = document.getElementById('serverSearch').value.trim().toLowerCase();
-  const parents = [];
   document.querySelectorAll(
     '#panel-server :is(.feature-row, .adv-row, #settingsTransfer, #sidecarStopRow)'
   ).forEach(row => {
@@ -90,13 +89,9 @@ function applyServerSearch() {
     // So does a named row whose own list failed to load.
     const match = row.matches('.load-error:not(.dimmed)') || shownText(row).includes(q);
     row.classList.toggle('hidden', !match);
-    // A match keeps the toggles it is nested under in view. Rows directly under
-    // a non-beta toggle count as depth 2 too; forEach skips the empty slot.
-    const depth = row.matches('.beta-sub') ? 1 : row.matches('.strict-tools-sub') ? 3
-      : row.matches('[class*="-sub"]') ? 2 : 0;
-    parents.length = depth;
-    if (match) parents.forEach(parent => parent.classList.remove('hidden'));
-    parents.push(row);
+    // A match keeps the toggles it is nested under in view.
+    if (match) row.dataset.gates?.split(' ').forEach(gate =>
+      document.getElementsByName('feature:' + gate)[0]?.closest('.feature-row').classList.remove('hidden'));
   });
   document.querySelectorAll('#featuresBody, #betaBody, #panel-server .adv-section').forEach(section => {
     const empty = q !== '' && !section.querySelector(':scope > :not(.hidden)');
