@@ -25,22 +25,19 @@ from .resource_codec import (
 
 MAX_EDITS = 100
 
-# Lock key shared with _restore_dashboard_resource in backup_manager (the
-# auto-backup domain name), so a restore and a tool write serialize too.
-RESOURCE_LOCK_REGISTRY = "dashboard_resource"
-
 
 def resource_write_lock(resource_id: str | None) -> AbstractAsyncContextManager[Any]:
     """Serialize this process's writes to one resource; a create needs none.
 
     ``with_auto_backup`` holds it around every dashboard_resource tool call,
-    from the pre-write snapshot through the write. Writes from the HA UI or
+    from the pre-write snapshot through the write, and a backup restore around
+    its update. Writes from the HA UI or
     other clients are not serialized. Never take it inside those tools:
     ``asyncio.Lock`` is not reentrant.
     """
     if resource_id is None:
         return nullcontext()
-    return registry_update_lock(RESOURCE_LOCK_REGISTRY, resource_id)
+    return registry_update_lock("dashboard_resource", resource_id)
 
 
 class ResourceEdit(TypedDict):

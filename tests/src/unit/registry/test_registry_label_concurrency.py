@@ -57,7 +57,7 @@ from ha_mcp.utils.registry_update_lock import (
     registry_update_locks,
 )
 
-# Every module that resolves ``registry_update_lock`` by name when it locks:
+# Every module that locks one of these registries through a name it imported:
 # ``registry_update_locks`` (entity tools) resolves it in its own module.
 _LOCK_SITES = (
     "ha_mcp.tools.tools_labels",

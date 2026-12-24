@@ -10,7 +10,7 @@ is gone.
 from __future__ import annotations
 
 from functools import partial
-from typing import Any
+from typing import Any, NamedTuple
 
 from .backup_diff import json_equal
 from .backup_flow_restore import (
@@ -164,19 +164,18 @@ async def _put_title_back(
         log_flow_failure("subentry_title", err)
 
 
-async def _restore_config_subentry(
-    client: Any, entity_id: str, config: Any, replacement: Replacement | None = None
-) -> Any:
-    """Restore a subentry's data through its reconfigure flow, or create it again.
+class _Checked(NamedTuple):
+    """A snapshot that fits its target, and what the entry holds now."""
 
-    ``replacement`` is given when the subentry was absent at the restore's
-    safety capture, so one that exists now has no backup and is not edited.
+    entry_id: str
+    subentry_id: str
+    snapshot: dict[str, Any]
+    data: dict[str, Any]
+    siblings: list[dict[str, Any]]
+    current: dict[str, Any] | None
 
-    A snapshot field none of the reconfigure forms offers must still match the
-    stored one. When Home Assistant marks the last form (``last_step``) that
-    is checked before anything is submitted; otherwise the forms are applied
-    and the readback reports the mismatch.
-    """
+
+async def _preflight(client: Any, entity_id: str, config: Any) -> _Checked:
     try:
         entry_id, subentry_id = _subentry_target(entity_id)
         snapshot = require_dict(config, "config subentry snapshot")
@@ -194,8 +193,8 @@ async def _restore_config_subentry(
             f"Config subentry snapshot is invalid: {err}", reason="invalid_snapshot"
         ) from err
     try:
-        subentries = await _list_config_subentries(client, entry_id)
-        current = _subentry_row(subentries, entry_id, subentry_id)
+        siblings = await _list_config_subentries(client, entry_id)
+        current = _subentry_row(siblings, entry_id, subentry_id)
     except _CAPTURE_TRANSIENT_ERRORS as err:
         log_flow_failure("subentry_preflight", err)
         detail = safe_failure_detail(err)
@@ -205,21 +204,31 @@ async def _restore_config_subentry(
             + "; restore was not attempted",
             reason=flow_failure_reason(err),
         ) from err
-    if current is None:
-        return await _recreate_config_subentry(
-            client, entity_id, snapshot, data, subentries, replacement
-        )
-    if replacement is not None:
+    return _Checked(entry_id, subentry_id, snapshot, data, siblings, current)
+
+
+async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> Any:
+    """Restore a subentry's data through its reconfigure flow.
+
+    A snapshot field none of the reconfigure forms offers must still match the
+    stored one. When Home Assistant marks the last form (``last_step``) that
+    is checked before anything is submitted; otherwise the forms are applied
+    and the readback reports the mismatch.
+    """
+    found = await _preflight(client, entity_id, config)
+    if (current := found.current) is None:
         raise BackupRestoreError(
-            "Config subentry reappeared after its safety capture; not restored",
-            reason="entry_still_exists",
+            "Config subentry was removed after its safety backup was taken; nothing "
+            "was changed. Restore this snapshot again to create it",
+            reason="entry_deleted",
         )
+    snapshot, data = found.snapshot, found.data
 
     async def reconfigure() -> dict[str, Any]:
         result = await restore_config_subentry(
             client,
-            entry_id,
-            subentry_id,
+            found.entry_id,
+            found.subentry_id,
             snapshot["subentry_type"],
             data,
             current["data"],
@@ -252,37 +261,79 @@ def _subentry_expectation(
     return {"data": data}, ("data",)
 
 
+async def _created_unanswered(client: Any, found: _Checked) -> str | None:
+    """The subentry a create added although its answer never came: the only new
+    one of the snapshot's type."""
+    known = {row.get("subentry_id") for row in found.siblings}
+    try:
+        rows = await _list_config_subentries(client, found.entry_id)
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("subentry_recreation", err)
+        return None
+    added = [
+        row["subentry_id"]
+        for row in rows
+        if row.get("subentry_type") == found.snapshot["subentry_type"]
+        and row.get("subentry_id") not in known
+    ]
+    return added[0] if len(added) == 1 else None
+
+
 async def _recreate_config_subentry(
-    client: Any,
-    entity_id: str,
-    snapshot: dict[str, Any],
-    data: dict[str, Any],
-    siblings: list[dict[str, Any]],
-    replacement: Replacement | None,
+    client: Any, entity_id: str, config: Any, replacement: Replacement
 ) -> dict[str, Any]:
     """Create a deleted subentry again from its snapshot; it gets a new id.
 
-    While the subentry an earlier restore created for it is among ``siblings``,
-    the entry's current subentries, no second copy is added. That one is known
-    by its recorded id only: an entry can hold identical subentries, so one that
-    looks like the snapshot can be a twin that was there all along.
+    While the subentry an earlier restore created for it is still there, no
+    second copy is added. That one is known by its recorded id only: an entry
+    can hold identical subentries, so one that looks like the snapshot can be a
+    twin that was there all along.
     """
-    entry_id, subentry_id = _subentry_target(entity_id)
-    recreated = await replacement.read() if replacement is not None else None
-    if recreated in [f"{entry_id}/{sub.get('subentry_id')}" for sub in siblings]:
+    found = await _preflight(client, entity_id, config)
+    entry_id, snapshot, data = found.entry_id, found.snapshot, found.data
+    if found.current is not None:
         raise BackupRestoreError(
-            f"An earlier restore already created config subentry {subentry_id} "
-            f"again, as {recreated}; a second copy was not created. Remove "
-            f"{recreated} first to restore this snapshot again",
-            reason="already_recreated",
-            entity_id=recreated,
+            "Config subentry reappeared after its safety capture; not restored",
+            reason="entry_still_exists",
         )
+    earlier = await replacement.read()
+    if earlier in [f"{entry_id}/{row.get('subentry_id')}" for row in found.siblings]:
+        raise BackupRestoreError(
+            f"An earlier restore already created config subentry {found.subentry_id} "
+            f"again, as {earlier}; a second copy was not created. Remove "
+            f"{earlier} first to restore this snapshot again",
+            reason="already_recreated",
+            entity_id=earlier,
+        )
+
+    async def recreated_as(subentry_id: str) -> dict[str, Any]:
+        """Record the new subentry; what the restore reports about it."""
+        target = f"{entry_id}/{subentry_id}"
+        named = {
+            "restore_mode": "recreated",
+            "entry_id": entry_id,
+            "subentry_id": subentry_id,
+            "entity_id": target,
+        }
+        if await replacement.record(target):
+            return named
+        warning = (
+            f"{target} was created, but the backup folder could not record it: "
+            "restoring this backup again adds a second copy."
+        )
+        return {**named, "warnings": [warning]}
+
     try:
         result = await recreate_config_subentry(
             client, entry_id, snapshot["subentry_type"], data, snapshot.get("title")
         )
     except OptionsFlowError as err:
         log_flow_failure("subentry_recreation", err)
+        added = (
+            await _created_unanswered(client, found)
+            if err.apply_status != "not_applied"
+            else None
+        )
         raise BackupRestoreError(
             str(err)
             if err.reason or err.apply_status == "not_applied"
@@ -291,10 +342,10 @@ async def _recreate_config_subentry(
             apply_status=err.apply_status,
             reason=err.reason,
             fields=list(err.fields),
+            **(await recreated_as(added) if added else {}),
         ) from err
-    target = f"{entry_id}/{result['subentry_id']}"
-    if replacement is not None:
-        await replacement.record(target)
+    named = await recreated_as(result["subentry_id"])
+    target = named["entity_id"]
     await _put_title_back(client, target, snapshot, data)
     expected, keys = _subentry_expectation(snapshot, data)
     verification = await verify_readback(
@@ -306,12 +357,9 @@ async def _recreate_config_subentry(
             "could not be verified",
             apply_status="applied",
             verification_status=verification,
-            restore_mode="recreated",
-            entry_id=entry_id,
-            subentry_id=result["subentry_id"],
-            entity_id=target,
+            **named,
         )
-    return {**result, "original_subentry_id": subentry_id, "entity_id": target}
+    return {**result, **named, "original_subentry_id": found.subentry_id}
 
 
 def _restored_outcome(result: Any, _entity_id: str) -> dict[str, Any]:
@@ -331,7 +379,7 @@ HANDLER = DomainHandler(
     restore_guard=lambda manager, _client, data: manager.config_entry_write_guard(
         data["entity_id"]
     ),
-    recreate=_restore_config_subentry,
+    recreate=_recreate_config_subentry,
     forces_safety_backup=True,
     restored_outcome=_restored_outcome,
 )

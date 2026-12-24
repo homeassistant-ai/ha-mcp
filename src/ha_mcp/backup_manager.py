@@ -28,11 +28,13 @@ One YAML file per snapshot, named
       alias: Kitchen lights
       trigger: ...
 
+``.recreated/`` beside the snapshots holds what ``Replacement`` records.
+
 Domains
 -------
 The engine knows no backup domain. ``DomainHandler`` is the seam: a domain's
 fetch, its restore and the rules in which it differs from the engine's defaults
-live in the module named after it, and ``backup_handlers`` assembles them.
+live in that domain's module, and ``backup_handlers`` lists them.
 """
 
 from __future__ import annotations
@@ -121,6 +123,9 @@ _CAPTURE_TRANSIENT_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+type ApplyStatus = Literal["not_applied", "unknown", "applied"]
+
+
 class BackupReadError(HomeAssistantError):
     """A domain could not read a usable snapshot. The message is locally
     authored and names no stored value, so it is safe to show; ``reason`` is
@@ -176,7 +181,7 @@ class BackupRestoreError(HomeAssistantError):
         self,
         message: str,
         *,
-        apply_status: Literal["not_applied", "unknown", "applied"] = "not_applied",
+        apply_status: ApplyStatus = "not_applied",
         verification_status: Literal[
             "not_run", "matched", "mismatched", "unavailable"
         ] = "not_run",
@@ -386,31 +391,45 @@ class Replacement:
         self._path = path
 
     async def read(self) -> str | None:
-        def load() -> str | None:
-            try:
-                return self._path.read_text(encoding="utf-8")
-            except FileNotFoundError:
-                return None
-
-        return await _await_backup_io(load)
-
-    async def record(self, new_id: str) -> None:
-        def save() -> None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(new_id, encoding="utf-8")
-
+        """The recorded id, None when no restore recreated the item."""
         try:
-            await _await_backup_io(save)
-        except OSError as err:  # the item exists: only a repeat is not told
+            return await _await_backup_io(self._path.read_text, "utf-8")
+        except FileNotFoundError:
+            return None
+        except OSError as err:
+            raise BackupRestoreError(
+                "The record of an earlier restore could not be read "
+                f"({type(err).__name__}); nothing was changed",
+                reason="replacement_unreadable",
+            ) from err
+
+    def _save(self, new_id: str) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=self._path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(new_id)
+            os.replace(tmp_name, self._path)
+        finally:
+            with suppress(OSError):
+                Path(tmp_name).unlink()
+
+    async def record(self, new_id: str) -> bool:
+        """Whether the record was saved. The item exists either way, so a
+        failure is the caller's to report, not the restore's to fail on."""
+        try:
+            await _await_backup_io(self._save, new_id)
+        except OSError as err:
             logger.warning(
                 "Auto-backup: could not record a recreated item: %s",
                 type(err).__name__,
             )
+            return False
+        return True
 
 
 RecreateFn = Callable[[Any, str, Any, Replacement], Awaitable[Any]]
 type _Snapshot = dict[str, Any]
-type _ApplyStatus = Literal["not_applied", "unknown", "applied"]
 
 
 @dataclass(frozen=True)
@@ -444,18 +463,20 @@ class DomainHandler:
     # --- naming: which item an id means
     # The id a snapshot is filed under, for the one the caller gave.
     normalize_id: Callable[[str], str] | None = None
-    # Every id a listing filtered by this one takes.
+    # Every stored id that counts as this one, the one a snapshot is filed under
+    # included: in a filtered listing, a bulk delete and rotation.
     stored_ids: Callable[[str], tuple[str, ...]] | None = None
     # Whether this id is only an alias; ``snapshot_identity`` of the fetched
-    # config is then the id to file the snapshot under.
+    # config, which this field needs, is then the id to file the snapshot under.
     is_alias: Callable[[Any, str], Awaitable[bool]] | None = None
     # The item a snapshot (its entity_id and config) belongs to, when its
-    # header and file name cannot be trusted to say. Raises when it cannot tell.
+    # header and file name cannot be trusted to say. Raises ValueError or
+    # HomeAssistantError when it cannot tell.
     snapshot_identity: Callable[[str, Any], str] | None = None
 
     # --- capture
-    # The ``kind`` marker of the domain's snapshots, for a config that is not a
-    # plain mapping.
+    # The ``kind`` marker of the domain's snapshots; ``"text"`` ones are diffed
+    # as text.
     kind: str | None = None
     # Held around a tool's write and the capture before it.
     write_guard: (
@@ -466,8 +487,8 @@ class DomainHandler:
     # This handler with the rules of a stored snapshot, when those depend on what
     # Home Assistant offers now.
     for_snapshot: Callable[[DomainHandler, Any], Awaitable[DomainHandler]] | None = None
-    # Refuse a corrupt snapshot (InvalidBackupSnapshotError) before anything is
-    # accessed or changed; returns the id it restores to.
+    # Refuse a corrupt snapshot (InvalidBackupSnapshotError) before its item is
+    # read or anything is changed; returns the id it restores to.
     validate_snapshot: Callable[[_Snapshot], str] | None = None
     # The config ``restore`` takes, for a snapshot in an older format.
     stored_config: Callable[[_Snapshot], Any] | None = None
@@ -487,29 +508,39 @@ class DomainHandler:
     probe_target: bool = False
     # The error for a target found and then missing from its safety backup.
     safety_missing: Callable[[], MandatoryBackupError] | None = None
-    # Creates the item again; used instead of ``restore`` when it had nothing
-    # to back up, and must refuse to edit one that is back.
+    # Creates the item again; used instead of ``restore`` when no safety backup
+    # was taken, which means the item is absent only with
+    # ``forces_safety_backup``. Must refuse to edit one that is back.
     recreate: RecreateFn | None = None
-    # The error to report for a failed step, None to keep the one raised.
+    # The error to report for a failed step (``snapshot_validation``,
+    # ``safety_preflight``, ``safety_backup`` or ``apply``), None for the
+    # engine's own.
     restore_failure: (
-        Callable[[str, BaseException, _ApplyStatus], BackupRestoreError | None] | None
+        Callable[[str, BaseException, ApplyStatus], BackupRestoreError | None] | None
     ) = None
     # What a finished restore reports beside its result.
     restored_outcome: Callable[[Any, str], dict[str, Any]] | None = None
     # How the warning for a missing safety backup names an item that is gone.
     gone_label: Callable[[dict[str, Any]], str] | None = None
-    # An id never moves to another item, so a missing one means it was deleted.
+    # A rename never changes an item's id, so a missing one means it was deleted.
     stable_ids: bool = False
 
     # --- diff
     # The id the snapshot's item has now.
     live_target: Callable[[Any, str, Any], Awaitable[str | None]] | None = None
-    # The live config as the diff compares it. May trim the snapshot's config
-    # and set its ``warnings``.
+    # The live config as the diff compares it, given what ``fetch`` found (None
+    # for a missing item). May trim the snapshot's config and set its
+    # ``warnings``.
     compare: Callable[[Any, _Snapshot, Any], Awaitable[Any]] | None = None
 
-    # --- the store from before #1579
+    # --- the store from before #1579; one registered domain at most has it
     legacy: LegacyStore | None = None
+
+    def __post_init__(self) -> None:
+        if self.recreate is not None and not self.forces_safety_backup:
+            raise ValueError("recreate needs forces_safety_backup")
+        if self.is_alias is not None and self.snapshot_identity is None:
+            raise ValueError("is_alias needs snapshot_identity")
 
 
 @dataclass(frozen=True)
@@ -517,7 +548,8 @@ class HandlerFamily:
     """Domains named by a pattern, whose handlers are built on lookup."""
 
     # The handler for a name of this pattern, None for any other. A handler is
-    # never registered, so a mistyped name stays out of ``supported_domains``.
+    # never registered, so a mistyped name stays out of ``supported_domains``,
+    # and ``stored_ids`` and ``legacy`` have no effect on it.
     handler: Callable[[str], DomainHandler | None]
     # What ``supported_domains`` lists among the registered domains.
     domains: Callable[[Any], Awaitable[list[str]]]
@@ -1428,10 +1460,10 @@ class BackupManager:
         # ``_safe_entity_id``: any char outside ``[A-Za-z0-9._-]`` becomes ``_``),
         # so composite IDs like ``area:foo`` would otherwise never match a filter
         # passed in original form; an id can stand for several stored ones
-        # (``_stored_ids``). The stem only narrows the candidates: sanitising is lossy in both directions (``user/motion.yaml``'s
-        # pre-digest stem IS ``user_motion.yaml``'s current stem), so each stem
-        # match is confirmed against the id the payload stores before it counts
-        # as this entity's.
+        # (``_stored_ids``). The stem only narrows the candidates: sanitising is
+        # lossy in both directions (``user/motion.yaml``'s pre-digest stem IS
+        # ``user_motion.yaml``'s current stem), so each stem match is confirmed
+        # against the id the payload stores before it counts as this entity's.
         safe_filter = (
             set(listing_aliases(self._stored_ids(entity_id, domain)))
             if entity_id and not might_name_multiple_stems(entity_id)
@@ -1733,7 +1765,7 @@ class BackupManager:
             "entity_id": entity_id,
             "safety_backup": None,
         }
-        apply_status: _ApplyStatus = "not_applied"
+        apply_status: ApplyStatus = "not_applied"
         step = "safety_preflight"
         try:
             needs_safety = (
@@ -1968,8 +2000,8 @@ class BackupManager:
         is an async component service call — so the merge lives here, off the
         sync path, keeping the tool layer source-agnostic. Legacy is merged
         only on a list unfiltered or filtered by the domain that reads it: its
-        decoded ``entity_id`` is a best-effort path,
-        not the sanitized form the entity filter matches on.
+        decoded ``entity_id`` is a best-effort path, not the sanitized form the
+        entity filter matches on.
 
         Legacy entries get reserved room within ``limit`` so a full edits store
         (>= ``limit`` snapshots) can't truncate the few historical legacy

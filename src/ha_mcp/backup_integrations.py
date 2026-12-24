@@ -213,7 +213,8 @@ async def _restore_options(
 def _write_guard(
     manager: BackupManager, client: Any, entity_id: str
 ) -> AbstractAsyncContextManager[None]:
-    """The entry's guard, which the restore's options flow holds as well."""
+    """The entry's guard, which the restore's options flow holds as well. A
+    removal can name the entry by an entity_id, which it resolves itself."""
     if client is None or "." in entity_id:
         return nullcontext()
     return manager.config_entry_write_guard(entity_id)

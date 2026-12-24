@@ -53,8 +53,7 @@ def _feed_title_as_name(
 
     Many subentry flows (Kitchen Sink's entity, the conversation agents) pop
     the form's ``name`` into the subentry title, so the snapshot's data never
-    holds it; without this the recreated subentry would carry the form's
-    default name, or the form would refuse a required one.
+    holds it; without this a form would refuse a required one.
     """
     schema = step.get("data_schema")
     declared = (

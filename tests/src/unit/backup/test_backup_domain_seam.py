@@ -183,10 +183,22 @@ async def _capture(manager: bm.BackupManager, jar: str = "plum") -> str:
 
 
 def test_the_test_domain_sets_every_optional_field(shelf: Shelf) -> None:
-    """A field added to the seam without a test here fails this."""
+    """A field added to the seam and not set by ``jar`` fails this."""
     handler = shelf.handler()
     unset = [f.name for f in fields(handler) if not getattr(handler, f.name)]
     assert unset == []
+
+
+@pytest.mark.parametrize(
+    "parts", [{"forces_safety_backup": False}, {"snapshot_identity": None}]
+)
+def test_rules_that_need_each_other_are_refused_apart(
+    shelf: Shelf, parts: dict[str, Any]
+) -> None:
+    """``recreate`` would take over every restore made without a safety backup,
+    and an alias without an identity would file snapshots under the alias."""
+    with pytest.raises(ValueError, match=" needs "):
+        replace(shelf.handler(), **parts)
 
 
 # --- capture ----------------------------------------------------------------
@@ -259,7 +271,7 @@ async def test_a_domain_that_identifies_snapshots_itself_overrules_name_and_head
 async def test_a_filter_takes_every_id_the_domain_stores_for_it(
     build: Build, domain: str | None
 ) -> None:
-    manager = build(snapshot_identity=None)
+    manager = build(is_alias=None, snapshot_identity=None)
     place_snapshot(
         manager.backup_dir,
         "jar.jar.plum.20200101_000000.yaml",
@@ -407,6 +419,7 @@ async def test_a_restore_without_a_safety_backup_says_why(
 ) -> None:
     manager = build(
         **{
+            "recreate": None,
             "forces_safety_backup": False,
             "probe_target": False,
             "safety_missing": None,
@@ -428,19 +441,15 @@ async def test_a_safety_backup_that_holds_another_item_blocks_the_restore(
     async def swapped(_client: Any, _jar: str) -> dict[str, Any]:
         return {"id": "fig", "holds": "figs"}
 
-    manager = build(
-        forces_safety_backup=False, probe_target=False, restore_failure=None
-    )
+    unforced: dict[str, Any] = {
+        "recreate": None,
+        "forces_safety_backup": False,
+        "probe_target": False,
+        "restore_failure": None,
+    }
+    manager = build(**unforced)
     name = await _capture(manager)
-    manager.register(
-        replace(
-            shelf.handler(),
-            fetch=swapped,
-            forces_safety_backup=False,
-            probe_target=False,
-            restore_failure=None,
-        )
-    )
+    manager.register(replace(shelf.handler(), fetch=swapped, **unforced))
 
     with pytest.raises(bm.BackupRestoreError, match="would hold fig, not plum"):
         await manager.restore_snapshot(name)
@@ -510,9 +519,7 @@ def test_the_engine_knows_no_domain() -> None:
     """A rule written into the engine for one domain, or an import of a domain
     or a tool, brings back what the seam took out (#3371)."""
     tree = ast.parse(Path(bm.__file__).read_text(encoding="utf-8"))
-    domain_modules = {
-        name for name in vars(backup_handlers) if name.startswith("backup_")
-    }
+    engine_modules = {"backup_diff", "backup_handlers", "backup_snapshot_identity"}
     imported: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -528,6 +535,8 @@ def test_the_engine_knows_no_domain() -> None:
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
 
-    assert imported & domain_modules == set()
-    assert not [name for name in imported if name.split(".")[0] == "tools"]
+    parts = {part for name in imported for part in name.split(".")}
+    assert {part for part in parts if part.startswith("backup_")} == engine_modules
+    assert "tools" not in parts
     assert [s for s in strings if engine.handler_for(s) is not None] == []
+    assert not [s for s in strings if s.startswith(("helper_", "blueprint_", "group."))]

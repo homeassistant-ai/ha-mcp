@@ -19,7 +19,7 @@ from .utils.registry_update_lock import registry_update_lock, registry_update_lo
 
 # How long a restore waits for Core to register a recreated entry's entity.
 RECREATED_ENTITY_WAIT_S = 5.0
-_UNREAD_ICON_ERRORS: tuple[type[BaseException], ...] = (
+_ICON_RESTORE_ERRORS: tuple[type[BaseException], ...] = (
     *_CAPTURE_TRANSIENT_ERRORS,
     WebSocketException,
 )
@@ -103,7 +103,7 @@ async def restore_registry_icon(
                     "icon": registry_icon,
                 },
             )
-    except _UNREAD_ICON_ERRORS as err:
+    except _ICON_RESTORE_ERRORS as err:
         return [f"The {platform} was restored, but its registry icon was not: {err}"]
     return []
 

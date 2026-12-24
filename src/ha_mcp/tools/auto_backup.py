@@ -433,9 +433,8 @@ def with_auto_backup(
             if id_resolver is not None and backup_client is not None and entity_id:
                 # An alias is guarded and snapshotted as the item it names.
                 target_id = await id_resolver(backup_client, snap_domain, entity_id)
-            # The domain's guard keeps the check, the capture and the mutation in
-            # one critical section, also while auto-backup is disabled: a restore
-            # can hold it, and takes its own safety backup.
+            # A domain's write guard, if it has one, covers the check, the capture
+            # and the write, also with auto-backup off: a restore can be running.
             manager = get_backup_manager(backup_client, settings)
             async with manager.write_guard(snap_domain, target_id):
                 await _run_precheck(precheck, backup_client, func.__name__, kwargs)

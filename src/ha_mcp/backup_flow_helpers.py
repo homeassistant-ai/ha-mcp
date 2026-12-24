@@ -18,7 +18,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from functools import partial
-from typing import Any, Literal
+from typing import Any
 
 from .backup_entity_ids import _restore_entity_ids, without_unrecorded_icon
 from .backup_flow_restore import (
@@ -36,6 +36,7 @@ from .backup_ha_io import (
 )
 from .backup_manager import (
     _CAPTURE_TRANSIENT_ERRORS,
+    ApplyStatus,
     BackupCaptureSkipped,
     BackupManager,
     BackupReadError,
@@ -457,7 +458,7 @@ async def _restore_guard(
 def _restore_failure(
     step: str,
     err: BaseException,
-    apply_status: Literal["not_applied", "unknown", "applied"],
+    apply_status: ApplyStatus,
     label: str,
 ) -> BackupRestoreError | None:
     """Report a failed step without the submitted options a remote error may
@@ -507,6 +508,7 @@ def flow_helper_handler(helper: DomainHandler, helper_type: str) -> DomainHandle
         validate_snapshot=validate,
         restore_guard=_restore_guard,
         safety_target=None,
+        live_target=None,
         probe_target=True,
         # A repeated restore stops at the entity ids the first one gave back.
         recreate=lambda client, entry_id, config, _replacement: _recreate_flow_helper(

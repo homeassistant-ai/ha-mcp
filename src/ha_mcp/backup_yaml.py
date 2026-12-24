@@ -148,7 +148,7 @@ async def _list_legacy(client: Any) -> tuple[list[dict[str, Any]], str | None]:
     ``call_mcp_tools_service`` (all its caller-token gates included) lands
     here (also logged at debug), so the edits ``list`` still works and the
     caller can surface the degradation as a warning. A ``success: False``
-    service response degrades silently as before. Genuine programming errors
+    service response degrades silently. Genuine programming errors
     propagate.
     """
     try:

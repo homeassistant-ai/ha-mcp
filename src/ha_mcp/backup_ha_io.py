@@ -46,12 +46,7 @@ async def rest_post(client: Any, path: str, payload: Any) -> Any:
 
 
 async def ws_send(client: Any, message: Mapping[str, Any]) -> Any:
-    """Send a WS command using the same lazy-connect pattern as other tools.
-
-    Builds a one-shot WS client each call. Latency is acceptable because
-    captures are off the critical path (the wrapped write runs regardless)
-    and are throttled per-entity by default.
-    """
+    """Send a WS command over a connection of its own and return its result."""
     ws_client, error = await get_connected_ws_client(
         client.base_url, client.token, verify_ssl=client.verify_ssl
     )
@@ -98,14 +93,11 @@ async def ws_send(client: Any, message: Mapping[str, Any]) -> Any:
 def require_list(value: Any, endpoint: str) -> list[Any]:
     """Return ``value`` if it's a list, else raise.
 
-    The WS registry-list fetchers below distinguish two cases that used
-    to both collapse to ``None`` (which the diff/capture callers read as
-    "entity missing"): a genuine miss (entity not in the list) stays
-    ``None``, but an unexpected non-list envelope — a degraded response
-    from an auth-scope change or API drift — raises instead. The raise
-    funnels through the diff tool's ``exception_to_structured_error`` and
-    the capture pipeline's ``_CAPTURE_TRANSIENT_ERRORS`` warning, so a
-    broken fetch is never reported as a confident ``entity_missing``.
+    A fetch's ``None`` reads as a missing item, so an unexpected reply (an
+    auth-scope change, API drift) raises instead. The raise funnels through the
+    diff tool's ``exception_to_structured_error`` and the capture pipeline's
+    ``_CAPTURE_TRANSIENT_ERRORS`` warning, so a broken fetch is never reported
+    as a confident ``entity_missing``.
     """
     if not isinstance(value, list):
         raise HomeAssistantError(

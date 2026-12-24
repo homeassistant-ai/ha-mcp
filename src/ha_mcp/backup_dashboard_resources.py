@@ -17,7 +17,6 @@ from .backup_manager import BackupRestoreError, DomainHandler
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError
 from .tools.resource_patch import resource_write_lock
-from .utils.registry_update_lock import registry_update_lock
 
 
 async def _dashboard_resources(client: Any) -> list[Any]:
@@ -49,7 +48,7 @@ async def _restore_dashboard_resource(client: Any, entity_id: str, config: Any) 
     if "type" in config:  # Core imported old ``resources:`` entries without one
         payload["res_type"] = config["type"]
     update = {"type": "lovelace/resources/update", "resource_id": entity_id}
-    async with registry_update_lock("dashboard_resource", entity_id):  # the tool's lock
+    async with resource_write_lock(entity_id):  # the tool's lock
         try:
             return await ws_send(client, {**update, **payload})
         except HomeAssistantCommandError as err:

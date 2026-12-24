@@ -70,6 +70,8 @@ def _handler(domain: str) -> DomainHandler | None:
 
 async def _domains(_client: Any) -> list[str]:
     # The tools ask Core, through the component, which domains keep blueprints.
+    # The pattern is listed here, not as the family's placeholder, to keep its
+    # sorted place among the domains.
     return [_PATTERN]
 
 
