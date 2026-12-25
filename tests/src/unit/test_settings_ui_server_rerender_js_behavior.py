@@ -608,7 +608,6 @@ def test_an_advanced_number_follows_a_save(
     assert tuple(shown) == expected
 
 
-# Refuses 999 like the server does, and keeps the bodies that were sent.
 def test_options_from_the_last_start_are_shown_as_not_known(
     settings_script: str,
 ) -> None:

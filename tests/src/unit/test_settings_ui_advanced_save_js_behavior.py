@@ -8,6 +8,7 @@ import pytest
 
 from ._settings_ui_server_rows import _run
 
+# Refuses 999 like the server does, and keeps the bodies that were sent.
 _REFUSE_999 = """
     const field = document.querySelector('[data-adv-field="fuzzy_threshold"]');
     const toast = () => document.querySelector('.ha-toast');

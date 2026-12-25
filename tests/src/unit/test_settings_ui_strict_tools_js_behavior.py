@@ -162,7 +162,6 @@ def test_a_tool_unticked_while_the_last_edit_is_saving_is_saved_too(
 
 
 def test_a_refused_list_goes_back_to_the_saved_tools(settings_script: str) -> None:
-    """The focus in the list holds back the reload that would redraw it."""
     payloads = _payloads(value="ha_call_service")
     payloads["/api/settings/advanced"] = {
         "byMethod": {
@@ -171,8 +170,7 @@ def test_a_refused_list_goes_back_to_the_saved_tools(settings_script: str) -> No
         }
     }
     act = (
-        "document.querySelector('.tool-checklist input').focus();"
-        + _click("ha_manage_pipeline")
+        _click("ha_manage_pipeline")
         + "await saveAdvancedSettings();"
         + _click("ha_config_set_automation")
         + "console.log('pending', _advancedDirty.strict_bps_ungated_tools);"
