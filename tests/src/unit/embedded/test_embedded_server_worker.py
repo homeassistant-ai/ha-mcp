@@ -14,7 +14,6 @@ import errno
 import logging
 import os
 import socket
-import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -179,34 +178,6 @@ async def test_the_servers_settings_warnings_carry_the_integrations_name(
         assert loggers
         for name in loggers:
             assert name.startswith("custom_components.ha_mcp_tools.")
-
-
-async def test_a_reload_returns_to_a_config_dir_that_can_be_written_again(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The server remembers the directory it falls back to."""
-    config_dir = hass.config.path(SERVER_CONFIG_SUBDIR)
-    fallback = tmp_path / "fallback"
-    fallback.mkdir()
-    real = tempfile.mkstemp
-
-    def read_only(*args: Any, **kwargs: Any) -> tuple[int, str]:
-        if str(kwargs.get("dir")) == config_dir:
-            raise OSError(errno.EROFS, os.strerror(errno.EROFS))
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(tempfile, "tempdir", str(fallback))
-    monkeypatch.setattr(tempfile, "mkstemp", read_only)
-
-    async with running_server(hass) as (manager, _entry):
-        get_data_dir = server_module("utils.data_paths").get_data_dir
-        assert get_data_dir() == fallback / "ha-mcp"
-
-        await manager.async_stop()
-        monkeypatch.setattr(tempfile, "mkstemp", real)
-        await manager.async_start()
-
-        assert get_data_dir() == Path(config_dir)
 
 
 async def test_the_worker_is_handed_the_connection_in_memory(

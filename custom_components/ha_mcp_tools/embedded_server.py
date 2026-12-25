@@ -439,11 +439,10 @@ class EmbeddedServerManager:
         self._note_startup_phase("importing the server package")
         _hamcp_config = server_module("config")
 
-        # Drop the data directory and settings cached by a PREVIOUS start in this
-        # same Python process: an entry reload must re-read the override files
-        # (feature flags, advanced settings) exactly like an app restart does,
-        # also after a start that fell back to a temporary directory.
-        server_module("utils.data_paths").get_data_dir.cache_clear()
+        # Drop any settings singleton cached by a PREVIOUS start in this same
+        # Python process: an entry reload must re-read the override files
+        # (feature flags, advanced settings) exactly like an add-on restart
+        # does.
         _hamcp_config.reset_global_settings()
 
         self._register_embedded_connection(access_token)
