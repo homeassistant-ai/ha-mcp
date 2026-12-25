@@ -929,16 +929,16 @@ def generated_files(tools: list[dict]) -> dict[Path, str]:
 
 
 def check_sync(tools: list[dict]) -> bool:
-    in_sync = True
-    for path, expected in generated_files(tools).items():
-        relative = path.relative_to(REPO_ROOT).as_posix()
-        if not path.exists():
-            print(f"MISSING: {relative}", file=sys.stderr)
-            in_sync = False
-        elif path.read_text(encoding="utf-8") != expected:
-            print(f"OUT OF SYNC: {relative}", file=sys.stderr)
-            in_sync = False
-    return in_sync
+    try:
+        stale = [
+            f"OUT OF SYNC: {path.relative_to(REPO_ROOT).as_posix()}"
+            for path, expected in generated_files(tools).items()
+            if path.read_text(encoding="utf-8") != expected
+        ]
+    except FileNotFoundError as err:
+        stale = [f"MISSING: {err.filename}"]
+    print(*stale, sep="\n", end="\n" if stale else "", file=sys.stderr)
+    return not stale
 
 
 def _extract_and_apply(args: argparse.Namespace) -> None:

@@ -119,17 +119,18 @@ class TestToolDocsSync:
                 "Run 'python scripts/extract_tools.py' to regenerate."
             )
 
-    def test_every_stated_tool_count_is_the_catalogs(self) -> None:
+    def test_every_generated_file_is_what_the_catalog_gives(self) -> None:
         """A count typed by hand went stale on master the moment a tool was
         added (#3525): the generator writes each one, so the sync that updates
         tools.json updates them with it."""
-        count = len(_tools())
-        for relative in tool_count_sites.COUNT_SITES:
-            text = (REPO_ROOT / relative).read_text(encoding="utf-8")
-            counted = tool_count_sites.update_counts(count, relative, content=text)
-            assert counted == text, (
-                f"{relative}: run 'python scripts/extract_tools.py' to regenerate."
+        written = extract_tools.generated_files(_tools())
+        for path, content in written.items():
+            assert path.read_text(encoding="utf-8") == content, (
+                f"{path.relative_to(REPO_ROOT).as_posix()}: run "
+                "'python scripts/extract_tools.py' to regenerate."
             )
+        stated = {REPO_ROOT / relative for relative in tool_count_sites.COUNT_SITES}
+        assert stated <= written.keys()
 
     def test_one_more_tool_changes_every_stated_count(self) -> None:
         count = len(_tools())
@@ -139,13 +140,6 @@ class TestToolDocsSync:
             assert grown != text, relative
             back = tool_count_sites.update_counts(count, relative, content=grown)
             assert back == text
-
-    def test_the_sync_writes_every_file_that_states_the_count(self) -> None:
-        written = {
-            path.relative_to(REPO_ROOT).as_posix()
-            for path in extract_tools.generated_files(_tools())
-        }
-        assert set(tool_count_sites.COUNT_SITES) <= written
 
 
 class TestExtractToolsScriptRobustness:
@@ -228,6 +222,14 @@ class TestExtractToolsScriptRobustness:
     ) -> None:
         with pytest.raises(ValueError, match="COUNT_SITES"):
             tool_count_sites.update_counts(1, "docs/FAQ.md", content="# FAQ\n")
+
+    def test_a_generated_file_that_is_gone_is_reported_not_raised(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        gone = REPO_ROOT / "no-such-file.md"
+        monkeypatch.setattr(extract_tools, "generated_files", lambda tools: {gone: ""})
+        assert extract_tools.check_sync([]) is False
+        assert f"MISSING: {gone}" in capsys.readouterr().err
 
     def test_lost_docs_markers_raise_rather_than_exit(self) -> None:
         """The sibling failure, reported the same way.
