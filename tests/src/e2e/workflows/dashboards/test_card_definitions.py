@@ -510,7 +510,9 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
     assert alarm["entity"]["selector"]["entity"]["domain"] == "alarm_control_panel"
     assert alarm["states"]["selector"]["select"]["options"]
     sensor = descriptions["sensor"]
-    assert "number" in sensor["detail"]["selector"]
+    # The editor's toggle for ``detail`` stores a number: the key is stored.
+    assert {"detail", "limits"} <= stored["sensor"]
+    assert not {"min", "max"} & stored["sensor"]
     assert "min" not in sensor and "max" not in sensor
     assert {field["name"] for field in sensor["limits"]["schema"]} == {"min", "max"}
     path = "card-fields-" + uuid4().hex[:8]
