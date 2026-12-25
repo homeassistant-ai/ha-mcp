@@ -177,8 +177,12 @@ async def _refusal(hass: HomeAssistant, err: _EditError) -> dict[str, Any]:
         notice = await hass.async_add_executor_job(
             _take_control_notice, build, root, language
         )
-    except (HomeAssistantError, ValueError, TimeoutError) as error:
-        return _failure("load_failed", str(error) or type(error).__name__)
+    except TimeoutError:
+        return _failure(
+            "frontend_indexing", "The installed frontend is still being indexed"
+        )
+    except (HomeAssistantError, ValueError) as error:
+        return _failure("load_failed", str(error))
     return _failure("strategy_conversion", notice)
 
 

@@ -45,6 +45,7 @@ _EDIT_SUGGESTIONS = {
         ),
         "Keep a strategy configuration when updating this dashboard",
     ],
+    "frontend_indexing": ["Nothing was changed. Ask again in a minute"],
     # The route without the component, which cannot read that notice.
     "strategy_needs_component": [
         "Use 'Take Control' in the Home Assistant interface to convert it",
@@ -92,6 +93,7 @@ def raise_dashboard_edit_error(
         "unsupported_mode": ErrorCode.VALIDATION_FAILED,
         "strategy_conversion": ErrorCode.VALIDATION_FAILED,
         "strategy_needs_component": ErrorCode.VALIDATION_FAILED,
+        "frontend_indexing": ErrorCode.TIMEOUT_OPERATION,
         "not_found": ErrorCode.RESOURCE_NOT_FOUND,
         "unauthorized": ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
         "invalid_format": ErrorCode.VALIDATION_FAILED,
