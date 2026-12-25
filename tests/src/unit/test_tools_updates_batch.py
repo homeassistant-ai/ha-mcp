@@ -969,3 +969,26 @@ class TestInstallTarget:
         assert item["success"] is True
         assert any("connection lost" in w for w in result["warnings"])
         assert "update.thing" in result["note"]
+
+
+async def test_a_backup_asked_for_is_kept_when_the_dialog_shows_no_install_button(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The dialog shows nothing for an update whose installed version is not
+    known, which Core still installs."""
+    firmware = SoftwareUpdate(
+        "update.bulb_firmware", installed=None, features=INSTALL | BACKUP
+    )
+    await set_up_updates(hass, firmware)
+    # Core sets its backup integration up at every start; the dialog asks it.
+    assert await async_setup_component(hass, "backup", {})
+
+    result = await manage_updates(
+        component_core_client,
+        action="install",
+        entity_ids=[firmware.entity_id],
+        backup=True,
+    )
+
+    assert firmware.installs == [(None, True)]
+    assert [r["backup"] for r in result["results"]] == [True]

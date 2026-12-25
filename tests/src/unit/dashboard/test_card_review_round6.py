@@ -387,3 +387,37 @@ def test_advice_does_not_rename_options_with_different_semantics(
         f"views[0].cards[0] ({card_type}): {not_in_the_editor(key)}"
     ]
     assert not [w for w in warnings if not_in_the_editor(other) in w]
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize(
+    ("editor", "every_frontend"),
+    [
+        ("static getConfigElement() { throw new Error('exploded'); }", True),
+        ("static getConfigEditor() { throw new Error('exploded'); }", False),
+        (
+            "static getConfigEditor() { return Promise.reject(new Error('exploded')); }",
+            False,
+        ),
+    ],
+    ids=["element-throws", "editor-throws", "editor-rejects"],
+)
+def test_what_a_cards_editor_getter_throws_is_named(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    editor: str,
+    every_frontend: bool,
+) -> None:
+    """Thrown at once or through its promise. A frontend that knows no
+    ``getConfigEditor`` never calls it, and has nothing to say of the card."""
+    source = card_source("throwing-editor-card", f"setConfig(c) {{}} {editor}")
+    page_cards.refresh([_write_card(tmp_path / "card.js", source)])
+
+    warnings = _custom_warnings(definitions, page_cards, ["throwing-editor-card"])
+
+    said = (
+        "views[0].cards[0] (custom:throwing-editor-card): the card's visual "
+        "editor was not checked: it did not load (exploded)"
+    )
+    assert warnings == [said] or (not every_frontend and warnings == [])

@@ -124,13 +124,16 @@ def _server_restart_warning(row: dict[str, Any]) -> str:
     )
 
 
-def _dialog_sends(dialog: dict[str, Any]) -> dict[str, Any]:
+def _dialog_sends(dialog: dict[str, Any], backup: bool | None) -> dict[str, Any]:
     """What the frontend's update dialog sends for an install. A dialog whose
     install button is disabled cannot send the install, so its version is
-    left out and Core answers."""
+    left out and Core answers. One that shows no button has no backup toggle
+    to set either: the backup the caller asked for is sent as asked."""
     data = dict(dialog["sends"])
     if dialog["button_disabled"]:
         data.pop("version", None)
+        if backup:
+            data.setdefault("backup", True)
     return data
 
 
@@ -421,7 +424,7 @@ class UpdateTools:
             if dialogs is None:
                 sends[entity_id] = _sends_without_component(backup)
             elif entity_id in dialogs:
-                sends[entity_id] = _dialog_sends(dialogs[entity_id])
+                sends[entity_id] = _dialog_sends(dialogs[entity_id], backup)
         return sends
 
     async def _send_update_call(

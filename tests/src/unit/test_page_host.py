@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 from homeassistant.auth.models import User
@@ -30,6 +30,9 @@ function __askLate() {
     function () { __late = 'answered'; }, function (error) { __late = error.code; });
 }
 function __lateAnswer() { return __late; }
+function __askOnATimer() {
+  setTimeout(function () { __kept({ type: 'ping' }).then(null, function () {}); }, 0);
+}
 function __pick(p) {
   return typeof __export(p.module, function () { return p.every; });
 }
@@ -66,6 +69,30 @@ def test_a_page_that_is_no_longer_shown_sends_nothing(page: HostedPage) -> None:
 
     assert page.call("__lateAnswer") == "not_sent"
     assert asked == before
+
+
+def test_a_request_due_while_the_next_page_is_shown_is_not_the_next_callers(
+    page: HostedPage,
+) -> None:
+    """A timer of the page left runs while the next one is made ready: what it
+    asks then is not answered through the next caller's connection."""
+    first: list[str] = []
+    second: list[str] = []
+
+    def recorded(asked: list[str]) -> Callable[[str], str]:
+        def answer(sent: str) -> str:
+            asked.append(json.loads(sent)["type"])
+            return nothing_asked(sent)
+
+        return answer
+
+    page.show("hui-dialog-save-config", _SHOWN, recorded(first))
+    page.call("__keep")
+    page.call("__askOnATimer")
+    page.show("hui-dialog-save-config", _SHOWN, recorded(second))
+    page.settle()
+
+    assert "ping" not in first + second
 
 
 @pytest.mark.parametrize(("every", "matches"), [(False, "0"), (True, r"[2-9]\d*")])

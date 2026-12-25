@@ -108,7 +108,16 @@ FRONTEND_SOURCE_READS = frozenset(
 _JAVASCRIPT = re.compile(r"\bfunction\b|=>|\bdocument\.|\bthis\\?\.")
 # A page's methods that run their text argument as JavaScript, marked or not.
 JAVASCRIPT_RUNNERS = frozenset({"load", "call", "_run"})
-_PRIVATE_MEMBER = re.compile(r"[\w$)\]]\\?\.(_[A-Za-z][\w$]*)")
+_PRIVATE_MEMBER = re.compile(r"[\w$)\]](?:\\|\?)?\.(_[A-Za-z][\w$]*)")
+
+
+def _text_of(node: ast.expr) -> str | None:
+    """A string constant's text, or an f-string's with ``x`` for each value."""
+    if isinstance(node, ast.JoinedStr):
+        parts = [v.value if isinstance(v, ast.Constant) else "x" for v in node.values]
+        return "".join(map(str, parts))
+    return _string(node)
+
 
 PROSE_KEYS = frozenset(
     {"error", "warning", "warnings", "hint", "hints", "message", "note", "notes"}
@@ -708,8 +717,7 @@ class _Scanner(ast.NodeVisitor):
 
     def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
         # Read as one text: a member may follow an inserted value.
-        parts = [v.value if isinstance(v, ast.Constant) else "x" for v in node.values]
-        self._javascript(node, "".join(map(str, parts)))
+        self._javascript(node, _text_of(node) or "")
         for value in node.values:
             if isinstance(value, ast.FormattedValue):
                 self.visit(value.value)
@@ -732,8 +740,8 @@ class _Scanner(ast.NodeVisitor):
             and isinstance(node.func, ast.Attribute)
             and node.func.attr in JAVASCRIPT_RUNNERS
         ):
-            for argument in node.args:
-                text = _string(argument) or ""
+            for argument in [*node.args, *(k.value for k in node.keywords)]:
+                text = _text_of(argument) or ""
                 # A text with a mark of JavaScript is found as any other is.
                 names = (
                     () if _JAVASCRIPT.search(text) else _PRIVATE_MEMBER.findall(text)
