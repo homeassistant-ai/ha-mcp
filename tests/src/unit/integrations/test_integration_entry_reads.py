@@ -419,7 +419,9 @@ async def test_a_subentry_rename_whose_read_back_fails_still_reports_the_rename(
 
     assert entry.subentries["wing"].title == "East"
     assert result["success"] is True
-    assert "reading it back failed" in result["warnings"][0]
+    assert result["warnings"] == [
+        "Could not read the subentry back after its update: closed"
+    ]
 
 
 async def test_a_refused_subentry_read_back_keeps_the_saved_rename(
@@ -440,7 +442,7 @@ async def test_a_refused_subentry_read_back_keeps_the_saved_rename(
     assert "the subentry back after its update" in warning
 
 
-async def test_a_subentry_gone_before_the_read_back_is_said(
+async def test_a_subentry_gone_before_the_read_back_is_shown_as_none(
     hass: HomeAssistant, flow_tools: IntegrationTools
 ) -> None:
     entry = _winged_entry(hass)
@@ -456,8 +458,6 @@ async def test_a_subentry_gone_before_the_read_back_is_said(
         )
 
     assert result["subentry"] is None
-    [warning] = result["warnings"]
-    assert "Home Assistant does not list it any more" in warning
 
 
 async def test_an_entry_setting_core_does_not_take_reaches_core_and_is_refused(
@@ -585,7 +585,7 @@ async def test_system_health_lists_the_flows_and_the_entries_needing_attention(
     discovered = await start_discovery(hass)
 
     health = await SystemTools(component_core_client).ha_get_system_health(
-        include="config_flows,config_entry_health"
+        include=["config_flows", "config_entry_health"]
     )
 
     flows = {flow["flow_id"] for flow in health["config_flows"]["flows"]}

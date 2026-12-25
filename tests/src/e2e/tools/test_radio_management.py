@@ -70,7 +70,7 @@ async def test_system_health_thread_and_matter_includes(mcp_client):
     carry an ``error`` marker, which is acceptable.
     """
     result = await mcp_client.call_tool(
-        "ha_get_system_health", {"include": "thread_network,matter_network"}
+        "ha_get_system_health", {"include": ["thread_network", "matter_network"]}
     )
     data = parse_mcp_result(result)
     logger.info(f"system_health thread+matter result: {data}")
@@ -82,10 +82,10 @@ async def test_system_health_thread_and_matter_includes(mcp_client):
         pytest.fail(f"system_health thread+matter include failed: {error_msg}")
 
     assert "thread_network" in data, (
-        "Missing 'thread_network' when include='thread_network'"
+        "Missing 'thread_network' when include=['thread_network']"
     )
     assert "matter_network" in data, (
-        "Missing 'matter_network' when include='matter_network'"
+        "Missing 'matter_network' when include=['matter_network']"
     )
     # Both sections are dicts; on a radio-less container they legitimately carry
     # an absent-integration ``error`` marker, so assert shape, not content.
@@ -164,7 +164,7 @@ async def test_thread_dataset_lifecycle_without_border_router(
             (d["dataset_id"], d["preferred"]) for d in final["result"]["datasets"]
         ] == [(new_id, True)]
         health = await mcp.call_tool_success(
-            "ha_get_system_health", {"include": "thread_network"}
+            "ha_get_system_health", {"include": ["thread_network"]}
         )
         core = await ha_client.run_ws_command({"type": "thread/list_datasets"})
         assert health["thread_network"]["datasets"] == core["datasets"]

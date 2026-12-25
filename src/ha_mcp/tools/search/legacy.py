@@ -111,7 +111,7 @@ class LegacySearchMixin(EntityModesMixin):
         # cancelled before the tasks complete.
         outcomes = await asyncio.gather(*tasks, return_exceptions=True)
 
-        response = _new_search_response(req.query, req.parsed_search_types)
+        response = _new_search_response(req)
         # Surface the body-skip so a caller who actually wanted config
         # matches alongside the entity scope can see why their request
         # returned no automations / scripts / etc.

@@ -441,14 +441,14 @@ class TestSupervisorInstallRegressions:
         assert "warning" not in result
 
     @pytest.mark.parametrize("text", ["", "\n\n   \n"])
-    async def test_empty_fetch_warns_instead_of_reading_as_all_clear(
+    async def test_an_empty_log_is_reported_as_no_lines(
         self, log_file: Path, component_core_client: HomeAssistantClient, text: str
     ) -> None:
-        # A running instance always logs something, so no lines means the
-        # fetch produced nothing, not a healthy instance.
+        # Core starts a new log file at every start and logs warnings only, so
+        # an install with nothing to warn about has an empty one.
         result = await structured(log_file, component_core_client, text)
-        assert "NOT evidence" in result["warnings"][0]
-        assert "empty or failed fetch" in result["warnings"][0]
+        assert result["summary"]["matched_lines"] == 0
+        assert "warnings" not in result
 
     async def test_blank_only_input_counts_blank_lines_not_unparseable_ones(
         self, log_file: Path, component_core_client: HomeAssistantClient

@@ -811,7 +811,7 @@ async def test_a_write_whose_outcome_read_gets_no_answer_still_succeeds(
         result = await _manage(client, "recorder.enable")
 
     assert result["success"] is True
-    assert any("gave no answer" in warning for warning in result["warnings"])
+    assert any("recorder/info" in warning for warning in result["warnings"])
 
 
 def _refused(msg: dict[str, Any]) -> None:

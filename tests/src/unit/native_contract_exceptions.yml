@@ -1019,11 +1019,6 @@ exceptions:
   symbol: core_related
   expr: 'warnings.append(''related unavailable: no automation entity was found for this config id'')'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/automation_registry_details.py
-  rule: result-prose
-  symbol: repair_validation
-  expr: 'warnings.append(f''validation status unavailable: {e}'')'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/automation_runtime.py
   rule: refusal
   symbol: run_automation_sequence
@@ -2022,11 +2017,6 @@ exceptions:
 - path: src/ha_mcp/tools/error_log_parsing.py
   rule: result-prose
   symbol: _parse_error_log_structured
-  expr: result['warnings'] = [f'No log entries arrived to parse ({total_raw_lines} lines fetched, none of them log entries). {_EMPTY_FETCH_WARNING} Re-run with structured=False to see the raw response.']
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/error_log_parsing.py
-  rule: result-prose
-  symbol: _parse_error_log_structured
   expr: result['warnings'] = [f'No log lines could be parsed ({extracted.unparseable} of {total_raw_lines} did not match the expected Home Assistant log format). This summary is NOT evidence that the log is clean - re-run with structured=False to read the raw text.']
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/error_log_parsing.py
@@ -2049,11 +2039,6 @@ exceptions:
   symbol: _success_result
   expr: '{''message'': f''Event {event_type} fired.''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/event_call.py
-  rule: string-list
-  symbol: <module>
-  expr: _EVENT_REJECTION_SUGGESTIONS = ['Check the event_type spelling; Home Assistant limits it to 64 characters', 'Verify the event type is accepted by Home Assistant']
-  reason: HA-MCP's own suggestions.
 - path: src/ha_mcp/tools/event_call.py
   rule: string-list
   symbol: <module>
@@ -2316,8 +2301,8 @@ exceptions:
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/helpers.py
   rule: result-prose
-  symbol: read_or_warn
-  expr: 'warnings.append(f"Could not read {what}: {err} (Core code: {err.code or ''none''})")'
+  symbol: note_unread
+  expr: 'warnings.append(f''Could not read {what}: {reason or type(err).__name__}'' + (f'' (Core code: {code})'' if code else ''''))'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: src/ha_mcp/tools/history_coverage.py
   rule: result-prose
@@ -2338,11 +2323,6 @@ exceptions:
   rule: result-prose
   symbol: history_coverage_warnings
   expr: 'warnings.append(f''Recorded states start after start_time for: {listed}; Core returned no earlier state.'')'
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/history_coverage.py
-  rule: result-prose
-  symbol: statistics_coverage_warnings
-  expr: 'warnings.append(f"The recorder''s auto_purge: {status[''auto_purge'']}, purge_keep_days: {status[''purge_keep_days'']}.")'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/history_coverage.py
   rule: result-prose
@@ -2762,11 +2742,6 @@ exceptions:
 - path: src/ha_mcp/tools/response_helpers.py
   rule: result-prose
   symbol: _wrap_with_timezone
-  expr: '{''note'': ''Could not fetch Home Assistant timezone — timestamps are in UTC.''}'
-  reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/response_helpers.py
-  rule: result-prose
-  symbol: _wrap_with_timezone
   expr: '{''note'': f''Per-record timestamp fields (last_changed, last_updated, last_reported, when, last_triggered) have been converted to {ha_timezone} local time. Query-window boundary fields (period, start_time, end_time) remain in UTC.''}'
   reason: HA-MCP's own report of what the tool did.
 - path: src/ha_mcp/tools/response_helpers.py
@@ -2944,11 +2919,6 @@ exceptions:
   symbol: EntityModesMixin._search_state_only
   expr: '{''note'': f"Listing all entities in state ''{state_filter}'' (state_filter with no query/domain/area)"}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
-- path: src/ha_mcp/tools/search/overview.py
-  rule: string-list
-  symbol: <module>
-  expr: OVERVIEW_ENTITY_FIELDS = frozenset({'system_summary', 'domain_stats', 'area_analysis', 'pagination', 'partial', 'warnings', 'device_types', 'service_availability'})
-  reason: HA-MCP's own result keys of ha_get_overview.
 - path: src/ha_mcp/tools/search/overview.py
   rule: string-list
   symbol: <module>
@@ -3164,11 +3134,6 @@ exceptions:
   symbol: read_zha_network
   expr: section['hint'] = f"Showing {limit} of {len(devices)} devices. Use ha_manage_radio(radio='zigbee', command='zha/devices') for the full list."
   reason: Discloses an HA-MCP response or workload bound.
-- path: src/ha_mcp/tools/system_health_sections.py
-  rule: result-prose
-  symbol: warn_unknown_includes
-  expr: result['warnings'].append(f"'{section}' moved to {replacement}")
-  reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/system_restart.py
   rule: refusal
   symbol: restart_home_assistant
@@ -3177,7 +3142,7 @@ exceptions:
 - path: src/ha_mcp/tools/system_restart.py
   rule: refusal
   symbol: restart_home_assistant
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Restart not confirmed', details='You must set confirm=True to restart Home Assistant. This is a safety measure to prevent accidental restarts.', suggestions=['Pre-check config via ha_get_system_health(include="config_check")', 'Call ha_restart(confirm=True) to proceed with restart', 'Consider using ha_reload_core() for config-only changes'])
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'Restart not confirmed', details='You must set confirm=True to restart Home Assistant. This is a safety measure to prevent accidental restarts.', suggestions=['Pre-check config via ha_get_system_health(include=["config_check"])', 'Call ha_restart(confirm=True) to proceed with restart', 'Consider using ha_reload_core() for config-only changes'])
   reason: 'HA-MCP safeguard: a destructive or irreversible action needs confirm=True.'
 - path: src/ha_mcp/tools/system_restart.py
   rule: result-prose
@@ -5019,11 +4984,6 @@ exceptions:
   symbol: ServiceTools._call_ws_command
   expr: '{''message'': f"Successfully executed WebSocket command ''{command_type}''"}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_service.py
-  rule: result-prose
-  symbol: ServiceTools._project_service_result
-  expr: warnings.append("result_attribute_keys was ignored because 'attributes' is not in result_fields. Add 'attributes' to result_fields (or omit result_fields) to apply result_attribute_keys.")
-  reason: Tells the caller which of the tool's own parameters were ignored.
 - path: src/ha_mcp/tools/tools_services.py
   rule: refusal
   symbol: ServiceDiscoveryTools.ha_list_services

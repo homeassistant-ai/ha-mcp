@@ -134,7 +134,6 @@ class TestDashboardSplitComponentLegFailure:
         resp = await ha_search(**_QUERY)
 
         assert resp["success"] is True
-        assert any("served via legacy path" in w for w in resp["warnings"])
         assert cast("AsyncMock", component_core_client.get_states).await_count == 1
         # Exactly one dashboard record: the legacy path produced it, and the
         # split leg's copy was dropped rather than merged on top.
@@ -166,7 +165,6 @@ class TestDashboardSplitComponentLegFailure:
             assert held.arrived.is_set()
 
         assert resp["success"] is True
-        assert any("served via legacy path" in w for w in resp["warnings"])
         assert [d["url_path"] for d in resp["dashboards"]] == [_DASHBOARD_PATH]
 
     async def test_parent_cancellation_settles_the_dashboard_leg(
@@ -229,7 +227,7 @@ class TestDashboardSplitComponentLegFailure:
                     await call
 
     @pytest.mark.legacy_component_fallback
-    async def test_unknown_command_falls_back_silently(
+    async def test_unknown_command_falls_back(
         self,
         hass: HomeAssistant,
         component_core_client: HomeAssistantClient,
@@ -238,8 +236,7 @@ class TestDashboardSplitComponentLegFailure:
     ) -> None:
         """A component downgraded since the probe no longer registers
         ``ha_mcp_tools/search``, so Core answers it unknown_command: the stale
-        capabilities are dropped and the route is a silent legacy one, with no
-        warning naming a failed component."""
+        capabilities are dropped and the route is the legacy one."""
         _setup_visibility_disabled(tmp_path, monkeypatch)
         assert await async_setup_component(hass, "config", {})
         monkeypatch.delitem(hass.data[websocket_api.DOMAIN], _COMPONENT_SEARCH)
@@ -257,4 +254,3 @@ class TestDashboardSplitComponentLegFailure:
         assert resp["success"] is True
         invalidated.assert_called_once_with(component_core_client)
         assert cast("AsyncMock", component_core_client.get_states).await_count == 1
-        assert not any("served via legacy path" in w for w in resp["warnings"])

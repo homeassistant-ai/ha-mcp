@@ -8,7 +8,7 @@ Tests for system management MCP tools:
 - ha_restart: Home Assistant restart (with safety measures)
 - ha_reload_core: Reload specific configuration components
 - ha_get_overview: Get system information and entity overview
-- ha_get_system_health: System health data + config validation (include="config_check")
+- ha_get_system_health: System health data + config validation (include=["config_check"])
 
 Note: ha_restart is tested carefully to avoid disrupting the test environment.
 We verify the safety mechanisms work but do not actually restart HA during tests.
@@ -38,7 +38,7 @@ class TestSystemTools:
     @pytest.mark.asyncio
     async def test_config_check_via_system_health(self, mcp_client):
         """
-        Test: Validate HA configuration via ha_get_system_health(include="config_check").
+        Test: Validate HA configuration via ha_get_system_health(include=["config_check"]).
 
         The standalone ha_check_config tool was folded into ha_get_system_health;
         configuration validation now lives under the "config_check" include section.
@@ -46,7 +46,7 @@ class TestSystemTools:
         logger.info("Checking Home Assistant configuration via system health...")
 
         result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "config_check"}
+            "ha_get_system_health", {"include": ["config_check"]}
         )
         data = parse_mcp_result(result)
 
@@ -77,7 +77,7 @@ class TestSystemTools:
     async def test_dead_entities_via_system_health(self, mcp_client):
         """
         Test: Surface orphaned/stale registry entries via
-        ha_get_system_health(include="dead_entities").
+        ha_get_system_health(include=["dead_entities"]).
 
         Validates the section shape (tiered buckets + summary) against a real HA
         instance. The clean test environment is not expected to carry dead
@@ -86,7 +86,7 @@ class TestSystemTools:
         logger.info("Fetching dead entities via system health...")
 
         result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "dead_entities"}
+            "ha_get_system_health", {"include": ["dead_entities"]}
         )
         data = parse_mcp_result(result)
 
@@ -437,13 +437,13 @@ class TestSystemTools:
         """
         Test: Get system health with repairs included.
 
-        Verifies that the include="repairs" parameter adds repair data
+        Verifies that the include=["repairs"] parameter adds repair data
         to the system health response.
         """
         logger.info("Testing get system health with repairs include...")
 
         result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "repairs"}
+            "ha_get_system_health", {"include": ["repairs"]}
         )
         data = parse_mcp_result(result)
 
@@ -455,7 +455,7 @@ class TestSystemTools:
                 pytest.fail(f"Get system health with repairs failed: {error_msg}")
 
         assert "health_info" in data, "Missing 'health_info' field"
-        assert "repairs" in data, "Missing 'repairs' field when include='repairs'"
+        assert "repairs" in data, "Missing 'repairs' field when include=['repairs']"
 
         repairs = data["repairs"]
         assert "error" not in repairs, f"Repairs read failed: {repairs.get('error')}"
@@ -489,7 +489,9 @@ class TestSystemTools:
 
     @pytest.mark.component_topology
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("include", ["zha_network", "repairs,zha_network_full"])
+    @pytest.mark.parametrize(
+        "include", [["zha_network"], ["repairs", "zha_network_full"]]
+    )
     async def test_zha_health_without_zha_returns_no_devices_and_the_reason(
         self, mcp_client, include
     ):
@@ -533,7 +535,7 @@ class TestSystemTools:
         logger.info("Testing get system health with zwave_network include...")
 
         result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "zwave_network"}
+            "ha_get_system_health", {"include": ["zwave_network"]}
         )
         data = parse_mcp_result(result)
 
@@ -546,7 +548,7 @@ class TestSystemTools:
 
         assert "health_info" in data, "Missing 'health_info' field"
         assert "zwave_network" in data, (
-            "Missing 'zwave_network' when include='zwave_network'"
+            "Missing 'zwave_network' when include=['zwave_network']"
         )
 
         zwave = data["zwave_network"]
@@ -556,36 +558,6 @@ class TestSystemTools:
         assert isinstance(zwave["nodes"], list), "Z-Wave nodes should be a list"
 
         logger.info(f"System health with Z-Wave: {zwave['count']} nodes found")
-
-    @pytest.mark.asyncio
-    async def test_get_system_health_unknown_include_warns(self, mcp_client):
-        """
-        Test: Unknown include values produce a warning in the response.
-        """
-        logger.info("Testing system health with unknown include value...")
-
-        result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "repairs,bogus_section"}
-        )
-        data = parse_mcp_result(result)
-
-        if not data.get("success"):
-            error_msg = str(data.get("error", ""))
-            if "not available" in error_msg.lower():
-                pytest.skip("system_health not available in test environment")
-            else:
-                pytest.fail(
-                    f"Get system health with unknown include failed: {error_msg}"
-                )
-
-        assert "warnings" in data, (
-            "Unknown include value should produce a warnings entry"
-        )
-        assert any("bogus_section" in w for w in data["warnings"]), (
-            "Warnings should mention the unknown section"
-        )
-
-        logger.info(f"Unknown include warnings: {data['warnings']}")
 
     @pytest.mark.asyncio
     async def test_get_system_health_dialog_sections(
@@ -603,7 +575,7 @@ class TestSystemTools:
             data = await mcp.call_tool_success(
                 "ha_get_system_health",
                 {
-                    "include": "integration_startup,supervisor,database_usage",
+                    "include": ["integration_startup", "supervisor", "database_usage"],
                     "refresh_database_usage": True,
                 },
             )
@@ -647,7 +619,7 @@ class TestSystemToolsIntegration:
 
         # Step 1: Check configuration (folded into ha_get_system_health)
         config_result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "config_check"}
+            "ha_get_system_health", {"include": ["config_check"]}
         )
         config_data = parse_mcp_result(config_result)
 
@@ -693,14 +665,14 @@ class TestSystemToolsIntegration:
         # (degrading gracefully) even if the system_health WebSocket baseline is
         # unavailable.
         health_result = await mcp_client.call_tool(
-            "ha_get_system_health", {"include": "config_check"}
+            "ha_get_system_health", {"include": ["config_check"]}
         )
         health_data = parse_mcp_result(health_result)
 
         # Verify essential tools returned successfully
         assert info_data.get("success") is True, "System overview should succeed"
         assert health_data.get("success") is True, (
-            "ha_get_system_health(include='config_check') should always succeed "
+            "ha_get_system_health(include=['config_check']) should always succeed "
             "(REST config_check degrades gracefully if the WS baseline is down)"
         )
         config_check = health_data.get("config_check", {})

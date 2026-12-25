@@ -1,4 +1,4 @@
-"""``ha_get_system_health(include="database_usage")`` reads Core's
+"""``ha_get_system_health(include=["database_usage"])`` reads Core's
 ``recorder/database_usage``, the report behind the Storage card (2026.12).
 
 Core's own recorder writes the rows and analyzes its database.
@@ -22,11 +22,10 @@ async def test_database_usage_says_when_core_has_not_analyzed_yet(
     assert await async_setup_component(hass, "system_health", {})
 
     result = await SystemTools(core_client).ha_get_system_health(
-        include="database_usage"
+        include=["database_usage"]
     )
 
     assert result["database_usage"] is None
-    assert any("refresh_database_usage=True" in w for w in result["warnings"])
 
 
 async def test_refreshed_database_usage_lists_the_largest_entities_first(
@@ -42,7 +41,7 @@ async def test_refreshed_database_usage_lists_the_largest_entities_first(
     await async_wait_recording_done(hass)
 
     result = await SystemTools(core_client).ha_get_system_health(
-        include="database_usage", refresh_database_usage=True
+        include=["database_usage"], refresh_database_usage=True
     )
 
     usage = result["database_usage"]

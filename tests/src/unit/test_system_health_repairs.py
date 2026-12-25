@@ -51,7 +51,7 @@ def _create_issue(hass: HomeAssistant, issue_id: str, **kwargs: Any) -> None:
 
 
 async def _repairs(client: HomeAssistantClient, **kwargs: Any) -> dict[str, Any]:
-    return await SystemTools(client).ha_get_system_health(include="repairs", **kwargs)
+    return await SystemTools(client).ha_get_system_health(include=["repairs"], **kwargs)
 
 
 def _without_data(issues: list[dict[str, Any]]) -> list[dict[str, Any]]:

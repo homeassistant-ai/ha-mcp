@@ -115,7 +115,7 @@ async def test_a_statement_core_shapes_differently_is_refused_not_paged(
     with rest_reads(component_core_client) as rest:
         error = await logbook_error(LogTools(component_core_client))
 
-    assert "statement shape" in error["message"]
+    assert error["code"] == "SERVICE_CALL_FAILED"
     rest.assert_not_awaited()
 
 

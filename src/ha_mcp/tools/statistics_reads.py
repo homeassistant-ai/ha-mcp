@@ -140,10 +140,7 @@ async def fetch_statistics(
         },
     }
 
-    # An unknown unit says nothing about a statistic that returned no rows.
-    warnings += statistics_warnings(
-        [entity for entity in entities_statistics if entity["total_count"]]
-    ) + await statistics_coverage_warnings(
+    coverage, recorder = await statistics_coverage_warnings(
         client,
         result_data,
         entity_id_list,
@@ -152,6 +149,13 @@ async def fetch_statistics(
         period,
         start_dt.timestamp(),
     )
+    if recorder:
+        statistics_data["recorder"] = recorder
+    # An unknown unit says nothing about a statistic that returned no rows.
+    warnings += statistics_warnings(
+        [entity for entity in entities_statistics if entity["total_count"]]
+    )
+    warnings += coverage
     if warnings:
         statistics_data["warnings"] = warnings
     return statistics_data

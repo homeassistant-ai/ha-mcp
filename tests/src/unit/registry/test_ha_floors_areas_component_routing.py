@@ -181,21 +181,6 @@ async def test_unknown_command_falls_back_and_invalidates_caps(
 
 
 @pytest.mark.legacy_component_fallback
-async def test_a_refused_read_falls_back_without_invalidating_caps(
-    client: HomeAssistantClient, component: HomeAssistantClient, invalidated: MagicMock
-) -> None:
-    """A component error that is not ``unknown_command`` (here its refusal of a
-    category read without scopes) is a fallback, not a downgrade: the
-    capability is still advertised, only this one read failed."""
-    result = await component_registries.fetch_registries_via_component(
-        client, ["category"]
-    )
-
-    assert result is None
-    invalidated.assert_not_called()
-
-
-@pytest.mark.legacy_component_fallback
 async def test_connection_drop_falls_back_to_legacy(
     hass: HomeAssistant,
     client: HomeAssistantClient,

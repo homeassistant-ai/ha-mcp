@@ -189,8 +189,7 @@ async def test_an_integration_with_no_lines_is_not_called_an_empty_fetch(
         component_core_client, source="error_log", integration="logger"
     )
     assert result["returned_lines"] == 0
-    (warning,) = result["warnings"]
-    assert "'logger'" in warning
+    assert "warnings" not in result
 
 
 async def test_an_exact_window_takes_a_stringified_offset_and_names_unused_filters(
@@ -296,3 +295,32 @@ async def test_a_window_past_cores_backlog_reads_the_whole_file_without_the_comp
     await serve_log(log_file, "".join(f"{line}\n" for line in lines))
     page = await call_logs(core_client, source="error_log", limit=150)
     assert page["log"].split("\n") == lines[:149:-1]
+
+
+@pytest.mark.parametrize("offset", ["-5", -5, "nonsense"])
+async def test_an_offset_that_is_no_position_is_refused(
+    component_core_client: HomeAssistantClient, offset: str | int
+) -> None:
+    """Read as no offset, it would return the first page once more."""
+    with pytest.raises(ToolError) as refused:
+        await call_logs(component_core_client, source="fault_log", offset=offset)
+
+    assert "offset" in str(refused.value)
+
+
+async def test_a_bad_cursor_token_names_where_the_right_one_comes_from(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    with pytest.raises(ToolError, match="next_offset"):
+        await call_logs(component_core_client, source="logbook", offset="nonsense")
+
+
+async def test_newest_first_is_named_as_unused_on_an_exact_window(
+    log_file: Path, component_core_client: HomeAssistantClient
+) -> None:
+    """An exact window is always oldest first."""
+    await serve_log(log_file, f"{_line(0, 'a', 'issue')}\n")
+    page = await call_logs(
+        component_core_client, source="error_log", order="newest", **_WINDOW
+    )
+    assert any(warning.startswith("order ignored") for warning in page["warnings"])

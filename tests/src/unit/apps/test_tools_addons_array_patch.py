@@ -147,13 +147,10 @@ class TestApplyArrayOps:
         assert {it["id"] for it in new} == {"tab1", "tab2", "n3"}
         assert summary["deleted_where"] == [{"field": "z", "value": "tab1", "count": 2}]
 
-    async def test_delete_where_field_absent_on_all_items_emits_warning(
+    async def test_delete_where_that_matches_nothing_counts_zero(
         self, _registered_tool
     ):
-        """count=0 with a misspelled or unknown field is the silent-failure
-        case — distinguish it from "field exists, value didn't match" by
-        attaching a warning to the summary entry. Doesn't raise (preserves
-        the deliberate best-effort semantics of delete_where)."""
+        """A mistyped field deletes nothing: the summary's zero says so."""
         items = [{"id": "a"}, {"id": "b"}]
         new, summary = await _patch_array(
             _registered_tool,
@@ -162,65 +159,9 @@ class TestApplyArrayOps:
             id_field="id",
         )
         assert new == items
-        entry = summary["deleted_where"][0]
-        assert entry["count"] == 0
-        assert entry.get("warnings"), f"Expected warnings list, got: {entry}"
-        assert any("zzz_misspelled" in w for w in entry["warnings"])
-
-    async def test_delete_where_field_present_but_no_match_no_warning(
-        self, _registered_tool
-    ):
-        """count=0 when the field exists on items but no value matched is
-        not the silent-failure case — no warning, just count=0."""
-        items = [{"id": "a", "z": "tab9"}, {"id": "b", "z": "tab9"}]
-        new, summary = await _patch_array(
-            _registered_tool,
-            items,
-            [{"op": "delete_where", "field": "z", "value": "tab1"}],
-            id_field="id",
-        )
-        assert new == items
-        entry = summary["deleted_where"][0]
-        assert entry["count"] == 0
-        assert not entry.get("warnings"), (
-            f"Unexpected warnings: {entry.get('warnings')}"
-        )
-
-    async def test_delete_where_against_empty_array_no_warning(self, _registered_tool):
-        """Empty input array is not a typo signal — there are no items to
-        check. Without this guard, `any(... for [])` is False and the typo
-        warning would fire unconditionally."""
-        new, summary = await _patch_array(
-            _registered_tool,
-            [],
-            [{"op": "delete_where", "field": "z", "value": "tab1"}],
-            id_field="id",
-        )
-        assert new == []
-        entry = summary["deleted_where"][0]
-        assert entry["count"] == 0
-        assert not entry.get("warnings"), (
-            f"Unexpected warnings: {entry.get('warnings')}"
-        )
-
-    async def test_delete_where_against_non_dict_items_no_warning(
-        self, _registered_tool
-    ):
-        """Arrays of scalars (or other non-dict items) are not a typo signal
-        either — `field in it` is meaningless for non-dicts, so suggesting
-        a typo would be misleading."""
-        new, summary = await _patch_array(
-            _registered_tool,
-            [1, 2, "x"],
-            [{"op": "delete_where", "field": "z", "value": "tab1"}],
-            id_field="id",
-        )
-        assert new == [1, 2, "x"]
-        entry = summary["deleted_where"][0]
-        assert entry["count"] == 0
-        assert not entry.get("warnings"), (
-            f"Unexpected warnings: {entry.get('warnings')}"
-        )
+        assert summary["deleted_where"] == [
+            {"field": "zzz_misspelled", "value": "tab1", "count": 0}
+        ]
 
     async def test_delete_where_zero_matches_is_not_an_error(self, _registered_tool):
         items = self._flows_fixture()

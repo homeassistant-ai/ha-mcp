@@ -132,7 +132,7 @@ def _unsupported_file_suggestions(file: str, custom_path_allowed: Any) -> list[s
             "ha_write_file with edits for it. If that refuses the path, ask the "
             "user to add it under Custom filesystem paths in the ha-mcp settings "
             "UI. After the write, run "
-            "ha_get_system_health(include='config_check') and ha_reload_core: "
+            "ha_get_system_health(include=['config_check']) and ha_reload_core: "
             "ha_write_file does neither for configuration files"
         )
     else:

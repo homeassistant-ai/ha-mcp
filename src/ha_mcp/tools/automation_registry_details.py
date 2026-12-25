@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..client.rest_client import HomeAssistantError
 from .config_write_helpers import fetch_registry_entry
 from .helpers import read_or_warn
 from .util_helpers import search_related
@@ -97,16 +96,12 @@ async def repair_validation(
     client: Any, entity_id: str, warnings: list[str], domain: str
 ) -> dict[str, Any] | None:
     """Core's validation verdict from the repair issue it raises for a failed load."""
-    try:
-        repairs: dict[str, Any] = await read_or_warn(
-            client.run_ws_command({"type": "repairs/list_issues"}),
-            {"issues": []},
-            warnings,
-            f"{entity_id}'s validation status",
-        )
-    except HomeAssistantError as e:
-        warnings.append(f"validation status unavailable: {e}")
-        return None
+    repairs: dict[str, Any] = await read_or_warn(
+        client.run_ws_command({"type": "repairs/list_issues"}),
+        {"issues": []},
+        warnings,
+        f"{entity_id}'s validation status",
+    )
     prefix = f"{entity_id}_validation_"
     for issue in repairs["issues"]:
         issue_id = issue.get("issue_id")

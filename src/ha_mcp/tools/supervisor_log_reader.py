@@ -141,7 +141,6 @@ async def exact_log_window(
     limit: int | None,
     offset: int | str,
     search: str | None,
-    order: str | None,
     level: str | None = None,
     log_format: str | None = None,
 ) -> dict[str, Any]:
@@ -176,10 +175,6 @@ async def exact_log_window(
     if raw and reply["has_more"]:
         # The component answers only a numeric offset.
         reply.setdefault("next_offset", int(offset) + effective)
-    if order == "newest":
-        reply.setdefault("warnings", []).append(
-            "Exact windows are served oldest first."
-        )
     return {
         "success": True,
         "source": source if raw else "timeline",

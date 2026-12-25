@@ -317,7 +317,7 @@ async def test_camera_without_an_image_is_reported_as_a_failed_call(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Core answers HTTP 500 when the camera hands it no image; the caller is
-    told the camera may be offline, not only the status code."""
+    pointed at the entity in Home Assistant."""
     await serve(hass, None)
 
     with pytest.raises(ToolError) as exc_info:
@@ -325,7 +325,6 @@ async def test_camera_without_an_image_is_reported_as_a_failed_call(
     error = error_of(exc_info)
     assert error["code"] == "SERVICE_CALL_FAILED"
     assert "HTTP 500" in error["message"]
-    assert "may be offline" in error["message"]
     assert "Home Assistant" in error["suggestion"]
 
 

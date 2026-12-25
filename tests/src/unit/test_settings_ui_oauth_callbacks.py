@@ -17,6 +17,7 @@ from starlette.types import Message
 from custom_components.ha_mcp_tools import websocket_api
 from custom_components.ha_mcp_tools.oauth_redirect_allowlist import (
     DEFAULT_OAUTH_REDIRECT_ALLOWLIST,
+    MAX_OAUTH_CALLBACKS,
     OPT_OAUTH_REDIRECT_ALLOWLIST,
 )
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -219,11 +220,12 @@ async def test_a_save_outside_the_embedded_server_is_refused(
 async def test_a_refusal_by_the_component_is_a_400_not_a_502(
     component_core_client: HomeAssistantClient,
 ) -> None:
+    too_many = [f"https://ex{i}.example/cb" for i in range(MAX_OAUTH_CALLBACKS + 1)]
     status, body = await _call(
-        component_core_client, "save_oauth_callbacks", {"allowlist": [CALLBACK]}
+        component_core_client, "save_oauth_callbacks", {"allowlist": too_many}
     )
     assert status == 400
-    assert "no ha_mcp_tools in-process server" in body["error"]["message"]
+    assert "allowlist" in body["error"]["message"]
 
 
 async def test_an_unreachable_component_is_a_502(

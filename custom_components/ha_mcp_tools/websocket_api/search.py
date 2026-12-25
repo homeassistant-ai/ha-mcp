@@ -438,8 +438,7 @@ async def _search_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
     The scrub only applies to config, helper and config-entry surfaces, so an
     entity-only search skips the ``secrets.yaml`` read entirely (perf gate). When
-    a scrubbed surface is requested, the blocking ``open()`` + ``yaml.safe_load``
-    runs in the executor via :meth:`hass.async_add_executor_job` so the WS
+    a scrubbed surface is requested, the blocking read runs in the executor via :meth:`hass.async_add_executor_job` so the WS
     handler never blocks the event loop. The loaded set, for a helper or
     config-entry search the degraded flag (which skips the entry search), and
     for a helper search the :func:`_flow_helper_domains` keys, are handed to

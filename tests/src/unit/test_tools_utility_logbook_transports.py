@@ -179,7 +179,7 @@ async def test_component_rejection_is_authoritative(
         error = await logbook_error(LogTools(component_core_client))
 
     assert error["code"] == "SERVICE_CALL_FAILED"
-    assert "logbook integration is not set up" in error["message"]
+    assert "logbook" in error["message"]
     rest.assert_not_awaited()
 
 

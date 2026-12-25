@@ -84,11 +84,6 @@ def _fire_message(
     return message
 
 
-_EVENT_REJECTION_SUGGESTIONS = [
-    "Check the event_type spelling; Home Assistant limits it to 64 characters",
-    "Verify the event type is accepted by Home Assistant",
-]
-
 _ADMIN_EVENT_MESSAGE = (
     "Firing events is admin-only in Home Assistant and this token's user is "
     "not an administrator"
@@ -180,7 +175,6 @@ def _raise_fire_refusal(
         if refusal.code == "unauthorized"
         else refusal,
         context={"event_type": event_type},
-        suggestions=_EVENT_REJECTION_SUGGESTIONS,
     )
 
 
@@ -194,7 +188,6 @@ def _fire_reply_payload(
                 ErrorCode.SERVICE_CALL_FAILED,
                 invalid_result,
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         )
     return payload
@@ -329,7 +322,6 @@ class EventCallMixin:
             exception_to_structured_error(
                 _as_admin_required(err),
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         payload = _fire_reply_payload(
             raw,
@@ -371,7 +363,6 @@ class EventCallMixin:
             exception_to_structured_error(
                 _as_admin_required(err),
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         payload = _fire_reply_payload(
             raw,

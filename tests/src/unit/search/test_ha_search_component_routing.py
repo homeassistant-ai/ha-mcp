@@ -41,7 +41,7 @@ from .._component_frames import (
     pooled,
 )
 from .._core_setup import set_up_domain
-from .._search_routing import SEARCH, bridge_types, fell_back, routes
+from .._search_routing import SEARCH, bridge_types, routes
 from .._search_tool import _build_ha_search, _setup_visibility_disabled
 
 
@@ -251,13 +251,12 @@ class TestFallbacks:
         if fallback:
             spies.states.assert_awaited_once()
             assert bridge_types(spies.bridge).count("config/entity_registry/list") == 1
-            assert not fell_back(resp)
         else:
             assert resp["ha_error_code"] == "unknown_command"
             spies.states.assert_not_called()
 
     @BOTH_SETTINGS
-    async def test_command_timeout_is_the_error_or_falls_back_with_warning(
+    async def test_command_timeout_is_the_error_or_falls_back(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
@@ -266,7 +265,7 @@ class TestFallbacks:
         fallback: bool,
     ) -> None:
         """The component search answering too late is the search's error; with
-        the setting on, legacy + a warning. A command error other than
+        the setting on, legacy. A command error other than
         ``unknown_command`` takes the same branch."""
         async with held(hass, SEARCH, monkeypatch, client=client):
             with routes(client, socket) as spies:
@@ -276,7 +275,7 @@ class TestFallbacks:
 
         if fallback:
             spies.states.assert_awaited_once()
-            assert fell_back(resp)
+            assert "component_path" not in resp
         else:
             assert resp["component_path"] == SEARCH
             assert resp["operation"] == "ha_search (reply_timeout)"
@@ -284,7 +283,7 @@ class TestFallbacks:
             spies.states.assert_not_called()
 
     @BOTH_SETTINGS
-    async def test_connection_drop_is_the_error_or_falls_back_with_warning(
+    async def test_connection_drop_is_the_error_or_falls_back(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
@@ -292,7 +291,7 @@ class TestFallbacks:
         fallback: bool,
     ) -> None:
         """A dropped connection is the search's error; with the setting on,
-        legacy + a warning: the legacy search reads ``/api/states`` over REST
+        legacy: the legacy search reads ``/api/states`` over REST
         and the registry bridge, which reconnects."""
         drop_connection_on(hass, SEARCH, socket)
 
@@ -302,7 +301,7 @@ class TestFallbacks:
         if fallback:
             spies.states.assert_awaited_once()
             assert "light.kitchen" in _ids(resp)
-            assert fell_back(resp)
+            assert "component_path" not in resp
         else:
             assert resp["component_path"] == SEARCH
             spies.states.assert_not_called()

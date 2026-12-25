@@ -117,7 +117,7 @@ def _restored(hass: HomeAssistant, entity_id: str) -> None:
 
 async def _dead(client: HomeAssistantClient) -> tuple[dict[str, Any], list[str]]:
     """The section, and the call's top-level warnings."""
-    result = await SystemTools(client).ha_get_system_health(include="dead_entities")
+    result = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
     return result["dead_entities"], result.get("warnings", [])
 
 
@@ -307,7 +307,7 @@ async def test_without_cores_entity_registry_the_section_reports_the_refusal(
     """Core answered: the refusal stays in the section, the call succeeds."""
     monkeypatch.delitem(hass.data[websocket_api.DOMAIN], "config/entity_registry/list")
 
-    result = await SystemTools(client).ha_get_system_health(include="dead_entities")
+    result = await SystemTools(client).ha_get_system_health(include=["dead_entities"])
 
     assert result["success"] is True
     assert "registry" in result["dead_entities"]["error"]
@@ -327,7 +327,9 @@ async def test_a_failed_states_read_is_reported_in_the_section(
 
     with monkeypatch.context() as failing:
         failing.setattr(StateMachine, "async_all", broken)
-        result = await SystemTools(client).ha_get_system_health(include="dead_entities")
+        result = await SystemTools(client).ha_get_system_health(
+            include=["dead_entities"]
+        )
 
     assert result["success"] is True
     assert "states" in result["dead_entities"]["error"]
@@ -340,7 +342,7 @@ async def test_dead_entities_are_returned_without_the_health_baseline(
     assert await async_setup_component(hass, "config", {})
 
     result = await SystemTools(core_client).ha_get_system_health(
-        include="dead_entities"
+        include=["dead_entities"]
     )
 
     assert result["baseline_available"] is False

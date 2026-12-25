@@ -34,8 +34,6 @@ from .search.entities import (
 )
 from .search.notes import _add_search_notes
 from .search.overview import (
-    OVERVIEW_AVAILABLE_FIELDS,
-    OVERVIEW_ENTITY_FIELDS,
     OVERVIEW_INDEPENDENT_FIELDS,
     OverviewMixin,
     _OverviewInputs,
@@ -550,7 +548,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             (
                 component_response,
                 component_answered,
-            ) = await self._ha_search_via_component(req, ctx, visibility=visibility)
+            ) = await self._ha_search_via_component(req, visibility=visibility)
 
         # Without the entity search there is nothing for these to filter.
         if req.entity_filters and not component_answered:
@@ -771,13 +769,12 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             raise_tool_error(create_validation_error(str(exc), parameter="domains"))
 
         requested_fields = set(parsed_fields or [])
-        recognized_fields = requested_fields & OVERVIEW_INDEPENDENT_FIELDS
-        use_independent_collectors = (
-            parsed_fields is not None and not requested_fields & OVERVIEW_ENTITY_FIELDS
-        )
-        if use_independent_collectors:
+        if (
+            parsed_fields is not None
+            and requested_fields <= OVERVIEW_INDEPENDENT_FIELDS
+        ):
             result = await self._collect_independent_overview(
-                requested_fields=recognized_fields,
+                requested_fields=requested_fields,
                 detail_level=detail_level,
                 max_entities_per_domain=max_entities_per_domain,
                 domains_filter=parsed_domains,
@@ -840,7 +837,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             parsed_fields,
             # A failed repairs read must not pass for "none pending".
             extra_always_keep=frozenset({"repairs_error"}),
-            available_fields=OVERVIEW_AVAILABLE_FIELDS,
+            available_fields=OVERVIEW_INDEPENDENT_FIELDS | result.keys(),
         )
         sidecar_url = live_sidecar_url()
         if sidecar_url:
@@ -969,24 +966,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 create_validation_error(str(e), parameter="attribute_keys")
             )
 
-        # `attribute_keys` only takes effect when `attributes` is in the projected
-        # field set (or `fields=None`). Surface a warning rather than silently
-        # ignoring it.
-        attribute_keys_no_effect = (
-            parsed_attribute_keys is not None
-            and parsed_fields is not None
-            and "attributes" not in parsed_fields
-        )
-
         if isinstance(entity_id, str):
             return await self._get_single_entity_state(
                 entity_id,
                 parsed_fields,
                 parsed_attribute_keys,
-                attribute_keys_no_effect,
             )
         return await self._get_bulk_entity_states(
-            entity_id, parsed_fields, parsed_attribute_keys, attribute_keys_no_effect
+            entity_id, parsed_fields, parsed_attribute_keys
         )
 
 

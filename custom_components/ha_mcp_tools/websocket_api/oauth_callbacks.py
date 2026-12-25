@@ -14,7 +14,6 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 
 from ..component_command import ComponentCommand
 from ..const import (
@@ -33,11 +32,11 @@ from ..oauth_redirect_allowlist import (
 )
 from .system import _find_server_config_entry
 
+_AT_MOST = vol.Schema({"allowlist": vol.Length(max=MAX_OAUTH_CALLBACKS)})
+
 
 def _server_entry_options(hass: HomeAssistant) -> tuple[Any, dict[str, Any]]:
     entry = _find_server_config_entry(hass)
-    if entry is None:
-        raise HomeAssistantError("no ha_mcp_tools in-process server config entry")
     options = getattr(entry, "options", None)
     return entry, dict(options) if isinstance(options, Mapping) else {}
 
@@ -73,7 +72,7 @@ async def _oauth_callbacks_update(
     entry, options = _server_entry_options(hass)
     if msg.get("reset"):
         options.pop(OPT_OAUTH_REDIRECT_ALLOWLIST, None)
-    elif "allowlist" in msg:
+    else:
         entries, invalid = normalize_allowlist(msg["allowlist"])
         if invalid:
             return {
@@ -81,12 +80,9 @@ async def _oauth_callbacks_update(
                 "saved": False,
                 "invalid": invalid,
             }
-        if len(entries) > MAX_OAUTH_CALLBACKS:
-            raise HomeAssistantError(f"List at most {MAX_OAUTH_CALLBACKS} callbacks.")
+        _AT_MOST({"allowlist": entries})
         if (stored := stored_allowlist(options, entries)) is not None:
             options[OPT_OAUTH_REDIRECT_ALLOWLIST] = stored
-    else:
-        raise HomeAssistantError("oauth_callbacks_update needs allowlist or reset")
     hass.config_entries.async_update_entry(entry, options=options)
     return {**_describe(entry, options), "saved": True, "invalid": []}
 

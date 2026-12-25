@@ -89,9 +89,8 @@ async def fetch_registries_via_component(
     ``registries`` kinds are present (a kind not requested is absent, never an
     empty list, so a caller can't confuse "not asked for" with "asked for,
     empty"). ``category`` additionally consults ``category_scopes``: categories
-    are scoped and the component REQUIRES a non-empty scope list for a category
-    request, so an omitted/empty list is refused. Callers requesting ``category``
-    must pass scopes.
+    are scoped, so callers requesting ``category`` must pass scopes; without one
+    the map is empty.
 
     ``None`` when no component answers. An outdated component, a refused or
     unanswered command and a malformed response (see ``_has_valid_shape``) are

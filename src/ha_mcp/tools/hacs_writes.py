@@ -359,11 +359,7 @@ async def clear_new(
         cleared = [c for c in native if c in (store.get("categories") or [])]
         return {
             "action": "clear_new",
-            "categories": native,
-            "message": "Cleared the new flag of every repository in "
-            + ", ".join(cleared)
-            if cleared
-            else "Cleared no new flag: the Marketplace has none of these categories",
+            "categories": cleared,
             "warnings": warnings,
         }
     actual_id, row, context = await _target(ws_client, "clear_new", repository_id)

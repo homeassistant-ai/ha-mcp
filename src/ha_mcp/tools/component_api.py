@@ -375,18 +375,24 @@ def _component_outdated(version: str) -> None:
     raise_component_outdated(version)
 
 
-def raise_component_outdated(version: str) -> NoReturn:
-    """The Outdated error for a component of another version than the server."""
+def component_outdated_text(version: str) -> str:
+    """The version mismatch and, outside the embedded server, its remedy."""
     differs = (
         f"The installed ha_mcp_tools component is {version or 'unversioned'}, "
         f"and this server is {SERVER_VERSION}; they must be the same version."
     )
-    embedded = is_embedded_mode()
+    if is_embedded_mode():
+        return differs
+    return f"{differs} Update it {COMPONENT_VIA_MARKETPLACE}"
+
+
+def raise_component_outdated(version: str) -> NoReturn:
+    """The Outdated error for a component of another version than the server."""
     raise_tool_error(
         create_error_response(
             ErrorCode.COMPONENT_OUTDATED,
-            differs if embedded else f"{differs} Update it {COMPONENT_VIA_MARKETPLACE}",
-            suggestions=failed_component_remedies() if embedded else None,
+            component_outdated_text(version),
+            suggestions=failed_component_remedies() if is_embedded_mode() else None,
             context={"component_version": version, "server_version": SERVER_VERSION},
         )
     )
@@ -559,10 +565,7 @@ async def component_problem(client: Any, read_error: str | None) -> str | None:
     if caps is None:
         return None
     if caps.outdated:
-        warning = f"The ha_mcp_tools component {caps.component_version} is outdated for this server."
-        if not is_embedded_mode():
-            warning += f" Update it {COMPONENT_VIA_MARKETPLACE}"
-        return warning
+        return component_outdated_text(caps.component_version)
     if read_error:
         return f"Log read through the ha_mcp_tools component: {read_error}"
     return None

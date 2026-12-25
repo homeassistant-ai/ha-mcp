@@ -127,7 +127,7 @@ def _rows(issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 async def _health(client: HomeAssistantClient) -> tuple[dict[str, Any], list[str]]:
     """The repairs section, and the commands it sent over the component socket."""
     with sent_commands(await pooled(client)) as spy:
-        result = await SystemTools(client).ha_get_system_health(include="repairs")
+        result = await SystemTools(client).ha_get_system_health(include=["repairs"])
     return result, [call.args[0] for call in spy.call_args_list]
 
 

@@ -180,6 +180,25 @@ async def test_options_holding_a_secret_are_redacted_at_any_depth(
     assert _SECRET not in json.dumps(result)
 
 
+async def test_a_tag_in_secrets_yaml_leaves_its_secrets_redacted(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core reads such a file, so its other values are secrets in use."""
+    monkeypatch.setenv("BROKER_PASSWORD", "from_the_environment")
+    write_secrets(hass, f"broker: !env_var BROKER_PASSWORD\napi_password: {_SECRET}\n")
+    _mosquitto(hass, options={"key": _SECRET, "broker": "from_the_environment"})
+
+    result = await ws_result(component_ws, "ha_mcp_tools/config_entries")
+
+    assert result["entries"][0]["options"] == {
+        "key": "**redacted**",
+        "broker": "**redacted**",
+    }
+    assert "secret_scrub_degraded" not in result
+
+
 async def test_options_inside_a_nested_mapping_proxy_are_redacted(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:
@@ -389,28 +408,6 @@ async def test_lookup_by_unique_ids_uses_cores_own_key(
     assert entry is not None
     assert rows["meter_peak"] == _as_sent(entry.as_partial_dict)
     assert result["missing"] == ["other", "ghost"]
-
-
-@pytest.mark.parametrize(
-    "params",
-    [
-        {},
-        {"entity_ids": []},
-        {"config_entry_ids": []},
-        {"config_entry_ids": [""]},
-        {"unique_ids": []},
-        # Core's key needs the platform: unique_ids alone match nothing safely.
-        {"unique_ids": ["meter"]},
-    ],
-)
-async def test_a_lookup_without_a_target_is_an_error(
-    component_ws: MockHAClientWebSocket, meters: None, params: dict[str, Any]
-) -> None:
-    """An empty result would read as "no matches" (#1813 M2)."""
-    reply = await ws_call(component_ws, "ha_mcp_tools/registry_lookup", **params)
-
-    assert reply["success"] is False
-    assert "registry_lookup requires" in reply["error"]["message"]
 
 
 # --- system_snapshot --------------------------------------------------------
@@ -684,20 +681,6 @@ async def test_only_the_requested_registries_are_sent(
     )
 
     assert set(result) == {"areas", "labels"}
-
-
-@pytest.mark.parametrize("scopes", [None, []])
-async def test_categories_without_a_scope_are_an_error(
-    component_ws: MockHAClientWebSocket, scopes: list[str] | None
-) -> None:
-    """``{}`` would read as "no categories in any scope" (#1813 M1)."""
-    params = {} if scopes is None else {"category_scopes": scopes}
-
-    reply = await ws_call(
-        component_ws, "ha_mcp_tools/registries", registries=["category"], **params
-    )
-
-    assert reply["success"] is False
 
 
 @pytest.mark.parametrize(

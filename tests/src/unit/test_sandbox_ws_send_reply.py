@@ -8,8 +8,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api import commands
 from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
 
+from ha_mcp.client import ws_command
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from ._code_mode import run_custom_tool
@@ -51,12 +53,8 @@ async def test_a_refusal_keeps_cores_code_beside_the_flag(
             {"template": "{{ 1 / 0 }}"},
             {"success": False, "error_code": "template_error"},
         ),
-        (
-            {"template": "{{ 1 / 0 }}", "report_errors": False, "timeout": 1},
-            {"success": False, "no_verdict": True},
-        ),
     ],
-    ids=["rendered", "failed", "no verdict"],
+    ids=["rendered", "failed"],
 )
 async def test_a_render_names_its_template_beside_the_verdict(
     core_client: HomeAssistantClient,
@@ -68,6 +66,27 @@ async def test_a_render_names_its_template_beside_the_verdict(
 
     assert reply["template"] == message["template"]
     assert {key: reply.get(key) for key in expected} == expected
+
+
+async def test_a_render_core_starts_but_never_reports_has_no_verdict(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core took the command, so it is no lost connection and no template error."""
+    track = commands.async_track_template_result
+
+    def track_silently(core: Any, templates: Any, action: Any, **more: Any) -> Any:
+        """Core's own tracker, whose results never reach the command."""
+        return track(core, templates, lambda *_: None, **more)
+
+    monkeypatch.setattr(commands, "async_track_template_result", track_silently)
+    monkeypatch.setattr(ws_command, "RENDER_VERDICT_GRACE_S", 0.2)
+
+    reply = await _ws_send(
+        core_client, monkeypatch, type="render_template", template="{{ 1 }}", timeout=1
+    )
+
+    assert reply["success"] is False
+    assert reply["no_verdict"] is True
 
 
 async def test_a_message_that_cannot_be_sent_has_the_flag_too(

@@ -76,7 +76,9 @@ def component_unusable_warning(caps: ComponentCaps | None, without: str) -> str:
         return f"No ha_mcp_tools component answered, so {without}. {COMPONENT_INSTALL_HINT}"
     warning = f"{WITHOUT_COMPONENT_DATA}, {without}."
     if caps.outdated and not is_embedded_mode():
-        return f"{warning} Update it {COMPONENT_VIA_MARKETPLACE}"
+        from .component_api import component_outdated_text
+
+        return f"{warning} {component_outdated_text(caps.component_version)}"
     return warning
 
 

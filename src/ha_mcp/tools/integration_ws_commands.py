@@ -30,6 +30,7 @@ from .helpers import (
     extract_tool_error_message,
     raise_tool_error,
 )
+from .response_helpers import warn_ignored
 from .util_helpers import (
     raw_ws_refusal,
     refuse_redacted_values,
@@ -127,15 +128,13 @@ async def attach_ws_commands(client: Any, resp: dict[str, Any]) -> None:
     """Add the entry's ``<domain>/`` commands with Core's request schemas."""
     domain = (resp.get("entry") or {}).get("domain")
     if is_component_domain(domain):
-        resp.setdefault("warnings", []).append(
-            "include_ws_commands was ignored: ha-mcp's own entries take no ws_command"
+        warn_ignored(
+            resp, ["include_ws_commands"], "ha-mcp's own entries take no ws_command"
         )
         return
     listing = await list_ws_commands(client, domain)
     if listing["status"] != "available":
-        resp.setdefault("warnings", []).append(
-            f"ws_commands not listed: {listing['reason']}"
-        )
+        resp.setdefault("warnings", []).append(listing["reason"])
         return
     resp["ws_commands"] = listing["commands"]
     if listing["warnings"]:

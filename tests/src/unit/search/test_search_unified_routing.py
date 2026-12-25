@@ -160,7 +160,7 @@ async def test_explicit_config_pin_explains_skipped_entities(
     )
 
     assert response["entities"] == []
-    assert any("entity search skipped" in warning for warning in response["warnings"])
+    assert any("domain_filter ignored" in w for w in response["warnings"])
 
 
 async def test_unified_component_large_dashboard_window_is_serviceable(

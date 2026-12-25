@@ -16,10 +16,10 @@ from typing import Any, Literal, NoReturn, overload
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.exceptions import HomeAssistantCommandError
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantError,
 )
 from ..client.websocket_client import HomeAssistantWebSocketClient
 from ..client_error_responses import create_client_error_response
@@ -658,19 +658,32 @@ async def get_entity_state_or_none(
 async def read_or_warn[T](
     read: Awaitable[T], default: T, warnings: list[str], what: str
 ) -> T:
-    """Await ``read``; when Core refuses it, add a warning with Core's code and
-    message to ``warnings`` and return ``default``.
+    """Await ``read``; when it fails, add a warning with the error (and Core's
+    code) to ``warnings`` and return ``default``.
 
     For a read the answer does without: the caller says so in its reply, not
-    by silently reading the refusal as an empty answer.
+    by silently reading the refusal as an empty answer. A rejected token is
+    raised: every further read would send it again.
     """
     try:
         return await read
-    except HomeAssistantCommandError as err:
-        warnings.append(
-            f"Could not read {what}: {err} (Core code: {err.code or 'none'})"
-        )
+    except HomeAssistantError as err:
+        if isinstance(err, HomeAssistantAuthError) or isinstance(
+            err.__cause__, HomeAssistantAuthError
+        ):
+            raise
+        note_unread(warnings, what, err)
         return default
+
+
+def note_unread(warnings: list[str], what: str, err: Exception) -> None:
+    """Add the error of a read the answer does without, as Home Assistant gave it."""
+    code = getattr(err, "code", None)
+    reason = extract_structured_error_reason(err) or str(err)
+    warnings.append(
+        f"Could not read {what}: {reason or type(err).__name__}"
+        + (f" (Core code: {code})" if code else "")
+    )
 
 
 def refuse_blank_name(name: str | None, context: dict[str, Any]) -> None:

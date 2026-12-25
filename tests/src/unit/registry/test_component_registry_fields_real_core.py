@@ -9,13 +9,10 @@ entry here is created through Core's own registry.
 
 from __future__ import annotations
 
-from types import ModuleType
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import category_registry as cr
 from homeassistant.helpers import device_registry as dr
@@ -27,7 +24,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from .._command_faults import taking
-from .._component_core import ws_call, ws_result
+from .._component_core import ws_result
 
 _COMMAND = "ha_mcp_tools/registry_fields"
 
@@ -179,59 +176,16 @@ async def test_without_an_entry_only_the_commands_fields_are_answered(
     assert (result["set_fields"], result["stamped_fields"]) == (None, None)
 
 
-async def test_a_registry_core_registers_no_update_command_for_is_refused(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    """Without Core's ``config`` integration no registry has an update command:
-    the command says so instead of naming no fields."""
-    reply = await ws_call(component_ws, _COMMAND, registry="area")
-
-    assert reply["success"] is False, reply
-    assert "no update command" in reply["error"]["message"], reply
-
-
-@pytest.mark.usefixtures("config_commands")
-@pytest.mark.parametrize(
-    ("kind", "module", "scope"),
-    [
-        pytest.param("device", dr, {}, id="device"),
-        pytest.param("category", cr, {"scope": "automation"}, id="category"),
-    ],
-)
-async def test_a_registry_core_does_not_hand_out_is_refused(
-    component_ws: MockHAClientWebSocket,
-    kind: str,
-    module: ModuleType,
-    scope: dict[str, str],
-) -> None:
-    """A registry that cannot be read is an error, and not the answer for an
-    entry Core does not hold."""
-    unreadable = HomeAssistantError(f"{kind} registry is not readable")
-    with patch.object(module, "async_get", side_effect=unreadable):
-        reply = await ws_call(
-            component_ws, _COMMAND, registry=kind, item_id="any", **scope
-        )
-
-    assert reply["success"] is False, reply
-    assert f"{kind} registry" in reply["error"]["message"], reply
-    assert "not readable" not in reply["error"]["message"], reply
-
-
 @pytest.mark.usefixtures("config_commands")
 @pytest.mark.parametrize("scope", ["automation", "script"])
 async def test_a_category_is_read_in_its_scope(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket, scope: str
 ) -> None:
     """A category id is unique within its scope only: the entry is found in the
-    scope named, and a request without the scope is an error and not the answer
-    for a category that is gone."""
+    scope named."""
     category = cr.async_get(hass).async_create(scope=scope, name="Lights")
     named = {"registry": "category", "item_id": category.category_id}
 
     found = await ws_result(component_ws, _COMMAND, **named, scope=scope)
-    reply = await ws_call(component_ws, _COMMAND, **named)
 
     assert found["set_fields"] == []
-    assert reply["success"] is False, reply
-    assert reply["error"]["code"] == "home_assistant_error", reply
-    assert "scope" in reply["error"]["message"], reply

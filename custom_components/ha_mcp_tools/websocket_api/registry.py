@@ -10,7 +10,6 @@ from dataclasses import field as dataclass_field
 from typing import Any
 
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -28,7 +27,7 @@ _LOGGER = logging.getLogger(__package__)
 # =============================================================================
 @dataclass
 class _RegistryView:
-    """``hass`` and the five HA registries (any may be ``None`` if unavailable)."""
+    """``hass`` and Core's five registries."""
 
     hass: HomeAssistant
     entity: Any = None
@@ -45,33 +44,12 @@ def _resolve_registries(hass: HomeAssistant) -> _RegistryView:
     """Snapshot the five registries."""
     return _RegistryView(
         hass=hass,
-        entity=_safe(er.async_get, hass),
-        area=_safe(ar.async_get, hass),
-        floor=_safe(fr.async_get, hass),
-        label=_safe(lr.async_get, hass),
-        device=_safe(dr.async_get, hass),
+        entity=er.async_get(hass),
+        area=ar.async_get(hass),
+        floor=fr.async_get(hass),
+        label=lr.async_get(hass),
+        device=dr.async_get(hass),
     )
-
-
-def _safe(fn: Any, hass: HomeAssistant) -> Any:
-    try:
-        return fn(hass)
-    except Exception:  # pragma: no cover - defensive; core drift  # noqa: BLE001
-        return None
-
-
-def _substrate_unavailable(name: str) -> Exception:
-    """The error for a Core registry, service catalog or state machine that
-    could not be read.
-
-    For the commands whose whole answer is that read: an empty answer would
-    pass for "Home Assistant has none", so the command fails instead. One that
-    is there but empty answers empty.
-    """
-    err: Exception = HomeAssistantError(
-        f"ha_mcp_tools: the {name} of Home Assistant could not be read"
-    )
-    return err
 
 
 def _plainify(value: Any) -> Any:
@@ -148,8 +126,6 @@ def _all_device_entries(view: _RegistryView) -> list[Any]:
 
     Iterating avoids the deprecated mapping API on ``registry.devices``.
     """
-    if view.device is None:
-        return []
     return [*view.device.devices, *view.device.child_devices]
 
 
@@ -159,7 +135,7 @@ def _device_entry(view: _RegistryView, device_id: str | None) -> Any:
     An id Core split into one device per config entry has no device of its own,
     as in :func:`_all_device_entries`.
     """
-    if view.device is None or not device_id:
+    if not device_id:
         return None
     return view.device.async_get(device_id, include_composite_devices=False)
 

@@ -675,17 +675,6 @@ def _op_delete_where(
     ]
     removed = len(working) - len(new_working)
     entry: dict[str, Any] = {"field": field, "value": value, "count": removed}
-    # Distinguish "value not present" from "field name unknown to any item" —
-    # the latter is almost always a typo and would otherwise silently give
-    # count=0. Only warn when there are dict items to inspect; an empty or
-    # all-non-dict array would trivially satisfy `not any(...)` and produce
-    # a misleading typo suggestion.
-    inspectable = [it for it in new_working if isinstance(it, dict)]
-    if removed == 0 and inspectable and not any(field in it for it in inspectable):
-        entry.setdefault("warnings", []).append(
-            f"field {field!r} is not present on any item — "
-            "check for a typo in the field name"
-        )
     return new_working, entry
 
 

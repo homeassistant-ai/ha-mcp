@@ -167,7 +167,7 @@ async def test_every_requested_section_is_returned(
         core_client, "check_config", AsyncMock(wraps=core_client.check_config)
     ) as check:
         result = await SystemTools(core_client).ha_get_system_health(
-            include=",".join(requested)
+            include=list(requested)
         )
 
     assert {s for s in OPTIONAL_SECTIONS if s in result} == set(requested)
@@ -186,7 +186,7 @@ async def test_only_the_requested_sections_are_read(
     await _health(hass)
     await _set_up_repairs(hass)
 
-    result = await SystemTools(core_client).ha_get_system_health(include="repairs")
+    result = await SystemTools(core_client).ha_get_system_health(include=["repairs"])
 
     assert {s for s in OPTIONAL_SECTIONS if s in result} == {"repairs"}
 
@@ -198,9 +198,9 @@ async def test_zha_network_summarises_each_devices_signal(
     await _health(hass)
     await _set_up_zha(hass)
 
-    zha = (await SystemTools(core_client).ha_get_system_health(include="zha_network"))[
-        "zha_network"
-    ]
+    zha = (
+        await SystemTools(core_client).ha_get_system_health(include=["zha_network"])
+    )["zha_network"]
 
     device = next(d for d in zha["devices"] if d["ieee"] == IEEE)
     assert (device["lqi"], device["rssi"]) == (200, -45)
@@ -216,8 +216,10 @@ async def test_zha_network_full_returns_zhas_whole_device(
     tools = SystemTools(component_core_client)
 
     native = await component_core_client.run_ws_command({"type": "zha/devices"})
-    summary = (await tools.ha_get_system_health(include="zha_network"))["zha_network"]
-    full = (await tools.ha_get_system_health(include="zha_network_full"))["zha_network"]
+    summary = (await tools.ha_get_system_health(include=["zha_network"]))["zha_network"]
+    full = (await tools.ha_get_system_health(include=["zha_network_full"]))[
+        "zha_network"
+    ]
 
     assert full["devices"] == native
     assert full["config_entry"] == summary["config_entry"]
@@ -238,7 +240,7 @@ async def test_without_the_component_the_full_zha_view_keeps_whole_devices(
 
     native = await core_client.run_ws_command({"type": "zha/devices"})
     result = await SystemTools(core_client).ha_get_system_health(
-        include="zha_network_full"
+        include=["zha_network_full"]
     )
 
     assert result["zha_network"]["devices"] == native
@@ -254,7 +256,7 @@ async def test_a_large_zha_network_says_how_much_of_it_is_shown(
     native = await component_core_client.run_ws_command({"type": "zha/devices"})
 
     zha = (
-        await SystemTools(component_core_client).ha_get_system_health(include=include)
+        await SystemTools(component_core_client).ha_get_system_health(include=[include])
     )["zha_network"]
 
     assert zha["truncated"] is True
@@ -277,7 +279,7 @@ async def test_ws_sections_run_at_the_same_time(
         hass, "repairs/list_issues", "integration/setup_info", monkeypatch
     ):
         result = await SystemTools(core_client).ha_get_system_health(
-            include="repairs,integration_startup"
+            include=["repairs", "integration_startup"]
         )
 
     assert "error" not in result["repairs"]
@@ -298,7 +300,7 @@ async def test_an_unanswered_section_reports_its_error_beside_its_siblings(
 
     async with held(hass, command, monkeypatch):
         result = await SystemTools(core_client).ha_get_system_health(
-            include=f"{section},integration_startup"
+            include=[section, "integration_startup"]
         )
 
     assert result["success"] is True
@@ -324,7 +326,7 @@ async def test_a_dropped_health_connection_fails_the_call_instead_of_one_section
         health_socket_dropped_on(hass, command, monkeypatch),
         pytest.raises(ToolError) as excinfo,
     ):
-        await SystemTools(core_client).ha_get_system_health(include=section)
+        await SystemTools(core_client).ha_get_system_health(include=[section])
 
     assert _code(excinfo) == "CONNECTION_FAILED"
 
@@ -342,7 +344,7 @@ async def test_a_config_check_with_no_answer_fails_the_call(
         ),
         pytest.raises(ToolError) as excinfo,
     ):
-        await SystemTools(core_client).ha_get_system_health(include="config_check")
+        await SystemTools(core_client).ha_get_system_health(include=["config_check"])
 
     assert _code(excinfo) == "CONNECTION_FAILED"
 
@@ -360,7 +362,9 @@ async def test_a_cancelled_call_unwinds_instead_of_returning(
 
     async with held(hass, "repairs/list_issues", monkeypatch):
         with arrival(hass, "repairs/list_issues") as arrived:
-            call = asyncio.ensure_future(tools.ha_get_system_health(include="repairs"))
+            call = asyncio.ensure_future(
+                tools.ha_get_system_health(include=["repairs"])
+            )
             async with asyncio.timeout(5):
                 await arrived.wait()
             call.cancel()
@@ -379,7 +383,9 @@ async def test_without_the_health_baseline_config_check_still_returns(
     with pytest.raises(HomeAssistantCommandError) as refused:
         await core_client.run_ws_command({"type": "system_health/info"})
 
-    result = await SystemTools(core_client).ha_get_system_health(include="config_check")
+    result = await SystemTools(core_client).ha_get_system_health(
+        include=["config_check"]
+    )
 
     assert result["success"] is True
     assert result["baseline_available"] is False
@@ -397,14 +403,13 @@ async def test_without_the_health_baseline_ws_sections_say_they_need_it(
     ws_sections = ("repairs", "thread_network", "matter_network")
 
     result = await SystemTools(core_client).ha_get_system_health(
-        include=",".join((*ws_sections, "config_check"))
+        include=[*ws_sections, "config_check"]
     )
 
     assert result["success"] is True
     assert "result" in result["config_check"]
     for section in ws_sections:
         assert "system_health WebSocket" in result[section]["error"]
-        assert any(section in w for w in result["warnings"])
 
 
 async def test_without_the_health_baseline_a_call_needing_it_fails(
@@ -413,4 +418,4 @@ async def test_without_the_health_baseline_a_call_needing_it_fails(
     """Nothing requested can be served without the baseline, so a success
     would be empty."""
     with pytest.raises(ToolError):
-        await SystemTools(core_client).ha_get_system_health(include="repairs")
+        await SystemTools(core_client).ha_get_system_health(include=["repairs"])

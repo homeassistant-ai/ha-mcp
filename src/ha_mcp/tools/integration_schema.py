@@ -171,31 +171,26 @@ def declared_form(step: dict[str, Any]) -> dict[str, Any]:
 
 
 async def attach_options_form(client: Any, resp: dict[str, Any]) -> None:
-    """Add the options form Core declares for the entry, read without a flow."""
+    """Add the options form Core declares for the entry, read without a flow, or
+    how to see one that only the running flow builds. The entry itself says why
+    there is none: ``config_flow_loaded``, ``supports_options``, or no
+    ``options`` at all, for which the reply already names the component."""
     entry = resp["entry"]
-    steps: list[dict[str, Any]] = []
-    if "options" not in entry:
-        # Core's own row: its supports_options is no answer for a flow not loaded.
-        reason = "it is read through the ha_mcp_tools custom component"
-    elif not entry.get("config_flow_loaded", True):
-        reason = (
-            "Home Assistant has not loaded the integration's config flow "
-            "(config_flow_loaded: false)"
-        )
-    elif not entry.get("supports_options"):
-        reason = "the entry has no options flow"
-    else:
-        reason = (
-            "it cannot be read without starting the options flow. " + _OPEN_THE_FORM
-        )
-        try:
-            steps = await _declared_steps(client, entry["domain"], "options")
-        except ToolError as err:
-            reason = extract_tool_error_message(err)
+    if (
+        "options" not in entry
+        or not entry.get("config_flow_loaded", True)
+        or not entry.get("supports_options")
+    ):
+        return
+    try:
+        steps = await _declared_steps(client, entry["domain"], "options")
+    except ToolError as err:
+        resp.setdefault("warnings", []).append(extract_tool_error_message(err))
+        return
     if steps:
         resp["options_form"] = [declared_form(step) for step in steps]
     else:
-        resp.setdefault("warnings", []).append(f"options_form not returned: {reason}.")
+        resp.setdefault("warnings", []).append(_OPEN_THE_FORM)
 
 
 # Core's start-flow tool refuses the options flow of an entry that is not loaded.
