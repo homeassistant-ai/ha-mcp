@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -523,3 +523,41 @@ class TestListAndCommaArguments:
     def test_op_matches_the_whole_value_or_a_part(self, op, value, arg):
         predicate = Predicate(path="args.entity_ids", op=op, value=value)
         assert match_predicate(predicate, {"entity_ids": arg})
+
+
+@pytest.mark.parametrize("sent", [55, "55", " 55 ", "55.0"])
+def test_a_number_sent_as_text_is_judged_as_the_number(sent: object) -> None:
+    """Home Assistant reads it as one, for a service and an Assist tool alike."""
+    gating: list[tuple[PredicateOp, Any]] = [("gt", 50), ("eq", 55), ("in", [55, 60])]
+    for op, value in gating:
+        rule = Predicate(path="args.x", op=op, value=value)
+        assert match_predicate(rule, {"x": sent})
+        assert not match_predicate(rule, {"x": "45"})
+    approving: list[tuple[PredicateOp, Any]] = [("neq", 55), ("not_in", [55, 60])]
+    for op, value in approving:
+        rule = Predicate(path="args.x", op=op, value=value)
+        assert not match_predicate(rule, {"x": sent}, strict=True)
+
+
+def test_a_rule_that_judged_a_number_sent_as_text_logs_no_skip(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG", logger="ha_mcp.policy.evaluator")
+    rule = Predicate(path="args.x", op="gt", value=50)
+
+    assert match_predicate(rule, {"x": "55"})
+    assert "skipped" not in caplog.text
+    assert not match_predicate(rule, {"x": "warm"})
+    assert "skipped" in caplog.text
+
+
+@pytest.mark.parametrize("sent", ["nan", "-NaN", float("nan")])
+@pytest.mark.parametrize("op", ["gt", "lt"])
+def test_a_value_that_is_no_number_is_held_and_never_approved(
+    sent: str | float, op: Literal["gt", "lt"]
+) -> None:
+    """Home Assistant sets a thermostat to it, and it compares with nothing."""
+    limit = Predicate(path="args.x", op=op, value=16)
+
+    assert match_predicate(limit, {"x": sent})
+    assert not match_predicate(limit, {"x": sent}, strict=True)

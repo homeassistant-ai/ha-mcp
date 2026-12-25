@@ -236,6 +236,11 @@ server uses them only when the component's version equals its own.
   report in time. It refuses the ``ha_mcp_tools`` domain, leaves the ``hidden``
   entities out of a target, and does not run a call whose target spares a member
   of a group it also targets. See ``call_service.py``.
+* ``ha_mcp_tools/assist_control`` — describes the device control tools of Core's
+  Assist LLM API, or runs one as the connection's user and returns Core's result
+  with the states of what it acted on. Core's tool sees a home without the
+  ``hidden`` entities, automations, scripts and scenes, and words every refusal
+  itself. See ``assist_control.py``.
 * ``ha_mcp_tools/template_diagnose`` — renders a template in-process and reports
   the stage (``compile`` / ``render`` / ``timeout`` / ``none``) and, for a
   failure, the error with the template ``line`` and ``source_line`` it points
@@ -391,6 +396,7 @@ from .. import (
 from ..component_command import ComponentCommand
 from ..const import COMPONENT_VERSION
 from . import (
+    assist_control,
     call_event,
     call_service,
     config_entries,
@@ -414,6 +420,7 @@ _LOGGER = logging.getLogger(__name__)
 FEATURE_MODULES: tuple[ModuleType, ...] = (
     app_details,
     app_ingress,
+    assist_control,
     automation_config,
     backup_agents,
     blueprint_checks,

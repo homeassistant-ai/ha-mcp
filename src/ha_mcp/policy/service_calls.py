@@ -23,7 +23,7 @@ class _Unseen:
     """Stands in a view for entities only known once the call runs."""
 
 
-_UNSEEN = _Unseen()
+UNSEEN = _Unseen()
 
 
 def service_call_view(call: dict[str, Any]) -> dict[str, Any]:
@@ -46,12 +46,12 @@ def service_call_view(call: dict[str, Any]) -> dict[str, Any]:
         or blocks.get("data", {}).keys() & _EXPANDED_KEYS
         or hides_what_it_holds(blocks.get("data"))
     ):
-        named.append(_UNSEEN)
+        named.append(UNSEEN)
     if not named:
         return call
     entity_id = named[0] if len(named) == 1 else named
     view = {**call, "entity_id": entity_id}
-    if _UNSEEN in named:
+    if UNSEEN in named:
         view |= {
             key: {**block, "entity_id": entity_id}
             for key, block in blocks.items()
@@ -73,7 +73,7 @@ def hides_what_it_holds(value: Any) -> bool:
     template, which text with a brace may be, in its place or as one of its keys."""
     if isinstance(value, dict):
         return any("{" in key for key in value)
-    return "{" in value if isinstance(value, str) else value is _UNSEEN
+    return "{" in value if isinstance(value, str) else value is UNSEEN
 
 
 def holds_unseen(values: Iterable[Any]) -> bool:

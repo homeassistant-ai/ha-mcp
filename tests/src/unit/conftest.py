@@ -152,6 +152,10 @@ def _unit_test_env(monkeypatch):
     yield
     get_data_dir.cache_clear()
     reset_global_settings()
+    # The component's bundled copy remembers its own data directory.
+    bundled = "custom_components.ha_mcp_tools._bundled.ha_mcp.utils.data_paths"
+    if (data_paths := sys.modules.get(bundled)) is not None:
+        data_paths.get_data_dir.cache_clear()
     # A test that ran an entry point leaves its server and settings mount behind.
     # Only the modules loaded now: a test may still have stand-ins in their place.
     for module, reset in (

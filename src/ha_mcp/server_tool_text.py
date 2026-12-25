@@ -353,7 +353,8 @@ LITE_DOCSTRINGS: dict[str, str] = {
     "ha_call_service": (
         "Call any Home Assistant service or WebSocket command: "
         "the catch-all escape hatch. Prefer a dedicated tool when one "
-        "covers the job (automations, scripts, scenes, apps, updates and "
+        "covers the job (everyday device control with ha_call_assist, "
+        "automations, scripts, scenes, apps, updates and "
         "repairs, integration log levels). Calls `<domain>.<service>` "
         "(e.g., light.turn_on, climate.set_temperature). Use "
         "ha_search to find entity IDs and ha_get_state "

@@ -50,10 +50,11 @@ logger = logging.getLogger(__name__)
 # the start of the whole pattern and ``.`` matches the separator, so upstream
 # it rejects a double underscore ANYWHERE in the entity id, object_id
 # included. Copied verbatim so this gate can never be stricter than HA's own
-# validator.
+# validator, nor looser: the policy gate (``policy/assist_calls.py``) takes a name
+# of this form as that one entity.
 _OBJECT_ID = r"(?!_)[\da-z_]+(?<!_)"
 _DOMAIN = r"(?!.+__)" + _OBJECT_ID
-_VALID_ENTITY_ID = re.compile(r"^" + _DOMAIN + r"\." + _OBJECT_ID + r"$")
+_VALID_ENTITY_ID = re.compile(r"^" + _DOMAIN + r"\." + _OBJECT_ID + r"\Z")
 
 # ``search/related`` item types that map onto a config-body bucket. Of the others,
 # the ones that are entities themselves (``group``, ``person``) are references

@@ -277,7 +277,7 @@ If an external server says the component is starting after a Home Assistant rest
 | `ha_write_file` *(beta)* | Write files to allowed directories |
 | `ha_delete_file` *(beta)* | Delete files from allowed directories |
 
-Template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. These five tools return an error with installation instructions if the component is missing.
+`ha_call_assist` and template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. These tools return an error with installation instructions if the component is missing.
 
 When the server runs as the HA-MCP app, `ha_manage_app` reaches another app's web UI through Ingress only with the component: Supervisor opens Ingress sessions for Home Assistant, not for apps. Without it, the call returns the installation hint; an app's own exposed port (`port`) still works.
 
