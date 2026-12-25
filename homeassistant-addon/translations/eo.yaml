@@ -148,22 +148,24 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikta plejbonaj-praktikoj reĝimo
     description: 'Strikta reĝimo: malhelpas la klienton uzi la ilon ĝis ĝi povas pruvi,
-      ke ĝi legis la plejbonajn praktikojn. Dum ŝaltita, la ses plejbonaj-praktikaj
-      skrib-iloj (aŭtomatigoj, skriptoj, scenoj, helpiloj, paneloj, kruda YAML) estas
-      blokitaj kaj redonas eraron direktante la klienton legi la plejbonajn-praktikajn
-      kapablojn per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon, kiun ĝi akiras
-      tie. Dum ŝaltita, la ilo ha_get_skill_guide estas ŝlosita ebligita — ĝi estas
-      la sola eldonanto de la agnoska ŝlosilo. Infano de la opcio „Aligi plejbonajn
-      praktikajn kapablojn ĉe skriboj” supre kaj inerta dum tiu gepatro estas malŝaltita.
-      Postulas restartigon por ekvalidi.'
+      ke ĝi legis la plej bonajn praktikojn. Dum ĉi tiu reĝimo estas ŝaltita, la kovritaj
+      iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, paneloj, kruda YAML, servaj
+      vokoj kaj assist-administrado, krom tiuj esceptitaj malsupre) estas blokitaj
+      kaj redonas eraron direktantan la klienton al legi la lertecon pri plej bonaj
+      praktikoj per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon akiritan tie.
+      Dum ĝi estas ŝaltita, la ilo ha_get_skill_guide estas ŝlosita kiel ebligita
+      — ĝi estas la sola eldonanto de la agnoska ŝlosilo. Ĉefido de la opcio "Aligi
+      plejbonajn praktikajn kapablojn ĉe skriboj" supre kaj senefika kiam tiu gepatro
+      estas malŝaltita. Postulas restartigon por ekvalidi.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Ŝlosilo de plej bonaj praktikoj por ĉiu ilo
+    description: Kiuj el la iloj kovritaj de la strikta reĝimo bezonas la agnoskan
+      ŝlosilon. Sur la agorda paĝo, malelektu ilon por lasi klientojn voki ĝin sen
+      la ŝlosilo. La opcio de la aplikaĵo (aldonaĵo) enhavas nur la esceptitajn ilojn,
+      kiel komo-dividitajn nomojn (ekz. ha_call_service); malplena signifas, ke ĉiu
+      kovrita ilo bezonas la ŝlosilon. ha_call_service kaj ha_manage_pipeline povas
+      ruliĝi kaj ŝanĝi aŭtomatigojn, do ilia esceptado donas al klientoj manieron
+      preterpasi la ŝlosilon ĉe la aliaj iloj.
   enable_auto_backup:
     name: Aŭtomataj sekurkopioj de redaktoj
     description: Konservi momentfoton de ento antaŭ ol ĉiu skriba aŭ foriga ilvoko

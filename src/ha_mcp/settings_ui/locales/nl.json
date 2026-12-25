@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Koppel best-practice vaardigheden aan schrijfbewerkingen",
     "features.enable_mandatory_bps.help": "Hoofdschakelaar voor de functie voor het leveren van vaardigheidsinhoud voor schrijftools (issue #1182). Wanneer ingeschakeld (standaard), koppelen de zes configuratie-schrijftools (automatiseringen, scripts, scènes, helpers, dashboards, ruwe YAML) de canonieke Home Assistant best-practice referentiebestanden onder `skill_content` bij elke succesvolle schrijfbewerking, plus automatisch ingebedde referentiesecties die worden genoemd in best-practice waarschuwingen. Elke tool exposeert ook een per-aanroep `MandatoryBPS`-parameter die de agent op 'false' kan zetten bij volgende aanroepen zodra deze de inhoud heeft. Wanneer deze hoofdschakelaar uit staat, wordt GEEN `skill_content` verzonden, ongeacht de per-aanroep parameter of BP-waarschuwingen. Aanbevolen AAN als eerste keuze; alleen uitschakelen voor modellen met zeer kleine contextvensters. Het uitschakelen hiervan kan de schijfnauwkeurigheid verminderen. Vereist een herstart om van kracht te worden.",
     "features.enable_strict_mandatory_bps.label": "Strikte best-practices modus",
-    "features.enable_strict_mandatory_bps.help": "Strikte modus: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat het de best practices heeft gelezen. Wanneer ingeschakeld, worden de zes best-practice schrijftools (automatiseringen, scripts, scènes, helpers, dashboards, ruwe YAML) geblokkeerd en retourneren ze een fout die de client instrueert om de best-practice vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld, is de ha_get_skill_guide tool vergrendeld ingeschakeld — het is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"[%key:features.enable_mandatory_bps.label%]\" hierboven en inactief zolang die ouder uitgeschakeld is. Vereist een herstart om van kracht te worden.",
+    "features.enable_strict_mandatory_bps.help": "Strikte modus: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat de best practices zijn gelezen. Wanneer ingeschakeld, worden de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime YAML, service-aanroepen en Assist-beheer, met uitzondering van de hieronder uitgeschakelde) geblokkeerd en geven ze een foutmelding terug die de client opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld, blijft de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"[%key:features.enable_mandatory_bps.label%]\" hierboven en inactief zolang die ouder is uitgeschakeld. Vereist een herstart om te worden toegepast.",
     "features.enable_beta_features.label": "Schakel bètafuncties in (hoofd)",
     "features.enable_beta_features.help": "⚠ GEVAAR — deze tools kunnen je Home Assistant installatie PERMANENT BESCHADIGEN. Ze schrijven naar je YAML-configuratie, je bestandssysteem, installeren aangepaste componenten, voeren willekeurige gesandboxte Python uit en bewerken tool-docstrings die de AI ziet. Er is geen garantie en geen ondersteuningsgarantie — je schakelt ze in op EIGEN RISICO. Maak een Home Assistant-back-up voordat je dit inschakelt, en schakel het nooit in productie in zonder een back-up. Hoofdschakelaar voor de experimentele sub-vlaggen hieronder; sub-vlaggen worden tijdens runtime genegeerd wanneer deze hoofdschakelaar uit staat, zelfs als ze expliciet op 'true' zijn ingesteld. Dezelfde schakelaar verschijnt ook in de webinstellingen-UI onder \"[%key:server.sections.beta%]\" — beide weergaven weerspiegelen elkaar na een herstart.",
     "features.enable_yaml_config_editing.label": "YAML-configuratie bewerken inschakelen (bèta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Uitgeschakeld. Schakel {setting} in — de schakelaar van de tool voor het bewerken van beleid staat op het tabblad [%key:tabs.policies%] — en herstart vervolgens de app (add-on).",
     "tools.notes.beta_disabled": "Bèta. Stel {setting} in in de configuratie van de dev-app (add-on) of de overeenkomstige omgevingsvariabele (zie docs/beta.md).",
     "tools.notes.env_pinned": "Vastgezet door {variable}. Maak de omgevingsvariabele ongedaan om hier te bewerken.",
-    "tools.notes.bps_locked": "Vergrendeld zolang de strikte best-practices modus is ingeschakeld. Schakel die instelling eerst uit om deze tool uit te schakelen.",
+    "tools.notes.bps_locked": "Vergrendeld terwijl de strikte best-practices-modus is ingeschakeld. Schakel die instelling eerst uit om deze tool uit te schakelen of te verbergen voor conversatie-agenten.",
     "tools.notes.mandatory_disabled_ignored": "Uitschakelverzoek genegeerd: deze tool is verplicht en blijft ingeschakeld.",
     "tools.notes.read_only_off": "Uit. Alleen-lezen modus is ingeschakeld; schrijftools zijn uitgeschakeld.",
     "tools.notes.read_only_partial": "Alleen-lezen modus: schrijfbewerkingen van deze tool zijn geblokkeerd; leesbewerkingen blijven beschikbaar.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-bestand dat wordt gebruikt om aangepaste tools te behouden na herstarts.",
     "advanced.extra_yaml_write_keys.label": "Extra YAML-schrijfsleutels",
     "advanced.extra_yaml_write_keys.help": "Extra sleutels op het topniveau die ha_config_set_yaml kan wegschrijven naast de ingebouwde, voor YAML-gerichte integraties op deze installatie (bijv. alert2). Voer één sleutel per regel in of scheid sleutels met komma's. Sleutels die de eigen vertrouwensgrens van Home Assistant herdefiniëren, kunnen nooit worden toegevoegd en worden genegeerd.",
+    "advanced.strict_bps_ungated_tools.label": "Best-practices-sleutel per tool",
+    "advanced.strict_bps_ungated_tools.help": "Welke van de door de strikte modus gedekte tools de bevestigingssleutel nodig hebben. Vink op de instellingenpagina een tool uit om clients deze te laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgeschakelde tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent dat elke gedekte tool de sleutel nodig heeft. ha_call_service en ha_manage_pipeline kunnen automatiseringen uitvoeren en wijzigen, dus door deze uit te schakelen geef je clients een manier om de sleutel te omzeilen voor de andere tools.",
     "advanced.redact_app_option_keys.label": "Extra te verbergen namen",
     "advanced.redact_app_option_keys.help": "Namen om te anonimiseren, gescheiden door komma's of nieuwe regels. Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld, voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token). Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van toepassing wanneer een antwoord het veld bevat binnen het eigen record van die entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand, wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven, haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen, die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl [%key:features.redact_secrets.label%] aan staat; de weigering van een dergelijke schrijfactie is van toepassing wanneer een veld op de lijst staat. Standaard leeg.",
     "advanced.sidecar_pin_port.label": "Instellingen UI sidecar-poort",
@@ -736,7 +738,8 @@
       "description": "Maak of werk een service-gebaseerde Home Assistant-entiteitsgroep bij via de group.set-service."
     },
     "ha_config_set_helper": {
-      "title": "Maak of Werk Helper bij"
+      "title": "Maak of Werk Helper bij",
+      "description": "Maak of werk Home Assistant-helpers bij: opslagtypen, elk helper-proces dat HA vermeldt, en configuratie-subvermeldingen."
     },
     "ha_config_set_label": {
       "title": "Maak of Werk Label bij",
@@ -811,7 +814,8 @@
       "description": "Haal AI-vriendelijk systeemoverzicht op met intelligente categorisatie."
     },
     "ha_get_state": {
-      "title": "Haal Entiteitsstatus op"
+      "title": "Haal Entiteitsstatus op",
+      "description": "Haal de huidige status, toestand en attributen op van een of meer entiteiten (lampen, schakelaars, sensoren, klimaat, rolluiken, sloten, ventilatoren, enz.)."
     },
     "ha_get_system_health": {
       "title": "Systeemstatus ophalen (incl. ZHA/Z-Wave/Thread/Matter-netwerken)",
@@ -866,7 +870,8 @@
       "description": "Beheer de recorder van Home Assistant, de langetermijnstatistieken en de bijbehorende logboeken."
     },
     "ha_manage_pipeline": {
-      "title": "Assist beheren"
+      "title": "Assist beheren",
+      "description": "Beheer Assist via de eigen WebSocket-commando's en -services van de integraties, en roep de tools aan van de LLM-API's die zijn geregistreerd in Home Assistant: pijplijnen, conversatie-agenten, spraakengines, satellieten, timerlijsten en de tools die integraties aan assistenten geven."
     },
     "ha_manage_radio": {
       "title": "Radio's Beheren (Z-Wave / Zigbee / Matter / Thread)",
@@ -881,7 +886,8 @@
       "description": "Beheer Home Assistant frontend thema's."
     },
     "ha_manage_updates": {
-      "title": "Updates Beheren"
+      "title": "Updates Beheren",
+      "description": "Beheer Home Assistant-updates (lijst, ophalen, vernieuwen, installeren, overslaan, clear_skipped, set_channel) en Reparaties-problemen (negeren, niet negeren, oplossen)."
     },
     "ha_read_file": {
       "title": "Bestand Lezen",
@@ -924,7 +930,8 @@
       "description": "Voer een herstart van Home Assistant uit."
     },
     "ha_search": {
-      "title": "Zoeken"
+      "title": "Zoeken",
+      "description": "Zoek naar entiteiten (lampen, sensoren, schakelaars, klimaat, enz.) op naam, domein of gebied — EN in configuraties van automatiseringen/scripts/scènes/helpers/dashboards — in één aanroep."
     },
     "ha_set_area_or_floor": {
       "title": "Ruimtes of verdiepingen aanmaken, bijwerken of herordenen",

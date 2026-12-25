@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Yazma zamanı ən yaxşı təcrübələr üzrə bacarıq təlimatlarını əlavə et",
     "features.enable_mandatory_bps.help": "Yazma alətlərinin bacarıq məzmunu təqdim etməsi funksiyası üçün əsas seçim (problem #1182). Aktiv olduqda (standart vəziyyət) altı konfiqurasiya yazma aləti (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarə panelləri, xam YAML) hər uğurlu yazmada Home Assistant üzrə ən yaxşı təcrübələrin əsas istinad fayllarını `skill_content` daxilində əlavə edir, həmçinin ən yaxşı təcrübə xəbərdarlıqlarında istinad edilən bölmələri avtomatik daxil edir. Hər alət həmçinin hər çağırış üçün `MandatoryBPS` parametri təqdim edir; agent məzmunu əldə etdikdən sonra sonrakı çağırışlarda bunu false edə bilər. Bu əsas seçim deaktiv olduqda çağırış parametrindən və ya BP xəbərdarlıqlarından asılı olmayaraq HEÇ BİR skill_content göndərilmir. İlk seçim kimi aktiv saxlanması tövsiyə olunur; yalnız çox kiçik kontekst pəncərələri olan modellər üçün söndürün. Bunun söndürülməsi yazma dəqiqliyini azalda bilər. Qüvvəyə minməsi üçün yenidən başlatma tələb olunur.",
     "features.enable_strict_mandatory_bps.label": "Ən yaxşı təcrübələrə ciddi riayət rejimi",
-    "features.enable_strict_mandatory_bps.help": "Ciddi rejim: müştəri ən yaxşı təcrübələri oxuduğunu sübut edənədək onun alətdən istifadəsinə mane olur. Aktiv olduqda ən yaxşı təcrübələrə əsaslanan altı yazma aləti (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarə panelləri, xam YAML) bloklanır və müştərini ha_get_skill_guide vasitəsilə ən yaxşı təcrübələr üzrə bacarıq təlimatını oxumağa və oradan aldığı təsdiq açarını geri ötürməyə yönəldən xəta qaytarır. Aktiv olduqda ha_get_skill_guide aləti aktiv vəziyyətdə kilidlənir — təsdiq açarını yalnız o təqdim edir. Yuxarıdakı \"[%key:features.enable_mandatory_bps.label%]\" seçiminə tabedir və həmin seçim deaktiv olduqda təsirsizdir. Qüvvəyə minməsi üçün yenidən başlatma tələb olunur.",
+    "features.enable_strict_mandatory_bps.help": "Strict rejim: klient ən yaxşı təcrübələri oxuduğunu sübut edənə qədər onun alətdən istifadəsinin qarşısını alır. Aktiv olduqda, əhatə etdiyi alətlər (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarəetmə panelləri, xam YAML, xidmət çağırışları və Assist idarəetməsi, aşağıda istisna edilənlər istisna olmaqla) bloklanır və klienta ha_get_skill_guide vasitəsilə best-practices bacarığını oxumağı və orada əldə etdiyi təsdiq açarını geri göndərməyi tapşıran xəta qaytarır. Aktiv olduqda, ha_get_skill_guide aləti kilidlənərək aktivləşdirilir — o, təsdiq açarının yeganə təminatçısıdır. Yuxarıdakı \"[%key:features.enable_mandatory_bps.label%]\" seçiminin alt elementidir və həmin valideyn söndürüldükdə qeyri-aktivdir. Qüvvəyə minməsi üçün yenidən başladıl tələb olunur.",
     "features.enable_beta_features.label": "Beta funksiyaları aktivləşdir (əsas seçim)",
     "features.enable_beta_features.help": "⚠ TƏHLÜKƏ — bu alətlər Home Assistant qurulumunuza BƏRPAOLUNMAZ ZƏRƏR VURA BİLƏR. Onlar YAML konfiqurasiyanıza və fayl sisteminizə yazır, fərdi komponentlər quraşdırır, təcrid olunmuş mühitdə ixtiyari Python kodunu işə salır və AI-nin gördüyü alət sənədləşmə mətnlərini redaktə edir. Heç bir zəmanət və dəstək təminatı yoxdur — onları aktivləşdirməyin RİSKİNİ ÖZÜNÜZ DAŞIYIRSINIZ. Bunu aktivləşdirməzdən əvvəl Home Assistant-ın ehtiyat nüsxəsini yaradın və ehtiyat nüsxə olmadan işlək sistemdə heç vaxt aktivləşdirməyin. Aşağıdakı sınaq alt seçimləri üçün əsas idarəetmə seçimidir; bu əsas seçim deaktiv olduqda, alt seçimlər açıq şəkildə true dəyərinə təyin edilsə belə, icra zamanı nəzərə alınmır. Eyni seçim veb parametrlər interfeysində də \"[%key:server.sections.beta%]\" altında göstərilir — yenidən başlatmada hər iki interfeys digərinin vəziyyətini əks etdirir.",
     "features.enable_yaml_config_editing.label": "YAML konfiqurasiyasının redaktəsini aktivləşdir (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Deaktivdir. {setting} parametrini aktivləşdirin — siyasəti redaktə edən alətin seçimi [%key:tabs.policies%] bölməsindədir — sonra tətbiqi (əlavəni) yenidən başladın.",
     "tools.notes.beta_disabled": "Beta. {setting} parametrini tərtibat tətbiqinin (əlavəsinin) konfiqurasiyasında və ya uyğun mühit dəyişənində təyin edin (docs/beta.md faylına baxın).",
     "tools.notes.env_pinned": "{variable} dəyişəni ilə sancaqlanıb. Burada redaktə etmək üçün mühit dəyişənini ləğv edin.",
-    "tools.notes.bps_locked": "Ən yaxşı təcrübələrə ciddi riayət rejimi aktiv olduğu müddətdə kilidlənib. Bu aləti söndürmək üçün əvvəlcə həmin parametri söndürün.",
+    "tools.notes.bps_locked": "Strict best-practices rejimi aktiv olarkən kilidlənib. Bu aləti söndürmək və ya söhbət agentlərindən gizlətmək üçün əvvəlcə həmin ayarı söndürün.",
     "tools.notes.mandatory_disabled_ignored": "Deaktivetmə sorğusu nəzərə alınmadı: bu alət məcburidir və aktiv olaraq qalır.",
     "tools.notes.read_only_off": "Deaktivdir. Yalnız oxuma rejimi aktivdir; yazma alətləri deaktivdir.",
     "tools.notes.read_only_partial": "Yalnız oxuma rejimi: bu alətin yazma əməliyyatları bloklanıb; oxuma əməliyyatları istifadəyə açıq qalır.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Fərdi alətləri yenidən başladılmalar arasında saxlamaq üçün istifadə olunan JSON faylı.",
     "advanced.extra_yaml_write_keys.label": "Yazmağa icazə verilən əlavə YAML açarları",
     "advanced.extra_yaml_write_keys.help": "Bu quraşdırmada YAML-first inteqrasiyaları üçün (məsələn, alert2) daxili açarlardan əlavə ha_config_set_yaml tərəfindən yazıla bilən əlavə əsas səviyyəli açarlar. Hər sətirə bir açar daxil edin və ya açarları vergüllə ayırın. Home Assistant-ın öz etibar sərhədini yenidən müəyyən edən açarlar heç vaxt əlavə edilə bilməz və nəzərə alınmır.",
+    "advanced.strict_bps_ungated_tools.label": "Hər alət üçün best-practices açarı",
+    "advanced.strict_bps_ungated_tools.help": "Strict rejiminin əhatə etdiyi alətlərdən hansıların təsdiq açarına ehtiyacı var. Parametrlər səhifəsində klientlərin açarsız zəng etməsinə icazə vermək üçün alətdəki işarəni ləğv edin. Tətbiq (add-on) seçimi vergüllə ayrılmış adlar olaraq yalnız çıxarılan alətləri saxlayır (məs. ha_call_service); boş buraxılması hər bir əhatə olunan alətin açara ehtiyacı olduğunu bildirir. ha_call_service və ha_manage_pipeline işləyə və avtomatlaşdırmaları dəyişə bilər, ona görə də onların çıxarılması klientlərə digər alətlərdə açardan yan keçmək yolu verir.",
     "advanced.redact_app_option_keys.label": "Gizlədiləcək əlavə adlar",
     "advanced.redact_app_option_keys.help": "Vergü ilə və ya yeni sətirlərlə ayrılmış gizlədiləcək adlar. Ad sxemi məxfi məlumatı düz mətn kimi saxlayan tətbiqlər (məsələn, backup_password) üçün şifrə sahəsi kimi gizlədiləcək tətbiq (add-on) seçimidir və həmçinin hər hansı alət cavabının sahəsidir (məsələn, access_token). Yalnız tətbiq seçimləri üçün app:name, bir tətbiq üçün app_slug:name və ya bir obyekt üçün entity_id:name (məsələn, camera.front_door:access_token) yazın: bu, cavab sahəni həmin obyektin öz qeydi daxilində saxladıqda tətbiq olunur və onu başqa formada saxlayan cavab onu olduğu kimi saxlayır. Yalnız sadalanan sahə əvəz olunur: kameranın entity_picture-indəki token kimi başqa sahədəki eyni dəyər həmin sahə də sadalanmasa, oxunaqlı qalır. YAML faylının məzmunu kimi mətn daxilindəki sahə uyğunlaşdırılmır. Siyahıda sahə adlandırıldığı müddətcə, gizlətmə markerini geri göndərən yazılmadan imtina edilir, ona görə də gizlədilmiş dəyər heç vaxt real dəyərin üzərinə yazılmır; sahəni yazmaq üçün onu siyahıdan çıxarın və yenidən oxuyun. Seçimlər qrupunun adlandırılması onda olan hər seçimi əhatə edir. Bu siyahı yalnız burada söndürülə bilməyən daxil edilmiş gizlətmələrə əlavə olunur. Yalnız [%key:features.redact_secrets.label%] aktiv olduqda gizlədir; belə yazılmadan imtina sahə siyahıya alındıqda tətbiq olunur. Defolt olaraq boştur.",
     "advanced.sidecar_pin_port.label": "Parametrlər interfeysinin köməkçi proses portu",
@@ -767,7 +769,8 @@
       "description": "group.set xidməti vasitəsilə xidmətə əsaslanan Home Assistant obyekt qrupu yaradın və ya yeniləyin."
     },
     "ha_config_set_helper": {
-      "title": "Köməkçi yarat və ya yenilə"
+      "title": "Köməkçi yarat və ya yenilə",
+      "description": "Home Assistant köməkçiləri yaradın və ya yeniləyin: saxlanc növləri, HA-nın sadaladığı hər bir köməkçi axını və konfiqurasiya alt elementləri."
     },
     "ha_config_set_label": {
       "title": "Etiket yarat və ya yenilə",
@@ -898,7 +901,8 @@
       "description": "Home Assistant-ın recorder-ini, onun uzunmüddətli statistikasını və jurnallarını idarə edin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist-i İdarə Edin"
+      "title": "Assist-i İdarə Edin",
+      "description": "Assist-i inteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə idarə edin və Home Assistant-da qeydiyyatdan keçmiş LLM API-lərinin alətlərini çağırın: konveyerlər, söhbət agentləri, nitq mühərrikləri, peyklər, taymer siyahıları və inteqrasiyaların köməkçilərə verdiyi alətlər."
     },
     "ha_manage_radio": {
       "title": "Radio qurğularını idarə et (Z-Wave / Zigbee / Matter / Thread)",
@@ -913,7 +917,8 @@
       "description": "Home Assistant interfeys temalarını idarə edin."
     },
     "ha_manage_updates": {
-      "title": "Yeniləmələri idarə et"
+      "title": "Yeniləmələri idarə et",
+      "description": "Home Assistant yeniləmələrini idarə edin (siyahıya alın, əldə edin, yeniləyin, quraşdırın, ötürün, clear_skipped, set_channel) və Təmir (Repairs) problemlərini həll edin (ignore, unignore, fix)."
     },
     "ha_read_file": {
       "title": "Faylı oxu",
@@ -956,7 +961,8 @@
       "description": "Home Assistant-ın yenidən başladılmasını icra edin."
     },
     "ha_search": {
-      "title": "Axtarış"
+      "title": "Axtarış",
+      "description": "Obyektləri (işıqlar, sensorlar, açarlar, iqlim və s.) ad, domen və ya sahə üzrə — HƏMÇİNİN avtomatlaşdırma/skript/səhnə/köməkçi/idarəetmə paneli konfiqurasiyaları daxilində — tək zənglə axtarın."
     },
     "ha_set_area_or_floor": {
       "title": "Zonaları və ya Mərtəbələri Yaradın, Yeniləyin və ya Yenidən Sıralayın",

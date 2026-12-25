@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Připojit dovednosti osvědčených postupů při zápisu",
     "features.enable_mandatory_bps.help": "Hlavní přepínač pro funkci doručování obsahu dovedností nástrojů pro zápis (problém #1182). Pokud je povoleno (výchozí), šest konfiguračních nástrojů pro zápis (automatizace, skripty, scény, pomocníci, řídicí panely, čistý YAML) připojí kanonické referenční soubory osvědčených postupů Home Assistant pod `skill_content` při každém úspěšném zápisu, plus automaticky vloží jakékoli referenční sekce citované varováními o osvědčených postupech. Každý nástroj také zpřístupňuje parametr `MandatoryBPS` pro každé volání, který může agent nastavit na false při následných voláních, jakmile má obsah. Když je tento hlavní přepínač vypnutý, ŽÁDNÝ `skill_content` není odeslán bez ohledu na parametr pro každé volání nebo varování BP. Doporučeno ZAPNUTO jako první volba; vypněte pouze pro modely s velmi malými kontextovými okny. Vypnutí této funkce může snížit přesnost zápisu. Vyžaduje restart, aby se projevilo.",
     "features.enable_strict_mandatory_bps.label": "Přísný režim osvědčených postupů",
-    "features.enable_strict_mandatory_bps.help": "Přísný režim: zabraňuje klientovi používat nástroj, dokud neprokáže, že si přečetl osvědčené postupy. Pokud je zapnuto, šest nástrojů pro zápis osvědčených postupů (automatizace, skripty, scény, pomocníci, řídicí panely, čistý YAML) je blokováno a vrátí chybu, která klientovi nařídí přečíst si dovednost osvědčených postupů pomocí ha_get_skill_guide a vrátit potvrzovací klíč, který tam získá. Pokud je zapnuto, nástroj ha_get_skill_guide je uzamčen jako povolený — je jediným vydavatelem potvrzovacího klíče. Je podřízeno výše uvedené možnosti „[%key:features.enable_mandatory_bps.label%]“ a je neaktivní, pokud je tato nadřazená možnost vypnuta. Vyžaduje restart, aby se projevilo.",
+    "features.enable_strict_mandatory_bps.help": "Strict mód: zabrání klientovi používat nástroj, dokud neprokáže, že si přečetl osvědčené postupy. Když je zapnutý, nástroje, které pokrývá (automatizace, skripty, scény, pomocníci, nástěnky, surové YAML, volání služeb a správa Assist, kromě těch vyjmenovaných níže), jsou zablokovány a vrací chybu instruující klienta, aby si přečetl návod na osvědčené postupy pomocí ha_get_skill_guide a předal zpět potvrzovací klíč, který tam získá. Během zapnutí je nástroj ha_get_skill_guide uzamčen jako povolený – je jediným poskytovatelem potvrzovacího klíče. Podřízená položka volby \"[%key:features.enable_mandatory_bps.label%]\" výše a neaktivní, pokud je nadřazená položka vypnutá. Aby se projevila, vyžaduje restart.",
     "features.enable_beta_features.label": "Povolit beta funkce (hlavní)",
     "features.enable_beta_features.help": "⚠ NEBEZPEČÍ — tyto nástroje mohou TRVALE POŠKODIT vaši instalaci Home Assistant. Zapisují do vaší YAML konfigurace, vašeho souborového systému, instalují vlastní komponenty, spouštějí libovolný Python v sandboxu a upravují docstringy nástrojů, které AI vidí. Neexistuje žádná záruka ani garance podpory — povolujete je na VLASTNÍ RIZIKO. Před zapnutím si vytvořte zálohu Home Assistant a nikdy je nepovolujte v produkčním prostředí bez ní. Hlavní přepínač pro experimentální pod-příznaky níže; pod-příznaky jsou za běhu ignorovány, pokud je tento hlavní přepínač vypnutý, i když jsou explicitně nastaveny na true. Stejný přepínač je také zobrazen v uživatelském rozhraní webového nastavení pod „[%key:server.sections.beta%]“ — obě rozhraní se po restartu vzájemně synchronizují.",
     "features.enable_yaml_config_editing.label": "Povolit úpravy YAML konfigurace (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Zakázáno. Zapněte {setting} – přepínač nástroje pro úpravu pravidel se nachází na kartě [%key:tabs.policies%] – a poté restartujte aplikaci (doplněk).",
     "tools.notes.beta_disabled": "Beta. Nastavte {setting} v konfiguraci vývojové aplikace (doplňku) nebo odpovídající proměnné prostředí (viz docs/beta.md).",
     "tools.notes.env_pinned": "Připnuto proměnnou {variable}. Zrušte nastavení proměnné prostředí pro úpravu zde.",
-    "tools.notes.bps_locked": "Uzamčeno, když je zapnut režim přísných osvědčených postupů. Nejprve vypněte toto nastavení, abyste tento nástroj zakázali.",
+    "tools.notes.bps_locked": "Uzamčeno, když je zapnutý přísný mód osvědčených postupů. Chcete-li tento nástroj zakázat nebo jej skrýt před konverzačními agenty, nejprve toto nastavení vypněte.",
     "tools.notes.mandatory_disabled_ignored": "Požadavek na zakázání byl ignorován: tento nástroj je povinný a zůstává zapnutý.",
     "tools.notes.read_only_off": "Vypnuto. Režim pouze pro čtení je zapnut; nástroje pro zápis jsou zakázány.",
     "tools.notes.read_only_partial": "Režim pouze pro čtení: operace zápisu tohoto nástroje jsou blokovány; operace čtení zůstávají dostupné.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Soubor JSON používaný k uchování vlastních nástrojů napříč restarty.",
     "advanced.extra_yaml_write_keys.label": "Další klíče pro zápis YAML",
     "advanced.extra_yaml_write_keys.help": "Další klíče nejvyšší úrovně, které může ha_config_set_yaml zapisovat kromě vestavěných, pro integrace konfigurované primárně přes YAML na této instalaci (např. alert2). Zadejte jeden klíč na řádek nebo oddělte klíče čárkami. Klíče, které mění vlastní hranici důvěry Home Assistant, nelze nikdy přidat a budou ignorovány.",
+    "advanced.strict_bps_ungated_tools.label": "Klíč osvědčených postupů podle nástroje",
+    "advanced.strict_bps_ungated_tools.help": "Které z nástrojů pokrytých přísným módem vyžadují potvrzovací klíč. Na stránce nastavení zrušte zaškrtnutí nástroje, abyste klientům umožnili jej volat bez klíče. Možnost aplikace (doplňku) obsahuje pouze vyjmuté nástroje jako názvy oddělené čárkami (např. ha_call_service); prázdná hodnota znamená klíč vyžaduje každý pokrytý nástroj. ha_call_service a ha_manage_pipeline mohou spouštět a měnit automatizace, takže jejich vyjmutí dává klientům způsob, jak obejít klíč u ostatních nástrojů.",
     "advanced.redact_app_option_keys.label": "Další názvy k utajení",
     "advanced.redact_app_option_keys.help": "Názvy k utajení oddělené čárkami nebo novými řádky. Název je možnost doplňku (add-on), která se má skrýt jako pole hesla, pro doplňky, jejichž schéma ukládá tajný údaj jako prostý text (například backup_password), a také pole jakékoli odpovědi nástroje (například access_token). Napište app:name pouze pro možnosti doplňků, app_slug:name pro jeden doplněk nebo entity_id:name (například camera.front_door:access_token) pro jednu entitu: to platí tam, kde odpověď obsahuje pole uvnitř záznamu dané entitě, přičemž odpověď, která jej obsahuje v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná hodnota v jiném poli, jako je token v entity_picture kamery, zůstává čitelná, pokud toto pole není také uvedeno. Pole uvnitř textu, jako je obsah souboru YAML, se neshoduje. Dokud seznam uvádí pole, zápis, který odešle zpět značku utajení, je odmítnut, takže utajená hodnota se nikdy neuloží přes skutečnou; chcete-li pole napsat, odeberte jej ze seznamu a přečtěte jej znovu. Pojmenování skupiny možností pokrývá každou možnost v ní. Tento seznam pouze doplňuje vestavěná utajení, která zde nelze vypnout. Skrývá pouze tehdy, když je zapnuto [%key:features.redact_secrets.label%]; odmítnutí takového zápisu platí vždy, když je pole uvedeno. Ve výchozím nastavení prázdné.",
     "advanced.sidecar_pin_port.label": "Port sidecaru uživatelského rozhraní nastavení",
@@ -736,7 +738,8 @@
       "description": "Vytvořit nebo aktualizovat skupinu entit Home Assistant založenou na službě pomocí služby group.set."
     },
     "ha_config_set_helper": {
-      "title": "Vytvořit nebo aktualizovat pomocníka"
+      "title": "Vytvořit nebo aktualizovat pomocníka",
+      "description": "Vytvořte nebo aktualizujte pomocníky Home Assistant: typy úložišť, všechny postupy pomocníků, které HA vypisuje, a podpoložky konfigurace."
     },
     "ha_config_set_label": {
       "title": "Vytvořit nebo aktualizovat štítek",
@@ -811,7 +814,8 @@
       "description": "Získat přehled systému přátelský k AI s inteligentní kategorizací."
     },
     "ha_get_state": {
-      "title": "Získat stav entity"
+      "title": "Získat stav entity",
+      "description": "Získejte aktuální stav a atributy jedné nebo více entit (světla, spínače, senzory, klimatizace, rolety, zámky, ventilátory atd.)."
     },
     "ha_get_system_health": {
       "title": "Získat stav systému (vč. sítí ZHA / Z-Wave / Thread / Matter)",
@@ -866,7 +870,8 @@
       "description": "Spravovat záznamník v Home Assistant, jeho dlouhodobé statistiky a protokoly."
     },
     "ha_manage_pipeline": {
-      "title": "Správa Assist"
+      "title": "Správa Assist",
+      "description": "Spravujte Assist prostřednictvím vlastních příkazů WebSocket a služeb jeho integrací a volejte nástroje LLM API zaregistrované v Home Assistant: pipeliny, konverzační agenty, hlasové generátory, satelity, seznamy časovačů a nástroje, které integrace dávají asistentům."
     },
     "ha_manage_radio": {
       "title": "Spravovat rádia (Z-Wave / Zigbee / Matter / Thread)",
@@ -881,7 +886,8 @@
       "description": "Spravovat témata frontend Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Spravovat aktualizace"
+      "title": "Spravovat aktualizace",
+      "description": "Spravovat aktualizace Home Assistant (seznam, zjištění, obnovení, instalace, přeskočení, clear_skipped, set_channel) a problémy Repairs (ignorovat, zrušit ignorování, opravit)."
     },
     "ha_read_file": {
       "title": "Číst soubor",
@@ -924,7 +930,8 @@
       "description": "Provede restart Home Assistant."
     },
     "ha_search": {
-      "title": "Hledat"
+      "title": "Hledat",
+      "description": "Vyhledávejte entity (světla, senzory, spínače, klimatizace atd.) podle názvu, domény nebo oblasti – A UVNITŘ konfigurací automatizací / skriptů / scén / pomocníků / nástěnek – v jednom volání."
     },
     "ha_set_area_or_floor": {
       "title": "Vytvořit, aktualizovat nebo změnit uspořádání oblastí nebo pater",

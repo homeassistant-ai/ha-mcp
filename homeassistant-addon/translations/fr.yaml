@@ -166,22 +166,25 @@ configuration:
     name: Mode strict de bonnes pratiques
     description: 'Mode strict : empêche le client d''utiliser l''outil jusqu''à ce
       qu''il puisse prouver qu''il a lu les bonnes pratiques. Lorsqu''il est activé,
-      les six outils d''écriture de bonnes pratiques (automatisations, scripts, scènes,
-      assistants, tableaux de bord, YAML brut) sont bloqués et renvoient une erreur
-      dirigeant le client vers la compétence de bonnes pratiques via ha_get_skill_guide
-      et lui demandant de renvoyer la clé d''accusé de réception obtenue. Lorsqu''il
-      est activé, l''outil ha_get_skill_guide est verrouillé activé — il est le seul
-      éditeur de la clé d''accusé de réception. Enfant de l''option « Attacher les
-      compétences de bonnes pratiques aux écritures » ci-dessus et inerte lorsque
-      ce parent est désactivé. Nécessite un redémarrage pour prendre effet.'
+      les outils qu''il couvre (automatisations, scripts, scènes, assistants, tableaux
+      de bord, YAML brut, appels de service et gestion d''Assist, à l''exception de
+      ceux exclus ci-dessous) sont bloqués et renvoient une erreur indiquant au client
+      de lire la compétence des bonnes pratiques via ha_get_skill_guide et de renvoyer
+      la clé d''accusé de réception obtenue. Lorsqu''il est activé, l''outil ha_get_skill_guide
+      est verrouillé et activé — c''est le seul émetteur de la clé d''accusé de réception.
+      Enfant de l''option "Attacher les compétences de bonnes pratiques aux écritures"
+      ci-dessus et inactif tant que ce parent est désactivé. Nécessite un redémarrage
+      pour prendre effet.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Clé de bonnes pratiques par outil
+    description: Quels sont les outils couverts par le mode strict qui nécessitent
+      la clé d'accusé de réception. Sur la page des paramètres, décochez un outil
+      pour permettre aux clients de l'appeler sans la clé. L'option de l'application
+      (add-on) ne contient que les outils exclus, sous forme de noms séparés par des
+      virgules (par ex. ha_call_service) ; un champ vide signifie que chaque outil
+      couvert nécessite la clé. ha_call_service et ha_manage_pipeline peuvent s'exécuter
+      et modifier des automatisations, de sorte que les exclure donne aux clients
+      un moyen de contourner la clé sur les autres outils.
   enable_auto_backup:
     name: Sauvegardes automatiques des modifications
     description: Enregistre un instantané d'une entité avant que chaque appel d'outil

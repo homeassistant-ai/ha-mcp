@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Best-Practice-Skills bei Schreibvorgängen anhängen",
     "features.enable_mandatory_bps.help": "Hauptschalter für die Funktion zur Bereitstellung von Schreib-Tool-Skill-Inhalten (Issue #1182). Wenn aktiviert (Standard), fügen die sechs Konfigurations-Schreibtools (Automatisierungen, Skripte, Szenen, Helfer, Dashboards, rohes YAML) die kanonischen Home-Assistant-Best-Practice-Referenzdateien unter skill_content bei jedem erfolgreichen Schreibvorgang an, plus automatisches Einbetten aller Referenzabschnitte, die von Best-Practice-Warnungen zitiert werden. Jedes Tool stellt auch einen per-Aufruf-Parameter MandatoryBPS zur Verfügung, den der Agent bei nachfolgenden Aufrufen auf false setzen kann, sobald er den Inhalt hat. Wenn dieser Hauptschalter ausgeschaltet ist, wird KEIN skill_content ausgegeben, unabhängig vom per-Aufruf-Parameter oder BP-Warnungen. Empfohlen EIN als erste Wahl; deaktiviere nur für Modelle mit sehr kleinen Kontextfenstern. Das Ausschalten davon kann die Schreibgenauigkeit beeinträchtigen. Erfordert Neustart, um wirksam zu werden.",
     "features.enable_strict_mandatory_bps.label": "Strikter Best-Practices-Modus",
-    "features.enable_strict_mandatory_bps.help": "Strikter Modus: verhindert, dass der Client das Tool verwendet, bis er nachweisen kann, dass er die Best Practices gelesen hat. Während er eingeschaltet ist, werden die sechs Best-Practice-Schreibtools (Automatisierungen, Skripte, Szenen, Helfer, Dashboards, rohes YAML) blockiert und geben einen Fehler zurück, der den Client anweist, das Best-Practices-Skill über ha_get_skill_guide zu lesen und den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während er eingeschaltet ist, ist das ha_get_skill_guide-Tool gesperrt aktiviert – es ist der einzige Herausgeber des Bestätigungsschlüssels. Kind der Option [%key:features.enable_mandatory_bps.label%] oben und inert, während dieser Elternteil ausgeschaltet ist. Erfordert Neustart, um wirksam zu werden.",
+    "features.enable_strict_mandatory_bps.help": "Strikter Modus: Verhindert, dass der Client das Tool verwendet, bis er nachweisen kann, dass er die Best Practices gelesen hat. Solange dieser Modus aktiv ist, sind die abgedeckten Tools (Automatisierungen, Skripte, Szenen, Helfer, Dashboards, rohes YAML, Dienstaufrufe und Assist-Verwaltung, mit Ausnahme der unten ausgenommenen) gesperrt und geben einen Fehler zurück, der den Client auffordert, die Best-Practice-Fähigkeit über ha_get_skill_guide zu lesen und den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während dieser Modus aktiv ist, ist das Tool ha_get_skill_guide dauerhaft aktiviert – es ist der einzige Aussteller des Bestätigungsschlüssels. Untergeordnetes Element der Option \"[%key:features.enable_mandatory_bps.label%]\" oben und wirkungslos, solange diese übergeordnete Option deaktiviert ist. Erfordert einen Neustart, um wirksam zu werden.",
     "features.enable_beta_features.label": "Beta-Funktionen aktivieren (Master)",
     "features.enable_beta_features.help": "⚠ GEFAHR — diese Tools können deine Home Assistant-Installation DAUERHAFT BESCHÄDIGEN. Sie schreiben in deine YAML-Konfiguration, dein Dateisystem, installieren benutzerdefinierte Komponenten, führen beliebigen sandboxed Python-Code aus und bearbeiten Tool-Docstrings, die die KI sieht. Es gibt keine Garantie und keine Support-Zusage — du aktivierst sie auf EIGENES RISIKO. Erstelle ein Home Assistant-Backup, bevor du dies aktivierst, und aktiviere es niemals in der Produktion ohne eines. Hauptschalter für die experimentellen Unter-Flags unten; Unter-Flags werden zur Laufzeit ignoriert, solange dieser Hauptschalter ausgeschaltet ist, selbst wenn sie explizit auf true gesetzt sind. Derselbe Schalter wird auch in der Web-Einstellungen-UI unter \"[%key:server.sections.beta%]\" angezeigt — beide Oberflächen spiegeln sich beim Neustart wider.",
     "features.enable_yaml_config_editing.label": "YAML-Konfigurations-Bearbeitung aktivieren (Beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Deaktiviert. Aktiviere {setting} — der Umschalter des Tools zur Richtlinienbearbeitung befindet sich auf dem Tab [%key:tabs.policies%] — und starte dann die App (Add-on) neu.",
     "tools.notes.beta_disabled": "Beta. Setze {setting} in der Dev-App-Konfiguration (Add-on) oder der entsprechenden Umgebungsvariable (siehe docs/beta.md).",
     "tools.notes.env_pinned": "Angeheftet durch {variable}. Hebe die Umgebungsvariable auf, um hier zu bearbeiten.",
-    "tools.notes.bps_locked": "Gesperrt, während der strikte Best-Practices-Modus eingeschaltet ist. Schalte diese Einstellung zuerst aus, um dieses Tool zu deaktivieren.",
+    "tools.notes.bps_locked": "Gesperrt, während der strikte Best-Practices-Modus aktiv ist. Deaktiviere diese Einstellung zuerst, um dieses Tool zu deaktivieren oder vor Konversations-Agenten zu verbergen.",
     "tools.notes.mandatory_disabled_ignored": "Deaktivierungsanfrage ignoriert: Dieses Tool ist obligatorisch und bleibt aktiviert.",
     "tools.notes.read_only_off": "Aus. Nur-Lese-Modus ist eingeschaltet; Schreibtools sind deaktiviert.",
     "tools.notes.read_only_partial": "Nur-Lese-Modus: Schreiboperationen dieses Tools sind blockiert; Leseoperationen bleiben verfügbar.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-Datei zum Speichern von benutzerdefinierten Tools über Neustarts hinweg.",
     "advanced.extra_yaml_write_keys.label": "Zusätzliche YAML-Schreib-Keys",
     "advanced.extra_yaml_write_keys.help": "Zusätzliche Root-Schlüssel, die ha_config_set_yaml zusätzlich zu den integrierten für YAML-First-Integrationen auf dieser Installation schreiben darf (z. B. alert2). Gib einen Schlüssel pro Zeile ein oder trenne Schlüssel durch Kommas. Schlüssel, die Home Assistants eigene Vertrauensgrenze neu definieren, können niemals hinzugefügt werden und werden ignoriert.",
+    "advanced.strict_bps_ungated_tools.label": "Best-Practices-Schlüssel pro Tool",
+    "advanced.strict_bps_ungated_tools.help": "Welche der vom strikten Modus abgedeckten Tools den Bestätigungsschlüssel benötigen. Deaktiviere auf der Einstellungsseite ein Tool, damit Clients es ohne den Schlüssel aufrufen können. Die App-Option (Add-on) enthält nur die herausgenommenen Tools als kommagetrennte Namen (z. B. ha_call_service); leer bedeutet, dass jedes abgedeckte Tool den Schlüssel benötigt. ha_call_service und ha_manage_pipeline können Automatisierungen ausführen und ändern, sodass das Herausnehmen Clients einen Weg um den Schlüssel bei den anderen Tools eröffnet.",
     "advanced.redact_app_option_keys.label": "Zusätzliche Namen zum Bereinigen",
     "advanced.redact_app_option_keys.help": "Namen zum Bereinigen, getrennt durch Kommas oder neue Zeilen. Ein Name ist eine Add-On-Option, die wie ein Passwortfeld bereinigt werden soll (bei Add-Ons, deren Schema ein Geheimnis als Klartext speichert, zum Beispiel backup_password), sowie ein Feld jeder Tool-Antwort (zum Beispiel access_token). Schreibe app:name nur für Add-On-Optionen, app_slug:name für ein Add-On oder entity_id:name (zum Beispiel camera.front_door:access_token) für eine Entität: Dies gilt dort, wo eine Antwort das Feld innerhalb des Datensatzes dieser Entität enthält; eine Antwort, die es in einer anderen Form enthält, behält es. Nur das aufgeführte Feld wird ersetzt: derselbe Wert in einem anderen Feld, wie etwa das Token im entity_picture einer Kamera, bleibt lesbar, es sei denn, dieses Feld ist ebenfalls aufgeführt. Ein Feld in Texten, wie etwa dem Inhalt einer YAML-Datei, wird nicht abgeglichen. Solange die Liste ein Feld benennt, wird ein Schreibvorgang, der eine Bereinigungsmarkierung zurücksendet, abgelehnt, sodass ein bereinigter Wert niemals über den echten geschrieben wird; nimm das Feld von der Liste und lies es erneut, um es zu beschreiben. Die Benennung einer Optionsgruppe umfasst jede Option darin. Diese Liste ergänzt nur die integrierten Bereinigungen, die hier nicht ausgeschaltet werden können. Bereinigt nur, solange [%key:features.redact_secrets.label%] aktiv ist; die Ablehnung eines solchen Schreibvorgangs gilt immer dann, wenn ein Feld aufgelistet ist. Standardmäßig leer.",
     "advanced.sidecar_pin_port.label": "Einstellungs-UI-Sidecar-Port",
@@ -767,7 +769,8 @@
       "description": "Erstelle oder aktualisiere eine dienstbasierte Home Assistant Entitätsgruppe über den Dienst group.set."
     },
     "ha_config_set_helper": {
-      "title": "Helfer erstellen/aktualisieren"
+      "title": "Helfer erstellen/aktualisieren",
+      "description": "Home Assistant-Helfer erstellen oder aktualisieren: Speichertypen, jeden von HA aufgelisteten Helfer-Ablauf und Konfigurations-Unterelemente."
     },
     "ha_config_set_label": {
       "title": "Label erstellen/aktualisieren",
@@ -898,7 +901,8 @@
       "description": "Den Home Assistant-Recorder, seine langfristigen Statistiken und seine Protokolle verwalten."
     },
     "ha_manage_pipeline": {
-      "title": "Assist verwalten"
+      "title": "Assist verwalten",
+      "description": "Assist über die integrations eigenen WebSocket-Befehle und -Dienste verwalten und die Tools der in Home Assistant registrierten LLM-APIs aufrufen: Pipelines, Konversations-Agenten, Sprachengines, Satelliten, Timer-Listen und die Tools, die Integrationen Assistenten bereitstellen."
     },
     "ha_manage_radio": {
       "title": "Funknetzwerke verwalten",
@@ -913,7 +917,8 @@
       "description": "Verwaltet Home-Assistant-Oberflächen-Themes."
     },
     "ha_manage_updates": {
-      "title": "Updates verwalten"
+      "title": "Updates verwalten",
+      "description": "Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore, unignore, fix)."
     },
     "ha_read_file": {
       "title": "Datei lesen",

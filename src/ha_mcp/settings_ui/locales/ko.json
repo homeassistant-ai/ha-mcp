@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "쓰기 시 모범 사례 스킬 첨부",
     "features.enable_mandatory_bps.help": "쓰기 도구 스킬 콘텐츠 전달 기능(이슈 #1182)의 마스터 스위치입니다. 켜져 있으면(기본값) 여섯 개의 설정 쓰기 도구(자동화, 스크립트, 장면, 헬퍼, 대시보드, 원시 YAML)가 쓰기에 성공할 때마다 Home Assistant 표준 모범 사례 참조 파일을 `skill_content`에 첨부하고, 모범 사례 경고가 인용한 참조 섹션도 자동으로 함께 넣습니다. 각 도구는 호출 단위 `MandatoryBPS` 매개변수도 제공하므로, 에이전트가 콘텐츠를 확보한 뒤에는 이후 호출에서 false로 설정할 수 있습니다. 이 마스터 스위치가 꺼져 있으면 호출 단위 매개변수나 모범 사례 경고와 관계없이 skill_content가 전혀 전달되지 않습니다. 켜 두는 것을 우선 권장하며, 컨텍스트 창이 매우 작은 모델에서만 끄세요. 끄면 쓰기 정확도가 떨어질 수 있습니다. 적용하려면 다시 시작해야 합니다.",
     "features.enable_strict_mandatory_bps.label": "엄격 모범 사례 모드",
-    "features.enable_strict_mandatory_bps.help": "엄격 모드입니다. 클라이언트가 모범 사례를 읽었다는 것을 증명하기 전까지 도구를 사용하지 못하게 막습니다. 켜져 있는 동안에는 모범 사례가 적용되는 여섯 개의 쓰기 도구(자동화, 스크립트, 장면, 헬퍼, 대시보드, 원시 YAML)가 차단되고, ha_get_skill_guide로 모범 사례 스킬을 읽은 뒤 거기서 받은 확인 키를 다시 전달하라는 오류를 반환합니다. 또한 켜져 있는 동안 ha_get_skill_guide 도구는 활성 상태로 잠깁니다. 확인 키를 발급하는 유일한 도구이기 때문입니다. 위의 \"[%key:features.enable_mandatory_bps.label%]\" 옵션의 하위 항목이며, 상위 옵션이 꺼져 있으면 아무 효과가 없습니다. 적용하려면 다시 시작해야 합니다.",
+    "features.enable_strict_mandatory_bps.help": "엄격 모드: 클라이언트가 모범 사례를 읽었음을 증명할 때까지 해당 도구를 사용하지 못하도록 차단합니다. 이 모드가 켜져 있는 동안 대상 도구(자동화, 스크립트, 장면, 도우미, 대시보드, 원시 YAML, 서비스 호출 및 Assist 관리, 단 아래에서 제외된 항목 제외)는 차단되며, 클라이언트에게 ha_get_skill_guide를 통해 모범 사례 기술을 읽고 거기서 얻은 확인 키를 전달하도록 안내하는 오류를 반환합니다. 켜져 있는 동안 ha_get_skill_guide 도구는 잠금 상태로 활성화되며, 이는 확인 키를 발급하는 유일한 도구입니다. 위의 \"[%key:features.enable_mandatory_bps.label%]\" 옵션의 하위 항목이며 상위 옵션이 꺼져 있으면 비활성화됩니다. 적용하려면 재시작이 필요합니다.",
     "features.enable_beta_features.label": "베타 기능 사용(마스터)",
     "features.enable_beta_features.help": "⚠ 위험 — 이 도구들은 Home Assistant 설치본을 영구적으로 손상시킬 수 있습니다. YAML 설정과 파일 시스템에 쓰고, 사용자 지정 구성요소를 설치하며, 샌드박스에서 임의의 파이썬을 실행하고, AI가 보는 도구 설명문을 편집합니다. 어떠한 보증이나 지원도 제공되지 않으며, 사용에 따른 책임은 전적으로 사용자에게 있습니다. 켜기 전에 Home Assistant 백업을 만드시고, 백업 없이 운영 환경에서 켜지 마세요. 아래의 실험적 하위 플래그를 여는 마스터 게이트로, 이 마스터가 꺼져 있으면 하위 플래그를 true로 설정해도 런타임에서 무시됩니다. 같은 토글이 웹 설정 UI의 \"[%key:server.sections.beta%]\"에도 있으며, 다시 시작하면 두 화면이 서로 반영됩니다.",
     "features.enable_yaml_config_editing.label": "YAML 설정 편집 사용(베타)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "사용 안 함. {setting}을(를) 켠 다음 앱(애드온)을 다시 시작하세요. 정책 편집 도구의 토글은 [%key:tabs.policies%] 탭에 있습니다.",
     "tools.notes.beta_disabled": "베타. 개발용 앱(애드온) 설정이나 그에 해당하는 환경 변수에서 {setting}을(를) 설정하세요(docs/beta.md 참고).",
     "tools.notes.env_pinned": "{variable}에 의해 고정됨. 여기서 편집하려면 해당 환경 변수를 해제하세요.",
-    "tools.notes.bps_locked": "엄격 모범 사례 모드가 켜져 있는 동안 잠깁니다. 이 도구를 끄려면 해당 설정을 먼저 끄세요.",
+    "tools.notes.bps_locked": "엄격 모범 사례 모드가 켜져 있는 동안 잠겨 있습니다. 이 도구를 비활성화하거나 대화 에이전트에서 숨기려면 먼저 해당 설정을 끄세요.",
     "tools.notes.mandatory_disabled_ignored": "비활성화 요청이 무시되었습니다. 이 도구는 필수로 지정되어 있어 활성화된 상태로 유지됩니다.",
     "tools.notes.read_only_off": "꺼짐. 읽기 전용 모드가 켜져 있어 쓰기 도구가 비활성화되었습니다.",
     "tools.notes.read_only_partial": "읽기 전용 모드: 이 도구의 쓰기 작업은 차단되고 읽기 작업은 계속 사용할 수 있습니다.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "재시작 후에도 사용자 지정 도구를 유지하는 데 사용되는 JSON 파일.",
     "advanced.extra_yaml_write_keys.label": "추가 YAML 쓰기 허용 키",
     "advanced.extra_yaml_write_keys.help": "이 설치에서 YAML 중심 통합(예: alert2)을 위해 기본 키 외에 ha_config_set_yaml이 추가로 작성할 수 있는 최상위 키입니다. 줄당 하나의 키를 입력하거나 쉼표로 구분하세요. Home Assistant 자체의 신뢰 경계를 다시 정의하는 키는 추가할 수 없으며 무시됩니다.",
+    "advanced.strict_bps_ungated_tools.label": "도구별 모범 사례 키",
+    "advanced.strict_bps_ungated_tools.help": "엄격 모드가 적용되는 도구 중 확인 키가 필요한 도구를 선택합니다. 설정 페이지에서 도구의 선택을 해제하면 클라이언트가 키 없이 해당 도구를 호출할 수 있습니다. 앱(애드온) 옵션에는 쉼표로 구분된 이름(예: ha_call_service)으로 제외된 도구만 포함되며, 비워 두면 대상이 되는 모든 도구에 키가 필요합니다. ha_call_service 및 ha_manage_pipeline은 자동화를 실행하고 변경할 수 있으므로, 이들을 제외하면 클라이언트가 다른 도구에서 키를 우회할 수 있는 방법이 제공됩니다.",
     "advanced.redact_app_option_keys.label": "가릴 추가 이름",
     "advanced.redact_app_option_keys.help": "쉼표나 새 줄로 구분된 가릴 이름입니다. 이름은 스키마가 비밀을 일반 텍스트로 저장하는 앱(예: backup_password)의 경우 비밀번호 필드처럼 가려야 하는 앱(add-on) 옵션이며, 모든 도구 응답의 필드(예: access_token)이기도 합니다. 앱 옵션 전용인 경우 app:name, 단일 앱인 경우 app_slug:name, 단일 엔티티인 경우 entity_id:name(예: camera.front_door:access_token)으로 작성합니다. 이는 응답이 해당 엔티티 자체 레코드 내부에 필드를 보유하는 경우에 적용되며, 다른 형태로 보유하는 응답은 그대로 유지됩니다. 나열된 필드만 대체됩니다. 카메라의 entity_picture에 있는 토큰과 같이 다른 필드의 동일한 값은 해당 필드도 나열되지 않는 한 계속 읽을 수 있습니다. YAML 파일의 내용과 같이 텍스트 내부에 있는 필드는 일치하지 않습니다. 목록에 필드가 지정되어 있는 동안에는 가리기 마커를 다시 보내는 쓰기가 거부되므로, 가려진 값이 실제 값 위에 덮어써져 저장되지 않습니다. 필드에 쓰려면 목록에서 제거하고 다시 읽으십시오. 옵션 그룹을 지정하면 그 안에 있는 모든 옵션이 포함됩니다. 이 목록은 여기서 끌 수 없는 기본 가리기 기능에 추가될 뿐입니다. [%key:features.redact_secrets.label%]가 켜져 있는 동안에만 가려지며, 이러한 쓰기 거부는 필드가 나열될 때마다 적용됩니다. 기본값은 비어 있음입니다.",
     "advanced.sidecar_pin_port.label": "설정 UI 사이드카 포트",
@@ -767,7 +769,8 @@
       "description": "group.set 서비스를 통해 서비스 기반 Home Assistant 엔티티 그룹을 만들거나 수정합니다."
     },
     "ha_config_set_helper": {
-      "title": "헬퍼 생성·수정"
+      "title": "헬퍼 생성·수정",
+      "description": "Home Assistant 도우미 생성 또는 업데이트: 스토리지 유형, HA가 나열하는 모든 도우미 흐름 및 설정 하위 항목입니다."
     },
     "ha_config_set_label": {
       "title": "라벨 생성·수정",
@@ -898,7 +901,8 @@
       "description": "Home Assistant의 레코더, 장기 통계 및 로그를 관리합니다."
     },
     "ha_manage_pipeline": {
-      "title": "Assist 관리"
+      "title": "Assist 관리",
+      "description": "통합 자체의 WebSocket 명령 및 서비스를 통해 Assist를 관리하고, Home Assistant에 등록된 LLM API의 도구(파이프라인, 대화 에이전트, 음성 엔진, 새틀라이트, 타이머 목록, 통합이 어시스턴트에 제공하는 도구)를 호출합니다."
     },
     "ha_manage_radio": {
       "title": "무선 통신 관리(Z-Wave / Zigbee / Matter / Thread)",
@@ -913,7 +917,8 @@
       "description": "Home Assistant 프런트엔드 테마를 관리합니다."
     },
     "ha_manage_updates": {
-      "title": "업데이트 관리"
+      "title": "업데이트 관리",
+      "description": "Home Assistant 업데이트(list, get, refresh, install, skip, clear_skipped, set_channel) 및 수리 문제(ignore, unignore, fix)를 관리합니다."
     },
     "ha_read_file": {
       "title": "파일 읽기",
@@ -956,7 +961,8 @@
       "description": "Home Assistant를 재시작합니다."
     },
     "ha_search": {
-      "title": "검색"
+      "title": "검색",
+      "description": "한 번의 호출로 이름, 도메인 또는 구역별로 엔티티(조명, 센서, 스위치, 냉난방 등)를 검색하고 자동화/스크립트/장면/도우미/대시보드 설정 내부까지 검색합니다."
     },
     "ha_set_area_or_floor": {
       "title": "구역 또는 층 생성, 업데이트 또는 순서 변경",

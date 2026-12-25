@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Anexar habilidades de melhores práticas em escritas",
     "features.enable_mandatory_bps.help": "Interruptor mestre para o recurso de entrega de conteúdo de habilidades de ferramentas de escrita (issue #1182). Quando ativado (padrão), as seis ferramentas de escrita de configuração (automações, scripts, cenas, auxiliares, painéis, YAML bruto) anexam os arquivos de referência canônicos de melhores práticas do Home Assistant em `skill_content` em cada escrita bem-sucedida, além de incorporar automaticamente quaisquer seções de referência citadas por avisos de melhores práticas. Cada ferramenta também expõe um parâmetro `MandatoryBPS` por chamada que o agente pode definir como falso em chamadas subsequentes, uma vez que tenha o conteúdo. Quando este interruptor mestre está desativado, NENHUM `skill_content` é enviado, independentemente do parâmetro por chamada ou dos avisos de BP. Recomendado LIGADO como primeira escolha; desative apenas para modelos com janelas de contexto muito pequenas. Desativar isso pode degradar a precisão da escrita. Requer reinício para ter efeito.",
     "features.enable_strict_mandatory_bps.label": "Modo de melhores práticas estritas",
-    "features.enable_strict_mandatory_bps.help": "Modo estrito: impede que o cliente use a ferramenta até que possa provar que leu as melhores práticas. Enquanto ativado, as seis ferramentas de gravação de melhores práticas (automações, scripts, cenas, auxiliares, painéis, YAML bruto) são bloqueadas e retornam um erro direcionando o cliente a ler a habilidade de melhores práticas via ha_get_skill_guide e enviar de volta a chave de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide é travada como ativada — ela é a única emissora da chave de confirmação. Dependente da opção \"[%key:features.enable_mandatory_bps.label%]\" acima e inerte enquanto essa opção pai estiver desativada. Requer reinicialização para ter efeito.",
+    "features.enable_strict_mandatory_bps.help": "Modo estrito: impede que o cliente use a ferramenta até que possa provar que leu as melhores práticas. Enquanto ativado, as ferramentas cobertas por ele (automações, scripts, cenas, helpers, dashboards, YAML bruto, chamadas de serviço e gerenciamento do Assist, exceto as desmarcadas abaixo) são bloqueadas e retornam um erro direcionando o cliente a ler a skill de melhores práticas via ha_get_skill_guide e passar de volta a chave de reconhecimento obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide permanece habilitada — ela é a única emissora da chave de reconhecimento. Subordinado à opção \"[%key:features.enable_mandatory_bps.label%]\" acima e inativo enquanto o pai estiver desativado. Requer reinicialização para fazer efeito.",
     "features.enable_beta_features.label": "Ativar recursos beta (mestre)",
     "features.enable_beta_features.help": "⚠ PERIGO — estas ferramentas podem DANIFICAR PERMANENTEMENTE sua instalação do Home Assistant. Elas escrevem em sua configuração YAML, seu sistema de arquivos, instalam componentes personalizados, executam Python arbitrário em sandbox e editam as docstrings das ferramentas que a IA vê. Não há garantia nem suporte — você as ativa por sua CONTA E RISCO. Faça um backup do Home Assistant antes de ativar isso e nunca ative em produção sem um. Portão mestre para as sub-flags experimentais abaixo; as sub-flags são ignoradas em tempo de execução enquanto este mestre estiver desativado, mesmo quando explicitamente definidas como true. A mesma alternância também é exibida na interface de configurações web em \"[%key:server.sections.beta%]\" — qualquer uma das interfaces reflete a outra no reinício.",
     "features.enable_yaml_config_editing.label": "Ativar edição de configuração YAML (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Desativada. Ative {setting} — o interruptor da ferramenta de edição de políticas está na aba [%key:tabs.policies%] — em seguida, reinicie o aplicativo (add-on).",
     "tools.notes.beta_disabled": "Beta. Defina {setting} na configuração do aplicativo de desenvolvimento (add-on) ou na variável de ambiente correspondente (veja docs/beta.md).",
     "tools.notes.env_pinned": "Fixada por {variable}. Desdefina a variável de ambiente para editar aqui.",
-    "tools.notes.bps_locked": "Bloqueada enquanto o modo de Melhores Práticas Estritas está ativado. Desative essa configuração primeiro para desativar esta ferramenta.",
+    "tools.notes.bps_locked": "Bloqueado enquanto o modo estrito de melhores práticas estiver ativado. Desative essa configuração primeiro para desabilitar esta ferramenta ou ocultá-la dos agentes de conversação.",
     "tools.notes.mandatory_disabled_ignored": "Solicitação de desativação ignorada: esta ferramenta é obrigatória e permanece ativada.",
     "tools.notes.read_only_off": "Desativada. O Modo Somente Leitura está ativado; ferramentas de escrita estão desativadas.",
     "tools.notes.read_only_partial": "Modo Somente Leitura: operações de escrita desta ferramenta estão bloqueadas; operações de leitura permanecem disponíveis.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Arquivo JSON usado para persistir ferramentas personalizadas entre reinícios.",
     "advanced.extra_yaml_write_keys.label": "Chaves extras de escrita YAML",
     "advanced.extra_yaml_write_keys.help": "Chaves de nível superior extras que ha_config_set_yaml pode escrever além das integradas, para integrações YAML-first nesta instalação (ex: alert2). Insira uma chave por linha ou separe as chaves com vírgulas. Chaves que redefinem o limite de confiança do próprio Home Assistant nunca podem ser adicionadas e são ignoradas.",
+    "advanced.strict_bps_ungated_tools.label": "Chave de melhores práticas por ferramenta",
+    "advanced.strict_bps_ungated_tools.help": "Quais das ferramentas cobertas pelo modo estrito precisam da chave de reconhecimento. Na página de configurações, desmarque uma ferramenta para permitir que os clientes a chamem sem a chave. A opção do aplicativo (add-on) armazena apenas as ferramentas removidas, como nomes separados por vírgula (ex: ha_call_service); vazio significa que todas as ferramentas cobertas precisam da chave. ha_call_service e ha_manage_pipeline podem executar e alterar automações, portanto, removê-las oferece aos clientes uma forma de contornar a chave nas outras ferramentas.",
     "advanced.redact_app_option_keys.label": "Nomes extras para ocultar",
     "advanced.redact_app_option_keys.help": "Nomes para ocultar, separados por vírgulas ou novas linhas. Um nome é uma opção de app (add-on) para ocultar como um campo de senha, para apps cujo esquema armazena um segredo como texto simples (por exemplo, backup_password), e também um campo de qualquer resposta de ferramenta (por exemplo, access_token). Escreva app:name apenas para opções de app, app_slug:name para um app ou entity_id:name (por exemplo, camera.front_door:access_token) para uma entidade: isso se aplica quando uma resposta contém o campo dentro do próprio registro da entidade, e uma resposta que o contém em outro formato o mantém. Apenas o campo listado é substituído: o mesmo valor em outro campo, como o token no entity_picture de uma câmera, permanece legível, a menos que esse campo também esteja listado. Um campo dentro de texto, como o conteúdo de um arquivo YAML, não é correspondido. Enquanto a lista nomear um campo, uma gravação que envie um marcador de ocultação de volta será recusada, de modo que um valor ocultado nunca seja salvo por cima do real; para gravar o campo, remova-o da lista e leia-o novamente. Nomear um grupo de opções abrange todas as opções nele contidas. Esta lista apenas complementa as ocultações integradas, que não podem ser desativadas aqui. Oculta apenas enquanto [%key:features.redact_secrets.label%] estiver ativado; a recusa de tal gravação se aplica sempre que um campo for listado. Vazio por padrão.",
     "advanced.sidecar_pin_port.label": "Porta sidecar da interface de configurações",
@@ -767,7 +769,8 @@
       "description": "Crie ou atualize um grupo de entidades do Home Assistant baseado em serviço via o serviço `group.set`."
     },
     "ha_config_set_helper": {
-      "title": "Criar ou Atualizar Auxiliar"
+      "title": "Criar ou Atualizar Auxiliar",
+      "description": "Criar ou atualizar helpers do Home Assistant: tipos de armazenamento, todos os fluxos de helpers que o HA lista e subentradas de configuração."
     },
     "ha_config_set_label": {
       "title": "Criar ou Atualizar Rótulo",
@@ -842,7 +845,8 @@
       "description": "Obtenha uma visão geral do sistema amigável à IA com categorização inteligente."
     },
     "ha_get_state": {
-      "title": "Obter Estado da Entidade"
+      "title": "Obter Estado da Entidade",
+      "description": "Obter status atual, estado e atributos de uma ou mais entidades (luzes, interruptores, sensores, climatização, coberturas, fechaduras, ventiladores, etc.)."
     },
     "ha_get_system_health": {
       "title": "Obter Integridade do Sistema (incl. redes ZHA/Z-Wave/Thread/Matter)",
@@ -897,7 +901,8 @@
       "description": "Gerenciar o gravador do Home Assistant, suas estatísticas de longo prazo e seus logs."
     },
     "ha_manage_pipeline": {
-      "title": "Gerenciar o Assist"
+      "title": "Gerenciar o Assist",
+      "description": "Gerenciar o Assist por meio dos comandos e serviços de WebSocket próprios de suas integrações e chamar as ferramentas das APIs de LLM registradas no Home Assistant: pipelines, agentes de conversação, mecanismos de fala, satélites, listas de temporizadores e as ferramentas que as integrações fornecem aos assistentes."
     },
     "ha_manage_radio": {
       "title": "Gerenciar Rádios (Z-Wave / Zigbee / Matter / Thread)",
@@ -912,7 +917,8 @@
       "description": "Gerencie temas de frontend do Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gerenciar Atualizações"
+      "title": "Gerenciar Atualizações",
+      "description": "Gerenciar atualizações do Home Assistant (listar, obter, atualizar, instalar, pular, clear_skipped, set_channel) e problemas de reparos (ignorar, designorar, corrigir)."
     },
     "ha_read_file": {
       "title": "Ler Arquivo",
@@ -955,7 +961,8 @@
       "description": "Execute uma reinicialização do Home Assistant."
     },
     "ha_search": {
-      "title": "Pesquisar"
+      "title": "Pesquisar",
+      "description": "Pesquisar entidades (luzes, sensores, interruptores, climatização, etc.) por nome, domínio ou área — E dentro de configurações de automação/script/cena/helper/dashboard — em uma única chamada."
     },
     "ha_set_area_or_floor": {
       "title": "Criar, Atualizar ou Reordenar Áreas ou Andares",

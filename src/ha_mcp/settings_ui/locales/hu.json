@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Legjobb gyakorlatokon alapuló útmutatók csatolása íráskor",
     "features.enable_mandatory_bps.help": "Főkapcsoló az írási eszközök készségtartalom-kézbesítési funkciójához (1182. számú probléma). Ha engedélyezve van (alapértelmezett), a hat konfigurációíró eszköz (automatizálások, szkriptek, jelenetek, segédek, irányítópultok, nyers YAML) minden sikeres íráskor csatolja a kanonikus Home Assistant legjobb gyakorlatokat tartalmazó hivatkozási fájlokat a `skill_content` mezőben, ráadásul automatikusan beágyazza a legjobb gyakorlatokra vonatkozó figyelmeztetésekben hivatkozott összes hivatkozási szakaszt. Minden eszköz elérhetővé tesz egy hívásonkénti `MandatoryBPS` paramétert is, amelyet az ügynök hamisra (false) állíthat a későbbi hívások során, miután megkapta a tartalmat. Ha ez a főkapcsoló ki van kapcsolva, SEMMilyen skill_content nem kerül elküldésre, függetlenül a hívásonkénti paramétertől vagy a BP-figyelmeztetésektől. Első választásként BEKAPCSOLVA ajánlott; csak nagyon kis kontextusablakkal rendelkező modellek esetén tiltsa le. Ennek kikapcsolása ronthatja az írás pontosságát. Az érvénybelépéshez újraindítás szükséges.",
     "features.enable_strict_mandatory_bps.label": "Szigorú legjobb gyakorlatok mód",
-    "features.enable_strict_mandatory_bps.help": "Szigorú mód: megakadályozza, hogy a kliens használja az eszközt mindaddig, amíg nem tudja igazolni, hogy elolvasta a legjobb gyakorlatokat. Bekapcsolt állapotban a hat legjobb gyakorlatokon alapuló íróeszköz (automatizálások, szkriptek, jelenetek, segédek, irányítópultok, nyers YAML) blokkolva van, és egy olyan hibaüzenetet ad vissza, amely arra utasítja a klienst, hogy olvassa el a legjobb gyakorlatok készségét a ha_get_skill_guide segítségével, és adja vissza az ott kapott jóváhagyási kulcsot. Bekapcsolt állapotban a ha_get_skill_guide eszköz zárolva van és engedélyezve marad — ez a jóváhagyási kulcs kizárólagos kiadója. A fenti „[%key:features.enable_mandatory_bps.label%]” opció algeordnetéje, és inaktív, amíg a szülő ki van kapcsolva. Az érvénybelépéshez újraindítás szükséges.",
+    "features.enable_strict_mandatory_bps.help": "Szigorú mód: megakadályozza, hogy a kliens használja az eszközt, amíg nem tudja bizonyítani, hogy elolvasta a legjobb gyakorlatokat. Bekapcsolt állapotban az általa lefedett eszközök (automatizálások, szkriptek, jelenetek, segítők, vezérlőpultok, nyers YAML, szolgáltatáshívások és Assist-kezelés, kivéve az alább kivetteket) le vannak tiltva, és egy hibát adnak vissza, amely arra utasítja a klienset, hogy olvassa el a legjobb gyakorlatok készséget a ha_get_skill_guide segítségével, és adja vissza az ott kapott nyugtázási kulcsot. Bekapcsolt állapotban a ha_get_skill_guide eszköz zároltan engedélyezve van – ez a nyugtázási kulcs egyetlen kiadója. A fenti „[%key:features.enable_mandatory_bps.label%]” opció gyermeke, és inaktív, amíg a szülő ki van kapcsolva. Érvénybe lépéséhez újraindítás szükséges.",
     "features.enable_beta_features.label": "Béta funkciók engedélyezése (főkapcsoló)",
     "features.enable_beta_features.help": "⚠ VESZÉLY — ezek az eszközök VÉGLEGESEN KÁROSÍTHATJÁK a Home Assistant-telepítést. Írnak a YAML-konfigurációba, a fájlrendszerbe, egyéni összetevőket telepítenek, tetszőleges homokozóba zárt Pythont futtatnak, és szerkesztik az AI által látott eszközök dokumentációs karakterláncait (docstring). Garancia és támogatási ígéret nincs — SAJÁT FELELŐSSÉGÉRE engedélyezi őket. Készítsen egy Home Assistant biztonsági mentést, mielőtt bekapcsolja, és soha ne engedélyezze éles környezetben biztonsági mentés nélkül. Az alábbi kísérleti aljelzők fő vezérlője; az aljelzők futásidőben figyelmen kívül lesznek hagyva, amíg ez a főkapcsoló ki van kapcsolva, még akkor is, ha kifejezetten igazra (true) vannak állítva. Ugyanez a kapcsoló a webes beállítások felhasználói felületén is megjelenik a „[%key:server.sections.beta%]” alatt — az újraindításkor bármelyik felület tükrözi a másikat.",
     "features.enable_yaml_config_editing.label": "YAML-konfiguráció szerkesztésének engedélyezése (béta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Letiltva. Kapcsolja be a következőt: {setting} – a házirend-szerkesztő eszköz kapcsolója a(z) „[%key:tabs.policies%]” lapon található –, majd indítsa újra az alkalmazást (bővítményt).",
     "tools.notes.beta_disabled": "Béta. Állítsa be a(z) {setting} értéket a fejlesztői alkalmazás (bővítmény) konfigurációjában vagy a megfelelő környezeti változóban (lásd a docs/beta.md fájlt).",
     "tools.notes.env_pinned": "Rögzítve a(z) {variable} által. Az itteni szerkesztéshez szüntesse meg a környezeti változót.",
-    "tools.notes.bps_locked": "Zárolva, amíg a szigorú legjobb gyakorlatok mód be van kapcsolva. Az eszköz letiltásához először kapcsolja ki ezt a beállítást.",
+    "tools.notes.bps_locked": "Zárolva, amíg a szigorú legjobb gyakorlatok mód be van kapcsolva. Először kapcsolja ki ezt a beállítást az eszköz letiltásához vagy elrejtéséhez a beszélgetési ügynökök elől.",
     "tools.notes.mandatory_disabled_ignored": "A letiltási kérelem figyelmen kívül hagyva: ez az eszköz kötelező, és engedélyezve marad.",
     "tools.notes.read_only_off": "Ki. A Csak olvasható mód be van kapcsolva; az írási eszközök le vannak tiltva.",
     "tools.notes.read_only_partial": "Csak olvasható mód: ezen eszköz írási műveletei blokkolva vannak; az olvasási műveletek továbbra is elérhetők maradnak.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON-fájl az egyéni eszközök újraindítások közötti megőrzéséhez.",
     "advanced.extra_yaml_write_keys.label": "További YAML-írási kulcsok",
     "advanced.extra_yaml_write_keys.help": "További legfelső szintű kulcsok, amelyeket a ha_config_set_yaml a beépítettek mellett írhat az ezen a telepítésen futó, YAML-alapú integrációkhoz (pl. alert2). Soronként egy kulcsot adjon meg, vagy válassza el a kulcsokat vesszőkkel. Azok a kulcsok, amelyek újradefiniálják a Home Assistant saját megbízhatósági határát, soha nem adhatók hozzá, és a rendszer figyelmen kívül hagyja őket.",
+    "advanced.strict_bps_ungated_tools.label": "Legjobb gyakorlatok kulcs eszközönként",
+    "advanced.strict_bps_ungated_tools.help": "A szigorú mód által lefedett eszközök közül melyekhez szükséges a nyugtázási kulcs. A beállítások oldalon törölje az eszköz jelölését, hogy a kliensek kulcs nélkül hívhassák meg. Az alkalmazás (bővítmény) opció csak a kivett eszközöket tartalmazza vesszővel elválasztva (pl. ha_call_service); az üres azt jelenti, hogy minden lefedett eszközhöz szükséges a kulcs. A ha_call_service és a ha_manage_pipeline futtathatja és módosíthatja az automatizálásokat, így a kivételükkel a kliensek megkerülhetik a kulcsot a többi eszköznél.",
     "advanced.redact_app_option_keys.label": "További elfedendő nevek",
     "advanced.redact_app_option_keys.help": "Az elfedendő nevek vesszővel vagy új sorral elválasztva. A név egy app (add-on) beállítás, amelyet jelszómezőként kell elfedni, azon appok esetében, amelyek sémája sima szövegként tárolja a titkos adatot (például backup_password), valamint bármely eszközválasz mezője (például access_token). Kizárólag app beállításokhoz írjon app:name értéket, egy apphoz app_slug:name értéket, vagy egy entitáshoz entity_id:name értéket (például camera.front_door:access_token): ez ott érvényes, ahol a válasz a mezőt az adott entitás saját rekordján belül tartalmazza, míg a más formában tartalmazó válasz megőrzi azt. Csak a felsorolt mező cserélődik ki: ugyanez az érték egy másik mezőben (például a token egy kamera entity_picture tulajdonságában) olvasható marad, hacsak az a mező nincs szintén felsorolva. A szövegen belüli mezők (például egy YAML-fájl tartalma) nem illeszkednek. Amíg a lista megnevez egy mezőt, a visszatérő elfedési jelölőt küldő írási művelet elutasításra kerül, így az elfedett érték sosem írja felül a valódit; a mező módosításához távolítsa el a listáról, majd olvassa be újra. Egy beállítási csoport megnevezése az abban szereplő összes beállításra kiterjed. Ez a lista csak kiegészíti a beépített elfedéseket, amelyek itt nem kapcsolhatók ki. Csak akkor végez elfedést, ha a(z) [%key:features.redact_secrets.label%] bebeállítás be van kapcsolva; az ilyen írások elutasítása minden alkalommal érvényes, amikor egy mező szerepel a listán. Alapértelmezés szerint üres.",
     "advanced.sidecar_pin_port.label": "Beállítások felület sidecar portja",
@@ -736,7 +738,8 @@
       "description": "Szolgáltatás-alapú Home Assistant entitáscsoport létrehozása vagy frissítése a group.set szolgáltatáson keresztül."
     },
     "ha_config_set_helper": {
-      "title": "Segédeszköz létrehozása vagy frissítése"
+      "title": "Segédeszköz létrehozása vagy frissítése",
+      "description": "Home Assistant segítők létrehozása vagy frissítése: tárolási típusok, az összes HA által felsorolt segítőfolyamat és konfigurációs albejegyzés."
     },
     "ha_config_set_label": {
       "title": "Címke létrehozása vagy frissítése",
@@ -867,7 +870,8 @@
       "description": "A Home Assistant rendszernaplójának, hosszú távú statisztikáinak és naplóinak kezelése."
     },
     "ha_manage_pipeline": {
-      "title": "Assist kezelése"
+      "title": "Assist kezelése",
+      "description": "Az Assist kezelése az integrációk saját WebSocket-parancsain és -szolgáltatásain keresztül, valamint a Home Assistantben regisztrált LLM-API-k eszközeinek hívása: folyamatok, beszélgetési ügynökök, beszédfelismerők, műholdak, időzítőlisták és az integrációk által az asszisztenseknek adott eszközök."
     },
     "ha_manage_radio": {
       "title": "Rádiók kezelése (Z-Wave / Zigbee / Matter / Thread)",
@@ -882,7 +886,8 @@
       "description": "Home Assistant felületi témák kezelése."
     },
     "ha_manage_updates": {
-      "title": "Frissítések kezelése"
+      "title": "Frissítések kezelése",
+      "description": "Manage Home Assistant updates (list, get, refresh, install, skip, clear_skipped, set_channel) and Repairs issues (ignore, unignore, fix)."
     },
     "ha_read_file": {
       "title": "Fájl olvasása",
@@ -925,7 +930,8 @@
       "description": "Home Assistant újraindítás végrehajtása."
     },
     "ha_search": {
-      "title": "Keresés"
+      "title": "Keresés",
+      "description": "Keresés entitásokra (lámpák, érzékelők, kapcsolók, klíma stb.) név, tartomány vagy terület szerint – ÉS az automatizálás/szkript/jelenet/segítő/vezérlőpult konfigurációin belül – egyetlen hívással."
     },
     "ha_set_area_or_floor": {
       "title": "Területek vagy szintek létrehozása, frissítése vagy átrendezése",

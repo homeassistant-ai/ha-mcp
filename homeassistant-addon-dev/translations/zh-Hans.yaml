@@ -71,17 +71,13 @@ configuration:
       skill_content。建议默认开启；仅在上下文窗口极小的模型上才禁用。关闭可能降低写入准确性。需要重启才能生效。'
   enable_strict_mandatory_bps:
     name: 严格最佳实践模式
-    description: 严格模式：在客户端能证明已阅读最佳实践之前，阻止其使用该工具。开启时，六个最佳实践写入工具（自动化、脚本、场景、辅助元素、仪表盘、原始
-      YAML）会被阻止并返回错误，指引客户端通过 ha_get_skill_guide 阅读最佳实践技能并回传在那里获得的确认密钥。开启时，ha_get_skill_guide
-      工具被锁定启用——它是确认密钥的唯一发布方。为上方“写入时附加最佳实践技能”选项的子项，当其父项关闭时无效。需要重启才能生效。
+    description: 严格模式：防止客户端在证明已阅读最佳实践之前使用该工具。开启时，它所涵盖的工具（自动化、脚本、场景、辅助元素、仪表盘、原始 YAML、服务调用和
+      Assist 管理，下方排除的除外）将被阻止并返回一个错误，引导客户端通过 ha_get_skill_guide 读取最佳实践技能并传回其中获取的确认密钥。开启时，ha_get_skill_guide
+      工具被锁定为启用状态——它是确认密钥的唯一发布者。它是上方“写入时附加最佳实践技能”选项的子选项，当父选项关闭时处于不活跃状态。需要重启才能生效。
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: 每个工具的最佳实践密钥
+    description: 受严格模式涵盖的工具中，哪些需要确认密钥。在设置页面上，取消勾选某个工具可允许客户端在没有密钥的情况下调用它。应用（加载项）选项仅保存被排除的工具，以逗号分隔的名称形式（例如
+      ha_call_service）；留空表示每个涵盖的工具都需要密钥。ha_call_service 和 ha_manage_pipeline 可以运行并更改自动化，因此排除它们会为客户端提供绕过其他工具密钥的方法。
   enable_yaml_config_editing:
     name: 启用 YAML 配置编辑（测试版）
     description: Beta 功能。允许 AI 助手在 configuration.yaml 和 package 文件中添加、替换或删除顶级键。仅允许白名单中的键（例如

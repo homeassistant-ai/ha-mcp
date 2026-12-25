@@ -161,24 +161,25 @@ configuration:
       scritture. Richiede il riavvio per avere effetto.'
   enable_strict_mandatory_bps:
     name: Modalità rigorosa per le buone pratiche
-    description: 'Modalità rigorosa: impedisce al client di usare lo strumento finché
-      non è in grado di dimostrare di aver letto le buone pratiche. Mentre è attiva,
-      i sei strumenti di scrittura soggetti alle buone pratiche (automazioni, script,
-      scene, helper, dashboard, YAML grezzo) sono bloccati e restituiscono un errore
-      che invita il client a leggere la skill sulle buone pratiche tramite ha_get_skill_guide
-      e a restituire la chiave di conferma che ottiene lì. Mentre è attiva, lo strumento
-      ha_get_skill_guide resta forzatamente abilitato: è l''unico a pubblicare la
-      chiave di conferma. È figlia dell''opzione «Allega le skill di buone pratiche
-      alle scritture» qui sopra e resta inerte finché quella è disattivata. Richiede
-      il riavvio per avere effetto.'
+    description: 'Modalità rigorosa: impedisce al client di utilizzare lo strumento
+      finché non dimostra di aver letto le best practice. Quando è attiva, gli strumenti
+      coperti (automazioni, script, scene, helper, dashboard, YAML grezzo, chiamate
+      di servizio e gestione di Assist, ad eccezione di quelli esclusi di seguito)
+      vengono bloccati e restituiscono un errore che indirizza il client a leggere
+      la skill delle best practice tramite ha_get_skill_guide e a restituire la chiave
+      di riconoscimento ottenuta. Quando è attiva, lo strumento ha_get_skill_guide
+      è bloccato su abilitato: è l''unico emittente della chiave di riconoscimento.
+      Sotto-opzione di "Allega le skill di buone pratiche alle scritture"; è inattiva
+      se tale opzione è disattivata. Richiede il riavvio per avere effetto.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Chiave delle best practice per strumento
+    description: Quali tra gli strumenti coperti dalla modalità rigorosa richiedono
+      la chiave di riconoscimento. Nella pagina delle impostazioni, deseleziona uno
+      strumento per consentire ai client di chiamarlo senza la chiave. L'opzione dell'app
+      (add-on) contiene solo gli strumenti esclusi, separati da virgola (es. ha_call_service);
+      se vuota, significa che ogni strumento coperto richiede la chiave. ha_call_service
+      e ha_manage_pipeline possono eseguire e modificare le automazioni, quindi escluderli
+      offre ai client un modo per aggirare la chiave sugli altri strumenti.
   enable_auto_backup:
     name: Backup automatico delle modifiche
     description: Salva un'istantanea di un'entità prima che ogni chiamata a uno strumento

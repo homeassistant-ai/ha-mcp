@@ -152,23 +152,25 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikte best-practices modus
     description: 'Strikte modus: voorkomt dat de client de tool gebruikt totdat deze
-      kan bewijzen dat het de best practices heeft gelezen. Wanneer ingeschakeld,
-      worden de zes best-practice schrijftools (automatiseringen, scripts, scènes,
-      helpers, dashboards, ruwe YAML) geblokkeerd en retourneren ze een fout die de
-      client instrueert om de best-practice vaardigheid te lezen via ha_get_skill_guide
-      en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld,
-      is de ha_get_skill_guide tool vergrendeld ingeschakeld — het is de enige uitgever
-      van de bevestigingssleutel. Onderdeel van de optie "Koppel best-practice vaardigheden
-      aan schrijfbewerkingen" hierboven en inactief zolang die ouder uitgeschakeld
-      is. Vereist een herstart om van kracht te worden.'
+      kan bewijzen dat de best practices zijn gelezen. Wanneer ingeschakeld, worden
+      de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime
+      YAML, service-aanroepen en Assist-beheer, met uitzondering van de hieronder
+      uitgeschakelde) geblokkeerd en geven ze een foutmelding terug die de client
+      opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en
+      de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld,
+      blijft de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige
+      uitgever van de bevestigingssleutel. Onderdeel van de optie "Koppel best-practice
+      vaardigheden aan schrijfbewerkingen" hierboven en inactief zolang die ouder
+      is uitgeschakeld. Vereist een herstart om te worden toegepast.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Best-practices-sleutel per tool
+    description: Welke van de door de strikte modus gedekte tools de bevestigingssleutel
+      nodig hebben. Vink op de instellingenpagina een tool uit om clients deze te
+      laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgeschakelde
+      tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent
+      dat elke gedekte tool de sleutel nodig heeft. ha_call_service en ha_manage_pipeline
+      kunnen automatiseringen uitvoeren en wijzigen, dus door deze uit te schakelen
+      geef je clients een manier om de sleutel te omzeilen voor de andere tools.
   enable_auto_backup:
     name: Auto-backup bewerkingen
     description: Sla een snapshot van een entiteit op voordat een toolaanroep voor

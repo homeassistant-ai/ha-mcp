@@ -155,24 +155,27 @@ configuration:
       beeinträchtigen. Erfordert Neustart, um wirksam zu werden.'
   enable_strict_mandatory_bps:
     name: Strikter Best-Practices-Modus
-    description: 'Strikter Modus: verhindert, dass der Client das Tool verwendet,
-      bis er nachweisen kann, dass er die Best Practices gelesen hat. Während er eingeschaltet
-      ist, werden die sechs Best-Practice-Schreibtools (Automatisierungen, Skripte,
-      Szenen, Helfer, Dashboards, rohes YAML) blockiert und geben einen Fehler zurück,
-      der den Client anweist, das Best-Practices-Skill über ha_get_skill_guide zu
-      lesen und den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während er
-      eingeschaltet ist, ist das ha_get_skill_guide-Tool gesperrt aktiviert – es ist
-      der einzige Herausgeber des Bestätigungsschlüssels. Kind der Option Best-Practice-Skills
-      bei Schreibvorgängen anhängen oben und inert, während dieser Elternteil ausgeschaltet
-      ist. Erfordert Neustart, um wirksam zu werden.'
+    description: 'Strikter Modus: Verhindert, dass der Client das Tool verwendet,
+      bis er nachweisen kann, dass er die Best Practices gelesen hat. Solange dieser
+      Modus aktiv ist, sind die abgedeckten Tools (Automatisierungen, Skripte, Szenen,
+      Helfer, Dashboards, rohes YAML, Dienstaufrufe und Assist-Verwaltung, mit Ausnahme
+      der unten ausgenommenen) gesperrt und geben einen Fehler zurück, der den Client
+      auffordert, die Best-Practice-Fähigkeit über ha_get_skill_guide zu lesen und
+      den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während dieser Modus
+      aktiv ist, ist das Tool ha_get_skill_guide dauerhaft aktiviert – es ist der
+      einzige Aussteller des Bestätigungsschlüssels. Untergeordnetes Element der Option
+      "Best-Practice-Skills bei Schreibvorgängen anhängen" oben und wirkungslos, solange
+      diese übergeordnete Option deaktiviert ist. Erfordert einen Neustart, um wirksam
+      zu werden.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Best-Practices-Schlüssel pro Tool
+    description: Welche der vom strikten Modus abgedeckten Tools den Bestätigungsschlüssel
+      benötigen. Deaktiviere auf der Einstellungsseite ein Tool, damit Clients es
+      ohne den Schlüssel aufrufen können. Die App-Option (Add-on) enthält nur die
+      herausgenommenen Tools als kommagetrennte Namen (z. B. ha_call_service); leer
+      bedeutet, dass jedes abgedeckte Tool den Schlüssel benötigt. ha_call_service
+      und ha_manage_pipeline können Automatisierungen ausführen und ändern, sodass
+      das Herausnehmen Clients einen Weg um den Schlüssel bei den anderen Tools eröffnet.
   enable_auto_backup:
     name: Automatische Backup-Bearbeitungen
     description: Speichere einen Schnappschuss einer Entität, bevor ein Schreib- oder
