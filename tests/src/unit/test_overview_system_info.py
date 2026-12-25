@@ -401,7 +401,7 @@ async def test_rejected_notifications_read_warns_instead_of_reporting_none(
     result = await tools.ha_get_overview(fields=["notifications"])
 
     assert result["success"] is True
-    assert "notification_count" not in result
+    assert "notifications" not in result
     [warning] = result["warnings"]
     assert "notifications" in warning
     assert "Unknown command" in warning

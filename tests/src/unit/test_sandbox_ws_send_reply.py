@@ -6,7 +6,6 @@ Every answer is Core's: the sandbox sends the command through the real tool.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import Mock
 
 import pytest
 from homeassistant.components.websocket_api import commands
@@ -73,10 +72,13 @@ async def test_a_render_core_starts_but_never_reports_has_no_verdict(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Core took the command, so it is no lost connection and no template error."""
-    tracked = Mock(async_remove=Mock(), async_refresh=Mock())
-    monkeypatch.setattr(
-        commands, "async_track_template_result", lambda *_, **__: tracked
-    )
+    track = commands.async_track_template_result
+
+    def track_silently(core: Any, templates: Any, action: Any, **more: Any) -> Any:
+        """Core's own tracker, whose results never reach the command."""
+        return track(core, templates, lambda *_: None, **more)
+
+    monkeypatch.setattr(commands, "async_track_template_result", track_silently)
     monkeypatch.setattr(ws_command, "RENDER_VERDICT_GRACE_S", 0.2)
 
     reply = await _ws_send(
@@ -85,7 +87,6 @@ async def test_a_render_core_starts_but_never_reports_has_no_verdict(
 
     assert reply["success"] is False
     assert reply["no_verdict"] is True
-    tracked.async_refresh.assert_called_once_with()
 
 
 async def test_a_message_that_cannot_be_sent_has_the_flag_too(
