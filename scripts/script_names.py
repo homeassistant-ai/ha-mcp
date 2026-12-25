@@ -30,6 +30,23 @@ def text_of(node: ast.expr) -> str | None:
     return text
 
 
+def outer_parts(scope: ast.AST) -> list[ast.AST]:
+    """The parts of ``scope`` Python evaluates in the scope around it: a
+    comprehension's first iterable, a function's decorators and default
+    values, a class's decorators and bases."""
+    if isinstance(scope, _COMPREHENSIONS):
+        return [scope.generators[0].iter]
+    parts: list[ast.AST] = []
+    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        parts += scope.decorator_list
+    if isinstance(scope, ast.ClassDef):
+        parts += [*scope.bases, *(keyword.value for keyword in scope.keywords)]
+    if isinstance(scope, _FUNCTIONS):
+        defaults = [*scope.args.defaults, *scope.args.kw_defaults]
+        parts += [default for default in defaults if default is not None]
+    return parts
+
+
 class ScriptNames:
     """What each scope of ``module`` binds, and the texts it gives a name."""
 
@@ -39,6 +56,8 @@ class ScriptNames:
         self._binds: dict[int, set[str]] = {}
         self._declared: dict[int, dict[str, type]] = {}
         self._texts: dict[int, dict[str, set[str]]] = {}
+        # What a name of a scope was given last, for a text added to it.
+        self._latest: dict[tuple[int, str], set[str]] = {}
         # The texts put together from parts, which no single string holds.
         self.joined: set[str] = set()
         self._module = module
@@ -110,19 +129,21 @@ class ScriptNames:
                 owner = self._owner(chain, target.id)
                 if owner is None:
                     continue
-                texts = self._texts.setdefault(id(owner), {}).setdefault(
-                    target.id, set()
-                )
+                key = (id(owner), target.id)
                 if isinstance(child, ast.AugAssign):
                     if not isinstance(child.op, ast.Add):
                         continue
-                    added = {before + text for before in texts}
-                    self.joined |= added
-                    texts |= added
+                    # Added to what the name held last, not to all it ever held.
+                    latest = {before + text for before in self._latest.get(key, set())}
+                    self.joined |= latest
                 else:
-                    texts.add(text)
+                    latest = {text}
                     if isinstance(value, ast.BinOp):
                         self.joined.add(text)
+                self._latest[key] = latest
+                self._texts.setdefault(id(owner), {}).setdefault(
+                    target.id, set()
+                ).update(latest)
             self._given(child, [*chain, child] if isinstance(child, SCOPES) else chain)
 
     def texts(self, scopes: list[ast.AST], name: str) -> set[str]:

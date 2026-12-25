@@ -65,6 +65,7 @@ from typing import Any, Literal, NamedTuple
 
 from script_names import (  # type: ignore[import-not-found]
     ScriptNames,
+    outer_parts,
     text_of,
 )
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
@@ -546,6 +547,8 @@ class _Scanner(ast.NodeVisitor):
         # code being read, innermost last.
         self.names = ScriptNames(ast.Module(body=[], type_ignores=[]))
         self.scopes: list[ast.AST] = []
+        # The parts of the scopes being read that belong to the scope around.
+        self.outside: set[int] = set()
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
         self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
@@ -579,9 +582,7 @@ class _Scanner(ast.NodeVisitor):
             for name in targets
         }
         self.read.append((read, mismatches))
-        self.scopes.append(node)
-        self.generic_visit(node)
-        self.scopes.pop()
+        self._enter(node)
         self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
@@ -590,17 +591,28 @@ class _Scanner(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_definition
     visit_ClassDef = _visit_definition
 
-    def _visit_scope(self, node: ast.AST) -> None:
-        """A lambda or a comprehension: its names are its own."""
+    def _enter(self, node: ast.AST) -> None:
+        """Read ``node`` as the scope it is. What Python evaluates around it
+        (``outer_parts``) is read first, in the scope around it."""
+        outside = outer_parts(node)
+        for part in outside:
+            self.visit(part)
+        skipped = {id(part) for part in outside}
+        self.outside |= skipped
         self.scopes.append(node)
         self.generic_visit(node)
         self.scopes.pop()
+        self.outside -= skipped
 
-    visit_Lambda = _visit_scope
-    visit_ListComp = _visit_scope
-    visit_SetComp = _visit_scope
-    visit_DictComp = _visit_scope
-    visit_GeneratorExp = _visit_scope
+    def visit(self, node: ast.AST) -> None:
+        if id(node) not in self.outside:
+            super().visit(node)
+
+    visit_Lambda = _enter
+    visit_ListComp = _enter
+    visit_SetComp = _enter
+    visit_DictComp = _enter
+    visit_GeneratorExp = _enter
 
     def visit_Module(self, node: ast.Module) -> None:
         self.scopes = [node]

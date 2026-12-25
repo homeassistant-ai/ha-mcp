@@ -94,6 +94,18 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
             "    middle()\n"
             "    return page.load(script)\n"
         ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page):\n"
+            "    return [None for script in [page.load(script)]]\n"
+        ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page):\n"
+            "    def g(script=page.load(script)):\n"
+            "        return script\n"
+            "    return g\n"
+        ),
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -122,6 +134,8 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "comprehension-name-is-its-own",
         "added-to-script",
         "nonlocal-through-a-function",
+        "comprehensions-first-iterable",
+        "default-value",
         "source",
         "snippet",
         "definitions",
@@ -186,6 +200,13 @@ def test_code_tied_to_the_frontends_inside_is_reported(
             "        return page.load(script)\n"
             "    return inner, script\n"
         ),
+        (
+            "def f(page):\n"
+            "    script = '__page.'\n"
+            "    script += 'public'\n"
+            "    script += '_rows'\n"
+            "    return page.load(script)\n"
+        ),
     ],
     ids=[
         "parameter",
@@ -198,6 +219,7 @@ def test_code_tied_to_the_frontends_inside_is_reported(
         "lambda-parameter",
         "comprehension-name",
         "global-read-past-a-local",
+        "added-to-twice",
     ],
 )
 def test_a_script_name_is_read_where_the_call_binds_it(
