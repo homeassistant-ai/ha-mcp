@@ -238,6 +238,7 @@ async def test_a_strategy_refusal_says_to_wait_while_the_frontend_is_indexed(
 
     assert body["error"]["code"] == "TIMEOUT_OPERATION"
     assert (body["reason"], body["write_committed"]) == ("frontend_indexing", False)
+    assert "Ask again" in advice(body)
     assert await stored(component_core_client) == STRATEGY
 
 
