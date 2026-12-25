@@ -22,6 +22,9 @@ from homeassistant.helpers import area_registry as ar
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.visibility import resolver
+from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import save_visibility_config
 
 from .._card_definitions_core import (
     CardIndex,
@@ -501,6 +504,29 @@ async def test_describe_makes_the_new_card_from_what_the_instance_has(
     assert described["area"]["new_card"]["area"] == kitchen.id
     assert described["heading"]["new_card"]["heading"]
     assert not [d["warnings"] for d in described.values() if "warnings" in d]
+
+
+async def test_describe_makes_the_new_card_without_an_entity_the_server_hides(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In enforce mode the whole description is refused for a hidden entity
+    its new card names."""
+    hass.states.async_set("light.bed", "on")
+    hass.states.async_set("light.desk", "on")
+    config_dir = tmp_path / "visibility"
+    config_dir.mkdir()
+    save_visibility_config(
+        config_dir, VisibilityConfig(enabled=True, deny_entity_ids=["light.bed"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: config_dir)
+
+    described = await describe_mod.describe_card_response(component_core_client, "tile")
+
+    assert described["new_card"] == {"type": "tile", "entity": "light.desk"}
 
 
 async def test_describe_unknown_card_type_lists_the_real_ones(

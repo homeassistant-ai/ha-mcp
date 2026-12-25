@@ -12,6 +12,8 @@ from homeassistant.helpers import area_registry as ar
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .custom_cards import custom_load_status
+from .websocket_api.registry import _resolve_registries
+from .websocket_api.search import _search_hidden, _visibility_param_schema
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
@@ -44,12 +46,30 @@ async def _frontend_error(hass: HomeAssistant, card_type: str) -> str | None:
 def _described(
     definitions: cd.CardDefinitions,
     card_type: str,
-    states: list[State],
+    shown: tuple[list[State], list[str]],
     areas: list[AreaEntry],
 ) -> dict[str, Any] | None:
-    return definitions.describe(
+    states, said = shown
+    described = definitions.describe(
         card_type, cd.frontend_states(states), cd.frontend_areas(areas)
     )
+    if described is None or not said:
+        return described
+    return {**described, "warnings": [*described.get("warnings", []), *said]}
+
+
+def _shown_states(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> tuple[list[State], list[str]]:
+    """The states a new card is made from, without the entities the server's
+    visibility filter hides, and that filter's warnings."""
+    states = hass.states.async_all()
+    if not msg.get("visibility"):
+        return states, []
+    hidden, _known, warnings, _degraded = _search_hidden(
+        hass, _resolve_registries(hass), msg["visibility"]
+    )
+    return [state for state in states if state.entity_id not in hidden], warnings
 
 
 async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -83,7 +103,7 @@ async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             _described,
             definitions,
             card_type,
-            hass.states.async_all(),
+            _shown_states(hass, msg),
             list(ar.async_get(hass).async_list_areas()),
         )
     if described is None:
@@ -120,6 +140,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="dashboard_cards",
         schema={
             vol.Optional("card_type"): str,
+            vol.Optional("visibility"): _visibility_param_schema(),
         },
         handler=_dashboard_cards,
     ),

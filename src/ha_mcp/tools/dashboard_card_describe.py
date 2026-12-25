@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from ..visibility.gate import component_visibility_state
 from .component_api import (
     component_supports,
     core_tool_answer,
@@ -69,7 +70,11 @@ async def describe_card_response(client: Any, card_type: str | None) -> dict[str
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
-        kwargs = {"card_type": card_type} if card_type else {}
+        kwargs: dict[str, Any] = {"card_type": card_type} if card_type else {}
+        # A new card is made from the entities the server shows.
+        active, visibility, _enforce = await component_visibility_state()
+        if active and visibility:
+            kwargs["visibility"] = visibility
         raw = await ws.send_command(WS_DASHBOARD_CARDS, **kwargs)
     except Exception as exc:  # noqa: BLE001
         if is_unknown_command(exc):
