@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import setup_test_component_platform
 
+from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
@@ -85,6 +86,49 @@ async def test_a_secret_in_a_yaml_scene_is_not_returned(
 
     assert result["config"]["entities"]["sun.sun"]["state"] == "above_horizon"
     assert "hunter2" not in str(result)
+
+
+@pytest.mark.parametrize("redacting", [True, False])
+async def test_a_secret_the_component_never_read_is_withheld_or_named(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    request: pytest.FixtureRequest,
+    redacting: bool,
+) -> None:
+    """The component is set up after Core loaded the scene, when its
+    ``secrets.yaml`` can no longer be read: nothing tells the secret apart, so
+    the config is left out under redact_secrets and flagged without it."""
+    if redacting:
+        request.getfixturevalue("redact_on")
+    assert await async_setup_component(hass, "llm", {})
+    await setup_scenes(hass, [], yaml_only=[{"id": "x", "name": "X", "entities": _ON}])
+    await write_config_files(
+        hass,
+        {
+            "secrets.yaml": "lamp_token: hunter2-lamp\n",
+            "token.yaml": (
+                "- name: Token\n  entities:\n    sun.sun:\n"
+                "      state: above_horizon\n      token: !secret lamp_token\n"
+            ),
+            "configuration.yaml": "scene: !include token.yaml\n",
+        },
+    )
+    await hass.services.async_call("scene", "reload", blocking=True)
+    await hass.async_block_till_done()
+    await write_config_files(hass, {"secrets.yaml": "lamp_token: [unclosed\n"})
+    websocket_api.async_register_commands(hass)
+
+    result = await ConfigSceneTools(core_client).ha_config_get_scene(
+        scene_id="scene.token"
+    )
+
+    [warning] = result["warnings"]
+    if redacting:
+        assert "hunter2" not in str(result)
+        assert result["config"] == {}
+        assert "withheld" in warning
+    else:
+        assert "may not be redacted" in warning
 
 
 async def test_a_secret_used_as_an_attribute_name_is_not_returned(

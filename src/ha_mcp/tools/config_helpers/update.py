@@ -225,7 +225,7 @@ async def _execute_update_simple_helper(
         )
     warnings: list[str] = []
     # What the wait found of the entity: no_state_yet, disabled_by.
-    checked: dict[str, Any] = {"warnings": warnings}
+    checked: dict[str, Any] = {}
     item_icon, registry_icon = await icon_targets(client, helper_type, "update", icon)
     native = await _update_via_component(
         client,
@@ -290,6 +290,7 @@ async def _execute_update_simple_helper(
             # A tag update is not waited on, as before and as a tag create.
             if wait and helper_type != "tag":
                 await verify_entity_registered(client, entity_id, checked)
+                warnings.extend(checked.pop("warnings", []))
 
     await note_hidden_icon(client, entity, item_icon, warnings)
     update_response = _helper_response(
@@ -298,6 +299,7 @@ async def _execute_update_simple_helper(
         data=updated_data,
         entity_id=entity,
         message=f"Successfully updated {helper_type}: {entity or helper_id}",
+        warnings=warnings,
         **checked,
     )
     _attach_helper_skill(update_response, MandatoryBPS)

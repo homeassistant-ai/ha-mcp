@@ -192,6 +192,16 @@ async def apply_entity_category(
 
     The config is already saved, so a failure is a warning in ``result``.
     """
+    # The save and the wait sit between the caller's check and this write, and
+    # Core stores an unknown id as sent: one deleted meanwhile is not assigned
+    # (#2159). A registry that cannot be read leaves the caller's check standing.
+    from .config_helpers.registry import validate_registry_ids
+
+    try:
+        await validate_registry_ids(client, None, None, {scope: category})
+    except ToolError as gone:
+        result.setdefault("warnings", []).append(extract_tool_error_message(gone))
+        return
     try:
         await client.run_ws_command(
             {

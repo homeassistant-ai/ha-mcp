@@ -10,7 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import SceneStorageConfigNotFoundError
+from ..redaction import redaction_enabled
 from .component_api import ask_component
+from .loaded_config import SECRETS_UNREAD, WITHHELD_WHY
 from .scene_checks import raise_scene_not_storage_error
 
 
@@ -24,14 +26,23 @@ async def read_unstored_scene(
     if not missing.disabled:
         reply = await ask_component(client, "scene_config", entity_id=entity_id)
     if reply and "config" in reply:
-        return {
+        # As for a YAML automation: what could not be redacted is said, and
+        # left out while redact_secrets is on.
+        unredacted = bool(reply.get("scrub_degraded"))
+        withheld = unredacted and redaction_enabled()
+        result = {
             "success": True,
             "action": "get",
             "scene_id": entity_id,
             "entity_id": entity_id,
-            "config": reply["config"],
+            "config": {} if withheld else reply["config"],
             "source": {"kind": "loaded", "editable": False},
         }
+        if unredacted:
+            result["warnings"] = [
+                WITHHELD_WHY[True].strip() if withheld else SECRETS_UNREAD
+            ]
+        return result
     await raise_scene_not_storage_error(
         client,
         missing.scene_id,

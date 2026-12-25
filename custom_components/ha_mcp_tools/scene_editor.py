@@ -77,7 +77,7 @@ async def _scene_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 async def _scene_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """``{config}``, or ``{refusal}`` in Core's words."""
+    """``{config, scrub_degraded}``, or ``{refusal}`` in Core's words."""
     ok, answer = await call_core_tool(
         hass,
         msg["ha_mcp_context"],
@@ -88,8 +88,14 @@ async def _scene_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, A
         return {"refusal": answer.get("error_text") or answer["error"]}
     # Includes the values read when Core loaded the scene: those stay redacted
     # when secrets.yaml can no longer be read. A key can be a secret too.
-    secrets, _ = await _secret_values(hass, await yaml_files(hass))
-    return {"config": _redacted(answer["config"], secrets)}
+    files = await yaml_files(hass)
+    secrets, unread = await _secret_values(hass, files)
+    return {
+        "config": _redacted(answer["config"], secrets),
+        # A secrets.yaml, or the YAML that names them, could not be read: a
+        # secret the component never read may not be redacted.
+        "scrub_degraded": unread or not files,
+    }
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

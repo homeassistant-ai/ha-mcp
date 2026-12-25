@@ -475,18 +475,19 @@ class UpdateTools:
                 results.extend(_resolve_targets([], [row["entity_id"]])[1])
                 continue
             if now["state"] == "unavailable":
-                results.append(
-                    await entity_unavailable_error(
-                        self._client,
-                        row["entity_id"],
-                        now["state"],
-                        "Its integration is not loaded: check it under Settings > "
-                        "Devices & services"
-                        if now.get("restored")
-                        else "Check its device and its integration under "
-                        "Settings > Devices & services",
-                    )
+                unread: list[str] = []
+                skipped = await entity_unavailable_error(
+                    self._client,
+                    row["entity_id"],
+                    now["state"],
+                    "Its integration is not loaded: check it under Settings > "
+                    "Devices & services"
+                    if now.get("restored")
+                    else "Check its device and its integration under "
+                    "Settings > Devices & services",
+                    unread=unread,
                 )
+                results.append({**skipped, "warnings": unread} if unread else skipped)
                 continue
             # Core refuses a version on the actions that take none.
             data: dict[str, Any] = {} if version is None else {"version": version}

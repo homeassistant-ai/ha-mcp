@@ -233,6 +233,7 @@ _JUDGED_BY_CORE = (
             "result-prose",
             "def f(x):\n    return {'warnings': [f'{i} is off' for i in x]}\n",
         ),
+        ("result-prose", "def f(x):\n    return {'error': f\"{x or 'not loaded'}\"}\n"),
     ],
     ids=[
         "is-none",
@@ -276,6 +277,7 @@ _JUDGED_BY_CORE = (
         "or-text",
         "joined-list",
         "comprehension",
+        "text-in-a-formatted-value",
     ],
 )
 def test_each_kind_of_copy_is_reported_under_its_rule(

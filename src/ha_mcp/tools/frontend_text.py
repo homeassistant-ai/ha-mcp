@@ -41,15 +41,23 @@ async def frontend_text_after_write(
 
 
 async def entity_unavailable_error(
-    client: Any, entity_id: str, state: str, suggestion: str
+    client: Any,
+    entity_id: str,
+    state: str,
+    suggestion: str,
+    *,
+    unread: list[str] | None = None,
 ) -> dict[str, Any]:
     """The refusal of a service call on an entity whose ``state`` is unavailable,
     to raise or to list for one of several: Core's service skips it and still
     answers success. In the frontend's words; without the component, the entity
-    and the state Core gave."""
-    text = await frontend_text(
-        client, "ui.panel.lovelace.warning.entity_unavailable", entity=entity_id
-    )
+    and the state Core gave. One of several takes ``unread``: a text that
+    cannot be read is noted there, and the others go on."""
+    key = "ui.panel.lovelace.warning.entity_unavailable"
+    if unread is None:
+        text = await frontend_text(client, key, entity=entity_id)
+    else:
+        text = await frontend_text_after_write(client, key, unread, entity=entity_id)
     error = create_error_response(
         ErrorCode.ENTITY_UNAVAILABLE,
         text or f"{entity_id}: {state}",

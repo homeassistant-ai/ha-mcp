@@ -309,6 +309,8 @@ def _is_text(node: ast.AST) -> bool:
         return any(map(str.isalpha, text))
     if isinstance(node, ast.JoinedStr):
         return any(_is_text(part) for part in node.values)
+    if isinstance(node, ast.FormattedValue):
+        return _is_text(node.value)
     if isinstance(node, ast.IfExp):
         return _is_text(node.body) or _is_text(node.orelse)
     if isinstance(node, ast.BoolOp):

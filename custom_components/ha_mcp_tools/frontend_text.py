@@ -4,6 +4,7 @@ so a tool says what Home Assistant's own pages say in the same situation."""
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,6 +15,8 @@ from .component_command import ComponentCommand
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def frontend_strings(root: Path, language: str, fragment: str = "") -> dict[str, str]:
@@ -43,9 +46,16 @@ def read_text(language: str, key: str, values: dict[str, str]) -> str | None:
 
 
 async def async_disabled_note(hass: HomeAssistant, entity_id: str) -> str:
-    """What the entity's dialog says of a disabled entity."""
+    """What the entity's dialog says of a disabled entity; the text's key when
+    the frontend's texts cannot be read, as the write it follows has landed."""
     key = "ui.dialogs.entity_registry.editor.entity_disabled"
-    text = await hass.async_add_executor_job(read_text, hass.config.language, key, {})
+    try:
+        text = await hass.async_add_executor_job(
+            read_text, hass.config.language, key, {}
+        )
+    except ImportError, OSError, ValueError:
+        _LOGGER.warning("The frontend's texts could not be read", exc_info=True)
+        text = None
     return f"{entity_id}: {text or 'entity_disabled'}"
 
 

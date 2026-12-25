@@ -39,7 +39,11 @@ class TakenControl(NamedTuple):
 
 
 def raise_substitute_failure(
-    domain: str, path: str, refusal: HomeAssistantCommandError
+    domain: str,
+    path: str,
+    refusal: HomeAssistantCommandError,
+    *,
+    take_control: bool = False,
 ) -> NoReturn:
     """Map a failed ``blueprint/substitute`` onto a structured error.
 
@@ -56,7 +60,7 @@ def raise_substitute_failure(
         code = ErrorCode.VALIDATION_INVALID_PARAMETER
         suggestions = (
             []
-            if path
+            if path or not take_control
             else [
                 (
                     "Take control needs a config built from a blueprint (one "
@@ -113,7 +117,7 @@ async def substitute_blueprint(
             }
         )
     except HomeAssistantCommandError as refusal:
-        raise_substitute_failure(domain, path, refusal)
+        raise_substitute_failure(domain, path, refusal, take_control=True)
     config = result.get("substituted_config")
     if config is None:
         raise_tool_error(

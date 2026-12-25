@@ -159,11 +159,12 @@ async def _execute_create_simple_helper(
         warnings.append(f"{helper_type} created, but {reason}{not_applied}.")
 
     # What the wait found of the entity: no_state_yet, disabled_by.
-    checked: dict[str, Any] = {"warnings": warnings}
+    checked: dict[str, Any] = {}
     # Tags live in their own tag registry and never appear in /api/states/<entity_id> —
     # polling there always 404s for the full timeout (~10s per tag), burning CI time.
     if wait and entity_id and helper_type != "tag":
         await verify_entity_registered(client, entity_id, checked)
+        warnings.extend(checked.pop("warnings", []))
 
     if entity_id:
         await _apply_create_entity_registry(
@@ -185,6 +186,7 @@ async def _execute_create_simple_helper(
         data=helper_data,
         entity_id=entity_id,
         message=f"Successfully created {helper_type}" + (f": {name}" if name else ""),
+        warnings=warnings,
         **checked,
     )
     _attach_helper_skill(create_response, MandatoryBPS)

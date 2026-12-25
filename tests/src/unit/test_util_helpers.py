@@ -38,6 +38,8 @@ from ha_mcp.tools.util_helpers import (
     normalize_log_level,
 )
 
+from ._command_faults import dropped_on, pooled_socket
+
 
 class TestIsSingleEntityTarget:
     """Test is_single_entity_target function."""
@@ -512,6 +514,47 @@ class TestApplyEntityCategoryWriter:
         await _apply(core_client, kitchen, category, result)
 
         assert result == {"category": category}
+        entry = entity_registry.async_get(kitchen)
+        assert entry is not None
+        assert entry.categories == {"light": category}
+
+    async def test_category_deleted_before_write_is_not_written(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+        kitchen: str,
+    ) -> None:
+        """A category deleted after tool-entry validation must not be stored (#2159)."""
+        category = _category(hass)
+        cr.async_get(hass).async_delete(scope="light", category_id=category)
+        result: dict[str, Any] = {}
+
+        await _apply(core_client, kitchen, category, result)
+
+        [warning] = result.pop("warnings")
+        assert not result
+        assert category in warning
+        entry = entity_registry.async_get(kitchen)
+        assert entry is not None
+        assert entry.categories == {}
+
+    async def test_recheck_without_answer_still_writes(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+        kitchen: str,
+    ) -> None:
+        """The connection drops on the recheck; the write still goes through."""
+        category = _category(hass)
+        socket = await pooled_socket(core_client)
+        result: dict[str, Any] = {}
+
+        with dropped_on(hass, "config/category_registry/list", socket):
+            await _apply(core_client, kitchen, category, result)
+
+        assert result.get("category") == category
         entry = entity_registry.async_get(kitchen)
         assert entry is not None
         assert entry.categories == {"light": category}
