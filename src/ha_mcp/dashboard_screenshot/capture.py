@@ -902,8 +902,8 @@ async def capture_dashboard_images(
     # token user's profile and syncs to that user's live sessions (#1909).
     # Both reads here; the guard reports the change rather than undoing it, so
     # this tool issues no writes and stays read-only (#1991). Armed for every
-    # capture, not just themed ones: the upstream fix that would spare the
-    # no-parameter case is unreleased as of Puppet 2.6.0.
+    # capture, not just themed ones: a Puppet older than 2.6.1 also writes
+    # on a render that requests no theme.
     guard = ThemeGuard.for_capture(engine_target.addon_credential, client)
     await guard.take_snapshot()
     batch_error: ToolError | None = None

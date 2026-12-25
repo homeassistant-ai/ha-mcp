@@ -438,7 +438,30 @@ class TestCaptureBracket:
         assert seen[SET] == []
         assert await saved_theme(hass, engine) == CLOBBERED
         assert len(warnings) == 1
-        assert "ha_manage_theme" in warnings[0]
+
+    async def test_an_explicit_engine_url_is_not_offered_the_refused_restore(
+        self,
+        core_client: HomeAssistantClient,
+        supervisor: Supervisor,
+        aiohttp_client: Any,
+        hass: HomeAssistant,
+        engine: Account,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """ha_manage_theme refuses its engine actions while an engine URL is
+        set, also beside a Puppet app the Supervisor lists."""
+        serve_puppet(monkeypatch, supervisor, engine.credential)
+        await serve_engine(aiohttp_client, monkeypatch, hass, flips=engine)
+        await save_theme(hass, engine, DARK)
+        warnings: list[str] = []
+
+        await capture.capture_dashboard_images(
+            "lovelace/0", capture_warnings=warnings, client=core_client
+        )
+
+        assert "ha_manage_theme" not in warnings[0]
+        with pytest.raises(ToolError):
+            await ThemesTools(core_client).ha_manage_theme(action="get_engine_theme")
 
     async def test_an_engine_that_keeps_the_theme_adds_no_warning(
         self,
@@ -503,7 +526,7 @@ class TestCaptureBracket:
 
         assert seen[SET] == []
         warnings = error_body(exc_info).get("warnings", [])
-        assert any("ha_manage_theme" in warning for warning in warnings)
+        assert any("saved frontend theme" in warning for warning in warnings)
 
 
 class TestRestoreThroughTheTool:

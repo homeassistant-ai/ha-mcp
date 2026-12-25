@@ -204,7 +204,7 @@ class TestWpeSupervisorDiscovery:
 
         assert target.url == "http://chosen-engine:8080"
         assert target.addon_credential == EngineCredential(
-            url="http://homeassistant:8123", token="secret"
+            url="http://homeassistant:8123", token="secret", proven=False
         )
 
 
@@ -255,7 +255,7 @@ class TestResolveEngine:
         target = await provision.resolve_engine(core_client)
         assert target.url == "http://engine:10000"
         assert target.addon_credential == EngineCredential(
-            url="http://homeassistant:8123", token="secret"
+            url="http://homeassistant:8123", token="secret", proven=False
         )
 
     async def test_explicit_url_credential_discovery_failure_is_silent(

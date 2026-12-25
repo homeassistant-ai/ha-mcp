@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -256,9 +256,10 @@ async def _addon_credential_best_effort(
         # The theme guard is specific to Puppet, whose current renderer writes
         # theme changes to the Home Assistant user profile. WPE applies these
         # options temporarily and suppresses the corresponding user-data write.
-        return (
+        found = (
             await _discover_engine_via_supervisor(client, preferred_engine="Puppet")
         ).addon_credential
+        return replace(found, proven=False) if found else None
     except Exception:
         logger.debug(
             "No Supervisor-discoverable engine credential for the explicit "
