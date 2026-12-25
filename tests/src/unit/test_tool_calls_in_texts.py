@@ -35,11 +35,14 @@ _LISTINGS = (
 
 _CALL = re.compile(r"\b(ha_[a-z0-9_]+)\(([^()]*)")
 _KEYWORD = re.compile(r"(?:^|[\s,])([a-z_][a-z0-9_]*)\s*=(?!=)")
+# A quoted argument value is emptied first: its brackets and "=" are not the call's.
+_QUOTED_VALUE = re.compile(r"=\s*(?:\"[^\"]*\"|'[^']*')")
 
 
 async def _tool_parameters(monkeypatch: pytest.MonkeyPatch) -> dict[str, set[str]]:
     monkeypatch.setenv("HOMEASSISTANT_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("HOMEASSISTANT_TOKEN", "unused")
+    monkeypatch.setenv("HAMCP_INSTANCE_IDENTIFIER", "")
     from ha_mcp.config import reset_global_settings
     from ha_mcp.server import HomeAssistantSmartMCPServer
 
@@ -80,7 +83,7 @@ def _wrong_calls(parameters: dict[str, set[str]]) -> list[str]:
                 continue
             module: Any = ast.parse(path.read_text(encoding="utf-8"))
             for line, text in _texts(module):
-                for name, arguments in _CALL.findall(text):
+                for name, arguments in _CALL.findall(_QUOTED_VALUE.sub('=""', text)):
                     if name not in parameters:
                         wrong.append(f"{where}:{line}: {name}() is not a tool")
                         continue

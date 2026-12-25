@@ -605,8 +605,8 @@ class CoreLogSourcesMixin:
             "note": (
                 "Most recent matching records from a bounded window of the log. "
                 "Filters apply within that window, so 'total_lines' counts only "
-                "its matches. Page back with 'next_offset', or an integer "
-                "'offset' counted from the newest entry."
+                "its matches. Read further back with 'next_offset' or as "
+                "'pagination_hint' says."
             ),
         }
         warnings = _raw_error_log_warnings(
