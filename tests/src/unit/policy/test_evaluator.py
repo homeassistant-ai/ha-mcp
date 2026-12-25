@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -549,3 +549,15 @@ def test_a_rule_that_judged_a_number_sent_as_text_logs_no_skip(
     assert "skipped" not in caplog.text
     assert not match_predicate(rule, {"x": "warm"})
     assert "skipped" in caplog.text
+
+
+@pytest.mark.parametrize("sent", ["nan", "-NaN", float("nan")])
+@pytest.mark.parametrize("op", ["gt", "lt"])
+def test_a_value_that_is_no_number_is_held_and_never_approved(
+    sent: str | float, op: Literal["gt", "lt"]
+) -> None:
+    """Home Assistant sets a thermostat to it, and it compares with nothing."""
+    limit = Predicate(path="args.x", op=op, value=16)
+
+    assert match_predicate(limit, {"x": sent})
+    assert not match_predicate(limit, {"x": sent}, strict=True)

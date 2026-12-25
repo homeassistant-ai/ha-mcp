@@ -1,6 +1,7 @@
 """Evaluate a tool call against a Policy. Pure functions — no I/O, no state."""
 
 import logging
+import math
 import re
 from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
@@ -231,7 +232,11 @@ def _contains_matches(val: Any, pv: Any, strict: bool) -> bool:
     )
 
 
-def _numeric_matches(val: Any, op: str, pv: Any) -> bool:
+def _numeric_matches(val: Any, op: str, pv: Any, strict: bool) -> bool:
+    if isinstance(val, float) and math.isnan(val):
+        # Neither above nor below any limit, and Home Assistant takes it as a
+        # setpoint: held, and never approved.
+        return not strict
     try:
         return bool(val > pv) if op == "gt" else bool(val < pv)
     except TypeError:
@@ -277,7 +282,7 @@ def _op_matches(val: Any, op: str, pv: Any, strict: bool = False) -> bool:
         case "contains":
             return _contains_matches(val, pv, strict)
         case "gt" | "lt":
-            return _numeric_matches(val, op, pv)
+            return _numeric_matches(val, op, pv, strict)
     return False
 
 
