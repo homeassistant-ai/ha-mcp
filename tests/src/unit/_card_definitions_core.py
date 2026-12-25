@@ -8,6 +8,7 @@ the frontend is written by a test.
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 import threading
@@ -287,14 +288,19 @@ def constrained_core(
 
 
 class _HeldRead:
-    """The bundled page scripts, read once ``released`` is set."""
+    """The bundled page scripts. The custom card refresh's read, the first one
+    made while it runs, waits until ``released`` is set; the built-in cards'
+    page reads them before it starts and after."""
 
     def __init__(self) -> None:
         self._read = page_scripts.read_bundled
         self.released = threading.Event()
+        self._reads = itertools.count()
 
     def __call__(self) -> str:
-        self.released.wait()
+        refreshing = cc.custom_load_status(None)["state"] == "loading"
+        if refreshing and next(self._reads) == 0:
+            self.released.wait()
         return self._read()
 
 

@@ -282,10 +282,6 @@ class CardBundle(JsRuntime):
     def _settle_step(self) -> None:
         self._limit_preparation()
 
-    @property
-    def memory(self) -> int:
-        return int(self._context_call("memory").get("memory_used_size", 0))
-
     def form(self, tag: str) -> list[Any] | None:
         if not self._editor_ready(tag):
             return None

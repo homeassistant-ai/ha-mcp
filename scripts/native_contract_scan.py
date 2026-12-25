@@ -33,6 +33,11 @@ them fail.
   server builds or raises (``ToolError``, or ``HomeAssistantError`` and
   ``send_error`` in the component); text joined with ``+`` or ``%``, built with
   ``.format`` or picked by a condition counts too.
+- ``frontend-internals``: component code that depends on how the frontend is
+  written inside: a call that reads its minified source or runs an expression
+  cut from it (``FRONTEND_SOURCE_READS``), or JavaScript of ours that uses a
+  private ``._member``. Either breaks with the next frontend release. It is
+  keyed by the call, or by the private member.
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the
@@ -52,29 +57,42 @@ import ast
 import dataclasses
 import importlib
 import pkgutil
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, NamedTuple
 
+from script_names import (  # type: ignore[import-not-found]
+    ScriptNames,
+    outer_parts,
+    text_of,
+)
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
 
 type Rule = Literal[
-    "core-value", "string-list", "refusal", "judged-read", "result-prose"
+    "core-value",
+    "string-list",
+    "refusal",
+    "judged-read",
+    "result-prose",
+    "frontend-internals",
 ]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
 JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
+FRONTEND_INTERNALS: Rule = "frontend-internals"
 RULES: tuple[Rule, ...] = (
     CORE_VALUE,
     STRING_LIST,
     REFUSAL,
     JUDGED_READ,
     RESULT_PROSE,
+    FRONTEND_INTERNALS,
 )
 
 # core-value is scanned across both production trees; the other rules cover
@@ -85,6 +103,18 @@ RESULT_TREES = (
     "src/ha_mcp/client/",
     "custom_components/ha_mcp_tools/",
 )
+
+COMPONENT_TREE = "custom_components/ha_mcp_tools/"
+# The FrontendBuild methods #2632 removed, which handed out the minified source
+# or ran a piece of it: a call by one of these names brings one back.
+FRONTEND_SOURCE_READS = frozenset(
+    {"module_body", "export_definitions", "export_where", "run_expression"}
+)
+_JAVASCRIPT = re.compile(r"\bfunction\b|=>|\bdocument\.|\bthis\\?\.")
+# A page's methods that run their text argument as JavaScript, marked or not.
+JAVASCRIPT_RUNNERS = frozenset({"load", "call", "_run"})
+_PRIVATE_MEMBER = re.compile(r"[\w$)\]]\s*(?:\\|\?)?\.\s*(_[A-Za-z][\w$]*)")
+
 
 PROSE_KEYS = frozenset(
     {"error", "warning", "warnings", "hint", "hints", "message", "note", "notes"}
@@ -510,8 +540,15 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
+        self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
+        # The texts this file's scopes give names, and the scopes around the
+        # code being read, innermost last.
+        self.names = ScriptNames(ast.Module(body=[], type_ignores=[]))
+        self.scopes: list[ast.AST] = []
+        # The parts of the scopes being read that belong to the scope around.
+        self.outside: set[int] = set()
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
         self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
@@ -545,7 +582,7 @@ class _Scanner(ast.NodeVisitor):
             for name in targets
         }
         self.read.append((read, mismatches))
-        self.generic_visit(node)
+        self._enter(node)
         self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
@@ -554,7 +591,32 @@ class _Scanner(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_definition
     visit_ClassDef = _visit_definition
 
+    def _enter(self, node: ast.AST) -> None:
+        """Read ``node`` as the scope it is. What Python evaluates around it
+        (``outer_parts``) is read first, in the scope around it."""
+        outside = outer_parts(node)
+        for part in outside:
+            self.visit(part)
+        skipped = {id(part) for part in outside}
+        self.outside |= skipped
+        self.scopes.append(node)
+        self.generic_visit(node)
+        self.scopes.pop()
+        self.outside -= skipped
+
+    def visit(self, node: ast.AST) -> None:
+        if id(node) not in self.outside:
+            super().visit(node)
+
+    visit_Lambda = _enter
+    visit_ListComp = _enter
+    visit_SetComp = _enter
+    visit_DictComp = _enter
+    visit_GeneratorExp = _enter
+
     def visit_Module(self, node: ast.Module) -> None:
+        self.scopes = [node]
+        self.names = ScriptNames(node)
         if self.results:
             self._constants(node.body)
             self.refusers = {
@@ -677,7 +739,55 @@ class _Scanner(ast.NodeVisitor):
             if isinstance(call, ast.Call)
         )
 
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if isinstance(node.value, str) and id(node) not in self.docstrings:
+            self._javascript(node, node.value)
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
+        # Read as one text: a member may follow an inserted value.
+        self._javascript(node, text_of(node) or "")
+        for value in node.values:
+            if isinstance(value, ast.FormattedValue):
+                self.generic_visit(value)  # its value and its format
+
+    def _javascript(self, node: ast.expr, text: str) -> None:
+        """The private members JavaScript of ours uses."""
+        if self.path.startswith(COMPONENT_TREE) and _JAVASCRIPT.search(text):
+            for name in sorted(set(_PRIVATE_MEMBER.findall(text))):
+                self._add(FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), node))
+
     def visit_Call(self, node: ast.Call) -> None:
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in FRONTEND_SOURCE_READS
+        ):
+            self._add(FRONTEND_INTERNALS, node)
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in JAVASCRIPT_RUNNERS
+        ):
+            for argument in [*node.args, *(k.value for k in node.keywords)]:
+                texts = (
+                    self.names.texts(self.scopes, argument.id)
+                    if isinstance(argument, ast.Name)
+                    else {text_of(argument) or ""}
+                )
+                whole = self.names.joined | (
+                    texts if isinstance(argument, ast.BinOp) else set()
+                )
+                # One string with a mark of JavaScript is found as any other is.
+                names = [
+                    name
+                    for text in texts
+                    if text in whole or not _JAVASCRIPT.search(text)
+                    for name in _PRIVATE_MEMBER.findall(text)
+                ]
+                for name in sorted(set(names)):
+                    self._add(
+                        FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), argument)
+                    )
         if self.results:
             self._error_built(node)
             self._prose_call(node)
@@ -859,6 +969,11 @@ def scan(
     findings: list[Finding] = []
     for path, tree in trees.items():
         scanner = _Scanner(path, vocabularies)
+        scanner.docstrings = {
+            id(statement.value)
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.Expr)
+        }
         scanner.visit(tree)
         constants = _frozen_constants(tree, imported)
         findings.extend(

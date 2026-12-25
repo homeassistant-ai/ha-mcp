@@ -11,13 +11,9 @@ installed Core.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
-from typing import Any
 
 import pytest
 import yaml
@@ -29,82 +25,21 @@ from homeassistant.config_entries import (
 from homeassistant.const import EntityCategory
 
 from .._rule_scan import RULES, scan
-from ._ratchet_repo import commit, make_ratchet_repo
+from ._native_contract_repo import TOOL, ratchet
+from ._native_contract_repo import base as _base
+from ._native_contract_repo import check as _check
+from ._native_contract_repo import grandfather as _grandfather
+from ._native_contract_repo import head as _head
+from ._native_contract_repo import repo as repo
+from ._native_contract_repo import write as _write
+from ._ratchet_repo import commit
 
-SCRIPTS = Path(__file__).resolve().parents[4] / "scripts"
-
-
-def _load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ratchet = _load("native_contract_ratchet")
-TOOL = "src/ha_mcp/tools/tool_under_test.py"
 OUTSIDE = "src/ha_mcp/settings_ui/page.py"
 VISIBILITY = "src/ha_mcp/visibility/under_test.py"
 # Read from Core, so the tests follow Core when its values change.
 RETRY = ConfigEntryState.SETUP_RETRY.value
 LOADED = ConfigEntryState.LOADED.value
 CATEGORIES = (EntityCategory.CONFIG.value, EntityCategory.DIAGNOSTIC.value)
-
-
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    return make_ratchet_repo(tmp_path, ratchet.BASELINE_NAME)
-
-
-def _write(repo: Path, files: dict[str, str]) -> None:
-    for path, text in files.items():
-        (repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text(text, encoding="utf-8")
-    subprocess.run(["git", "add", *files], cwd=repo, check=True)
-
-
-def _reviewed(repo: Path) -> Any:
-    path = repo / ratchet.EXCEPTIONS_NAME
-    text = path.read_text("utf-8") if path.is_file() else ""
-    return ratchet.Reviewed(text, [])
-
-
-def _grandfather(repo: Path, files: dict[str, str]) -> None:
-    """Write ``files`` and a baseline listing every finding in them that no
-    exception keeps."""
-    _write(repo, files)
-    reviewed = _reviewed(repo)
-    sources = {path: text.encode() for path, text in files.items()}
-    findings = [f for f in ratchet.scan.scan(sources) if f.key not in reviewed.keys]
-    _write(repo, {ratchet.BASELINE_NAME: ratchet.baseline_text(findings, reviewed)})
-
-
-def _head(repo: Path) -> str:
-    return (
-        subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True
-        )
-        .stdout.decode()
-        .strip()
-    )
-
-
-def _base(repo: Path, files: dict[str, str]) -> str:
-    """Commit ``files`` with every finding in them grandfathered; return the
-    commit."""
-    _grandfather(repo, files)
-    commit(repo)
-    return _head(repo)
-
-
-def _check(repo: Path, base: str, capsys: pytest.CaptureFixture[str]) -> str:
-    """Run the pull-request check; return its report, empty when it passed."""
-    status = ratchet.main(["--base", base], repo=repo)
-    report = capsys.readouterr().err
-    assert (status == 0) == (report == ""), report
-    return report
 
 
 def _exceptions(
@@ -147,6 +82,13 @@ _JUDGED_BY_CORE = (
     ("rule", "source"),
     [
         ("core-value", "def f(entry):\n    return entry.disabled_by is None\n"),
+        (
+            "core-value",
+            (
+                "def f(entry, value):\n"
+                "    return f\"{value:{'20' if entry.state == 'loaded' else '10'}}\"\n"
+            ),
+        ),
         ("core-value", f"def f():\n    return {set(CATEGORIES)!r}\n"),
         ("string-list", "X = ('alpha', 'beta')\n"),
         ("string-list", "X: frozenset[str] = frozenset({'alpha', 'beta'})\n"),
@@ -237,6 +179,7 @@ _JUDGED_BY_CORE = (
     ],
     ids=[
         "is-none",
+        "format-spec",
         "local-collection",
         "constant",
         "annotated-constant",

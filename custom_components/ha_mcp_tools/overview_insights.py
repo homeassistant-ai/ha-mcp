@@ -1,7 +1,8 @@
 """What the frontend makes of the entities, for ``ha_mcp_tools/overview_insights``.
 
 The overview's ``ai_insights`` and ``home_summaries`` are the frontend's own
-rules, run from the installed build on Core's data:
+rules, the installed build's exports called on Core's data on a page host
+(``page_host``):
 
 * ``ai_insights.controllable_devices``: the state domains ``canToggleDomain``
   (``src/common/entity/can_toggle_domain.ts``) answers true for, given Core's
@@ -21,8 +22,8 @@ Core's data before the rules run, as ``search`` leaves them out.
 from __future__ import annotations
 
 import asyncio
-import re
-from collections.abc import Callable
+import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -35,6 +36,7 @@ from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
+from .page_host import HostedPage, kept_page
 from .websocket_api.registries import _area_row
 from .websocket_api.registry import _resolve_registries
 from .websocket_api.search import _search_hidden, _visibility_param_schema
@@ -44,73 +46,98 @@ if TYPE_CHECKING:
 
     from .frontend_build import FrontendBuild
 
-_FIND_RE = re.compile(r"Object\.keys\([\w$]+\.states\)")
-# Each rule's source file in the frontend, and what tells its export there from
-# the file's others.
-_RULES: dict[str, tuple[str, Callable[[str], bool]]] = {
-    "can_toggle": ("src/common/entity/can_toggle_domain.ts", lambda d: True),
-    "sensors": (
-        "src/common/const.ts",
-        lambda d: d.startswith("[") and '"calendar","camera"' in d,
-    ),
-    "summaries": (
-        "src/panels/lovelace/strategies/home/helpers/home-summaries.ts",
-        lambda d: 'domain:"person"' in d,
-    ),
-    "find": (
-        "src/common/entity/entity_filter.ts",
-        lambda d: _FIND_RE.search(d) is not None,
-    ),
-    "ungrouped": ("src/data/group.ts", lambda d: "=new Set(" in d),
+_LOGGER = logging.getLogger(__name__)
+
+# Each rule's source file in the frontend.
+SOURCES = {
+    "can_toggle": "src/common/entity/can_toggle_domain.ts",
+    "sensors": "src/common/const.ts",
+    "summaries": "src/panels/lovelace/strategies/home/helpers/home-summaries.ts",
+    "find": "src/common/entity/entity_filter.ts",
+    "ungrouped": "src/data/group.ts",
 }
+# What tells each rule from its file's other exports is what it answers.
+_INSIGHTS_JS = r"""
+var __rules = {};
+function __loadInsights(modules) {
+  __rules.canToggle = __export(modules.can_toggle, function (can) {
+    return can({ light: { turn_on: {}, turn_off: {} } }, 'light') === true && can({}, 'light') === false;
+  });
+  __rules.sensors = __export(modules.sensors, function (domains) {
+    return Array.isArray(domains) && domains.indexOf('sensor') >= 0 && domains.indexOf('binary_sensor') >= 0;
+  });
+  __rules.summaries = __export(modules.summaries, function (filters) {
+    return Array.isArray(filters.alerts) && Array.isArray(filters.light);
+  });
+  var states = { 'light.group': { entity_id: 'light.group', state: 'on', attributes: { entity_id: ['light.lamp'] } },
+    'light.lamp': { entity_id: 'light.lamp', state: 'on', attributes: {} },
+    'switch.plug': { entity_id: 'switch.plug', state: 'on', attributes: {} } };
+  __rules.find = __export(modules.find, function (find) {
+    var sources = { states: states, entities: {}, devices: {}, areas: {}, floors: {} };
+    return String(find(sources, [{ domain: 'switch' }])) === 'switch.plug';
+  });
+  __rules.ungrouped = __export(modules.ungrouped, function (ungroup) {
+    return String(ungroup(['light.group', 'light.lamp'], states)) === 'light.lamp';
+  });
+}
+function __insights(data) {
+  var filters = __rules.summaries, summaries = {};
+  // Alerts counts the card's configured alert entities and energy reads the
+  // energy collection; neither has entity filters.
+  Object.keys(filters).forEach(function (summary) {
+    if (filters[summary] && filters[summary].length)
+      summaries[summary] = __rules.find(data.sources, filters[summary]);
+  });
+  if ('light' in summaries) summaries.light = __rules.ungrouped(summaries.light, data.states);
+  return {
+    controllable: data.domains.filter(function (domain) { return __rules.canToggle(data.services, domain); }),
+    sensors: data.domains.filter(function (domain) { return __rules.sensors.indexOf(domain) >= 0; }),
+    summaries: summaries,
+  };
+}
+"""
 NOT_FOUND = (
     "The installed frontend's entity rules were not found, so ai_insights "
     "and home_summaries are left out"
 )
 
 
-def _exports(build: FrontendBuild) -> dict[str, tuple[str, str]] | None:
-    """Each rule's module and export name; None when the frontend's layout has
-    changed."""
-    located = {}
-    for rule, (source, test) in _RULES.items():
-        module_id = build.module_at(source)
-        name = build.export_where(module_id, test) if module_id else None
-        if module_id is None or name is None:
-            return None
-        located[rule] = (module_id, name)
-    return located
+class InsightRules(HostedPage):
+    """The frontend's rules for the overview."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, *SOURCES.values())
+        try:
+            self.load(_INSIGHTS_JS)
+            self.call(
+                "__loadInsights",
+                {rule: self.module(source) for rule, source in SOURCES.items()},
+            )
+        except BaseException:
+            self.close()
+            raise
 
 
 def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
-    located = _exports(build)
-    if located is None:
-        return {"status": "unavailable", "reason": NOT_FOUND}
-    domains = sorted({split_entity_id(entity_id)[0] for entity_id in data["states"]})
-    sensor_domains = build.run_export(*located["sensors"])
-    filters = build.run_export(*located["summaries"])
-    # Alerts counts the card's configured alert entities and energy reads the
-    # energy collection; neither has entity filters.
-    summaries = {
-        summary: build.run_export(*located["find"], data["sources"], summary_filters)
-        for summary, summary_filters in filters.items()
-        if summary_filters
-    }
-    if "light" in summaries:
-        summaries["light"] = build.run_export(
-            *located["ungrouped"], summaries["light"], data["states"]
+    data["domains"] = sorted(
+        {split_entity_id(entity_id)[0] for entity_id in data["states"]}
+    )
+    try:
+        found = kept_page(build, InsightRules).use(
+            time.monotonic() + cd.CARD_WORK_SECONDS,
+            lambda page: page.call("__insights", data),
         )
+    except ValueError as err:
+        # A layout the reader does not know, or a rule that failed on this data.
+        _LOGGER.warning("The frontend's entity rules were not found", exc_info=True)
+        return {"status": "unavailable", "reason": NOT_FOUND, "error": str(err)}
     return {
         "status": "available",
         "ai_insights": {
-            "controllable_devices": [
-                domain
-                for domain in domains
-                if build.run_export(*located["can_toggle"], data["services"], domain)
-            ],
-            "monitoring_sensors": [d for d in domains if d in sensor_domains],
+            "controllable_devices": found["controllable"],
+            "monitoring_sensors": found["sensors"],
         },
-        "home_summaries": summaries,
+        "home_summaries": found["summaries"],
     }
 
 

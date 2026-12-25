@@ -617,8 +617,8 @@ class TestDeviceCapture:
 async def test_the_installed_frontend_names_the_editors_ignored_domains(
     component_ws: Any,
 ) -> None:
-    """The component reads the one list the module of the frontend's
-    src/data/scene.ts exports."""
+    """The component shows the frontend's scene editor and reads the domains
+    it has its entity picker leave out."""
     reply = await ws_call(component_ws, "ha_mcp_tools/scene_ignored_domains")
 
     domains = reply["result"]["domains"]

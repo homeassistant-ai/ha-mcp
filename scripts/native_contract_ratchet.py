@@ -91,6 +91,12 @@ FIX: dict[str, str] = {
         "beside Core's own warning or error are fine, but never in its place "
         "or claiming Home Assistant behaviour that was not read from it"
     ),
+    scan.FRONTEND_INTERNALS: (
+        "use what the frontend offers its own app: an element's public "
+        "properties, events and contexts, or a named export; or read the value "
+        "from Core. A private member or the minified source changes with any "
+        "frontend release"
+    ),
 }
 if set(FIX) != set(scan.RULES):
     raise RuntimeError("every rule of native_contract_scan needs its FIX text")

@@ -89,6 +89,13 @@ class _Weather(WeatherEntity):
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
 
+@pytest.fixture(autouse=True)
+async def frontend_integration(hass: HomeAssistant) -> None:
+    """The frontend integration every installation has: the entity settings
+    editor asks it for its icons."""
+    assert await async_setup_component(hass, "frontend", {})
+
+
 @pytest.fixture
 async def targets(hass: HomeAssistant) -> None:
     """``number.target``, ``sensor.target`` and ``weather.target``, in °C."""
@@ -255,7 +262,10 @@ async def test_null_clears_a_sensor_option_and_one_cores_tool_does_not_know(
 @pytest.mark.parametrize("core_client", ["component"], indirect=True)
 @pytest.mark.parametrize(
     ("fault", "named"),
-    [("no-editor", "has no editor"), ("no-units", "device_class_convertible_units")],
+    [
+        ("no-editor", "entity-registry-settings-editor.ts"),
+        ("no-units", "device_class_convertible_units"),
+    ],
     ids=["no-editor", "no-units"],
 )
 async def test_a_check_the_ui_could_not_make_writes_nothing(

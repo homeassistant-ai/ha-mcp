@@ -458,7 +458,7 @@ class SystemTools:
                     "Extra sections: 'repairs' (Repair items with "
                     "the data the Repairs page reads and, with the HA-MCP component, "
                     "Core's title and description, and a statistics repair's "
-                    "statistics_issue: its text (ICU messages with any values) "
+                    "statistics_issue: its dialog's text "
                     "and fixes; active only unless include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "

@@ -469,11 +469,13 @@ async def test_common_card_coverage_tracks_the_installed_frontend(
 @pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_described_fields_match_stored_card_configuration(mcp_client):
-    """Forms must describe stored config, including editor-translated fields."""
+    """``fields`` are the editor's form as it shows it; the keys a card's
+    config stores, also where the editor translates a field, are ``options``."""
     if not component_surface_available():
         return
     mcp = MCPAssertions(mcp_client)
     descriptions = {}
+    stored = {}
     for card_type in (
         "area",
         "statistics-graph",
@@ -490,15 +492,13 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
         )
         assert result["fields"], card_type
         descriptions[card_type] = _stored_fields(result["fields"])
+        stored[card_type] = set(result["options"])
     for card_type in ("tile", "shortcut"):
-        assert (
-            not {"content", "interactions", "content_layout"}
-            & descriptions[card_type].keys()
-        )
-        assert "tap_action" in descriptions[card_type]
-    assert "text_only" in descriptions["markdown"]
-    assert not {"style", "actions_warning"} & descriptions["markdown"].keys()
-    assert "show_severity" not in descriptions["gauge"]
+        assert not {"content", "interactions", "content_layout"} & stored[card_type]
+        assert {"tap_action", "vertical"} <= stored[card_type]
+    assert "text_only" in stored["markdown"]
+    assert not {"style", "actions_warning"} & stored["markdown"]
+    assert "show_severity" not in stored["gauge"]
     assert {field["name"] for field in descriptions["gauge"]["severity"]["schema"]} == {
         "green",
         "yellow",
@@ -510,7 +510,9 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
     assert alarm["entity"]["selector"]["entity"]["domain"] == "alarm_control_panel"
     assert alarm["states"]["selector"]["select"]["options"]
     sensor = descriptions["sensor"]
-    assert "number" in sensor["detail"]["selector"]
+    # The editor's toggle for ``detail`` stores a number: the key is stored.
+    assert {"detail", "limits"} <= stored["sensor"]
+    assert not {"min", "max"} & stored["sensor"]
     assert "min" not in sensor and "max" not in sensor
     assert {field["name"] for field in sensor["limits"]["schema"]} == {"min", "max"}
     path = "card-fields-" + uuid4().hex[:8]
@@ -553,7 +555,7 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
 
 @pytest.mark.component_topology
 @pytest.mark.asyncio
-async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage(
+async def test_a_cards_options_include_those_its_subeditors_edit(
     mcp_client,
 ):
     if not component_surface_available():
@@ -580,8 +582,7 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         result = await mcp.call_tool_success(
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
-        assert names <= _stored_fields(result["fields"]).keys(), result
-        assert result["field_coverage"] == "partial"
+        assert names <= set(result["options"]), result
     for card_type in (
         "dialog-edit",
         "dialog-create",

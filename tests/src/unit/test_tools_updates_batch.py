@@ -14,6 +14,7 @@ from homeassistant.components.update import UpdateDeviceClass, UpdateEntityFeatu
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -540,6 +541,8 @@ async def test_a_batch_install_sends_the_server_app_last(
     component_core_client: HomeAssistantClient,
 ) -> None:
     """Sent first, its restart would cut off the installs after it."""
+    # Core sets its backup integration up at every start; the dialog asks it.
+    assert await async_setup_component(hass, "backup", {})
     hassio_updates.answer(
         "GET", "/addons/self/info", app_info(OTHER_SLUG, name=OTHER_APP)
     )
@@ -655,6 +658,8 @@ class TestBackupSetting:
         hassio_updates: Supervisor,
         component_core_client: HomeAssistantClient,
     ) -> None:
+        # Core sets its backup integration up at every start; the dialog asks it.
+        assert await async_setup_component(hass, "backup", {})
         [entry] = hass.config_entries.async_entries("hassio")
         hass.config_entries.async_update_entry(
             entry,
@@ -964,3 +969,26 @@ class TestInstallTarget:
         assert item["success"] is True
         assert any("connection lost" in w for w in result["warnings"])
         assert "update.thing" in result["note"]
+
+
+async def test_a_backup_asked_for_is_kept_when_the_dialog_shows_no_install_button(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The dialog shows nothing for an update whose installed version is not
+    known, which Core still installs."""
+    firmware = SoftwareUpdate(
+        "update.bulb_firmware", installed=None, features=INSTALL | BACKUP
+    )
+    await set_up_updates(hass, firmware)
+    # Core sets its backup integration up at every start; the dialog asks it.
+    assert await async_setup_component(hass, "backup", {})
+
+    result = await manage_updates(
+        component_core_client,
+        action="install",
+        entity_ids=[firmware.entity_id],
+        backup=True,
+    )
+
+    assert firmware.installs == [(None, True)]
+    assert [r["backup"] for r in result["results"]] == [True]

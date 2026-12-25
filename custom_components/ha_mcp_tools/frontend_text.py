@@ -35,7 +35,7 @@ def read_text(language: str, key: str, values: dict[str, str]) -> str | None:
     """The text for ``key`` with ``values`` filled in; reads files."""
     import hass_frontend
 
-    panel = re.match(r"ui\.panel\.(\w+)\.", key)
+    panel = re.match(r"ui\.panel\.([\w-]+)\.", key)
     strings = frontend_strings(
         Path(hass_frontend.where()), language, panel[1] if panel else ""
     )

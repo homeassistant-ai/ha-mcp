@@ -7,13 +7,17 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from homeassistant.helpers import area_registry as ar
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .custom_cards import custom_load_status
+from .websocket_api.registry import _resolve_registries
+from .websocket_api.search import _search_hidden, _visibility_param_schema
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
+    from homeassistant.helpers.area_registry import AreaEntry
 
 
 def _no_definitions() -> dict[str, Any]:
@@ -39,6 +43,35 @@ async def _frontend_error(hass: HomeAssistant, card_type: str) -> str | None:
     return "; ".join(warnings) or None
 
 
+def _described(
+    definitions: cd.CardDefinitions,
+    card_type: str,
+    shown: tuple[list[State], list[str]],
+    areas: list[AreaEntry],
+) -> dict[str, Any] | None:
+    states, said = shown
+    described = definitions.describe(
+        card_type, cd.frontend_states(states), cd.frontend_areas(areas)
+    )
+    if described is None or not said:
+        return described
+    return {**described, "warnings": [*described.get("warnings", []), *said]}
+
+
+def _shown_states(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> tuple[list[State], list[str]]:
+    """The states a new card is made from, without the entities the server's
+    visibility filter hides, and that filter's warnings."""
+    states = hass.states.async_all()
+    if not msg.get("visibility"):
+        return states, []
+    hidden, _known, warnings, _degraded = _search_hidden(
+        hass, _resolve_registries(hass), msg["visibility"]
+    )
+    return [state for state in states if state.entity_id not in hidden], warnings
+
+
 async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     definitions = await cd.async_get_definitions(hass, timeout=cd.CARD_WORK_SECONDS)
     if definitions is None:
@@ -49,7 +82,8 @@ async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
         if card_type is None or card_type.startswith("custom:")
         else None
     )
-    card_types = definitions.card_types() + (custom.card_types() if custom else [])
+    builtin = await hass.async_add_executor_job(definitions.card_types)
+    card_types = builtin + (custom.card_types() if custom else [])
     status = custom_load_status(custom)
     if card_type is None:
         return {
@@ -65,7 +99,13 @@ async def _describe(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             describe, card_type[len("custom:") :]
         )
     else:
-        described = await hass.async_add_executor_job(definitions.describe, card_type)
+        described = await hass.async_add_executor_job(
+            _described,
+            definitions,
+            card_type,
+            _shown_states(hass, msg),
+            list(ar.async_get(hass).async_list_areas()),
+        )
     if described is None:
         if card_type.startswith("custom:"):
             return {
@@ -91,6 +131,8 @@ async def _dashboard_cards(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
         if cd._definitions is not None:  # the index is loaded; describe was slow
             return {"success": False, "error": "describe_timeout"}
         return _no_definitions()
+    except ValueError as err:  # a card page the installed frontend does not fit
+        return {"success": False, "error": str(err)}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
@@ -98,6 +140,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="dashboard_cards",
         schema={
             vol.Optional("card_type"): str,
+            vol.Optional("visibility"): _visibility_param_schema(),
         },
         handler=_dashboard_cards,
     ),

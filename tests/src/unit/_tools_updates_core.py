@@ -53,7 +53,7 @@ class SoftwareUpdate(UpdateEntity):
         entity_id: str,
         *,
         title: str | None = None,
-        installed: str = "1.0.0",
+        installed: str | None = "1.0.0",
         latest: str = "1.1.0",
         features: UpdateEntityFeature = UpdateEntityFeature(0),
         release_url: str | None = None,

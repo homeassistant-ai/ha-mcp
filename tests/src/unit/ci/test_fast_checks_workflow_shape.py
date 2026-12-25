@@ -39,6 +39,7 @@ _PRE_VALIDATOR_ALLOWLIST = {
     "(checkout)",
     "Docs Size Check",
     "HACS validation",
+    "HACS validation (second try)",
     "Hassfest",
 }
 
@@ -128,12 +129,31 @@ def test_every_step_after_the_first_check_reports_on_a_red_run() -> None:
     """The failure-attribution requirement: one red cannot hide another."""
     steps = _steps()
     for step in steps[2:]:
-        assert step.get("if") == "success() || failure()", (
+        condition = str(step.get("if"))
+        assert "success() || failure()" in condition and "always()" not in condition, (
             f"step {_step_name(step)!r} would be skipped after an earlier red "
             "step, hiding its own result - and `always()` is deliberately "
             "rejected so a cancelled run stops (pr.yml failure-attribution "
             "comment)"
         )
+
+
+def test_a_step_that_may_fail_is_tried_again_by_one_that_fails_the_lane() -> None:
+    """A step that does not fail the lane, with no second try behind it, hides
+    its check: a red HACS validation would pass the pull request."""
+    steps = _steps()
+    for index, step in enumerate(steps):
+        if not step.get("continue-on-error"):
+            continue
+        again = [
+            later
+            for later in steps[index + 1 :]
+            if (later.get("uses"), later.get("with"))
+            == (step.get("uses"), step.get("with"))
+        ]
+        assert len(again) == 1, _step_name(step)
+        assert not again[0].get("continue-on-error")
+        assert f"steps.{step['id']}.outcome == 'failure'" in str(again[0].get("if"))
 
 
 def test_mypy_step_accumulates_instead_of_aborting() -> None:

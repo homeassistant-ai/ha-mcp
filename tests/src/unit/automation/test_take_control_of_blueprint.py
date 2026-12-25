@@ -179,13 +179,13 @@ async def test_a_frontend_without_the_editor_is_an_error_not_a_guess(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
 
-    assert "the frontend build has no editor" in error_of(exc)["message"]
+    assert "ha-automation-editor.ts" in error_of(exc)["message"]
     upsert.assert_not_awaited()
 
 
-def test_an_editor_that_shows_an_error_is_one() -> None:
-    """The editor shows it as a toast and keeps the blueprint config."""
-    with pytest.raises(ValueError, match="path"):
+def test_a_config_without_a_blueprint_has_no_take_control() -> None:
+    """The editor's menu offers it for a blueprint config only."""
+    with pytest.raises(ValueError, match="offers no Take control"):
         take_control(real_definitions(), "automation", {"alias": "x"}, {})
 
 

@@ -8,15 +8,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from custom_components.ha_mcp_tools.overview_insights import InsightRules
+from custom_components.ha_mcp_tools.page_host import kept_page
+
 from .._card_definitions_core import cd, real_definitions
 
 
 @pytest.fixture(scope="session")
 def search_definitions() -> cd.CardDefinitions:
-    """Made before the test starts, with its search page, so their engines'
-    threads outlive the test."""
+    """Made before the test starts, with its search page and the overview's
+    rules, so their engines' threads outlive the test."""
     definitions = real_definitions()
     definitions.search.use(time.monotonic() + 60, lambda _page: None)
+    kept_page(definitions, InsightRules).use(time.monotonic() + 60, lambda _page: None)
     return definitions
 
 

@@ -22,18 +22,15 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
-from ..frontend_build import unreadable
+from ..page_host import core_answers
 from ..search_locations import related
 from .registry import _all_device_entries, _RegistryView, _state_json
-from .search_filters import page_data
+from .search_filters import page_filters
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Context, HomeAssistant
 
     from ..card_definitions import CardDefinitions
-    from ..frontend_build import FrontendBuild
-
-_GROUP = "src/data/group.ts"
 
 
 def stopped(missing: str) -> str:
@@ -43,27 +40,6 @@ def stopped(missing: str) -> str:
         f"{missing}. Raise search_timeout and reply_timeout, or narrow the search "
         "with a filter."
     )
-
-
-def _run_members(build: FrontendBuild, items: list[Any]) -> list[list[str] | None]:
-    module_id = build.module_at(_GROUP)
-    # The rule reads the members of the registry entry, or of the attributes.
-    name = (
-        build.export_where(
-            module_id, lambda code: "?.capabilities?.group_entities" in code
-        )
-        if module_id
-        else None
-    )
-    if module_id is None or name is None:
-        raise unreadable(_GROUP)
-    rule = build.export_definitions(module_id)[name]
-    members: list[list[str] | None] = build.run_expression(
-        module_id,
-        f"__items=>__items.map(__item=>({rule})(__item[0],__item[1])??null)",
-        items,
-    )
-    return members
 
 
 async def _inputs(
@@ -96,9 +72,12 @@ async def _inputs(
             floor.floor_id: {"floor_id": floor.floor_id, "name": floor.name}
             for floor in fr.async_get(hass).async_list_floors()
         },
-        "language": language,
-        "translationMetadata": {"translations": {}},
+        **_page_config(hass),
     }, titles
+
+
+def _page_config(hass: HomeAssistant) -> dict[str, Any]:
+    return {"config": hass.config.as_dict(), "language": hass.config.language}
 
 
 async def _in_frontend[T](
@@ -143,7 +122,11 @@ async def group_members(
         zip(
             entity_ids,
             await _in_frontend(
-                hass, deadline, lambda build: _run_members(build, items)
+                hass,
+                deadline,
+                lambda build: build.search.use(
+                    deadline, lambda page: page.members(items, deadline)
+                ),
             ),
             strict=True,
         )
@@ -154,7 +137,8 @@ def core_matches(
     hass: HomeAssistant, query: str, item_type: str, include_disabled: bool
 ) -> list[str]:
     """The IDs Core's ``search__search`` tool finds, in its order, by its own item
-    list and rank; the tool itself gives five per call."""
+    list and rank. Not through the tool on purpose (#3451): it gives five per call,
+    two hundred calls for a word that matches a thousand entities."""
     from homeassistant.components.search.llm import _ITEMS
 
     folded = query.casefold()
@@ -202,21 +186,32 @@ async def filter_entities(
     view: _RegistryView,
     entity_ids: Collection[str],
     filters: Mapping[str, list[str]],
+    context: Context,
     deadline: float,
 ) -> list[str]:
     """Those of ``entity_ids`` that Settings > Entities shows with ``filters``."""
-    data = page_data(hass, view, entity_ids, filters)
-    statuses, kept = await _in_frontend(
-        hass,
-        deadline,
-        lambda build: build.search.use(
-            deadline, lambda page: (page.statuses, page.filter(data, deadline))
-        ),
-    )
+    shown = {
+        "states": _state_json([s for i in entity_ids if (s := hass.states.get(i))]),
+        **_page_config(hass),
+    }
+    chosen = page_filters(filters)
+    answers = await core_answers(hass, context)
+    try:
+        statuses, listed = await _in_frontend(
+            hass,
+            deadline,
+            lambda build: build.search.use(
+                deadline, lambda page: page.filter(shown, chosen, answers, deadline)
+            ),
+        )
+    finally:
+        answers.close()
     vol.Schema(
         {vol.Optional("status_filter"): [vol.In(statuses)]}, extra=vol.ALLOW_EXTRA
     )(dict(filters))
-    return kept
+    # The page lists the whole registry.
+    wanted = set(entity_ids)
+    return [entity_id for entity_id in listed if entity_id in wanted]
 
 
 async def find_entities(
@@ -225,6 +220,7 @@ async def find_entities(
     query: str,
     entity_ids: Collection[str],
     include_disabled: bool,
+    context: Context,
     deadline: float,
 ) -> tuple[list[str], list[str]]:
     """Those of ``entity_ids`` the query finds, best first (all, in their order,
@@ -238,13 +234,15 @@ async def find_entities(
     found: list[str] = []
     reasons: list[str] = []
     if entity_ids and query not in entity_ids:
-        data, titles = await _inputs(hass, view, entity_ids)
+        shown, titles = await _inputs(hass, view, entity_ids)
+        answers = await core_answers(hass, context)
         try:
             found = await _in_frontend(
                 hass,
                 deadline,
                 lambda build: build.search.use(
-                    deadline, lambda page: page.find(data, titles, query, deadline)
+                    deadline,
+                    lambda page: page.find(shown, titles, answers, query, deadline),
                 ),
             )
         except TimeoutError:
@@ -254,6 +252,8 @@ async def find_entities(
                     "were not matched"
                 )
             )
+        finally:
+            answers.close()
     from homeassistant.components.search.llm import _ITEMS
 
     matched = {t: core_matches(hass, query, t, include_disabled) for t in _ITEMS}

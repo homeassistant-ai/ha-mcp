@@ -96,7 +96,7 @@ async def _update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     states = hass.states.async_all(DOMAIN)
     reply = update_entities(hass, msg)
     if msg.get("page"):
-        reply["page"] = await updates_page(hass, states)
+        reply["page"] = await updates_page(hass, msg["ha_mcp_context"], states)
     return reply
 
 

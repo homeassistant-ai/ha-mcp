@@ -295,7 +295,7 @@ def test_synchronous_editor_form_does_not_drain_unrelated_timers(
             "throw new TypeError('entity must be a string')", "TypeError", id="thrown"
         ),
         pytest.param("c.entities.map(x => x)", "TypeError", id="not a function"),
-        pytest.param("this.attachInternals()", "TypeError", id="browser api"),
+        pytest.param("this.animate()", "TypeError", id="browser api"),
         pytest.param("new BroadcastChannel('x')", "ReferenceError", id="missing api"),
     ],
 )
@@ -387,3 +387,36 @@ def test_advice_does_not_rename_options_with_different_semantics(
         f"views[0].cards[0] ({card_type}): {not_in_the_editor(key)}"
     ]
     assert not [w for w in warnings if not_in_the_editor(other) in w]
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize(
+    "editor",
+    [
+        "static getConfigEditor() { throw new Error('editor exploded'); }",
+        "static getConfigEditor() { return Promise.reject(new Error('editor exploded')); }",
+    ],
+    ids=["throws", "rejects"],
+)
+def test_what_a_cards_editor_getter_throws_is_named(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    editor: str,
+) -> None:
+    """Thrown at once or through its promise. A frontend that knows no
+    ``getConfigEditor`` asks ``getConfigElement``: whichever getter it calls,
+    what that one threw is in the warning."""
+    element = "static getConfigElement() { throw new Error('element exploded'); }"
+    source = card_source(
+        "throwing-editor-card", f"setConfig(c) {{}} {editor} {element}"
+    )
+    page_cards.refresh([_write_card(tmp_path / "card.js", source)])
+
+    [warning] = _custom_warnings(definitions, page_cards, ["throwing-editor-card"])
+
+    said = (
+        "views[0].cards[0] (custom:throwing-editor-card): the card's visual "
+        "editor was not checked: it did not load "
+    )
+    assert warning in (f"{said}(editor exploded)", f"{said}(element exploded)")

@@ -219,6 +219,9 @@ async def test_readiness_ignores_another_process_on_the_port(
             await never_started.async_start()
         assert never_started.is_running is False
 
+        # A real start builds the server, for longer than the stall the worker
+        # that never starts is given.
+        monkeypatch.setattr(es, "READY_STALL_TIMEOUT_SECONDS", 30.0)
         started, _ = await _worker(hass, monkeypatch, options, starts=True)
         await started.async_start()  # its own server started, and the port answers
         assert started.is_running is True

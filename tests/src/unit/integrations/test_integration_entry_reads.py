@@ -20,6 +20,7 @@ import pytest
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigSubentryDataWithId
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -123,6 +124,31 @@ async def test_include_health_is_the_frontends_rating(
     assert [f["flow_id"] for f in health["flows"]["flows"]] == [flow_id]
     assert health["logs"]["errors"] == 1
     assert health["status"] == "error"
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+async def test_health_counts_an_open_repair_of_the_integration(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    flow_tools: IntegrationTools,
+    hub: MockConfigEntry,
+) -> None:
+    ir.async_create_issue(
+        hass,
+        STEPS,
+        "relay_broken",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="relay_broken",
+    )
+
+    read = await IntegrationTools(component_core_client).ha_get_integration(
+        entry_id=hub.entry_id, include_health=True
+    )
+
+    repairs = read["health"]["repairs"]
+    assert [issue["issue_id"] for issue in repairs["issues"]] == ["relay_broken"]
+    assert repairs["status"] == read["health"]["status"] == "error"
 
 
 @pytest.mark.usefixtures("fresh_card_state")

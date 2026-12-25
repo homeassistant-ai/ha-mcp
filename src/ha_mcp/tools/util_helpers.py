@@ -450,8 +450,8 @@ async def core_config(client: Any) -> dict[str, Any] | None:
 
 async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
     """Give each of Core's statistics repairs ``statistics_issue``: the
-    frontend's title, text, description and fixes for it, read through the
-    component, which knows Core's pattern for them, when any repair is listed.
+    frontend's title, text and fixes for it, read through the component, which
+    knows Core's pattern for them, when any repair is listed.
     Each fix is the ``ha_manage_logs`` call that sends the dialog's command.
     Returns the warning of a frontend that lacks the dialogs; a component that
     fails is the tool's error.

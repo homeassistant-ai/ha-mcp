@@ -1,136 +1,146 @@
 """The energy meters Settings > Energy suggests, for ``ha_mcp_tools/energy_suggestions``.
 
-From Home Assistant 2026.12, Settings > Energy lists the energy, gas and water
-meters that are not in the Energy dashboard yet. Only the frontend computes
-that list (``src/data/energy_suggestions.ts``), so the installed frontend's own
-function runs here on the data the panel hands it: the recorder's sum
-statistics, the energy preferences, the states of the meters the panel keeps
-and the statistics the user dismissed. Dismissals belong to each Home
-Assistant user's own Settings > Energy, so this read reports the list of the
-account the connection runs as and never changes it. The slot map
-(``ENERGY_SUGGESTION_EDITORS``) names the field of a new source or device each
-suggested slot fills.
+From Home Assistant 2026.12, Settings > Energy lists the meters that are not in
+the Energy dashboard yet. Only the frontend decides which, so its Energy page is
+shown on a page host (``page_host``) with Core's data, tab by tab, and the
+suggestions are read from it. ``editors`` names the editor and the field each
+suggested slot fills, from the page's own "Add" links. Dismissals belong to each
+Home Assistant user's own Settings > Energy, so this read reports the list of the
+account the connection runs as and never changes it.
 """
 
 from __future__ import annotations
 
 import asyncio
-import re
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.energy.data import EnergyManager, async_get_manager
-from homeassistant.components.frontend.storage import async_user_store
-from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.statistics import list_statistic_ids
-from homeassistant.util.json import json_loads
+from yarl import URL
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
-from .frontend_build import _balanced_end
+from .overview_insights import frontend_sources
+from .page_host import CoreAnswers, HostedPage, core_answers
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .frontend_build import FrontendBuild
 
-_SOURCE = "src/data/energy_suggestions.ts"
-_USER_DATA_KEY = "energy"
-# The suggestion panel subscribes to the states of the statistics this filter
-# keeps.
-_PANEL_SOURCE = "src/panels/config/energy/components/ha-energy-suggestions.ts"
-_PANEL_FILTER_RE = re.compile(r"this\._statisticIds=[\w$]+\.filter\(")
-_NOT_FOUND = "The installed frontend's energy meter suggestions were not found"
+SOURCE = "src/panels/config/energy/ha-config-energy.ts"
+_PREFIX = "/config/energy"
+_ENERGY_JS = r"""
+function __tabs() {
+  return __within(__page.shadowRoot, 'hass-tabs-subpage').tabs.map(function (tab) { return tab.path; });
+}
+function __openTab(route) { __page.route = route; }
+function __suggestionCard() { return __within(__page.shadowRoot, 'ha-energy-suggestions'); }
+function __showDismissed(shown) {
+  var card = __suggestionCard();
+  if (card) card.showDismissed = shown;
+}
+function __showMore() {
+  var card = __suggestionCard();
+  if (card) card.shadowRoot.querySelectorAll('.items-container > ha-button').forEach(__click);
+}
+function __suggested() {
+  var card = __suggestionCard();
+  if (!card) return [];  // no meters are suggested for this tab's resource
+  var failed = card.shadowRoot.querySelector('ha-alert');
+  if (failed) throw new Error('the suggestions did not load: ' + __refused.join('; '));
+  return Array.from(card.shadowRoot.querySelectorAll('button')).map(function (button) {
+    return button.suggestion; });
+}
+function __pickSlot(p) {
+  var row = __suggestionCard().shadowRoot.querySelectorAll('.suggestion')[p.row];
+  var picker = row.querySelector('ha-select');
+  if (picker) picker.dispatchEvent(new CustomEvent('selected', { detail: { value: p.slot } }));
+}
+function __addLink(row) {
+  return __suggestionCard().shadowRoot.querySelectorAll('.suggestion')[row].querySelector('ha-button').href;
+}
+"""
 
 
-def _exports(build: FrontendBuild) -> tuple[str, str, str] | None:
-    """The module, its compute export and its slot map export."""
-    module_id = build.module_at(_SOURCE)
-    if module_id is None:
-        return None
-    exported = build.module_exports(module_id)
-    compute = [n for n, d in exported.items() if ".has_sum" in d]
-    editors = [n for n, d in exported.items() if d.startswith("{") and "kind:" in d]
-    if len(compute) != 1 or len(editors) != 1:
-        return None
-    return module_id, compute[0], editors[0]
+def _editor(link: str, statistic_id: str) -> dict[str, str]:
+    """What an "Add" link opens: ``<tab>/<kind>/new?<field>=<statistic_id>``."""
+    url = URL(link)
+    fields = [name for name, value in url.query.items() if value == statistic_id]
+    if len(fields) != 1 or url.parent.name == "":
+        raise ValueError(f"the Energy page adds a meter by another link: {link}")
+    return {"kind": url.parent.name, "stat": fields[0]}
 
 
-def _panel_states(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any] | None:
-    """The states Settings > Energy hands the function: those of the statistics
-    its panel keeps, chosen by the panel's own filter; None without that filter."""
-    module_id = build.module_at(_PANEL_SOURCE)
-    body = build.module_body(module_id) if module_id else ""
-    found = _PANEL_FILTER_RE.search(body)
-    if module_id is None or found is None:
-        return None
-    keep = body[found.end() : _balanced_end(body, found.end() - 1) - 1]
-    kept = build.run_expression(
-        module_id, f"__stats=>__stats.filter({keep})", data["statistics"]
-    )
-    ids = {meta["statistic_id"] for meta in kept}
-    return {k: v for k, v in data["states"].items() if k in ids}
-
-
-def _suggest(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
-    located = _exports(build)
-    states = _panel_states(build, data)
-    if located is None or states is None:
-        return {
-            "status": "unavailable",
-            "reason": _NOT_FOUND,
-        }
-    module_id, compute, editors = located
-    data = {**data, "states": states}
-    # The panel computes every eligible meter, then lists those its user
-    # dismissed apart; a stored id it no longer suggests (now configured, or
-    # gone) is listed nowhere.
-    eligible = build.run_export(module_id, compute, {**data, "dismissed": []})
-    shown = build.run_export(module_id, compute, data)
-    shown_ids = {s["statisticId"] for s in shown}
+def _suggest(
+    build: FrontendBuild, answers: CoreAnswers, shown: dict[str, Any]
+) -> dict[str, Any]:
+    page = HostedPage(build, SOURCE)
+    try:
+        page.load(_ENERGY_JS)
+        route = {"prefix": _PREFIX, "path": "/electricity"}
+        page.show("ha-config-energy", shown, answers, route=route)
+        page.handed("hass-tabs-subpage", "tabs", "path")  # or says why it is not shown
+        suggestions: list[dict[str, Any]] = []
+        dismissed: list[str] = []
+        editors: dict[str, dict[str, str]] = {}
+        for path in page.call("__tabs"):
+            page.call("__openTab", {**route, "path": path.removeprefix(_PREFIX)})
+            page.settle()
+            page.call("__showDismissed", False)
+            page.settle()
+            page.call("__showMore")
+            page.settle()
+            listed = page.call("__suggested")
+            for row, suggestion in enumerate(listed):
+                for slot in suggestion["slots"]:
+                    if slot not in editors:
+                        page.call("__pickSlot", {"row": row, "slot": slot})
+                        page.settle()
+                        editors[slot] = _editor(
+                            page.call("__addLink", row), suggestion["statisticId"]
+                        )
+            page.call("__showDismissed", True)
+            page.settle()
+            ids = {suggestion["statisticId"] for suggestion in listed}
+            dismissed += [
+                suggestion["statisticId"]
+                for suggestion in page.call("__suggested")
+                if suggestion["statisticId"] not in ids
+            ]
+            suggestions += listed
+    finally:
+        page.close()
     return {
         "status": "available",
-        "suggestions": shown,
-        "dismissed": [
-            s["statisticId"] for s in eligible if s["statisticId"] not in shown_ids
-        ],
-        "editors": build.run_export(module_id, editors),
-    }
-
-
-async def _inputs(hass: HomeAssistant, user_id: str) -> dict[str, Any]:
-    """What Settings > Energy hands the function, read from Core."""
-    manager = await async_get_manager(hass)
-    statistics = await get_instance(hass).async_add_executor_job(
-        list_statistic_ids, hass, None, "sum"
-    )
-    # Shielded: a timeout stops this wait without cancelling Core's shared
-    # load of the user's frontend data, which the browser may be awaiting.
-    store = await asyncio.shield(async_user_store(hass, user_id))
-    return {
-        "statistics": statistics,
-        "preferences": manager.data or EnergyManager.default_preferences(),
-        "states": {
-            state.entity_id: json_loads(state.as_dict_json)
-            for state in hass.states.async_all()
-        },
-        "dismissed": (store.data.get(_USER_DATA_KEY) or {}).get("dismissed_suggestions")
-        or [],
+        "suggestions": suggestions,
+        "dismissed": dismissed,
+        "editors": editors,
     }
 
 
 async def _energy_suggestions(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    user_id = msg["ha_mcp_context"].user_id
+    context = msg["ha_mcp_context"]
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
-        data = await _inputs(hass, user_id)
-        result: dict[str, Any] = await hass.async_add_executor_job(
-            _suggest, build, data
-        )
-    if result["status"] == "available":
-        user = await hass.auth.async_get_user(user_id)
-        result["dismissed_by"] = user.name if user else None
+        shown = {
+            **frontend_sources(hass, set(hass.states.async_entity_ids())),
+            "config": hass.config.as_dict(),
+            "language": hass.config.language,
+        }
+        answers = await core_answers(hass, context)
+        try:
+            result = await hass.async_add_executor_job(_suggest, build, answers, shown)
+        except ValueError as err:
+            # The preferences read beside this one stands without the suggestions.
+            return {
+                "status": "unavailable",
+                "reason": f"No meter suggestions from Settings > Energy: {err}",
+            }
+        finally:
+            answers.close()
+    user = await hass.auth.async_get_user(context.user_id)
+    result["dismissed_by"] = user.name if user else None
     return result
 
 
