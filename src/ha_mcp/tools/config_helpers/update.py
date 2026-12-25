@@ -26,7 +26,7 @@ from ..config_write_helpers import apply_entity_category
 from ..core_refusals import later_write_warning, raise_core_refusal, refusal_code
 from ..helpers import raise_tool_error
 from ..no_component import no_component_only
-from ..ws_waiters import wait_for_entity_registered
+from ..ws_waiters import verify_entity_registered
 from .core_payload import merged_update
 from .icon_route import icon_targets, note_hidden_icon
 from .listing import listed_items
@@ -194,14 +194,10 @@ async def _apply_update_registry_and_category(
     )
 
     if category is not None:
-        cat_result: dict[str, Any] = {}
         await apply_entity_category(
-            client, entity_id, category, "helpers", cat_result, "helper"
+            client, entity_id, category, "helpers", updated_data
         )
-        if "category" in cat_result:
-            updated_data["category"] = cat_result["category"]
-        elif cat_result.get("warnings"):
-            warnings.extend(cat_result["warnings"])
+        warnings.extend(updated_data.pop("warnings", []))
 
 
 async def _execute_update_simple_helper(
@@ -228,6 +224,8 @@ async def _execute_update_simple_helper(
             )
         )
     warnings: list[str] = []
+    # What the wait found of the entity: no_state_yet, disabled_by.
+    checked: dict[str, Any] = {"warnings": warnings}
     item_icon, registry_icon = await icon_targets(client, helper_type, "update", icon)
     native = await _update_via_component(
         client,
@@ -291,13 +289,7 @@ async def _execute_update_simple_helper(
             )
             # A tag update is not waited on, as before and as a tag create.
             if wait and helper_type != "tag":
-                try:
-                    if not await wait_for_entity_registered(client, entity_id):
-                        warnings.append(
-                            f"Update applied but {entity_id} not yet queryable."
-                        )
-                except Exception as e:  # noqa: BLE001
-                    warnings.append(f"Update applied but verification failed: {e}")
+                await verify_entity_registered(client, entity_id, checked)
 
     await note_hidden_icon(client, entity, item_icon, warnings)
     update_response = _helper_response(
@@ -306,7 +298,7 @@ async def _execute_update_simple_helper(
         data=updated_data,
         entity_id=entity,
         message=f"Successfully updated {helper_type}: {entity or helper_id}",
-        warnings=warnings,
+        **checked,
     )
     _attach_helper_skill(update_response, MandatoryBPS)
     return update_response

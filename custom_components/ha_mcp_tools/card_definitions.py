@@ -238,8 +238,6 @@ class CardDefinitions(FrontendBuild):
             "description": self._strings.get(f"{_I18N}{card_type}.description"),
             "fields": None,
             "field_coverage": "partial",
-            "note": "Fields come from the installed frontend's editor form and struct. "
-            "Runtime cards may support additional options; an omitted field does not mean it is invalid.",
         }
         body = self._editor_body(card_type)
         types = (
@@ -250,9 +248,6 @@ class CardDefinitions(FrontendBuild):
         fields = None
         if types is None:
             result["field_coverage"] = "unfiltered"
-            result["note"] = (
-                "The stored-config schema could not be evaluated. These are unfiltered editor fields, which may include UI-only values or omit stored options; they are not a validation contract."
-            )
         for expr in _schema_expressions(body):
             try:
                 value = self._evaluate("schema", body, expr)
@@ -267,7 +262,6 @@ class CardDefinitions(FrontendBuild):
             )
         if result["fields"] is None:
             result.pop("field_coverage")
-            result.pop("note")
         return result
 
     def _with_help(self, card_type: str, fields: list[Any]) -> list[Any]:
@@ -646,6 +640,7 @@ def _cards(
 _definitions: CardDefinitions | None = None
 _build_task: asyncio.Task[CardDefinitions | None] | None = None
 _build_failed_at: float | None = None
+_build_error: Exception | None = None
 # How long a command waits for the frontend index that is being built.
 INDEX_WAIT_SECONDS = 15
 BUILD_RETRY_SECONDS = 600
@@ -653,20 +648,17 @@ BUILD_RETRY_SECONDS = 600
 
 def reset_card_definitions_state() -> None:
     """Clear the process cache between isolated component lifecycles."""
-    global _definitions, _build_task, _build_failed_at
+    global _definitions, _build_task, _build_failed_at, _build_error
     _definitions = None
     _build_task = None
     _build_failed_at = None
+    _build_error = None
 
 
-def _build() -> CardDefinitions | None:
-    try:
-        import hass_frontend
+def _build() -> CardDefinitions:
+    import hass_frontend
 
-        return CardDefinitions(hass_frontend.where())
-    except Exception:
-        _LOGGER.warning("Card definitions are unavailable", exc_info=True)
-        return None
+    return CardDefinitions(hass_frontend.where())
 
 
 async def async_get_definitions(
@@ -687,11 +679,16 @@ async def async_get_definitions(
     if task is None:
 
         async def _run() -> CardDefinitions | None:
-            global _build_failed_at
-            built: CardDefinitions | None = None
-            if await async_ensure_runtime(hass):
+            global _build_failed_at, _build_error
+            try:
+                await async_ensure_runtime(hass)
                 built = await hass.async_add_executor_job(_build)
-            _build_failed_at = time.monotonic() if built is None else None
+            except Exception as err:
+                # A failure affects advice, never integration startup.
+                _LOGGER.warning("Card definitions are unavailable", exc_info=True)
+                _build_failed_at, _build_error = time.monotonic(), err
+                return None
+            _build_failed_at = _build_error = None
             return built
 
         task = _build_task = hass.async_create_background_task(
@@ -708,15 +705,15 @@ async def async_frontend_build(
     hass: HomeAssistant, timeout: float = INDEX_WAIT_SECONDS
 ) -> CardDefinitions:
     """The shared frontend index for a command that runs the frontend's own
-    code, or the command's error saying why there is none."""
+    code. A failed build raises its error, one still running TimeoutError."""
     definitions = await async_get_definitions(hass, timeout=timeout)
     if definitions is not None:
         return definitions
-    if _build_task is not None and _build_task.done():
-        raise HomeAssistantError("The installed frontend's code could not be loaded")
-    raise HomeAssistantError(
-        "The installed frontend's code is still being indexed; ask again in a minute"
-    )
+    if _build_error is not None and _build_task is not None and _build_task.done():
+        raise HomeAssistantError(
+            str(_build_error) or type(_build_error).__name__
+        ) from _build_error
+    raise TimeoutError
 
 
 def _starting(status: dict[str, Any]) -> bool:

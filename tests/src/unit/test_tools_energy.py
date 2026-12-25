@@ -279,7 +279,6 @@ async def test_post_save_issues_remain_visible_without_reporting_failed_save(
     )
 
     assert result["success"] is True
-    assert result["warnings"]
     assert "sensor.new" in str(result["post_save_validation_errors"])
     assert {"stat_consumption": "sensor.new"} in (await _core_prefs(core_client))[
         "device_consumption"
@@ -370,7 +369,7 @@ async def test_never_configured_install_reads_as_empty_prefs(
 
     assert result["config"] == {}
     assert "never been configured" in result["note"]
-    assert "unavailable" in result["note"]
+    assert any("Core contract" in w for w in result["warnings"])
 
 
 async def test_read_failure_is_not_mistaken_for_unconfigured(

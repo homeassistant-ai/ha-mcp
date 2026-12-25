@@ -366,7 +366,6 @@ class TestBridge:
             LIST, summary="Eggs"
         )
         assert got["todo_item"] is None
-        assert "not confirmed" in got["message"]
         assert got["warnings"][0].startswith("Could not tell the new item apart")
 
     @pytest.mark.parametrize("move_after", [None, ""])

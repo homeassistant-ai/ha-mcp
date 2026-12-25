@@ -91,7 +91,6 @@ async def test_save_new_path_sends_neither_source_url_nor_override(
         "domain": "automation",
         "path": PATH,
         "overrides_existing": False,
-        "message": "Blueprint saved.",
     }
     assert frames(sent, "blueprint/save") == [
         {"type": "blueprint/save", "domain": "automation", "path": PATH, "yaml": MOTION}
@@ -100,7 +99,7 @@ async def test_save_new_path_sends_neither_source_url_nor_override(
     assert await _listed_source_url(core_client, PATH) is None
 
 
-async def test_save_overwrite_stamps_source_url_and_reports_the_reload(
+async def test_save_overwrite_stamps_source_url_and_reports_the_override(
     hass: HomeAssistant, core_client: HomeAssistantClient, sent: AsyncMock
 ) -> None:
     await set_up_core(hass, {f"script/{SCRIPT_PATH}": BEDTIME})
@@ -115,7 +114,6 @@ async def test_save_overwrite_stamps_source_url_and_reports_the_reload(
     )
 
     assert result["data"]["overrides_existing"] is True
-    assert "reloaded" in result["data"]["message"]
     assert frames(sent, "blueprint/save") == [
         {
             "type": "blueprint/save",

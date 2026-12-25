@@ -162,6 +162,9 @@ server uses them only when the component's version equals its own.
   state, and whether it records an entity, which Core's API does not serve;
   with ``wait``, held until the recorder has finished its work. See
   ``recorder_status.py``.
+* ``ha_mcp_tools/scene_config`` — a loaded scene's config from Core's own
+  ``scene__get_config`` tool, secrets redacted: Core's config API reads only the
+  scenes stored in ``scenes.yaml``. See ``scene_editor.py``.
 * ``ha_mcp_tools/scene_ignored_domains`` — the domains the scene editor leaves
   out of a picked device's entities, read from the installed frontend build,
   the only place the list exists. See ``scene_editor.py``.
@@ -369,6 +372,7 @@ from .. import (
     file_ops,
     flow_outline,
     flow_step,
+    frontend_text,
     helper_collections,
     helpers_page,
     history_page,
@@ -436,6 +440,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     file_ops,
     flow_outline,
     flow_step,
+    frontend_text,
     helper_collections,
     helpers_page,
     history_page,

@@ -1,4 +1,4 @@
-"""A scene ``id`` defined outside ``scenes.yaml``, read through the config tools.
+"""A scene ``id`` defined outside ``scenes.yaml``, given to the config tools.
 
 Core's scene config API reads only ``scenes.yaml``; a YAML scene with an ``id``
 in ``configuration.yaml`` still registers under that id. With the component
@@ -46,10 +46,9 @@ _CALLS: dict[str, Callable[[ConfigSceneTools], Awaitable[Any]]] = {
 @pytest.mark.parametrize(
     ("call", "collided", "disabled"),
     [
-        ("get", False, False),
         ("set", False, False),
         ("remove", False, False),
-        ("get", True, False),
+        ("remove", True, False),
         ("get", False, True),
         ("remove-entity", False, True),
     ],
@@ -124,7 +123,7 @@ async def test_with_the_component_a_create_by_a_new_id_is_not_unchecked(
 
     assert result["success"] is True
     warnings = result.get("warnings", [])
-    assert not any("cannot check whether a scene" in w for w in warnings)
+    assert not any("was not checked" in w for w in warnings)
 
 
 @pytest.mark.legacy_component_fallback
@@ -146,7 +145,7 @@ async def test_a_lookup_the_component_does_not_answer_leaves_the_id_unchecked(
         result = await _CALLS["set"](ConfigSceneTools(component_core_client))
 
     assert result["success"] is True
-    assert any("cannot check whether a scene" in w for w in result["warnings"])
+    assert any("was not checked" in w for w in result["warnings"])
 
 
 async def test_without_the_component_an_edit_of_a_renamed_scene_does_not_warn(

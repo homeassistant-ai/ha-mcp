@@ -139,8 +139,8 @@ class TestSystemTools:
         error_msg = (
             error.get("message", str(error)) if isinstance(error, dict) else str(error)
         )
-        assert "not confirmed" in error_msg.lower(), (
-            f"Expected 'not confirmed' error, got: {error_msg}"
+        assert "restart home assistant" in error_msg.lower(), (
+            f"Expected the restart dialog's question, got: {error_msg}"
         )
 
         # Should provide suggestions
@@ -171,8 +171,8 @@ class TestSystemTools:
         error_msg = (
             error.get("message", str(error)) if isinstance(error, dict) else str(error)
         )
-        assert "not confirmed" in error_msg.lower(), (
-            f"Expected 'not confirmed' error, got: {error_msg}"
+        assert "restart home assistant" in error_msg.lower(), (
+            f"Expected the restart dialog's question, got: {error_msg}"
         )
 
         logger.info("Restart safety test passed - explicit false confirmation rejected")

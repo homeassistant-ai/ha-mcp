@@ -218,7 +218,6 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             {"name": "entity", "required": True, "selector": {"entity": {}}}
         ]
         assert card["field_coverage"] == "partial"
-        assert "editor-only" in card["note"]
 
         cards = [
             {"type": "custom:e2e-custom-card"},
@@ -583,7 +582,6 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         )
         assert names <= _stored_fields(result["fields"]).keys(), result
         assert result["field_coverage"] == "partial"
-        assert "additional options" in result["note"]
     for card_type in (
         "dialog-edit",
         "dialog-create",

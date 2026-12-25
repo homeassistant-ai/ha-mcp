@@ -20,6 +20,8 @@ from homeassistant.exceptions import HomeAssistantError
 
 from .card_definitions import async_card_warnings, async_frontend_build
 from .dashboard_patch import apply_dashboard_patch
+from .frontend_build import unreadable
+from .frontend_text import frontend_strings
 from .statistics_issues import _LIT_TAG_RE, _method
 
 if TYPE_CHECKING:
@@ -145,17 +147,6 @@ _RENDER = (
 _PARAGRAPH_RE = re.compile(r"<p>(.*?)</p>", re.DOTALL)
 
 
-def _lovelace_strings(root: Path, language: str) -> dict[str, str]:
-    """The installed frontend's dashboard strings, ``language`` over English."""
-    strings: dict[str, str] = {}
-    folder = root / "static" / "translations" / "lovelace"
-    for lang in dict.fromkeys(("en", language)):
-        for path in folder.glob(f"{lang}-*.json"):
-            if re.fullmatch(re.escape(lang) + r"-[0-9a-f]+\.json", path.name):
-                strings.update(json.loads(path.read_text("utf-8")))
-    return strings
-
-
 def _take_control_notice(build: FrontendBuild, root: Path, language: str) -> str:
     """What the dialog tells the user before a dashboard Home Assistant
     maintains is replaced by a config of theirs."""
@@ -163,12 +154,14 @@ def _take_control_notice(build: FrontendBuild, root: Path, language: str) -> str
     render = module and _method(build.module_body(module), "render()")
     lit = _LIT_TAG_RE.search(render or "")
     if not module or not render or lit is None:
-        raise HomeAssistantError("The installed frontend's notice was not found")
+        raise unreadable(_TAKE_CONTROL_DIALOG)
     code = _RENDER.replace("LIT", lit.group(1)).replace("METHOD", render)
-    shown = build.run_expression(module, code, _lovelace_strings(root, language))
+    shown = build.run_expression(
+        module, code, frontend_strings(root, language, "lovelace")
+    )
     notice = " ".join(text.strip() for text in _PARAGRAPH_RE.findall(shown)).strip()
     if not notice:
-        raise HomeAssistantError("The installed frontend's notice was not found")
+        raise unreadable(_TAKE_CONTROL_DIALOG)
     return notice
 
 
@@ -184,8 +177,8 @@ async def _refusal(hass: HomeAssistant, err: _EditError) -> dict[str, Any]:
         notice = await hass.async_add_executor_job(
             _take_control_notice, build, root, language
         )
-    except (HomeAssistantError, ValueError) as error:
-        return _failure("load_failed", str(error))
+    except (HomeAssistantError, ValueError, TimeoutError) as error:
+        return _failure("load_failed", str(error) or type(error).__name__)
     return _failure("strategy_conversion", notice)
 
 

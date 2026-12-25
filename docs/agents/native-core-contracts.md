@@ -4,26 +4,23 @@ Read this before changing tools that wrap Home Assistant APIs, whether they
 read or write. Core owns its request schemas, defaults, conversions and
 response fields. HA-MCP owns tool orchestration and safety policies.
 
-Native covers Core, the frontend, Supervisor and the hassio proxy alike. A
-migration rebuilds the tool on the native path that serves it best; the
-transport, parameters and response shape the tool has today are not
-constraints. When more than one native path exists (Core REST vs WebSocket,
-Supervisor vs Core), compare what each accepts and returns (error text and
-codes, contexts, fields) and build on the one that does more, keeping the other
-only for a capability the first lacks. Every capability an agent has today
-stays reachable; how the old tool reached it does not have to.
+Native covers Core, the frontend, Supervisor and the hassio proxy alike. Build
+a tool on the native path that serves it best; the transport, parameters and
+response shape the tool has today are not constraints. When more than one
+native path exists (Core REST vs WebSocket, Supervisor vs Core), compare what
+each accepts and returns (error text and codes, contexts, fields) and build on
+the one that does more, keeping the other only for a capability the first
+lacks. Every capability an agent has today stays reachable; how the old tool
+reached it does not have to.
 
-A tool not yet migrated under #2632 gets no piecemeal changes to its non-native
-paths, and that includes bug fixes. The whole tool is redone when it is
-migrated, so those changes would be thrown away when it is reworked. Fix a bug
-in such a tool by migrating the affected path to the native approach this
-document describes, not by patching it so it keeps working the old way.
+Fix a bug in a path that keeps a copy of Core's rules by moving that path to
+what Home Assistant serves, not by correcting the copy.
 
 This document holds the rules for building tools, not each tool's contract.
 The tool-specific passages already here are worked examples of those rules.
-A migration does not add a section for its own tool: the tool's contract lives
+A change does not add a section for its own tool: the tool's contract lives
 in its code, its `Field` texts and its tests, and a copy here only duplicates
-them. Add a rule here only when later migrations need it, written as a general
+them. Add a rule here only when other tools need it, written as a general
 rule rather than as one tool's behaviour.
 
 ## Decide on the code, not the wording

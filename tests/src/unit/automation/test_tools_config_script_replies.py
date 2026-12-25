@@ -190,5 +190,5 @@ async def test_a_failed_read_back_keeps_the_write_successful(
 
     assert result["success"] is True
     assert "config_hash" not in result
-    assert any("re-read it for a config_hash" in w for w in result["warnings"])
+    assert any("the saved script" in w for w in result["warnings"])
     assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE

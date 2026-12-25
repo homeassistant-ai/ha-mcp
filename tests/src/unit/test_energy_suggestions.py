@@ -210,7 +210,7 @@ async def test_a_refused_suggestion_is_the_tools_error(
     await _meters(hass, hass_storage)
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
 
-    with pytest.raises(ToolError, match="installed frontend") as raised:
+    with pytest.raises(ToolError, match="Timeout") as raised:
         await EnergyTools(component_core_client).ha_manage_energy_prefs(
             mode="get", include_suggestions=True
         )

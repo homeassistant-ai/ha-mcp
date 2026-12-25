@@ -58,6 +58,7 @@ class SnapshotCall(TypedDict):
     restore_addons: list[str] | None
     restore_folders: list[str] | None
     parts: dict[str, Any]
+    restore_password: str | None
     confirm: bool
     limit: int
     backup_settings: dict[str, Any] | None
@@ -221,4 +222,5 @@ async def run_snapshot_action(
         restore_homeassistant=given["restore_homeassistant"],
         restore_addons=given["restore_addons"],
         restore_folders=given["restore_folders"],
+        restore_password=given["restore_password"],
     )

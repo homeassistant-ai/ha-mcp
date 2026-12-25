@@ -1,4 +1,10 @@
-"""The scene editor's ignored domains, for ``ha_mcp_tools/scene_ignored_domains``.
+"""Scene reads Core's API does not serve.
+
+``ha_mcp_tools/scene_config`` returns what Core's own ``scene__get_config`` tool
+answers for a loaded scene, with ``secrets.yaml`` values redacted.
+``ha_mcp_tools/scene_check`` runs Core's scene schema on one scene's body: Core's
+config API also takes a whole ``platform`` stanza there and stores it under the
+scene's key. ``ha_mcp_tools/scene_ignored_domains`` returns the scene editor's ignored domains.
 
 The scene editor leaves entities of these domains out of a picked device's
 entities and out of its entity picker. The list exists only in the frontend
@@ -12,10 +18,16 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.exceptions import HomeAssistantError
+import voluptuous as vol
+from homeassistant.const import CONF_PLATFORM
+from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
+from .core_tool import call_core_tool
+from .frontend_build import unreadable
+from .helper_collections import _INVALID_ERRORS
+from .loaded_config import _redacted, _secret_values, yaml_files
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -25,15 +37,13 @@ if TYPE_CHECKING:
 _SOURCE = "src/data/scene.ts"
 
 
-def read_ignored_domains(build: FrontendBuild) -> list[str] | None:
-    """``SCENE_IGNORED_DOMAINS`` of ``build``, or ``None`` unless the module
-    of its source file exports exactly one array."""
+def read_ignored_domains(build: FrontendBuild) -> list[str]:
+    """``SCENE_IGNORED_DOMAINS`` of ``build``: the one array the module of its
+    source file exports."""
     module_id = build.module_at(_SOURCE)
-    if module_id is None:
-        return None
-    name = build.export_where(module_id, lambda d: d.startswith("["))
-    if name is None:
-        return None
+    name = module_id and build.export_where(module_id, lambda d: d.startswith("["))
+    if not module_id or not name:
+        raise unreadable(_SOURCE)
     domains: list[str] = build.run_export(module_id, name)
     return domains
 
@@ -44,17 +54,55 @@ async def _scene_ignored_domains(
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
         domains = await hass.async_add_executor_job(read_ignored_domains, build)
-    if domains is None:
-        # A refused read is a missing component to the server: an update
-        # that reads the frontend's new layout is the fix.
-        raise HomeAssistantError(
-            "The installed frontend holds no single list of the scene "
-            "editor's ignored domains"
-        )
     return {"domains": domains}
 
 
+async def _scene_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """Core's judgement (``{ok, error?}``, as ``core_tool`` gives one) of a body
+    its config API takes; the API's own refusal answers the write."""
+    from homeassistant.components.config.scene import PLATFORM_SCHEMA as VIEW_SCHEMA
+    from homeassistant.components.homeassistant.scene import PLATFORM_SCHEMA, STATES
+
+    config = msg["config"]
+    try:
+        VIEW_SCHEMA(config)
+    except _INVALID_ERRORS:
+        return {"ok": True, "answer": {}}
+    try:
+        PLATFORM_SCHEMA({CONF_PLATFORM: HOMEASSISTANT_DOMAIN, STATES: config})
+    except _INVALID_ERRORS as err:
+        error = {"error": type(err).__name__, "error_text": str(err)}
+        return {"ok": False, "error": error}
+    return {"ok": True, "answer": {}}
+
+
+async def _scene_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    """``{config}``, or ``{refusal}`` in Core's words."""
+    ok, answer = await call_core_tool(
+        hass,
+        msg["ha_mcp_context"],
+        "scene__get_config",
+        {"entity_id": msg["entity_id"]},
+    )
+    if not ok:
+        return {"refusal": answer.get("error_text") or answer["error"]}
+    # Includes the values read when Core loaded the scene: those stay redacted
+    # when secrets.yaml can no longer be read. A key can be a secret too.
+    secrets, _ = await _secret_values(hass, await yaml_files(hass))
+    return {"config": _redacted(answer["config"], secrets)}
+
+
 COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="scene_config",
+        schema={vol.Required("entity_id"): str},
+        handler=_scene_config,
+    ),
+    ComponentCommand(
+        name="scene_check",
+        schema={vol.Required("config"): dict},
+        handler=_scene_check,
+    ),
     ComponentCommand(
         name="scene_ignored_domains",
         schema={},

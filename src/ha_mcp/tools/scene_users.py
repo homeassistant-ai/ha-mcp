@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .component_advice import component_remedy
+from .component_advice import component_unusable_warning
 from .component_api import ask_component
 from .no_component import no_component_only
 from .util_helpers import search_related
@@ -47,21 +47,14 @@ def report_scene_users(
     """Add what still references the deleted scene to ``result``."""
     if found.users:
         result["referenced_by"] = found.users
-        names = ", ".join(sorted(i for ids in found.users.values() for i in ids))
-        result.setdefault("warnings", []).append(
-            f"{entity_id} was deleted while still referenced by {names}; "
-            "update or remove those references."
-        )
     elif found.related:
         result["related"] = found.related
         result.setdefault("warnings", []).append(
-            f"related is Home Assistant's related set for {entity_id}: any "
-            "automation or script in it still references the deleted scene. "
-            "The ha_mcp_tools component lists those alone, as referenced_by. "
-            f"{component_remedy()}"
+            component_unusable_warning(
+                None,
+                "the automations and scripts that use the scene are not listed on "
+                "their own",
+            )
         )
     elif found.unread:
-        result.setdefault("warnings", []).append(
-            "Could not check which automations and scripts use "
-            f"{entity_id} ({found.unread})"
-        )
+        result.setdefault("warnings", []).append(found.unread)

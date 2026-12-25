@@ -650,7 +650,7 @@ async def test_fields_projection_returns_empty_lists_without_warning(
     tools: SearchTools, answering: None
 ) -> None:
     """On a clean instance both keys are present, so the projection's
-    "not found in response" warning stays silent."""
+    unknown-field warning stays silent."""
     result = await tools.ha_get_overview(fields=["notifications", "repairs"])
 
     assert result["notifications"] == []

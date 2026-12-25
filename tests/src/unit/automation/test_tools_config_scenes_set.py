@@ -110,7 +110,7 @@ class TestPostWriteEntity:
         await hass.async_block_till_done()
 
         assert result["success"] is True
-        assert not any("not yet queryable" in w for w in result.get("warnings", []))
+        assert not result.get("warnings")
         assert sent_of_type(sent, "config/entity_registry/list")
         if category_id:
             entry = entity_registry.async_get("scene.friendly_name")
@@ -240,6 +240,60 @@ class TestConfigValidation:
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert body["scene_id"] == "bad_scene"
         assert any("entities" in s.lower() for s in body["error"]["suggestions"])
+
+    @pytest.mark.parametrize("mode", ["config", "transform"])
+    async def test_a_platform_stanza_is_refused_unwritten(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+        mode: str,
+    ) -> None:
+        """Core's config API stores a body with ``platform`` as a scene platform,
+        not as this scene: ``states: []`` passes and no entity appears. Core's
+        scene schema refuses it as one scene."""
+        tools = await scene_tools(
+            hass,
+            component_core_client,
+            monkeypatch,
+            [scene("test_scene", "Test Scene")],
+        )
+        before = await stored_scenes(hass)
+        stanza = {"platform": "homeassistant", "states": []}
+        if mode == "config":
+            kwargs: dict[str, Any] = {"config": {"name": "Test Scene", **stanza}}
+        else:
+            kwargs = {
+                "python_transform": f"config.update({stanza!r})",
+                "config_hash": await config_hash(tools, "test_scene"),
+            }
+        body = await set_refused(tools, **kwargs)
+
+        assert body["error"]["code"] == "VALIDATION_FAILED"
+        assert "platform" in body["error"]["message"]
+        assert await stored_scenes(hass) == before
+
+    async def test_cores_refusal_comes_with_the_calls_other_problems(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        tools = await scene_tools(
+            hass,
+            component_core_client,
+            monkeypatch,
+            [scene("test_scene", "Test Scene")],
+        )
+        stanza = {"platform": "homeassistant", "states": []}
+        config = {"name": "Test Scene", "id": "another", **stanza}
+
+        body = await set_refused(tools, config=config)
+
+        messages = [problem["message"] for problem in body["problems"]]
+        assert len(messages) == 2
+        assert "platform" in messages[0]
+        assert "'another'" in messages[1]
 
 
 class TestConfigWrite:

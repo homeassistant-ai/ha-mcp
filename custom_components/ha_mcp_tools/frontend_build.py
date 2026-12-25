@@ -18,6 +18,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from homeassistant.exceptions import HomeAssistantError
+
 from .error_wording import missing_reference
 
 # A module factory takes (module, exports, require), trailing ones omitted when unused.
@@ -457,6 +459,17 @@ def _module_starts(text: str) -> tuple[list[tuple[int, int]], list[str]]:
         at.append((line, column))
         ids.append(_module_id(m.group(1)))
     return at, ids
+
+
+def unreadable(source: str, cause: object = None) -> HomeAssistantError:
+    """The error for a frontend whose ``source`` is not laid out as its reader
+    expects: what reading it hit (``cause``), when it hit an error, and that
+    this HA-MCP may not match the frontend."""
+    hit = f" ({cause})" if cause else ""
+    return HomeAssistantError(
+        f"The installed frontend's {source} could not be read{hit}; HA-MCP may "
+        "be out of date for this frontend"
+    )
 
 
 class FrontendBuild:

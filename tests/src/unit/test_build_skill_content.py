@@ -605,15 +605,13 @@ class TestTheWriteToolsAnswer:
         assert "skill_content" not in result
         assert any("git submodule update --init" in w for w in result["warnings"])
 
-    async def test_the_missing_skills_warning_joins_the_tools_own(
+    async def test_the_missing_skills_are_a_warning_of_the_write(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
         backup_settings: config.Settings,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """A YAML edit of a key with a helper equivalent already warns; the
-        missing skills are reported after that warning, not instead of it."""
         monkeypatch.setattr(backup_settings, "enable_yaml_edit_confirm", False)
         await write_config_files(
             hass, {"configuration.yaml": "homeassistant:\n  name: Home\n"}
@@ -627,8 +625,8 @@ class TestTheWriteToolsAnswer:
             content="- sensor:\n    - name: Doubled\n      state: '{{ 2 * 2 }}'\n",
         )
 
-        helper_advice, missing = result["warnings"]
-        assert "ha_config_set_helper" in helper_advice
+        assert result["written"] is True
+        [missing] = result["warnings"]
         assert "git submodule update --init" in missing
 
     async def test_an_error_without_a_best_practice_hit_still_points_to_the_guide(

@@ -104,8 +104,8 @@ async def test_unknown_or_unloaded_helpers_are_refused(
     reply = await ws_call(
         component_ws, f"ha_mcp_tools/{command}", helper_type=helper_type, **extra
     )
-    assert reply["error"]["code"] == "invalid_format"
-    assert "helper_type" in reply["error"]["message"]
+    assert reply["result"]["success"] is False
+    assert f"No {helper_type} storage collection" in str(reply["result"])
 
 
 async def test_storage_helper_lifecycle_uses_the_component_collections(
@@ -205,7 +205,7 @@ async def test_only_helpers_with_registered_storage_collections_are_discovered(
             helper_type=helper_type,
             item_id="x",
         )
-        assert refused["error"]["code"] == "invalid_format"
+        assert refused["result"]["success"] is False
 
 
 async def test_duplicate_names_include_storage_helpers_loaded_after_registration(

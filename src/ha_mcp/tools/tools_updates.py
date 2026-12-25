@@ -23,6 +23,7 @@ from .component_advice import raise_component_unusable
 from .component_api import get_component_caps
 from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .core_release_analysis import core_release_analysis
+from .frontend_text import entity_unavailable_error
 from .helpers import (
     exception_to_structured_error,
     extract_structured_error_reason,
@@ -474,26 +475,16 @@ class UpdateTools:
                 results.extend(_resolve_targets([], [row["entity_id"]])[1])
                 continue
             if now["state"] == "unavailable":
-                # Core's service skips an unavailable entity (its device is
-                # offline, or its integration is not loaded) and answers
-                # success.
-                why = (
-                    "restored: its integration is not loaded"
-                    if now.get("restored")
-                    else "unavailable"
-                )
                 results.append(
-                    create_error_response(
-                        ErrorCode.ENTITY_UNAVAILABLE,
-                        f"{row['entity_id']} is {why}, so Home Assistant would "
-                        "skip it without acting.",
-                        context=item,
-                        suggestions=[
-                            (
-                                "Check its device and its integration under "
-                                "Settings > Devices & services"
-                            )
-                        ],
+                    await entity_unavailable_error(
+                        self._client,
+                        row["entity_id"],
+                        now["state"],
+                        "Its integration is not loaded: check it under Settings > "
+                        "Devices & services"
+                        if now.get("restored")
+                        else "Check its device and its integration under "
+                        "Settings > Devices & services",
                     )
                 )
                 continue

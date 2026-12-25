@@ -543,7 +543,7 @@ async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
     hass.states.async_set("light.lamp", "on")
     monkeypatch.setattr(search_definitions, "export_where", lambda *_: None)
 
-    with pytest.raises(ToolError, match="group member rule was not found"):
+    with pytest.raises(ToolError, match="could not be read"):
         await search(query="light.lamp", result_fields=["is_group"])
 
 
@@ -649,16 +649,17 @@ def test_a_page_that_failed_is_not_used_again() -> None:
     assert pages[0] is not pages[1]
 
 
-async def test_a_frontend_still_being_indexed_is_an_error_at_any_timeout(
+async def test_a_search_does_not_outwait_its_timeout_for_the_frontend(
     hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
-    """No search ran, so the advice to raise the timeouts would be wrong."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     card_index.frontend.hold()
 
-    with pytest.raises(ToolError, match="still being indexed"):
-        # The wait for the index ends with search_timeout, not after its own 15 s.
-        await search(query="lamp", search_timeout=1, reply_timeout=5)
+    # The wait for the index ends with search_timeout, not after its own 15 s.
+    result = await search(query="lamp", search_timeout=1, reply_timeout=5)
+
+    assert result["partial"] is True
+    assert "search_timeout" in str(result["warnings"])
 
 
 async def test_a_word_that_names_many_devices_does_not_hold_up_home_assistant(

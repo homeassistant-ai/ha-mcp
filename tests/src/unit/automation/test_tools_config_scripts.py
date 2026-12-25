@@ -23,7 +23,7 @@ from homeassistant.util.yaml import dump
 
 from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools import entity_registration, script_write_finalize
+from ha_mcp.tools import entity_registration, script_write_finalize, ws_waiters
 from ha_mcp.tools.entity_registration import post_write_entity
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
@@ -59,7 +59,7 @@ async def _rename(
 def _waits() -> Any:
     """Spy on the post-write state wait; it still waits on Core."""
     return patch.object(
-        script_write_finalize,
+        ws_waiters,
         "wait_for_entity_registered",
         wraps=wait_for_entity_registered,
     )
@@ -93,7 +93,7 @@ async def test_wait_follows_a_renamed_script_to_its_current_entity(
     assert result["success"] is True
     waited.assert_awaited_once_with(core_client, renamed)
     assert result["entity_id"] == renamed
-    assert not any("not yet queryable" in w for w in result.get("warnings", []))
+    assert not result.get("warnings")
 
 
 async def test_a_write_by_a_renamed_scripts_entity_id_updates_it(
@@ -170,7 +170,7 @@ async def test_unqueryable_script_is_saved_with_a_warning(
     )
     await hass.async_block_till_done()
     monkeypatch.setattr(
-        script_write_finalize,
+        ws_waiters,
         "wait_for_entity_registered",
         partial(wait_for_entity_registered, timeout=0),
     )
@@ -182,7 +182,8 @@ async def test_unqueryable_script_is_saved_with_a_warning(
     )
 
     assert result["success"] is True
-    assert any("not yet queryable" in w for w in result["warnings"])
+    assert result["no_state_yet"] == [f"script.{KEY}"]
+    assert result["disabled_by"] == "user"
     assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE
 
 
@@ -201,7 +202,7 @@ async def test_connection_lost_during_wait_keeps_the_write_successful(
         )
 
     assert result["success"] is True
-    assert any("verification failed" in w for w in result["warnings"])
+    assert any("offline" in w for w in result["warnings"])
     assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE
 
 
@@ -841,7 +842,6 @@ class TestCollidingIds:
         # The skip warning alone: no step ran on another object's entity.
         (warning,) = result["warnings"]
         assert "registry unavailable" in warning
-        assert "wait" in warning and "category" in warning
 
     @pytest.mark.parametrize(
         ("script_id", "entity_id"),

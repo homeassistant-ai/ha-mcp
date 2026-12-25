@@ -188,7 +188,7 @@ async def test_run_sequence_runs_and_names_the_arguments_it_ignores(
     assert result["action"] == "run_sequence"
     assert [event.data for event in steps] == [{"level": "on"}]
     (warning,) = result["warnings"]
-    assert warning.startswith(f"run_sequence ignored {', '.join(named)}:")
+    assert warning.startswith(f"{', '.join(named)} ignored:")
 
 
 async def test_run_sequence_without_an_answer_keeps_both_warnings(
@@ -210,7 +210,7 @@ async def test_run_sequence_without_an_answer_keeps_both_warnings(
     assert result["partial"] is True
     may_still_run, ignored = result["warnings"]
     assert "before sending them again" in may_still_run
-    assert ignored.startswith("run_sequence ignored config_hash:")
+    assert ignored.startswith("config_hash ignored:")
 
 
 async def test_run_sequence_without_ignored_arguments_has_no_warning(

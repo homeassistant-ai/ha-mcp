@@ -38,7 +38,7 @@ from homeassistant.core import (
     callback,
     split_entity_id,
 )
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity import ToggleEntity
 from homeassistant.helpers.entity_platform import async_get_platforms
@@ -159,10 +159,7 @@ def _refuse_reserved_domain(domain: str) -> None:
     """The component's own services are never callable through it: the server is
     an administrator, and ``get_caller_token`` would open the file services."""
     if domain.strip().lower() == DOMAIN:
-        raise HomeAssistantError(
-            "the ha_mcp_tools domain is not callable through call_action; "
-            "use the dedicated ha_* tools"
-        )
+        raise Unauthorized
 
 
 async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> _Target:
@@ -173,7 +170,7 @@ async def _resolve(hass: HomeAssistant, call: _Call, hidden: frozenset[str]) -> 
             return _Target()
         found = async_extract_referenced_entity_ids(hass, wanted)
         excluded = async_extract_excluded_entity_ids(hass, wanted)
-    except HomeAssistantError, probatio.Invalid, TypeError:
+    except HomeAssistantError, probatio.Invalid, TypeError, TimeoutError:
         return _Target()  # Core's tool refuses the same target, in its own words
     domain = call.args["action"].partition(".")[0]
     if every:
@@ -270,7 +267,7 @@ async def _check_render_time(hass: HomeAssistant, value: Any) -> None:
     elif isinstance(value, str) and await Template(
         value, hass
     ).async_render_will_timeout(TEMPLATE_RENDER_TIMEOUT, strict=True):
-        raise HomeAssistantError(f"{value} takes too long to render")
+        raise TimeoutError
 
 
 async def _declares_target(hass: HomeAssistant, action: str) -> bool:

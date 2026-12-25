@@ -111,10 +111,10 @@ def _options_patch(node: dict[str, Any]) -> re.Match[str] | None:
     return _OPTIONS_PATCH.fullmatch(node["path"])
 
 
-def default_code_redacted(options: dict[str, Any]) -> dict[str, Any]:
+def default_code_redacted(options: dict[str, Any] | None) -> dict[str, Any] | None:
     """One domain's entity options with their ``default_code`` replaced while
     ``redact_secrets`` is on, for text the response redaction cannot read."""
-    if not redaction_enabled() or _DEFAULT_CODE not in options:
+    if not options or not redaction_enabled() or _DEFAULT_CODE not in options:
         return options
     return {**options, _DEFAULT_CODE: sentinel_replacement(options[_DEFAULT_CODE])}
 

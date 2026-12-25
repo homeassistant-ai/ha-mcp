@@ -12,7 +12,7 @@ from ..component_helper_collections import (
 )
 from ..config_write_helpers import apply_entity_category
 from ..core_refusals import failure_text, later_write_warning, raise_core_refusal
-from ..ws_waiters import wait_for_entity_registered
+from ..ws_waiters import verify_entity_registered
 from .core_payload import (
     with_create_defaults,
 )
@@ -86,14 +86,8 @@ async def _apply_create_category(
     """Apply category to a newly created helper entity."""
     if not (category and entity_id):
         return
-    cat_result: dict[str, Any] = {}
-    await apply_entity_category(
-        client, entity_id, category, "helpers", cat_result, "helper"
-    )
-    if "category" in cat_result:
-        helper_data["category"] = cat_result["category"]
-    elif cat_result.get("warnings"):
-        warnings.extend(cat_result["warnings"])
+    await apply_entity_category(client, entity_id, category, "helpers", helper_data)
+    warnings.extend(helper_data.pop("warnings", []))
 
 
 async def _execute_create_simple_helper(
@@ -164,17 +158,12 @@ async def _execute_create_simple_helper(
         )
         warnings.append(f"{helper_type} created, but {reason}{not_applied}.")
 
+    # What the wait found of the entity: no_state_yet, disabled_by.
+    checked: dict[str, Any] = {"warnings": warnings}
     # Tags live in their own tag registry and never appear in /api/states/<entity_id> —
     # polling there always 404s for the full timeout (~10s per tag), burning CI time.
     if wait and entity_id and helper_type != "tag":
-        try:
-            registered = await wait_for_entity_registered(client, entity_id)
-            if not registered:
-                warnings.append(
-                    f"Helper created but {entity_id} not yet queryable. It may take a moment to become available."
-                )
-        except Exception as e:  # noqa: BLE001
-            warnings.append(f"Helper created but verification failed: {e}")
+        await verify_entity_registered(client, entity_id, checked)
 
     if entity_id:
         await _apply_create_entity_registry(
@@ -196,7 +185,7 @@ async def _execute_create_simple_helper(
         data=helper_data,
         entity_id=entity_id,
         message=f"Successfully created {helper_type}" + (f": {name}" if name else ""),
-        warnings=warnings,
+        **checked,
     )
     _attach_helper_skill(create_response, MandatoryBPS)
     return create_response

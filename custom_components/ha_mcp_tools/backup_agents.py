@@ -18,12 +18,11 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.hassio import is_hassio
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
-from .frontend_build import _export_map
+from .frontend_build import _export_map, unreadable
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -31,7 +30,6 @@ if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _SOURCE = "src/data/backup.ts"
-_NOT_FOUND = "The installed frontend's choice of a backup location was not found"
 
 
 async def _default_agent(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -56,7 +54,7 @@ def _preferred(build: FrontendBuild, agent_ids: list[str]) -> Any:
     name = build.export_where(module_id, _is_preferred_agent) if module_id else None
     if module_id is None or name is None:
         # The frontend changed its layout; a component update reads it.
-        raise HomeAssistantError(_NOT_FOUND)
+        raise unreadable(_SOURCE)
     # The module's factory needs an import the reader cannot resolve, so the
     # function runs alone. Its lookups read the module's string constants (the
     # local agents' ids), named here so the reader binds them too.

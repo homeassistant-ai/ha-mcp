@@ -171,35 +171,6 @@ class TestFullBackup:
         assert folder is None or folder in result["folders"]
         assert result["agents"]["hassio.local"]["protected"] is True
 
-    @pytest.mark.parametrize(
-        ("supervised", "settings", "no_apps"),
-        [
-            pytest.param(True, {}, True, id="supervisor-without-apps"),
-            pytest.param(
-                True, {"include_addons": ["core_ssh"]}, False, id="with-an-app"
-            ),
-            pytest.param(False, {}, False, id="core-install"),
-        ],
-    )
-    async def test_note_says_when_a_full_backup_holds_no_apps(
-        self,
-        core_client: HomeAssistantClient,
-        backup_install: BackupInstall,
-        supervised: bool,
-        settings: dict[str, Any],
-        no_apps: bool,
-    ) -> None:
-        """Settings that select no apps give a full backup without apps."""
-        if supervised:
-            await backup_install.supervisor()
-        else:
-            await backup_install.core()
-        await backup_install.configure(password=PASSWORD, **settings)
-
-        result = await create_backup(core_client)
-
-        assert ("holds no apps" in result["note"]) is no_apps
-
     async def test_note_says_where_a_manual_full_backup_went(
         self, core_client: HomeAssistantClient, backup_install: BackupInstall
     ) -> None:

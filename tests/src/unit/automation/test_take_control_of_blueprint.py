@@ -179,7 +179,7 @@ async def test_a_frontend_without_the_editor_is_an_error_not_a_guess(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
 
-    assert "Take control did not run" in error_of(exc)["message"]
+    assert "the frontend build has no editor" in error_of(exc)["message"]
     upsert.assert_not_awaited()
 
 
@@ -216,7 +216,9 @@ async def test_refuses_an_automation_that_uses_no_blueprint(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
 
-    assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
+    error = error_of(exc)
+    assert error["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "use_blueprint" in error["suggestions"][0]
     upsert.assert_not_awaited()
 
 

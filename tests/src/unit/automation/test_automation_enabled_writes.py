@@ -19,7 +19,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
-from .._command_faults import received
+from .._config_dir_yaml import write_config_files
 from .._config_writes import automation_tools
 from .._tools_config_automations_core import stop_loading_automations, store_unloaded
 from ._automation_enabled_core import (
@@ -31,10 +31,8 @@ from ._automation_enabled_core import (
     morning_tools,
     registration_polls,
     set_automation,
-    slow_reload,
     state_of,
     turn_off_in_core,
-    unwatched_reload,
 )
 
 MODES = pytest.mark.parametrize("mode", ["config", "python_transform"])
@@ -156,7 +154,7 @@ async def test_enabled_lost_after_a_config_write_is_a_partial_success(
     assert result["success"] is True
     assert result["enabled_requested"] is False
     assert result["enabled_applied"] is False
-    assert any("config was written" in w for w in result["warnings"]), result
+    assert result["enabled_error"]["code"] == "CONNECTION_FAILED"
     assert state_of(hass) == "on"
     stored = await core_client.get_automation_config(CONFIG_ID)
     assert stored == {"id": CONFIG_ID, **morning(version=2)}
@@ -185,7 +183,7 @@ async def test_enabled_on_a_creation_reaches_the_new_entity(
 
 
 @pytest.mark.parametrize("wait", [True, False], ids=["wait", "no-wait"])
-async def test_runtime_change_for_an_automation_core_never_loads_names_a_retry(
+async def test_runtime_change_for_an_automation_core_never_loads_says_it_was_not_applied(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -193,8 +191,7 @@ async def test_runtime_change_for_an_automation_core_never_loads_names_a_retry(
 ) -> None:
     """configuration.yaml does not load automations.yaml, so the stored
     automation the write updates gets no entity. The tool polls for it once,
-    applies nothing, and gives the call that applies every requested change
-    later."""
+    applies nothing, and says that nothing beyond the save was done."""
     tools = await automation_tools(hass, core_client, monkeypatch)
     await store_unloaded(hass, [{"id": CONFIG_ID, **morning()}])
     await stop_loading_automations(hass)
@@ -209,65 +206,42 @@ async def test_runtime_change_for_an_automation_core_never_loads_names_a_retry(
     assert result["enabled_requested"] is False
     assert result["enabled_applied"] is False
     assert result["actions_triggered"] is False
-    assert any(
-        f"entity_id='{CONFIG_ID}', enabled=False, run_actions=True" in w
-        for w in result["warnings"]
-    ), result
+    assert result["entity_not_verified"] is True
     assert runs == []
 
 
-@pytest.mark.parametrize("runtime", [{"enabled": False}, {}], ids=["enabled", "none"])
-async def test_reload_is_watched_only_for_a_runtime_change_and_released(
+@pytest.mark.parametrize(
+    "runtime", [{"enabled": False}, {"run_actions": True}], ids=["enabled", "run"]
+)
+async def test_a_reload_core_refuses_is_reported_and_runs_nothing(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
     runtime: dict[str, Any],
 ) -> None:
-    """Only a runtime change waits for the reload, and its subscription ends
-    with the call: none piles up on Core's connection, write after write."""
+    """Another broken file keeps Core from loading the written automation. A run
+    would use the old actions, so none is made, and Core's own error says why;
+    the state change is applied, as no reload is left to undo it."""
     tools = await morning_tools(hass, core_client, monkeypatch)
-
-    with received(hass, "subscribe_events", "unsubscribe_events") as seen:
-        result = await write_version_2(tools, "config", ENTITY_ID, **runtime)
-
-    watched = [
-        msg["id"]
-        for msg in seen["subscribe_events"]
-        if msg.get("event_type") == "automation_reloaded"
-    ]
-    assert len(watched) == (1 if runtime else 0)
-    released = [msg["subscription"] for msg in seen["unsubscribe_events"]]
-    assert set(watched) <= set(released)
-    assert "warnings" not in result, result
-
-
-@pytest.mark.parametrize("unconfirmed", ["slow", "unwatched"])
-async def test_enabled_after_an_unconfirmed_reload_warns_it_may_be_reverted(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    unconfirmed: str,
-) -> None:
-    """A reload still running when the state change lands can revert it, so
-    the caller is told why it may not stick."""
-    tools = await morning_tools(hass, core_client, monkeypatch)
-    expected = {
-        "slow": "did not confirm the automation reload",
-        "unwatched": "could not be watched for the automation reload",
-    }[unconfirmed]
-    reload = (
-        slow_reload(hass, monkeypatch)
-        if unconfirmed == "slow"
-        else unwatched_reload(hass, core_client)
+    runs = async_capture_events(hass, RAN)
+    await write_config_files(
+        hass,
+        {
+            "configuration.yaml": "automation: !include automations.yaml\n"
+            "sensor: !include missing.yaml\n"
+        },
     )
 
-    async with reload:
-        result = await write_version_2(
-            tools, "config", ENTITY_ID, enabled=False, wait=False
-        )
+    result = await write_version_2(tools, "config", ENTITY_ID, **runtime)
 
-    assert result["enabled_applied"] is True
-    assert any(expected in w for w in result["warnings"]), result
+    assert result["success"] is True
+    assert "missing.yaml" in result["reload_error"]["message"]
+    if "enabled" in runtime:
+        assert result["enabled_applied"] is True
+        assert state_of(hass, ENTITY_ID) == "off"
+    else:
+        assert result["actions_triggered"] is False
+    assert runs == []
 
 
 @MODES
@@ -292,33 +266,6 @@ async def test_run_actions_on_a_write_runs_the_written_actions(
 
 
 @MODES
-async def test_run_actions_on_a_write_is_skipped_when_the_reload_is_unconfirmed(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    mode: str,
-) -> None:
-    """A run cannot be undone, and before the reload it would run the old
-    actions: the tool runs nothing and gives the call that runs them."""
-    tools = await morning_tools(hass, core_client, monkeypatch)
-    runs = async_capture_events(hass, RAN)
-
-    async with unwatched_reload(hass, core_client):
-        result = await write_version_2(
-            tools, mode, ENTITY_ID, run_actions=True, wait=False
-        )
-    await hass.async_block_till_done()
-
-    assert result["actions_triggered"] is False
-    assert any(
-        "actions were not run" in w
-        and f"entity_id='{ENTITY_ID}', run_actions=True" in w
-        for w in result["warnings"]
-    ), result
-    assert runs == []
-
-
-@MODES
 async def test_run_actions_lost_after_a_write_is_a_partial_success(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
@@ -334,5 +281,5 @@ async def test_run_actions_lost_after_a_write_is_a_partial_success(
 
     assert result["success"] is True
     assert result["actions_triggered"] is False
-    assert any("actions could not be run" in w for w in result["warnings"]), result
+    assert result["reload_error"]["code"] == "CONNECTION_FAILED"
     assert await config_hash(tools, ENTITY_ID) != hash_before

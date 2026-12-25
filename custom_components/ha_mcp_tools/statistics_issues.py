@@ -21,7 +21,6 @@ This runs that dialog's code from the installed build, on a stand-in element:
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -34,6 +33,7 @@ from homeassistant.helpers import issue_registry as ir
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_build import _balanced_end
+from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
 
 if TYPE_CHECKING:
@@ -112,18 +112,8 @@ def _dialog(build: FrontendBuild, issue_type: str) -> tuple[str, str, str] | Non
 def statistics_strings(root: Path, language: str) -> dict[str, str]:
     """The statistics strings of the config translations, English under the
     language's own."""
-    strings: dict[str, str] = {}
-    for lang in dict.fromkeys(("en", language)):
-        for path in (root / "static" / "translations" / "config").glob(
-            f"{lang}-*.json"
-        ):
-            if re.fullmatch(re.escape(lang) + r"-[0-9a-f]+\.json", path.name):
-                strings.update(
-                    (key, value)
-                    for key, value in json.loads(path.read_text("utf-8")).items()
-                    if key.startswith(_PREFIX)
-                )
-    return strings
+    strings = frontend_strings(root, language, "config")
+    return {key: text for key, text in strings.items() if key.startswith(_PREFIX)}
 
 
 def _string(text: str, values: dict[str, Any] | None) -> dict[str, Any]:

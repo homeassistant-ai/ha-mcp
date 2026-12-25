@@ -281,7 +281,7 @@ async def test_get_omits_used_by_when_core_has_no_reference_lookup(
     result = await _get(core_client)
 
     assert "used_by" not in result["data"]
-    assert any("reference lookup" in w for w in result["warnings"])
+    assert any("what uses this blueprint" in w for w in result["warnings"])
 
 
 async def test_get_omits_used_by_when_the_lookup_drops_the_connection(
@@ -295,7 +295,7 @@ async def test_get_omits_used_by_when_the_lookup_drops_the_connection(
 
     assert result["success"] is True
     assert "used_by" not in result["data"]
-    assert any("reference lookup" in w for w in result["warnings"])
+    assert any("what uses this blueprint" in w for w in result["warnings"])
 
 
 async def test_get_used_by_follows_the_script_domain(

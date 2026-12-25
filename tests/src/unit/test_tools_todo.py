@@ -238,7 +238,6 @@ class TestSetTodoItem:
     ) -> None:
         got = await tools.ha_set_todo_item(LIST, summary="  Eggs ")
         assert got["todo_item"] == row_named(await listed(core_client), "Eggs")
-        assert got["message"] == f"Added 'Eggs' to {LIST}"
 
     async def test_blank_fields_on_create_are_left_out(
         self, hass: HomeAssistant, tools: TodoTools, tasks: MockConfigEntry
@@ -709,7 +708,7 @@ class TestOutcomes:
         ]
         got = await tools.ha_set_todo_item(LIST, summary="Eggs")
         assert (got["success"], got["todo_item"]) == (True, None)
-        assert "not confirmed" in got["message"]
+        assert got["warnings"]
 
 
 class TestTargets:

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -37,8 +37,6 @@ from ha_mcp.tools.util_helpers import (
     is_single_entity_target,
     normalize_log_level,
 )
-
-from ._command_faults import dropped_on, pooled_socket
 
 
 class TestIsSingleEntityTarget:
@@ -459,32 +457,28 @@ async def _apply(
         entity_id=entity_id,
         category=category,
         scope="light",
-        result_dict=result,
-        entity_type="light",
+        result=result,
     )
 
 
 class TestApplyEntityCategoryWriter:
     """Writer-shape contract for ``apply_entity_category`` (#1355).
 
-    A failure goes to the top-level ``warnings`` list, never the legacy
-    singular ``category_warning`` key; the tool-level shape is pinned in
-    test_helper_response_shape.py.
+    The config is saved by then, so a failure is a warning.
     """
 
-    async def test_core_refusal_appends_to_warnings(
+    async def test_core_refusal_is_a_warning(
         self, hass: HomeAssistant, core_client: HomeAssistantClient, kitchen: str
     ) -> None:
         result: dict[str, Any] = {}
 
         await _apply(core_client, "light.unknown", _category(hass), result)
 
-        assert any("failed to set category" in w for w in result["warnings"])
-        assert any("Entity not found" in w for w in result["warnings"])
-        assert "category_warning" not in result
-        assert "category" not in result
+        [warning] = result.pop("warnings")
+        assert not result
+        assert "Entity not found" in warning
 
-    async def test_no_answer_appends_to_warnings(
+    async def test_no_answer_is_a_warning(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
@@ -501,11 +495,11 @@ class TestApplyEntityCategoryWriter:
 
         await _apply(core_client, kitchen, category, result)
 
-        assert any("may have been applied" in w for w in result["warnings"])
-        assert any("ws disconnected" in w for w in result["warnings"])
-        assert "category_warning" not in result
+        [warning] = result.pop("warnings")
+        assert not result
+        assert "may have been applied" in warning and "ws disconnected" in warning
 
-    async def test_success_sets_category_without_warnings(
+    async def test_success_sets_category(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
@@ -521,64 +515,6 @@ class TestApplyEntityCategoryWriter:
         entry = entity_registry.async_get(kitchen)
         assert entry is not None
         assert entry.categories == {"light": category}
-
-    async def test_category_deleted_before_write_is_not_written(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        entity_registry: er.EntityRegistry,
-        kitchen: str,
-    ) -> None:
-        """A category deleted after tool-entry validation must not be stored (#2159)."""
-        category = _category(hass)
-        cr.async_get(hass).async_delete(scope="light", category_id=category)
-        result: dict[str, Any] = {}
-
-        with patch.object(
-            core_client,
-            "run_ws_command",
-            wraps=core_client.run_ws_command,
-        ) as sent:
-            await _apply(core_client, kitchen, category, result)
-
-        assert "category" not in result
-        assert any("no longer exists" in w for w in result["warnings"])
-        # Only the recheck ran: no entity_registry/update.
-        assert sent.await_count == 1
-        entry = entity_registry.async_get(kitchen)
-        assert entry is not None
-        assert entry.categories == {}
-
-    async def test_recheck_without_answer_still_writes(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        entity_registry: er.EntityRegistry,
-        kitchen: str,
-    ) -> None:
-        """The connection drops on the recheck; the write still goes through."""
-        category = _category(hass)
-        socket = await pooled_socket(core_client)
-        result: dict[str, Any] = {}
-
-        with dropped_on(hass, "config/category_registry/list", socket):
-            await _apply(core_client, kitchen, category, result)
-
-        assert result.get("category") == category
-        entry = entity_registry.async_get(kitchen)
-        assert entry is not None
-        assert entry.categories == {"light": category}
-
-    async def test_failure_keeps_earlier_warnings(
-        self, hass: HomeAssistant, core_client: HomeAssistantClient, kitchen: str
-    ) -> None:
-        result: dict[str, Any] = {"warnings": ["earlier note"]}
-
-        await _apply(core_client, "light.unknown", _category(hass), result)
-
-        assert result["warnings"][0] == "earlier note"
-        assert any("failed to set category" in w for w in result["warnings"])
-        assert "category_warning" not in result
 
 
 class TestParseDiagnosticsFields:

@@ -230,8 +230,10 @@ def project_fields(
     unknown = sorted(set(parsed) - known_fields - always_keep)
     if unknown:
         available = sorted(k for k in known_fields if k not in always_keep)
-        result.setdefault("warnings", []).append(
-            f"fields {unknown!r} not found in response — available keys: {available!r}"
+        warn_ignored(
+            result,
+            [repr(name) for name in unknown],
+            f"not found in response; available keys: {available!r}",
         )
     return result
 
@@ -494,7 +496,8 @@ async def add_timezone_metadata(
 
 
 def warn_ignored(response: dict[str, Any], names: list[str], why: str) -> None:
-    """Name the given parameters a mode does not use."""
+    """Name the tool's own inputs that had no effect (a parameter a mode does
+    not use, a response key that does not exist), and why."""
     if names:
         response.setdefault("warnings", []).append(f"{', '.join(names)} ignored: {why}")
 

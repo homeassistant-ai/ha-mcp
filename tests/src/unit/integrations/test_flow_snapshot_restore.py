@@ -438,3 +438,26 @@ async def test_cancellation_after_submit_is_propagated(
 
     assert isinstance(outcomes[0], asyncio.CancelledError)
     aborted.assert_not_awaited()
+
+
+async def test_a_limit_the_helper_never_had_does_not_refuse_the_restore(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Threshold stores an unset limit as null, which its own form refuses."""
+    assert await async_setup_component(hass, "config", {})
+    snapshot = {
+        "name": "Cold",
+        "entity_id": "sensor.outside",
+        "hysteresis": 0.0,
+        "lower": 5.0,
+        "upper": None,
+    }
+    now = {**snapshot, "lower": 7.0}
+    entry = MockConfigEntry(domain="threshold", title="Cold", options=now)
+    entry.add_to_hass(hass)
+
+    await restore_config_entry_options(
+        core_client, entry.entry_id, snapshot, fixed_options=now
+    )
+
+    assert dict(entry.options) == snapshot

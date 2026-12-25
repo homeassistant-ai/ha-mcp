@@ -240,6 +240,14 @@ backups a lower number no longer keeps.
                 "`folders` in the snapshot list. Default: none. Supervisor installs only.",
             ),
         ] = None,
+        restore_password: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="(snapshot.restore) The backup's encryption key. Default: the "
+                "one in Home Assistant's backup settings.",
+            ),
+        ] = None,
         include_homeassistant: Annotated[
             bool | None,
             Field(
@@ -410,6 +418,7 @@ backups a lower number no longer keeps.
                 "restore_database": restore_database,
                 "restore_addons": restore_addons,
                 "restore_folders": restore_folders,
+                "restore_password": restore_password,
                 "parts": {
                     "include_homeassistant": include_homeassistant,
                     "include_database": include_database,

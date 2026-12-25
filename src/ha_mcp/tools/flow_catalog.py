@@ -156,15 +156,3 @@ def refuse_without_catalog(parameter: str) -> NoReturn:
             suggestions=[f"Pass catalog=True, or drop {parameter}"],
         )
     )
-
-
-def warn_ignored(response: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
-    """Add a warning naming each parameter set alongside catalog=True that a
-    catalog does not use."""
-    ignored = [name for name, value in given.items() if value not in (None, False)]
-    if ignored:
-        response.setdefault("warnings", []).append(
-            f"{', '.join(ignored)} ignored: catalog=True lists what can be set "
-            "up, not what is configured"
-        )
-    return response

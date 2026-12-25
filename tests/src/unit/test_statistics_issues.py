@@ -519,7 +519,7 @@ async def test_a_failed_statistics_command_is_the_tools_error(
         card_definitions, "async_get_definitions", AsyncMock(return_value=None)
     )
 
-    with pytest.raises(ToolError, match="still being indexed"):
+    with pytest.raises(ToolError, match="Timeout"):
         await read(component_core_client)
 
 
@@ -586,4 +586,4 @@ async def test_the_fallback_setting_keeps_the_repairs_of_a_failed_command(
     result = await _health_repairs(component_core_client)
 
     assert issue_id in _rows(result["repairs"]["issues"])
-    assert "still being indexed" in " ".join(result["warnings"])
+    assert "Timeout" in " ".join(result["warnings"])

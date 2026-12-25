@@ -401,11 +401,10 @@ class TestSceneLifecycle:
                 },
             )
         assert create_data.get("success") is True, f"Scene create failed: {create_data}"
-        # No skipped-steps warning means the resolver found the real entity_id;
-        # no 'not yet queryable' warning means wait=True saw it queryable.
-        assert not any(
-            "not yet queryable" in w.lower() or "skipped" in w.lower()
-            for w in create_data.get("warnings", [])
+        # No entity_not_verified means the resolver found the real entity_id;
+        # no no_state_yet means wait=True saw it queryable.
+        assert not (
+            create_data.get("entity_not_verified") or create_data.get("no_state_yet")
         ), f"No queryable entity for {scene_id}; create_data={create_data}"
 
         # wait=True must finish with the name-derived entity queryable.
@@ -444,9 +443,9 @@ class TestSceneLifecycle:
         assert transform_data.get("success") is True, (
             f"Transform failed: {transform_data}"
         )
-        assert not any(
-            "not yet queryable" in w.lower() or "skipped" in w.lower()
-            for w in transform_data.get("warnings", [])
+        assert not (
+            transform_data.get("entity_not_verified")
+            or transform_data.get("no_state_yet")
         ), f"No queryable entity on transform path; transform_data={transform_data}"
 
         # Cleanup via remove uses the same resolver under the hood.

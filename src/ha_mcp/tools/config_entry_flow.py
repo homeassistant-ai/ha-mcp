@@ -56,10 +56,6 @@ _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
 }
 
 
-# The key Core's forms use for an error about the whole form.
-_FORM_ERROR = "base"
-
-
 class OptionsFlowError(HomeAssistantError):
     """Complete-restore failure with submission knowledge for reconciliation."""
 
@@ -76,7 +72,6 @@ class OptionsFlowError(HomeAssistantError):
         flow_id: str | None = None,
         reason: OptionsRestoreReason | None = None,
         fields: tuple[str, ...] = (),
-        unnamed: int = 0,
     ) -> None:
         self.reason = reason
         self.fields = tuple(sorted(set(fields)))
@@ -84,8 +79,6 @@ class OptionsFlowError(HomeAssistantError):
             message = self.reason_messages[reason]
             if self.fields:
                 message += ": " + ", ".join(self.fields)
-            if unnamed:
-                message += f" ({unnamed} the form does not declare)"
         super().__init__(message)
         self.apply_status = apply_status
         self.entry_id = entry_id
@@ -131,15 +124,13 @@ class _OptionsFlowProgress:
             "unknown": f"{self.operation} got no completion reply; the change may have been applied",
             "applied": f"{self.operation} completed but its result could not be processed",
         }
-        named = self._named_fields()
         return self.error_type(
             messages[self.apply_status],
             apply_status=self.apply_status,
             entry_id=self.entry_id,
             flow_id=self.flow_id,
             reason=self.reason,
-            fields=named,
-            unnamed=len(set(self.fields) - {_FORM_ERROR, *named}),
+            fields=self._named_fields(),
         )
 
     def _named_fields(self) -> tuple[str, ...]:
@@ -404,15 +395,16 @@ async def _menu_branch_from_snapshot(
 def _snapshot_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """The snapshot's values for the fields a form declares.
 
-    A field the snapshot does not hold is left out, which is how a form
-    clears it; a required one goes back as the form shows it.
+    A field the snapshot does not hold, or holds as null (threshold stores an
+    unset limit so), is left out, which is how a form clears it; a required one
+    goes back as the form shows it.
     """
     answers: dict[str, Any] = {}
     for declared in step.get("data_schema") or []:
         name = declared.get("name") if isinstance(declared, dict) else None
         if not isinstance(name, str):
             continue
-        if name in config:
+        if config.get(name) is not None:
             answers[name] = config[name]
         elif not declared.get("required"):
             continue

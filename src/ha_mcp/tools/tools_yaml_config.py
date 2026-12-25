@@ -220,38 +220,6 @@ async def _refuse_before_backup(
         _raise_component_failure(preview, target)
 
 
-def _append_yaml_result_warnings(result: dict[str, Any]) -> None:
-    """Append the advisory warnings of a preview or a write to ``result`` in place.
-
-    Split out of ``ha_config_set_yaml`` purely to keep the caller's
-    complexity down.
-    """
-    if "reload_error" in result:
-        # The write succeeded even when a reload the component ran after it
-        # failed, so degrade to a warning instead of masking the partial
-        # failure behind a bare success.
-        result.setdefault("warnings", []).append(
-            f"The file was updated, but a reload failed: {result['reload_error']} "
-            f"(reloads run: {result.get('reload_service')}). Fix the cause and "
-            "call that reload service again, or restart Home Assistant to apply "
-            "the change."
-        )
-    # The component names the helper flow Home Assistant offers for what was
-    # added: deliberately not blocked (git-managed YAML configs are
-    # legitimate), since this entry point (utility_meter via raw YAML when the
-    # helper tool covered it) is how the #1720 corruption reached a
-    # production config.
-    if helper := result.get("helper_equivalent"):
-        result.setdefault("warnings", []).append(
-            f"Best practice: '{helper}' has a storage-mode "
-            f"equivalent — ha_config_set_helper(helper_type="
-            f"'{helper}') — which avoids "
-            "raw YAML file rewrites entirely. Prefer it unless "
-            "this configuration is deliberately YAML-managed "
-            "(e.g. git-tracked packages)."
-        )
-
-
 class YamlConfigTools:
     def __init__(self, client: Any) -> None:
         self._client = client
@@ -357,13 +325,14 @@ class YamlConfigTools:
         Destructive, disabled by default. Prefer the dedicated tools:
         ha_config_set_helper for template sensors and every other helper type,
         ha_config_set_automation / ha_config_set_script / ha_config_set_scene
-        for storage-mode items.
+        for storage-mode items, ha_config_set_dashboard for dashboards.
 
         Intended for YAML-only integrations with no config-flow or API
         equivalent (command_line, rest, shell_command, notify platforms),
         for integrations with significant YAML-only configuration (knx
-        entities in package files), for registering YAML-mode dashboards via
-        ``lovelace.dashboards.<url_path>`` (no other ``lovelace.*`` keys),
+        entities in package files), for registering a YAML-mode dashboard the
+        user asks for via ``lovelace.dashboards.<url_path>`` (no other
+        ``lovelace.*`` keys),
         and for editing theme files in ``themes/*.yaml``. Themes only load when
         configuration.yaml carries the ``frontend: themes:`` include (e.g.
         ``!include_dir_merge_named themes``); this tool cannot add that include
@@ -373,7 +342,8 @@ class YamlConfigTools:
         off by default); writes of those keys to ``configuration.yaml`` are
         rejected; use the storage-mode tools.
 
-        Check ``post_action`` in the response. A write *performs* the reloads
+        ``helper_equivalent`` in the response names the helper type
+        ha_config_set_helper can create instead. Check ``post_action``. A write *performs* the reloads
         Home Assistant has for it: ``frontend.reload_themes`` for
         ``themes/*.yaml``, otherwise ``<domain>.reload`` for the key's
         integration and for every ``platform`` the edit writes or drops
@@ -481,7 +451,6 @@ class YamlConfigTools:
                 await omit_hidden_invalid_items(
                     self._client, "ha_config_set_yaml", result
                 )
-                _append_yaml_result_warnings(result)
                 attach_skill_content(
                     result,
                     # The confirm leg (token supplied) skips the bulky skill

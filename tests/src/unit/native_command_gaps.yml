@@ -2,8 +2,8 @@
 #
 # scripts/native_command_coverage.py compares Core's WebSocket commands and
 # Supervisor's routes ({} is a path part) with what the tools send, and reports
-# every command that is neither sent nor listed here. Name a new one here, or
-# cover it with a tool.
+# every command that is neither sent nor listed here. Cover a new one with a
+# tool, or name it under omitted.
 #
 # omitted: left out on purpose, each group with its one-line reason.
 # open: capabilities no tool offers, each group with what they are for. This
@@ -19,7 +19,6 @@ omitted:
       - backup/can_decrypt_on_download
   - reason: "Supervisor's older name for a route listed or sent under its current one (/core, /store/addons, /store/reload, /reload_updates)."
     commands:
-      - GET /available_updates
       - GET /homeassistant/api/
       - GET /homeassistant/api/stream
       - GET /homeassistant/api/websocket
@@ -32,7 +31,6 @@ omitted:
       - GET /homeassistant/logs/latest
       - GET /homeassistant/stats
       - GET /homeassistant/websocket
-      - GET /supervisor/available_updates
       - POST /addons/reload
       - "POST /addons/{}/install"
       - "POST /addons/{}/update"
@@ -403,8 +401,10 @@ omitted:
     commands:
       - config/device_registry/remove_config_entry
       - lovelace/resources/list
-  - reason: "Updates go through the update entities' update.install action (ha_manage_updates)."
+  - reason: "Updates are listed and installed through the update entities (ha_manage_updates)."
     commands:
+      - GET /available_updates
+      - GET /supervisor/available_updates
       - POST /core/update
       - POST /os/update
       - POST /supervisor/update

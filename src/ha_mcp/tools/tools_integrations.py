@@ -17,9 +17,7 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
     HomeAssistantAPIError,
-    HomeAssistantAuthError,
     HomeAssistantCommandError,
-    HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
@@ -30,7 +28,6 @@ from .component_config_entries import (
     fetch_config_entries,
 )
 from .component_helper_collections import (
-    removal_reply,
     storage_helper_types,
     stored_helper_target,
 )
@@ -92,7 +89,7 @@ from .integration_ws_commands import (
 from .no_component import no_component_only
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import add_log_level, get_logger_levels
-from .ws_waiters import verify_entity_removed, wait_for_entity_removed
+from .ws_waiters import verify_entity_removed
 
 logger = logging.getLogger(__name__)
 
@@ -1453,11 +1450,6 @@ class IntegrationTools:
                 "entry_id": entry_id,
                 "entity_ids": [],
                 "require_restart": require_restart,
-                "message": (
-                    "Config entry deleted successfully."
-                    if not require_restart
-                    else "Config entry deleted; Home Assistant restart required."
-                ),
             }
         except ToolError:
             raise
@@ -1564,42 +1556,9 @@ class IntegrationTools:
             ),
         }
         if wait_bool and entity_ids:
-            results = await asyncio.gather(
-                *[wait_for_entity_removed(client, eid) for eid in entity_ids],
-                return_exceptions=True,
+            await asyncio.gather(
+                *(verify_entity_removed(client, eid, response) for eid in entity_ids)
             )
-            # The entry is already gone: a failed check is a warning, as in the
-            # sibling delete tools, never an error for a delete that worked.
-            checks = dict(zip(entity_ids, results, strict=True))
-            failed = {
-                eid: res
-                for eid, res in checks.items()
-                if isinstance(res, BaseException)
-            }
-            for eid, exc in failed.items():
-                if not isinstance(
-                    exc, (HomeAssistantConnectionError, HomeAssistantAuthError)
-                ):
-                    logger.warning(
-                        f"Unexpected error verifying removal of {eid}: {exc}",
-                        exc_info=exc,
-                    )
-            if failed:
-                response.setdefault("warnings", []).append(
-                    "Deletion confirmed but removal verification failed: "
-                    + "; ".join(f"{eid}: {exc}" for eid, exc in sorted(failed.items()))
-                )
-            not_removed = [
-                eid
-                for eid, res in checks.items()
-                if res is not True and eid not in failed
-            ]
-            if not_removed:
-                response.setdefault("warnings", []).append(
-                    f"Deletion confirmed but the following entities "
-                    f"are still present after the wait window: "
-                    f"{not_removed}"
-                )
         if warnings:
             response.setdefault("warnings", []).extend(warnings)
         return response
@@ -1674,7 +1633,9 @@ class IntegrationTools:
                 response = await self._delete_simple_via_unique_id(
                     helper_type, storage_id, target, entity, wait_bool
                 )
-                return removal_reply(response, entity, reason)
+                if reason:
+                    response.setdefault("warnings", []).append(reason)
+                return response
             # stored_helper_target refuses a bare id no stored helper has.
             entity_id = target
             read = await self._resolve_helper_unique_id(entity_id)

@@ -24,6 +24,7 @@ from homeassistant.setup import async_get_loaded_integrations
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
+from .frontend_build import unreadable
 
 if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
@@ -54,9 +55,7 @@ def _attribute(build: FrontendBuild, rows: list[dict[str, Any]]) -> list[str | N
         else None
     )
     if module_id is None or name is None:
-        raise HomeAssistantError(
-            "The installed frontend's rule for a log entry's integration was not found"
-        )
+        raise unreadable(_SOURCE)
     rule = build.export_definitions(module_id)[name]
     named: list[str | None] = build.run_expression(
         module_id, f"rows=>rows.map({rule})", rows
@@ -73,15 +72,12 @@ async def _frontend_domains(
     is still being indexed, so this does not wait for the index, and waits at
     most ``_ATTRIBUTION_SECONDS`` for the rule.
     """
-    waiting_for = "code is still being indexed"
     try:
-        async with asyncio.timeout(0):
-            build = await cd.async_frontend_build(hass)
-        waiting_for = "rule for it is still being read"
+        build = await cd.async_frontend_build(hass, timeout=0)
         async with asyncio.timeout(_ATTRIBUTION_SECONDS):
             return await hass.async_add_executor_job(_attribute, build, rows), None
     except TimeoutError:
-        reason = f"The installed frontend's {waiting_for}"
+        reason = "The installed frontend's rule for it is still being read"
     except (HomeAssistantError, ValueError) as exc:
         reason = str(exc)
     return [None] * len(rows), reason

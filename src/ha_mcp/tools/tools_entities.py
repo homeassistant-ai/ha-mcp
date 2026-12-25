@@ -580,7 +580,7 @@ class EntityTools:
             "entity_entry": entity_entry,
         }
 
-        # Include old_entity_id and rename warning when a rename was performed;
+        # Include old_entity_id when a rename was performed;
         # Core lowercases the entity_id it is sent; a new_entity_id it
         # accepts is already lowercase.
         if (
@@ -588,10 +588,6 @@ class EntityTools:
             and new_entity_id.lower() != original_entity_id.lower()
         ):
             response_data["old_entity_id"] = original_entity_id
-            response_data.setdefault("warnings", []).append(
-                "Remember to update any automations, scripts, or dashboards "
-                "that reference the old entity_id"
-            )
 
         if exposure_result is not None:
             response_data["exposure"] = exposure_result
@@ -727,7 +723,9 @@ class EntityTools:
             # Save original entity_id before potential rename
             original_entity_id = entity_id
 
-            unread, save = await check_options(self._client, entity_id, parsed_options)
+            unread, save, notes = await check_options(
+                self._client, entity_id, parsed_options
+            )
             # Issue #2159: validate cross-registry references immediately before
             # the write — the narrowest window against a concurrent registry
             # deletion.
@@ -770,6 +768,7 @@ class EntityTools:
                 self._client,
                 entity_id,
                 {d: v for d, v in unread.items() if d not in written},
+                notes,
             )
 
             # Phase 5: Device rename

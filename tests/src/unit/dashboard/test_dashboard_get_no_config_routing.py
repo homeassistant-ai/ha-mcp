@@ -122,7 +122,7 @@ async def test_screenshot_request_on_dashboard_without_config_is_answered(
 
     resp = await get_dashboard(url_path=_URL_PATH, include_screenshot=True)
 
-    assert any("Screenshot" in w for w in resp.get("warnings", []))
+    assert any("screenshot ignored" in w for w in resp.get("warnings", []))
 
 
 async def test_card_search_on_dashboard_without_config_says_why(

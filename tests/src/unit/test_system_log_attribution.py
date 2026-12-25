@@ -62,7 +62,7 @@ async def test_an_entry_is_listed_under_the_integration_whose_file_logged_it(
 
     early = await tools.get_logs(**call_kwargs(source="system"))
     assert [row["message"] for row in early["entries"]] == [["from a library"]]
-    assert "still being indexed" in early["warnings"][0]
+    assert "still being read" in early["warnings"][0]
 
     assert await cd.async_get_definitions(hass) is not None
     result = await tools.get_logs(

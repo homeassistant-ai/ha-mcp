@@ -174,7 +174,6 @@ async def test_an_entry_deleted_without_unloading_says_a_restart_is_needed(
     result = await _remove(tools, entry.entry_id)
 
     assert result["require_restart"] is True
-    assert "restart required" in result["message"].lower()
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
 
 
@@ -391,7 +390,7 @@ async def test_waiting_for_a_removed_helper_adds_no_warning(
     assert hass.states.get(entity_id) is None
 
 
-async def test_a_helper_still_present_after_the_wait_is_a_warning(
+async def test_a_helper_still_present_after_the_wait_is_listed(
     hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
 ) -> None:
     _, entity_id = await _button(hass, core_client)
@@ -407,7 +406,7 @@ async def test_a_helper_still_present_after_the_wait_is_a_warning(
         result = await _remove(tools, entity_id, helper_type="input_button", wait=True)
 
     assert result["success"] is True
-    assert any("still present" in w for w in result["warnings"])
+    assert result["still_present"] == [entity_id]
 
 
 # --- a flow helper -----------------------------------------------------------------
@@ -485,7 +484,7 @@ async def test_a_flow_helper_deleted_without_unloading_says_a_restart_is_needed(
     assert result["require_restart"] is True
 
 
-async def test_sub_entities_still_present_after_the_wait_are_named_in_a_warning(
+async def test_sub_entities_still_present_after_the_wait_are_listed(
     hass: HomeAssistant, tools: IntegrationTools, entity_registry: er.EntityRegistry
 ) -> None:
     """utility_meter: one sub-entity is gone, the other outlives the wait."""
@@ -493,16 +492,13 @@ async def test_sub_entities_still_present_after_the_wait_are_named_in_a_warning(
 
     with (
         at_entity_wait(hass, lambda: hass.states.async_set(offpeak, "1")),
-        patch(
-            "ha_mcp.tools.tools_integrations.wait_for_entity_removed",
-            new_callable=AsyncMock,
-            wraps=partial(ws_waiters.wait_for_entity_removed, timeout=0.05),
-        ) as waited,
+        patch.object(
+            ws_waiters,
+            "wait_for_entity_removed",
+            partial(ws_waiters.wait_for_entity_removed, timeout=0.05),
+        ),
     ):
         result = await _remove(tools, peak, helper_type="utility_meter", wait=True)
 
     assert result["success"] is True
-    warnings = " ".join(result["warnings"])
-    assert offpeak in warnings
-    assert peak not in warnings
-    assert waited.await_count == 2
+    assert result["still_present"] == [offpeak]

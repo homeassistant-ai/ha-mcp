@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from homeassistant.components.homeassistant import llm
+from homeassistant.components.websocket_api.const import ERR_UNAUTHORIZED
 from homeassistant.const import (
     EVENT_CALL_SERVICE,
     EVENT_STATE_CHANGED,
@@ -255,7 +256,7 @@ async def test_the_components_own_services_are_refused(
     )
 
     assert reply["success"] is False
-    assert "not callable" in reply["error"]["message"]
+    assert reply["error"]["code"] == ERR_UNAUTHORIZED
 
 
 @pytest.mark.parametrize(
