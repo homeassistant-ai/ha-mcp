@@ -248,7 +248,10 @@ async def test_a_value_that_crashes_core_s_check_is_answered_by_core(
         args={"name": "light.a", "color": [255, 0, 0]},
     )
 
-    assert reply["raised"]["error"] == "IntentUnexpectedError"
+    assert reply["raised"] == {
+        "error": "IntentUnexpectedError",
+        "error_text": "Error handling HassLightSet",
+    }
     assert reply["unread"] == {"color": {"type": "string"}}
     assert reply["refused"] is True
     assert "attribute" not in str(reply)

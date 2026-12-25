@@ -472,6 +472,15 @@ def _heard(tool: llm.IntentTool, call: _ControlCall) -> Iterator[llm.IntentTool]
     async_register_intent(call.hass, heard)
     try:
         yield heard_tool
+    except HomeAssistantError as err:
+        # Core names the intent in some of its errors.
+        err.args = tuple(
+            arg.replace(heard.intent_type, handler.intent_type)
+            if isinstance(arg, str)
+            else arg
+            for arg in err.args
+        )
+        raise
     finally:
         intent.async_remove(call.hass, heard.intent_type)
 
