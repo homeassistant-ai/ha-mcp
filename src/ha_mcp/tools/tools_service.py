@@ -61,7 +61,7 @@ from .service_response import (
 )
 from .tool_hints import write_hints
 from .util_helpers import (
-    _SERVICE_TO_STATE,
+    SERVICE_TO_STATE,
     is_single_entity_target,
 )
 from .ws_waiters import wait_for_state_change
@@ -361,7 +361,7 @@ class ServiceTools(EventCallMixin):
         post-dispatch-state check.
         """
         try:
-            expected = _SERVICE_TO_STATE.get(service)
+            expected = SERVICE_TO_STATE.get(service)
             new_state = await wait_for_state_change(
                 self._client,
                 entity_id,
@@ -664,7 +664,7 @@ class ServiceTools(EventCallMixin):
             and (
                 domain == "homeassistant" or domain not in _NON_STATE_CHANGING_DOMAINS
             ),
-            expected_state=_SERVICE_TO_STATE.get(service),
+            expected_state=SERVICE_TO_STATE.get(service),
         )
 
     def _unanswered(
@@ -898,8 +898,9 @@ class ServiceTools(EventCallMixin):
 
         When NOT to use: a dedicated tool that covers the job. It validates the
         request, reports the outcome in its own terms, and stays available where
-        a security policy gates this tool. For example: turn an automation on or
-        off or run it now with ha_config_set_automation (enabled / run_actions);
+        a security policy gates this tool. For example: control lights, covers,
+        locks, climate and other everyday devices with ha_call_assist; turn an
+        automation on or off or run it now with ha_config_set_automation (enabled / run_actions);
         start or stop a script, or run actions, with ha_config_set_script (run /
         run_sequence); activate a scene with ha_config_set_scene (activate);
         manage apps (add-ons) with ha_manage_app; handle updates and Repairs

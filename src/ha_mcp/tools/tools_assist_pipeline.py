@@ -414,9 +414,8 @@ class AssistPipelineTools:
         """Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.
 
         Not for exposing entities to voice assistants (ha_get_entity,
-        ha_set_entity), not for acting on an entity directly
-        (ha_call_service), and not for ha-mcp's own tools, which are called
-        directly.
+        ha_set_entity), not for controlling devices (ha_call_assist), and not
+        for ha-mcp's own tools, which are called directly.
 
         Use it to read and change pipelines, list what their fields accept
         (agents, engines, voices, wake words), read the debug record of past

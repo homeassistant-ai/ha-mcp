@@ -160,3 +160,34 @@ async def test_the_matching_rule_not_a_stale_one_sets_the_window(
     """A stale rule's window was set for the calls it used to match; after one
     approval only a matching rule's window lets an identical call through."""
     assert await _remembered_after_one_approval(rules, monkeypatch) is remembered
+
+
+async def test_a_rule_on_the_entity_an_assist_call_names_is_not_stale() -> None:
+    """ha_call_assist declares no entity_id: the gate reads it from ``data``."""
+    server = FastMCP("assist-rule-test")
+    ran: list[dict[str, Any] | None] = []
+
+    @server.tool(name="ha_call_assist", annotations={"readOnlyHint": False})
+    async def call(
+        tool: str | None = None, data: dict[str, Any] | None = None
+    ) -> dict[str, bool]:
+        ran.append(data)
+        return {"ran": True}
+
+    rule = Rule(
+        tool_name="ha_call_assist",
+        when=[Predicate(path="args.entity_id", op="eq", value="lock.front")],
+    )
+    server.add_middleware(gate(Policy(rules=[rule]), ApprovalQueue()))
+    light = {"name": "light.hall"}
+
+    async with Client(server) as client:
+        for arguments in (
+            {"tool": "intent__HassTurnOff", "data": {"name": "lock.front"}},
+            {"tool": "intent__HassTurnOff", "data": {"area": "Hall"}},
+            {"tool": "intent__HassTurnOff", "data": light},
+            {},
+        ):
+            await client.call_tool("ha_call_assist", arguments, raise_on_error=False)
+
+    assert ran == [light, None]

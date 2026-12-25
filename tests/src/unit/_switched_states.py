@@ -1,13 +1,14 @@
-"""Devices on a real ``hass``, each the entity below Core's own ``light``,
-``switch``, ``number``, ``lock``, ``climate`` or ``media_player`` integration.
+"""Devices on a real ``hass``, each the entity below one of Core's own
+integrations (``Light`` and ``_DEVICES``).
 
 The entities subclass that integration's entity class and are added through
 ``setup_test_component_platform``, so every call goes through Core's services
 and their validation. ``calls`` keeps
 what each device received. A device follows the call by default; ``behaviour``
 makes one ``stay`` as it is, settle ``on`` or ``off`` whatever was asked, be
-``remove``d, ``fail_once`` before it follows, or follow and then fail the call
-(``fail_after``). Core hands no call to an
+``remove``d, ``fail_once`` before it follows, ``time_out`` without a word,
+``fail_late`` (after the 0.2 s that an intent waits), ``follow_late``, or
+follow and then fail the call (``fail_after``). Core hands no call to an
 unavailable entity, so an unavailable device does its ``on``, ``off`` or
 ``remove`` when Core fires a call naming it: it comes back, or goes away,
 while the call is out.
@@ -20,12 +21,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
 )
 from homeassistant.components.cover import CoverEntity
+from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.components.humidifier import HumidifierEntity
 from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.components.lock import LockEntity
 from homeassistant.components.media_player import (
@@ -35,6 +39,11 @@ from homeassistant.components.media_player import (
 )
 from homeassistant.components.number import NumberEntity
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.components.vacuum import (
+    StateVacuumEntity,
+    VacuumActivity,
+    VacuumEntityFeature,
+)
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_TEMPERATURE,
@@ -133,6 +142,13 @@ class _Device(Entity):
             raise HomeAssistantError(f"{self.entity_id} did not answer")
         if how == "stay":
             return
+        if how == "time_out":
+            raise TimeoutError
+        if how == "follow_late":
+            await asyncio.sleep(SECOND_PHASE_S)
+        if how == "fail_late":
+            await asyncio.sleep(0.3)
+            raise HomeAssistantError(f"{self.entity_id} gave up")
         if how == "remove":
             # Gone for good: a registered entity would otherwise leave a
             # restored ``unavailable`` state behind.
@@ -189,7 +205,11 @@ class Light(_Device, LightEntity):
         await self.receive("turn_off", kwargs, self.to_off)
 
 
-class Switch(_Device, SwitchEntity):
+class _OnOff(_Device):
+    """A device whose state is on or off."""
+
+    _attr_is_on: bool | None
+
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
         super().__init__(devices, entity_id, state)
         self._attr_is_on = state == "on"
@@ -200,6 +220,8 @@ class Switch(_Device, SwitchEntity):
     def to_on(self) -> None:
         self._attr_is_on = True
 
+
+class Switch(_OnOff, SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.receive("turn_on", kwargs, self.to_on)
 
@@ -282,11 +304,65 @@ class Climate(_Device, ClimateEntity):
         await self.receive("turn_on", {}, lambda: None)
 
 
-class MediaPlayer(_Device, MediaPlayerEntity):
-    """Reports a position tick while still playing, then ``paused``."""
+class Humidifier(_OnOff, HumidifierEntity):
+    """A humidifier that goes up to 60 %."""
+
+    _attr_max_humidity = 60
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.receive("turn_on", kwargs, self.to_on)
+
+    async def async_set_humidity(self, humidity: int) -> None:
+        def follow() -> None:
+            self._attr_target_humidity = humidity
+
+        await self.receive("set_humidity", {"humidity": humidity}, follow)
+
+
+class StreamingCamera(_Device, Camera):
+    """Streaming until it is turned off, which leaves it idle."""
+
+    _attr_supported_features = CameraEntityFeature.ON_OFF
+
+    def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
+        Camera.__init__(self)
+        super().__init__(devices, entity_id, state)
+        self._attr_is_on = self._attr_is_streaming = state == "streaming"
+
+    async def _switch(self, command: str, on: bool) -> None:
+        def follow() -> None:
+            self._attr_is_on = self._attr_is_streaming = on
+
+        await self.receive(command, {}, follow)
+
+    async def async_turn_on(self) -> None:
+        await self._switch("turn_on", True)
+
+    async def async_turn_off(self) -> None:
+        await self._switch("turn_off", False)
+
+
+class Vacuum(_Device, StateVacuumEntity):
+    """A docked vacuum that can be sent to a room."""
 
     _attr_supported_features = (
-        MediaPlayerEntityFeature.PAUSE | MediaPlayerEntityFeature.PLAY
+        VacuumEntityFeature.STATE | VacuumEntityFeature.CLEAN_AREA
+    )
+    _attr_activity = VacuumActivity.DOCKED
+
+    async def async_clean_segments(self, segment_ids: list[str], **kwargs: Any) -> None:
+        await self.receive("clean_segments", {"segment_ids": segment_ids}, lambda: None)
+
+
+class MediaPlayer(_Device, MediaPlayerEntity):
+    """Reports a position tick while still playing, then ``paused``. A volume
+    step only sends the volume, and the report comes after the call, as with
+    Core's cast players."""
+
+    _attr_supported_features = (
+        MediaPlayerEntityFeature.PAUSE
+        | MediaPlayerEntityFeature.PLAY
+        | MediaPlayerEntityFeature.VOLUME_STEP
     )
 
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
@@ -295,10 +371,27 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         self._attr_media_position = 0
         self._attr_media_position_updated_at = dt_util.utcnow()
 
+    async def async_volume_up(self) -> None:
+        def follow() -> None:
+            self._attr_volume_level = 0.6
+
+        self.devices.calls.append(Received(self.entity_id, "volume_up", {}))
+        self.hass.async_create_task(self._report_later(follow))
+
+    async def _report_later(self, follow: Callable[[], None]) -> None:
+        await asyncio.sleep(SECOND_PHASE_S)
+        await self.settle(follow)
+
     async def _paused(self) -> None:
         await asyncio.sleep(SECOND_PHASE_S)
         self._attr_state = MediaPlayerState.PAUSED
         self.async_write_ha_state()
+
+    async def async_media_play(self) -> None:
+        def follow() -> None:
+            self._attr_state = MediaPlayerState.PLAYING
+
+        await self.receive("media_play", {}, follow)
 
     async def async_media_pause(self) -> None:
         def follow() -> None:
@@ -309,13 +402,16 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         await self.receive("media_pause", {}, follow)
 
 
-_DEVICES: dict[str, type[Switch | Number | Lock | Climate | MediaPlayer | Cover]] = {
+_DEVICES: dict[str, type[_Device]] = {
+    "camera": StreamingCamera,
     "cover": Cover,
     "switch": Switch,
     "number": Number,
     "lock": Lock,
     "climate": Climate,
+    "humidifier": Humidifier,
     "media_player": MediaPlayer,
+    "vacuum": Vacuum,
 }
 
 
@@ -376,11 +472,25 @@ async def set_up_devices(
     return devices
 
 
+async def set_up_exposed(hass: HomeAssistant, states: dict[str, str]) -> Devices:
+    """``set_up_devices``, each device exposed to Assist."""
+    devices = await set_up_devices(hass, states)
+    for entity_id in states:
+        async_expose_entity(hass, "conversation", entity_id, True)
+    return devices
+
+
 async def set_up_call_action(hass: HomeAssistant) -> None:
     """Core's ``homeassistant__call_action`` tool, which the component calls. A
     real installation has it: the component's manifest depends on ``llm``, and
     Core sets ``homeassistant`` up first."""
     for domain in ("homeassistant", "llm"):
+        assert await async_setup_component(hass, domain, {})
+
+
+async def set_up_assist(hass: HomeAssistant) -> None:
+    await set_up_call_action(hass)
+    for domain in ("intent", "conversation"):
         assert await async_setup_component(hass, domain, {})
 
 

@@ -608,7 +608,7 @@ The **HA-MCP integration** (`ha_mcp_tools`) has two config-entry types under one
 
 ### What is the custom component and why do I need it?
 
-Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access or YAML config editing. This component provides both.
+Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access, YAML config editing or Assist's device control tools. This component provides them.
 
 **Tools that require the component:**
 
@@ -621,7 +621,7 @@ Some tools require a companion custom component installed in Home Assistant. Sta
 
 The allowed directories are not listed here. They differ between read and write, can be extended per install, and each tool's own description carries the current list.
 
-Template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.
+`ha_call_assist` and template helper edit backups and restores also require the component, using either its Server entry or File & YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.
 
 ### How do I install it?
 
@@ -976,6 +976,10 @@ dimension. What it covers:
   entity by trying to control it. A `target` that reaches a hidden entity without
   naming it (an area, floor, device or label, `all`, or a template) leaves it out
   and acts on the rest. A visible group still acts on all its members.
+  `ha_call_assist` runs Home Assistant's Assist tools as if a hidden entity did
+  not exist: an area, a floor or a whole domain leaves it out, and its friendly
+  name gets Home Assistant's own "No entities matched the name". A visible group
+  that is named still acts on all its members here too, hidden ones included.
 - **Bare script, scene and automation keys are concealed as well.** The
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
@@ -1123,13 +1127,24 @@ areas, labels, Assist) are skipped with a `warnings` note; `deny_entity_ids` and
 Policies apply to individual tools. Other tools may perform the same action,
 and a rule does not follow the capability across them: requiring approval for
 `ha_call_event` does not restrict event firing through `ha_call_service`,
-whose raw `ws_command` escape hatch reaches the same WebSocket command.
+whose raw `ws_command` escape hatch reaches the same WebSocket command, and a
+rule on `ha_call_service` does not hold a device switched with `ha_call_assist`.
 
 That is deliberate: gating one tool must not silently withdraw another. Write
 the rules for every tool that reaches what you want held. One partial
 safety net exists: an unmatched `ws_command` call is held whenever the policy
 has any rule targeting `ha_call_service` or `*`, so the escape hatch cannot
 slip past a policy that already watches that tool.
+
+`ha_call_assist` takes an entity ID, but also a friendly name, an area, a floor
+or no target, which reach entities the call does not name. Under a require-approval
+list a rule on one entity (`args.data.name`) also holds those calls, and under
+an allow list it never approves them. The same goes for a rule on
+`args.data.domain` when the call gives no domain. A call that names an entity ID
+has the domain of that ID. A field sent blank counts as not given, as Home
+Assistant takes it. A rule on `args.data.area` or `args.data.floor` therefore
+judges only an area or floor the call gives: `area` equals `Hall` does not hold a
+call that reaches the hall with a blank area, or with none.
 
 ### Getting notified when a tool call is waiting for approval
 
@@ -1222,7 +1237,9 @@ that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
 A `ha_call_service` request whose target Home Assistant works out while it
-runs or that holds a template, and a `ha_config_set_scene` request with `capture_devices`, is announced with `single_use: true` and
+runs or that holds a template, a `ha_call_assist` request that runs a tool
+without naming an entity ID, and a `ha_config_set_scene` request with
+`capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
 TTL. Approving it later does nothing, and the agent has to call the tool

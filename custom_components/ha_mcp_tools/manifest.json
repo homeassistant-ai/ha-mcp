@@ -9,6 +9,7 @@
         "frontend",
         "hassio",
         "http",
+        "intent_script",
         "logbook",
         "logger",
         "lovelace",

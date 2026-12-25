@@ -1,12 +1,20 @@
 """Evaluate a tool call against a Policy. Pure functions — no I/O, no state."""
 
 import logging
+import math
 import re
 from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
 from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
+from .assist_calls import (
+    ASSIST_TOOL,
+    VIEWED_ARGUMENT,
+    as_sent,
+    assist_call_view,
+    reaches_unseen,
+)
 from .model import Policy, Predicate, Rule
 from .service_calls import (
     SERVICE_TOOL,
@@ -86,9 +94,11 @@ def _normalize_stringified_containers(value: Any) -> Any:
 def has_unseen_targets(name: str, args: dict[str, Any]) -> bool:
     """Whether identical arguments can reach other entities or values later.
 
-    Such a service call never shares or remembers an approval; which parts of
-    it a rule cannot judge is ``service_calls``'s to say.
+    Such a call never shares or remembers an approval; which parts of it a
+    rule cannot judge is ``service_calls``'s and ``assist_calls``'s to say.
     """
+    if name == ASSIST_TOOL:
+        return reaches_unseen(args)
     return name == SERVICE_TOOL and holds_unseen([service_call_view(args)])
 
 
@@ -199,7 +209,8 @@ def _children(node: Any, *, keys: bool = False) -> Iterable[Any] | None:
 
 def _ci(x: Any, strict: bool = False) -> Any:
     """Lower-case strings for case-insensitive comparison; pass other
-    types through unchanged so type semantics (int != "1") survive.
+    types through unchanged. A text that reads as a number is compared as one
+    beside this, where the rule holds a number (``_readings``).
     Used on both sides of the equality and membership ops — security gates
     should fire whether the caller wrote 'Lock' or 'LOCK' or 'lock'.
 
@@ -221,13 +232,18 @@ def _contains_matches(val: Any, pv: Any, strict: bool) -> bool:
     )
 
 
-def _numeric_matches(val: Any, op: str, pv: Any) -> bool:
+def _numeric_matches(val: Any, op: str, pv: Any, strict: bool) -> bool:
+    if isinstance(val, float) and math.isnan(val):
+        # Neither above nor below any limit, and Home Assistant takes it as a
+        # setpoint: held, and never approved.
+        return not strict
     try:
         return bool(val > pv) if op == "gt" else bool(val < pv)
     except TypeError:
-        # Numeric rule against a non-numeric arg value — log so
-        # users can tell their "temperature > 30" rule isn't
-        # silently never firing because the arg is a string.
+        if isinstance(val, str) and _as_number(val) is not None:
+            return False  # judged as that number beside this (``_readings``)
+        # Log a value that is no number, so users can tell why their
+        # "temperature > 30" rule never fires.
         logger.debug(
             "policy: %s type-mismatch (val=%r pv=%r) — predicate skipped",
             op,
@@ -266,7 +282,7 @@ def _op_matches(val: Any, op: str, pv: Any, strict: bool = False) -> bool:
         case "contains":
             return _contains_matches(val, pv, strict)
         case "gt" | "lt":
-            return _numeric_matches(val, op, pv)
+            return _numeric_matches(val, op, pv, strict)
     return False
 
 
@@ -278,7 +294,8 @@ def match_predicate(
     Outside allow mode the predicate matches when ANY value at the path
     satisfies the op: each value at a wildcard, and for a list or a
     comma-separated or whitespace-padded string also each item Home
-    Assistant reads out of it (``_with_parts``).
+    Assistant reads out of it (``_with_parts``), and for a text that reads as
+    a number also that number, where the rule holds one (``_readings``).
 
     ``strict`` is allow mode, where a match APPROVES the call, so every
     ambiguity must resolve towards "no match":
@@ -299,6 +316,8 @@ def match_predicate(
     - A dict value (an object argument) can only be matched exactly, by
       ``eq`` or ``in``; ``neq "lock.x"`` says nothing about what the object
       holds, so it must not approve it.
+    - A text that reads as a number must hold as both (``_readings``), so
+      ``neq 55`` does not approve ``"55"``.
     - The op must hold both case-sensitively and case-insensitively. A
       positive op (``eq``, ``in``) then needs the exact case, so
       ``home/bridge`` does not approve the different MQTT topic
@@ -313,7 +332,9 @@ def match_predicate(
         return True
     if not strict:
         return any(
-            _op_matches(v, predicate.op, predicate.value) for v in _with_parts(values)
+            _op_matches(reading, predicate.op, predicate.value)
+            for v in _with_parts(values)
+            for reading in _readings(v, predicate.value)
         )
     values = list(_flatten_lists(values))
     if not values:
@@ -321,10 +342,31 @@ def match_predicate(
     return all(
         not _splits_into_other_values(v)
         and (not isinstance(v, dict) or predicate.op in ("eq", "in"))
-        and _op_matches(v, predicate.op, predicate.value, strict=True)
-        and _op_matches(v, predicate.op, predicate.value)
+        and _op_matches(reading, predicate.op, predicate.value, strict=True)
+        and _op_matches(reading, predicate.op, predicate.value)
         for v in values
+        for reading in _readings(v, predicate.value)
     )
+
+
+def _readings(value: Any, compared: Any) -> Iterator[Any]:
+    """``value``, and the number Home Assistant reads out of a text where the
+    rule compares with numbers: ``"55"`` sets the same humidity as ``55``."""
+    yield value
+    numbers = compared if isinstance(compared, list) else [compared]
+    if (
+        isinstance(value, str)
+        and any(type(n) in (int, float) for n in numbers)
+        and (number := _as_number(value)) is not None
+    ):
+        yield number
+
+
+def _as_number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _with_parts(values: Iterable[Any]) -> Iterator[Any]:
@@ -364,7 +406,15 @@ def match_rule(
     if rule.tool_name not in ("*", tool_name):
         return False
     if tool_name == SERVICE_TOOL:
-        return _match_service_rule(rule, args, strict=strict)
+        return _match_viewed_rule(rule, args, service_call_view(args), strict=strict)
+    if tool_name == ASSIST_TOOL:
+        return _match_viewed_rule(
+            rule,
+            as_sent(args),
+            assist_call_view(args),
+            strict=strict,
+            whole=([], ["data"]),
+        )
     captured = _with_captured_entities(tool_name, args)
     if captured is args:
         return all(match_predicate(p, args, strict=strict) for p in rule.when)
@@ -381,24 +431,32 @@ def match_rule(
     )
 
 
-def _match_service_rule(rule: Rule, args: dict[str, Any], *, strict: bool) -> bool:
-    """``match_rule`` for ``ha_call_service``: a value the gate cannot see gates
-    the call, and never approves it (``strict``)."""
-    view = service_call_view(args)
+def _match_viewed_rule(
+    rule: Rule,
+    args: dict[str, Any],
+    view: dict[str, Any],
+    *,
+    strict: bool,
+    whole: tuple[list[str], ...] = ([],),
+) -> bool:
+    """``match_rule`` for a call that acts on more than ``args`` name, judged by
+    its ``view``: a value the gate cannot see gates the call, and never approves
+    it (``strict``). The objects at the paths in ``whole`` are compared as the
+    caller sent them, without what the view adds."""
 
     def holds(predicate: Predicate) -> bool:
-        # Only the whole argument object is compared as the caller sent it.
-        judged = args if predicate.path == "args" else view
-        # What stands on the way to the path can hide all it would read.
         steps = _arg_segments(predicate.path)
+        judged = view if steps else args
+        compared = args if steps in whole else view
+        # What stands on the way to the path can hide all it would read.
         unseen = holds_unseen(iter_path_values(judged, predicate.path)) or any(
             hides_what_it_holds(value)
             for end in range(1, len(steps))
             for value in iter_path_values(judged, ".".join(steps[:end]))
         )
         if strict:
-            return not unseen and match_predicate(predicate, judged, strict=True)
-        return unseen or match_predicate(predicate, judged)
+            return not unseen and match_predicate(predicate, compared, strict=True)
+        return unseen or match_predicate(predicate, compared)
 
     return all(map(holds, rule.when))
 
@@ -471,6 +529,8 @@ def _retired_argument(
     """
     if rule.tool_name != tool_name:
         return None
+    if tool_name == ASSIST_TOOL:
+        declared = {*declared, VIEWED_ARGUMENT}
     for predicate in rule.when:
         parts = _arg_segments(predicate.path)
         if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):
