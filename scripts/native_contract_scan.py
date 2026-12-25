@@ -3,7 +3,7 @@
 #2632 moves every tool onto what Home Assistant serves: Core's registries,
 schemas, flows and errors, through the component, with Core's API as the
 fallback. A copy kept by hand drifts the day Core changes. This module finds
-four kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
+five kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
 them fail.
 
 - ``core-value``: a value from one of Core's vocabularies, read from the
@@ -20,6 +20,13 @@ them fail.
 - ``refusal``: an error the server raises itself for input it judges invalid
   (``create_validation_error``, or an ``ErrorCode`` among ``REFUSAL_CODES``),
   before or instead of Core's answer.
+- ``judged-read``: an ``if`` that compares the input with something the
+  function read (a value from an ``await``; an awaited plain function counts only
+  when an argument's name contains ``client`` or ends in ``hass``) and then
+  refuses it, itself or through a function of the same file: the verdict is the
+  server's even though the list is Core's. It is keyed by the ``if`` test, or by
+  the comparison that a name in the test holds, apart from the refusal. A
+  refusal after an ``if`` that returned is not matched.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
   server builds; text joined with ``+`` or ``%`` or built with ``.format``
@@ -50,12 +57,21 @@ from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
 
-type Rule = Literal["core-value", "string-list", "refusal", "result-prose"]
+type Rule = Literal[
+    "core-value", "string-list", "refusal", "judged-read", "result-prose"
+]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
+JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
-RULES: tuple[Rule, ...] = (CORE_VALUE, STRING_LIST, REFUSAL, RESULT_PROSE)
+RULES: tuple[Rule, ...] = (
+    CORE_VALUE,
+    STRING_LIST,
+    REFUSAL,
+    JUDGED_READ,
+    RESULT_PROSE,
+)
 
 # core-value is scanned across both production trees; the other rules cover
 # the code that builds tool results: the tools, the clients and the component.
@@ -86,6 +102,8 @@ REFUSAL_CODES = frozenset(
         "CONFIG_VALIDATION_FAILED",
     }
 )
+# Answering "not found" for a name missing from a list is a verdict too.
+VERDICT_CODES = REFUSAL_CODES | {"ENTITY_NOT_FOUND", "RESOURCE_NOT_FOUND"}
 ERROR_BUILDERS = frozenset({"create_error_response", "create_validation_error"})
 NO_COMPONENT_DECORATOR = "no_component_only"
 # Lists Python itself reads, never data.
@@ -339,6 +357,123 @@ def _error_code(node: ast.AST) -> str | None:
     return None
 
 
+def _refuses(node: ast.AST) -> bool:
+    """Whether ``node`` holds an error that judges the input."""
+    return any(
+        _decorator_name(call.func) == "create_validation_error"
+        or any(
+            _error_code(argument) in VERDICT_CODES
+            for argument in (*call.args, *(k.value for k in call.keywords))
+        )
+        for call in ast.walk(node)
+        if isinstance(call, ast.Call)
+    )
+
+
+def _own_name(function: ast.expr) -> str | None:
+    """The name of a called function of this file: ``f(...)`` or ``self.f(...)``."""
+    if isinstance(function, ast.Attribute):
+        owner = function.value
+        own = isinstance(owner, ast.Name) and owner.id in {"self", "cls"}
+        return function.attr if own else None
+    return function.id if isinstance(function, ast.Name) else None
+
+
+def _only_refuses(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether a call of ``function`` is a refusal: it never returns."""
+    branches = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.Return)
+    never_returns = function.returns is not None and (
+        _decorator_name(function.returns) == "NoReturn"
+    )
+    return _refuses(function) and (
+        never_returns or not any(isinstance(s, branches) for s in function.body)
+    )
+
+
+def _names(node: ast.AST) -> set[str]:
+    return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+
+def _inputs(node: ast.AST) -> set[str]:
+    """The names in ``node`` that are no constant (``LIMIT``, ``module.LIMIT``)."""
+    constants = {
+        id(n.value)
+        for n in ast.walk(node)
+        if isinstance(n, ast.Attribute) and n.attr.isupper()
+    }
+    return {
+        n.id
+        for n in ast.walk(node)
+        if isinstance(n, ast.Name) and id(n) not in constants and not n.id.isupper()
+    }
+
+
+def _assigned(function: ast.AST) -> list[tuple[set[str], ast.expr]]:
+    """Every assignment in ``function``: the names it sets and the value."""
+    return [
+        (_names(target), node.value)
+        for node in ast.walk(function)
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+        and node.value is not None
+        for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+    ]
+
+
+def _reads(node: ast.AST) -> bool:
+    """Whether ``node`` awaits something Home Assistant may have answered: any
+    call but one of a plain function that is handed neither a client nor
+    ``hass``."""
+    for awaited in (n.value for n in ast.walk(node) if isinstance(n, ast.Await)):
+        if not (isinstance(awaited, ast.Call) and isinstance(awaited.func, ast.Name)):
+            return True
+        given = [*awaited.args, *(k.value for k in awaited.keywords)]
+        if any(
+            "client" in _decorator_name(a) or _decorator_name(a).endswith("hass")
+            for a in given
+        ):
+            return True
+    return False
+
+
+def _read_names(function: ast.AST) -> set[str]:
+    """The names in ``function`` that hold something read from Home Assistant or
+    come from it."""
+    values = _assigned(function)
+    read: set[str] = set()
+    while True:
+        found = {
+            name
+            for targets, value in values
+            if _names(value) & read or _reads(value)
+            for name in targets
+        }
+        if found <= read:
+            return read
+        read |= found
+
+
+def _against_read(node: ast.AST, read: set[str]) -> bool:
+    """Whether ``node`` holds a comparison of something in ``read`` with an
+    input: a name that is neither read nor a constant."""
+    for test in ast.walk(node):
+        if not isinstance(test, ast.Compare):
+            continue
+        # "x is None" beside another such test only counts the parameters given.
+        operands = (test.left, *test.comparators)
+        sides = [set() if isinstance(o, ast.Compare) else _inputs(o) for o in operands]
+        # A side that reads counts as a whole: the names in its call are no inputs.
+        awaits = [_reads(operand) for operand in operands]
+        for index, operator in enumerate(test.ops):
+            if isinstance(operator, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)) and any(
+                (awaits[one] or sides[one] & read)
+                and not awaits[other]
+                and sides[other] - read
+                for one, other in ((index, index + 1), (index + 1, index))
+            ):
+                return True
+    return False
+
+
 class _Scanner(ast.NodeVisitor):
     """Walk one file, tracking the definition each node sits in."""
 
@@ -353,6 +488,11 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
+        # This file's functions whose call is a refusal.
+        self.refusers: set[str] = set()
+        # Per enclosing function: the names holding something it read, and the
+        # comparisons of an input with those, by the name each is kept under.
+        self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
 
     def _add(self, rule: Rule, node: ast.AST, detail: str = "") -> None:
         self.findings.append(
@@ -377,7 +517,16 @@ class _Scanner(ast.NodeVisitor):
         self.frozen += frozen
         if self.results and isinstance(node, ast.ClassDef):
             self._constants(node.body)
+        read = set() if isinstance(node, ast.ClassDef) else _read_names(node)
+        mismatches = {
+            name: value
+            for targets, value in (_assigned(node) if read else ())
+            if _against_read(value, read)
+            for name in targets
+        }
+        self.read.append((read, mismatches))
         self.generic_visit(node)
+        self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
 
@@ -388,6 +537,12 @@ class _Scanner(ast.NodeVisitor):
     def visit_Module(self, node: ast.Module) -> None:
         if self.results:
             self._constants(node.body)
+            self.refusers = {
+                child.name
+                for child in ast.walk(node)
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and _only_refuses(child)
+            }
         self.generic_visit(node)
 
     def _constants(self, body: list[ast.stmt]) -> None:
@@ -476,7 +631,31 @@ class _Scanner(ast.NodeVisitor):
                     break
         self.generic_visit(node)
 
-    # refusal and result-prose
+    # judged-read, refusal and result-prose
+
+    def visit_If(self, node: ast.If) -> None:
+        if self.results and self.read and (judged := self._judges_read(node)):
+            self._add(JUDGED_READ, judged)
+        self.generic_visit(node)
+
+    def _judges_read(self, node: ast.If) -> ast.expr | None:
+        """The comparison ``node`` refuses on, when it is with something read."""
+        # An ``if`` inside the ``else`` refuses on its own test.
+        otherwise = [s for s in node.orelse if not isinstance(s, ast.If)]
+        if not any(map(self._refuses_here, (*node.body, *otherwise))):
+            return None
+        read, mismatches = self.read[-1]
+        if _against_read(node.test, read):
+            return node.test
+        held = sorted(_names(node.test) & mismatches.keys())
+        return mismatches[held[0]] if held else None
+
+    def _refuses_here(self, statement: ast.stmt) -> bool:
+        return _refuses(statement) or any(
+            _own_name(call.func) in self.refusers
+            for call in ast.walk(statement)
+            if isinstance(call, ast.Call)
+        )
 
     def visit_Call(self, node: ast.Call) -> None:
         if self.results:

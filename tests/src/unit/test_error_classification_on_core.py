@@ -76,6 +76,7 @@ async def test_blank_translated_service_refusal_survives_tool_error_conversion(
     assert result["translation_key"] == "operation_refused"
     assert result["translation_placeholders"] == {"service": "refuse"}
     assert result["empty_error_message"] is True
+    assert "without giving a reason" in result["error"]["message"]
 
 
 async def test_file_service_identifies_its_own_missing_file(

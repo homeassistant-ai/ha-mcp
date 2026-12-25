@@ -24,7 +24,7 @@ from homeassistant.util.yaml import dump
 
 from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools import tools_config_dashboards
 from ha_mcp.tools.component_api import get_component_caps, invalidate_caps
 from ha_mcp.tools.tools_config_dashboards import (
@@ -33,7 +33,13 @@ from ha_mcp.tools.tools_config_dashboards import (
     fetch_dashboards_list,
 )
 
-from .._command_faults import dropped_on, pooled_socket, received, unanswered
+from .._command_faults import (
+    dropped_on,
+    pooled_socket,
+    received,
+    registry_lookup_failing,
+    unanswered,
+)
 from .._component_frames import BOTH_SETTINGS
 from .._config_dir_yaml import write_config_files
 from .._tool_errors import error_of, rejected_call_body
@@ -69,8 +75,7 @@ async def _save(client: HomeAssistantClient, url_path: str, body: Any) -> None:
         },
         {"type": "lovelace/config/save", "url_path": url_path, "config": body},
     ):
-        reply = await client.send_websocket_message(message)
-        assert reply["success"], reply
+        await client.run_ws_command(message)
 
 
 async def _lovelace(
@@ -258,7 +263,6 @@ async def test_the_shared_list_comes_from_the_component(
     with received(hass, LIST) as seen:
         rows = await fetch_dashboards_list(component)
 
-    assert rows is not None
     assert (_by_url(rows)[HOME]["mode"], _by_url(rows)[YAML]["mode"]) == (
         "storage",
         "yaml",
@@ -295,10 +299,9 @@ async def test_a_get_is_one_component_frame(
     sent: dict[str, str],
 ) -> None:
     """ "default" is the component's default dashboard: no url_path."""
-    reply = await component.send_websocket_message(
+    await component.run_ws_command(
         {"type": "lovelace/config/save", "config": HOME_BODY}
     )
-    assert reply["success"], reply
 
     with received(hass, DASHBOARDS, CONFIG) as seen:
         resp = await _get(component)(url_path=url_path)
@@ -435,7 +438,7 @@ async def test_a_search_of_one_dashboard_reads_only_it(
 async def test_a_search_names_a_broken_dashboard_but_not_an_unconfigured_one(
     legacy: HomeAssistantClient,
 ) -> None:
-    created = await legacy.send_websocket_message(
+    await legacy.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "dash-fresh",
@@ -443,7 +446,6 @@ async def test_a_search_names_a_broken_dashboard_but_not_an_unconfigured_one(
             "mode": "storage",
         }
     )
-    assert created["success"], created
     await _save(legacy, "dash-broken", "boom")
 
     resp = await _get(legacy)(query="light.kitchen")
@@ -550,6 +552,19 @@ async def test_a_dashboard_not_proven_storage_withholds_its_matched_cards(
 
     assert "card_config" not in resp["matches"][0]
     assert any("withheld" in w for w in resp["warnings"])
+
+
+async def test_a_refused_dashboards_list_returns_no_matched_cards(
+    hass: HomeAssistant, legacy: HomeAssistantClient
+) -> None:
+    """Nothing proves the dashboard is a storage one."""
+    with registry_lookup_failing(hass, LIST):
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await legacy.run_ws_command({"type": LIST})
+        body = await rejected_call_body(_matched_cards(legacy, HOME))
+
+    assert body["ha_error_code"] == refused.value.code
+    assert "card_config" not in str(body)
 
 
 async def test_a_query_on_a_yaml_dashboard_names_fields_not_values(

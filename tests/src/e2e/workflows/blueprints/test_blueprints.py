@@ -169,36 +169,19 @@ class TestBlueprintManagement:
 
             logger.info("ha_manage_blueprints (list) for script domain succeeded")
 
-    @pytest.mark.component_topology
     @pytest.mark.parametrize("action", ["list", "get"])
     async def test_blueprints_invalid_domain(self, mcp_client, action):
         """
-        Test: a domain Home Assistant keeps no blueprints for
-
-        With the component the call is refused naming the domains Home
-        Assistant keeps; without it the domain cannot be checked, which the
-        answer says.
+        Test: Home Assistant refuses a domain it keeps no blueprints for
         """
         params = {"action": action, "domain": "invalid_domain"}
         if action == "get":
             params["path"] = "some/path.yaml"
 
         async with MCPAssertions(mcp_client) as mcp:
-            if component_surface_available():
-                result = await mcp.call_tool_failure(
-                    "ha_manage_blueprints", params, expected_error="Invalid domain"
-                )
-                assert "automation" in result["valid_domains"], result
-            elif action == "list":
-                result = await mcp.call_tool_success("ha_manage_blueprints", params)
-                assert any("could not be checked" in w for w in result["warnings"])
-            else:
-                result = await mcp.call_tool_failure(
-                    "ha_manage_blueprints", params, expected_error="not found"
-                )
-                assert any(
-                    "could not be checked" in s for s in result["error"]["suggestions"]
-                ), result
+            await mcp.call_tool_failure(
+                "ha_manage_blueprints", params, expected_error="Unsupported domain"
+            )
 
     async def test_get_blueprint_details(self, mcp_client):
         """
@@ -265,14 +248,7 @@ class TestBlueprintManagement:
     async def test_get_blueprint_not_found(self, mcp_client):
         """
         Test: ha_manage_blueprints with a nonexistent path returns a structured
-        error with code RESOURCE_NOT_FOUND, not success=True.
-
-        Source path: tools_blueprints.py — when the requested path is absent
-        from the blueprints registry, raise_tool_error is invoked with
-        ErrorCode.RESOURCE_NOT_FOUND and the message "Blueprint not found: ...".
-
-        Hardened from a single suggestions-presence check to explicit
-        error-code and structured suggestion-presence assertions.
+        error with Home Assistant's own reason, not success=True.
         """
         logger.info("Testing ha_manage_blueprints with non-existent path...")
 
@@ -285,12 +261,9 @@ class TestBlueprintManagement:
                     "path": "nonexistent/blueprint_a2_e2e_xyz_404.yaml",
                     "domain": "automation",
                 },
-                expected_error="not found",
             )
 
-            assert result["error"]["code"] == "RESOURCE_NOT_FOUND", (
-                f"Expected error code RESOURCE_NOT_FOUND, got: {result['error']}"
-            )
+            assert result["error"]["code"] == "RESOURCE_NOT_FOUND", result
             assert "suggestion" in result["error"], (
                 "Error response should include a suggestion"
             )
@@ -905,7 +878,6 @@ class TestBlueprintManagement:
                 missing = await mcp.call_tool_failure(
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},
-                    expected_error="not found",
                 )
                 assert missing["error"]["code"] == "RESOURCE_NOT_FOUND", missing
         finally:
@@ -964,7 +936,6 @@ class TestBlueprintManagement:
                     "path": f"e2e_missing_{uuid.uuid4().hex[:8]}.yaml",
                     "confirm": True,
                 },
-                expected_error="not found",
             )
             assert result["error"]["code"] == "RESOURCE_NOT_FOUND", result
 

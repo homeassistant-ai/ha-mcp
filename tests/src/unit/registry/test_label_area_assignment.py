@@ -9,13 +9,14 @@ and refusal here is Core's.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 from homeassistant.components import websocket_api
-from homeassistant.components.config import label_registry as label_commands
 from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
@@ -25,15 +26,18 @@ from homeassistant.setup import async_setup_component
 from ha_mcp.backup_manager import get_backup_manager
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_labels import LabelTools
 
 from .._command_faults import (
+    dropped_on,
     pooled_socket,
     received,
     registry_lookup_failing,
     unanswered,
 )
 from .._held_command import held_command
+from .._switched_states import set_up_call_action
 from .._tool_errors import rejected_call_body
 from .._ws_transport import abort_transport
 
@@ -96,56 +100,108 @@ async def test_create_with_areas_adds_the_label_and_keeps_existing_ones(
     assert stored.labels == {existing.label_id, "site_home"}
 
 
-async def test_unknown_area_is_refused_before_the_label_is_created(
-    labels: LabelTools,
+async def test_core_refuses_an_unknown_area_before_the_label_is_created(
+    hass: HomeAssistant,
+    config_commands: None,
+    component_core_client: HomeAssistantClient,
     area_registry: ar.AreaRegistry,
     label_registry: lr.LabelRegistry,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A typo in one area id leaves no half-done label behind, and the advice
-    does not mention an ``area_id`` parameter this tool does not have."""
-    area_registry.async_create("Kitchen")
-
-    error = await rejected_call_body(
-        labels.ha_config_set_label(name="Site Home", areas=["ghost_room"])
-    )
-
-    assert error["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert error["unknown_area_ids"] == ["ghost_room"]
-    assert error["areas"] == ["ghost_room"]
-    assert all("area_id=" not in s for s in error["error"]["suggestions"])
-    assert not label_registry.labels
-
-
-async def test_every_unknown_area_is_reported_in_one_refusal(
-    labels: LabelTools, area_registry: ar.AreaRegistry
-) -> None:
+    """A typo leaves no half-done label behind, and every one is named. It is no
+    fault of the component, so the log has no warning about one."""
+    await set_up_call_action(hass)
     kitchen = area_registry.async_create("Kitchen")
 
     error = await rejected_call_body(
-        labels.ha_config_set_label(
+        LabelTools(component_core_client).ha_config_set_label(
             name="Site Home", areas=["ghost_room", kitchen.id, "phantom"]
         )
     )
 
-    assert error["unknown_area_ids"] == ["ghost_room", "phantom"]
+    assert error["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert "Area 'ghost_room' not found" in error["error"]["message"]
+    assert [p["context"]["area_id"] for p in error["problems"]] == [
+        "ghost_room",
+        "phantom",
+    ]
+    assert not [
+        r
+        for r in caplog.records
+        if r.name.startswith("custom_components.ha_mcp_tools")
+        and r.levelno >= logging.WARNING
+    ]
+    assert not label_registry.labels
 
 
-async def test_area_registry_refusal_keeps_cores_reason(
+@pytest.mark.parametrize("fault", ["lost", "crash"])
+async def test_no_answer_about_an_area_is_not_an_unknown_area(
     hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    config_commands: None,
+    component_core_client: HomeAssistantClient,
+    area_registry: ar.AreaRegistry,
     label_registry: lr.LabelRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
 ) -> None:
-    """Without Core's own message a refused area read is indistinguishable
-    from a protocol error, and the caller retries the wrong thing."""
-    label_commands.async_setup(hass)
+    """A lost connection or a crash in Core's tool says nothing about the area,
+    so it is not reported as a typo, and no label is written."""
+    await set_up_call_action(hass)
+    kitchen = area_registry.async_create("Kitchen")
+    socket = await pooled_socket(component_core_client)
+    if fault == "crash":
+        monkeypatch.setattr(
+            ar.AreaRegistry, "async_get_area", Mock(side_effect=KeyError("floor_id"))
+        )
+    lost = dropped_on(hass, "ha_mcp_tools/llm_tool_call", socket)
 
-    error = await rejected_call_body(
-        LabelTools(core_client).ha_config_set_label(name="Site Home", areas=["hall"])
+    with lost if fault == "lost" else nullcontext():
+        error = await rejected_call_body(
+            LabelTools(component_core_client).ha_config_set_label(
+                name="Site Home", areas=[kitchen.id, "ghost_room"]
+            )
+        )
+
+    assert error["error"]["code"] != "RESOURCE_NOT_FOUND"
+    assert "problems" not in error
+    assert not label_registry.labels
+
+
+async def test_the_label_goes_to_the_area_core_found(
+    hass: HomeAssistant,
+    config_commands: None,
+    component_core_client: HomeAssistantClient,
+    area_registry: ar.AreaRegistry,
+) -> None:
+    """Core's area tool trims the ID it is given; the update takes it exactly."""
+    await set_up_call_action(hass)
+    kitchen = area_registry.async_create("Kitchen")
+
+    result = await LabelTools(component_core_client).ha_config_set_label(
+        name="Site Home", areas=[f" {kitchen.id} "]
     )
 
-    assert error["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "Unknown command." in error["error"]["message"]
-    assert not label_registry.labels
+    assert result["assigned_areas"] == [kitchen.id]
+    stored = area_registry.async_get_area(kitchen.id)
+    assert stored is not None
+    assert stored.labels == {"site_home"}
+
+
+async def test_without_the_component_an_unknown_area_is_named_after_the_label(
+    labels: LabelTools, area_registry: ar.AreaRegistry
+) -> None:
+    """Only the component can have Core check the areas first, so the error says
+    what was written and how to get that check."""
+    kitchen = area_registry.async_create("Kitchen")
+
+    error = await rejected_call_body(
+        labels.ha_config_set_label(name="Site Home", areas=[kitchen.id, "ghost_room"])
+    )
+
+    assert error["partial"] is True
+    assert error["assigned_areas"] == [kitchen.id]
+    assert error["area_id"] == "ghost_room"
+    assert COMPONENT_INSTALL_HINT in error["error"]["message"]
 
 
 async def test_a_refused_assignment_keeps_cores_code(
@@ -206,23 +262,6 @@ async def test_empty_areas_list_assigns_nothing(
 
     assert result["assigned_areas"] == []
     assert seen == {AREA_LIST: [], AREA_UPDATE: []}
-
-
-async def test_several_areas_are_validated_with_one_registry_read(
-    labels: LabelTools, area_registry: ar.AreaRegistry, sent: Any
-) -> None:
-    """Validation does not cost one round trip per area."""
-    kitchen = area_registry.async_create("Kitchen")
-    living = area_registry.async_create("Living")
-
-    result = await labels.ha_config_set_label(
-        name="Site Home", areas=[kitchen.id, living.id]
-    )
-
-    assert result["assigned_areas"] == [kitchen.id, living.id]
-    types = [call.args[0]["type"] for call in sent.call_args_list]
-    create = types.index("config/label_registry/create")
-    assert types[:create].count(AREA_LIST) == 1
 
 
 async def test_refused_area_update_reports_the_areas_already_done(

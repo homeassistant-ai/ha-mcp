@@ -53,10 +53,8 @@ def sent_types(sent: AsyncMock) -> list[str]:
 def assert_cores_refusal(
     exc_info: pytest.ExceptionInfo[ToolError], ha_error_code: str
 ) -> None:
-    """Core's refusal keeps its code as ``ha_error_code`` and its message
-    without the client's ``Command failed:`` prefix."""
+    """Core's refusal keeps its code as ``ha_error_code``."""
     payload = json.loads(str(exc_info.value))
-    assert "Command failed" not in payload["error"]["message"]
     assert payload["ha_error_code"] == ha_error_code
 
 

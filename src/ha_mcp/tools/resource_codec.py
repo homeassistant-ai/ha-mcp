@@ -343,14 +343,3 @@ def _process_resource_list(
 
         processed.append(res)
     return processed, truncated_count
-
-
-def _check_ws_error(result: Any) -> str | None:
-    """Check a WebSocket result for errors. Returns error message or None."""
-    if isinstance(result, dict) and not result.get("success", True):
-        error = result.get("error", {})
-        if isinstance(error, dict):
-            msg: str = error.get("message", str(error)) or "Unknown error"
-            return msg
-        return str(error) or "Unknown error"
-    return None

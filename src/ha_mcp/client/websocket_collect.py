@@ -31,9 +31,7 @@ def command_reply(response: dict[str, Any]) -> dict[str, Any]:
     """Turn Home Assistant's reply to a command into the client's result."""
     if response.get("type") == "result":
         if response.get("success") is False:
-            raise HomeAssistantCommandError.from_ws_error(
-                response.get("error", {}), "Command failed"
-            )
+            raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
         return {
             "success": response.get("success", True),
             "result": response.get("result"),

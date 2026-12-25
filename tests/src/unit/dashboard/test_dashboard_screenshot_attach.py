@@ -488,7 +488,7 @@ async def test_post_write_readback_without_answer_is_only_a_warning(
     await wall_panel(hass, core_client)
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("websocket disconnected")),
     )
     result: dict[str, Any] = {"success": True, "action": "update"}
@@ -565,7 +565,7 @@ async def test_python_transform_screenshot_shows_the_saved_config(
         view_path="home",
     )
 
-    stored = await core_client.send_websocket_message(
+    stored = await core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": "wall-panel"}
     )
     assert isinstance(result, dict), result
@@ -573,7 +573,7 @@ async def test_python_transform_screenshot_shows_the_saved_config(
     assert seen == {
         "url_path": "wall-panel",
         "requested": True,
-        "config": stored["result"],
+        "config": stored,
     }
     assert seen["config"]["views"][0]["title"] == "New"
     # Without the component no frontend judged the cards the save stored.
@@ -607,16 +607,16 @@ async def test_python_transform_without_post_save_answer_reports_committed_write
             # The save reached Core; its readback then gets no answer.
             no_answer.setattr(
                 core_client,
-                "send_websocket_message",
+                "run_ws_command",
                 AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
             )
             held.release.set()
             result = await edit
 
-    stored = await core_client.send_websocket_message(
+    stored = await core_client.run_ws_command(
         {"type": "lovelace/config", "url_path": "wall-panel"}
     )
-    assert stored["result"]["views"][0]["title"] == "New"
+    assert stored["views"][0]["title"] == "New"
     assert isinstance(result, dict), result
     assert result["success"] is True
     assert result["write_committed"] is True

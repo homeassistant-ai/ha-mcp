@@ -226,9 +226,12 @@ handler remaps the intentional error to `INTERNAL_ERROR`.
 
 For validation, call
 `raise_tool_error(create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ...))`.
-For service failures, check `result.get("success")` and raise
-`ErrorCode.SERVICE_CALL_FAILED` with `result.get("error", "Operation failed")`
-as the message. Batch items may append `create_error_response(...)` without
+`client.run_ws_command()` returns Core's `result` and raises Core's refusal as
+`HomeAssistantCommandError`. Let it propagate, so the error carries Core's code
+as `ha_error_code`, or catch it on purpose: `raise_core_refusal()` adds what
+failed, context and suggestions; `read_or_warn()` serves a read the answer can
+do without and warns with Core's code; branch on `.code`, never on the text.
+Never turn a refusal into an empty answer. Batch items may append `create_error_response(...)` without
 raising. Use `raise_error=False` only when the payload must be adjusted before
 raising, and never add timezone metadata to errors.
 

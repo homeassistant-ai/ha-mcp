@@ -254,23 +254,12 @@ async def _core_global_context(
     run_id = str(entry["run_id"])
     entry_domain = entry["domain"]
     entry_item_id = entry["item_id"]
-    if domain is not None and entry_domain != domain:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"The context belongs to a {entry_domain} run, not a {domain} run",
-                context={"context_id": context_id, "domain": domain},
-                suggestions=[
-                    "Omit domain to resolve the context across both domains",
-                    "Pass the matching domain for this context",
-                ],
-            )
-        )
     return ContextTraceMatch(
         run_id=str(run_id),
         match="trace",
         scanned=0,
-        domain=entry_domain,
+        # Asked for under another domain, Core says it has no such trace.
+        domain=domain or entry_domain,
         item_id=entry_item_id,
         warning=component_unusable_warning(
             await get_component_caps(client),

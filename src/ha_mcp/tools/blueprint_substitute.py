@@ -20,7 +20,7 @@ from ..errors import ErrorCode, create_error_response
 from .component_advice import raise_component_unusable
 from .component_api import ask_component, get_component_caps
 from .core_refusals import core_refusal_fields
-from .helpers import core_error_message, raise_tool_error
+from .helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ def raise_substitute_failure(
     itself (its schema, or a domain it keeps no blueprints for), and its text
     says which; any other code is reported as it came.
     """
-    message = core_error_message(refusal)
+    message = str(refusal)
     core_code = refusal.code
     lowered = message.lower() if core_code == "unknown_error" else ""
     if core_code == "invalid_format":

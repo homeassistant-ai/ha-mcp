@@ -35,7 +35,6 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from ha_mcp import update_check
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
-from ha_mcp.tools.helpers import core_error_message
 
 from ._card_definitions_core import CardIndex
 from ._card_definitions_core import card_index as card_index
@@ -696,7 +695,7 @@ class TestRefresh:
                 }
             )
         assert error_body(exc_info)["ha_error_code"] == refused.value.code
-        assert core_error_message(refused.value) in error_of(exc_info)["message"]
+        assert str(refused.value) in error_of(exc_info)["message"]
 
 
 class TestReleaseChannel:
@@ -771,7 +770,7 @@ class TestReleaseChannel:
 
         assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
         assert error_body(exc_info)["ha_error_code"] == refused.value.code
-        assert core_error_message(refused.value) in error_of(exc_info)["message"]
+        assert str(refused.value) in error_of(exc_info)["message"]
 
     async def test_list_carries_the_channel_supervisor_reports(
         self,
@@ -822,4 +821,4 @@ async def test_a_page_the_component_cannot_run_is_the_error(
             {"type": "ha_mcp_tools/update_entities", "page": True}
         )
 
-    assert core_error_message(refused.value) in error_of(exc_info)["message"]
+    assert str(refused.value) in error_of(exc_info)["message"]

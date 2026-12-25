@@ -42,10 +42,9 @@ async def test_legacy_read_of_lovelace_leaves_core_to_pick_the_store(
 ) -> None:
     """Without the item (deleted, never migrated) Core reads its default store."""
     assert await async_setup_component(hass, "lovelace", {})
-    saved = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "lovelace/config/save", "config": _CONFIG}
     )
-    assert saved["success"] is True
 
     got = await fetch_dashboard(core_client, "lovelace")
 

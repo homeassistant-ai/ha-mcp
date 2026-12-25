@@ -18,18 +18,14 @@ from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..error_wording import dashboard_has_no_config, dashboard_unknown
-from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
-from .helpers import (
-    extract_tool_error_message,
-    raise_core_refusal,
-    raise_tool_error,
-    tool_error_ha_code,
-)
-from .no_component import no_component_only
+from ..errors import ErrorCode
+from .core_refusals import raise_core_refusal, refusal_code
+from .helpers import extract_tool_error_message, tool_error_ha_code
 
 CONFIG_NOT_FOUND_CODE = "config_not_found"
-DASHBOARD_FETCH_FAILED_PREFIX = "Dashboard fetch failed: "
+DASHBOARD_FETCH_FAILED = "Dashboard fetch failed"
 
 NO_STORED_CONFIG_NOTE = (
     "Home Assistant has no config for this dashboard (a built-in dashboard, a "
@@ -43,52 +39,30 @@ def is_unknown_dashboard(error_msg: str) -> bool:
     return dashboard_unknown(error_msg)
 
 
-def config_not_found(reply: dict[str, Any]) -> bool:
-    """Read the native code from a flattened or raw Core reply."""
-    return (reply.get("error_code") or get_error_code(reply)) == CONFIG_NOT_FOUND_CODE
+def config_not_found(refusal: HomeAssistantCommandError) -> bool:
+    return refusal.code == CONFIG_NOT_FOUND_CODE
 
 
-def no_stored_config(reply: dict[str, Any]) -> bool:
+def no_stored_config(refusal: HomeAssistantCommandError) -> bool:
     """Only differentiate the two causes once Core reports config_not_found."""
-    return config_not_found(reply) and dashboard_has_no_config(get_error_message(reply))
+    return config_not_found(refusal) and dashboard_has_no_config(str(refusal))
 
 
 def is_no_stored_config_error(exc: ToolError) -> bool:
     """Whether ``_get_dashboard_config_internal``'s ToolError means no config."""
     if tool_error_ha_code(exc) != CONFIG_NOT_FOUND_CODE:
         return False
-    message = extract_tool_error_message(exc).removeprefix(
-        DASHBOARD_FETCH_FAILED_PREFIX
-    )
-    return dashboard_has_no_config(message)
+    message = extract_tool_error_message(exc)
+    return dashboard_has_no_config(message.removeprefix(f"{DASHBOARD_FETCH_FAILED}: "))
 
 
-def read_failure_code(reply: dict[str, Any]) -> ErrorCode:
-    """RESOURCE_NOT_FOUND when Core names the identifier unknown (call after the
-    lazy resolve); otherwise SERVICE_CALL_FAILED."""
-    if config_not_found(reply) and is_unknown_dashboard(get_error_message(reply) or ""):
-        return ErrorCode.RESOURCE_NOT_FOUND
-    return ErrorCode.SERVICE_CALL_FAILED
-
-
-@no_component_only
-def raise_registry_read_error(*, action: str, url_path: str) -> NoReturn:
-    """Raise the shared user-facing error for an unreadable dashboard registry.
-
-    Only ``fetch_dashboards_list``'s no-component read answers without a list.
-    """
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.SERVICE_CALL_FAILED,
-            "Failed to read the Home Assistant dashboard registry",
-            suggestions=[
-                "Retry the operation",
-                "Check the Home Assistant connection and logs",
-                "Use ha_config_get_dashboard(list_only=True) to verify registry access",
-            ],
-            context={"action": action, "url_path": url_path},
-        )
-    )
+def read_failure_code(refusal: HomeAssistantCommandError) -> ErrorCode:
+    """The code for Core's own (call after the lazy resolve), except a
+    ``config_not_found`` that does not name the identifier unknown: that
+    dashboard exists, so it is SERVICE_CALL_FAILED."""
+    if config_not_found(refusal) and not is_unknown_dashboard(str(refusal)):
+        return ErrorCode.SERVICE_CALL_FAILED
+    return refusal_code(refusal)
 
 
 DASHBOARD_LIST_SUGGESTION = (
@@ -99,7 +73,7 @@ DASHBOARD_LIST_SUGGESTION = (
 async def raise_delete_refusal(
     client: Any,
     url_path: str,
-    response: dict[str, Any],
+    refusal: HomeAssistantCommandError,
     listed: dict[str, Any] | None,
 ) -> NoReturn:
     """Raise Core's refusal of a dashboard delete. ``listed`` is the row Core
@@ -123,4 +97,4 @@ async def raise_delete_refusal(
             else f"{listing}, from a YAML file ha-mcp could not find: remove "
             f"its {yaml_path} entry from the file that declares it",
         )
-    raise_core_refusal("Failed to delete dashboard", response, context, suggestions)
+    raise_core_refusal("Failed to delete dashboard", refusal, context, suggestions)

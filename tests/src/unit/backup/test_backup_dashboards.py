@@ -19,7 +19,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 import ha_mcp.backup_manager as bm
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantError
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+    HomeAssistantError,
+)
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 
 from .._backup_core import HEADER
@@ -57,9 +61,7 @@ async def migrated_manager(
 
 async def ws_ok(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
     """Send ``message`` to Core and return its result, which it must accept."""
-    reply = await client.send_websocket_message(message)
-    assert reply["success"], reply
-    return reply.get("result")
+    return await client.run_ws_command(message)
 
 
 async def add_dashboard(
@@ -108,12 +110,12 @@ async def stored_config(
     message: dict[str, Any] = {"type": "lovelace/config", "force": True}
     if url_path is not None:
         message["url_path"] = url_path
-    reply = await client.send_websocket_message(message)
-    if reply["success"]:
-        config: dict[str, Any] = reply["result"]
-        return config
-    assert reply["error_code"] == "config_not_found", reply
-    return None
+    try:
+        config: dict[str, Any] = await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        assert refusal.code == "config_not_found", refusal
+        return None
+    return config
 
 
 def rewrite_snapshot(path: Path, change: Callable[[dict[str, Any]], None]) -> None:

@@ -79,9 +79,9 @@ class HomeAssistantAuthError(HomeAssistantError):
     """Authentication error with Home Assistant.
 
     Sibling of ``HomeAssistantAPIError`` (not a subclass). The codebase has
-    ``except HomeAssistantAPIError`` sites (ws_waiters polling,
-    tools_integrations registry lookups, etc.) that deliberately rely on
-    auth errors NOT matching so they can propagate to a paired
+    ``except HomeAssistantAPIError`` sites (ws_waiters polling, among
+    others) that deliberately rely on auth errors NOT
+    matching so they can propagate to a paired
     ``except (HomeAssistantConnectionError, HomeAssistantAuthError): raise``
     block. Subclassing AuthError under APIError silently swallowed those
     auth errors as part of the local "this entity is not registered yet"
@@ -148,6 +148,10 @@ def http_failure_status(error: BaseException) -> int | None:
     return None
 
 
+# Stands in for the text of a refusal that came without one.
+_NO_REASON = "Home Assistant refused the command without giving a reason"
+
+
 class HomeAssistantCommandError(HomeAssistantError):
     """WebSocket command returned success=False.
 
@@ -197,20 +201,6 @@ class HomeAssistantCommandError(HomeAssistantError):
             empty_error_message=self.empty_error_message,
         )
 
-    @classmethod
-    def from_reply(
-        cls, reply: dict[str, Any], message: str | None = None
-    ) -> HomeAssistantCommandError:
-        """The refusal a pooled reply carries, the inverse of ``refusal_fields``."""
-        return cls(
-            str(reply.get("error")) if message is None else message,
-            reply.get("error_code"),
-            translation_key=reply.get("translation_key"),
-            translation_domain=reply.get("translation_domain"),
-            translation_placeholders=reply.get("translation_placeholders"),
-            empty_error_message=bool(reply.get("empty_error_message")),
-        )
-
     def refusal_fields(self) -> dict[str, Any]:
         """Core's code and the native fields it sent beside the message."""
         fields: dict[str, Any] = {"error_code": self.code}
@@ -225,11 +215,12 @@ class HomeAssistantCommandError(HomeAssistantError):
         return fields
 
     @classmethod
-    def from_ws_error(cls, error: Any, prefix: str) -> HomeAssistantCommandError:
-        """Preserve the native fields in a WebSocket refusal."""
+    def from_ws_error(cls, error: Any) -> HomeAssistantCommandError:
+        """Core's refusal in its own words, with the native fields it sent."""
         if not isinstance(error, dict):
-            return cls(f"{prefix}: {error}")
-        message = error.get("message", error)
+            return cls(str(error) or _NO_REASON)
+        sent = error.get("message")
+        message = sent if isinstance(sent, str) else ""
         key, domain, placeholders = (
             error.get(field)
             for field in (
@@ -239,14 +230,14 @@ class HomeAssistantCommandError(HomeAssistantError):
             )
         )
         return cls(
-            f"{prefix}: {message}",
+            message if message.strip() else _NO_REASON,
             error.get("code"),
             translation_key=key if isinstance(key, str) else None,
             translation_domain=domain if isinstance(domain, str) else None,
             translation_placeholders=(
                 placeholders if isinstance(placeholders, dict) else None
             ),
-            empty_error_message=isinstance(message, str) and not message.strip(),
+            empty_error_message=isinstance(sent, str) and not sent.strip(),
         )
 
 

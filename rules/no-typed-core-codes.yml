@@ -56,39 +56,6 @@ utils:
       - kind: parenthesized_expression
         has:
           matches: named-command-error
-  named-ws-failure-code:
-    any:
-      - kind: identifier
-        regex: '^(ws_failure_code)$'
-      - kind: attribute
-        has:
-          field: attribute
-          regex: '^(ws_failure_code)$'
-      - kind: parenthesized_expression
-        has:
-          matches: named-ws-failure-code
-  named-raise-core-refusal:
-    any:
-      - kind: identifier
-        regex: '^(raise_core_refusal)$'
-      - kind: attribute
-        has:
-          field: attribute
-          regex: '^(raise_core_refusal)$'
-      - kind: parenthesized_expression
-        has:
-          matches: named-raise-core-refusal
-  named-reply-helper:
-    any:
-      - kind: identifier
-        regex: '^(ws_failure_code|raise_core_refusal)$'
-      - kind: attribute
-        has:
-          field: attribute
-          regex: '^(ws_failure_code|raise_core_refusal)$'
-      - kind: parenthesized_expression
-        has:
-          matches: named-reply-helper
   bare-getattr:
     any:
       - kind: identifier
@@ -397,112 +364,6 @@ utils:
     has:
       field: function
       matches: named-command-error
-  # The argument that is the reply: ws_failure_code's first,
-  # raise_core_refusal's second, or result= of either.
-  reply:
-    any:
-      - nthChild: {position: 1, ofRule: {matches: argument}}
-        inside:
-          kind: argument_list
-          inside:
-            kind: call
-            has:
-              field: function
-              matches: named-ws-failure-code
-      - nthChild: {position: 2, ofRule: {matches: argument}}
-        inside:
-          kind: argument_list
-          inside:
-            kind: call
-            has:
-              field: function
-              matches: named-raise-core-refusal
-      - inside:
-          kind: keyword_argument
-          has:
-            field: name
-            regex: '^result$'
-          inside:
-            matches: reply-arguments
-  # The arguments of the two helpers that code a reply dict.
-  reply-arguments:
-    kind: argument_list
-    inside:
-      kind: call
-      has:
-        field: function
-        matches: named-reply-helper
-  # The reply, or a part its fields come from: in parentheses, one side of
-  # reply | {...}, or unpacked into it as {**{...}}.
-  reply-part:
-    any:
-      - matches: reply
-      - kind: dictionary_splat
-        inside:
-          kind: dictionary
-          matches: reply-part
-      - inside:
-          any:
-            - kind: parenthesized_expression
-            - kind: binary_operator
-            - kind: dictionary_splat
-            # reply if reply else {...}, reply or {...}
-            - kind: conditional_expression
-            - kind: boolean_operator
-          matches: reply-part
-      # dict({...}), dict(**{...}), dict(error_code=...)
-      - inside:
-          kind: argument_list
-          inside:
-            kind: call
-            has:
-              field: function
-              matches: bare-dict
-            matches: reply-part
-  # A key the rule can read and that is plainly a field's name, also split
-  # and in parentheses: "success", "err" "or".
-  plain-key:
-    any:
-      - kind: string
-        regex: '^\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}$'
-      - kind: concatenated_string
-        regex: '^(?:\w*["'']{1,3}[A-Za-z0-9_ .-]*["'']{1,3}(?:\s|#[^\n]*)*)+$'
-      - kind: parenthesized_expression
-        has:
-          matches: plain-key
-  # Each code field of a reply, however its key is spelled.
-  field-error-code:
-    any:
-      - kind: string
-        regex: '^\w*["'']{1,3}(error_code)["'']{1,3}$'
-      - kind: concatenated_string
-        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*c(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
-      - kind: parenthesized_expression
-        has:
-          matches: field-error-code
-  field-translation-key:
-    any:
-      - kind: string
-        regex: '^\w*["'']{1,3}(translation_key)["'']{1,3}$'
-      - kind: concatenated_string
-        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*k(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*e(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*y)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
-      - kind: parenthesized_expression
-        has:
-          matches: field-translation-key
-  field-translation-domain:
-    any:
-      - kind: string
-        regex: '^\w*["'']{1,3}(translation_domain)["'']{1,3}$'
-      - kind: concatenated_string
-        regex: '^(?:\w*(?:""|''''|\"\"\"\"\"\"|'''''''''''')(?:\s|#[^\n]*)*)*\w*["'']{1,3}(t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*r(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*s(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*l(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*t(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*_(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*d(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*o(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*m(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*a(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*i(?:["'']{1,3}(?:\s|#[^\n]*)*\w*["'']{1,3})*n)["'']{1,3}(?:(?:\s|#[^\n]*)*\w*(?:""|''''|\"\"\"\"\"\"|''''''''''''))*$'
-      - kind: parenthesized_expression
-        has:
-          matches: field-translation-domain
-  code-field:
-    any:
-      - matches: field-error-code
-      - matches: field-translation-key
-      - matches: field-translation-domain
   # A spy's own check, spy.assert_called_once_with(...), or mock's call(...)
   expectation-callee:
     any:
@@ -595,7 +456,6 @@ rule:
                 - matches: core-error-code
                 - matches: error-code-field
                 - matches: command-error
-          - matches: reply-arguments
     # run_ws_command(..., expected_error_codes=frozenset({"not_found"})) and
     # expected_error_codes=CODES: anything but None or a collection of Core's
     # constants and reads.
@@ -642,85 +502,13 @@ rule:
                 - has:
                     field: value
                     matches: typed-in
-    # The reply dict of ws_failure_code({"error_code": "not_found"}) and of
-    # raise_core_refusal("x", {...}), by position or as result=, with its
-    # translation key and domain, and a dict its fields come from
-    # (reply | {...}, {**{...}}, dict({...})). The code is reported where it
-    # is written, also when a later key of the same reply replaces it: a
-    # typed code that never reaches the helper is deleted, not kept.
-    # raise_core_refusal's context dict is no reply.
-    - kind: pair
-      all:
-        - has:
-            field: key
-            matches: code-field
-        - has:
-            field: value
-            matches: typed-in
-        - inside:
-            kind: dictionary
-            matches: reply-part
-    # A typed value under a key the rule cannot read as plainly some other
-    # field: a name, an escape in the literal.
-    - kind: pair
-      all:
-        - has:
-            field: key
-            not:
-              matches: plain-key
-        - has:
-            field: value
-            matches: typed-in
-        - inside:
-            kind: dictionary
-            matches: reply-part
-    # The same fields given to dict(...) as pairs:
-    # ws_failure_code(dict([("error_code", "not_found")]))
-    - kind: tuple
-      all:
-        - has:
-            nthChild: {position: 1, ofRule: {matches: argument}}
-            matches: code-field
-        - has:
-            nthChild: {position: 2, ofRule: {matches: argument}}
-            matches: typed-in
-        - inside:
-            any:
-              - kind: list
-              - kind: tuple
-              - kind: set
-            inside:
-              kind: argument_list
-              inside:
-                kind: call
-                has:
-                  field: function
-                  matches: bare-dict
-                matches: reply-part
-    # The same fields given to dict(...): ws_failure_code(dict(error_code=...))
-    - kind: keyword_argument
-      all:
-        - has:
-            field: name
-            regex: '^(error_code|translation_key|translation_domain)$'
-        - has:
-            field: value
-            matches: typed-in
-        - inside:
-            kind: argument_list
-            inside:
-              kind: call
-              has:
-                field: function
-                matches: bare-dict
-              matches: reply-part
 files:
   - "tests/src/unit/**"
   - "tests/addon/**"
 message: |
   Do not type a Core error code or translation key into `core_error_code`,
-  `ha_error_code_field`, `expected_error_codes=`, `HomeAssistantCommandError`,
-  `ws_failure_code` or `raise_core_refusal`: get it from Core. Make Core
+  `ha_error_code_field`, `expected_error_codes=` or
+  `HomeAssistantCommandError`: get it from Core. Make Core
   refuse in the test and pass what it answered where the helper is called
   (`refused.value.code`, `refused.value.translation_key`,
   `reply["error_code"]`). Only such a read, `None` or an empty string

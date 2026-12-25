@@ -17,6 +17,13 @@ if TYPE_CHECKING:
 # Wire name -> the attribute of ``hass.config_entries`` holding that manager.
 _MANAGERS = {"config": "flow", "options": "options", "subentries": "subentries"}
 _REPAIRS = "repairs"
+# Wire name -> the kind of flow that manager holds, as the server names it.
+_KINDS = {
+    "config": "config",
+    "options": "options",
+    "subentries": "subentry",
+    _REPAIRS: "repair",
+}
 
 
 def flow_manager(hass: HomeAssistant, name: str) -> FlowManager[Any, Any, Any] | None:
@@ -30,8 +37,18 @@ def flow_manager(hass: HomeAssistant, name: str) -> FlowManager[Any, Any, Any] |
     return manager
 
 
+def _kind(manager: str, source: str | None) -> str:
+    """What the flow is for; the config manager also holds the flows that
+    reconfigure or reauthenticate an entry."""
+    from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_RECONFIGURE
+
+    if manager == "config" and source in (SOURCE_REAUTH, SOURCE_RECONFIGURE):
+        return source
+    return _KINDS[manager]
+
+
 def flow_record(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """The handler, source, entry and issue anchors of ``flow_id`` in ``manager``."""
+    """The kind, handler, source, entry and issue of ``flow_id`` in ``manager``."""
     from homeassistant.data_entry_flow import UnknownFlow
 
     manager = flow_manager(hass, msg["manager"])
@@ -45,6 +62,7 @@ def flow_record(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     handler = flow["handler"]
     return {
         "found": True,
+        "kind": _kind(msg["manager"], context.get("source")),
         # A subentry flow's handler is the pair (entry_id, subentry_type).
         "handler": list(handler) if isinstance(handler, tuple) else handler,
         "source": context.get("source"),

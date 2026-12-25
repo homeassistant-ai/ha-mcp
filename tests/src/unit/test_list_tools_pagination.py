@@ -62,10 +62,10 @@ async def _booleans(client: HomeAssistantClient, count: int) -> list[str]:
     """``count`` storage input_booleans, in creation order; returns their ids."""
     ids = []
     for i in range(count):
-        created = await client.send_websocket_message(
+        created = await client.run_ws_command(
             {"type": "input_boolean/create", "name": f"Bool {i:03d}"}
         )
-        ids.append(created["result"]["id"])
+        ids.append(created["id"])
     return ids
 
 
@@ -192,15 +192,15 @@ async def resources(hass: HomeAssistant, core_client: HomeAssistantClient) -> li
     """120 module resources in Core's Lovelace storage; returns their ids."""
     assert await async_setup_component(hass, "lovelace", {})
     for i in range(120):
-        await core_client.send_websocket_message(
+        await core_client.run_ws_command(
             {
                 "type": "lovelace/resources/create",
                 "res_type": "module",
                 "url": f"/local/card{i:03d}.js",
             }
         )
-    listed = await core_client.send_websocket_message({"type": "lovelace/resources"})
-    return [r["id"] for r in listed["result"]]
+    listed = await core_client.run_ws_command({"type": "lovelace/resources"})
+    return [r["id"] for r in listed]
 
 
 async def test_the_first_page_of_resources_reports_more(
@@ -280,16 +280,14 @@ async def test_persons_from_storage_and_yaml_are_both_listed_unflagged(
     assert await async_setup_component(
         hass, "person", {"person": [{"id": "bob", "name": "Bob"}]}
     )
-    created = await core_client.send_websocket_message(
+    created = await core_client.run_ws_command(
         {"type": "person/create", "name": "Alice"}
     )
 
     with caplog.at_level(logging.WARNING, logger="ha_mcp"):
         result = await list_helpers(core_client, helper_type="person")
 
-    assert sorted(h["id"] for h in result["helpers"]) == sorted(
-        [created["result"]["id"], "bob"]
-    )
+    assert sorted(h["id"] for h in result["helpers"]) == sorted([created["id"], "bob"])
     assert result["total_count"] == 2
     assert not _ours(caplog), [r.getMessage() for r in _ours(caplog)]
 
@@ -359,7 +357,7 @@ async def all_types(
     """Every storage helper type set up, 120 input_booleans and one tag."""
     await setup_every_simple_type(hass)
     await _booleans(component_core_client, 120)
-    await component_core_client.send_websocket_message(
+    await component_core_client.run_ws_command(
         {"type": "tag/create", "tag_id": "tag-42"}
     )
     return component_core_client

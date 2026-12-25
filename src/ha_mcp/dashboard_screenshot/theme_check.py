@@ -9,9 +9,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ..client.exceptions import HomeAssistantError
 from ..errors import ErrorCode, create_error_response
+from ..tools.core_refusals import failure_text
 from ..tools.helpers import raise_tool_error
-from ..tools.util_helpers import websocket_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -39,21 +40,16 @@ async def check_requested_theme(
     if theme is None or client is None or theme == _BUILT_IN_THEME:
         return []
     try:
-        result = await client.send_websocket_message({"type": "frontend/get_themes"})
-    except Exception as exc:  # an optional pre-check must not fail the render
+        listing = await client.run_ws_command({"type": "frontend/get_themes"})
+    except HomeAssistantError as exc:  # an optional pre-check must not fail the render
         logger.warning(
             "frontend/get_themes failed; theme %r not checked: %s",
             theme,
             exc,
             exc_info=True,
         )
-        return _unchecked(theme, str(exc))
-    if isinstance(result, dict) and result.get("success") is False:
-        return _unchecked(theme, websocket_error_message(result.get("error")))
-    listing = result.get("result") if isinstance(result, dict) else None
-    themes = listing.get("themes") if isinstance(listing, dict) else None
-    if not isinstance(themes, dict):
-        return _unchecked(theme, "unexpected response")
+        return _unchecked(theme, failure_text(exc))
+    themes = listing["themes"]
     if theme not in themes:
         raise_tool_error(
             create_error_response(

@@ -25,7 +25,6 @@ from .component_advice import component_unusable_warning
 from .component_api import UNKNOWN_COMMAND_CODE, get_component_caps
 from .flow_translations import configured_language, fetch_flow_strings, flow_text
 from .helpers import (
-    core_error_message,
     extract_tool_error_message,
     tool_error_ha_code,
 )
@@ -330,7 +329,7 @@ async def read_supervisor(client: Any) -> dict[str, Any]:
     ]
     if len(unknown) == len(replies):
         return {
-            "error": core_error_message(extract_tool_error_message(unknown[0])),
+            "error": extract_tool_error_message(unknown[0]),
             "error_code": UNKNOWN_COMMAND_CODE,
         }
     section: dict[str, Any] = {}

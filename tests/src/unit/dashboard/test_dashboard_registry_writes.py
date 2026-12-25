@@ -280,6 +280,22 @@ async def test_a_config_left_in_the_old_default_slot_can_be_deleted(
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
 
 
+async def test_an_old_default_config_core_cannot_read_is_not_reported_missing(
+    hass: HomeAssistant, core_client: HomeAssistantClient, tools: DashboardConfigTools
+) -> None:
+    await _result(core_client, type="lovelace/config/save", config=_VIEWS)
+
+    with (
+        registry_lookup_failing(hass, "lovelace/config"),
+        sent_messages(core_client) as sent,
+    ):
+        body = await rejected_call_body(tools.ha_config_delete_dashboard("default"))
+
+    assert "registry unavailable" in body["error"]["message"]
+    assert body["error"]["code"] != "RESOURCE_NOT_FOUND"
+    assert not [t for t in sent_types(sent) if t.endswith("/delete")]
+
+
 @pytest.mark.parametrize("core", [{"views": [{"title": "Earlier"}]}], indirect=True)
 async def test_a_lovelace_dashboard_core_lists_is_written(
     core_client: HomeAssistantClient, tools: DashboardConfigTools

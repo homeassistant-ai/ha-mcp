@@ -19,9 +19,13 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
 
 from ha_mcp._vendor.fastmcp import FastMCP
-from ha_mcp.client.exceptions import HomeAssistantConnectionError
+from ha_mcp.client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantConnectionError,
+)
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import tools_resources
+from ha_mcp.tools.core_refusals import failure_text
 from ha_mcp.tools.resource_codec import MAX_CONTENT_SIZE, summarize_resources
 from ha_mcp.tools.tools_resources import (
     HA_CONFIG_YAML_MARKERS,
@@ -533,7 +537,7 @@ class TestSetInlineResource:
         allowing it could destroy the card while reporting success."""
         with patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("no answer")),
         ) as dropped:
             body = await rejected_call_body(
@@ -546,17 +550,21 @@ class TestSetInlineResource:
         assert dropped.await_count == 1
 
     async def test_preview_shaped_update_is_refused_when_core_rejects_the_listing(
-        self, tools: ResourceTools
+        self, tools: ResourceTools, core_client: HomeAssistantClient
     ) -> None:
         """Without lovelace, Core answers the listing with an error."""
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command({"type": "lovelace/resources"})
+
         body = await rejected_call_body(
             tools.ha_config_set_dashboard_resource(
                 content="x" * PREVIEW_LENGTH + "...", resource_id="res1"
             )
         )
 
-        assert "could not be read back" in body["error"]["message"]
-        assert "rejected the listing" in body["error"]["message"]
+        message = body["error"]["message"]
+        assert "could not be read back" in message
+        assert f"listing the resources failed: {failure_text(refused.value)}" in message
 
     @pytest.mark.parametrize("content", ["", "   \n\t  "], ids=["empty", "whitespace"])
     async def test_empty_content_is_refused(

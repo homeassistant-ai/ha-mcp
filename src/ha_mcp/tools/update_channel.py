@@ -7,7 +7,6 @@ from .._vendor.fastmcp.exceptions import ToolError
 from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
 from .helpers import (
-    core_error_message,
     extract_tool_error_message,
     raise_tool_error,
     tool_error_ha_code,
@@ -29,7 +28,7 @@ async def _supervisor(
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
-                core_error_message(extract_tool_error_message(e)),
+                extract_tool_error_message(e),
                 context={"ha_error_code": UNKNOWN_COMMAND_CODE},
                 suggestions=[
                     (

@@ -19,7 +19,7 @@ async def approval_ws_client(server: Any) -> Any:
     from ..client.websocket_client import get_websocket_client
 
     # Keyed to the credentials the announcement itself goes out
-    # with, the way ``HomeAssistantClient.send_websocket_message``
+    # with, the way ``HomeAssistantClient.run_ws_command``
     # does it. In OAuth mode ``server.client`` is a proxy resolving to
     # the current request's client, while the global settings hold
     # only the ``oauth-mode-token`` placeholder -- so an

@@ -493,6 +493,8 @@ async def _answered(
             return flow.async_abort(reason="gone")
         if user_input.get("host") == "scan":
             return await flow.async_step_scan()
+        if user_input.get("host") == "login":
+            return flow.async_external_step(step_id="login", url="https://x.example")
         if user_input.get("host") == "crash":
             raise ValueError("integration bug")
         if user_input.get("host") == "spawn":
@@ -619,6 +621,24 @@ async def test_an_abort_after_an_applied_answer_does_not_ask_for_the_rest(
     assert (body["answers_applied"], body["reason"]) == (1, "gone")
     assert "flow_id" not in body["error"]["suggestion"]
     assert open_flow_ids(hass) == []
+
+
+async def test_a_flow_core_ended_over_an_answer_is_not_said_to_go_on(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, probe: None
+) -> None:
+    """Core's flow tool ends a flow whose next step needs a browser and refuses
+    the answer."""
+    with pytest.raises(ToolError) as refused:
+        await advance_flow(
+            component_core_client,
+            FlowTarget("config", _PROBE),
+            config=[{"host": "first"}, {"host": "login"}],
+        )
+
+    body = error_body(refused)
+    assert open_flow_ids(hass) == []
+    assert body["answers_applied"] == 1
+    assert "flow_id" not in body["error"]["suggestion"]
 
 
 async def test_a_reconfigure_flows_abort_is_its_outcome(

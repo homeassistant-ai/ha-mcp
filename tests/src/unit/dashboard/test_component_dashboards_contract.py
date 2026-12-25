@@ -127,7 +127,7 @@ async def _dashboard(
 ) -> None:
     """Create storage dashboard ``url_path`` (``None``: the default) and save ``body``."""
     if url_path is not None:
-        created = await client.send_websocket_message(
+        await client.run_ws_command(
             {
                 "type": "lovelace/dashboards/create",
                 "url_path": url_path,
@@ -135,13 +135,11 @@ async def _dashboard(
                 **fields,
             }
         )
-        assert created["success"] is True, created
     if body is not None:
         save: dict[str, Any] = {"type": "lovelace/config/save", "config": body}
         if url_path is not None:
             save["url_path"] = url_path
-        saved = await client.send_websocket_message(save)
-        assert saved["success"] is True, saved
+        await client.run_ws_command(save)
 
 
 def _install(hass: HomeAssistant, client: HomeAssistantClient) -> None:
@@ -155,9 +153,7 @@ def _lovelace_reads(client: HomeAssistantClient) -> Iterator[list[str]]:
     """The ``lovelace/*`` reads the client sends meanwhile, as ``type`` or
     ``type:url_path``."""
     reads: list[str] = []
-    with patch.object(
-        client, "send_websocket_message", wraps=client.send_websocket_message
-    ) as spy:
+    with patch.object(client, "run_ws_command", wraps=client.run_ws_command) as spy:
         yield reads
     for call in spy.call_args_list:
         message = call.args[0]
@@ -442,8 +438,8 @@ async def test_a_backup_captures_a_storage_dashboard_through_the_component(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     await _dashboard(client, _HOME, _HOME_BODY, icon="mdi:home")
-    listed = await client.send_websocket_message({"type": _LIST})
-    (row,) = [d for d in listed["result"] if d["url_path"] == _HOME]
+    listed = await client.run_ws_command({"type": _LIST})
+    (row,) = [d for d in listed if d["url_path"] == _HOME]
     _install(hass, client)
 
     with _lovelace_reads(client) as reads:

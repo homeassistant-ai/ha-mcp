@@ -11,7 +11,9 @@ from typing import Any, cast
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
+from ..client.exceptions import HomeAssistantCommandError
+from ..errors import ErrorCode, create_error_response
+from ..tools.core_refusals import raise_core_refusal
 from ..tools.dashboard_read_errors import (
     NO_STORED_CONFIG_NOTE,
     config_not_found,
@@ -281,9 +283,32 @@ async def fetch_dashboard_render_config(
         request["url_path"] = base_path
 
     try:
-        response = await client.send_websocket_message(request)
+        config = await client.run_ws_command(request)
     except ToolError:
         raise
+    except HomeAssistantCommandError as refusal:
+        if no_stored_config(refusal):
+            return None
+        if config_not_found(refusal):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.RESOURCE_NOT_FOUND,
+                    f"Could not load dashboard '{url_path}': {refusal}",
+                    context={"url_path": url_path, "ha_error_code": refusal.code},
+                    suggestions=[
+                        "Use ha_config_get_dashboard(list_only=True) to list dashboard URL paths"
+                    ],
+                )
+            )
+        raise_core_refusal(
+            f"Failed to load dashboard '{url_path}'",
+            refusal,
+            {"url_path": url_path},
+            [
+                "Check Home Assistant permissions and logs",
+                "Retry after confirming the Home Assistant connection is healthy",
+            ],
+        )
     except Exception as exc:  # noqa: BLE001
         raise_tool_error(
             create_error_response(
@@ -297,38 +322,6 @@ async def fetch_dashboard_render_config(
                 ],
             )
         )
-    if isinstance(response, dict) and not response.get("success", True):
-        error_code = response.get("error_code") or get_error_code(response)
-        message = get_error_message(response) or str(response.get("error", ""))
-        if no_stored_config(response):
-            return None
-        if config_not_found(response):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.RESOURCE_NOT_FOUND,
-                    f"Could not load dashboard '{url_path}': {message}",
-                    context={"url_path": url_path},
-                    suggestions=[
-                        "Use ha_config_get_dashboard(list_only=True) to list dashboard URL paths"
-                    ],
-                )
-            )
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"Failed to load dashboard '{url_path}': {message}",
-                context={
-                    "url_path": url_path,
-                    "home_assistant_error_code": error_code or None,
-                },
-                suggestions=[
-                    "Check Home Assistant permissions and logs",
-                    "Retry after confirming the Home Assistant connection is healthy",
-                ],
-            )
-        )
-
-    config = response.get("result") if isinstance(response, dict) else response
     if not isinstance(config, dict):
         raise_tool_error(
             create_error_response(

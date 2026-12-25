@@ -53,7 +53,7 @@ from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
 from .transport_errors import is_ssl_error, redirect_refusal
-from .ws_command import send_enveloped, send_ws_command
+from .ws_command import send_ws_command
 
 logger = logging.getLogger(__name__)
 
@@ -1678,9 +1678,6 @@ class HomeAssistantClient:
         ``ws_command.send_ws_command``."""
         collected: dict[str, Any] = await self.run_ws_command(message, listen=listen)
         return collected
-
-    # The older reply with a success flag; prefer run_ws_command.
-    send_websocket_message = send_enveloped
 
     async def _resolve_script_id(self, identifier: str) -> str:
         """Resolve a script identifier to its storage key.

@@ -38,7 +38,6 @@ from pytest_homeassistant.common import (
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import (
     RELOAD_ALL_FAILED_HINT,
     RELOAD_WAIT_SECONDS,
@@ -188,7 +187,7 @@ async def test_a_domain_core_cannot_reload_is_refused_with_the_ones_it_can(
 
     response = json.loads(str(excinfo.value))
     assert response["ha_error_code"] == refused.value.code
-    assert core_error_message(refused.value) in response["error"]["message"]
+    assert str(refused.value) in response["error"]["message"]
     assert {"all", "core", "themes", "custom_templates", "automation"} <= set(
         response["valid_targets"]
     )

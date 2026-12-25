@@ -7,7 +7,11 @@ from typing import Any
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
+from ...client.rest_client import (
+    NON_ADMIN_TOKEN_WARNING,
+    HomeAssistantAPIError,
+    HomeAssistantCommandError,
+)
 from ..dashboard_read_errors import no_stored_config
 from ..helpers import exception_to_structured_error, safe_progress
 from ..tools_config_dashboards import (
@@ -714,12 +718,10 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """Fetch one input_* helper type via WS list and return query matches.
 
         Returns ``(matches, failed)``. ``failed`` is True when the
-        ``<type>/list`` backend was unreachable (raised) or returned a
-        non-success response — distinct from a successful empty match set.
-        A soft ``{"success": False}`` is a backend failure, not a "no
-        helpers" signal, so it must surface as ``partial`` rather than be
-        swallowed to an empty list: otherwise the caller cannot tell a real
-        zero-match from a partial backend outage (helpers run on every
+        ``<type>/list`` read raised: Core refused it or did not answer. That
+        is not a "no helpers" signal, so it must surface as ``partial`` rather
+        than be swallowed to an empty list: otherwise the caller cannot tell a
+        real zero-match from a partial backend outage (helpers run on every
         default ``ha_search`` call).
 
         A helper renamed in the entity registry is found by its stored name
@@ -727,18 +729,12 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """
         async with semaphore:
             try:
-                resp = await self.client.send_websocket_message(
+                helpers = await self.client.run_ws_command(
                     {"type": f"{helper_type}/list"}
                 )
-                # A soft failure (``{"success": False, "error": ...}``) does not
-                # raise; match that documented shape explicitly so it surfaces
-                # as a backend failure instead of a clean zero-match.
-                if isinstance(resp, dict) and resp.get("success") is False:
-                    logger.debug(f"{helper_type}/list returned non-success: {resp!r}")
-                    return [], True
 
                 matches: list[dict[str, Any]] = []
-                for helper in resp.get("result", []):
+                for helper in helpers:
                     helper_id = helper.get("id", "")
                     name = helper.get("name", helper_id)
                     entity_id = f"{helper_type}.{helper_id}"
@@ -964,13 +960,13 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """Search a single dashboard's config for the query.
 
         Returns ``(matches, failed)``. ``failed`` is True when the
-        ``lovelace/config`` fetch raised, returned a non-success response, or
-        returned a non-dict shape (a backend failure for this dashboard) —
-        distinct from a successful no-match. Surfacing it lets
+        ``lovelace/config`` fetch raised or returned a non-dict shape (a
+        backend failure for this dashboard) — distinct from a successful
+        no-match. Surfacing it lets
         ``ha_search(search_types=["dashboard"])`` report ``partial`` instead
         of a complete-looking empty result.
 
-        The no-stored-config envelope (``config_not_found`` + "No config
+        The no-stored-config refusal (``config_not_found`` + "No config
         found.", see :func:`no_stored_config`) is the deliberate
         exception: an auto-generated dashboard (strategy-backed, never taken
         control of) has nothing to scan, so it reads as a clean no-match.
@@ -984,31 +980,10 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 get_data: dict[str, Any] = {"type": "lovelace/config"}
                 if url_path != "default":
                     get_data["url_path"] = url_path
-                resp = await asyncio.wait_for(
-                    self.client.send_websocket_message(get_data),
+                config = await asyncio.wait_for(
+                    self.client.run_ws_command(get_data),
                     timeout=self.config_timeout,
                 )
-                # A soft failure does NOT raise: send_websocket_message returns
-                # {"success": False, "error": ...} on a 403-after-retries or a
-                # command error. Without this guard that error envelope is a
-                # dict, so it passes the isinstance check below and gets
-                # searched as if it were a config — reporting a clean no-match
-                # for what is really a backend failure (the same class the
-                # scene registry walk handles). Match the documented failure
-                # shape explicitly (``success is False``) so a missing-success
-                # raw response still falls through to the ``result`` fallback.
-                if isinstance(resp, dict) and resp.get("success") is False:
-                    if no_stored_config(resp):
-                        logger.debug(
-                            f"Dashboard has no stored config ({url_path}); "
-                            "auto-generated — nothing to scan"
-                        )
-                        return [], False
-                    logger.debug(
-                        f"Dashboard config returned non-success ({url_path}): {resp!r}"
-                    )
-                    return [], True
-                config = resp.get("result", resp) if isinstance(resp, dict) else resp
                 if not isinstance(config, dict):
                     logger.debug(
                         f"Dashboard config non-dict shape ({url_path}): "
@@ -1030,6 +1005,15 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                         }
                     ], False
                 return [], False
+            except HomeAssistantCommandError as refusal:
+                if no_stored_config(refusal):
+                    logger.debug(
+                        f"Dashboard has no stored config ({url_path}); "
+                        "auto-generated — nothing to scan"
+                    )
+                    return [], False
+                logger.debug(f"Dashboard config refused ({url_path}): {refusal}")
+                return [], True
             except Exception as e:  # noqa: BLE001
                 logger.debug(f"Dashboard search failed ({url_path}): {e}")
                 return [], True
@@ -1043,23 +1027,24 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """Deep-search storage-mode dashboards plus the default dashboard.
 
         Returns ``(results, failed_count)``. ``failed_count`` counts each
-        dashboard surface that failed *without* raising: the registry-list
-        fetch returning ``None`` (unexpected/failed shape — previously
-        swallowed by ``or []``) plus each per-dashboard ``lovelace/config``
-        fetch that raised or returned a non-dict. Routed through
+        dashboard surface that failed: the registry-list fetch Core refused
+        plus each per-dashboard ``lovelace/config`` fetch that raised or
+        returned a non-dict. Routed through
         ``_apply_per_type_partial_flag`` so a failed dashboard backend
         surfaces as ``partial`` instead of a complete-looking empty result.
         The outer ``except`` still re-raises a catastrophic gather failure to
         deep_search's handler.
         """
         try:
-            dashboard_entries = await fetch_dashboards_list(self.client)
-            # ``None`` = the list fetch hit an unexpected/failed shape
-            # (``fetch_dashboards_list`` logs a warning and returns None). The
-            # old ``or []`` collapsed that to a clean empty result; count it
-            # so the caller sees ``partial`` rather than a silent zero.
-            list_failed = dashboard_entries is None
-            dashboard_entries = dashboard_entries or []
+            # A refused list still leaves the default dashboard to search;
+            # count it so the caller sees ``partial`` rather than a silent zero.
+            list_failed = False
+            dashboard_entries: list[dict[str, Any]] = []
+            try:
+                dashboard_entries = await fetch_dashboards_list(self.client)
+            except HomeAssistantCommandError as refusal:
+                logger.warning("The dashboards list was refused: %s", refusal)
+                list_failed = True
 
             dashboards_to_search: list[tuple[str, str]] = [
                 ("default", "Default Dashboard")

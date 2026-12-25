@@ -176,11 +176,11 @@ class RadioTools:
             Field(
                 description=(
                     "Must be true for a command or service that removes a "
-                    "device from the network, removes a group, link, fabric or "
+                    "device from the network, removes a group, link or "
                     "dataset, writes a Zigbee cluster attribute or sends a "
                     "cluster command, resets or restores a controller, or moves "
                     "the network, e.g. 'zwave_js/remove_node', 'zha.remove', "
-                    "'matter/remove_matter_fabric', 'thread/delete_dataset'; "
+                    "'thread/delete_dataset'; "
                     "such a command is refused without it."
                 ),
                 default=False,
@@ -196,7 +196,7 @@ class RadioTools:
 
         Use it for node status, inclusion and exclusion, S2 key exchange,
         interview and reconfigure, configuration parameters, statistics,
-        groups and bindings, cluster reads and writes, commissioning, fabrics,
+        groups and bindings, cluster reads and writes, commissioning,
         network backup and channel, Thread datasets and border routers. A
         slash names a WebSocket command, a dot a service (zwave_js.ping,
         zha.remove). Core validates each call against the command's schema
