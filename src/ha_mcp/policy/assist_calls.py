@@ -58,6 +58,14 @@ def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+class _Given(dict[str, Any]):
+    """The fields Core takes as given, of the ``sent`` ones."""
+
+    def __init__(self, given: dict[str, Any], sent: dict[str, Any]) -> None:
+        super().__init__(given)
+        self.sent = sent
+
+
 async def as_given(client: HomeAssistantClient, args: dict[str, Any]) -> dict[str, Any]:
     """``args`` without the fields Core takes as not given, such as a blank area,
     which would act on more than the call says. Raises as the tool itself does
@@ -68,4 +76,11 @@ async def as_given(client: HomeAssistantClient, args: dict[str, Any]) -> dict[st
     data = args.get("data")
     if not isinstance(data, dict) or not data:
         return args
-    return {**args, "data": (await ask_component(client, read=data))["given"]}
+    given = (await ask_component(client, read=data))["given"]
+    return {**args, "data": _Given(given, data)}
+
+
+def as_sent(args: dict[str, Any]) -> dict[str, Any]:
+    """The arguments of the call itself, before ``as_given``."""
+    data = args.get("data")
+    return {**args, "data": data.sent} if isinstance(data, _Given) else args

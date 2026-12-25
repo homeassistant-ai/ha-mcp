@@ -20,7 +20,7 @@ from ha_mcp.tools.tools_call_assist import CallAssistTools
 from ._command_faults import dropped_on, pooled_socket
 from ._switched_states import (
     Devices,
-    set_up_call_action,
+    set_up_assist,
     set_up_devices,
     set_up_exposed,
 )
@@ -30,9 +30,7 @@ from ._tool_errors import rejected_call_body
 @pytest.fixture(autouse=True)
 async def _assist(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tools_call_assist, "CONFIRMATION_TIMEOUT_S", 0.3)
-    await set_up_call_action(hass)
-    for domain in ("intent", "conversation"):
-        assert await async_setup_component(hass, domain, {})
+    await set_up_assist(hass)
 
 
 @pytest.fixture

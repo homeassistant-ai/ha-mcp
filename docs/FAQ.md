@@ -1139,11 +1139,12 @@ slip past a policy that already watches that tool.
 `ha_call_assist` takes an entity ID, but also a friendly name, an area, a floor
 or no target, which reach entities the call does not name. Under a require-approval
 list a rule on one entity (`args.data.name`) also holds those calls, and under
-an allow list it never approves them. The same goes for a rule on a field sent
-blank, which Home Assistant takes as not given, and for a rule on
+an allow list it never approves them. The same goes for a rule on
 `args.data.domain` when the call gives no domain. A call that names an entity ID
-has the domain of that ID. A rule on `args.data.area` or `args.data.floor` sees
-only what the call sends.
+has the domain of that ID. A field sent blank counts as not given, as Home
+Assistant takes it. A rule on `args.data.area` or `args.data.floor` therefore
+judges only an area or floor the call gives: `area` equals `Hall` does not hold a
+call that reaches the hall with a blank area, or with none.
 
 ### Getting notified when a tool call is waiting for approval
 

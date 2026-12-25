@@ -7,7 +7,13 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
-from .assist_calls import ASSIST_TOOL, VIEWED_ARGUMENT, assist_call_view, reaches_unseen
+from .assist_calls import (
+    ASSIST_TOOL,
+    VIEWED_ARGUMENT,
+    as_sent,
+    assist_call_view,
+    reaches_unseen,
+)
 from .model import Policy, Predicate, Rule
 from .service_calls import (
     SERVICE_TOOL,
@@ -399,10 +405,10 @@ def match_rule(
     if tool_name == ASSIST_TOOL:
         return _match_viewed_rule(
             rule,
-            args,
+            as_sent(args),
             assist_call_view(args),
             strict=strict,
-            whole=("args", "args.data"),
+            whole=([], ["data"]),
         )
     captured = _with_captured_entities(tool_name, args)
     if captured is args:
@@ -426,18 +432,18 @@ def _match_viewed_rule(
     view: dict[str, Any],
     *,
     strict: bool,
-    whole: tuple[str, ...] = ("args",),
+    whole: tuple[list[str], ...] = ([],),
 ) -> bool:
     """``match_rule`` for a call that acts on more than ``args`` name, judged by
     its ``view``: a value the gate cannot see gates the call, and never approves
-    it (``strict``). The objects at ``whole`` are compared as the caller sent
-    them, without what the view adds."""
+    it (``strict``). The objects at the paths in ``whole`` are compared as the
+    caller sent them, without what the view adds."""
 
     def holds(predicate: Predicate) -> bool:
-        judged = args if predicate.path == "args" else view
-        compared = args if predicate.path in whole else view
-        # What stands on the way to the path can hide all it would read.
         steps = _arg_segments(predicate.path)
+        judged = view if steps else args
+        compared = args if steps in whole else view
+        # What stands on the way to the path can hide all it would read.
         unseen = holds_unseen(iter_path_values(judged, predicate.path)) or any(
             hides_what_it_holds(value)
             for end in range(1, len(steps))

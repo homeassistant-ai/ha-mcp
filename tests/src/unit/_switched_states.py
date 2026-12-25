@@ -488,6 +488,12 @@ async def set_up_call_action(hass: HomeAssistant) -> None:
         assert await async_setup_component(hass, domain, {})
 
 
+async def set_up_assist(hass: HomeAssistant) -> None:
+    await set_up_call_action(hass)
+    for domain in ("intent", "conversation"):
+        assert await async_setup_component(hass, domain, {})
+
+
 def recording_service(
     hass: HomeAssistant, domain: str, service: str
 ) -> list[ServiceCall]:

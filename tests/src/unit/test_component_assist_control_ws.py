@@ -33,7 +33,7 @@ from ._switched_states import (
     RANG,
     SECOND_PHASE_S,
     Devices,
-    set_up_call_action,
+    set_up_assist,
     set_up_devices,
     set_up_ringing_automation,
 )
@@ -80,9 +80,7 @@ def _acted_on(reply: dict[str, Any]) -> list[str]:
 
 @pytest.fixture(autouse=True)
 async def _assist(hass: HomeAssistant) -> None:
-    await set_up_call_action(hass)
-    for domain in ("intent", "conversation"):
-        assert await async_setup_component(hass, domain, {})
+    await set_up_assist(hass)
 
 
 @pytest.fixture

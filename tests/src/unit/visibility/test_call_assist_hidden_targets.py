@@ -16,7 +16,7 @@ from ha_mcp.visibility.model import VisibilityConfig
 
 from .._switched_states import (
     Devices,
-    set_up_call_action,
+    set_up_assist,
     set_up_devices,
     set_up_exposed,
 )
@@ -26,9 +26,8 @@ from ._visibility_core import enforce_hiding
 
 @pytest.fixture(autouse=True)
 async def _assist(hass: HomeAssistant) -> None:
-    await set_up_call_action(hass)
-    for domain in ("intent", "conversation", "config"):
-        assert await async_setup_component(hass, domain, {})
+    await set_up_assist(hass)
+    assert await async_setup_component(hass, "config", {})
 
 
 @pytest.fixture

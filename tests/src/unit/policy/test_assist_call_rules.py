@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -19,7 +18,7 @@ from ha_mcp.policy.approval_queue import ApprovalQueue
 from ha_mcp.policy.evaluator import evaluate, has_unseen_targets
 from ha_mcp.policy.model import Policy, Predicate, Rule
 
-from .._switched_states import set_up_call_action
+from .._switched_states import set_up_assist
 from ._middleware_core import gate
 
 TOOL = "ha_call_assist"
@@ -87,8 +86,9 @@ def test_a_rule_for_every_tool_that_names_the_lock_holds_here_too(
     assert _gated(args, rule, tool="*")
 
 
-def test_a_rule_on_the_whole_data_object_compares_it_as_sent() -> None:
-    whole = Predicate(path="args.data", op="eq", value={"name": LOCK})
+@pytest.mark.parametrize("path", ["args.data", "data"])
+def test_a_rule_on_the_whole_data_object_compares_it_as_sent(path: str) -> None:
+    whole = Predicate(path=path, op="eq", value={"name": LOCK})
     assert _gated(_unlock(name=LOCK), whole)
     assert _approved(_unlock(name=LOCK), whole)
     assert not _gated(_unlock(name="light.hall"), whole)
@@ -108,14 +108,13 @@ def test_an_empty_domain_list_names_no_domain() -> None:
     assert _gated(_unlock(area="Hall", domain=[]), lock)
 
 
-async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> None:
-    """Home Assistant takes it as not given, so the call reaches the locks too."""
-    await set_up_call_action(hass)
-    for domain in ("intent", "conversation"):
-        assert await async_setup_component(hass, domain, {})
+async def _run_under(
+    client: HomeAssistantClient, policy: Policy, *calls: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The ``data`` of the calls that ran without approval, and of those still
+    to be approved, as the approver is shown it."""
     ran: list[dict[str, Any]] = []
+    queue = ApprovalQueue()
     server = FastMCP("blank-field-test")
 
     @server.tool(name=TOOL, annotations={"readOnlyHint": False})
@@ -123,26 +122,53 @@ async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
         ran.append(data)
         return {"ran": True}
 
-    allowed = Rule(
+    server.add_middleware(gate(policy, queue, get_client=lambda: client))
+    async with Client(server) as mcp:
+        for data in calls:
+            await mcp.call_tool(TOOL, _unlock(**data), raise_on_error=False)
+    return ran, [entry.args["data"] for entry in queue.list_pending()]
+
+
+@pytest.fixture
+async def _assist(hass: HomeAssistant) -> None:
+    await set_up_assist(hass)
+
+
+@pytest.mark.usefixtures("_assist")
+async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Home Assistant takes it as not given, so the call reaches the locks too."""
+    locks = Rule(
         tool_name=TOOL,
-        when=[Predicate(path="args.data.domain", op="neq", value="lock")],
+        when=[Predicate(path="args.data.domain", op="eq", value="lock")],
     )
-    server.add_middleware(
-        gate(
-            Policy(rules=[allowed], rule_effect="allow"),
-            ApprovalQueue(),
-            get_client=lambda: component_core_client,
-        )
-    )
+    blank, fans = {"area": "Hall", "domain": " "}, {"area": "Hall", "domain": "fan"}
 
-    async with Client(server) as client:
-        for data in (
-            {"area": "Hall", "domain": " "},
-            {"area": "Hall", "domain": "fan"},
-        ):
-            await client.call_tool(TOOL, _unlock(**data), raise_on_error=False)
+    ran, _ = await _run_under(component_core_client, Policy(rules=[locks]), blank, fans)
 
-    assert ran == [{"area": "Hall", "domain": "fan"}]
+    assert ran == [fans]
+
+
+@pytest.mark.usefixtures("_assist")
+async def test_a_whole_object_is_compared_with_its_blank_fields(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    plain, blank = {"name": LOCK}, {"name": LOCK, "area": ""}
+
+    def rule(value: dict[str, Any]) -> list[Rule]:
+        return [
+            Rule(
+                tool_name=TOOL,
+                when=[Predicate(path="args.data", op="eq", value=value)],
+            )
+        ]
+
+    held = Policy(rules=rule(blank))
+    outcome = [plain], [blank]
+    assert await _run_under(component_core_client, held, plain, blank) == outcome
+    approved = Policy(rules=rule(plain), rule_effect="allow")
+    assert await _run_under(component_core_client, approved, plain, blank) == outcome
 
 
 def test_a_rule_on_the_domain_holds_a_call_that_does_not_give_it() -> None:
