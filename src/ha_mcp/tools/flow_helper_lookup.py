@@ -137,7 +137,7 @@ def raise_unregistered_entity_error(
                     "file, and reload that integration."
                 ),
                 *(
-                    [f"ha_set_zone(zone_id='{HOME_ZONE}') changes it."]
+                    [f"ha_set_zone(zone_id='{HOME_ZONE}') with new values edits it."]
                     if entity_id == HOME_ZONE
                     else []
                 ),
