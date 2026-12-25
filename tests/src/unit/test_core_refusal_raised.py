@@ -22,6 +22,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.exceptions import (
+    HomeAssistantAuthError,
     HomeAssistantCommandError,
 )
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -255,6 +256,21 @@ async def test_read_or_warn_returns_the_answer_without_a_warning(
     )
 
     assert answer == []
+    assert warnings == []
+
+
+async def test_read_or_warn_raises_a_token_core_rejects_on_the_read_itself(
+    core_client: HomeAssistantClient,
+) -> None:
+    """A warning would let every further read send the rejected token again."""
+    client = HomeAssistantClient(core_client.base_url, "not-a-token")
+    warnings: list[str] = []
+    try:
+        with pytest.raises(HomeAssistantAuthError):
+            await read_or_warn(client.get_config(), None, warnings, "system_info")
+    finally:
+        await client.close()
+
     assert warnings == []
 
 
