@@ -132,6 +132,11 @@ class JsRuntime:
             getattr(self.engine, method), *args
         ).result()
 
+    @property
+    def memory(self) -> int:
+        """The bytes this runtime uses."""
+        return int(self._context_call("memory").get("memory_used_size", 0))
+
     def _module(self, source: str) -> int:
         """Evaluate an ES module; the number ``_module_outcome`` reads its
         outcome by. Its evaluation promise stays a JS value on the runtime's

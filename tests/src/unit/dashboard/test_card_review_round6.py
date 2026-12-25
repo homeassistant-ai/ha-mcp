@@ -295,7 +295,7 @@ def test_synchronous_editor_form_does_not_drain_unrelated_timers(
             "throw new TypeError('entity must be a string')", "TypeError", id="thrown"
         ),
         pytest.param("c.entities.map(x => x)", "TypeError", id="not a function"),
-        pytest.param("this.attachInternals()", "TypeError", id="browser api"),
+        pytest.param("this.animate()", "TypeError", id="browser api"),
         pytest.param("new BroadcastChannel('x')", "ReferenceError", id="missing api"),
     ],
 )

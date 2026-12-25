@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -34,6 +35,7 @@ from .._card_definitions_core import (
     counted_full_collections,
     dcw,
     describe_mod,
+    frontend_strings,
     not_in_the_editor,
     real_definitions,
 )
@@ -50,13 +52,19 @@ __all__ = ["cc", "cd", "dcw", "describe_mod"]
 _PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
 # A card type no frontend registers.
 _NO_SUCH_CARD = "no-such-card"
-# Built-in cards whose editor has no form.
-_CARDS_WITHOUT_A_FORM = (
-    "vertical-stack",
-    "horizontal-stack",
-    "entity-filter",
-    "shopping-list",
-)
+# Built-in cards whose editor shows no form: it edits conditions and child cards.
+_CARDS_WITHOUT_A_FORM = ("conditional", "entity-filter")
+_GENERIC = "ui.panel.lovelace.editor.card.generic."
+
+
+@pytest.fixture
+async def picker_states(hass: HomeAssistant) -> dict[str, Any]:
+    """What the card picker makes new cards from, as the frontend's
+    ``hass.states`` holds Core's states."""
+    hass.states.async_set("light.bed", "on")
+    hass.states.async_set("sensor.temperature", "21", {"unit_of_measurement": "°C"})
+    hass.states.async_set("weather.home", "sunny")
+    return cd.frontend_states(hass.states.async_all())
 
 
 def _paths(warnings: list[str]) -> list[str]:
@@ -268,21 +276,23 @@ def _has_form_field(fields: list[Any]) -> bool:
     )
 
 
-def test_every_card_editor_form_is_read(definitions: cd.CardDefinitions) -> None:
-    """A card whose editor form the index cannot read is described from its
-    stored struct alone, without the selectors that say what each option
-    takes. Frontend builds move forms between bundling shapes, and each move
-    dropped whole card families at once (#3212)."""
-    unread = {
-        card["type"]
+def test_every_card_editor_form_is_read(
+    definitions: cd.CardDefinitions, picker_states: dict[str, Any]
+) -> None:
+    """Every card the picker lists is described by the fields its own editor
+    shows for a new card, and by the keys that editor takes. Frontend builds
+    move forms between bundling shapes, and each move dropped whole card
+    families at once (#3212)."""
+    described = {
+        card["type"]: definitions.describe(card["type"], picker_states) or {}
         for card in definitions.card_types()
-        if not _has_form_field(
-            (definitions.describe(card["type"]) or {}).get("fields") or []
-        )
     }
 
-    # The conditional card's editor edits its child card instead of a form.
-    assert unread <= {*_CARDS_WITHOUT_A_FORM, "conditional"}
+    unread = {t for t, d in described.items() if not _has_form_field(d["fields"] or [])}
+    assert unread == set(_CARDS_WITHOUT_A_FORM)
+    assert not {t: d["warnings"] for t, d in described.items() if "warnings" in d}
+    # The entity filter's editor is neither an element nor a form of the card's.
+    assert {t for t, d in described.items() if "options" not in d} == {"entity-filter"}
 
 
 @pytest.mark.parametrize("card_type", _CARDS_WITHOUT_A_FORM)
@@ -292,72 +302,100 @@ def test_a_card_without_an_editor_form_lists_no_fields_and_claims_no_coverage(
     assert_described_without_a_form(definitions.describe(card_type))
 
 
-def test_every_option_a_form_lists_is_accepted_and_an_unlisted_one_is_flagged(
-    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
+def test_new_cards_do_not_add_up_in_the_editors_memory(
+    definitions: cd.CardDefinitions,
 ) -> None:
-    """A description that listed an editor-only option would have the caller write
-    a config the card rejects; the frontend's editor and the description agree
-    for every built-in card whose stored struct could be read."""
+    """The picker and editor page is kept for the process, and every card
+    described makes a new editor on it. The page's engine frees what is left
+    every few dozen cards, so the lowest level of one stretch is compared with
+    that of the next."""
+
+    def grown(page: Any) -> int:
+        used = []
+        for _ in range(120):
+            page.new_card("tile", {}, {})
+            used.append(page.memory)
+        return int(min(used[75:]) - min(used[30:75]))
+
+    assert definitions.editors(grown) < 8 * 1024 * 1024
+
+
+def test_an_editor_without_its_form_is_described_by_what_it_says_instead(
+    definitions: cd.CardDefinitions,
+) -> None:
+    """The weather card's editor of some frontends shows no form for a card
+    with no entity, and says why, once."""
+    described = definitions.describe("weather-forecast")
+
+    assert described is not None
+    assert described["new_card"] == {"type": "weather-forecast", "entity": ""}
+    if described["fields"]:
+        assert "warnings" not in described
+    else:
+        [warning] = described["warnings"]
+        assert "attributes" in warning
+
+
+def test_every_option_listed_is_accepted_and_an_unlisted_one_is_flagged(
+    definitions: cd.CardDefinitions,
+    page_cards: cc.CustomCards,
+    picker_states: dict[str, Any],
+) -> None:
+    """A description that listed an option the card's editor does not take would
+    have the caller write a config that editor rejects. A form's own field is
+    not always one: the alert card's form has fields its editor stores under
+    other keys."""
     described = {
-        card["type"]: definitions.describe(card["type"])
+        card["type"]: definitions.describe(card["type"], picker_states) or {}
         for card in definitions.card_types()
     }
     options = {
-        card_type: dict.fromkeys(_option_names(d["fields"]))
+        card_type: dict.fromkeys(d["options"])
         for card_type, d in described.items()
-        if d is not None and d.get("field_coverage") == "partial"
+        if "options" in d
     }
     # One page loads every card type; each check below reuses it.
     definitions.validate(_views(*({"type": t} for t in options)), page_cards)
 
     for card_type, names in options.items():
-        listed = definitions.validate(_views({"type": card_type, **names}), page_cards)
-        unlisted = definitions.validate(
-            _views({"type": card_type, "unlisted": 1}), page_cards
-        )
+        listed = definitions.validate(_views({**names, "type": card_type}), page_cards)
         assert not [
             w for w in listed if any(not_in_the_editor(n) in w for n in names)
         ], card_type
+    for card_type in ("tile", "entity", "area", "map"):
+        unlisted = definitions.validate(
+            _views({"type": card_type, "unlisted": 1}), page_cards
+        )
         assert (
             f"views[0].cards[0] ({card_type}): {not_in_the_editor('unlisted')}"
             in unlisted
         ), card_type
-    assert {"tile", "entity", "area", "map"} <= set(options)
 
 
-def test_describe_lists_the_stored_options_the_form_lacks_once(
+def test_a_new_card_is_the_card_pickers_and_its_options_the_editors(
     definitions: cd.CardDefinitions,
+    picker_states: dict[str, Any],
 ) -> None:
-    described = definitions.describe("tile")
+    described = definitions.describe("tile", picker_states)
 
     assert described is not None
-    names = [field["name"] for field in described["fields"]]
-    assert len(names) == len(set(names))
-    assert {"vertical", "features"} <= set(names)
-    vertical = next(f for f in described["fields"] if f["name"] == "vertical")
-    assert vertical["type"] == "boolean"
+    assert described["new_card"] == {"type": "tile", "entity": "light.bed"}
+    # Options the editor takes outside its forms are listed too.
+    assert {"entity", "vertical", "features"} <= set(described["options"])
+    entity = next(f for f in described["fields"] if f["name"] == "entity")
+    assert entity["label"] == frontend_strings()[f"{_GENERIC}entity"]
 
 
-@pytest.mark.parametrize("card_type", ["entities", "glance"])
-def test_a_form_kept_in_a_module_constant_is_found(
-    definitions: cd.CardDefinitions, card_type: str
-) -> None:
-    """These cards' editors hand their form to ``ha-form`` as a constant, not
-    from a memoized function."""
-    described = definitions.describe(card_type)
-
-    assert described is not None
-    assert "title" in [field["name"] for field in described["fields"]]
-
-
-def test_a_threshold_group_the_form_nests_keeps_its_fields(
+def test_a_group_the_form_nests_keeps_its_fields(
     definitions: cd.CardDefinitions,
+    picker_states: dict[str, Any],
 ) -> None:
-    described = definitions.describe("gauge")
+    described = definitions.describe("gauge", picker_states)
 
     assert described is not None
-    severity = next(f for f in described["fields"] if f["name"] == "severity")
-    assert [f["name"] for f in severity["schema"]] == ["green", "yellow", "red"]
+    groups = [f for f in described["fields"] if isinstance(f.get("schema"), list)]
+    assert groups
+    assert all(_has_form_field(group["schema"]) for group in groups)
 
 
 def test_a_form_that_needs_selected_options_still_describes(
@@ -439,6 +477,30 @@ async def test_describe_returns_the_editor_form_as_the_frontend_defines_it(
     described = definitions.describe("tile")
     assert described is not None
     assert result == {"success": True, **described}
+
+
+async def test_describe_makes_the_new_card_from_what_the_instance_has(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    area_registry: ar.AreaRegistry,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The card picker fills a new card from the entities, the areas and its own
+    texts: a description made without them is not the picker's."""
+    hass.states.async_set("light.bed", "on")
+    kitchen = area_registry.async_create("Kitchen")
+
+    described = {
+        card_type: await describe_mod.describe_card_response(
+            component_core_client, card_type
+        )
+        for card_type in ("tile", "area", "heading")
+    }
+
+    assert described["tile"]["new_card"] == {"type": "tile", "entity": "light.bed"}
+    assert described["area"]["new_card"]["area"] == kitchen.id
+    assert described["heading"]["new_card"]["heading"]
+    assert not [d["warnings"] for d in described.values() if "warnings" in d]
 
 
 async def test_describe_unknown_card_type_lists_the_real_ones(

@@ -26,14 +26,16 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
 from .card_runtime import JsRuntime
 from .custom_cards import DOM_JS, MAX_SOURCE_BYTES
-from .frontend_build import _ENGINE_JS
+from .frontend_build import ENGINE_JS
 
 if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _LOGGER = logging.getLogger(__name__)
 
-PAGE_MEMORY = 128 * 1024 * 1024
+# A page's cards and what its shown editors leave behind, which the engine
+# collects at one and a half times what is in use.
+PAGE_MEMORY = 192 * 1024 * 1024
 # Set before the first resource file loads, so every call from then on runs
 # under it. Only the frontend's own modules load without it: they read chunks
 # from Python, which QuickJS refuses under a time limit.
@@ -73,11 +75,13 @@ _SOURCES = {
 
 _PAGE_JS = (
     DOM_JS
-    + _ENGINE_JS
+    + ENGINE_JS
     + r"""
 var __root = null, __create = null, __classOf = null, __errors = [];
-var __hass = null, __editor = null, __thrown = [];
+var __hass = null, __editor = null, __editing = null, __thrown = [];
 var __preloaded = {}, __typed = null;
+// What each element was configured with, and the configs an element was built for.
+var __configs = new WeakMap(), __built = new WeakSet();
 function __customTag(type) {
   return typeof type === 'string' && type.indexOf('custom:') === 0 ? type.slice(7) : null;
 }
@@ -90,6 +94,8 @@ function __watch(c) {
   if (p && typeof p.setConfig === 'function' && !p.setConfig.__watched) {
     var set = p.setConfig;
     p.setConfig = function () {
+      var config = arguments[0];
+      if (config && typeof config === 'object') { __configs.set(this, config); __built.add(config); }
       try { return set.apply(this, arguments); } catch (e) { __thrown.push(e); throw e; }
     };
     p.setConfig.__watched = true;
@@ -104,15 +110,119 @@ function __watch(c) {
     };
     c.getConfigElement.__watched = true;
   }
+  // The card API's other editor: an object whose assertConfig takes the config.
+  if (typeof c.getConfigEditor === 'function' && !c.getConfigEditor.__watched) {
+    var editorOf = c.getConfigEditor;
+    c.getConfigEditor = function () {
+      return Promise.resolve(editorOf.apply(this, arguments)).then(function (editor) {
+        var check = editor && editor.assertConfig;
+        if (typeof check !== 'function' || check.__watched) return editor;
+        editor.assertConfig = function () {
+          var config = arguments[0];
+          if (config && typeof config === 'object') __built.add(config);
+          try { return check.apply(this, arguments); } catch (e) { __thrown.push(e); throw e; }
+        };
+        editor.assertConfig.__watched = true;
+        return editor;
+      }, function (e) { __thrown.push(e); throw e; });
+    };
+    c.getConfigEditor.__watched = true;
+  }
+}
+// The app answers an element that asks for one of hass's fields by context,
+// when no element around it did: the card editor reads its localize so.
+function __answerContexts() {
+  var proto = Object.getPrototypeOf(document.createElement('div'));
+  while (!Object.prototype.hasOwnProperty.call(proto, 'dispatchEvent')) proto = Object.getPrototypeOf(proto);
+  var dispatch = proto.dispatchEvent;
+  proto.dispatchEvent = function (event) {
+    if (!event || event.type !== 'context-request' || !__hass) return dispatch.call(this, event);
+    var answered = false, callback = event.callback;
+    event.callback = function () { answered = true; return callback.apply(this, arguments); };
+    var result = dispatch.call(this, event), name = String(event.context);
+    // A context is one of hass's fields, or a group of them (hassApi, ...).
+    if (!answered && name in __hass) callback(__hass[name], function () {});
+    else if (!answered && name.indexOf('hass') === 0) callback(__hass, function () {});
+    return result;
+  };
+}
+// What the frontend needs of a browser and the shared DOM does not have.
+function __asBrowser() {
+  globalThis.location = Object.assign(new URL('http://localhost/'),
+    { assign: function () {}, replace: function () {}, reload: function () {} });
+  // Elements take the ids of their parts from it; nothing here is a secret.
+  if (!globalThis.crypto) globalThis.crypto = {
+    getRandomValues: function (array) {
+      for (var i = 0; i < array.length; i++) array[i] = Math.floor(Math.random() * 4294967296);
+      return array;
+    },
+    randomUUID: function () {
+      return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () {
+        return Math.floor(Math.random() * 16).toString(16); });
+    },
+  };
+  // Elements end their listeners and requests with one.
+  if (!globalThis.AbortController) globalThis.AbortController = function () {
+    var listeners = [];
+    var signal = this.signal = { aborted: false, reason: undefined,
+      addEventListener: function (type, run) { listeners.push(run); },
+      removeEventListener: function (type, run) {
+        listeners = listeners.filter(function (kept) { return kept !== run; }); },
+      throwIfAborted: function () { if (signal.aborted) throw signal.reason; } };
+    this.abort = function (reason) {
+      if (signal.aborted) return;
+      signal.aborted = true; signal.reason = reason;
+      listeners.slice().forEach(function (run) { run({ type: 'abort', target: signal }); });
+    };
+  };
+  // Form elements report through it; there is no form here.
+  HTMLElement.prototype.attachInternals = function () {
+    var valid = function () { return true; };
+    return { states: new Set(), form: null, labels: [], willValidate: true, validity: { valid: true },
+      validationMessage: '', setFormValue: function () {}, setValidity: function () {},
+      checkValidity: valid, reportValidity: valid, shadowRoot: this.shadowRoot };
+  };
+  // A browser reads '<?' as a comment, and Lit marks a template's children with
+  // it; linkedom drops it.
+  (function () {
+    var proto = Object.getPrototypeOf(document.createElement('template')), found;
+    while (proto && !(found = Object.getOwnPropertyDescriptor(proto, 'innerHTML'))) proto = Object.getPrototypeOf(proto);
+    Object.defineProperty(proto, 'innerHTML', { configurable: true, enumerable: found.enumerable, get: found.get,
+      set: function (html) { found.set.call(this, String(html).replace(/<(\?[^>]*)>/g, '<!--$1-->')); } });
+  })();
+  // Lit moves one walker from template to template; linkedom's keeps its place.
+  document.createTreeWalker = function (root, show) {
+    var mask = show === undefined ? 0xFFFFFFFF : show;
+    return { root: root, whatToShow: mask, currentNode: root, nextNode: function () {
+      var node = this.currentNode;
+      for (;;) {
+        var next = node.firstChild;
+        while (!next) {
+          if (node === this.root) return null;
+          next = node.nextSibling;
+          if (!next) { node = node.parentNode; if (!node) return null; }
+        }
+        node = next;
+        if ((mask >>> (node.nodeType - 1)) & 1) return (this.currentNode = node);
+      }
+    } };
+  };
 }
 function __computeLocalize(module, language, strings) {
+  // The module's one export that answers with a promise.
   var exported = req(String(module));
-  var compute = Object.keys(exported).map(function (k) { return exported[k]; }).filter(
-    function (f) { return typeof f === 'function' && String(f).indexOf('_localizationCache') >= 0; })[0];
-  return compute(document.createElement('div'), language, { [language]: strings });
+  var found = Object.keys(exported).map(function (k) { return exported[k]; }).filter(function (f) {
+    try {
+      var answer = typeof f === 'function' && f(document.createElement('div'), 'en', { en: {} });
+      return !!answer && typeof answer.then === 'function';
+    } catch (e) { return false; }
+  });
+  if (found.length !== 1) throw new Error(found.length + ' localize functions in the frontend');
+  return found[0](document.createElement('div'), language, { [language]: strings });
 }
 function __errorCard(el, thrown, defined) {
-  return { message: el._config ? String(el._config.message) : '',
+  var config = __configs.get(el);
+  return { message: config ? String(config.message) : '',
     exception: thrown ? String(thrown.name) : null, defined: defined };
 }
 function page(op, p) {
@@ -120,6 +230,10 @@ function page(op, p) {
     if (op === 'eval') { (0, eval)(p); return {}; }
     if (op === 'boot') {
       __bootDom();
+      __asBrowser();
+      __answerContexts();
+      // Modules import some bindings only under the app's runtime id.
+      req.j = p;
       var define = customElements.define;
       customElements.define = function (n, c, o) { __watch(c); return define(n, c, o); };
       // QuickJS has no Intl: the frontend installs its own polyfills onto it.
@@ -199,17 +313,17 @@ function page(op, p) {
         try { __classOf(t).then(null, function () {}); } catch (e) {}
         var editor = document.createElement('hui-card-element-editor');
         editor.hass = __hass;
-        editor.value = { type: t };
-        __preloaded[t] = editor;
+        __preloaded[t] = { type: t };
+        editor.value = __preloaded[t];
       });
       return {};
     }
     if (op === 'probe') {
-      var probe = __preloaded[p];
-      return { value: !!(probe && probe._configElement) };
+      return { value: !!__preloaded[p] && __built.has(__preloaded[p]) };
     }
     if (op === 'check') {
       __errors = [];
+      if (__editor) __editor.remove();
       var tag = __customTag(p.type);
       var el = __create(p);
       if (!el || el.localName !== 'hui-error-card') return { value: null };
@@ -235,21 +349,41 @@ function page(op, p) {
     if (op === 'edit') {
       // The card's visual editor, as the dashboard editor opens it.
       __thrown = [];
+      if (__editor) __editor.remove();
       __editor = document.createElement('hui-card-element-editor');
       __editor.hass = __hass;
       // As the edit dialog passes it: the dashboard's config.
       __editor.lovelace = __root.lovelace.config;
+      __editing = p;
       __editor.value = p;
+      // On the page, so that it shows its warnings and errors.
+      document.body.appendChild(__editor);
       return {};
     }
     if (op === 'edited') {
-      var e = __editor;
-      if (!e || e._loading) return { value: { pending: true, loaded: false } };
-      var shown = (e._warnings || []).concat(e._errors || []).map(String);
+      // The editor lists its errors and its warnings under one alert each. It
+      // has built the card's own editor once that was handed the config, and
+      // leaves its visual mode when there is none or the config does not fit.
+      var e = __editor, loaded = !!e && __built.has(__editing);
+      var pending = { value: { pending: true, loaded: false } };
+      if (!e || !e.shadowRoot || (!loaded && e.GUImode)) return pending;
+      var listed = function (type) {
+        var texts = [];
+        e.shadowRoot.querySelectorAll('ha-alert').forEach(function (alert) {
+          if (alert.getAttribute('alert-type') !== type) return;
+          alert.querySelectorAll('li').forEach(function (item) { texts.push(String(item.textContent)); });
+        });
+        return texts;
+      };
+      var warnings = listed('warning'), errors = listed('error');
+      // Not shown yet.
+      if ((e.hasWarning && !warnings.length) || (e.hasError && !errors.length)) return pending;
+      var shown = warnings.concat(errors);
       var cause = __thrown.filter(function (t) {
         return t && shown.indexOf(String(t.message)) >= 0; })[0];
-      return { value: { loaded: !!e._configElement,
-        warnings: e._warnings || [], errors: e._errors || [],
+      // Read: off the page again, which the next card is created on.
+      e.remove();
+      return { value: { loaded: loaded, warnings: warnings, errors: errors,
         exception: cause && cause.name ? [String(cause.name), String(cause.message)] : null } };
     }
     return { error: 'unknown op' };
@@ -333,15 +467,14 @@ class FrontendPage(JsRuntime):
         self._context_call("set_memory_limit", memory)
         self._context_call("add_callable", "__chunk", self.build._chunk_source)
         self._context_call("add_callable", "__static", self._static_file)
-        found = {
-            k: self.build.module_at(s) for k, s in {"intl": _INTL, **sources}.items()
-        }
+        wanted = {"intl": _INTL, **sources}
+        found = {k: self.build.module_at(s) for k, s in wanted.items()}
         modules = {k: v for k, v in found.items() if v is not None}
-        if missing := sorted(found.keys() - modules.keys()):
+        if missing := sorted(wanted[k] for k in found.keys() - modules.keys()):
             raise ValueError(f"the frontend build has no {', '.join(missing)} module")
         for step, payload in (
             ("eval", dom),
-            ("boot", None),
+            ("boot", self.build._runtime_id),
             ("require", modules["intl"]),
         ):
             self._run(step, payload)

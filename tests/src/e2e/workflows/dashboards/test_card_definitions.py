@@ -553,7 +553,7 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
 
 @pytest.mark.component_topology
 @pytest.mark.asyncio
-async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage(
+async def test_a_cards_options_include_those_its_subeditors_edit(
     mcp_client,
 ):
     if not component_surface_available():
@@ -580,8 +580,7 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         result = await mcp.call_tool_success(
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
-        assert names <= _stored_fields(result["fields"]).keys(), result
-        assert result["field_coverage"] == "partial"
+        assert names <= set(result["options"]), result
     for card_type in (
         "dialog-edit",
         "dialog-create",

@@ -255,6 +255,8 @@ class UpdateTools:
         else:
             result = page_listing(rows, page, include_skipped)
             available = available_ids(page)
+            # What Core refused the page, which lists the updates without it.
+            warnings += page.get("refused") or []
         await self._mark_server_app(rows, warnings, available)
         if any(supervisor_kind(row) for row in rows):
             try:

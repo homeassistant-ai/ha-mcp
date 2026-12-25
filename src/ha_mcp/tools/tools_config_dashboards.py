@@ -1513,9 +1513,9 @@ class DashboardConfigTools:
             Field(
                 description="Search: cards of this type, e.g. 'tile'; 'badge' selects "
                 "view badges instead (alone, it lists them all). With "
-                "describe=True: the type to describe; field_coverage 'partial' "
-                "means the card can take options beyond the listed fields; "
-                "'unfiltered', that the list may also hold editor-only values."
+                "describe=True: the type to describe; new_card is what the card "
+                "picker starts one with, options every key its editor takes; a "
+                "custom card's field_coverage 'partial' means it takes more."
             ),
         ] = None,
         heading: Annotated[

@@ -33,6 +33,11 @@ them fail.
   server builds or raises (``ToolError``, or ``HomeAssistantError`` and
   ``send_error`` in the component); text joined with ``+`` or ``%``, built with
   ``.format`` or picked by a condition counts too.
+- ``frontend-internals``: component code that depends on how the frontend is
+  written inside: a call that reads its minified source or runs an expression
+  cut from it (``FRONTEND_SOURCE_READS``), or JavaScript of ours that uses a
+  private ``._member``. Either breaks with the next frontend release. It is
+  keyed by the call, or by the private member.
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the
@@ -52,6 +57,7 @@ import ast
 import dataclasses
 import importlib
 import pkgutil
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
@@ -62,19 +68,26 @@ from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 _string: Callable[[ast.AST], str | None] = literal_text
 
 type Rule = Literal[
-    "core-value", "string-list", "refusal", "judged-read", "result-prose"
+    "core-value",
+    "string-list",
+    "refusal",
+    "judged-read",
+    "result-prose",
+    "frontend-internals",
 ]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
 JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
+FRONTEND_INTERNALS: Rule = "frontend-internals"
 RULES: tuple[Rule, ...] = (
     CORE_VALUE,
     STRING_LIST,
     REFUSAL,
     JUDGED_READ,
     RESULT_PROSE,
+    FRONTEND_INTERNALS,
 )
 
 # core-value is scanned across both production trees; the other rules cover
@@ -85,6 +98,17 @@ RESULT_TREES = (
     "src/ha_mcp/client/",
     "custom_components/ha_mcp_tools/",
 )
+
+COMPONENT_TREE = "custom_components/ha_mcp_tools/"
+# The FrontendBuild methods #2632 removed, which handed out the minified source
+# or ran a piece of it: a call by one of these names brings one back.
+FRONTEND_SOURCE_READS = frozenset(
+    {"module_body", "export_definitions", "export_where", "run_expression"}
+)
+_JAVASCRIPT = re.compile(r"\bfunction\b|=>|\bdocument\.|\bthis\\?\.")
+# A page's methods that run their text argument as JavaScript, marked or not.
+JAVASCRIPT_RUNNERS = frozenset({"load", "call", "_run"})
+_PRIVATE_MEMBER = re.compile(r"[\w$)\]]\\?\.(_[A-Za-z][\w$]*)")
 
 PROSE_KEYS = frozenset(
     {"error", "warning", "warnings", "hint", "hints", "message", "note", "notes"}
@@ -510,6 +534,7 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
+        self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
         # Per enclosing function: the names holding something it read, and the
@@ -677,7 +702,46 @@ class _Scanner(ast.NodeVisitor):
             if isinstance(call, ast.Call)
         )
 
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if isinstance(node.value, str) and id(node) not in self.docstrings:
+            self._javascript(node, node.value)
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
+        # Read as one text: a member may follow an inserted value.
+        parts = [v.value if isinstance(v, ast.Constant) else "x" for v in node.values]
+        self._javascript(node, "".join(map(str, parts)))
+        for value in node.values:
+            if isinstance(value, ast.FormattedValue):
+                self.visit(value.value)
+
+    def _javascript(self, node: ast.expr, text: str) -> None:
+        """The private members JavaScript of ours uses."""
+        if self.path.startswith(COMPONENT_TREE) and _JAVASCRIPT.search(text):
+            for name in sorted(set(_PRIVATE_MEMBER.findall(text))):
+                self._add(FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), node))
+
     def visit_Call(self, node: ast.Call) -> None:
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in FRONTEND_SOURCE_READS
+        ):
+            self._add(FRONTEND_INTERNALS, node)
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in JAVASCRIPT_RUNNERS
+        ):
+            for argument in node.args:
+                text = _string(argument) or ""
+                # A text with a mark of JavaScript is found as any other is.
+                names = (
+                    () if _JAVASCRIPT.search(text) else _PRIVATE_MEMBER.findall(text)
+                )
+                for name in sorted(set(names)):
+                    self._add(
+                        FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), argument)
+                    )
         if self.results:
             self._error_built(node)
             self._prose_call(node)
@@ -859,6 +923,11 @@ def scan(
     findings: list[Finding] = []
     for path, tree in trees.items():
         scanner = _Scanner(path, vocabularies)
+        scanner.docstrings = {
+            id(statement.value)
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.Expr)
+        }
         scanner.visit(tree)
         constants = _frozen_constants(tree, imported)
         findings.extend(

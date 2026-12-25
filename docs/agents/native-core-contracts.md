@@ -220,18 +220,35 @@ that happen to match statistic IDs into asserted references.
 
 ## Frontend-only rules
 
-Some rules and data exist only in the frontend's JavaScript. Read them from
-the installed build (`hass_frontend`) through the component's
-`frontend_build.py` instead of rewriting them in Python: find the webpack
-module by the path of its source file in the frontend repository
-(`FrontendBuild.module_at`, from the build's source maps), run that module's own
-factory so its exports keep their closures, and call the export on Core's data.
-The module's imports are resolved one export at a time, so browser-only
-dependencies never start. A build that lacks the module (an older frontend)
-answers that it lacks it. Frontend code that needs a DOM or `Intl` (a custom
-element, the message formatter `computeLocalize`) does not run in that engine
-but does run in the component: on the page `card_page.py` builds, which
-installs the frontend's own polyfills.
+Some rules and data exist only in the frontend's JavaScript. Take them from
+the installed build (`hass_frontend`) instead of rewriting them in Python, on
+the component's page host (`page_host.py`): a page with the frontend's own
+module runtime and polyfills, which loads a frontend page, dialog or module by
+the path of its source file in the frontend repository (from the build's
+source maps).
+
+Show the page or dialog a user would open, with Core's data. It asks Core
+through Core's own WebSocket commands, as the calling user, whatever the page
+asks while it is shown; once the caller acts on it (`__acting`), or for a page
+shown with `nothing_asked`, its requests are recorded, never sent. Read what it
+shows or hands its elements; click its button and take the command it would
+send. Where no page shows what the tool returns, call the module's own export
+on Core's data. A build shortens most export names and keeps a few: an export
+whose name the build keeps is used by that name, any other is the one that
+answers a sample as the rule does (`__export`), never one picked by its code.
+
+Use only what the frontend offers its own app: a module's named export, an
+element's public properties, events and Lit contexts, or what it renders. Never
+use a private `._member`, a regex or a snippet test on the minified source, or
+an expression cut out of it: those are handwritten copies of how the frontend is
+built inside, and the next release breaks them. Frontend 20261223.0 did: pages
+that took a `hass` property ask for contexts there, and `ha_search` failed
+outright. The `frontend-internals` rule of the native-contract check fails a new
+one. A tool whose page does not run answers from Core and says what is missing.
+
+A build that lacks the module (an older frontend) answers that it lacks it,
+and a page that changed so much that the read finds nothing answers that an
+HA-MCP update is needed; neither answers with a guess.
 
 ## Frontend and custom-card semantics
 

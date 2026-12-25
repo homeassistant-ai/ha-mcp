@@ -219,7 +219,7 @@ a group has a new copy, so it cannot accept one.
 `scripts/native_contract_ratchet.py` (in the commit hook and Fast Checks)
 fails a new or edited handwritten copy of a Home Assistant rule in
 `src/ha_mcp` or the component (#2632). `scripts/native_contract_scan.py` finds
-five kinds:
+six kinds:
 
 - `core-value`: a value from one of Core's vocabularies, read from the
   installed Core, compared with the key it is kept under; a Core key such as
@@ -245,6 +245,11 @@ five kinds:
   `send_error`). A hint or pointer beside Core's own answer is fine; prose is a
   copy when it hides or replaces that answer, or states Home Assistant
   behaviour that was not read from Home Assistant.
+- `frontend-internals`: component code tied to how the frontend is written
+  inside: JavaScript of ours with a private `._member`, or a call by the name
+  of one of the `FrontendBuild` methods #2632 removed, which read the minified
+  source or ran a piece of it (`module_body`, `export_where`,
+  `export_definitions`, `run_expression`).
 
 Copies in the frozen no-component routes are listed by file in
 `tests/src/unit/native_contract_baseline.json`, marked `frozen`. An entry

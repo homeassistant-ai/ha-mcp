@@ -290,6 +290,61 @@ def test_each_kind_of_copy_is_reported_under_its_rule(
     assert f"new {rule} " in _check(repo, base, capsys)
 
 
+_COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "X = 'function f(page) { return page._rows(); }'\n",
+        "X = f'{a}=>{b}._rows'\n",
+        "import re\nX = re.compile(r'const a=this\\._rows')\n",
+        "def f(page):\n    return page.load('__page.shadowRoot._rows')\n",
+        "def f(build):\n    return build.module_body('1')\n",
+        "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
+        "def f(build):\n    return build.export_definitions('1')\n",
+        "def f(build):\n    return build.run_expression('1', 'e=>e')\n",
+    ],
+    ids=[
+        "script",
+        "f-string",
+        "regex",
+        "unmarked-script",
+        "source",
+        "snippet",
+        "definitions",
+        "expression",
+    ],
+)
+def test_code_tied_to_the_frontends_inside_is_reported(
+    repo: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """The next frontend release breaks it, and only then would anyone see."""
+    base = _base(repo, {_COMPONENT: "X = 1\n"})
+    _write(repo, {_COMPONENT: source})
+
+    assert "new frontend-internals " in _check(repo, base, capsys)
+
+
+def test_the_frontends_public_side_is_not_reported(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Public members, our own names, a docstring and the server's private
+    attributes; the rule reads only the component."""
+    base = _base(repo, {_COMPONENT: "X = 1\n", TOOL: "X = 1\n"})
+    _write(
+        repo,
+        {
+            _COMPONENT: '"""The page => this._rows is private."""\n'
+            "X = 'function f(page) { page.hass = __hass; return page.rows; }'\n"
+            "def f(self, build):\n    return self._page, build.run_export('1', 'n')\n",
+            TOOL: "def f(build):\n    return build.module_body('1')\n",
+        },
+    )
+
+    assert _check(repo, base, capsys) == ""
+
+
 @pytest.mark.parametrize(
     "compare",
     [

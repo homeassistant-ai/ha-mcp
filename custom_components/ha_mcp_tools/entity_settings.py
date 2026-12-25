@@ -7,96 +7,52 @@ and no Core command lists the assistants. ``ha_mcp_tools/sensor_options`` has
 Core's own ``config__update_entity_settings`` tool check and write a sensor's options:
 ``config/entity_registry/update`` stores any option unchecked.
 ``ha_mcp_tools/ui_option_check`` checks those of the other domains, which that
-tool does not take: it opens the installed frontend's entity settings editor on a
-page, and the editor's selects say what the UI offers.
+tool does not take: the installed frontend's entity settings editor is shown on
+a page host (``page_host``), and its selects say what the UI offers.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import logging
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
 from . import card_definitions as cd
-from . import page_scripts
-from .card_page import PAGE_MEMORY, FrontendPage
 from .component_command import ComponentCommand
 from .core_tool import _raised, call_core_tool
 from .error_wording import unknown_entity
+from .page_host import CoreAnswers, HostedPage, core_answers
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from homeassistant.core import HomeAssistant
 
     from .frontend_build import FrontendBuild
 
-_LOGGER = logging.getLogger(__name__)
-
 _EDITOR = "src/panels/config/entities/entity-registry-settings-editor.ts"
+_SAVE = "config/entity_registry/update"
 _EDITOR_JS = r"""
-var __editor = null, __saved = null, __selects = [], __failed = null;
-function __openEditor(p) {
-  var key = function (k) { return k; };
-  var hass = { states: p.states, devices: p.devices, areas: p.areas, entities: {}, floors: {}, labels: {},
-    config: { components: [] }, language: 'en', locale: { language: 'en', number_format: 'language' },
-    localize: key, formatEntityName: key,
-    loadBackendTranslation: function () { return Promise.resolve(key); },
-    callWS: function (message) {
-      if (message.type === 'config/entity_registry/update') {
-        __saved = message;  // kept here, never sent
-        return new Promise(function () {});
-      }
-      var answer = JSON.parse(__core(JSON.stringify(message)));
-      return answer ? Promise.resolve(answer) : Promise.reject(new Error(message.type));
-    } };
-  var app = document.createElement('home-assistant');
-  document.body.appendChild(app);
-  __editor = document.createElement('entity-registry-settings-editor');
-  __editor.hass = hass;
-  // From frontend 20261223 the editor asks for its inputs instead: groups named
-  // hass..., each some of hass's fields, or one field by its name.
-  __editor.addEventListener('context-request', function (event) {
-    var name = String(event.context);
-    if (name in hass) event.callback(hass[name], function () {});
-    else if (name.indexOf('hass') === 0) event.callback(hass, function () {});
-  });
-  __editor.entry = p.entry;
-  app.attachShadow({ mode: 'open' }).appendChild(__editor);
-}
-// The template's elements with what it binds to them.
-function __bound(result, out) {
-  if (Array.isArray(result)) { result.forEach(function (r) { __bound(r, out); }); return out; }
-  if (!result || !result.strings || !result.values) return out;
-  var element = {};
-  result.strings.forEach(function (text, i) {
-    if (/<[a-z]/.test(text)) { element = {}; out.push(element); }
-    if (i >= result.values.length) return;
-    var name = text.match(/([.@?]?[A-Za-z-]+)=["']?$/);
-    if (name) element[name[1]] = result.values[i];
-    else __bound(result.values[i], out);
-  });
-  return out;
-}
-// Each select is set to a mark; the save message says which option holds it.
+var __selects = [], __failed = null;
+// Each select the editor shows is set to a mark, as picking an option does; the
+// save the editor then sends says which option holds each mark.
 function __save() {
-  __selects = __bound(__editor.render(), []).filter(function (e) {
-    return Array.isArray(e['.options']) && typeof e['@selected'] === 'function'; });
-  __selects.forEach(function (s, i) {
-    s['@selected'].call(__editor, { detail: { value: 'ha-mcp-' + i } }); });
-  __editor.updateEntry().catch(function (e) { __failed = String(e); });
+  __acting();
+  __selects = __all(__page.shadowRoot, 'ha-select').filter(function (select) {
+    return Array.isArray(select.options); });
+  __selects.forEach(function (select, i) {
+    select.dispatchEvent(new CustomEvent('selected', { detail: { value: 'ha-mcp-' + i } })); });
+  __page.updateEntry().catch(function (error) { __failed = String(error && error.message || error); });
 }
-function __offered() {
-  if (!__saved) throw new Error(__failed || 'the editor saved nothing');
-  var offered = {}, options = __saved.options || {};
+function __offered(save) {
+  var saved = __unsent.filter(function (message) { return message.type === save; })[0];
+  if (!saved) return { failed: __failed || 'the editor saved nothing' };
+  var offered = {}, options = saved.options || {};
   Object.keys(options).forEach(function (key) {
-    __selects.forEach(function (s, i) {
-      if (options[key] === 'ha-mcp-' + i) offered[key] = s['.options'].map(function (o) {
+    __selects.forEach(function (select, i) {
+      if (options[key] === 'ha-mcp-' + i) offered[key] = select.options.map(function (o) {
         return o && typeof o === 'object' ? o.value : o; }); }); });
-  return { domain: __saved.options_domain || null, offered: offered };
+  return { domain: saved.options_domain || null, offered: offered };
 }
 """
 
@@ -196,39 +152,29 @@ async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     return reply
 
 
-class _Answer:
-    """Stands for the connection a Core command answers on."""
-
-    result: Any = None
-
-    def send_result(self, _id: int, result: Any = None) -> None:
-        self.result = result
-
-
 def offered_by_ui(
-    build: FrontendBuild, data: dict[str, Any], core: Callable[[str], str]
+    build: FrontendBuild,
+    shown: dict[str, Any],
+    entry: dict[str, Any],
+    answers: CoreAnswers,
 ) -> dict[str, Any]:
     """``{domain, offered: {option: [values]}}``: the selects the entity settings
-    editor of ``build`` shows for ``data`` (``entry`` and, of what the browser
-    holds, its state, device and area); ``core`` answers what it asks Core."""
-    page = FrontendPage(build)
+    editor of ``build`` shows for ``entry``. ``shown`` is the ``hass`` it is given
+    (of what the browser holds, the entity's state, device and area); ``answers``
+    is asked what it asks Core."""
+    page = HostedPage(build, _EDITOR)
     try:
-        modules = page._start(
-            page_scripts.read_bundled(), {"editor": _EDITOR}, PAGE_MEMORY
-        )
-        page._context_call("add_callable", "__core", core)
-        page._run("eval", _EDITOR_JS)
-        page._run("require", modules["editor"])
-        page._settle_page()
-        for step, argument in (("__openEditor", data), ("__save", None)):
-            page._run("call", {"name": step, "argument": argument})
-            page._settle_page()
-        offered: dict[str, Any] = page._run(
-            "call", {"name": "__offered", "argument": None}
-        )
-        return offered
+        page.load(_EDITOR_JS)
+        page.show("entity-registry-settings-editor", shown, answers, entry=entry)
+        page.call("__save")
+        page.settle()
+        offered: dict[str, Any] = page.call("__offered", _SAVE)
+        refused = page.call("__refusals")
     finally:
         page.close()
+    if refused or "failed" in offered:
+        raise ValueError("; ".join(refused) or f"{_EDITOR}: {offered['failed']}")
+    return offered
 
 
 def _lock_says(
@@ -277,50 +223,36 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     if not given or entry is None or state is None or entry.domain != domain:
         return {"refusal": None, "checked": [], "save": save, "warning": None}
 
-    unread: list[Exception] = []
-
-    async def ask(message: dict[str, Any]) -> Any:
-        handler, _ = hass.data["websocket_api"][message["type"]]
-        answer = _Answer()
-        handler(hass, answer, {"id": 1, **message})
-        return answer.result
-
-    def core(sent: str) -> str:
-        message = json.loads(sent)
-        # The editor's own lists; it may read nothing else through this.
-        if not message["type"].endswith("convertible_units"):
-            return "null"
-        asked = asyncio.run_coroutine_threadsafe(ask(message), hass.loop)
-        try:
-            return json.dumps(asked.result(cd.CARD_WORK_SECONDS))
-        except Exception as err:
-            # QuickJS cannot carry it: the page gets no answer, the caller the error.
-            _LOGGER.warning("Core did not answer %s", sent, exc_info=True)
-            unread.append(err)
-            return "null"
-
     device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
     areas = {
         area.id: {"area_id": area.id, "name": area.name}
         for area_id in (entry.area_id, device and device.area_id)
         if area_id and (area := ar.async_get(hass).async_get_area(area_id))
     }
-    data = {
-        "entry": json.loads(json_bytes(entry.extended_dict)),
+    shown = {
         "states": {entry.entity_id: json.loads(state.as_dict_json)},
         "devices": {device.id: json.loads(json_bytes(device.dict_repr))}
         if device
         else {},
         "areas": areas,
+        "config": json.loads(json_bytes(hass.config.as_dict())),
+        "language": hass.config.language,
     }
+    answers = await core_answers(hass, msg["ha_mcp_context"])
     try:
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
             build = await cd.async_frontend_build(hass)
-            ui = await hass.async_add_executor_job(offered_by_ui, build, data, core)
+            ui = await hass.async_add_executor_job(
+                offered_by_ui,
+                build,
+                shown,
+                json.loads(json_bytes(entry.extended_dict)),
+                answers,
+            )
     except ValueError as err:
         raise HomeAssistantError(str(err)) from err
-    if unread:
-        raise HomeAssistantError(str(unread[0])) from unread[0]
+    finally:
+        answers.close()
     offered = ui["offered"] if ui["domain"] == domain else {}
     checked = [key for key in given if key in offered]
     read, warning = _lock_says(hass, msg)

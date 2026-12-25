@@ -164,6 +164,7 @@ async def do_search(  # noqa: PLR0915
             query_lower,
             sorted(candidates),
             _include_disabled(params),
+            params["ha_mcp_context"],
             deadline,
         )
         partial_reasons.extend(reasons)
@@ -330,7 +331,9 @@ async def _entities_passing_filters(
     if not filters:
         return candidates
     try:
-        kept = await filter_entities(hass, view, candidates, filters, deadline)
+        kept = await filter_entities(
+            hass, view, candidates, filters, params["ha_mcp_context"], deadline
+        )
     except TimeoutError:
         kept = []
         partial_reasons.append(

@@ -147,6 +147,8 @@ async def _add(
     received.clear()
     # Core's sensor settings tool belongs to its LLM API.
     assert await async_setup_component(hass, "llm", {})
+    # The entity settings page asks the frontend integration for its icons.
+    assert await async_setup_component(hass, "frontend", {})
     assert await async_setup_component(
         hass, "zone", {"zone": {"name": "Office", "latitude": 1, "longitude": 2}}
     )

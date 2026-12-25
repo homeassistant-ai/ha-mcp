@@ -7,10 +7,9 @@ config API also takes a whole ``platform`` stanza there and stores it under the
 scene's key. ``ha_mcp_tools/scene_ignored_domains`` returns the scene editor's ignored domains.
 
 The scene editor leaves entities of these domains out of a picked device's
-entities and out of its entity picker. The list exists only in the frontend
-(``SCENE_IGNORED_DOMAINS`` in ``src/data/scene.ts``), so it is read from the
-installed build: that file's module exports exactly one array, this one.
-Anything else refuses the command rather than guess.
+entities and out of its entity picker. The list exists only in the frontend, so
+the installed editor is shown for a new scene on a page host (``page_host``) and
+the domains are those it hands its entity picker to leave out.
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 from homeassistant.const import CONF_PLATFORM
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
+from homeassistant.exceptions import HomeAssistantError
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
@@ -28,32 +28,53 @@ from .core_tool import call_core_tool
 from .frontend_build import unreadable
 from .helper_collections import _INVALID_ERRORS
 from .loaded_config import _redacted, _secret_values, yaml_files
+from .page_host import HostedPage, nothing_asked
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .frontend_build import FrontendBuild
 
-_SOURCE = "src/data/scene.ts"
+_SOURCE = "src/panels/config/scene/ha-scene-editor.ts"
 
 
-def read_ignored_domains(build: FrontendBuild) -> list[str]:
-    """``SCENE_IGNORED_DOMAINS`` of ``build``: the one array the module of its
-    source file exports."""
-    module_id = build.module_at(_SOURCE)
-    name = module_id and build.export_where(module_id, lambda d: d.startswith("["))
-    if not module_id or not name:
+def read_ignored_domains(
+    build: FrontendBuild, shown: dict[str, Any] | None = None
+) -> list[str]:
+    """The domains the scene editor of ``build`` has its entity picker leave out;
+    ``shown`` is the ``hass`` the editor is given."""
+    hass = shown or {"states": {}, "config": {"components": []}, "language": "en"}
+    page = HostedPage(build, _SOURCE)
+    try:
+        route = {"prefix": "/config/scene", "path": "/edit/new"}
+        page.show("ha-scene-editor", hass, nothing_asked, scenes=[], route=route)
+        try:
+            domains = page.handed("ha-entity-picker", "excludeDomains")
+        except ValueError as err:
+            raise unreadable(_SOURCE, err) from err
+    finally:
+        page.close()
+    if not isinstance(domains, list) or not domains:
         raise unreadable(_SOURCE)
-    domains: list[str] = build.run_export(module_id, name)
     return domains
 
 
 async def _scene_ignored_domains(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-        build = await cd.async_frontend_build(hass)
-        domains = await hass.async_add_executor_job(read_ignored_domains, build)
+    shown = {
+        "states": {},
+        "config": hass.config.as_dict(),
+        "language": hass.config.language,
+    }
+    try:
+        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
+            build = await cd.async_frontend_build(hass)
+            domains = await hass.async_add_executor_job(
+                read_ignored_domains, build, shown
+            )
+    except ValueError as err:
+        raise HomeAssistantError(str(err)) from err
     return {"domains": domains}
 
 

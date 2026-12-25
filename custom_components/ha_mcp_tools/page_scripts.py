@@ -37,6 +37,9 @@ LINKEDOM = Script("linkedom", "linkedom", "package/worker.js")
 SCRIPTS = (CORE_JS, LINKEDOM)
 
 
+_BUILD = 2
+
+
 def bundled(script: Script) -> Path:
     return BUNDLE / f"{script.name}.js"
 
@@ -47,8 +50,9 @@ def read_bundled() -> str:
 
 
 def header(script: Script, version: str, integrity: str) -> str:
-    """The first line of ``bundle/<name>.js``: the release it was made from."""
-    return f"// {script.package} {version} {integrity}\n"
+    """The first line of ``bundle/<name>.js``: the release it was made from, and
+    how. Raise ``_BUILD`` when a script is made another way."""
+    return f"// {script.package} {version} {integrity} build {_BUILD}\n"
 
 
 def build(script: Script, tarball: bytes, version: str, integrity: str) -> str:
@@ -70,8 +74,48 @@ def build(script: Script, tarball: bytes, version: str, integrity: str) -> str:
     return header(script, version, integrity) + source
 
 
+# How linkedom tells the elements of a tree that they entered or left the page.
+_WALK = re.compile(
+    r"    if \(shadowRoots\.has\(element\)\)\n"
+    r"      element = shadowRoots\.get\(element\)\.shadowRoot;\n"
+    r"    let \{\[NEXT\]: next, \[END\]: end\} = element;\n"
+    r"    while \(next !== end\) \{\n"
+    r"      if \(next\.nodeType === ELEMENT_NODE\)\n"
+    r"        (trigger\w+)\(next\);\n"
+    r"      next = next\[NEXT\];\n"
+    r"    \}\n"
+)
+
+
+def _walk_every_level(source: str) -> str:
+    """linkedom walks only the shadow root of an element that has one; the
+    element's own children, and the shadow roots further in, enter and leave the
+    page with it, too."""
+    source, walks = _WALK.subn(
+        r"    const walk = tree => {\n"
+        r"      let {[NEXT]: next, [END]: end} = tree;\n"
+        r"      while (next !== end) {\n"
+        r"        if (next.nodeType === ELEMENT_NODE) {\n"
+        r"          \1(next);\n"
+        r"          if (shadowRoots.has(next))\n"
+        r"            walk(shadowRoots.get(next).shadowRoot);\n"
+        r"        }\n"
+        r"        next = next[NEXT];\n"
+        r"      }\n"
+        r"    };\n"
+        r"    if (shadowRoots.has(element))\n"
+        r"      walk(shadowRoots.get(element).shadowRoot);\n"
+        r"    walk(element);\n",
+        source,
+    )
+    if walks != 2:
+        raise ValueError("linkedom worker.js changed shape")
+    return source
+
+
 def dom_from_worker(source: str) -> str:
     """linkedom's ``worker.js`` made a plain script that sets ``__linkedom``."""
+    source = _walk_every_level(source)
     source = re.sub(r"^export const ", "const ", source, flags=re.MULTILINE)
     block = re.search(r"^export \{([^}]*)\};?\s*$", source, flags=re.MULTILINE)
     if block is None:

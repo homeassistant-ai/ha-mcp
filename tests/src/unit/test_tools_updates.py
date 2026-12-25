@@ -799,6 +799,8 @@ class TestReleaseChannel:
 
         assert any(row["platform"] == "hassio" for row in result["updates"])
         assert "channel" not in result
+        # The Updates page asks Supervisor the same and lists without it.
+        assert "supervisor/api: Supervisor is starting up" in result["warnings"]
         [warning] = [w for w in result["warnings"] if "channel" in w]
         assert warning.startswith("Supervisor's release channel could not be read (")
         assert "Supervisor is starting up" in warning

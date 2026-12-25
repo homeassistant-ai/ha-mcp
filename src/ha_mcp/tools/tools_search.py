@@ -702,9 +702,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         for each Home dashboard summary that has entity filters, the count and
         entity_ids of the entities the dashboard selects, whatever their state
         (the summary card counts only some states), and a statistics repair
-        carries statistics_issue, the frontend's strings, each an ICU message
-        ("text") with the "values" for its placeholders, if any, and its fixes,
-        each an ha_manage_logs call.
+        carries statistics_issue, what the frontend's dialog for it says, and
+        its fixes, each an ha_manage_logs call.
 
         Do not use this tool to inspect a known entity or a narrow set of entities.
         Use ha_get_state for one entity, ha_get_entity for registry metadata, or
