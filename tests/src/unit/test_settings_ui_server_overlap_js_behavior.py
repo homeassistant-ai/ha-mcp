@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ._settings_ui_server_rows import _LOST, _SERVER, _run
+from ._settings_ui_server_rows import LOST, SERVER, _run
 
 _UNREAD = "extra = {warnings: ['start values']};"
 
@@ -15,12 +15,12 @@ def test_a_save_on_another_tab_outlasts_the_check_after_a_lost_one(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         const online = window.fetch;
         window.fetch = globalThis.fetch = async () => {{
           window.fetch = globalThis.fetch = online;
           slow = 40;
-          {_LOST}
+          {LOST}
         }};
         flag('read_only_mode').click();
         await wait(10);
@@ -36,7 +36,7 @@ def test_a_read_asked_for_before_a_save_does_not_undo_it(settings_script: str) -
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         slow = 40;
         const read = loadPolicyState();
         await wait(5);
@@ -54,7 +54,7 @@ def test_an_older_read_does_not_undo_what_a_newer_one_showed(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         held.enable_beta_features.value = false;
         held.enable_code_mode.value = false;
         await redraw();
@@ -101,7 +101,7 @@ def test_the_page_keeps_the_newest_answer_about_the_flags(
         _run(
             settings_script,
             f"""
-        {_SERVER}
+        {SERVER}
         Object.values(held).forEach(f => {{ f.origin = 'addon'; }});
         {older}
         slow = 40;
@@ -129,7 +129,7 @@ def test_the_first_read_does_not_hide_a_save_on_another_tab(
         _run(
             settings_script,
             f"""
-            {_SERVER}
+            {SERVER}
             slow = 60;
             const first = redraw();
             slow = 0;
@@ -156,11 +156,11 @@ def test_a_read_asked_for_before_a_lost_save_keeps_the_dash(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         slow = 40;
         const read = loadPolicyState();
         await wait(5);
-        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        window.fetch = globalThis.fetch = async () => {{ {LOST} }};
         flag('enable_tool_search').click();
         await wait(60);
         await read;

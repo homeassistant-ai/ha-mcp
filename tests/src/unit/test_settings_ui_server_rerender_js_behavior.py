@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from ._settings_ui_server_rows import _LOST, _SERVER, _run
+from ._settings_ui_server_rows import LOST, SERVER, _run
 
 _REFUSED = "return answer(400, {error: {message: 'no'}});"
 _SAVED = "return answer(200, {});"
@@ -99,7 +99,7 @@ def test_the_rows_keep_their_order_whichever_load_comes_last(
     [
         (_REFUSED, [True, False, False]),
         # No answer: the server is asked, and it still has the toggle on.
-        (_LOST, [True, False, False]),
+        (LOST, [True, False, False]),
         (_SAVED, [False, True, True]),
     ],
     ids=["refused", "unanswered", "saved"],
@@ -337,7 +337,7 @@ def test_a_toggle_stays_unknown_until_the_server_confirms_a_value(
           shown.push([pending, look()]);
         }};
         shown = [];
-        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        window.fetch = globalThis.fetch = async () => {{ {LOST} }};
         await click();
         window.fetch = globalThis.fetch = online;
         reply = async () => {{ {_REFUSED} }};
@@ -515,7 +515,7 @@ def test_switching_the_file_tools_on_asks_for_the_paths_again(
         _run(
             settings_script,
             f"""
-            {_SERVER}
+            {SERVER}
             flag('{parent}').click();
             await loadFsCustomPaths();
             paths = {answer};
@@ -615,7 +615,7 @@ def test_options_from_the_last_start_are_shown_as_not_known(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         Object.values(held).forEach(f => {{ f.origin = 'addon'; }});
         held.redact_secrets.origin = 'env';
         extra = {{warnings: ['start values']}};
@@ -666,7 +666,7 @@ def test_switching_the_beta_master_on_shows_the_saved_nested_toggles(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         held.enable_beta_features.value = false;
         held.enable_code_mode.value = false;
         await redraw();
@@ -697,11 +697,11 @@ def test_a_save_on_another_tab_updates_the_toggle(
         f"""
         const toggle = flag('{field}');
         const look = () => toggle.indeterminate ? 'unknown' : toggle.checked;
-        window.fetch = globalThis.fetch = async () => {{ {_LOST} }};
+        window.fetch = globalThis.fetch = async () => {{ {LOST} }};
         toggle.click();
         await wait(20);
         shown = [look()];
-        {_SERVER}
+        {SERVER}
         rereads = {rereads};
         document.getElementById('{switch}').click();
         await wait(20);
@@ -712,7 +712,7 @@ def test_a_save_on_another_tab_updates_the_toggle(
 
 @pytest.mark.parametrize(
     "reply",
-    [_LOST, "return answer(502, {error: {code: 'CONNECTION_FAILED', message: 'x'}});"],
+    [LOST, "return answer(502, {error: {code: 'CONNECTION_FAILED', message: 'x'}});"],
     ids=["no-answer", "502"],
 )
 def test_a_lost_save_on_another_tab_leaves_a_dash(
@@ -738,7 +738,7 @@ def test_a_read_of_the_last_start_keeps_a_number_that_was_saved(
     assert _run(
         settings_script,
         f"""
-        {_SERVER}
+        {SERVER}
         const field = flag('tool_search_max_results');
         edit(field, '7', 'change');
         await wait(20);
