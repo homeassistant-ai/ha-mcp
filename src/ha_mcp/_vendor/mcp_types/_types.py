@@ -8,19 +8,22 @@ the negotiated version. Per-field docstrings note version availability. The
 
 from __future__ import annotations
 
-from typing import Annotated, Any, ClassVar, Final, Generic, Literal, TypeAlias, TypeVar, get_args
+from typing import Annotated, Any, ClassVar, Final, Generic, Literal, NotRequired, Self, TypeAlias, TypeVar, get_args
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     FileUrl,
+    GetCoreSchemaHandler,
     TypeAdapter,
     model_validator,
 )
 from pydantic.alias_generators import to_camel
-from typing_extensions import NotRequired, Self, TypedDict
+from pydantic_core import CoreSchema
+from typing_extensions import TypedDict
 
+from ha_mcp._vendor.mcp_types._wire_base import enable_collection_fail_fast
 from ha_mcp._vendor.mcp_types.jsonrpc import RequestId
 
 DEFAULT_NEGOTIATED_VERSION: Final[str] = "2025-03-26"
@@ -46,6 +49,10 @@ class MCPModel(BaseModel):
     """Base class for all MCP protocol types."""
 
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source: type[BaseModel], handler: GetCoreSchemaHandler) -> CoreSchema:
+        return enable_collection_fail_fast(handler(source))
 
 
 Meta: TypeAlias = dict[str, Any]
@@ -393,6 +400,8 @@ class ClientCapabilities(MCPModel):
     `initialize` through 2025-11-25; per-request in `_meta` on 2026-07-28.
     """
 
+    model_config = ConfigDict(extra="allow")
+
     experimental: dict[str, dict[str, Any]] | None = None
     """Experimental, non-standard capabilities that the client supports."""
     sampling: SamplingCapability | None = None
@@ -484,6 +493,8 @@ class ServerTasksCapability(MCPModel):
 
 class ServerCapabilities(MCPModel):
     """Capabilities that a server may support. Not a closed set."""
+
+    model_config = ConfigDict(extra="allow")
 
     experimental: dict[str, dict[str, Any]] | None = None
     """Experimental, non-standard capabilities that the server supports."""
@@ -2020,11 +2031,11 @@ class ElicitResult(Result):
     - "cancel": User dismissed without making an explicit choice
     """
 
-    content: dict[str, str | int | float | bool | list[str] | None] | None = None
+    content: dict[str, str | int | float | bool | Annotated[list[str], Field(max_length=1000)] | None] | None = None
     """
     The submitted form data, only present when action is "accept" in form mode.
     Contains values matching the requested schema. Values can be strings, integers, floats,
-    booleans, arrays of strings, or null.
+    booleans, arrays of up to 1,000 strings, or null.
     For URL mode, this field is omitted.
     """
 

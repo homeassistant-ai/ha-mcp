@@ -11,6 +11,8 @@ import pydantic_core
 from ha_mcp._vendor.mcp_types import ContentBlock, Icon, InputRequiredResult, TextContent
 from pydantic import BaseModel, Field, TypeAdapter, validate_call
 
+from ha_mcp._vendor.mcp.server.mcpserver.prompts._exceptions import InvalidPromptParamsError
+from ha_mcp._vendor.mcp.server.mcpserver.utilities._signature import warn_on_unpassable_parameters
 from ha_mcp._vendor.mcp.server.mcpserver.utilities.context_injection import find_context_parameter, inject_context
 from ha_mcp._vendor.mcp.server.mcpserver.utilities.func_metadata import func_metadata
 from ha_mcp._vendor.mcp.server.mcpserver.utilities.types import Audio, Image
@@ -93,6 +95,7 @@ class Prompt(BaseModel):
     fn: Callable[..., PromptResult | Awaitable[PromptResult]] = Field(exclude=True)
     icons: list[Icon] | None = Field(default=None, description="Optional list of icons for this prompt")
     context_kwarg: str | None = Field(None, description="Name of the kwarg that should receive context", exclude=True)
+    meta: dict[str, Any] | None = Field(default=None, description="Optional metadata for this prompt")
 
     @classmethod
     def from_function(
@@ -103,6 +106,7 @@ class Prompt(BaseModel):
         description: str | None = None,
         icons: list[Icon] | None = None,
         context_kwarg: str | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> Prompt:
         """Create a Prompt from a function.
 
@@ -113,6 +117,8 @@ class Prompt(BaseModel):
         - A sequence of any of the above
         - An InputRequiredResult (passed through unchanged; the 2026-07-28
           multi-round-trip flow — read `ctx.input_responses` on the retry)
+
+        An `async def` function is awaited. An awaitable returned by a plain `def` is not.
         """
         func_name = name or fn.__name__
 
@@ -127,6 +133,7 @@ class Prompt(BaseModel):
         func_arg_metadata = func_metadata(
             fn, skip_names=[context_kwarg] if context_kwarg is not None else [], structured_output=False
         )
+        warn_on_unpassable_parameters(fn, f"Prompt {func_name!r}")
         parameters = func_arg_metadata.arg_model.model_json_schema()
 
         # Convert parameters to PromptArguments
@@ -153,6 +160,7 @@ class Prompt(BaseModel):
             fn=fn,
             icons=icons,
             context_kwarg=context_kwarg,
+            meta=meta,
         )
 
     async def render(
@@ -167,6 +175,7 @@ class Prompt(BaseModel):
 
         Raises:
             ValueError: If required arguments are missing, or if rendering fails.
+            MCPError: If the prompt function raises it.
         """
         # Validate required arguments
         if self.arguments:
@@ -174,7 +183,7 @@ class Prompt(BaseModel):
             provided = set(arguments or {})
             missing = required - provided
             if missing:
-                raise ValueError(f"Missing required arguments: {missing}")
+                raise InvalidPromptParamsError(f"Missing required arguments: {missing}")
 
         try:
             # Add context to arguments if needed
@@ -203,7 +212,7 @@ class Prompt(BaseModel):
                 elif isinstance(msg, str | ContentBlock | Image | Audio):  # bare content is one user message
                     messages.append(UserMessage(msg))
                 else:  # pragma: no cover
-                    content = pydantic_core.to_json(msg, fallback=str, indent=2).decode()
+                    content = pydantic_core.to_json(msg, fallback=str).decode()
                     messages.append(Message(role="user", content=content))
 
             return messages

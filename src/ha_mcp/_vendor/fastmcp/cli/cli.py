@@ -129,7 +129,7 @@ def version(
     """Display version information and platform details."""
     info = {
         "FastMCP version": fastmcp.__version__,
-        "MCP version": "2.3.0",
+        "MCP version": "2.4.1",
         "Python version": platform.python_version(),
         "Platform": platform.platform(),
         "FastMCP root path": Path(fastmcp.__file__ or ".").resolve().parents[1],

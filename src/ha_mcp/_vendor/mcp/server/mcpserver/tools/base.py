@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from collections.abc import Callable, Hashable
 from functools import cached_property
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, overload
 
-from ha_mcp._vendor.mcp_types import Icon, InputRequiredResult, ToolAnnotations
+from ha_mcp._vendor.mcp_types import CallToolResult, Icon, InputRequiredResult, ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
 
 from ha_mcp._vendor.mcp.server.mcpserver.exceptions import (
@@ -20,9 +20,10 @@ from ha_mcp._vendor.mcp.server.mcpserver.resolve import (
     resolve_arguments,
     returns_input_required,
 )
+from ha_mcp._vendor.mcp.server.mcpserver.utilities._signature import warn_on_unpassable_parameters
 from ha_mcp._vendor.mcp.server.mcpserver.utilities.context_injection import find_context_parameter
-from ha_mcp._vendor.mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, func_metadata
-from ha_mcp._vendor.mcp.shared._callable_inspection import is_async_callable
+from ha_mcp._vendor.mcp.server.mcpserver.utilities.func_metadata import FuncMetadata, UntitledJsonSchema, func_metadata
+from ha_mcp._vendor.mcp.shared._callable_inspection import accepted_keywords, is_async_callable
 from ha_mcp._vendor.mcp.shared.exceptions import MCPError
 from ha_mcp._vendor.mcp.shared.inbound import find_invalid_x_mcp_header
 from ha_mcp._vendor.mcp.shared.tool_name_validation import validate_and_warn_tool_name
@@ -60,6 +61,20 @@ class Tool(BaseModel):
     @cached_property
     def output_schema(self) -> dict[str, Any] | None:
         return self.fn_metadata.output_schema
+
+    def _to_keywords(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Replace aliases with parameter names, unless `fn` may accept the arguments as they are."""
+        accepted = accepted_keywords(self.fn)
+        # Callables that take `**kwargs` (generated tools, `@validate_call`) rely on getting the alias.
+        if accepted is None or arguments.keys() <= accepted:
+            return arguments
+        names: dict[str, str] = {}
+        for field_name, field in self.fn_metadata.arg_model.model_fields.items():
+            # `func_metadata` prefixes a parameter that would shadow a `BaseModel` method, such as `schema`.
+            name = field_name if field_name in accepted else field_name.removeprefix("field_")
+            if field.alias and name in accepted:
+                names[field.alias] = name
+        return {names.get(key, key): value for key, value in arguments.items()}
 
     @classmethod
     def from_function(
@@ -104,7 +119,10 @@ class Tool(BaseModel):
             skip_names=skip_names,
             structured_output=structured_output,
         )
-        parameters = func_arg_metadata.arg_model.model_json_schema(by_alias=True)
+        warn_on_unpassable_parameters(fn, f"Tool {func_name!r}")
+        parameters = func_arg_metadata.arg_model.model_json_schema(by_alias=True, schema_generator=UntitledJsonSchema)
+        # The arguments model is generated, so its class-name title says nothing.
+        parameters.pop("title", None)
         if (reason := find_invalid_x_mcp_header(parameters)) is not None:
             raise InvalidSignature(f"Tool {func_name!r} has an invalid x-mcp-header annotation: {reason}")
 
@@ -128,6 +146,22 @@ class Tool(BaseModel):
             icons=icons,
             meta=meta,
         )
+
+    @overload
+    async def run(
+        self,
+        arguments: dict[str, Any],
+        context: Context[LifespanContextT, RequestT],
+        convert_result: Literal[True],
+    ) -> CallToolResult | InputRequiredResult: ...
+
+    @overload
+    async def run(
+        self,
+        arguments: dict[str, Any],
+        context: Context[LifespanContextT, RequestT],
+        convert_result: bool = False,
+    ) -> Any: ...
 
     async def run(
         self,
@@ -176,7 +210,7 @@ class Tool(BaseModel):
                     return self.fn_metadata.convert_result(resolved) if convert_result else resolved
                 pass_directly |= resolved
 
-            result = await self.fn_metadata.call_fn(self.fn, self.is_async, validated, pass_directly)
+            result = await self.fn_metadata.call_fn(self.fn, self.is_async, self._to_keywords(validated), pass_directly)
 
             # Registration rejects the annotated form of this combination; this covers
             # a body that returns an InputRequiredResult without declaring it. It is
