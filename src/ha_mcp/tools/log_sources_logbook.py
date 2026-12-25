@@ -214,7 +214,7 @@ class LogbookLogSourceMixin:
                 + "logs for the traceback",
             ]
         return [
-            "Try reducing 'hours_back' parameter (e.g., from 24 to 1 hour)",
+            "Try a smaller hours_back, or a closer start_time and end_time",
             "Add a specific 'entity_id' filter to narrow down results",
         ]
 
@@ -244,9 +244,7 @@ class LogbookLogSourceMixin:
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
                         f"'{label}' contains no {label.split('_')[0]} IDs",
                         context={label: raw},
-                        suggestions=[
-                            "Pass comma-separated IDs, e.g. 'light.kitchen,light.hall'"
-                        ],
+                        suggestions=["Pass comma-separated IDs"],
                     )
                 )
 
@@ -385,7 +383,7 @@ class LogbookLogSourceMixin:
                 context={"start_time": start_time, "end_time": end_time},
                 suggestions=[
                     "Retry the request",
-                    "Reduce hours_back or filter by entity_id",
+                    "Narrow the time window or filter by entity_id",
                 ],
             )
         )

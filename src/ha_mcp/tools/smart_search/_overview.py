@@ -208,7 +208,6 @@ class SystemOverviewMixin(_SearchBase):
                 suggestions=[
                     "Check Home Assistant connection",
                     "Verify API token permissions",
-                    "Try test_connection first",
                 ],
                 context={
                     "total_entities": 0,

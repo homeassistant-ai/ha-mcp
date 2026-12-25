@@ -147,6 +147,4 @@ async def route_own_repository_download(
         "custom_components/ha_mcp_tools; HA-MCP stays on the one listing it "
         "was installed from."
     )
-    if target_version != version:
-        note += f" The version was renamed from {version} to {target_version}."
     return owner, target_version, note

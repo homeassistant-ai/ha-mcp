@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any, NamedTuple
+from typing import NamedTuple
 from unittest.mock import AsyncMock, patch
 
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -17,7 +17,6 @@ from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
 SEARCH = "ha_mcp_tools/search"
 DASHBOARDS = "ha_mcp_tools/dashboards"
-FELL_BACK = "served via legacy path"
 
 
 class Routes(NamedTuple):
@@ -43,7 +42,3 @@ def routes(
 def bridge_types(spy: AsyncMock) -> list[str]:
     """The type of every message sent over the legacy WS bridge."""
     return [str(c.args[0].get("type")) for c in spy.call_args_list]
-
-
-def fell_back(response: dict[str, Any]) -> bool:
-    return any(FELL_BACK in w for w in response.get("warnings", []))

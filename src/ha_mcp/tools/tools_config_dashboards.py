@@ -109,6 +109,7 @@ from .helpers import (
     validate_identifier_not_empty,
 )
 from .no_component import no_component_only
+from .response_helpers import warn_ignored
 from .tool_hints import read_only_hints, write_hints
 
 if TYPE_CHECKING:
@@ -1129,12 +1130,6 @@ async def attach_dashboard_render_paths_after_write(
         authoritative_config, config_hash = await _get_dashboard_config_internal(
             client, url_path, expected_error_codes=_NO_CONFIG_CODES
         )
-    except ToolError as exc:
-        result.setdefault("warnings", []).append(
-            "Canonical render paths unavailable after the dashboard write: "
-            f"{extract_tool_error_message(exc)}"
-        )
-        return fallback_config
     except Exception as exc:
         # The dashboard write already committed. Metadata enrichment must not
         # turn a successful mutation into a reported failure when the follow-up
@@ -1146,7 +1141,7 @@ async def attach_dashboard_render_paths_after_write(
             exc_info=True,
         )
         result.setdefault("warnings", []).append(
-            f"Canonical render paths unavailable after the dashboard write: {exc}"
+            extract_tool_error_message(exc) if isinstance(exc, ToolError) else str(exc)
         )
         return fallback_config
     result.update(config_hash=config_hash, post_write_verified=True)
@@ -1158,26 +1153,20 @@ def note_screenshot_ignored(
     result: dict[str, Any],
     *,
     include_screenshot: bool,
-    full_page: bool = False,
     options: DashboardScreenshotOptions | None = None,
     mode: str,
 ) -> None:
-    """Warn when get-mode-only options are passed to a mode that ignores them.
-
-    Screenshot options — and ``view_path``, which is a get-mode scoping
-    parameter that merely travels inside the options dataclass — are only
-    honoured in get mode. In list and search mode they are accepted but
-    inapplicable, so surface a ``warnings`` entry rather than dropping the
-    request as a silent no-op (matches the warn-don't-fail contract the
-    params document)."""
-    capture_options = options or DashboardScreenshotOptions(full_page=full_page)
-    if include_screenshot or capture_options != DashboardScreenshotOptions():
-        result.setdefault("warnings", []).append(
-            f"include_screenshot, view_path, and screenshot render options are "
-            f"ignored in {mode} mode; call "
-            "ha_config_get_dashboard with a url_path (and no search criteria) "
-            "to scope to a view or get a screenshot."
-        )
+    """Name the get-mode-only options a list or search was given: ``view_path``
+    scopes the get mode and merely travels inside the options dataclass."""
+    given = {
+        "include_screenshot": include_screenshot,
+        "view_path": options and options.view_path,
+    }
+    warn_ignored(
+        result,
+        [name for name, value in given.items() if value],
+        f"not used in {mode} mode",
+    )
 
 
 async def _capture_dashboard_screenshot_result(
@@ -1302,12 +1291,12 @@ async def maybe_attach_screenshot(
 
     ``raise_on_failure`` governs what a capture failure does. The set path
     (``return_screenshot``) leaves it False: a screenshot failure must never
-    break a write that already committed, so it degrades to a ``warnings``
-    entry. The get path (``include_screenshot``) passes True: it does not commit
+    break a write that already committed, so it degrades to
+    ``screenshot_error``. The get path (``include_screenshot``) passes True: it does not commit
     a dashboard/config write, and the screenshot is the requested payload, so
     an engine failure propagates as a ToolError (matching the dedicated
-    ``ha_get_dashboard_screenshot`` tool) instead of being demoted to a
-    warning the caller may never inspect. A disabled feature flag is always a
+    ``ha_get_dashboard_screenshot`` tool) instead of going into a field the
+    caller may never inspect. A disabled feature flag is always a
     warning either way — it is an expected configuration state, not a failure.
     """
     capture_options = options or DashboardScreenshotOptions(full_page=full_page)
@@ -1315,21 +1304,20 @@ async def maybe_attach_screenshot(
         capture_options = replace(capture_options, full_page=True)
 
     if not requested:
-        defaults = DashboardScreenshotOptions()
-        if capture_options != defaults:
-            result.setdefault("warnings", []).append(
-                "Screenshot render options are ignored because no screenshot "
-                "was requested "
-                "(set include_screenshot / return_screenshot to use it)."
-            )
+        warn_ignored(
+            result,
+            ["view_path"] if capture_options.view_path else [],
+            "no screenshot was requested",
+        )
         return result
 
     from ..config import get_global_settings
 
     if not get_global_settings().enable_dashboard_screenshot:
-        result.setdefault("warnings", []).append(
-            "Screenshot requested but dashboard screenshot mode is disabled. "
-            "Enable the 'dashboard screenshot' beta feature to use it."
+        warn_ignored(
+            result,
+            ["screenshot"],
+            "the 'dashboard screenshot' beta feature is disabled",
         )
         return result
 
@@ -1358,7 +1346,6 @@ async def maybe_attach_screenshot(
             "code": ErrorCode.INTERNAL_ERROR.value,
             "message": str(e),
         }
-        result.setdefault("warnings", []).append(f"Screenshot unavailable: {e}")
         return result
 
 
@@ -1387,16 +1374,12 @@ def attach_screenshot_tool_error(
         }
     )
     result["screenshot_error"] = screenshot_error
-    result.setdefault("warnings", []).append(
-        f"Screenshot unavailable: {extract_tool_error_message(error)}"
-    )
     # Theme-guard warnings ride on the error payload (a failing batch may
     # already have rendered and clobbered the engine user's theme); keep them
-    # visible on the degraded-to-warning path instead of burying them in
-    # screenshot_error.
+    # visible as warnings instead of burying them in screenshot_error.
     payload_warnings = error_payload.get("warnings")
     if isinstance(payload_warnings, list):
-        result["warnings"].extend(str(warning) for warning in payload_warnings)
+        result.setdefault("warnings", []).extend(map(str, payload_warnings))
     return result
 
 
@@ -1530,7 +1513,9 @@ class DashboardConfigTools:
             Field(
                 description="Search: cards of this type, e.g. 'tile'; 'badge' selects "
                 "view badges instead (alone, it lists them all). With "
-                "describe=True: the type to describe."
+                "describe=True: the type to describe; new_card is what the card "
+                "picker starts one with, options every key its editor takes; a "
+                "custom card's field_coverage 'partial' means it takes more."
             ),
         ] = None,
         heading: Annotated[
@@ -1872,8 +1857,8 @@ class DashboardConfigTools:
             )
         else:
             hint = (
-                "No card matches. Try other criteria, or fetch the full config "
-                "(no search params) to inspect the dashboard."
+                "No card matches. Try other criteria, or read a dashboard's full "
+                "config with url_path=... and no search params."
             )
         result: dict[str, Any] = {
             "success": True,
@@ -1931,7 +1916,7 @@ class DashboardConfigTools:
                     "Search needs a non-blank query, entity_id, card_type or heading",
                     suggestions=[
                         "Pass query='light.kitchen' to find cards mentioning it",
-                        "Use list_only=True to list dashboards, or url_path=... to get one",
+                        "Drop the blank search parameter; list_only=True lists dashboards, url_path=... gets one",
                     ],
                     context={"action": "search"},
                 )
@@ -2148,8 +2133,6 @@ class DashboardConfigTools:
                     str(refusal),
                     suggestions=[
                         "Use ha_config_get_dashboard(list_only=True) to see available dashboards",
-                        "Check if you have permission to access this dashboard",
-                        "Use url_path='default' for default dashboard",
                     ],
                     context={
                         "action": "get",
@@ -2310,14 +2293,11 @@ class DashboardConfigTools:
             "config_size_bytes": config_size,
             "view_size_bytes": len(json.dumps(view)),
             "hint": (
-                f"Scoped to view '{view_path}' — config['views'][{view_index}] "
-                f"of {view_count} views. config_hash and config_size_bytes "
-                "cover the FULL dashboard config, so "
-                "ha_config_set_dashboard(python_transform=...) edits addressed "
-                f"via config['views'][{view_index}] validate as-is. Do NOT "
-                "pass this view object as the config parameter — that would "
-                "replace the entire dashboard. Omit view_path for the full "
-                "config."
+                f"Scoped to view '{view_path}' (config['views'][{view_index}] of "
+                f"{view_count}). config_hash covers the FULL config, so "
+                f"python_transform edits via config['views'][{view_index}] "
+                "validate as-is. Do NOT pass this view as config: that would "
+                "replace the whole dashboard. Omit view_path for the full config."
             ),
         }
         _attach_dashboard_render_paths(get_result, url_path, config)
@@ -2454,8 +2434,8 @@ class DashboardConfigTools:
             Field(
                 description="After writing, also return rendered image(s) of the dashboard. "
                 "Requires the 'dashboard screenshot' beta feature + engine app "
-                "(add-on)/sidecar; if unavailable, the write result is returned with a "
-                "warning."
+                "(add-on)/sidecar; the write stands when the render fails, "
+                "and screenshot_error says why (a disabled feature is a warning)."
             ),
         ] = False,
         view_path: Annotated[
@@ -2526,9 +2506,9 @@ class DashboardConfigTools:
         screenshot_options = DashboardScreenshotOptions(view_path=view_path)
         try:
             # Reject an invalid view_path BEFORE committing the write. On the
-            # return_screenshot path a screenshot failure is demoted to a
-            # warning after the write commits, so without this a blank view_path
-            # would be swallowed as a warning on an already-committed write.
+            # return_screenshot path a screenshot failure goes into
+            # screenshot_error after the write commits, so without this a blank
+            # view_path would only show there, on an already-committed write.
             if return_screenshot and view_path is not None and not view_path.strip():
                 raise_tool_error(
                     create_error_response(
@@ -2834,7 +2814,7 @@ class DashboardConfigTools:
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "config_hash is required for python_transform",
                     suggestions=[
-                        "Call ha_config_get_dashboard() first",
+                        "Call ha_config_get_dashboard(url_path=...) first",
                         "Use the config_hash from that response",
                     ],
                     context={"action": "python_transform", "url_path": url_path},

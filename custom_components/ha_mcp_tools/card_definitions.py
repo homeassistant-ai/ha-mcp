@@ -1,27 +1,28 @@
-"""Home Assistant's own Lovelace card definitions, read from the frontend on disk (issue #2632).
+"""Home Assistant's own Lovelace card definitions, from the frontend on disk (issue #2632).
 
 Core stores dashboard config unchecked; the only definition of a card lives in
-the frontend Core serves (the ``hass_frontend`` package). Each card editor
-there carries the form the UI renders (an ha-form schema) and the struct its
-``setConfig`` asserts. Both are JavaScript expressions in the built files,
-which ``frontend_build`` evaluates; dashboard configs reach the engine as JSON
-data.
+the frontend Core serves (the ``hass_frontend`` package). The card types are
+those its card picker lists, and a card's fields are the forms its own editor
+shows for a new card of that type, on a page host (``page_host``). What a
+stored config's card and editor say of it comes from the dashboard page
+(``card_page``).
 """
 
 from __future__ import annotations
 
 import asyncio
-import bisect
 import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.json import json_bytes
 
 from .card_page import CardCheck, CardToCheck
 from .card_runtime import async_ensure_runtime
@@ -31,34 +32,135 @@ from .custom_cards import (
     async_get_custom_cards,
     custom_load_status,
 )
-from .frontend_build import (
-    _MODULE_ID,
-    FrontendBuild,
-    _aliases,
-    _balanced_end,
-    _local_definition,
-    _module_id,
-)
+from .frontend_build import FrontendBuild
+from .frontend_text import frontend_strings
+from .page_host import HostedPage, kept_page, nothing_asked
 from .search_page import FrontendSearch
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import HomeAssistant, State
+    from homeassistant.helpers.area_registry import AreaEntry
 
 _LOGGER = logging.getLogger(__name__)
 
-# The element registration, ``(0,x.EM)("hui-tile-card")`` or ``x.EM("hui-tile-card")``;
-# never a createElement.
-_TAG_RE = re.compile(
-    r"(?:\)|(?<![\w$.])[\w$]+\.(?!createElement\b)[\w$]+)"
-    r'\("(hui-[a-z0-9-]+-card(?:-editor)?)"\)'
-)
-_EDITOR_REF_RE = re.compile(r'"(hui-[a-z0-9-]+-card-editor)"')
-# The editor asserts its struct on the raw config; an editor that migrates the
-# config first is skipped, since the raw config would draw false warnings.
-_STRUCT_RE = re.compile(
-    r"setConfig\(([\w$]+)\)\{[^}]*?\(0,[\w$]+\.[\w$]+\)\(([\w$.]+),([\w$]+)\)"
-)
-_SCHEMA_FN_RE = re.compile(r"_schema=\(0,[\w$]+\.[\w$]+\)\(")
+# The frontend's source files of the card lookup, the card picker's lists and
+# the card editor.
+_CREATE = "src/panels/lovelace/create-element/create-card-element.ts"
+_PICKER = "src/panels/lovelace/editor/lovelace-cards.ts"
+_EDITOR = "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts"
+# Every card's class and editor fit in it with what shown editors leave behind:
+# the engine collects that at one and a half times what is in use.
+_EDITORS_MEMORY = 256 * 1024 * 1024
+_EDITORS_JS = r"""
+// __asked counts the questions: an answer that comes after the next question
+// was asked (the page is kept when one runs out of time) is dropped.
+var __classOf = null, __stub = null, __asked = 0;
+function __loadCards(p) {
+  // The card lookup: of what its module exports, the one that answers a card
+  // type with a promise.
+  __classOf = __export(p.create, function (lookup) {
+    var answer = lookup('ha-mcp-no-such-card');
+    if (!answer || typeof answer.then !== 'function') return false;
+    answer.then(null, __noop);
+    return true;
+  });
+  // The card picker's two lists: the one with the entities card and the one
+  // with the energy distribution card.
+  return ['entities', 'energy-distribution'].reduce(function (types, known) {
+    return types.concat(__export(p.picker, function (cards) {
+      return Array.isArray(cards) && cards.some(function (card) { return card && card.type === known; });
+    }).map(function (card) { return card.type; }));
+  }, []);
+}
+// A new card's config, as the card picker makes one from the entities and
+// areas there are, and what the card threw when it could not make one.
+function __stubOf(p) {
+  var mine = ++__asked;
+  __stub = null;
+  __classOf(p.type).then(function (card) {
+    var made = {}, failed = null, hass = __hassFor(p, __shown);
+    try {
+      if (card.getStubConfig) made = card.getStubConfig(hass, Object.keys(hass.states), []);
+    } catch (e) { failed = e; made = {}; }
+    return Promise.resolve(made).then(null, function (e) { failed = e; return {}; }).then(function (stub) {
+      if (mine === __asked) __stub = { config: Object.assign({ type: p.type }, stub),
+        failed: failed ? String(failed && failed.message || failed) : null };
+    });
+  }, function (error) {
+    if (mine === __asked) __stub = { unknown: String(error && error.message || error) };
+  });
+}
+function __stubbed() { return __stub; }
+// The keys the card's editor takes: its own check of a config reads each one,
+// so a config that reports what is read of it lists them. None when the editor
+// does not take the config, which stops the check part-way.
+var __taken = null;
+function __takenOf(p) {
+  var mine = ++__asked;
+  __taken = null;
+  __classOf(p.type).then(function (card) {
+    var keys = [];
+    var config = new Proxy(p.config, { get: function (target, key) {
+      if (typeof key === 'string' && !(key in Object.prototype) && keys.indexOf(key) < 0) keys.push(key);
+      return target[key];
+    } });
+    // The card's editor, by whichever of the card API's three ways it has one.
+    var checked = function (editor) {
+      if (!editor || !editor.assertConfig) return null;
+      editor.assertConfig(config);
+      return keys;
+    };
+    if (card.getConfigEditor) return Promise.resolve(card.getConfigEditor()).then(checked);
+    if (card.getConfigElement) return Promise.resolve(card.getConfigElement()).then(function (editor) {
+      editor.hass = __hassFor(p, __shown);
+      editor.setConfig(config);
+      return keys;
+    });
+    return Promise.resolve(card.getConfigForm && card.getConfigForm()).then(checked);
+  }).then(function (keys) {
+    if (mine === __asked) __taken = { keys: keys && keys.length ? keys : null };
+  }, function (e) {
+    if (mine === __asked) __taken = { keys: null, failed: String(e && e.message || e) };
+  });
+}
+function __takenRead() { return __taken; }
+// The forms the editor shows; a form inside another one is that form's own.
+function __formsIn(root) {
+  return (root ? Array.from(root.querySelectorAll('*')) : []).reduce(function (found, element) {
+    return found.concat(element.localName === 'ha-form' ? [element] : __formsIn(element.shadowRoot));
+  }, []);
+}
+function __field(form, item) {
+  var field = JSON.parse(JSON.stringify(item, function (key, value) {
+    return typeof value === 'function' ? undefined : value; }));
+  var label = form.computeLabel && form.computeLabel(item);
+  var help = form.computeHelper && form.computeHelper(item);
+  if (typeof label === 'string' && label) field.label = label;
+  if (typeof help === 'string' && help) field.description = help;
+  if (Array.isArray(item.schema)) field.schema = item.schema.map(function (child) {
+    return __field(form, child); });
+  return field;
+}
+function __shownFields() {
+  return __formsIn(__page.shadowRoot).reduce(function (fields, form) {
+    return fields.concat((form.schema || []).map(function (item) { return __field(form, item); }));
+  }, []);
+}
+// What the editor's alerts say: a warning in place of its form, or beside it.
+function __shownAlerts() {
+  return __all(__page.shadowRoot, 'ha-alert').reduce(function (lines, alert) {
+    return lines.concat(__all(alert, 'li').map(__words));
+  }, []).filter(Boolean);
+}
+function __tabs() {
+  return __all(__page.shadowRoot, 'ha-tab-group-tab').map(function (tab) {
+    return tab.getAttribute('panel'); });
+}
+function __openTab(name) {
+  __within(__page.shadowRoot, 'ha-tab-group').dispatchEvent(
+    new CustomEvent('wa-tab-show', { detail: { name: name } }));
+}
+"""
 _I18N = "ui.panel.lovelace.editor.card."
 _MAX_WARNINGS = 20
 # Leave room for save/readback and transport within the 30-second command wait.
@@ -79,236 +181,155 @@ _NOT_CHECKED = "Cards were not checked: "
 _STARTING = _NOT_CHECKED + "card checking is still starting; try the save again"
 
 
-def _stored_fields(
-    fields: list[Any], types: dict[str, Any] | None
-) -> list[dict[str, Any]]:
-    """Use raw-config struct metadata where editor fields need translation."""
-    result = []
-    primitive = {"boolean": "boolean", "number": "number", "string": "text"}
-    for original in fields:
-        if not isinstance(original, dict):
-            continue
-        field = dict(original)
-        name = field.get("name")
-        children = field.get("schema")
-        layout = isinstance(children, list) and (not name or field.get("flatten"))
-        if types is not None and name and not layout and name not in types:
-            continue  # Editor-only values are not accepted in stored config.
-        expected = (types or {}).get(name, {}) if isinstance(name, str) else {}
-        if isinstance(children, list):
-            field["schema"] = _stored_fields(
-                children, types if layout else expected.get("schema")
+@dataclass(frozen=True, slots=True)
+class NewCard:
+    """A card as the card picker makes it, and its editor."""
+
+    config: dict[str, Any]
+    # Every top-level key the editor's check of a config reads; None when the
+    # card has no check or the check rejects the new card.
+    options: list[str] | None
+    # The fields of the forms the editor shows, tab by tab.
+    fields: list[dict[str, Any]]
+    # What the card threw making its config, and what the editor's alerts say.
+    alerts: list[str]
+
+
+def _named(states: dict[str, Any], config: Any) -> dict[str, Any]:
+    """The ``states`` of the entities ``config`` names."""
+    if isinstance(config, dict):
+        config = list(config.values())
+    if isinstance(config, list):
+        return {k: v for item in config for k, v in _named(states, item).items()}
+    return (
+        {config: states[config]} if isinstance(config, str) and config in states else {}
+    )
+
+
+class _CardEditors(HostedPage):
+    """The frontend's card picker lists and its card editor."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, _CREATE, _PICKER, _EDITOR, memory=_EDITORS_MEMORY)
+        try:
+            self.load(_EDITORS_JS)
+            self.picked: list[str] = self.call(
+                "__loadCards",
+                {"create": self.module(_CREATE), "picker": self.module(_PICKER)},
             )
-        else:
-            selector = field.get("selector", {})
-            kind = next(iter(selector), None) if isinstance(selector, dict) else None
-            stored_kind = primitive.get(expected.get("type", ""))
-            if kind in primitive.values() and stored_kind and kind != stored_kind:
-                field["selector"] = {stored_kind: {}}
-                field.pop("default", None)  # The editor default has the old type.
-        result.append(field)
-    return result
+            # The build's static files sit beside its modules.
+            self._strings = frontend_strings(build.root, "en", "lovelace")
+        except BaseException:
+            self.close()
+            raise
 
-
-def _complete_fields(
-    fields: list[dict[str, Any]], types: dict[str, Any] | None
-) -> list[dict[str, Any]]:
-    """Include struct fields configured outside the editor's ha-form."""
-    names = _field_names(fields)
-    return [
-        *fields,
-        *(
-            {"name": name, "type": metadata["type"]}
-            for name, metadata in (types or {}).items()
-            if name != "type" and name not in names
-        ),
-    ]
-
-
-def _field_names(fields: list[dict[str, Any]]) -> set[str]:
-    names = set()
-    for field in fields:
-        children = field.get("schema")
-        if isinstance(children, list) and (
-            not field.get("name") or field.get("flatten")
-        ):
-            names.update(_field_names(children))
-        elif field.get("name"):
-            names.add(field["name"])
-    return names
+    def new_card(
+        self, card_type: str, states: dict[str, Any], areas: dict[str, Any]
+    ) -> NewCard | None:
+        """A new card of the type as the card picker makes one from ``states``
+        and ``areas`` (the frontend's ``hass.states`` and ``hass.areas``), and
+        what its editor shows for it; None for a type the frontend does not
+        have."""
+        hass = {
+            "states": states,
+            "areas": areas,
+            "config": {"components": []},
+            "language": "en",
+        }
+        # The picker's hass has the page's texts; a card asks Core nothing here.
+        self._answer = nothing_asked
+        self.localize("en", self._strings)
+        asked = {"type": card_type, "hass": hass, "language": "en"}
+        self.call("__stubOf", asked)
+        self.settle()
+        stub = self.call("__stubbed")
+        if stub is None:  # still loading: the page is kept for the next call
+            raise TimeoutError(f"the {card_type} card did not answer in time")
+        if "unknown" in stub:
+            return None
+        config: dict[str, Any] = stub["config"]
+        self.call("__takenOf", {**asked, "config": config})
+        self.settle()
+        checked = self.call("__takenRead")
+        if checked is None:
+            raise TimeoutError(f"the {card_type} card's editor did not answer in time")
+        taken = checked["keys"]
+        self.show(
+            "hui-card-element-editor",
+            {**hass, "states": _named(states, config)},
+            nothing_asked,
+            self._strings,
+            value=config,
+            lovelace={"views": []},
+        )
+        fields: list[dict[str, Any]] = self.call("__shownFields")
+        for tab in self.call("__tabs")[1:]:
+            self.call("__openTab", tab)
+            self.settle()
+            fields += self.call("__shownFields")
+        alerts: list[str] = self.call("__shownAlerts")
+        # The editor shows in an alert what its check of the config threw.
+        said = dict.fromkeys(
+            filter(None, [stub["failed"], checked.get("failed"), *alerts])
+        )
+        return NewCard(config, taken, fields, list(said))
 
 
 class CardDefinitions(FrontendBuild):
     """Card types, forms and validators from one installed frontend build."""
 
     def __init__(self, root: Path) -> None:
-        self._tag_module: dict[str, str] = {}  # element tag -> module id
-        self._card_types: set[str] = set()
-        self._struct_keys: dict[str, list[str] | None] = {}
         super().__init__(root)
         self.search = FrontendSearch(self)
-        for tag in self._tag_module:
-            if not tag.endswith("-card-editor"):
-                self._card_types.add(tag[len("hui-") : -len("-card")])
-        if not {"entities", "tile"} <= self._card_types:
-            raise ValueError("Frontend card index is incomplete")
         self._strings = _load_strings(root)
-        # Dialogs also register hui-*-card tags. Real cards have an editor
-        # name or implement (possibly inherit) the card setConfig contract.
-        self._card_types = {tag for tag in self._card_types if self._is_card(tag)}
+        if not {f"{_I18N}entities.name", f"{_I18N}tile.name"} <= self._strings.keys():
+            raise ValueError("The frontend names no cards")
 
-    def _is_card(self, card_type: str) -> bool:
-        if f"{_I18N}{card_type}.name" in self._strings:
-            return True
-        pending = [self._body(f"hui-{card_type}-card")]
-        seen: set[str] = set()
-        # Unnamed aliases, e.g. shopping-list, inherit an imported card class.
-        # Inspect its source without instantiating browser elements.
-        while pending and len(seen) < 20:
-            body = pending.pop()
-            if re.search(r"setConfig\([\w$]+\)\{", body):
-                return True
-            aliases = _aliases(body)
-            for alias in re.findall(r"\bextends ([\w$]+)\.[\w$]+", body):
-                module_id = aliases.get(alias)
-                if module_id is not None and module_id not in seen:
-                    seen.add(module_id)
-                    pending.append(
-                        self._js("source", {"id": module_id}).get("value", "")
-                    )
-        return False
-
-    def _index_file(self, text: str, starts: list[tuple[int, str]]) -> None:
-        for m in _TAG_RE.finditer(text):
-            owner = bisect.bisect_left(starts, (m.start(), "")) - 1
-            if owner >= 0:
-                self._tag_module.setdefault(m.group(1), starts[owner][1])
-
-    def _body(self, tag: str) -> str:
-        """A module's source as the engine parsed it (exact, unlike a scan)."""
-        module_id = self._tag_module.get(tag)
-        if module_id is None:
-            return ""
-        return self._module_body(module_id)
-
-    def _editor_body(self, card_type: str) -> str:
-        body = self._body(self._editor(card_type))
-        if body:
-            return body
-        card = self._body(f"hui-{card_type}-card")
-        form = re.search(r"getConfigForm\(\)\{", card)
-        if form:
-            end = _balanced_end(card, form.end() - 1)
-            module = re.search(
-                rf"\.bind\([\w$]+,({_MODULE_ID})\)", card[form.end() : end]
-            )
-            if module:
-                return self._module_body(_module_id(module.group(1)))
-        return ""
-
-    def _editor(self, card_type: str) -> str:
-        """The editor tag the card's ``getConfigElement`` creates."""
-        tag = f"hui-{card_type}-card-editor"
-        if tag in self._tag_module:
-            return tag
-        ref = _EDITOR_REF_RE.search(self._body(f"hui-{card_type}-card"))
-        return ref.group(1) if ref else ""
+    def editors[T](self, run: Callable[[_CardEditors], T]) -> T:
+        return kept_page(self, _CardEditors).use(
+            time.monotonic() + CARD_WORK_SECONDS, run
+        )
 
     def card_types(self) -> list[dict[str, Any]]:
-        listed = []
-        for card_type in sorted(self._card_types):
-            name = self._strings.get(f"{_I18N}{card_type}.name")
-            if name is None:
-                continue
-            listed.append(
-                {
-                    "type": card_type,
-                    "name": name,
-                    "description": self._strings.get(f"{_I18N}{card_type}.description"),
-                }
-            )
-        return listed
+        """The cards the frontend's card picker lists, with the names it gives
+        them."""
+        return [
+            {
+                "type": card_type,
+                "name": self._strings.get(f"{_I18N}{card_type}.name"),
+                "description": self._strings.get(f"{_I18N}{card_type}.description"),
+            }
+            for card_type in sorted(self.editors(lambda page: page.picked))
+        ]
 
-    def describe(self, card_type: str) -> dict[str, Any] | None:
-        if card_type not in self._card_types:
+    def describe(
+        self,
+        card_type: str,
+        states: dict[str, Any] | None = None,
+        areas: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """The card type as the frontend's card picker and editor show it for
+        ``states`` and ``areas``, as the frontend's ``hass`` holds them."""
+        card = self.editors(
+            lambda page: page.new_card(card_type, states or {}, areas or {})
+        )
+        if card is None:
             return None
-        result: dict[str, Any] = {
+        described: dict[str, Any] = {
             "type": card_type,
             "name": self._strings.get(f"{_I18N}{card_type}.name"),
             "description": self._strings.get(f"{_I18N}{card_type}.description"),
-            "fields": None,
-            "field_coverage": "partial",
-            "note": "Fields come from the installed frontend's editor form and struct. "
-            "Runtime cards may support additional options; an omitted field does not mean it is invalid.",
+            # The config the card picker starts a new card with.
+            "new_card": card.config,
+            # None when the editor shows no form: it edits conditions or child
+            # cards, or shows a warning instead (``warnings``).
+            "fields": card.fields or None,
         }
-        body = self._editor_body(card_type)
-        types = (
-            self._js("field_types", {"key": card_type}).get("value")
-            if self._struct_ready(card_type)
-            else None
-        )
-        fields = None
-        if types is None:
-            result["field_coverage"] = "unfiltered"
-            result["note"] = (
-                "The stored-config schema could not be evaluated. These are unfiltered editor fields, which may include UI-only values or omit stored options; they are not a validation contract."
-            )
-        for expr in _schema_expressions(body):
-            try:
-                value = self._evaluate("schema", body, expr)
-            except ValueError:
-                continue
-            if isinstance(value, list):
-                fields = _stored_fields(value, types)
-                break
-        if fields is not None or types:
-            result["fields"] = self._with_help(
-                card_type, _complete_fields(fields or [], types)
-            )
-        if result["fields"] is None:
-            result.pop("field_coverage")
-            result.pop("note")
-        return result
-
-    def _with_help(self, card_type: str, fields: list[Any]) -> list[Any]:
-        for field in fields:
-            if not isinstance(field, dict):
-                continue
-            name = field.get("name")
-            if name and "description" not in field:
-                help_text = self._strings.get(
-                    f"{_I18N}{card_type}.{name}_helper"
-                ) or self._strings.get(f"{_I18N}generic.{name}_helper")
-                if help_text:
-                    field["description"] = help_text
-            if isinstance(field.get("schema"), list):
-                self._with_help(card_type, field["schema"])
-        return fields
-
-    def _struct_ready(self, card_type: str) -> bool:
-        if card_type not in self._struct_keys:
-            body = self._editor_body(card_type)
-            match = _STRUCT_RE.search(body)
-            form_match = re.search(
-                r"assertConfig:([\w$]+)=>\(0,[\w$]+\.[\w$]+\)\(([\w$]+),([\w$]+)\)",
-                body,
-            )
-            match = match or form_match
-            definition = (
-                _local_definition(body, match.group(3))
-                if match and match.group(1) == match.group(2)
-                else None
-            )
-            keys = None
-            if definition:
-                try:
-                    keys = self._evaluate("struct", body, definition, key=card_type)
-                except ValueError as exc:
-                    _LOGGER.debug(
-                        "Card validator %s is unavailable: %s", card_type, exc
-                    )
-            self._struct_keys[card_type] = keys
-        return self._struct_keys[card_type] is not None
+        if card.options is not None:
+            described["options"] = card.options
+        if card.alerts:
+            described["warnings"] = card.alerts
+        return described
 
     def validate(
         self,
@@ -517,27 +538,6 @@ class _PageReport:
         return lines
 
 
-def _schema_expressions(body: str) -> list[str]:
-    """The editor's form: a memoized ``_schema`` function, a module constant,
-    or else the first inline ``schema`` list (a form object's, or the fields
-    of a layout group wrapping the whole form)."""
-    found = []
-    for m in _SCHEMA_FN_RE.finditer(body):
-        end = _balanced_end(body, m.end() - 1)
-        if end > 0:
-            found.append(body[m.end() : end - 1])
-    for m in re.finditer(
-        r"\.schema=\$\{([\w$]+)\}|(?<=[{,])schema:([\w$]+)(?=[,}])", body
-    ):
-        definition = _local_definition(body, m.group(1) or m.group(2))
-        if definition and definition.startswith("["):
-            found.append(definition)
-    inline = re.search(r"(?<=[{,])schema:(?=\[)", body)
-    if not found and inline:
-        found.append(body[inline.end() : _balanced_end(body, inline.end())])
-    return found
-
-
 def _load_strings(root: Path) -> dict[str, str]:
     """The English lovelace strings (card names, descriptions, field help)."""
     for path in (root / "static" / "translations" / "lovelace").glob("en-*.json"):
@@ -646,6 +646,7 @@ def _cards(
 _definitions: CardDefinitions | None = None
 _build_task: asyncio.Task[CardDefinitions | None] | None = None
 _build_failed_at: float | None = None
+_build_error: Exception | None = None
 # How long a command waits for the frontend index that is being built.
 INDEX_WAIT_SECONDS = 15
 BUILD_RETRY_SECONDS = 600
@@ -653,20 +654,17 @@ BUILD_RETRY_SECONDS = 600
 
 def reset_card_definitions_state() -> None:
     """Clear the process cache between isolated component lifecycles."""
-    global _definitions, _build_task, _build_failed_at
+    global _definitions, _build_task, _build_failed_at, _build_error
     _definitions = None
     _build_task = None
     _build_failed_at = None
+    _build_error = None
 
 
-def _build() -> CardDefinitions | None:
-    try:
-        import hass_frontend
+def _build() -> CardDefinitions:
+    import hass_frontend
 
-        return CardDefinitions(hass_frontend.where())
-    except Exception:
-        _LOGGER.warning("Card definitions are unavailable", exc_info=True)
-        return None
+    return CardDefinitions(hass_frontend.where())
 
 
 async def async_get_definitions(
@@ -687,11 +685,16 @@ async def async_get_definitions(
     if task is None:
 
         async def _run() -> CardDefinitions | None:
-            global _build_failed_at
-            built: CardDefinitions | None = None
-            if await async_ensure_runtime(hass):
+            global _build_failed_at, _build_error
+            try:
+                await async_ensure_runtime(hass)
                 built = await hass.async_add_executor_job(_build)
-            _build_failed_at = time.monotonic() if built is None else None
+            except Exception as err:
+                # A failure affects advice, never integration startup.
+                _LOGGER.warning("Card definitions are unavailable", exc_info=True)
+                _build_failed_at, _build_error = time.monotonic(), err
+                return None
+            _build_failed_at = _build_error = None
             return built
 
         task = _build_task = hass.async_create_background_task(
@@ -708,21 +711,31 @@ async def async_frontend_build(
     hass: HomeAssistant, timeout: float = INDEX_WAIT_SECONDS
 ) -> CardDefinitions:
     """The shared frontend index for a command that runs the frontend's own
-    code, or the command's error saying why there is none."""
+    code. A failed build raises its error, one still running TimeoutError."""
     definitions = await async_get_definitions(hass, timeout=timeout)
     if definitions is not None:
         return definitions
-    if _build_task is not None and _build_task.done():
-        raise HomeAssistantError("The installed frontend's code could not be loaded")
-    raise HomeAssistantError(
-        "The installed frontend's code is still being indexed; ask again in a minute"
-    )
+    if _build_error is not None and _build_task is not None and _build_task.done():
+        raise HomeAssistantError(
+            str(_build_error) or type(_build_error).__name__
+        ) from _build_error
+    raise TimeoutError
 
 
 def _starting(status: dict[str, Any]) -> bool:
     """The card index or the custom-card refresh is still being built."""
     building = _build_task is not None and not _build_task.done()
     return building or status["state"] == "loading"
+
+
+def frontend_states(states: Iterable[State]) -> dict[str, Any]:
+    """``states`` as the frontend's ``hass.states`` holds them."""
+    return {state.entity_id: json.loads(state.as_dict_json) for state in states}
+
+
+def frontend_areas(areas: Iterable[AreaEntry]) -> dict[str, Any]:
+    """``areas`` as the frontend's ``hass.areas`` holds them: Core's own rows."""
+    return {area.id: json.loads(json_bytes(area.json_fragment)) for area in areas}
 
 
 def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:

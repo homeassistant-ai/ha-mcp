@@ -48,7 +48,7 @@ async def test_energy_prefs_get_returns_expected_shape(mcp_client):
         )
         assert all(isinstance(value, list) for value in config.values())
     else:
-        assert "unavailable" in data["note"]
+        assert data["warnings"]
 
     # Hash must be a non-empty hex string.
     config_hash = data["config_hash"]

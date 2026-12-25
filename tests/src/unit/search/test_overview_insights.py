@@ -317,9 +317,11 @@ async def test_a_degraded_visibility_filter_is_said_once(
 async def test_a_frontend_without_the_rules_says_so(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
+    search_definitions: card_definitions.CardDefinitions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A build that lacks the modules answers that it lacks them."""
+    monkeypatch.setattr(search_definitions, "kept_pages", {})
     monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
@@ -328,22 +330,15 @@ async def test_a_frontend_without_the_rules_says_so(
     assert result["warnings"] == [overview_insights.NOT_FOUND]
 
 
-async def test_rules_that_several_exports_match_are_not_guessed(
+async def test_a_rule_its_file_does_not_export_is_not_guessed(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
+    search_definitions: card_definitions.CardDefinitions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Which of two exports is the rule cannot be told, so none is run."""
-    installed = FrontendBuild.export_definitions
-    monkeypatch.setattr(
-        FrontendBuild,
-        "export_definitions",
-        lambda self, module: {
-            name + suffix: code
-            for name, code in installed(self, module).items()
-            for suffix in ("", "2")
-        },
-    )
+    """No export of the file answers as the rule does, so none is run."""
+    monkeypatch.setattr(search_definitions, "kept_pages", {})
+    monkeypatch.setitem(overview_insights.SOURCES, "can_toggle", "src/data/group.ts")
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
 
@@ -354,6 +349,7 @@ async def test_rules_that_several_exports_match_are_not_guessed(
 async def test_a_filter_warning_stays_when_the_rules_are_missing(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
+    search_definitions: card_definitions.CardDefinitions,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -362,6 +358,7 @@ async def test_a_filter_warning_stays_when_the_rules_are_missing(
         tmp_path, VisibilityConfig(enabled=True, exclude_categories=["bogus"])
     )
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(search_definitions, "kept_pages", {})
     monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
 
     # home_summaries alone skips the entity listing, which says the same.
@@ -384,7 +381,7 @@ async def test_a_frontend_still_indexed_is_the_tools_error(
         card_definitions, "async_get_definitions", AsyncMock(return_value=None)
     )
 
-    with pytest.raises(ToolError, match="still being indexed"):
+    with pytest.raises(ToolError, match="Timeout"):
         await _overview(component_core_client, fields)
 
 
@@ -396,5 +393,5 @@ async def test_a_frontend_that_cannot_be_indexed_says_so(
     """A failed build is not reported as one still being indexed."""
     card_index.frontend.unreadable()
 
-    with pytest.raises(ToolError, match="frontend's code could not be loaded"):
+    with pytest.raises(ToolError, match="frontend files cannot be read"):
         await _overview(component_core_client, ["ai_insights"])

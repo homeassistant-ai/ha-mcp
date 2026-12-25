@@ -5,6 +5,7 @@ device, with the states read over REST or in one component frame.
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -17,12 +18,13 @@ from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
-from ha_mcp.tools import scene_capture
+from ha_mcp.tools import scene_capture, ws_waiters
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._component_core import ws_call
 from .._component_frames import older_component
+from .._receipt_faults import at_entity_wait
 from .._tools_config_scenes_core import (
     TV_ON,
     config_hash,
@@ -498,6 +500,7 @@ class TestDeviceCapture:
         assert not movie.get("metadata")
         # The disabled light is listed too, but has no state to capture.
         assert saved["captured_devices"] == {lamp: ["light.lamp"]}
+        assert "hint" not in saved
 
     async def test_an_entity_also_picked_on_its_own_is_entity_only(
         self,
@@ -572,7 +575,34 @@ class TestDeviceCapture:
         )
 
         assert saved["captured_devices"] == {lamp: []}
+        assert lamp in saved["hint"]
         assert (await stored_scene(hass, "movie"))["entities"] == {}
+
+    async def test_a_device_that_gave_nothing_keeps_its_hint_beside_the_waits(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        tools: ConfigSceneTools,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The capture and the wait each have a hint for this result: neither
+        replaces the other."""
+        lamp = _lamp(hass, entity_registry)
+        hass.states.async_remove("light.lamp")
+        monkeypatch.setattr(
+            ws_waiters,
+            "wait_for_entity_registered",
+            functools.partial(ws_waiters.wait_for_entity_registered, timeout=0.1),
+        )
+
+        with at_entity_wait(hass, lambda: hass.states.async_remove("scene.movie")):
+            saved = await tools.ha_config_set_scene(
+                scene_id="movie", config={"name": "Movie"}, capture_devices=[lamp]
+            )
+
+        assert saved["no_state_yet"] == ["scene.movie"]
+        assert lamp in saved["hint"]
+        assert "scene.movie" in saved["hint"]
 
     async def test_without_the_component_it_says_so_unwritten(
         self,
@@ -617,8 +647,8 @@ class TestDeviceCapture:
 async def test_the_installed_frontend_names_the_editors_ignored_domains(
     component_ws: Any,
 ) -> None:
-    """The component reads the one list the module of the frontend's
-    src/data/scene.ts exports."""
+    """The component shows the frontend's scene editor and reads the domains
+    it has its entity picker leave out."""
     reply = await ws_call(component_ws, "ha_mcp_tools/scene_ignored_domains")
 
     domains = reply["result"]["domains"]

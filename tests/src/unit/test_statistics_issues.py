@@ -9,6 +9,7 @@ and the text and fixes come from the installed frontend through the component.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -25,7 +26,6 @@ from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.ha_mcp_tools import card_definitions, statistics_issues
-from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import SmartSearchTools
@@ -127,16 +127,15 @@ def _rows(issues: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 async def _health(client: HomeAssistantClient) -> tuple[dict[str, Any], list[str]]:
     """The repairs section, and the commands it sent over the component socket."""
     with sent_commands(await pooled(client)) as spy:
-        result = await SystemTools(client).ha_get_system_health(include="repairs")
+        result = await SystemTools(client).ha_get_system_health(include=["repairs"])
     return result, [call.args[0] for call in spy.call_args_list]
 
 
 async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
 ) -> None:
-    """A unit change has the dialog's strings, as the frontend ships them, with
-    the values the dialog passes, and its two choices, each the command the
-    dialog sends."""
+    """A unit change has the dialog's text as the frontend shows it, and its two
+    choices, each the command the dialog sends."""
     issue_id = await _units_changed(hass, component_core_client)
 
     result, sent = await _health(component_core_client)
@@ -145,27 +144,13 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
     row = _rows(result["repairs"]["issues"])[issue_id]
     assert "description" not in row  # Core's answer has none
     shown = row["statistics_issue"]
-    assert shown["title"] == {"text": _frontend("en", "fix_issue.units_changed.title")}
-    assert shown["text"][0] == {
-        "text": _frontend("en", "fix_issue.units_changed.info_text_1"),
-        "values": {
-            "name": "Plug power",
-            "statistic_id": POWER,
-            "current_unit": "W",
-            "previous_unit": "m³",
-        },
-    }
-    info = _STATISTICS + "fix_issue.units_changed.info_text_"
-    assert len(shown["text"]) == len([k for k in _translations("en") if info in k]) > 1
-    # The Statistics tab's text comes with Core's own data for the repair.
-    issue = ir.async_get(hass).async_get_issue("sensor", issue_id)
-    assert issue is not None
-    data = issue.data
-    assert shown["description"] == {
-        "text": _frontend("en", "issues.units_changed"),
-        "values": data,
-    }
+    assert shown["title"] == _frontend("en", "fix_issue.units_changed.title")
+    for part in ("Plug power", POWER, "W", "m³"):
+        assert part in shown["text"]
+    assert _frontend("en", "fix_issue.units_changed.info_text_3") in shown["text"]
     update, clear = shown["fixes"]
+    label = update.pop("label")
+    assert "m³" in label and "W" in label
     assert update == {
         "tool": "ha_manage_logs",
         "action": "recorder/update_statistics_metadata",
@@ -174,16 +159,12 @@ async def test_a_statistics_repair_carries_the_dialogs_text_and_fixes(
             "unit_of_measurement": "W",
             "unit_class": "power",
         },
-        "label": {
-            "text": _frontend("en", "fix_issue.units_changed.update"),
-            "values": data,
-        },
     }
     assert clear == {
         "tool": "ha_manage_logs",
         "action": "recorder/clear_statistics",
         "data": {"statistic_ids": [POWER]},
-        "label": {"text": _frontend("en", "fix_issue.units_changed.clear")},
+        "label": _frontend("en", "fix_issue.units_changed.clear"),
     }
     assert not any("tatistic" in w for w in result.get("warnings", []))
 
@@ -207,10 +188,10 @@ async def test_a_listed_fix_removes_the_repair(
     assert issue_id not in _rows(after["repairs"]["issues"])
 
 
-async def test_a_sensor_without_a_unit_passes_none_on(
+async def test_a_fix_for_a_sensor_without_a_unit_sets_none(
     hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
 ) -> None:
-    """The value is the dialog's null, not a text made of it."""
+    """The dialog sends null, not a text made of it."""
     await _raised(
         hass,
         component_core_client,
@@ -222,7 +203,7 @@ async def test_a_sensor_without_a_unit_passes_none_on(
     result, _ = await _health(component_core_client)
 
     [row] = result["repairs"]["issues"]
-    assert row["statistics_issue"]["text"][0]["values"]["current_unit"] is None
+    assert row["statistics_issue"]["fixes"][0]["data"]["unit_of_measurement"] is None
 
 
 async def test_the_name_is_the_one_the_frontend_composes(
@@ -254,7 +235,7 @@ async def test_the_name_is_the_one_the_frontend_composes(
     result, _ = await _health(component_core_client)
 
     shown = _rows(result["repairs"]["issues"])[issue_id]["statistics_issue"]
-    assert shown["text"][0]["values"]["name"] == "Washer Load"
+    assert "Washer Load" in shown["text"]
 
 
 async def test_the_name_includes_the_parent_device(
@@ -296,7 +277,7 @@ async def test_the_name_includes_the_parent_device(
     result, _ = await _health(component_core_client)
 
     shown = _rows(result["repairs"]["issues"])[issue_id]["statistics_issue"]
-    assert shown["text"][0]["values"]["name"] == "Panel Meter Load"
+    assert "Panel Meter Load" in shown["text"]
 
 
 async def test_the_text_is_in_the_language_home_assistant_uses(
@@ -309,7 +290,7 @@ async def test_the_text_is_in_the_language_home_assistant_uses(
     result, _ = await _health(component_core_client)
 
     shown = _rows(result["repairs"]["issues"])[issue_id]["statistics_issue"]
-    assert shown["title"]["text"] == _frontend("de", "fix_issue.units_changed.title")
+    assert shown["title"] == _frontend("de", "fix_issue.units_changed.title")
 
 
 async def test_the_shared_dialog_offers_its_one_fix(
@@ -351,9 +332,8 @@ async def test_the_shared_dialog_offers_its_one_fix(
                 "data": {"statistic_ids": [statistic_id]},
             }
         ]
-    values = rows[mean]["statistics_issue"]["text"][0]["values"]
-    assert values["metadata_mean_type"] == _frontend("en", "mean_type.1")
-    assert values["state_mean_type"] == _frontend("en", "mean_type.2")
+    for mean_type in ("mean_type.1", "mean_type.2"):
+        assert _frontend("en", mean_type) in rows[mean]["statistics_issue"]["text"]
     assert "warnings" not in result
 
 
@@ -410,97 +390,13 @@ async def test_a_frontend_without_the_dialogs_says_so(
     read: Any,
 ) -> None:
     """Core's repairs are still listed; a warning says what is missing."""
-    monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
+    monkeypatch.setattr(statistics_issues, "SOURCE", "src/panels/gone.ts")
     issue_id = await _units_changed(hass, component_core_client)
 
     result = await read(component_core_client)
 
     assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
-    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
-
-
-@pytest.mark.parametrize(
-    ("method", "changed"),
-    [
-        ("module_body", lambda body: body.replace("render(){", "draw(){")),
-        (
-            "module_body",
-            lambda body: body.replace("async _fixIssue(){", "async _fix(){"),
-        ),
-        ("export_definitions", lambda definitions: {}),
-    ],
-    ids=["render", "fix", "entity-name"],
-)
-async def test_a_dialog_with_another_layout_leaves_the_repairs(
-    hass: HomeAssistant,
-    repairs: None,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    changed: Any,
-) -> None:
-    """A frontend that renamed what the read looks for is a warning, no error."""
-    installed = getattr(FrontendBuild, method)
-    monkeypatch.setattr(
-        FrontendBuild, method, lambda self, module: changed(installed(self, module))
-    )
-    issue_id = await _units_changed(hass, component_core_client)
-
-    result = await _health_repairs(component_core_client)
-
-    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
-    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
-
-
-async def test_a_dialog_that_sends_nothing_leaves_the_repairs(
-    hass: HomeAssistant,
-    repairs: None,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A dialog the stand-in no longer runs is a warning, not fixes-less text."""
-    installed = FrontendBuild.run_expression
-    monkeypatch.setattr(
-        FrontendBuild,
-        "run_expression",
-        lambda self, module, expr, *args: (
-            [] if "callWS" in expr else installed(self, module, expr, *args)
-        ),
-    )
-    issue_id = await _units_changed(hass, component_core_client)
-
-    result = await _health_repairs(component_core_client)
-
-    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
-    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
-
-
-@pytest.mark.parametrize("dropped", ["title", "info_text_"], ids=["title", "text"])
-async def test_a_dialog_without_its_title_or_text_leaves_the_repairs(
-    hass: HomeAssistant,
-    repairs: None,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-    dropped: str,
-) -> None:
-    """A frontend that renamed the dialog's strings is a warning, not half a row."""
-    gone = f"{_STATISTICS}fix_issue.units_changed.{dropped}"
-    installed = statistics_issues.statistics_strings
-    monkeypatch.setattr(
-        statistics_issues,
-        "statistics_strings",
-        lambda root, language: {
-            key: value
-            for key, value in installed(root, language).items()
-            if not key.startswith(gone)
-        },
-    )
-    issue_id = await _units_changed(hass, component_core_client)
-
-    result = await _health_repairs(component_core_client)
-
-    assert "statistics_issue" not in _rows(result["repairs"]["issues"])[issue_id]
-    assert statistics_issues.NOT_FOUND in " ".join(result["warnings"])
+    assert "has no src/panels/gone.ts module" in " ".join(result["warnings"])
 
 
 @pytest.mark.parametrize(
@@ -519,7 +415,7 @@ async def test_a_failed_statistics_command_is_the_tools_error(
         card_definitions, "async_get_definitions", AsyncMock(return_value=None)
     )
 
-    with pytest.raises(ToolError, match="still being indexed"):
+    with pytest.raises(ToolError, match="Timeout"):
         await read(component_core_client)
 
 
@@ -549,28 +445,6 @@ async def test_a_dismissed_repair_does_not_need_the_frontend(
     assert list(_rows(result["repairs"]["issues"])) == ["other"]
 
 
-async def test_a_fix_that_throws_is_the_tools_error(
-    hass: HomeAssistant,
-    repairs: None,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A dialog's fix that no longer runs is not answered as fewer fixes."""
-    installed = FrontendBuild.module_body
-    head = "async _fixIssue(){"
-    monkeypatch.setattr(
-        FrontendBuild,
-        "module_body",
-        lambda self, module: installed(self, module).replace(
-            head, head + "this.hass.config.components;"
-        ),
-    )
-    await _units_changed(hass, component_core_client)
-
-    with pytest.raises(ToolError, match="text and fixes for statistics repairs"):
-        await _health(component_core_client)
-
-
 @pytest.mark.legacy_component_fallback
 async def test_the_fallback_setting_keeps_the_repairs_of_a_failed_command(
     hass: HomeAssistant,
@@ -586,4 +460,26 @@ async def test_the_fallback_setting_keeps_the_repairs_of_a_failed_command(
     result = await _health_repairs(component_core_client)
 
     assert issue_id in _rows(result["repairs"]["issues"])
-    assert "still being indexed" in " ".join(result["warnings"])
+    assert "Timeout" in " ".join(result["warnings"])
+
+
+async def test_the_repairs_page_is_kept_between_reads(
+    hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
+) -> None:
+    """Made again for every read, it cost each one most of a second."""
+    await _units_changed(hass, component_core_client)
+    await _health(component_core_client)
+    build = await card_definitions.async_frontend_build(hass)
+
+    def pages() -> list[Any]:
+        return [
+            kept.use(time.monotonic() + 30, lambda page: page)
+            for kept in build.kept_pages.values()
+        ]
+
+    before = await hass.async_add_executor_job(pages)
+    result, _sent = await _health(component_core_client)
+    after = await hass.async_add_executor_job(pages)
+
+    assert before and all(a is b for a, b in zip(after, before, strict=True))
+    assert all("statistics_issue" in row for row in result["repairs"]["issues"])

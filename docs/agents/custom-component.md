@@ -154,7 +154,8 @@ The scheduled compatibility workflow boots the released and master components
 on both the stable and beta images and checks every preinstalled distribution
 against its version before Core loaded the integration.
 
-The dashboard card checks run on two npm builds the bundle carries too
+The dashboard card checks, and every read that shows a frontend page on the
+page host (`page_host`), run on two npm builds the bundle carries too
 (`page_scripts`): core-js (`core-js-bundle`), for the browser APIs QuickJS
 lacks such as `URL`, and linkedom, the DOM. `bundle/core-js.json` and
 `bundle/linkedom.json` pin each one's version and the registry's integrity
@@ -162,7 +163,8 @@ hash. Whenever the script fetches the wheels, it also downloads those
 releases, checks each against its hash and writes `bundle/core-js.js` and
 `bundle/linkedom.js`, which git ignores and the release ZIP ships. The
 component only reads those files and never downloads them; without them (a
-checkout whose bundle was not built), card checks are unavailable and say so.
+checkout whose bundle was not built), card checks and those reads are
+unavailable and say so.
 A version bump changes only the pinned version: the script without `--check`
 takes that release's integrity from the registry, and with `--check` it fails
 a pin whose integrity is not its version's.

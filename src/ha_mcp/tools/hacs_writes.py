@@ -48,8 +48,8 @@ def _require(value: str | None, name: str, action: str) -> str:
         message=f"{name} is required for action='{action}'",
         suggestions=[
             (
-                "Find the repository with ha_get_hacs_info(action='search'); "
-                "repository_id takes its numeric id or 'owner/repo'"
+                "For repository_id, ha_get_hacs_info(action='search') finds the "
+                "repository; repository_id takes its numeric id or 'owner/repo'"
             ),
         ],
     )
@@ -249,7 +249,8 @@ async def set_version(
     )
     # A ref Core did not select is not one to send the caller to install.
     install_hint = (
-        f"ha_manage_hacs(action='download', version='{version}') installs it, and "
+        f"ha_manage_hacs(action='download', repository_id={actual_id!r}, "
+        f"version='{version}') installs it, and "
         if held is None or kept
         else ""
     )
@@ -262,8 +263,8 @@ async def set_version(
         warnings.append(
             f"The Marketplace answered without selecting {version} (selected_tag "
             f"is {selected}, ref {ref}). Check the tag or branch name: "
-            "ha_get_hacs_info(action='info', include_releases=True) lists the "
-            "releases."
+            f"ha_get_hacs_info(action='info', repository_id={actual_id!r}, "
+            "include_releases=True) lists the releases."
         )
     return {
         **_done("set_version", actual_id, row, message),
@@ -359,11 +360,7 @@ async def clear_new(
         cleared = [c for c in native if c in (store.get("categories") or [])]
         return {
             "action": "clear_new",
-            "categories": native,
-            "message": "Cleared the new flag of every repository in "
-            + ", ".join(cleared)
-            if cleared
-            else "Cleared no new flag: the Marketplace has none of these categories",
+            "categories": cleared,
             "warnings": warnings,
         }
     actual_id, row, context = await _target(ws_client, "clear_new", repository_id)

@@ -39,7 +39,11 @@ class TakenControl(NamedTuple):
 
 
 def raise_substitute_failure(
-    domain: str, path: str, refusal: HomeAssistantCommandError
+    domain: str,
+    path: str,
+    refusal: HomeAssistantCommandError,
+    *,
+    take_control: bool = False,
 ) -> NoReturn:
     """Map a failed ``blueprint/substitute`` onto a structured error.
 
@@ -54,7 +58,17 @@ def raise_substitute_failure(
     lowered = message.lower() if core_code == "unknown_error" else ""
     if core_code == "invalid_format":
         code = ErrorCode.VALIDATION_INVALID_PARAMETER
-        suggestions: list[str] = []
+        suggestions = (
+            []
+            if path or not take_control
+            else [
+                (
+                    "Take control needs a config built from a blueprint (one "
+                    "with 'use_blueprint'); edit any other with config or "
+                    "python_transform"
+                )
+            ]
+        )
     elif blueprint_missing_input(lowered):
         code = ErrorCode.VALIDATION_FAILED
         suggestions = [
@@ -103,7 +117,7 @@ async def substitute_blueprint(
             }
         )
     except HomeAssistantCommandError as refusal:
-        raise_substitute_failure(domain, path, refusal)
+        raise_substitute_failure(domain, path, refusal, take_control=True)
     config = result.get("substituted_config")
     if config is None:
         raise_tool_error(
@@ -125,20 +139,17 @@ async def substitute_blueprint(
     return config
 
 
-def _blueprint_reference(config: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
-    """Return ``(path, input)`` when ``config`` is built on a blueprint.
-
-    ``None`` for an already-standalone config, which is what distinguishes
-    "nothing to take control of" from a rendering failure.
-    """
+def _blueprint_reference(config: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """The path and input of the blueprint ``config`` is built on; no path for
+    a standalone config, which Core then refuses to render."""
     use_blueprint = config.get("use_blueprint")
     if not isinstance(use_blueprint, dict):
-        return None
-    path = use_blueprint.get("path")
-    if not isinstance(path, str) or not path:
-        return None
+        return None, {}
     blueprint_input = use_blueprint.get("input")
-    return path, blueprint_input if isinstance(blueprint_input, dict) else {}
+    return (
+        use_blueprint.get("path"),
+        blueprint_input if isinstance(blueprint_input, dict) else {},
+    )
 
 
 async def take_control_config(
@@ -153,30 +164,7 @@ async def take_control_config(
     What it keeps of its own is the UI's to say: the component runs the
     installed editor's own "Take control" on Core's rendering.
     """
-    # The two set tools name their target differently; a suggestion naming the
-    # wrong one cannot be run as written, which is exactly when the caller
-    # needs it.
-    id_param = "entity_id" if domain == "automation" else f"{domain}_id"
-    reference = _blueprint_reference(current_config)
-    if reference is None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"'{identifier}' is not built from a blueprint, so there is "
-                "nothing to take control of.",
-                context={id_param: identifier, "domain": domain},
-                suggestions=[
-                    (
-                        f"Inspect it with ha_config_get_{domain}"
-                        f'({id_param}="{identifier}") -- a blueprint-backed '
-                        "config has a 'use_blueprint' key"
-                    ),
-                    "Edit a standalone config directly with config or python_transform",
-                ],
-            )
-        )
-    path, blueprint_input = reference
-
+    path, blueprint_input = _blueprint_reference(current_config)
     substituted = await substitute_blueprint(client, domain, path, blueprint_input)
 
     taken = await ask_component(

@@ -14,7 +14,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
-    HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
@@ -36,7 +35,7 @@ from .helpers import (
 from .no_component import no_component_only
 from .response_helpers import build_pagination_metadata
 from .tool_hints import read_only_hints, write_hints
-from .ws_waiters import verify_entity_removed, wait_for_entity_registered
+from .ws_waiters import verify_entity_registered, verify_entity_removed
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +87,7 @@ class GroupTools:
             if refusal.code == "not_found":
                 # Core's call_service answers not_found only for an unknown service.
                 code = ErrorCode.SERVICE_NOT_FOUND
-                suggestions = ["The group integration is not loaded in Home Assistant"]
+                suggestions = ["The group integration may not be loaded"]
             elif refusal.code == "invalid_format" and object_id.startswith("group."):
                 # Core's slug hint ("try group_x") names a different group.
                 suggestions = [
@@ -370,19 +369,7 @@ class GroupTools:
             if existing is not None:
                 result["auto"] = _auto(existing)
             if wait:
-                try:
-                    registered = await wait_for_entity_registered(
-                        self._client, entity_id
-                    )
-                    if not registered:
-                        result.setdefault("warnings", []).append(
-                            f"Group {action_word} but {entity_id} not yet queryable. "
-                            "It may take a moment to become available."
-                        )
-                except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-                    result.setdefault("warnings", []).append(
-                        f"Group {action_word} but verification failed: {e}"
-                    )
+                await verify_entity_registered(self._client, entity_id, result)
 
             return {
                 "success": True,

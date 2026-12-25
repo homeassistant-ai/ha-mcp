@@ -1,6 +1,7 @@
 """System log entries retain their integration and both measures of frequency."""
 
 import logging
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -62,7 +63,7 @@ async def test_an_entry_is_listed_under_the_integration_whose_file_logged_it(
 
     early = await tools.get_logs(**call_kwargs(source="system"))
     assert [row["message"] for row in early["entries"]] == [["from a library"]]
-    assert "still being indexed" in early["warnings"][0]
+    assert "still being read" in early["warnings"][0]
 
     assert await cd.async_get_definitions(hass) is not None
     result = await tools.get_logs(
@@ -70,3 +71,64 @@ async def test_an_entry_is_listed_under_the_integration_whose_file_logged_it(
     )
     assert result["entries"][0]["integrations"] == ["system_log"]
     assert not result.get("warnings")
+
+
+async def test_each_row_of_one_read_gets_its_own_integration(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The dialog is shown again for every row: a row that belongs to no
+    integration does not keep the one of the row shown before it."""
+    await set_up_core_logs(hass)
+    library = logging.getLogger("some.library")
+    library.warning("first of no integration")
+    await hass.services.async_call(
+        "system_log",
+        "write",
+        {"message": "from system_log", "logger": library.name},
+        blocking=True,
+    )
+    logging.getLogger("homeassistant.components.group").warning("from group")
+    library.warning("last of no integration")
+    await hass.async_block_till_done()
+    assert await cd.async_get_definitions(hass) is not None
+
+    result = await LogTools(component_core_client).get_logs(
+        **call_kwargs(source="system")
+    )
+
+    # Newest first, as the dialog is shown them.
+    assert [(row["message"][0], row["integrations"]) for row in result["entries"]] == [
+        ("last of no integration", []),
+        ("from group", ["group"]),
+        ("from system_log", ["system_log"]),
+        ("first of no integration", []),
+    ]
+
+
+async def test_log_reads_do_not_add_up_in_the_dialogs_memory(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The dialog page is kept for the process and shown again for every row."""
+    await set_up_core_logs(hass)
+    await hass.services.async_call(
+        "system_log",
+        "write",
+        {"message": "from a library", "logger": "some.library"},
+        blocking=True,
+    )
+    definitions = await cd.async_get_definitions(hass)
+    assert definitions is not None
+    tools = LogTools(component_core_client)
+    used = []
+    for _ in range(15):
+        await tools.get_logs(**call_kwargs(source="system"))
+        [dialog] = definitions.kept_pages.values()
+        used.append(
+            await hass.async_add_executor_job(
+                dialog.use, time.monotonic() + 30, lambda page: page.memory
+            )
+        )
+
+    assert min(used[-4:]) - min(used[1:5]) < 8 * 1024 * 1024

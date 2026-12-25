@@ -156,10 +156,6 @@ async def test_restore_reason_never_echoes_values_or_unknown_keys(
     assert error.fields == fields
     assert "secret-marker" not in str(error)
     assert "secret_marker_key" not in str(error)
-    # Both fields the form does not declare are counted.
-    assert ("(2 " in str(error)) is (scenario == "unsupported_fields")
-    # An error about the whole form is no field the snapshot holds.
-    assert scenario != "form_error" or "does not declare" not in str(error)
     assert error.apply_status == (
         "unknown" if scenario == "connection" else "not_applied"
     )

@@ -1,30 +1,25 @@
 """The filters of Settings > Entities in the search command.
 
-The page's own code applies those in ``PAGE_FILTERS`` (``search_page``); here are
-their schema and what the page reads. The page resolves its device filter with
+The page itself applies those in ``PAGE_FILTERS`` (``search_page``); here are
+their schema and the page's names. The page resolves its device filter with
 Core's related search, as ``device_filter`` is; ``disabled_by`` is Core's reason.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.components.homeassistant.exposed_entities import (
-    KNOWN_ASSISTANTS,
-    async_get_entity_settings,
-)
+from homeassistant.components.homeassistant.exposed_entities import KNOWN_ASSISTANTS
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.loader import Integration, async_get_integrations
-from homeassistant.util.json import json_loads
 
 from ..search_locations import warn_unknown
-from .registry import _all_entity_entries, _reg_entity, _RegistryView, _state_json
+from .registry import _all_entity_entries, _RegistryView
 
 # Each filter with the page's own key for it.
 PAGE_FILTERS = {
@@ -74,44 +69,7 @@ async def unknown_value_warnings(
     return warnings
 
 
-def _exposed_to(hass: HomeAssistant, entity_id: str) -> dict[str, bool]:
-    """The assistants an entity is exposed to, as Core's
-    ``homeassistant/expose_entity/list`` gives them to the page."""
-    try:
-        settings = async_get_entity_settings(hass, entity_id)
-    except HomeAssistantError:
-        # Core knows no exposure setting of an entity it never stored one for.
-        return {}
-    return {a: True for a, s in settings.items() if s.get("should_expose")}
-
-
-def page_data(
-    hass: HomeAssistant,
-    view: _RegistryView,
-    entity_ids: Collection[str],
-    filters: Mapping[str, list[str]],
-) -> dict[str, Any]:
-    """What Core sends the Entities page, for these entities."""
-    sources = entity_sources(hass)
-    entries = [entry for i in entity_ids if (entry := _reg_entity(view, i))]
-    return {
-        "states": _state_json([s for i in entity_ids if (s := hass.states.get(i))]),
-        "entities": [
-            json_loads(entry.partial_json_repr)
-            for entry in entries
-            if entry.partial_json_repr is not None
-        ],
-        "sources": {
-            entity_id: {"domain": sources[entity_id]["domain"]}
-            for entity_id in entity_ids
-            if entity_id in sources
-        },
-        "exposed": {i: _exposed_to(hass, i) for i in entity_ids}
-        if "voice_assistant_filter" in filters
-        else {},
-        "entries": [
-            {"entry_id": entry.entry_id, "domain": entry.domain}
-            for entry in hass.config_entries.async_entries()
-        ],
-        "filters": {PAGE_FILTERS[name]: values for name, values in filters.items()},
-    }
+def page_filters(filters: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    """What each filter of the Entities page is set to; one not asked for is
+    cleared, as the page opens with a status chosen."""
+    return {key: filters.get(name, []) for name, key in PAGE_FILTERS.items()}

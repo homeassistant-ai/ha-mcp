@@ -317,8 +317,6 @@ async def test_a_development_ref_is_renamed_for_the_target(
     await marketplace(_own_records(installed))
     _, _, ref, result = await _installed(hass, tools, socket, requested, version)
     assert ref == expected
-    [note] = result["warnings"]
-    assert (expected in note) == (expected != version)
 
 
 async def test_a_list_lookup_without_an_answer_leaves_the_request_alone(

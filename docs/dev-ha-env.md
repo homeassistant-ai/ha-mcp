@@ -129,7 +129,7 @@ Run it **from your fork only**. The job refuses to run in
      embedded webhook. On HAOS the runner waits for Supervisor to finish
      the previous Core job before replacing the files, even if the webhook
      already answers. Home Assistant keeps its configuration. Check
-     `ha_dev_manage_server(action="info")` after the restart. Both
+     `ha_dev_manage_mcp_server(action="info")` after the restart. Both
      `running_server_source` and `installed_server_source` should match
      `git rev-parse <commit>:src/ha_mcp`. These IDs describe the server
      source, so a component-only change can leave them unchanged.

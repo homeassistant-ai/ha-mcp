@@ -129,7 +129,6 @@ def _build_bulk_states_response(
     states: dict[str, Any],
     errors: list[dict[str, Any]],
     attr_warns: list[str],
-    attribute_keys_no_effect: bool,
 ) -> dict[str, Any]:
     """Build the bulk-state response dict from accumulated states, errors, and warnings."""
     response: dict[str, Any] = {
@@ -137,12 +136,6 @@ def _build_bulk_states_response(
         "count": len(states),
         "states": states,
     }
-    if attribute_keys_no_effect:
-        response.setdefault("warnings", []).append(
-            "attribute_keys was ignored because 'attributes' is not in "
-            "fields=. Add 'attributes' to fields= (or omit fields=) to "
-            "apply attribute_keys."
-        )
     for _w in attr_warns:
         response.setdefault("warnings", []).append(_w)
     if errors:
@@ -165,7 +158,6 @@ class StateMixin(SearchToolsBase):
         entity_id: str,
         parsed_fields: list[str] | None,
         parsed_attribute_keys: list[str] | None,
-        attribute_keys_no_effect: bool,
     ) -> dict[str, Any]:
         """Fetch and return state for a single entity ID."""
         try:
@@ -176,17 +168,6 @@ class StateMixin(SearchToolsBase):
             # Always wrap (include_metadata=True); callers and tests rely on
             # the ``result["data"]`` envelope even when fields= is active.
             wrapped = await add_timezone_metadata(self._client, entity_record)
-            # ``attribute_keys`` was specified but ``attributes`` is not in the
-            # projected ``fields=`` set. Attach the warning at the outer wrapper
-            # level (sibling of ``data``/``metadata``) — the FIELDS PROJECTION
-            # contract: ``fields=`` filters the keys of the returned record;
-            # ``warnings`` is not a record key.
-            if attribute_keys_no_effect:
-                wrapped.setdefault("warnings", []).append(
-                    "attribute_keys was ignored because 'attributes' is not in "
-                    "fields=. Add 'attributes' to fields= (or omit fields=) to "
-                    "apply attribute_keys."
-                )
             if attr_warn:
                 wrapped.setdefault("warnings", []).append(attr_warn)
             if not live and "last_reported" in (entity_record or {}):
@@ -213,7 +194,6 @@ class StateMixin(SearchToolsBase):
         entity_ids: list[str],
         parsed_fields: list[str] | None,
         parsed_attribute_keys: list[str] | None,
-        attribute_keys_no_effect: bool,
     ) -> dict[str, Any]:
         """Fetch states for multiple entity IDs in parallel."""
         MAX_ENTITIES = 100
@@ -256,9 +236,7 @@ class StateMixin(SearchToolsBase):
             )
             if not live and any("last_reported" in (s or {}) for s in states.values()):
                 attr_warns.append(rest_last_reported_warning(self._client))
-            response = _build_bulk_states_response(
-                states, errors, attr_warns, attribute_keys_no_effect
-            )
+            response = _build_bulk_states_response(states, errors, attr_warns)
             return await add_timezone_metadata(self._client, response)
 
         except ToolError:

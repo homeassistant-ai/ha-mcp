@@ -111,9 +111,8 @@ async def reorder_area_or_floor(
                     "ha_list_floors_areas()"
                 ),
                 (
-                    "previous_order is the order read just before the "
-                    "reorder; a reorder made between that read and this one "
-                    "is not in it. Pass it as order to go back to it"
+                    "Pass previous_order as order to go back to it; a reorder "
+                    "made between its read and this one is not in it"
                 ),
             ],
         )

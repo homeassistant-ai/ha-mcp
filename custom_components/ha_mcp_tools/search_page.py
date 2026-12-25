@@ -1,175 +1,151 @@
-"""The frontend page ``ha_search`` runs Home Assistant's own searches on.
+"""The frontend pages ``ha_search`` runs Home Assistant's own searches on.
 
-It creates the frontend's quick bar and its Settings > Entities page and calls
-their search and filter with what Core sends a browser.
+The installed frontend's quick bar and its Settings > Entities page are shown on
+one page host (``page_host``) and used as a user does: the quick bar's list is
+asked for a text, and the Entities page's filters are set and its table is read.
 """
 
 from __future__ import annotations
 
-import logging
-import threading
-import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from . import page_scripts
-from .card_page import LOCALIZE, FrontendPage
 from .error_wording import stopped_at_time_limit
+from .frontend_build import unreadable
+from .page_host import HostedPage, KeptPage, remaining
 
 if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
-_LOGGER = logging.getLogger(__name__)
-
-# A find over 16,000 entities needs more than the dashboard page's 128 MB.
+# A find over 16,000 entities needs more than ``card_page.PAGE_MEMORY``.
 _MEMORY = 256 * 1024 * 1024
-_SOURCES = {
-    "localize": LOCALIZE,
-    "quick bar": "src/dialogs/quick-bar/ha-quick-bar.ts",
-    "entities page": "src/panels/config/entities/ha-config-entities.ts",
-}
+_QUICK_BAR = "src/dialogs/quick-bar/ha-quick-bar.ts"
+_ENTITIES = "src/panels/config/entities/ha-config-entities.ts"
+GROUP_SOURCE = "src/data/group.ts"
 _SEARCH_JS = r"""
-var __localize = null;
-function __setLocalize(p) {
-  __localize = null;
-  __computeLocalize(p.module, p.language, p.titles).then(
-    function (localize) { __localize = localize; });
-}
-function __find(p) {
-  if (!__localize) throw new Error('the localize function did not load');
-  var bar = document.createElement('ha-quick-bar');
-  var hass = Object.assign({ localize: __localize, locale: { language: p.data.language } }, p.data);
-  bar.hass = hass;
-  return bar._filterGroup('entity', bar._getEntitiesMemoized(hass), p.query).map(
-    function (item) { return item.stateObj.entity_id; });
-}
-function __statuses() {
-  return document.createElement('ha-config-entities')._states(function (key) { return key; }).map(
-    function (status) { return status.value; });
-}
-function __filter(p) {
-  // The page passes over a filter it does not know.
-  var code = String(customElements.get('ha-config-entities'));
-  Object.keys(p.filters).forEach(function (key) {
-    if (code.indexOf('"' + key + '"') < 0) throw new Error('the Entities page has no ' + key);
+// The rule for a group's members: of what its module exports, the one that reads
+// them from a registry entry before the state.
+var __membersOf = null;
+function __loadMembers(module) {
+  __membersOf = __export(module, function (rule) {
+    return String(rule({ attributes: { entity_id: ['a.b'] } },
+      { capabilities: { group_entities: ['c.d'] } })) === 'c.d' && rule({ attributes: {} }) === undefined;
   });
-  var page = document.createElement('ha-config-entities');
-  var key = function (k) { return k; };
-  page.hasUpdated = true;  // a first update reads the browser's stored filters
-  page.hass = { states: p.states, localize: key, formatEntityName: key };
-  page._entities = p.entities;
-  page._entitySources = p.sources;
-  page._exposedEntities = p.exposed;
-  // Lists the entities outside the registry.
-  page.willUpdate(new Map([['_entities', undefined], ['_entitySources', undefined]]));
-  return page._filteredEntitiesAndDomains(key, page._entities, {}, {},
-    page._entitiesWithoutUniqueId, p.filters, {}, page._exposedEntities, p.entries, [])
-    .filteredEntities.map(function (entity) { return entity.entity_id; });
+}
+function __members(items) {
+  return items.map(function (item) {
+    var ids = __membersOf(item[0], item[1]);
+    return ids === undefined ? null : ids;
+  });
+}
+function __openQuickBar() { __page.showDialog({ mode: 'entity' }); }
+function __quickBarOpened() {
+  var dialog = __within(__page.shadowRoot, 'ha-adaptive-dialog');
+  if (!dialog) throw new Error('the quick bar shows no ha-adaptive-dialog');
+  dialog.dispatchEvent(new Event('wa-after-show'));
+}
+function __find(query) {
+  var picker = __within(__page.shadowRoot, 'ha-picker-combo-box');
+  if (!picker) throw new Error('the quick bar shows no ha-picker-combo-box');
+  return picker.getItems(query, 'entity').filter(function (item) { return item.stateObj; })
+    .map(function (item) { return item.stateObj.entity_id; });
+}
+function __choose(filters) {
+  Object.keys(filters).forEach(function (tag) {
+    var box = __within(__page.shadowRoot, tag);
+    if (!box) throw new Error('the Entities page has no ' + tag);
+    box.dispatchEvent(new CustomEvent('data-table-filter-changed',
+      { detail: { value: filters[tag], items: undefined } }));
+  });
 }
 """
 
 
-class SearchPage(FrontendPage):
-    """The quick bar's entity search and the Entities page's filters."""
+class SearchPage(HostedPage):
+    """The quick bar's entity search, the Entities page's filters and the
+    frontend's rule for a group's members."""
 
-    def __init__(self, build: FrontendBuild, dom: str) -> None:
-        super().__init__(build)
-        self._localized: tuple[str, dict[str, str]] | None = None
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, _QUICK_BAR, _ENTITIES, GROUP_SOURCE, memory=_MEMORY)
+        self._group = GROUP_SOURCE
+        self._members_rule = False
         try:
-            modules = self._start(dom, _SOURCES, _MEMORY)
-            self._localize_module = modules["localize"]
-            self._run("eval", _SEARCH_JS)
-            for name in ("quick bar", "entities page"):
-                self._run("require", modules[name])
-            self._settle_page()
-            # The choices of the page's status filter.
-            self.statuses: list[str] = self._call("__statuses", None)
+            self.load(_SEARCH_JS)
         except BaseException:
             self.close()
             raise
-
-    def _call(self, name: str, argument: Any) -> Any:
-        return self._run("call", {"name": name, "argument": argument})
 
     def _call_until(self, deadline: float, name: str, argument: Any) -> Any:
         """Stop the call at ``deadline`` (``time.monotonic``). QuickJS counts the
         process's CPU time, so a busy host can move the stop either way."""
         import quickjs  # installed at runtime
 
-        self._context_call("set_time_limit", _remaining(deadline))
+        self._context_call("set_time_limit", remaining(deadline))
         try:
-            return self._call(name, argument)
+            return self.call(name, argument)
         except quickjs.JSException as err:
             if stopped_at_time_limit(err):
                 raise TimeoutError from err
             raise
         finally:
-            # Off again: under a limit QuickJS refuses the calls that read files.
+            # Off again: under a limit QuickJS refuses the calls that ask Core.
             self._context_call("set_time_limit", -1)
 
     def find(
-        self, data: dict[str, Any], titles: dict[str, str], query: str, deadline: float
+        self,
+        hass: dict[str, Any],
+        titles: dict[str, str],
+        answer: Callable[[str], str],
+        query: str,
+        deadline: float,
     ) -> list[str]:
-        """The entities the quick bar finds in ``data`` (its ``hass``), best
-        first; ``titles`` are Core's ``title`` translations."""
-        localized = (data["language"], titles)
-        if self._localized != localized:
-            self._call(
-                "__setLocalize",
-                {
-                    "module": self._localize_module,
-                    "language": data["language"],
-                    "titles": titles,
-                },
-            )
-            self._settle_page()
-            self._localized = localized
-        found: list[str] = self._call_until(
-            deadline, "__find", {"data": data, "query": query}
-        )
+        """The entities the quick bar finds in ``hass``, best first; ``titles``
+        are Core's ``title`` translations."""
+        remaining(deadline)
+        self.show("ha-quick-bar", hass, answer, titles)
+        self.call("__openQuickBar")
+        self.settle(remaining(deadline))
+        self.call("__quickBarOpened")
+        self.settle(remaining(deadline))
+        found: list[str] = self._call_until(deadline, "__find", query)
         return found
 
-    def filter(self, data: dict[str, Any], deadline: float) -> list[str]:
-        """The entities the Entities page keeps."""
-        kept: list[str] = self._call_until(deadline, "__filter", data)
-        return kept
+    def filter(
+        self,
+        hass: dict[str, Any],
+        filters: dict[str, list[str]],
+        answer: Callable[[str], str],
+        deadline: float,
+    ) -> tuple[list[str], list[str]]:
+        """The choices of the Entities page's status filter, and the entities its
+        table lists with ``filters``."""
+        remaining(deadline)
+        route = {"prefix": "/config/entities", "path": ""}
+        self.show("ha-config-entities", hass, answer, route=route)
+        statuses = [s["value"] for s in self.handed("ha-filter-states", "states")]
+        self.call("__choose", filters)
+        self.settle(remaining(deadline))
+        remaining(deadline)  # a page stopped half way lists what it had before
+        listed: list[str] = self.handed(
+            "hass-tabs-subpage-data-table", "data", "entity_id"
+        )
+        return statuses, listed
+
+    def members(self, items: list[Any], deadline: float) -> list[list[str] | None]:
+        """The members the frontend reads for each ``[state, registry entry]``,
+        None for one that is no group."""
+        if not self._members_rule:
+            try:
+                self.call("__loadMembers", self.module(self._group))
+            except ValueError as err:
+                raise unreadable(self._group, err) from err
+            self._members_rule = True
+        found: list[list[str] | None] = self._call_until(deadline, "__members", items)
+        return found
 
 
-def _remaining(deadline: float) -> float:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError
-    return remaining
-
-
-class FrontendSearch:
+class FrontendSearch(KeptPage[SearchPage]):
     """The search page of one frontend build, made for the first search."""
 
     def __init__(self, build: FrontendBuild) -> None:
-        self._build = build
-        self._page: SearchPage | None = None
-        self._lock = threading.Lock()
-
-    def use[T](self, deadline: float, run: Callable[[SearchPage], T]) -> T:
-        """``run`` with the page, waiting for its turn until ``deadline``. A page
-        that failed is not used again; one whose search was stopped is."""
-        if not self._lock.acquire(timeout=_remaining(deadline)):
-            raise TimeoutError
-        try:
-            if self._page is None:
-                try:
-                    self._page = SearchPage(self._build, page_scripts.read_bundled())
-                except Exception:
-                    # A search that has already been answered cannot say it.
-                    _LOGGER.warning("The search page did not load", exc_info=True)
-                    raise
-            try:
-                return run(self._page)
-            except TimeoutError:
-                raise
-            except Exception:
-                page, self._page = self._page, None
-                page.close()
-                raise
-        finally:
-            self._lock.release()
+        super().__init__(build, SearchPage)

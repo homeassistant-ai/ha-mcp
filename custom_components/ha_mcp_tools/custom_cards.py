@@ -282,10 +282,6 @@ class CardBundle(JsRuntime):
     def _settle_step(self) -> None:
         self._limit_preparation()
 
-    @property
-    def memory(self) -> int:
-        return int(self._context_call("memory").get("memory_used_size", 0))
-
     def form(self, tag: str) -> list[Any] | None:
         if not self._editor_ready(tag):
             return None
@@ -565,10 +561,7 @@ class CustomCards:
                 "fields": fields,
             }
             if fields is not None:
-                result.update(
-                    field_coverage="partial",
-                    note="Fields come from the custom card's editor form. They may include editor-only values and omit options accepted by the card; this is not a complete stored-config schema.",
-                )
+                result["field_coverage"] = "partial"
             return result
 
 

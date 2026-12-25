@@ -343,8 +343,22 @@ def test_the_release_zip_refuses_a_bundle_that_differs_from_its_inventory(
 _LINKEDOM = bundle.PAGE_SCRIPTS["LINKEDOM"]
 _CORE_JS = bundle.PAGE_SCRIPTS["CORE_JS"]
 # A linkedom ``worker.js``: an ES module whose exports the bundle makes globals.
+_WALK = """    if (shadowRoots.has(element))
+      element = shadowRoots.get(element).shadowRoot;
+    let {[NEXT]: next, [END]: end} = element;
+    while (next !== end) {
+      if (next.nodeType === ELEMENT_NODE)
+        trigger(next);
+      next = next[NEXT];
+    }
+"""
 _WORKER = (
     "export const shared = 1;\n"
+    "const connectedCallback = element => {\n"
+    + _WALK.replace("trigger", "triggerConnected")
+    + "};\nconst disconnectedCallback = element => {\n"
+    + _WALK.replace("trigger", "triggerDisconnected")
+    + "};\n"
     "function parseHTML() {}\nclass GlobalEvent {}\n"
     "export { parseHTML, GlobalEvent as Event };\n"
 )
@@ -401,7 +415,9 @@ def test_a_refresh_pins_the_registry_integrity_and_bundles_that_linkedom(
         "integrity": _integrity(tarball),
     }
     script = (tmp_path / "linkedom.js").read_text()
-    assert script.startswith(f"// linkedom 9.9.9 {_integrity(tarball)}\n")
+    assert script.startswith(
+        bundle.PAGE_SCRIPTS["header"](_LINKEDOM, "9.9.9", _integrity(tarball))
+    )
     assert "(function () {\nconst shared = 1;" in script
     assert script.endswith(
         "globalThis.__linkedom = {parseHTML: parseHTML, Event: GlobalEvent};\n})();"
@@ -434,7 +450,7 @@ def test_core_js_is_bundled_as_published(tmp_path, monkeypatch):
     bundle.refresh_page_script(_CORE_JS, check=False, fetch=True, pause=0)
 
     assert (tmp_path / "core-js.js").read_text() == (
-        f"// core-js-bundle 9.9.9 {_integrity(tarball)}\n{minified}"
+        bundle.PAGE_SCRIPTS["header"](_CORE_JS, "9.9.9", _integrity(tarball)) + minified
     )
 
 
@@ -497,3 +513,11 @@ def test_the_check_fails_a_pin_whose_integrity_is_not_its_versions(
         bundle.refresh_page_script(_LINKEDOM, check=True, fetch=True, pause=0)
 
     assert pin.read_text() == pinned
+
+
+def test_a_linkedom_that_connects_its_elements_another_way_is_refused():
+    """Bundled as it is, a page would again miss the elements inside others."""
+    with pytest.raises(ValueError, match="changed shape"):
+        bundle.PAGE_SCRIPTS["dom_from_worker"](
+            _WORKER.replace("triggerDisconnected", "other")
+        )

@@ -9,7 +9,6 @@ from typing import Any, cast
 
 from ...client.rest_client import (
     HomeAssistantCommandError,
-    HomeAssistantCommandTimeout,
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
@@ -26,6 +25,7 @@ from ..component_api import (
 from ..core_contract import overview_insights
 from ..helpers import read_or_warn
 from ..no_component import no_component_only
+from ..response_helpers import warn_ignored
 from ..util_helpers import (
     core_config,
     core_repairs,
@@ -35,8 +35,6 @@ from ..util_helpers import (
 from .base import SearchToolsBase
 
 __all__ = [
-    "OVERVIEW_AVAILABLE_FIELDS",
-    "OVERVIEW_ENTITY_FIELDS",
     "OVERVIEW_INDEPENDENT_FIELDS",
     "OverviewMixin",
     "_OverviewInputs",
@@ -66,9 +64,7 @@ class _OverviewInputs:
     requested_fields: frozenset[str] | None = None
 
 
-# These disjoint sets partition every key documented by ha_get_overview's
-# fields parameter. Public so the fields-docstring drift test can check that
-# partition; keep it in sync when the public schema changes.
+# The keys of the reply that need no entity read: a call for these alone skips it.
 OVERVIEW_INDEPENDENT_FIELDS = frozenset(
     {
         "success",
@@ -93,6 +89,7 @@ OVERVIEW_INDEPENDENT_FIELDS = frozenset(
 
 
 _OVERVIEW_NOTIFICATION_FIELDS = frozenset({"notification_count", "notifications"})
+_NOTIFICATIONS_OFF = "include_notifications is false"
 
 
 _OVERVIEW_INSIGHT_FIELDS = frozenset({"ai_insights", "home_summaries"})
@@ -106,23 +103,6 @@ _OVERVIEW_REPAIR_FIELDS = frozenset(
         "repairs_error",
     }
 )
-
-
-OVERVIEW_ENTITY_FIELDS = frozenset(
-    {
-        "system_summary",
-        "domain_stats",
-        "area_analysis",
-        "pagination",
-        "partial",
-        "warnings",
-        "device_types",
-        "service_availability",
-    }
-)
-
-
-OVERVIEW_AVAILABLE_FIELDS = OVERVIEW_INDEPENDENT_FIELDS | OVERVIEW_ENTITY_FIELDS
 
 
 def _build_overview_slices(result: dict[str, Any]) -> dict[str, Any]:
@@ -150,8 +130,11 @@ class OverviewMixin(SearchToolsBase):
         result: dict[str, Any] = {"success": True}
         if "system_info" in requested_fields:
             await self._fetch_system_info(result, detail_level, with_core_config=True)
-        if requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
-            await self._fetch_notifications(result, include_notifications)
+        if named := requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
+            if include_notifications:
+                await self._fetch_notifications(result)
+            else:
+                warn_ignored(result, sorted(named), _NOTIFICATIONS_OFF)
         if requested_fields & _OVERVIEW_REPAIR_FIELDS:
             await self._fetch_repairs(result, include_dismissed_repairs)
         if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
@@ -170,47 +153,44 @@ class OverviewMixin(SearchToolsBase):
         ``with_core_config`` adds, through the component, what Core's own
         ``config__get_core_config`` answers beside them: the internal and
         external URL Home Assistant uses; without a component a warning says
-        they are missing. A failed ``core_config`` call is the
-        tool's error, as for the repairs, so it stays outside the error handling.
+        they are missing. What Core raises, or a read that gets no answer, is
+        a warning; a component that fails and a rejected token are raised.
         """
-        core: dict[str, Any] = {}
+        warnings: list[str] = []
+        core: dict[str, Any] | None = {}
         if with_core_config:
-            answer = await core_config(self._client)
-            if answer is None:
-                result.setdefault("warnings", []).append(
+            core = await read_or_warn(
+                core_config(self._client),
+                {},
+                warnings,
+                "the URLs Home Assistant uses",
+            )
+            if core is None:
+                warnings.append(
                     component_unusable_warning(
                         await get_component_caps(self._client),
                         "system_info does not name the URLs Home Assistant uses",
                     )
                 )
-            elif "error" in answer:
-                result.setdefault("warnings", []).append(
-                    "system_info does not name the URLs Home Assistant uses: "
-                    f"Core's config__get_core_config raised: {answer['error']}"
-                )
-            else:
-                core = answer
-        try:
-            config = await self._client.get_config()
+        config = await read_or_warn(
+            self._client.get_config(), None, warnings, "system_info"
+        )
+        if config is not None:
             system_info: dict[str, Any] = {"base_url": self._client.base_url, **config}
             components = system_info.pop("components", None) or []
             system_info["components_loaded"] = len(components)
             if detail_level == "full":
                 system_info["components"] = components
-            for key, value in core.items():
+            for key, value in (core or {}).items():
                 system_info.setdefault(key, value)
             result["system_info"] = system_info
             if floor_warning := core_floor_warning(config.get("version")):
-                result.setdefault("warnings", []).append(floor_warning)
-            if "system_summary" in result:
-                result["system_summary"]["version"] = config.get("version") or "unknown"
-        except Exception as e:
-            logger.warning(
-                "Failed to fetch system info for overview: %s", e, exc_info=True
-            )
-            result.setdefault("warnings", []).append(f"system info unavailable: {e}")
-            if "system_summary" in result:
-                result["system_summary"].setdefault("version", "unknown")
+                warnings.append(floor_warning)
+        if "system_summary" in result:
+            version = config.get("version") if config else None
+            result["system_summary"]["version"] = version or "unknown"
+        if warnings:
+            result.setdefault("warnings", []).extend(warnings)
 
     async def _fetch_insights(
         self,
@@ -251,37 +231,21 @@ class OverviewMixin(SearchToolsBase):
         given = result.get("warnings", [])
         merge_visibility_warnings(result, [w for w in warnings if w not in given])
 
-    async def _fetch_notifications(self, result: dict[str, Any], include: bool) -> None:
-        """Attach Core's ``persistent_notification/get`` rows, warning on failure
-        and when ``include_notifications=False`` leaves out what was asked for."""
-        if not include:
-            result.setdefault("warnings", []).append(
-                "notifications omitted: include_notifications=False"
-            )
-            return
-        result["notification_count"] = 0
-        result["notifications"] = []
-        refused: list[str] = []
-        try:
-            # A refusal warns with Core's code: the pre-seeded zero alone would
-            # report "none pending" for a section that never ran.
-            notifications: list[dict[str, Any]] = await read_or_warn(
-                self._client.run_ws_command({"type": "persistent_notification/get"}),
-                [],
-                refused,
-                "notifications",
-            )
+    async def _fetch_notifications(self, result: dict[str, Any]) -> None:
+        """Attach Core's ``persistent_notification/get`` rows. A failed read warns
+        and leaves the keys off: a zero would read as "none pending" (#1947)."""
+        warnings: list[str] = []
+        notifications: list[dict[str, Any]] | None = await read_or_warn(
+            self._client.run_ws_command({"type": "persistent_notification/get"}),
+            None,
+            warnings,
+            "notifications",
+        )
+        if notifications is not None:
             result["notification_count"] = len(notifications)
             result["notifications"] = notifications
-        except Exception as e:
-            logger.warning(
-                "Failed to fetch notifications for overview: %s", e, exc_info=True
-            )
-            # Leaving the keys off entirely reads as "no notifications", which
-            # is a different answer from "could not ask" (#1947).
-            result.setdefault("warnings", []).append(f"notifications unavailable: {e}")
-        if refused:
-            result.setdefault("warnings", []).extend(refused)
+        if warnings:
+            result.setdefault("warnings", []).extend(warnings)
 
     async def _fetch_repairs(
         self, result: dict[str, Any], include_dismissed: bool
@@ -361,36 +325,18 @@ class OverviewMixin(SearchToolsBase):
         """Serve the overview from the component's slices.
 
         A command error, a timeout and a lost connection are the tool's error
-        (``component_failed``). Only with ``legacy_component_fallback`` on does the
-        legacy overview answer instead, with a ``warnings[]`` entry and a log line.
+        (``component_failed``, which logs it). Only with ``legacy_component_fallback``
+        on does it return ``None``, and the caller runs the legacy overview.
         ``unknown_command`` (the component changed mid-session) also drops the
-        cached handshake; with the setting on it returns ``None``, and the caller
-        runs the legacy overview without a warning.
+        cached handshake.
         """
         try:
             raw = await self._send_component_overview()
-        except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
+        except Exception as exc:  # noqa: BLE001
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
-                component_failed("ha_mcp_tools/overview", repr(exc), exc)
-                return None
-            component_failed("ha_mcp_tools/overview", f"refused: {exc!r}", exc)
-            legacy = await self._legacy_overview(inputs)
-            legacy.setdefault("warnings", []).append(
-                f"component overview path failed ({exc}); served via legacy path"
-            )
-            logger.warning("ha_mcp_tools/overview failed; fell back to legacy: %r", exc)
-            return legacy
-        except Exception as exc:  # noqa: BLE001
-            component_failed("ha_mcp_tools/overview", f"not answered: {exc!r}", exc)
-            legacy = await self._legacy_overview(inputs)
-            legacy.setdefault("warnings", []).append(
-                f"component overview connection error ({exc}); served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/overview connection error; fell back to legacy: %r", exc
-            )
-            return legacy
+            component_failed("ha_mcp_tools/overview", repr(exc), exc)
+            return None
         return await self._assemble_overview(
             inputs, _build_overview_slices(raw["result"])
         )
@@ -441,11 +387,10 @@ class OverviewMixin(SearchToolsBase):
                 inputs.detail_level,
                 with_core_config=asked(frozenset({"system_info"})),
             )
-        # Warn of omitted notifications only when fields= names them.
-        if asked(_OVERVIEW_NOTIFICATION_FIELDS) and (
-            inputs.include_notifications or wanted is not None
-        ):
-            await self._fetch_notifications(result, inputs.include_notifications)
+        if inputs.include_notifications and asked(_OVERVIEW_NOTIFICATION_FIELDS):
+            await self._fetch_notifications(result)
+        elif named := _OVERVIEW_NOTIFICATION_FIELDS & (wanted or set()):
+            warn_ignored(result, sorted(named), _NOTIFICATIONS_OFF)
         if asked(_OVERVIEW_REPAIR_FIELDS):
             await self._fetch_repairs(result, inputs.include_dismissed_repairs)
         if asked(_OVERVIEW_INSIGHT_FIELDS):

@@ -23,6 +23,7 @@ from homeassistant.setup import async_get_loaded_integrations
 from probatio import to_field_list
 
 from .component_command import ComponentCommand
+from .frontend_text import async_disabled_note
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -64,10 +65,10 @@ def _managed_types(hass: HomeAssistant) -> set[str]:
     return storage_helper_domains(hass) | {"person", "tag"}
 
 
-def _validate_helper_type(hass: HomeAssistant, helper_type: str) -> None:
-    # Raise vol.Invalid so Core answers invalid_format as for a schema refusal.
-    if helper_type not in _managed_types(hass):
-        raise vol.Invalid("Not a managed storage helper", path=["helper_type"])
+def _managed_owner(hass: HomeAssistant, helper_type: str) -> Any:
+    """The owner of a helper type's collection; None for a type not managed here."""
+    managed = helper_type in _managed_types(hass)
+    return collection_owner(hass, helper_type) if managed else None
 
 
 def _convert(schema: Any) -> list[dict[str, Any]]:
@@ -143,7 +144,7 @@ def helpers_named(
     from homeassistant.util import slugify
 
     slug = slugify(name)
-    owner = collection_owner(hass, domain) if domain in _managed_types(hass) else None
+    owner = _managed_owner(hass, domain)
     if owner is None:
         entries = hass.config_entries.async_entries(domain)
         return {
@@ -191,7 +192,7 @@ def read_item(
     item_id: str | None,
 ) -> dict[str, Any]:
     """Return a stored collection item by item id or by its entity's unique_id."""
-    owner = collection_owner(hass, helper_type)
+    owner = _managed_owner(hass, helper_type)
     if owner is None:
         return _failure("unavailable", f"No {helper_type} storage collection")
     if item_id is None:
@@ -296,7 +297,7 @@ async def async_write_item(
     registered when it returns and the registry update needs no wait.
     """
     helper_type = msg["helper_type"]
-    owner = collection_owner(hass, helper_type)
+    owner = _managed_owner(hass, helper_type)
     if owner is None:
         return _failure("unavailable", f"No {helper_type} storage collection")
     collection = owner.storage_collection
@@ -358,7 +359,6 @@ async def _helpers_named(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
 
 
 async def _helper_item(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    _validate_helper_type(hass, msg["helper_type"])
     return read_item(
         hass,
         er.async_get(hass),
@@ -369,10 +369,15 @@ async def _helper_item(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
 
 async def _helper_write(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    _validate_helper_type(hass, msg["helper_type"])
     if msg["action"] == "update" and not msg.get("item_id"):
         return _failure("invalid", "item_id is required for update")
-    return await async_write_item(hass, er.async_get(hass), msg)
+    registry = er.async_get(hass)
+    result = await async_write_item(hass, registry, msg)
+    # A helper made again under a removed one's id is disabled if that one was.
+    entry = registry.async_get(result.get("entity_id") or "")
+    if entry and entry.disabled_by:
+        result["warnings"].append(await async_disabled_note(hass, entry.entity_id))
+    return result
 
 
 _REGISTRY_FIELDS = {

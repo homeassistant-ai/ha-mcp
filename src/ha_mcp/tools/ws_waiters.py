@@ -24,6 +24,8 @@ from ..client.rest_client import (
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
+from .frontend_text import frontend_text_after_write
+from .helpers import read_or_warn
 
 logger = logging.getLogger(__name__)
 
@@ -272,31 +274,69 @@ async def wait_for_entity_removed(
     return False
 
 
+async def verify_entity_registered(
+    client: Any, entity_id: str, response: dict[str, Any]
+) -> None:
+    """After a write that landed, wait for ``entity_id``'s state. One without a
+    state is listed in ``no_state_yet``, with a ``hint``; when its registry entry
+    is disabled, ``disabled_by`` says by whom, with what the entity's dialog says
+    of it in place of the hint. Core
+    never adds a disabled entry's entity, and an item created again under a
+    removed one's id takes over its ``disabled_by``."""
+    warnings: list[str] = []
+    registered = await read_or_warn(
+        wait_for_entity_registered(client, entity_id),
+        None,
+        warnings,
+        f"{entity_id}'s state",
+        after_write=True,
+    )
+    if registered is False:
+        response.setdefault("no_state_yet", []).append(entity_id)
+        domain = entity_id.partition(".")[0]
+        entry = await read_or_warn(
+            client._registry_entry(domain, entity_id),
+            None,
+            warnings,
+            f"{entity_id}'s registry entry",
+            after_write=True,
+        )
+        if entry and entry.get("disabled_by"):
+            response["disabled_by"] = entry["disabled_by"]
+            key = "ui.dialogs.entity_registry.editor.entity_disabled"
+            if text := await frontend_text_after_write(client, key, warnings):
+                warnings.append(f"{entity_id}: {text}")
+        else:
+            response["hint"] = (
+                f"HA-MCP hint: read {entity_id} with ha_get_state before relying on it."
+            )
+    if warnings:
+        response.setdefault("warnings", []).extend(warnings)
+
+
 async def verify_entity_removed(
     client: Any, entity_id: str, response: dict[str, Any]
 ) -> None:
-    """After a delete that succeeded, warn when ``entity_id`` lingers or its removal
-    cannot be checked; the delete itself is never reported as failed."""
-    try:
-        removed = await wait_for_entity_removed(client, entity_id)
-    except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-        response.setdefault("warnings", []).append(
-            f"Deletion confirmed but removal verification failed: {e}"
+    """After a delete that succeeded, wait until ``entity_id`` is gone. One still
+    there after the wait is listed in ``still_present``, with a ``hint``; a check
+    Home Assistant fails is a warning, never a failed delete."""
+    warnings: list[str] = []
+    removed = await read_or_warn(
+        wait_for_entity_removed(client, entity_id),
+        None,
+        warnings,
+        f"{entity_id}'s state",
+        after_write=True,
+    )
+    if removed is False:
+        present = response.setdefault("still_present", [])
+        present.append(entity_id)
+        response["hint"] = (
+            f"HA-MCP hint: check {', '.join(present)} with ha_get_state before "
+            "retrying the delete."
         )
-        return
-    except Exception as e:  # cancellation is a BaseException and propagates
-        logger.warning(
-            f"Unexpected error verifying removal of {entity_id}: {e}", exc_info=True
-        )
-        response.setdefault("warnings", []).append(
-            f"Deletion confirmed but removal verification failed: {e}"
-        )
-        return
-    if not removed:
-        response.setdefault("warnings", []).append(
-            f"Deletion confirmed but {entity_id} is still present after the "
-            "wait window."
-        )
+    if warnings:
+        response.setdefault("warnings", []).extend(warnings)
 
 
 async def _sample_state_change(

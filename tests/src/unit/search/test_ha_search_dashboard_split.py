@@ -35,7 +35,7 @@ from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import save_visibility_config
 
 from .._component_frames import frames, pooled
-from .._search_routing import DASHBOARDS, SEARCH, bridge_types, fell_back, routes
+from .._search_routing import DASHBOARDS, SEARCH, bridge_types, routes
 from .._search_tool import _build_ha_search, _setup_visibility_disabled
 
 _KITCHEN_VIEW = {"views": [{"title": "Kitchen"}]}
@@ -152,8 +152,7 @@ class TestDashboardSplitRoute:
         assert [d["url_path"] for d in resp["dashboards"]] == ["kitchen-view"]
         assert resp["config_total_matches"] == resp["count"] == 2
         assert resp["partial"] is False
-        assert len(resp["warnings"]) == 1
-        assert "entity search skipped" in resp["warnings"][0]
+        assert "warnings" not in resp
         assert len(frames(spies.component, SEARCH)) == 1
         assert len(frames(spies.component, DASHBOARDS)) == 1
         spies.states.assert_not_called()
@@ -195,9 +194,7 @@ class TestDashboardSplitRoute:
         assert [d["url_path"] for d in resp["dashboards"]] == ["kitchen-view"]
         assert (resp["offset"], resp["limit"]) == (0, 3)
         assert not resp.get("partial")
-        assert not fell_back(resp)
-        assert len(resp["warnings"]) == 1
-        assert "entity search skipped" in resp["warnings"][0]
+        assert "warnings" not in resp
         assert frames(spies.component, SEARCH) == []
         assert [f.get("mode") for f in frames(spies.component, DASHBOARDS)] == [
             "search"
@@ -281,7 +278,7 @@ class TestDashboardSplitRoute:
 
         assert resp["partial"] is False
         assert "partial_reason" not in resp
-        assert not any("ha_mcp_tools component" in w for w in resp["warnings"])
+        assert not any("ha_mcp_tools component" in w for w in resp.get("warnings", []))
 
 
 class TestDashboardSplitPagination:
@@ -427,7 +424,7 @@ class TestDashboardSplitPartialSemantics:
         assert resp["partial"] is True
         assert {e["surface"] for e in resp["errors"]} == {"dashboards"}
         assert "dashboards backend exploded" in resp["partial_reason"]
-        assert any("incomplete results" in w for w in resp["warnings"])
+        assert any("incomplete results" in w for w in resp.get("warnings", []))
 
     async def test_unloadable_storage_dashboards_mark_partial(
         self,
@@ -449,7 +446,7 @@ class TestDashboardSplitPartialSemantics:
 
         assert resp["partial"] is True
         assert "2 dashboard(s) not scanned" in resp["partial_reason"]
-        assert any("2 dashboard(s) not scanned" in w for w in resp["warnings"])
+        assert any("2 dashboard(s) not scanned" in w for w in resp.get("warnings", []))
 
     async def test_legacy_walk_failure_marks_partial(
         self,

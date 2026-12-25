@@ -34,11 +34,7 @@ from .config_write_helpers import (
     augment_error_dict_with_skill_content,
     augment_tool_error_with_skill_content,
 )
-from .flow_catalog import (
-    helper_catalog,
-    refuse_without_catalog,
-    warn_ignored,
-)
+from .flow_catalog import helper_catalog, refuse_without_catalog
 from .helper_flows import require_helper_type
 from .helpers import (
     clear_or_keep,
@@ -47,6 +43,7 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
 )
+from .response_helpers import warn_ignored
 from .tool_hints import read_only_hints, write_hints
 
 logger = logging.getLogger(__name__)
@@ -195,27 +192,30 @@ class HelperConfigTools:
         """
         await require_helper_type(self._client, helper_type, "all")
         if catalog or category is not None:
-            return warn_ignored(
-                await _catalog_response(
-                    self._client, helper_type, category, catalog=catalog
-                ),
-                {
-                    "describe": describe,
-                    "menu_choice": menu_choice,
-                    "helper_id": helper_id,
-                    **_paging(limit, offset),
-                },
+            found = await _catalog_response(
+                self._client, helper_type, category, catalog=catalog
             )
+            given = {
+                "describe": describe,
+                "menu_choice": menu_choice,
+                "helper_id": helper_id,
+                **_paging(limit, offset),
+            }
+            warn_ignored(
+                found,
+                [name for name, value in given.items() if value],
+                "catalog=True lists what can be set up, not what is configured",
+            )
+            return found
         if describe or menu_choice is not None or helper_id is not None:
             described = await describe_helper_response(
                 self._client, helper_type, menu_choice, helper_id, describe=describe
             )
-            if paging := [
-                name for name, value in _paging(limit, offset).items() if value
-            ]:
-                described.setdefault("warnings", []).append(
-                    f"{', '.join(paging)} ignored: describe returns one form, not a list"
-                )
+            warn_ignored(
+                described,
+                [name for name, value in _paging(limit, offset).items() if value],
+                "describe returns one form, not a list",
+            )
             return described
         try:
             helpers, warnings = await helper_records(self._client, helper_type)
@@ -231,7 +231,6 @@ class HelperConfigTools:
                 context={"helper_type": helper_type},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                 ],
             )
             return (

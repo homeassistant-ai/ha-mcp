@@ -13,3 +13,16 @@ def policies_enabled() -> bool:
 def policies_live(server: Any) -> bool:
     """Whether ``server`` holds calls for approval right now."""
     return policies_enabled() and getattr(server, "approval_queue", None) is not None
+
+
+def approval_status(server: Any) -> dict[str, Any]:
+    """``policies_live`` for the approval list, with a hint when it is off."""
+    if policies_live(server):
+        return {"policies_live": True}
+    return {
+        "policies_live": False,
+        "hint": (
+            "HA-MCP hint: no call is held for approval while tool security "
+            "policies are off."
+        ),
+    }

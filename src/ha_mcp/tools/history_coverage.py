@@ -251,9 +251,10 @@ async def statistics_coverage_warnings(
     metadata_failure: str | None,
     period: str,
     start_ts: float,
-) -> list[str]:
+) -> tuple[list[str], dict[str, Any] | None]:
     """``empty_statistics_warnings``, plus 5-minute rows whose first period
-    starts at least one period after ``start_ts``."""
+    starts at least one period after ``start_ts``, and for those what the
+    recorder keeps."""
     warnings = await empty_statistics_warnings(
         client,
         [i for i in statistic_ids if not rows_by_id.get(i)],
@@ -261,7 +262,7 @@ async def statistics_coverage_warnings(
         metadata_failure,
     )
     if period != _SHORT_TERM_PERIOD:
-        return warnings
+        return warnings, None
     late = {
         i: rows_by_id[i][0]["start"] / 1000
         for i in statistic_ids
@@ -277,11 +278,12 @@ async def statistics_coverage_warnings(
         status, unread = await _recorder_status(client, [], statistic_ids=list(late))
         warnings.extend(unread)
         if status is not None:
-            warnings.extend(
-                f"First short-term statistic for {i}: {when(first)}."
-                for i, first in status["first_short_term_statistics"].items()
-            )
-            warnings.append(
-                f"The recorder's auto_purge: {status['auto_purge']}, purge_keep_days: {status['purge_keep_days']}."
-            )
-    return warnings
+            return warnings, {
+                "first_short_term_statistics": {
+                    i: when(first)
+                    for i, first in status["first_short_term_statistics"].items()
+                },
+                "auto_purge": status["auto_purge"],
+                "purge_keep_days": status["purge_keep_days"],
+            }
+    return warnings, None

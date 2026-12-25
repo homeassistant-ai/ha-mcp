@@ -213,8 +213,3 @@ def note_unstored_options(
         if value is not None and name not in stored
     ]:
         response["ignored_fields"] = ignored
-        response.setdefault("warnings", []).append(
-            f"Supervisor did not store {', '.join(ignored)}: the options it "
-            "reports after the save leave "
-            f"{'it' if len(ignored) == 1 else 'them'} out."
-        )

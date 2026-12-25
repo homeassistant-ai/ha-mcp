@@ -16,8 +16,10 @@ from ..helpers import (
 )
 from ..response_helpers import (
     build_pagination_metadata,
+    project_fields,
     project_records,
     result_fields_warning,
+    warn_ignored,
 )
 
 logger = logging.getLogger(__name__)
@@ -208,37 +210,12 @@ def _project_response_fields(
     response: dict[str, Any], parsed_fields: list[str] | None
 ) -> dict[str, Any]:
     """Project the orchestrator response to the caller-requested top-level
-    keys, retaining the diagnostic / pagination contract via
-    ``_ALWAYS_KEEP_PROJECTION``.
-
-    Inlined rather than delegated to ``response_helpers.project_fields`` so the
-    pre-parsed list passes through end-to-end — the orchestrator already
-    parsed ``fields=`` once via ``parse_string_list_param``, and
-    ``project_fields`` would re-parse the same list (idempotent but
-    redundant work on every call). Restores the top-level ``fields=``
-    capability that ``ha_search_entities`` carried pre-rename, applied to
-    the new flat envelope. The always-keep set means
-    ``fields=["entities"]`` still leaves ``partial`` / ``errors[]`` /
-    ``warnings[]`` / ``*_total_matches`` / pagination keys accessible —
-    projection narrows the response but never hides incompleteness.
-    """
-    if parsed_fields is None:
-        return response
-    always_keep: set[str] = {"success", "warnings"} | set(_ALWAYS_KEEP_PROJECTION)
-    requested = set(parsed_fields)
-    keep = requested | always_keep
-    result = {k: v for k, v in response.items() if k in keep}
-    # Typo guard — flag any requested keys absent from the response so
-    # ``fields=["frobnicate"]`` surfaces a diagnostic rather than a
-    # mysteriously empty payload. Excludes the always-keep sentinels so
-    # ``fields=["success"]`` never warns.
-    unknown = sorted(requested - set(response.keys()) - always_keep)
-    if unknown:
-        available = sorted(k for k in response.keys() if k not in always_keep)
-        result.setdefault("warnings", []).append(
-            f"fields {unknown!r} not found in response — available keys: {available!r}"
-        )
-    return result
+    keys. ``_ALWAYS_KEEP_PROJECTION`` keeps ``partial`` / ``errors[]`` /
+    ``*_total_matches`` / the pagination keys, so a projection narrows the
+    response but never hides incompleteness."""
+    return project_fields(
+        response, parsed_fields, extra_always_keep=_ALWAYS_KEEP_PROJECTION
+    )
 
 
 _INTENT_SKIP_WARNING: str = (
@@ -585,44 +562,6 @@ def _apply_result_fields_to_response(
         data.setdefault("warnings", []).append(_warn)
 
 
-def _new_search_response(
-    query: str | None, parsed_search_types: list[str] | None
-) -> dict[str, Any]:
-    """Build the base ha_search response envelope shared by both serving paths.
-
-    The component-served and legacy-served paths start from this identical
-    skeleton, so the two responses are shape-parity by construction: every
-    accumulating diagnostic / pagination key gets a typed default here, then is
-    filled by ``_apply_search_outcome`` regardless of which path produced the
-    data.
-    """
-    return {
-        "success": True,
-        "query": query,
-        "entities": [],
-        "entity_total_matches": 0,
-        "automations": [],
-        "scripts": [],
-        "scenes": [],
-        "helpers": [],
-        "search_types": parsed_search_types
-        or ["automation", "script", "scene", "helper"],
-        "config_total_matches": 0,
-        "partial": False,
-        "errors": [],
-        "warnings": (
-            [
-                (
-                    "entity search skipped: explicit search_types selects "
-                    "configuration-only search, so entity filters do not apply; omit search_types to search entities."
-                )
-            ]
-            if parsed_search_types is not None
-            else []
-        ),
-    }
-
-
 @dataclass(frozen=True)
 class _ResolvedSearch:
     """Parsed + validated ha_search inputs shared by the component and legacy paths.
@@ -660,6 +599,45 @@ class _ResolvedSearch:
     entry_references: bool = False
     include_disabled: bool = False
     entity_filters: dict[str, str | list[str]] = field(default_factory=dict)
+
+
+def _new_search_response(req: _ResolvedSearch) -> dict[str, Any]:
+    """Build the base ha_search response envelope shared by both serving paths.
+
+    The component-served and legacy-served paths start from this identical
+    skeleton, so the two responses are shape-parity by construction: every
+    accumulating diagnostic / pagination key gets a typed default here, then is
+    filled by ``_apply_search_outcome`` regardless of which path produced the
+    data.
+    """
+    response: dict[str, Any] = {
+        "success": True,
+        "query": req.query,
+        "entities": [],
+        "entity_total_matches": 0,
+        "automations": [],
+        "scripts": [],
+        "scenes": [],
+        "helpers": [],
+        "search_types": req.parsed_search_types
+        or ["automation", "script", "scene", "helper"],
+        "config_total_matches": 0,
+        "partial": False,
+        "errors": [],
+        "warnings": [],
+    }
+    if req.parsed_search_types is not None:
+        filters = {
+            "domain_filter": req.domain_filter,
+            "area_filter": req.area_filter,
+            "state_filter": req.state_filter,
+        }
+        warn_ignored(
+            response,
+            [name for name, value in filters.items() if value],
+            "search_types selects a search of configurations, not of entities",
+        )
+    return response
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

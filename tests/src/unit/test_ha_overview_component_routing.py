@@ -51,7 +51,6 @@ from ._component_frames import drop_connection_on, held
 from ._search_tool import _setup_visibility_disabled
 
 _OVERVIEW = "ha_mcp_tools/overview"
-_FELL_BACK = "served via legacy path"
 
 
 @pytest.fixture(autouse=True)
@@ -174,10 +173,6 @@ async def _overview(
     return resp, spies
 
 
-def _fell_back(resp: dict[str, Any], reason: str) -> bool:
-    return any(reason in w and _FELL_BACK in w for w in resp.get("warnings", []))
-
-
 @pytest.mark.usefixtures("unfiltered")
 class TestRouting:
     async def test_component_fast_path_skips_legacy_fetches(
@@ -272,7 +267,7 @@ class TestFallbacks:
         command; Core answers ``unknown_command`` → legacy, no warning."""
         monkeypatch.delitem(hass.data["websocket_api"], _OVERVIEW)
 
-        resp, (states, _, config, run) = await _overview(client)
+        _, (states, _, config, run) = await _overview(client)
 
         states.assert_awaited_once()
         config.assert_awaited_once()
@@ -280,17 +275,16 @@ class TestFallbacks:
         assert sent.count("config/entity_registry/list") == 1
         # Core's own config and repairs tools still answer through the component.
         assert sent.count("ha_mcp_tools/llm_tool_call") == 2
-        assert not any(_FELL_BACK in w for w in resp.get("warnings", []))
 
     @pytest.mark.legacy_component_fallback
-    async def test_command_timeout_falls_back_with_warning(
+    async def test_command_timeout_falls_back(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
         component: HomeAssistantClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The component's overview answering too late → legacy + a warning.
+        """The component's overview answering too late → legacy.
         A command error other than ``unknown_command`` takes the same branch.
         The frontend's rules are left out: their first read builds the
         frontend's index, longer than the held block's wait."""
@@ -300,17 +294,17 @@ class TestFallbacks:
             )
 
         states.assert_awaited_once()
-        assert _fell_back(resp, "component overview path failed")
+        assert resp["success"] is True
 
     @pytest.mark.legacy_component_fallback
-    async def test_connection_drop_falls_back_with_warning(
+    async def test_connection_drop_falls_back(
         self,
         hass: HomeAssistant,
         client: HomeAssistantClient,
         component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
     ) -> None:
-        """A dropped connection on the overview command → legacy + a warning,
+        """A dropped connection on the overview command → legacy,
         not a propagated error: the legacy overview reads REST states/services
         and the registry bridge, which reconnects."""
         drop_connection_on(hass, _OVERVIEW, socket)
@@ -318,7 +312,7 @@ class TestFallbacks:
         resp, (states, *_) = await _overview(client)
 
         states.assert_awaited_once()
-        assert _fell_back(resp, "component overview connection error")
+        assert resp["success"] is True
 
 
 class TestVisibility:

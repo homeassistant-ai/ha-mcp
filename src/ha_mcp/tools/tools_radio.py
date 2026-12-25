@@ -93,7 +93,10 @@ class RadioTools:
                 if not listing["commands"]:
                     warnings = [f"Core has no {domain}/ commands registered"]
             else:
-                warnings = [f"{domain} commands not listed: {listing['reason']}"]
+                # The same for every domain.
+                warnings = [
+                    w for w in [listing["reason"]] if w not in out.get("warnings", [])
+                ]
             if warnings:
                 out.setdefault("warnings", []).extend(warnings)
         return out

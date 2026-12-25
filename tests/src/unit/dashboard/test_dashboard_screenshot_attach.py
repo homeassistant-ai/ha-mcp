@@ -174,7 +174,7 @@ class TestMaybeAttachScreenshot:
             result, "my-dash", requested=True, client=core_client
         )
         assert out is result
-        assert any("unavailable" in w.lower() for w in result.get("warnings", []))
+        assert result["screenshot_error"]["message"] == "engine unreachable"
 
     async def test_full_page_passed_through(
         self, core_client: HomeAssistantClient, monkeypatch: Any
@@ -452,22 +452,27 @@ class TestMaybeAttachScreenshot:
                 client=core_client,
             )
 
-    async def test_full_page_without_request_warns(
+    async def test_view_path_without_request_warns(
         self,
         core_client: HomeAssistantClient,
     ) -> None:
-        """full_page is meaningless without a screenshot flag — make the
+        """view_path is meaningless without a screenshot flag — make the
         dropped request observable rather than a silent no-op."""
-        from ha_mcp.tools.tools_config_dashboards import maybe_attach_screenshot
+        from ha_mcp.tools.tools_config_dashboards import (
+            DashboardScreenshotOptions,
+            maybe_attach_screenshot,
+        )
 
         result: dict[str, Any] = {"success": True}
         out = await maybe_attach_screenshot(
-            result, "my-dash", requested=False, full_page=True, client=core_client
+            result,
+            "my-dash",
+            requested=False,
+            options=DashboardScreenshotOptions(view_path="lights"),
+            client=core_client,
         )
         assert out is result
-        assert any(
-            "render options are ignored" in w for w in result.get("warnings", [])
-        )
+        assert any("view_path ignored" in w for w in result["warnings"])
 
 
 @pytest.mark.parametrize(
@@ -627,34 +632,7 @@ async def test_python_transform_without_post_save_answer_reports_committed_write
 
 
 class TestNoteScreenshotIgnored:
-    def test_warns_when_screenshot_requested(self) -> None:
-        from ha_mcp.tools.tools_config_dashboards import note_screenshot_ignored
-
-        result: dict[str, Any] = {"success": True}
-        note_screenshot_ignored(
-            result, include_screenshot=True, full_page=False, mode="list"
-        )
-        assert any("ignored in list mode" in w for w in result["warnings"])
-
-    def test_warns_when_only_full_page_set(self) -> None:
-        from ha_mcp.tools.tools_config_dashboards import note_screenshot_ignored
-
-        result: dict[str, Any] = {"success": True}
-        note_screenshot_ignored(
-            result, include_screenshot=False, full_page=True, mode="search"
-        )
-        assert any("ignored in search mode" in w for w in result["warnings"])
-
-    def test_silent_when_neither_set(self) -> None:
-        from ha_mcp.tools.tools_config_dashboards import note_screenshot_ignored
-
-        result: dict[str, Any] = {"success": True}
-        note_screenshot_ignored(
-            result, include_screenshot=False, full_page=False, mode="list"
-        )
-        assert "warnings" not in result
-
-    def test_warns_when_non_default_render_option_is_set(self) -> None:
+    def test_names_the_options_given(self) -> None:
         from ha_mcp.tools.tools_config_dashboards import (
             DashboardScreenshotOptions,
             note_screenshot_ignored,
@@ -663,11 +641,20 @@ class TestNoteScreenshotIgnored:
         result: dict[str, Any] = {"success": True}
         note_screenshot_ignored(
             result,
-            include_screenshot=False,
-            options=DashboardScreenshotOptions(language="de"),
-            mode="search",
+            include_screenshot=True,
+            options=DashboardScreenshotOptions(view_path="lights"),
+            mode="list",
         )
-        assert any("ignored in search mode" in w for w in result["warnings"])
+        assert result["warnings"] == [
+            "include_screenshot, view_path ignored: not used in list mode"
+        ]
+
+    def test_silent_when_neither_set(self) -> None:
+        from ha_mcp.tools.tools_config_dashboards import note_screenshot_ignored
+
+        result: dict[str, Any] = {"success": True}
+        note_screenshot_ignored(result, include_screenshot=False, mode="list")
+        assert "warnings" not in result
 
 
 class TestAttachScreenshotToolError:

@@ -19,6 +19,8 @@ from typing import Any
 import pytest
 from aiohasupervisor.models import AddonState
 from aiohasupervisor.models.ingress import Session
+from aiohttp import hdrs
+from homeassistant.components.hassio.ingress import HassIOIngress
 from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantCommandError
@@ -283,8 +285,11 @@ class TestTheRoute:
         assert body["parameter"] == parameter
         assert core_route.supervisor.requests == []
 
-    @pytest.mark.parametrize("method", ["HEAD", "OPTIONS"])
-    async def test_head_and_options_reach_the_app(
+    @pytest.mark.parametrize(
+        "method",
+        [m for m in sorted(hdrs.METH_ALL) if hasattr(HassIOIngress, m.lower())],
+    )
+    async def test_every_method_cores_ingress_view_takes_reaches_the_app(
         self, core_route: Route, method: str
     ) -> None:
         core_route.supervisor.running()

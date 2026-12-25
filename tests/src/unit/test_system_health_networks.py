@@ -66,7 +66,7 @@ async def _core_commands(hass: HomeAssistant) -> None:
 
 
 async def _section(client: HomeAssistantClient, name: str) -> dict[str, Any]:
-    result = await SystemTools(client).ha_get_system_health(include=name)
+    result = await SystemTools(client).ha_get_system_health(include=[name])
     section: dict[str, Any] = result[name]
     return section
 
@@ -158,7 +158,7 @@ async def test_zha_network_reads_no_devices_from_an_entry_that_is_not_loaded(
     MockConfigEntry(domain="zha").add_to_hass(hass)
 
     result = await SystemTools(component_core_client).ha_get_system_health(
-        include="zha_network"
+        include=["zha_network"]
     )
     listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
 
@@ -225,7 +225,7 @@ async def test_zha_setup_retry_keeps_the_reason_but_withholds_option_values(
 
     listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
     result = await SystemTools(component_core_client).ha_get_system_health(
-        include="zha_network"
+        include=["zha_network"]
     )
 
     [entry] = listing["entries"]["zha"]
@@ -251,7 +251,7 @@ async def test_disabling_zha_leaves_its_device_command_registered_but_unused(
 
     with received(hass, "zha/devices") as calls:
         result = await SystemTools(component_core_client).ha_get_system_health(
-            include="zha_network_full"
+            include=["zha_network_full"]
         )
 
     assert not calls["zha/devices"]
@@ -299,7 +299,7 @@ async def test_without_the_component_zha_keeps_its_direct_device_read(
 
     with received(hass, "config_entries/get", "zha/devices") as calls:
         result = await SystemTools(core_client).ha_get_system_health(
-            include="zha_network"
+            include=["zha_network"]
         )
 
     zha = result["zha_network"]
@@ -322,7 +322,7 @@ async def test_unscrubbed_zha_options_are_flagged_on_both_zha_reads(
 
     listing = await RadioTools(component_core_client).ha_manage_radio(radio="zigbee")
     health = await SystemTools(component_core_client).ha_get_system_health(
-        include="zha_network"
+        include=["zha_network"]
     )
 
     for response in (listing, health):

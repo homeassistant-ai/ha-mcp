@@ -331,7 +331,7 @@ def check_overview_call(url_path: str, writes_config: bool) -> None:
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             "overview_preferences applies to url_path='home', "
             "without config, patch or python_transform",
-            suggestions=["Change the dashboard's config in a separate call"],
+            suggestions=["Send it alone with url_path='home'; config in another call"],
             context={"action": "set", "url_path": url_path},
         )
     )

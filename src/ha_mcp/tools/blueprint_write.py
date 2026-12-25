@@ -101,12 +101,6 @@ async def write_blueprint(
             "domain": domain,
             "path": path,
             "overrides_existing": overrides_existing,
-            "message": (
-                "Blueprint saved over the existing file. Everything built on "
-                "it was reloaded."
-                if overrides_existing
-                else "Blueprint saved."
-            ),
         },
     }
     if warning:
@@ -151,10 +145,7 @@ def _raise_incompatible(errors: list[Any], context: dict[str, Any]) -> NoReturn:
             ErrorCode.VALIDATION_FAILED,
             "Blueprint failed validation: " + "; ".join(str(e) for e in errors),
             context={**context, "validation_errors": errors},
-            suggestions=[
-                "The blueprint is not compatible with this Home Assistant installation",
-                "Update Home Assistant to satisfy the blueprint's minimum version requirement",
-            ],
+            suggestions=["Update Home Assistant, or use a blueprint it supports"],
         )
     )
 
@@ -298,14 +289,6 @@ async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, 
                 "description": blueprint_meta.get("description"),
             },
             "overrides_existing": overrides_existing,
-            "message": (
-                "Blueprint re-imported successfully. Everything built on it "
-                "was reloaded."
-                if overrides_existing
-                else "Blueprint imported successfully. Use "
-                'ha_manage_blueprints(action="list") to see all installed '
-                "blueprints."
-            ),
         },
     }
 
@@ -402,12 +385,12 @@ def _assert_importable(
                 },
                 suggestions=[
                     (
-                        'Call ha_manage_blueprints(action="import", overwrite=True) to update '
-                        "the installed blueprint"
+                        f'Call ha_manage_blueprints(action="import", url={url!r}, '
+                        "overwrite=True) to update the installed blueprint"
                     ),
                     (
-                        'Use ha_manage_blueprints(action="get") to inspect the currently '
-                        "installed version"
+                        f'Use ha_manage_blueprints(action="get", domain={domain!r}, '
+                        f"path={suggested_filename!r}) to inspect the installed one"
                     ),
                 ],
             )

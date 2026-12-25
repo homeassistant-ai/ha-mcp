@@ -669,7 +669,6 @@ async def _request_viewport_image(
                                 "Verify the dashboard path exists",
                                 "If the engine landed on the login page, its "
                                 + f"access token is missing or invalid — {TOKEN_HINT}",
-                                "Increase wait_ms for heavy chart cards",
                             ],
                         )
                     )
@@ -709,9 +708,9 @@ async def _request_viewport_image(
                     context={**request_context, "engine_url": engine_url},
                     suggestions=[
                         "Ensure the screenshot engine app or sidecar is installed and running",
-                        "If it is running, its access token is likely "
+                        "If it is running, its access token may be "
                         + f"missing or invalid — {TOKEN_HINT}",
-                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL for Docker/Container deployments",
+                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL, if it is set",
                     ],
                 )
             )
@@ -903,8 +902,8 @@ async def capture_dashboard_images(
     # token user's profile and syncs to that user's live sessions (#1909).
     # Both reads here; the guard reports the change rather than undoing it, so
     # this tool issues no writes and stays read-only (#1991). Armed for every
-    # capture, not just themed ones: the upstream fix that would spare the
-    # no-parameter case is unreleased as of Puppet 2.6.0.
+    # capture, not just themed ones: a Puppet older than 2.6.1 also writes
+    # on a render that requests no theme.
     guard = ThemeGuard.for_capture(engine_target.addon_credential, client)
     await guard.take_snapshot()
     batch_error: ToolError | None = None

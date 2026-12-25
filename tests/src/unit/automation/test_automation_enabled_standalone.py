@@ -8,7 +8,6 @@ stored config. Each test runs the tool on the server's own client against a
 
 from __future__ import annotations
 
-import functools
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -23,13 +22,12 @@ from pytest_homeassistant.common import MockUser, async_capture_events
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.config import Settings
-from ha_mcp.tools import automation_runtime, ws_waiters
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._backup_core import backup_settings as backup_settings
 from .._command_faults import before_handling
 from .._config_dir_yaml import write_config_files
-from .._receipt_faults import lose_state_reads, on_receipt
+from .._receipt_faults import lose_state_reads
 from .._tool_errors import error_of
 from .._tools_config_automations_core import require_vendored_skills
 from ._automation_enabled_core import (
@@ -150,37 +148,41 @@ async def test_lost_state_read_is_a_connection_failure_not_a_missing_automation(
     assert state_of(hass) == "on"
 
 
-@pytest.mark.parametrize("state_lost", [False, True], ids=["reached", "lost"])
-async def test_enabled_with_wait_reports_whether_the_state_was_reached(
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_enabled_reports_the_state_the_automation_has(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-    state_lost: bool,
+    enabled: bool,
 ) -> None:
-    """``wait=True`` confirms the automation reports ``on``; when its state is
-    gone as the wait starts, the caller is told it could not be verified."""
     tools = await morning_tools(hass, core_client, monkeypatch)
-    await turn_off_in_core(hass)
-    monkeypatch.setattr(
-        automation_runtime,
-        "wait_for_state_change",
-        functools.partial(ws_waiters.wait_for_state_change, timeout=0.1),
-    )
 
-    with on_receipt(
-        hass,
-        "subscribe_events",
-        lambda msg: hass.states.async_remove(ENTITY_ID),
-        when=lambda msg: state_lost and msg.get("event_type") == "state_changed",
-    ):
-        result = await set_automation(tools, entity_id=ENTITY_ID, enabled=True)
+    result = await set_automation(tools, entity_id=ENTITY_ID, enabled=enabled)
 
     assert result["enabled_applied"] is True
-    if state_lost:
-        assert any("could not be verified" in w for w in result["warnings"]), result
-    else:
-        assert "warnings" not in result, result
-        assert state_of(hass) == "on"
+    assert result["state"] == state_of(hass) == ("on" if enabled else "off")
+    assert "warnings" not in result, result
+
+
+async def test_enabled_on_an_automation_core_cannot_load_is_not_reported_applied(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core keeps an automation whose config fails its validation as unavailable,
+    skips it in ``automation.turn_on`` and still answers success."""
+    broken = {
+        "id": "broken-id",
+        **morning(alias="Broken"),
+        "actions": [{"device_id": "gone", "domain": "light", "type": "turn_on"}],
+    }
+    tools = await morning_tools(hass, core_client, monkeypatch, broken)
+    assert state_of(hass, "automation.broken") == "unavailable"
+
+    result = await set_automation(tools, entity_id="automation.broken", enabled=True)
+
+    assert result["enabled_applied"] is False
+    assert result["state"] == "unavailable"
 
 
 async def test_enabled_whose_verification_gets_no_answer_still_reports_applied(
@@ -197,7 +199,7 @@ async def test_enabled_whose_verification_gets_no_answer_still_reports_applied(
     result = await set_automation(tools, entity_id=ENTITY_ID, enabled=True)
 
     assert result["enabled_applied"] is True
-    assert any("verification failed" in w for w in result["warnings"]), result
+    assert any(ENTITY_ID in w for w in result["warnings"]), result
     assert state_of(hass) == "on"
 
 
@@ -378,7 +380,7 @@ async def test_a_run_core_refuses_a_non_admin_after_enabled_landed_is_a_partial_
     assert state_of(hass) == "on"
     assert result["enabled_applied"] is True
     assert result["actions_triggered"] is False
-    assert any("trigger refused" in w for w in result["warnings"]), result
+    assert "trigger refused" in result["actions_error"]["message"]
 
 
 async def test_run_lost_after_enabled_landed_is_a_partial_success(
@@ -409,5 +411,31 @@ async def test_run_lost_after_enabled_landed_is_a_partial_success(
 
     assert result["enabled_applied"] is True
     assert result["actions_triggered"] is False
-    assert any("actions could not be run" in w for w in result["warnings"]), result
+    assert result["actions_error"]["message"] == "trigger failed"
     assert state_of(hass) == "on"
+
+
+async def test_a_run_that_outlasts_the_wait_is_not_reported_as_not_run(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core answers ``automation.trigger`` once the run has ended, so a long run
+    outlasts the request while it goes on: reporting it as not run would have the
+    agent start it again."""
+    slow = {
+        "id": "slow-id",
+        **morning(alias="Slow"),
+        "actions": [{"event": RAN}, {"delay": {"seconds": 1}}],
+    }
+    tools = await morning_tools(hass, core_client, monkeypatch, slow)
+    runs = async_capture_events(hass, RAN)
+    monkeypatch.setattr(core_client.httpx_client, "timeout", 0.3)
+
+    result = await set_automation(tools, entity_id="automation.slow", run_actions=True)
+
+    assert result["success"] is True
+    assert result["actions_triggered"] is None
+    assert result["actions_error"]["code"] == "CONNECTION_TIMEOUT"
+    assert len(runs) == 1
+    await hass.async_block_till_done(wait_background_tasks=True)

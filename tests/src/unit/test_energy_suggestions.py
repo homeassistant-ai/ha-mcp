@@ -1,8 +1,8 @@
 """The meters Settings > Energy suggests come from the installed frontend's code.
 
 Core's recorder lists the sum statistics of the sensors set up here, Core's
-energy integration holds the preferences, and the installed frontend's own
-``computeEnergySuggestions`` decides; nothing of the frontend is written here.
+energy integration holds the preferences, and the installed frontend's own Energy
+page decides; nothing of the frontend is written here.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockUser
 
-from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
+from custom_components.ha_mcp_tools import energy_suggestions
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
@@ -51,7 +51,9 @@ async def _meters(
             },
         }
     assert await async_setup_component(hass, "sensor", {})
-    assert await async_setup_component(hass, "energy", {})
+    # The page asks the frontend integration what the user dismissed.
+    for domain in ("frontend", "energy"):
+        assert await async_setup_component(hass, domain, {})
     for meter in _METERS:
         hass.states.async_set(meter, "1", _ENERGY)
     await hass.async_block_till_done()
@@ -99,6 +101,33 @@ async def test_suggestions_are_the_installed_frontends_own(
     assert suggestions["editors"]["device"]["stat"] == "stat_consumption"
     assert suggestions["dismissed"] == []
     assert suggestions["dismissed_by"] == hass_admin_user.name
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+async def test_meters_the_page_folds_away_are_suggested_too(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    hass_admin_user: MockUser,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The page shows the first few of a long list and a button for the rest;
+    past a few more it adds one that dismisses them all, which is never used."""
+    _dismissed_in_settings(hass_storage, hass_admin_user, ["sensor.oven_energy"])
+    await _meters(hass, hass_storage, configured=False)
+    more = [f"sensor.meter_{number}_energy" for number in range(8)]
+    for meter in more:
+        hass.states.async_set(meter, "1", _ENERGY)
+    await hass.async_block_till_done()
+
+    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
+        mode="get", include_suggestions=True
+    )
+
+    assert set(_suggested(result)) == {*more, *_METERS} - {"sensor.oven_energy"}
+    assert result["energy_suggestions"]["dismissed"] == ["sensor.oven_energy"]
+    stored = (await async_user_store(hass, hass_admin_user.id)).data
+    assert stored == {"energy": {"dismissed_suggestions": ["sensor.oven_energy"]}}
 
 
 async def test_suggestions_without_the_component_say_it_is_needed(
@@ -210,7 +239,7 @@ async def test_a_refused_suggestion_is_the_tools_error(
     await _meters(hass, hass_storage)
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=None))
 
-    with pytest.raises(ToolError, match="installed frontend") as raised:
+    with pytest.raises(ToolError, match="Timeout") as raised:
         await EnergyTools(component_core_client).ha_manage_energy_prefs(
             mode="get", include_suggestions=True
         )
@@ -257,23 +286,20 @@ async def test_a_timed_out_read_leaves_the_users_frontend_data_loading(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
-@pytest.mark.parametrize("read", ["module_exports", "module_body"])
-async def test_a_frontend_with_another_layout_says_so(
+async def test_a_frontend_without_the_energy_page_says_so(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
-    read: str,
 ) -> None:
-    """Without the suggestions or the panel's filter the preferences remain."""
+    """Without the suggestions the preferences remain."""
     await _meters(hass, hass_storage)
-    empty: Any = {} if read == "module_exports" else ""
-    monkeypatch.setattr(FrontendBuild, read, lambda self, module: empty)
+    monkeypatch.setattr(energy_suggestions, "SOURCE", "src/panels/gone.ts")
 
     result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
         mode="get", include_suggestions=True
     )
 
     assert result["config"]["device_consumption"]
-    assert "energy meter suggestions were not found" in " ".join(result["warnings"])
+    assert "has no src/panels/gone.ts module" in " ".join(result["warnings"])

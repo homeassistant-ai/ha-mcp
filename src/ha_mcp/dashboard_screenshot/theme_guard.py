@@ -7,10 +7,9 @@ selection server-side per user (``frontend/set_user_data``, key ``"theme"``)
 and syncs it to every session of the user whose long-lived token the engine
 runs with, so a screenshot flips that user's real web and mobile UI (#1909).
 
-Upstream stopped the dispatch for renders requesting nothing
-(balloob/home-assistant-addons#89), but by its own title only for that case,
-and it is unreleased as of Puppet 2.6.0 -- so on current releases every
-render writes.
+Since Puppet 2.6.1 a render that requests neither a theme nor dark mode no
+longer writes (balloob/home-assistant-addons#89); one that requests either
+still does, and an older Puppet writes on every render.
 
 **This guard never writes.** It reads the saved theme before the batch and
 again afterwards, and when the render changed it, reports the previous value
@@ -149,8 +148,8 @@ def _refuses_cleartext(url: str) -> bool:
 
 
 _RESTORE_HINT = (
-    "the engine token's user can re-select their theme under Profile > "
-    "General in the Home Assistant UI"
+    "the engine token's user can re-select their theme with the Theme "
+    "setting on their Home Assistant profile page"
 )
 
 # The engine returns the image as soon as the render settles, but the
@@ -191,6 +190,9 @@ class EngineCredential:
     url: str
     token: str
     verify_ssl: bool | None = None
+    # False for a Puppet app found beside an explicitly set engine URL: the
+    # URL may point at another engine, and ha_manage_theme refuses it.
+    proven: bool = True
 
 
 def addon_credential_from_options(
@@ -264,7 +266,7 @@ class ThemeGuard:
         # client fallback MAY be the same user (the common single-user setup)
         # but that cannot be established, so the report says so rather than
         # implying the engine account was the one observed.
-        provably_engine = addon_credential is not None
+        provably_engine = addon_credential is not None and addon_credential.proven
         if credential is None:
             logger.debug(
                 "Dashboard theme guard inactive: no engine credential is "
@@ -416,20 +418,20 @@ class ThemeGuard:
         # advice that unblocks nothing when the credential is unproven.
         if not self.credential_is_engine:
             remedy = (
-                "This was observed with ha-mcp's own Home Assistant "
-                "credential rather than the engine's own token, so ha-mcp "
+                "This was observed with a credential ha-mcp cannot prove is "
+                "the engine's own token, so ha-mcp "
                 "cannot confirm which account it belongs to and will not act "
-                "on it. Restore it from that account's own session: Profile "
-                "> General in the Home Assistant UI."
+                "on it. Restore it from that account's own session: the "
+                "Theme setting on its Home Assistant profile page."
             )
         elif _read_only_mode():
             from ..read_only import read_only_remedy_hint
 
             remedy = (
-                "Server Read Only Mode is on, so ha-mcp will not restore "
+                "Read Only Mode is on, so ha-mcp will not restore "
                 "it: captures keep running there, but every theme write is "
                 "blocked at call time. Restore it from that account's own "
-                "session, Profile > General in the Home Assistant UI. "
+                "session: the Theme setting on its Home Assistant profile page. "
                 f"{read_only_remedy_hint()}"
             )
         else:

@@ -4,26 +4,23 @@ Read this before changing tools that wrap Home Assistant APIs, whether they
 read or write. Core owns its request schemas, defaults, conversions and
 response fields. HA-MCP owns tool orchestration and safety policies.
 
-Native covers Core, the frontend, Supervisor and the hassio proxy alike. A
-migration rebuilds the tool on the native path that serves it best; the
-transport, parameters and response shape the tool has today are not
-constraints. When more than one native path exists (Core REST vs WebSocket,
-Supervisor vs Core), compare what each accepts and returns (error text and
-codes, contexts, fields) and build on the one that does more, keeping the other
-only for a capability the first lacks. Every capability an agent has today
-stays reachable; how the old tool reached it does not have to.
+Native covers Core, the frontend, Supervisor and the hassio proxy alike. Build
+a tool on the native path that serves it best; the transport, parameters and
+response shape the tool has today are not constraints. When more than one
+native path exists (Core REST vs WebSocket, Supervisor vs Core), compare what
+each accepts and returns (error text and codes, contexts, fields) and build on
+the one that does more, keeping the other only for a capability the first
+lacks. Every capability an agent has today stays reachable; how the old tool
+reached it does not have to.
 
-A tool not yet migrated under #2632 gets no piecemeal changes to its non-native
-paths, and that includes bug fixes. The whole tool is redone when it is
-migrated, so those changes would be thrown away when it is reworked. Fix a bug
-in such a tool by migrating the affected path to the native approach this
-document describes, not by patching it so it keeps working the old way.
+Fix a bug in a path that keeps a copy of Core's rules by moving that path to
+what Home Assistant serves, not by correcting the copy.
 
 This document holds the rules for building tools, not each tool's contract.
 The tool-specific passages already here are worked examples of those rules.
-A migration does not add a section for its own tool: the tool's contract lives
+A change does not add a section for its own tool: the tool's contract lives
 in its code, its `Field` texts and its tests, and a copy here only duplicates
-them. Add a rule here only when later migrations need it, written as a general
+them. Add a rule here only when other tools need it, written as a general
 rule rather than as one tool's behaviour.
 
 ## Decide on the code, not the wording
@@ -32,7 +29,12 @@ Route an error on its code, HTTP status or exception type, never on its
 wording. Core, the Supervisor and the frontend reword messages between
 releases, and a branch on the wording then stops firing without failing
 anything. Pass the native code and message through to the caller, and add
-suggestions on top of them.
+suggestions on top of them only where the caller could not tell what to do
+next from Home Assistant's message alone (in `suggestions` on an error, `hint`
+beside a result field, where it starts with `HA-MCP hint:`). A suggestion is
+short and gives the next step or a possible cause. It does not repeat what the
+result already says, and it never states a cause the code did not read: it
+says what may have happened.
 
 Where the sender gives one code to several causes and nothing else tells them
 apart, the wording test goes in `error_wording.py` (one in `src/ha_mcp`, one in
@@ -223,18 +225,35 @@ that happen to match statistic IDs into asserted references.
 
 ## Frontend-only rules
 
-Some rules and data exist only in the frontend's JavaScript. Read them from
-the installed build (`hass_frontend`) through the component's
-`frontend_build.py` instead of rewriting them in Python: find the webpack
-module by the path of its source file in the frontend repository
-(`FrontendBuild.module_at`, from the build's source maps), run that module's own
-factory so its exports keep their closures, and call the export on Core's data.
-The module's imports are resolved one export at a time, so browser-only
-dependencies never start. A build that lacks the module (an older frontend)
-answers that it lacks it. Frontend code that needs a DOM or `Intl` (a custom
-element, the message formatter `computeLocalize`) does not run in that engine
-but does run in the component: on the page `card_page.py` builds, which
-installs the frontend's own polyfills.
+Some rules and data exist only in the frontend's JavaScript. Take them from
+the installed build (`hass_frontend`) instead of rewriting them in Python, on
+the component's page host (`page_host.py`): a page with the frontend's own
+module runtime and polyfills, which loads a frontend page, dialog or module by
+the path of its source file in the frontend repository (from the build's
+source maps).
+
+Show the page or dialog a user would open, with Core's data. It asks Core
+through Core's own WebSocket commands, as the calling user, whatever the page
+asks while it is shown; once the caller acts on it (`__acting`), or for a page
+shown with `nothing_asked`, its requests are recorded, never sent. Read what it
+shows or hands its elements; click its button and take the command it would
+send. Where no page shows what the tool returns, call the module's own export
+on Core's data. A build shortens most export names and keeps a few: an export
+whose name the build keeps is used by that name, any other is the one that
+answers a sample as the rule does (`__export`), never one picked by its code.
+
+Use only what the frontend offers its own app: a module's named export, an
+element's public properties, events and Lit contexts, or what it renders. Never
+use a private `._member`, a regex or a snippet test on the minified source, or
+an expression cut out of it: those are handwritten copies of how the frontend is
+built inside, and the next release breaks them. Frontend 20261223.0 did: pages
+that took a `hass` property ask for contexts there, and `ha_search` failed
+outright. The `frontend-internals` rule of the native-contract check fails a new
+one. A tool whose page does not run answers from Core and says what is missing.
+
+A build that lacks the module (an older frontend) answers that it lacks it,
+and a page that changed so much that the read finds nothing answers that an
+HA-MCP update is needed; neither answers with a guess.
 
 ## Frontend and custom-card semantics
 

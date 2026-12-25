@@ -26,6 +26,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import reset_global_settings
@@ -322,39 +323,20 @@ async def test_mixed_projection_keeps_only_the_requested_sections(
     assert "area_analysis" not in result
 
 
-async def test_domains_field_warns_and_skips_the_full_collection(
-    tools: SearchTools, full_collection: AsyncMock
+async def test_a_name_that_is_no_key_is_answered_with_the_replys_own_keys(
+    tools: SearchTools, answering: None
 ) -> None:
-    """``domains`` is not a response key; the warning names the sections a
-    narrow request can ask for instead of collecting every entity."""
+    """``domains`` is a parameter, not a key of the reply."""
     result = await tools.ha_get_overview(fields=["domains"])
 
     assert result["success"] is True
     assert "domains" not in result
-    warning = result["warnings"][0]
-    for name in ("domains", "system_info", "notifications", "repairs"):
+    [warning] = [w for w in result["warnings"] if "'domains'" in w]
+    for name in ("domain_stats", "system_info", "notifications", "repairs"):
         assert name in warning
-    full_collection.assert_not_awaited()
 
 
-async def test_requested_notifications_warn_when_disabled_beside_entity_keys(
-    tools: SearchTools,
-) -> None:
-    """An entity key in ``fields`` takes the other route, which says so too; the
-    whole overview, where nobody named the notifications, does not."""
-    omitted = "notifications omitted: include_notifications=False"
-
-    result = await tools.ha_get_overview(
-        fields=["system_summary", "notification_count"], include_notifications=False
-    )
-    whole = await tools.ha_get_overview(include_notifications=False)
-
-    assert "notification_count" not in result
-    assert omitted in result["warnings"]
-    assert omitted not in whole.get("warnings", [])
-
-
-async def test_requested_notifications_warn_when_disabled(
+async def test_disabled_notifications_are_not_read(
     tools: SearchTools, sent: AsyncMock, full_collection: AsyncMock
 ) -> None:
     result = await tools.ha_get_overview(
@@ -363,7 +345,9 @@ async def test_requested_notifications_warn_when_disabled(
 
     assert result["success"] is True
     assert "notifications" not in result
-    assert result["warnings"] == ["notifications omitted: include_notifications=False"]
+    assert result["warnings"] == [
+        "notifications ignored: include_notifications is false"
+    ]
     sent.assert_not_awaited()
     full_collection.assert_not_awaited()
 
@@ -378,16 +362,6 @@ async def test_warnings_projection_runs_the_full_collection(
     full_collection.assert_awaited_once()
 
 
-async def test_unknown_field_is_absent_and_skips_the_full_collection(
-    tools: SearchTools, full_collection: AsyncMock
-) -> None:
-    result = await tools.ha_get_overview(fields=["nonexistent_key"])
-
-    assert result["success"] is True
-    assert "nonexistent_key" not in result
-    full_collection.assert_not_awaited()
-
-
 async def test_unanswered_config_read_degrades_system_info_with_warning(
     tools: SearchTools, config_unanswered: None, full_collection: AsyncMock
 ) -> None:
@@ -397,7 +371,7 @@ async def test_unanswered_config_read_degrades_system_info_with_warning(
     assert "system_info" not in result
     url_hint, config_warning = result["warnings"]
     assert COMPONENT_INSTALL_HINT in url_hint
-    assert config_warning == "system info unavailable: config unavailable"
+    assert "system_info" in config_warning and "config unavailable" in config_warning
     full_collection.assert_not_awaited()
 
 
@@ -414,7 +388,7 @@ async def test_repairs_still_read_after_system_info_failure(
     assert result["repair_count"] == 0
     url_hint, config_warning = result["warnings"]
     assert COMPONENT_INSTALL_HINT in url_hint
-    assert config_warning == "system info unavailable: config unavailable"
+    assert "system_info" in config_warning and "config unavailable" in config_warning
     sent.assert_awaited_once_with({"type": "repairs/list_issues"})
     full_collection.assert_not_awaited()
 
@@ -427,7 +401,7 @@ async def test_rejected_notifications_read_warns_instead_of_reporting_none(
     result = await tools.ha_get_overview(fields=["notifications"])
 
     assert result["success"] is True
-    assert result["notifications"] == []
+    assert "notifications" not in result
     [warning] = result["warnings"]
     assert "notifications" in warning
     assert "Unknown command" in warning
@@ -676,7 +650,7 @@ async def test_fields_projection_returns_empty_lists_without_warning(
     tools: SearchTools, answering: None
 ) -> None:
     """On a clean instance both keys are present, so the projection's
-    "not found in response" warning stays silent."""
+    unknown-field warning stays silent."""
     result = await tools.ha_get_overview(fields=["notifications", "repairs"])
 
     assert result["notifications"] == []
@@ -684,3 +658,24 @@ async def test_fields_projection_returns_empty_lists_without_warning(
     joined = " ".join(str(w) for w in result.get("warnings") or [])
     assert "notifications" not in joined
     assert "repairs" not in joined
+
+
+# Core keeps the refused socket's heartbeat timer until it is due.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_a_rejected_token_is_the_error_and_is_not_sent_again(
+    answering: None, component_core_client: HomeAssistantClient
+) -> None:
+    """Every refused login counts toward Core's IP ban."""
+    client = HomeAssistantClient(component_core_client.base_url, "not-a-token")
+    try:
+        with (
+            patch.object(client, "get_config", wraps=client.get_config) as read_again,
+            pytest.raises(HomeAssistantCommandNotSent, match="Invalid token"),
+        ):
+            await SearchTools(client, SmartSearchTools(client=client)).ha_get_overview(
+                fields=["system_info"]
+            )
+    finally:
+        await client.close()
+
+    read_again.assert_not_called()

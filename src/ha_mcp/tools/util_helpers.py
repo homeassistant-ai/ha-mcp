@@ -424,8 +424,8 @@ async def core_repairs(client: Any, *, include_ignored: bool) -> dict[str, Any] 
 async def core_config(client: Any) -> dict[str, Any] | None:
     """Core's own ``config__get_core_config`` answer, called in process through
     the component's ``llm_tool_call``: the core config with the internal and
-    external URL Home Assistant uses, or ``{"error": text}`` for what Core's
-    tool raised. ``None`` when no component answers, as for ``core_repairs``;
+    external URL Home Assistant uses; what Core's tool raised is raised.
+    ``None`` when no component answers, as for ``core_repairs``;
     any other reply is ``component_failed``.
     """
     from .component_api import ask_component, component_failed
@@ -443,15 +443,15 @@ async def core_config(client: Any) -> dict[str, Any] | None:
         case {"result": {"data": {"result": dict() as config}, "error": False}}:
             return config
         case {"raised": {"error": kind, **rest}}:
-            return {"error": str(rest.get("error_text", kind))}
+            raise HomeAssistantError(str(rest.get("error_text", kind)))
     component_failed("ha_mcp_tools/llm_tool_call", "answered without Core's config")
     return None
 
 
 async def add_statistics_issues(client: Any, issues: list[dict[str, Any]]) -> list[str]:
     """Give each of Core's statistics repairs ``statistics_issue``: the
-    frontend's title, text, description and fixes for it, read through the
-    component, which knows Core's pattern for them, when any repair is listed.
+    frontend's title, text and fixes for it, read through the component, which
+    knows Core's pattern for them, when any repair is listed.
     Each fix is the ``ha_manage_logs`` call that sends the dialog's command.
     Returns the warning of a frontend that lacks the dialogs; a component that
     fails is the tool's error.

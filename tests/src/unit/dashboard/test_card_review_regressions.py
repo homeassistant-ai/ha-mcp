@@ -13,7 +13,7 @@ from __future__ import annotations
 import importlib.util
 import threading
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from importlib import metadata
 from importlib.machinery import ModuleSpec
 from pathlib import Path
@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
 from packaging.utils import canonicalize_name
 from pytest_homeassistant.typing import WebSocketGenerator
@@ -209,7 +210,7 @@ async def test_a_blank_card_type_lists_the_cards(
     assert {"tile", "entities"} <= {card["type"] for card in result["card_types"]}
 
 
-async def test_a_custom_card_without_a_form_is_not_described_as_a_container(
+async def test_a_custom_card_without_a_form_says_it_was_not_inspected(
     card_index: CardIndex,
     installed_custom_card: InstallCustomCard,
     component_core_client: HomeAssistantClient,
@@ -219,14 +220,9 @@ async def test_a_custom_card_without_a_form_is_not_described_as_a_container(
     custom = await describe_mod.describe_card_response(
         component_core_client, "custom:example"
     )
-    stack = await describe_mod.describe_card_response(
-        component_core_client, "vertical-stack"
-    )
 
     assert custom["fields"] is None
     assert "inspect" in custom["note"]
-    assert "stack" not in custom["note"]
-    assert "nests other cards" in stack["note"]
 
 
 async def test_describing_a_builtin_card_does_not_load_the_custom_resources(
@@ -352,15 +348,16 @@ async def test_the_other_quickjs_provider_is_never_replaced(
     hass: HomeAssistant,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     install = _requirements(monkeypatch, hass)
 
-    with installed_packages(monkeypatch, tmp_path, {"quickjs": "1.19.4"}):
-        assert await runtime.async_ensure_runtime(hass) is False
+    with (
+        installed_packages(monkeypatch, tmp_path, {"quickjs": "1.19.4"}),
+        pytest.raises(ValueError, match="already owns the quickjs module"),
+    ):
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_not_awaited()
-    assert "already owns the quickjs module" in caplog.text
 
 
 async def test_an_older_pin_nothing_else_needs_moves_to_the_components(
@@ -378,7 +375,7 @@ async def test_an_older_pin_nothing_else_needs_moves_to_the_components(
             installed["quickjs-ng"] = runtime.QUICKJS_VERSION
 
         install.side_effect = provide
-        assert await runtime.async_ensure_runtime(hass) is True
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_awaited_once_with(
         hass,
@@ -395,46 +392,49 @@ async def test_a_package_that_needs_another_provider_keeps_the_runtime_off(
     hass: HomeAssistant,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
     installed: dict[str, str],
 ) -> None:
     install = _requirements(monkeypatch, hass)
 
-    with installed_packages(
-        monkeypatch, tmp_path, installed, requires=["quickjs-ng==0.16.2.1"]
+    with (
+        installed_packages(
+            monkeypatch, tmp_path, installed, requires=["quickjs-ng==0.16.2.1"]
+        ),
+        pytest.raises(ValueError, match="another installed package"),
     ):
-        assert await runtime.async_ensure_runtime(hass) is False
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_not_awaited()
-    assert "another installed package" in caplog.text
 
 
 async def test_home_assistants_constraints_cannot_be_overridden_by_the_runtime(
     hass: HomeAssistant,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     install = _requirements(monkeypatch, hass)
 
     with (
         constrained_core(monkeypatch, tmp_path, "quickjs-ng==0.0.0\n"),
         installed_packages(monkeypatch, tmp_path / "site", {}),
+        pytest.raises(ValueError, match="Home Assistant requires"),
     ):
-        assert await runtime.async_ensure_runtime(hass) is False
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_not_awaited()
-    assert "Home Assistant requires" in caplog.text
 
 
-async def test_a_failed_install_leaves_the_advice_off_and_nothing_else(
+async def test_a_failed_install_is_the_error(
     hass: HomeAssistant, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install = _requirements(monkeypatch, hass)
     install.side_effect = RuntimeError("no compatible wheel")
 
-    with installed_packages(monkeypatch, tmp_path, {}):
-        assert await runtime.async_ensure_runtime(hass) is False
+    with (
+        installed_packages(monkeypatch, tmp_path, {}),
+        pytest.raises(RuntimeError, match="no compatible wheel"),
+    ):
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_awaited_once_with(
         hass,
@@ -455,14 +455,17 @@ async def test_the_runtime_is_ready_once_home_assistant_has_installed_it(
             installed["quickjs-ng"] = runtime.QUICKJS_VERSION
 
         install.side_effect = provide
-        assert await runtime.async_ensure_runtime(hass) is True
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
-    ("installed", "ready"),
-    [({}, False), ({"quickjs-ng": runtime.QUICKJS_VERSION}, True)],
+    ("installed", "outcome"),
+    [
+        ({}, pytest.raises(RequirementsNotFound, match="quickjs-ng")),
+        ({"quickjs-ng": runtime.QUICKJS_VERSION}, nullcontext()),
+    ],
     ids=["missing", "compatible"],
 )
 async def test_skip_pip_never_installs_but_allows_a_compatible_provider(
@@ -470,13 +473,13 @@ async def test_skip_pip_never_installs_but_allows_a_compatible_provider(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     installed: dict[str, str],
-    ready: bool,
+    outcome: AbstractContextManager[Any],
 ) -> None:
     install = _requirements(monkeypatch, hass)
     hass.config.skip_pip = True
 
-    with installed_packages(monkeypatch, tmp_path, installed):
-        assert await runtime.async_ensure_runtime(hass) is ready
+    with installed_packages(monkeypatch, tmp_path, installed), outcome:
+        await runtime.async_ensure_runtime(hass)
 
     install.assert_not_awaited()
 
@@ -489,4 +492,4 @@ async def test_the_dev_group_installs_the_quickjs_the_component_accepts(
 ) -> None:
     """A dev pin that drifts from the component's makes its own runtime check
     refuse the installed build, so the card tests would run a QuickJS no user gets."""
-    assert await runtime.async_ensure_runtime(hass)
+    await runtime.async_ensure_runtime(hass)

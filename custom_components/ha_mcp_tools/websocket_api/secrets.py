@@ -7,9 +7,9 @@ import os
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-import yaml  # type: ignore[import-untyped]
 from annotatedyaml import SECRET_YAML
 from homeassistant.core import HomeAssistant
+from homeassistant.util.yaml import load_yaml
 
 # All ws_* modules log through the websocket_api logger, so one logger
 # setting covers the whole command surface.
@@ -49,9 +49,8 @@ def _load_secret_scrub(
 
     Defensive by design — never raises into the WS handler. Loaded off the event loop
     by the async preps once per call, never cached, so an edited ``secrets.yaml``
-    applies on the next call. ``secrets.yaml`` is a flat ``key: value`` mapping with
-    no custom tags, so the plain ``yaml.safe_load`` (not HA's ``!secret``/
-    ``!include`` loader) reads it correctly.
+    applies on the next call. Core's own loader reads it, so a tag Core takes in it,
+    such as ``!env_var``, does not make it unreadable here.
     """
     config = getattr(hass, "config", None)
     path_fn = getattr(config, "path", None)
@@ -61,8 +60,7 @@ def _load_secret_scrub(
     degraded = False
     for path in _secret_files(path_fn(SECRET_YAML), files):
         try:
-            with open(path, encoding="utf-8") as handle:
-                raw = yaml.safe_load(handle)
+            raw = load_yaml(path)
         except FileNotFoundError:
             # Expected: many instances have no secrets.yaml — nothing to scrub.
             continue

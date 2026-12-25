@@ -93,6 +93,7 @@ def raise_flow_refusal(
     flow_id: str | None,
     *,
     code: ErrorCode = ErrorCode.SERVICE_CALL_FAILED,
+    suggestions: list[str] | None = None,
 ) -> NoReturn:
     """Core refused the call: its text leads, its error data rides along."""
     raise_tool_error(
@@ -102,6 +103,7 @@ def raise_flow_refusal(
             suggestions=[
                 *([_CORE_ARGUMENTS] if names_flow_tool_argument(message) else []),
                 FLOW_STILL_OPEN if flow_id else _NO_FLOW_OPEN,
+                *(suggestions or []),
             ],
             context={"flow_id": flow_id, "core_error": error},
         )

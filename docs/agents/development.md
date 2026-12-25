@@ -219,7 +219,7 @@ a group has a new copy, so it cannot accept one.
 `scripts/native_contract_ratchet.py` (in the commit hook and Fast Checks)
 fails a new or edited handwritten copy of a Home Assistant rule in
 `src/ha_mcp` or the component (#2632). `scripts/native_contract_scan.py` finds
-five kinds:
+six kinds:
 
 - `core-value`: a value from one of Core's vocabularies, read from the
   installed Core, compared with the key it is kept under; a Core key such as
@@ -229,8 +229,9 @@ five kinds:
 - `string-list`: a string-collection constant in the tool, client or
   component code.
 - `refusal`: an error the server raises itself for input it judges invalid
-  (`create_validation_error`, or an input code such as `VALIDATION_*` or
-  `ENTITY_INVALID_ID`).
+  (`create_validation_error`, an input code such as `VALIDATION_*` or
+  `ENTITY_INVALID_ID`, or `vol.Invalid` / `ServiceValidationError` with a text
+  of its own).
 - `judged-read`: an `if` that compares the input with something the function
   read from an `await` and then refuses it, itself or through a function of the
   same file; `ENTITY_NOT_FOUND` and `RESOURCE_NOT_FOUND` count here too. An
@@ -240,22 +241,28 @@ five kinds:
   exception says why Home Assistant cannot give the verdict.
 - `result-prose`: text written into a result's `error`, `warning(s)`,
   `hint(s)`, `message` or `note(s)`, or as the message of an error the server
-  builds. A hint or pointer beside Core's own answer is fine; prose is a copy
-  when it hides or replaces that answer, or states Home Assistant behaviour
-  that was not read from Home Assistant.
+  or component builds or raises (`ToolError`, `HomeAssistantError`,
+  `send_error`). A hint or pointer beside Core's own answer is fine; prose is a
+  copy when it hides or replaces that answer, or states Home Assistant
+  behaviour that was not read from Home Assistant.
+- `frontend-internals`: component code tied to how the frontend is written
+  inside: JavaScript of ours with a private `._member`, or a call by the name
+  of one of the `FrontendBuild` methods #2632 removed, which read the minified
+  source or ran a piece of it (`module_body`, `export_where`,
+  `export_definitions`, `run_expression`).
 
-Copies that were already there are listed by file in
-`tests/src/unit/native_contract_baseline.json`; the entries not marked
-`frozen` are what is left to replace with what Core serves through the
-component. Each entry is keyed by its file, the definition around it and its
-exact expression, so a listed copy can be removed but not edited or moved to
-another definition or file, and a pull request that changes a file fails until
-it has converted every entry listed for that file; files it does not change
-keep theirs. Copies in a `no_component_only` function, or in a function or
-class the exceptions file lists under `frozen_routes` (with the call path that
-shows it serves only installations without the component), are marked
-`frozen`: those routes keep what they have and need no conversion, but a new
-copy in them fails.
+Copies in the frozen no-component routes are listed by file in
+`tests/src/unit/native_contract_baseline.json`, marked `frozen`. An entry
+without that mark, which only `--rebaseline` (below) adds, is left to replace
+with what Core serves through the component. Each entry is keyed by its file,
+the definition around it and its exact expression, so a listed copy can be
+removed but not edited or moved to another definition or file, and a pull
+request that changes a file fails until it has converted every entry listed for
+that file; files it does not change keep theirs. Copies in a
+`no_component_only` function, or in a function or class the exceptions file
+lists under `frozen_routes` (with the call path that shows it serves only
+installations without the component), are marked `frozen`: those routes keep
+what they have and need no conversion, but a new copy in them fails.
 
 `tests/src/unit/native_contract_exceptions.yml` keeps the matches that are
 HA-MCP's own vocabulary or policy, or that pass on or disclose what Core sent,

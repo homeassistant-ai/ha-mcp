@@ -80,7 +80,7 @@ async def todo_item(
             return None
         raise
     if not isinstance(reply, dict):
-        raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {reply!r}")
+        raise HomeAssistantError(f"{WS_TODO_ITEM}: {reply!r}")
     if (reply.get("error") or {}).get("code") == "unsupported":
         component_failed(WS_TODO_ITEM, "unsupported action", reply)
         return None

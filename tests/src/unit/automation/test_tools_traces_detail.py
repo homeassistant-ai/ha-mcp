@@ -125,8 +125,9 @@ class TestDetailedTrace:
         assert len(result["warnings"]) == 1
         warning = result["warnings"][0]
         assert "unique_id" in warning
-        listed = set(warning.split("This run has: ", 1)[1].split(", "))
-        assert listed == set(trace)
+        # The always-kept identifiers are in the answer, so not in the list.
+        for key in set(trace) - set(result):
+            assert repr(key) in warning
 
     async def test_a_present_metadata_key_is_not_a_warning(
         self, trace: dict[str, Any], core_client: HomeAssistantClient

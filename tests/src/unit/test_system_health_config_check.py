@@ -26,7 +26,7 @@ async def _config_check(
         (tmp_path / "configuration.yaml").write_text(configuration_yaml)
     assert await async_setup_component(hass, "system_health", {})
     assert await async_setup_component(hass, "config", {})
-    result = await SystemTools(client).ha_get_system_health(include="config_check")
+    result = await SystemTools(client).ha_get_system_health(include=["config_check"])
     return result["config_check"]
 
 

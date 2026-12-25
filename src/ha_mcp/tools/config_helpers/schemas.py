@@ -71,6 +71,10 @@ class HelperResponse(TypedDict, total=False):
     entity_id: str  # absent on flow branch (use entity_ids[] for multi-entity)
     message: str | None
     warnings: list[str]  # omitted when empty
+    # What the wait found of the entity (only when it found something).
+    no_state_yet: list[str]
+    disabled_by: str
+    hint: str
     # Flow-helper convenience accessors (only set on the flow branch).
     method: str
     entry_id: str | None

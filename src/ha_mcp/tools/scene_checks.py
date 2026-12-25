@@ -1,7 +1,6 @@
 """Refusals of the scene tools: the write checks return their problems,
 ``raise_problems`` reports all of a call's problems in one response, and the
-``raise_*`` refusals refuse at once. ``not_queryable_warning`` words a scene
-write's wait warning."""
+``raise_*`` refusals refuse at once."""
 
 from __future__ import annotations
 
@@ -15,7 +14,6 @@ from ..client.rest_client import (
     HomeAssistantAuthError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
-    HomeAssistantError,
 )
 from ..errors import (
     ErrorCode,
@@ -23,6 +21,8 @@ from ..errors import (
     create_entity_unavailable_after_dispatch_error,
     create_error_response,
 )
+from .component_advice import COMPONENT_INSTALL_HINT
+from .component_api import ask_component, component_absent, core_tool_refusal
 from .config_helpers.registry import validate_registry_ids
 from .helpers import (
     exception_to_structured_error,
@@ -38,8 +38,8 @@ from .service_calls import ServiceCall, send_service_call, service_call_reply
 _SCENE_WRITE_S = 1.0
 
 
-def scene_body_problems(
-    config: dict[str, Any], storage_key: Any, action: str
+async def scene_body_problems(
+    client: Any, config: dict[str, Any], storage_key: Any, action: str
 ) -> list[dict[str, Any]]:
     """A config Core would not store as this scene under ``storage_key``.
 
@@ -48,10 +48,16 @@ def scene_body_problems(
     the old key is orphaned and the scene reloads as a new entity (#1168).
     Renaming is remove + create. ``id`` is optional and ``None`` means the
     same as leaving it out, but Core refuses ``None``, so it is dropped.
+
+    Core's scene schema judges the body through the component (``scene_check``):
+    its config API stores a ``platform`` stanza over the scene.
     """
-    problems = []
     if "id" in config and config["id"] is None:
         del config["id"]
+    # A missing name gets a default when the scene is written.
+    verdict = await ask_component(client, "scene_check", config={"name": "", **config})
+    refusal = core_tool_refusal(verdict) if verdict else None
+    problems = [refusal] if refusal else []
     if "id" in config and config["id"] != storage_key:
         problems.append(
             create_error_response(
@@ -171,10 +177,7 @@ def raise_bare_id_of_another_key(scene_id: str, storage_key: str) -> NoReturn:
             ErrorCode.RESOURCE_NOT_FOUND,
             f"No scene is stored under key '{scene_id}', so nothing was deleted; "
             f"scene.{scene_id} is the scene stored under '{storage_key}'",
-            suggestions=[
-                f"Pass 'scene.{scene_id}' to delete that scene",
-                "Use ha_search(domain_filter='scene') to find storage keys",
-            ],
+            suggestions=[f"Pass 'scene.{scene_id}' to delete that scene"],
             context={"scene_id": scene_id, "storage_key": storage_key},
         )
     )
@@ -182,28 +185,6 @@ def raise_bare_id_of_another_key(scene_id: str, storage_key: str) -> NoReturn:
 
 def _lead(core: str) -> str:
     return f"{core.rstrip('.')}. " if core else ""
-
-
-async def not_queryable_warning(client: Any, entity_id: str, verb: str) -> str:
-    """The warning for a written scene whose entity got no state within the
-    wait. Core never adds a disabled entry's entity, and a scene created again
-    under a removed scene's id takes that id's ``disabled_by``: from the entry
-    a YAML scene's removal leaves in the registry, or, for 30 days after a
-    removal through the config API, from the deleted entry Core keeps."""
-    try:
-        entry = await client._registry_entry("scene", entity_id)
-    except HomeAssistantError:
-        entry = None  # it only picks the warning; the write stands
-    if entry and entry.get("disabled_by"):
-        return (
-            f"Scene {verb} but {entity_id} is disabled in the entity registry, "
-            "so it has no state; enable it with "
-            f"ha_set_entity(entity_id='{entity_id}', enabled=True)"
-        )
-    return (
-        f"Scene {verb} but {entity_id} not yet queryable. "
-        "It may take a moment to become available."
-    )
 
 
 def leftover_step(entity_id: str) -> str:
@@ -286,6 +267,7 @@ async def _with_next_step(client: Any, entity_id: str, refused: ToolError) -> To
     return tool_error_from_response(body)
 
 
+@no_component_only
 def not_one_scene_warnings(config: dict[str, Any], storage_key: str) -> list[str]:
     """For a config Core stored although it is not one scene under
     ``storage_key``: with ``platform`` it is that platform's config. Core after
@@ -353,6 +335,7 @@ async def raise_scene_not_storage_error(
     remove: bool = False,
     core: str = "",
     disabled: bool = False,
+    read: bool = False,
 ) -> NoReturn:
     """Raise ``CONFIG_NOT_FOUND`` for a scene that exists but has no editable config.
 
@@ -368,7 +351,8 @@ async def raise_scene_not_storage_error(
     ``scene.create`` scene is deleted. ``core`` is Core's refusal, which then
     leads the message. A ``disabled`` entry has no state and one whose state Core
     only restored (a removed scene, or one its integration has yet to
-    load) no scene to activate, so neither gets an activation hint.
+    load) no scene to activate, so neither gets an activation hint. ``read``: the
+    call asked for the config, which the component can return.
     """
     entity_id = f"scene.{scene_id.removeprefix('scene.')}"
     leftover = not disabled and await _restored(client, entity_id)
@@ -396,6 +380,11 @@ async def raise_scene_not_storage_error(
         "Edit any other scene where it is defined: in its integration or that "
         "integration's app, or in YAML. One made by scene.create cannot be edited."
     )
+    if read and component_absent(client):
+        suggestions.append(
+            "With the ha_mcp_tools component, ha_config_get_scene returns a YAML "
+            f"or scene.create scene. {COMPONENT_INSTALL_HINT}"
+        )
     # A scene.create scene has no registry entry, so no integration is known.
     if remove and not (
         platform or disabled or leftover or scene_id.startswith("scene.")

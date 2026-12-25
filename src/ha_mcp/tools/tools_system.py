@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
@@ -28,6 +28,7 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from .coercion import JSON_STRING_COERCION
 from .component_api import (
     component_failed,
     component_supports,
@@ -53,7 +54,6 @@ from .system_health_sections import (
     add_health_labels,
     add_repair_data,
     add_version_notices,
-    parse_includes,
     read_integration_startup,
     read_matter_health,
     read_supervisor,
@@ -62,7 +62,6 @@ from .system_health_sections import (
     read_zwave_health,
     reraise_if_fatal,
     stub_ws_unavailable,
-    warn_unknown_includes,
 )
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
@@ -130,10 +129,10 @@ NAMED_RELOADS = {
 # one call, so it gets longer than the client's default wait for one command.
 RELOAD_WAIT_SECONDS = 120.0
 RELOAD_ALL_FAILED_HINT = (
-    "A failed configuration check stops reload-all before anything reloads. "
-    "Any other failure is one integration's: the other reloads were started "
-    "too and may have finished, still be running or have failed, so check "
-    "Home Assistant's log before reloading again"
+    "If the configuration check failed, nothing was reloaded. Otherwise one "
+    "integration's reload may have failed while the others finished, are "
+    "still running or failed too: check Home Assistant's log before "
+    "reloading again"
 )
 
 
@@ -174,7 +173,7 @@ class SystemTools:
         WARNING: restarts the entire Home Assistant instance; all automations
         are unavailable until Home Assistant is back.
         Config is validated automatically before the restart proceeds (to
-        pre-check, call ha_get_system_health(include="config_check")). For
+        pre-check, call ha_get_system_health(include=["config_check"])). For
         configuration changes, consider ha_reload_core() instead, which reloads
         specific components without a full restart. When this server runs
         inside Home Assistant (embedded), it replies before the restart starts
@@ -318,8 +317,8 @@ class SystemTools:
         if (domain := target.removesuffix("s")) in reloadable:
             suggestions.append(f"Did you mean '{domain}'?")
         suggestions.append(
-            "An integration that is not loaded has no reload service: restart "
-            "Home Assistant (ha_restart) to load its first YAML block"
+            "If the integration is not loaded it has no reload service; a YAML "
+            "block added for it may need ha_restart"
         )
 
     async def _call_reload(self, target: str, domain: str, service: str) -> None:
@@ -401,8 +400,8 @@ class SystemTools:
                         str(e),
                         context={"entry_id": entry_id},
                         suggestions=[
-                            "Restart Home Assistant (ha_restart) to apply "
-                            "changes to this integration",
+                            "If the entry stays in this state, a restart "
+                            "(ha_restart) may load it",
                         ],
                     )
                 )
@@ -435,13 +434,31 @@ class SystemTools:
     async def ha_get_system_health(
         self,
         include: Annotated[
-            str | None,
+            list[
+                Literal[
+                    "repairs",
+                    "zha_network",
+                    "zha_network_full",
+                    "zwave_network",
+                    "thread_network",
+                    "matter_network",
+                    "integration_startup",
+                    "database_usage",
+                    "supervisor",
+                    "config_check",
+                    "dead_entities",
+                    "config_flows",
+                    "config_entry_health",
+                ]
+            ]
+            | None,
+            JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Comma-separated extra sections: 'repairs' (Repair items with "
+                    "Extra sections: 'repairs' (Repair items with "
                     "the data the Repairs page reads and, with the HA-MCP component, "
                     "Core's title and description, and a statistics repair's "
-                    "statistics_issue: its text (ICU messages with any values) "
+                    "statistics_issue: its dialog's text "
                     "and fixes; active only unless include_dismissed_repairs=True); "
                     f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
                     f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
@@ -498,9 +515,10 @@ class SystemTools:
             Field(
                 description=(
                     "Analyze the recorder database now instead of returning the "
-                    "report Home Assistant cached. Only meaningful when "
-                    "'database_usage' is in include; a large database takes a "
-                    "while to analyze."
+                    "report Home Assistant cached (null when it has none). Only "
+                    "meaningful when 'database_usage' is in include; a large "
+                    "database takes a while to analyze: repeat the call if it "
+                    "times out."
                 )
             ),
         ] = False,
@@ -526,24 +544,11 @@ class SystemTools:
         ha-mcp release is available (with ``python_required``, give ``upgrade_command``).
 
         EXAMPLES:
-        - ha_get_system_health(include="repairs,zha_network,zwave_network,config_check")
-        - ha_get_system_health(include="supervisor,integration_startup")
+        - ha_get_system_health(include=["repairs", "zha_network", "zwave_network", "config_check"])
+        - ha_get_system_health(include=["supervisor", "integration_startup"])
         """
-        includes = parse_includes(include)
+        includes: set[str] = set(include or [])
         include_dismissed_repairs_bool = bool(include_dismissed_repairs)
-
-        # Sections that require the system_health WebSocket connection;
-        # config_check, supervisor and dead_entities do not.
-        ws_backed = {
-            "repairs",
-            "zha_network",
-            "zha_network_full",
-            "zwave_network",
-            "thread_network",
-            "matter_network",
-            "integration_startup",
-            "database_usage",
-        }
 
         ws_client = None
 
@@ -569,9 +574,6 @@ class SystemTools:
 
             await add_health_labels(self._client, result)
 
-            # Warn about unrecognized include values
-            warn_unknown_includes(result, includes)
-
             zha_full = "zha_network_full" in includes
             zha_summary = "zha_network" in includes
             want_repairs = "repairs" in includes
@@ -585,12 +587,10 @@ class SystemTools:
                 # Health WebSocket unavailable: WS-backed sections can't run.
                 # Give each requested WS-backed section a machine-readable error
                 # sub-dict under its own key (same shape the section carries when
-                # the baseline is up but the fetch fails), plus a summary
-                # warning, then skip them so the other sections below still run.
+                # the baseline is up but the fetch fails), then skip them so the
+                # other sections below still run.
                 stub_ws_unavailable(
                     result,
-                    includes,
-                    ws_backed,
                     want_repairs=want_repairs,
                     want_zha=want_zha,
                     want_zwave=want_zwave,
@@ -646,7 +646,7 @@ class SystemTools:
                 e,
                 suggestions=[
                     "System health may not be available in all HA installations",
-                    "Try ha_get_overview() for basic system information",
+                    "ha_get_overview() may still give basic system information",
                 ],
             )
             return None  # unreachable: exception_to_structured_error always raises
@@ -1225,7 +1225,7 @@ class SystemTools:
                     bucket["truncated"] = True
                     bucket["hint"] = (
                         f"Showing {DEAD_ENTITIES_LIMIT} of {total}; "
-                        "remove cleanup candidates in batches and re-run."
+                        "review and remove them with ha_remove_entity, then re-run."
                     )
                 return bucket
 

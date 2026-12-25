@@ -409,15 +409,15 @@ async def test_the_options_form_shows_no_secret_default(
 
 
 @pytest.mark.parametrize(
-    ("domain", "reason"),
-    [("flow_not_loaded", "config_flow_loaded"), (DECLARED, "no options flow")],
+    ("domain", "field"),
+    [("flow_not_loaded", "config_flow_loaded"), (DECLARED, "supports_options")],
 )
-async def test_a_missing_options_form_is_explained(
+async def test_a_missing_options_form_is_explained_by_the_entry(
     hass: HomeAssistant,
     client: HomeAssistantClient,
     declare: Any,
     domain: str,
-    reason: str,
+    field: str,
 ) -> None:
     declare(options=None)
     entry = _add(hass, domain, {})
@@ -425,10 +425,10 @@ async def test_a_missing_options_form_is_explained(
     resp = await _get(client, entry_id=entry.entry_id, include_options_form=True)
 
     assert "options_form" not in resp
-    assert any("options_form" in w and reason in w for w in resp["warnings"])
+    assert resp["entry"][field] is False
 
 
-async def test_an_options_form_only_the_flow_shows_is_explained(
+async def test_an_options_form_only_the_flow_shows_says_how_to_see_it(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
     mock_integration(hass, MockModule(DECLARED))
@@ -439,7 +439,6 @@ async def test_an_options_form_only_the_flow_shows_is_explained(
 
     assert "options_form" not in resp
     (warning,) = resp["warnings"]
-    assert "cannot be read without starting the options flow" in warning
     assert "ha_set_integration(entry_id=...)" in warning
 
 
@@ -472,6 +471,6 @@ async def test_without_the_component_the_options_form_names_it(
 
     resp = await _get(core_client, entry_id=entry.entry_id, include_options_form=True)
 
-    (warning,) = [w for w in resp["warnings"] if "options_form" in w]
+    assert "options_form" not in resp
+    (warning,) = resp["warnings"]
     assert "ha_mcp_tools" in warning
-    assert "no options flow" not in warning

@@ -63,11 +63,12 @@ async def test_fields_keep_only_the_requested_keys(search_tools: SearchTools) ->
     assert "warnings" not in result
 
 
-async def test_unknown_field_is_dropped_silently(search_tools: SearchTools) -> None:
+async def test_fields_that_leave_nothing_are_named(search_tools: SearchTools) -> None:
     result = await get_state(search_tools, fields=["nonexistent"])
 
     assert result["data"] == {}
-    assert "warnings" not in result
+    [warning] = result["warnings"]
+    assert "nonexistent" in warning and "'state'" in warning
 
 
 async def test_attribute_keys_narrow_the_attributes(search_tools: SearchTools) -> None:
@@ -128,4 +129,4 @@ async def test_attribute_keys_outside_fields_only_warn_that_they_were_ignored(
 
     assert result["data"] == {"state": "on"}
     assert len(result["warnings"]) == 1
-    assert "attribute_keys was ignored" in result["warnings"][0]
+    assert "had no effect" in result["warnings"][0]

@@ -140,6 +140,7 @@ class TestApprovals:
         token = pending_call(gating_server)
         result = await gating_tools.ha_dev_manage_mcp_server(action="list_pending")
         assert result["data"]["count"] == 1
+        assert "hint" not in result["data"]
         assert result["data"]["pending"][0]["token"] == token
         assert result["data"]["pending"][0]["tool_name"] == "ha_call_service"
 
@@ -147,7 +148,10 @@ class TestApprovals:
         self, served: DevTools
     ) -> None:
         result = await served.ha_dev_manage_mcp_server(action="list_pending")
+        hint = result["data"].pop("hint")
         assert result["data"] == {"pending": [], "count": 0, "policies_live": False}
+        # The hint says what the bare field means for approvals.
+        assert "approval" in hint
 
     @pytest.mark.parametrize(
         ("action", "decision"), [("approve", "approved"), ("deny", "denied")]

@@ -2,24 +2,24 @@
 ``ha_mcp_tools/blueprint_take_control``.
 
 What the standalone config keeps of the blueprint-backed one is decided only in
-the frontend, by the ``_takeControl`` of its automation and script editors. The
-installed editor's own method runs here, on a page of that frontend; its
-``blueprint/substitute`` request is answered with the rendering the server got
-from Core.
+the frontend's automation and script editors. The installed editor is shown on a
+page host (``page_host``) with the config, and "Take control" is picked from its
+menu; its ``blueprint/substitute`` request is answered with the rendering the
+server got from Core.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
 
 from . import card_definitions as cd
-from . import page_scripts
-from .card_page import PAGE_MEMORY, FrontendPage
 from .component_command import ComponentCommand
+from .page_host import HostedPage, nothing_asked
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -27,25 +27,22 @@ if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _TAKE_CONTROL_JS = r"""
-var __taken = null;
-function __takeControl(p) {
-  var editor = document.createElement('ha-' + p.domain + '-editor');
+var __failed = null;
+function __edit(config) { __page.config = config; }
+function __takeControl() {
+  var item = __all(__page.shadowRoot, 'ha-dropdown-item').filter(function (entry) {
+    return entry.getAttribute('value') === 'take_control'; })[0];
+  if (!item) throw new Error('the editor offers no Take control for this config');
   // The editor shows a failure as a toast and keeps the config it had.
-  editor.addEventListener('hass-notification', function (event) {
-    __taken = { error: String(event.detail.message) };
-  });
-  // Older editors call Core through hass, newer ones through api.
-  editor.hass = editor.api = { callWS: function (message) {
-    return message.type === 'blueprint/substitute'
-      ? Promise.resolve({ substituted_config: p.substituted_config })
-      : Promise.reject(new Error('unexpected ' + message.type));
-  } };
-  editor.config = p.config;
-  editor._takeControl().then(
-    function () { __taken = __taken || { config: editor.config }; },
-    function (error) { __taken = { error: String(error) }; });
+  __page.addEventListener('hass-notification', function (event) {
+    __failed = String(event.detail.message); });
+  item.parentNode.dispatchEvent(new CustomEvent('wa-select',
+    { detail: { item: { value: 'take_control' } } }));
 }
-function __takenConfig() { return __taken; }
+function __taken() {
+  if (__failed) return { error: __failed };
+  return 'use_blueprint' in __page.config ? null : { config: __page.config };
+}
 """
 
 
@@ -54,25 +51,29 @@ def take_control(
     domain: str,
     config: dict[str, Any],
     substituted_config: dict[str, Any],
+    shown: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """What the editor of ``build`` holds after Take control of ``config``."""
-    page = FrontendPage(build)
+    """What the editor of ``build`` holds after Take control of ``config``;
+    ``shown`` is the ``hass`` it is given."""
+
+    def answer(sent: str) -> str:
+        if json.loads(sent)["type"] == "blueprint/substitute":
+            reply = {"substituted_config": substituted_config}
+            return json.dumps({"result": reply, "events": []})
+        # The editor shows more than is read here (categories, the blueprints).
+        return nothing_asked(sent)
+
+    page = HostedPage(build, f"src/panels/config/{domain}/ha-{domain}-editor.ts")
     try:
-        source = f"src/panels/config/{domain}/ha-{domain}-editor.ts"
-        modules = page._start(
-            page_scripts.read_bundled(), {"editor": source}, PAGE_MEMORY
-        )
-        page._run("eval", _TAKE_CONTROL_JS)
-        page._run("require", modules["editor"])
-        page._settle_page()
-        argument = {
-            "domain": domain,
-            "config": config,
-            "substituted_config": substituted_config,
-        }
-        page._run("call", {"name": "__takeControl", "argument": argument})
-        page._settle_page()
-        taken = page._run("call", {"name": "__takenConfig", "argument": None})
+        page.load(_TAKE_CONTROL_JS)
+        hass = shown or {"states": {}, "config": {"components": []}, "language": "en"}
+        page.show(f"ha-{domain}-editor", hass, answer)
+        # Without an id the editor starts a new config; this one replaces it.
+        page.call("__edit", config)
+        page.settle()
+        page.call("__takeControl")
+        page.settle()
+        taken = page.call("__taken")
     finally:
         page.close()
     if taken is None:
@@ -86,6 +87,11 @@ def take_control(
 async def _blueprint_take_control(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
+    shown = {
+        "states": {},
+        "config": hass.config.as_dict(),
+        "language": hass.config.language,
+    }
     try:
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
             build = await cd.async_frontend_build(hass)
@@ -95,12 +101,10 @@ async def _blueprint_take_control(
                 msg["domain"],
                 msg["config"],
                 msg["substituted_config"],
+                shown,
             )
-    except (ValueError, TimeoutError) as err:
-        raise HomeAssistantError(
-            "The installed frontend's Take control did not run, so nothing was "
-            f"changed: {str(err) or 'it took too long'}"
-        ) from err
+    except ValueError as err:
+        raise HomeAssistantError(str(err)) from err
     return {"config": config}
 
 

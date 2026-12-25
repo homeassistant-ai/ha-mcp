@@ -50,8 +50,8 @@ async def test_sets_level_like_the_integration_page(
     assert result["action"] == "set_log_level"
     assert result["domain"] == "zha"
     assert result["log_level"] == level
-    # NOTSET clears the override; it does not restore a configuration.yaml level.
-    assert ("inherited" in result["note"]) is (level == "DEFAULT")
+    # How long the level lasts; nothing lasts once the override is cleared.
+    assert result.get("persistence") == (None if level == "DEFAULT" else "once")
 
 
 @pytest.mark.unit
@@ -112,12 +112,9 @@ async def test_unknown_integration_is_not_found(client: HomeAssistantClient) -> 
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ("persistence", "note"),
-    [("permanent", "every Home Assistant restart"), ("none", "until the next")],
-)
+@pytest.mark.parametrize("persistence", ["permanent", "none"])
 async def test_log_persistence_reaches_core(
-    client: HomeAssistantClient, persistence: str, note: str
+    client: HomeAssistantClient, persistence: str
 ) -> None:
     with patch.object(client, "run_ws_command", wraps=client.run_ws_command) as ws:
         result = await IntegrationTools(client).ha_set_integration(
@@ -126,8 +123,7 @@ async def test_log_persistence_reaches_core(
 
     assert ws.await_args is not None
     sent = ws.await_args.args[0]
-    assert sent["persistence"] == persistence
-    assert note in result["note"]
+    assert sent["persistence"] == result["persistence"] == persistence
 
 
 @pytest.mark.unit

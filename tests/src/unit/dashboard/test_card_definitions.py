@@ -10,6 +10,7 @@ cards through their real QuickJS sandbox.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -17,12 +18,18 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
 
+from custom_components.ha_mcp_tools.page_host import HostedPage
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.visibility import resolver
+from ha_mcp.visibility.model import VisibilityConfig
+from ha_mcp.visibility.persistence import save_visibility_config
 
 from .._card_definitions_core import (
     CardIndex,
+    InstallCustomCard,
     assert_described_without_a_form,
     card_description,
     card_file,
@@ -32,6 +39,7 @@ from .._card_definitions_core import (
     counted_full_collections,
     dcw,
     describe_mod,
+    frontend_strings,
     not_in_the_editor,
     real_definitions,
 )
@@ -39,6 +47,7 @@ from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
+from .._card_definitions_core import installed_custom_card as installed_custom_card
 from .._card_definitions_core import page_cards as page_cards
 from .._card_definitions_core import stalled_card_refresh as stalled_card_refresh
 
@@ -47,13 +56,19 @@ __all__ = ["cc", "cd", "dcw", "describe_mod"]
 _PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
 # A card type no frontend registers.
 _NO_SUCH_CARD = "no-such-card"
-# Built-in cards whose editor has no form.
-_CARDS_WITHOUT_A_FORM = (
-    "vertical-stack",
-    "horizontal-stack",
-    "entity-filter",
-    "shopping-list",
-)
+# Built-in cards whose editor shows no form: it edits conditions and child cards.
+_CARDS_WITHOUT_A_FORM = ("conditional", "entity-filter")
+_GENERIC = "ui.panel.lovelace.editor.card.generic."
+
+
+@pytest.fixture
+async def picker_states(hass: HomeAssistant) -> dict[str, Any]:
+    """What the card picker makes new cards from, as the frontend's
+    ``hass.states`` holds Core's states."""
+    hass.states.async_set("light.bed", "on")
+    hass.states.async_set("sensor.temperature", "21", {"unit_of_measurement": "°C"})
+    hass.states.async_set("weather.home", "sunny")
+    return cd.frontend_states(hass.states.async_all())
 
 
 def _paths(warnings: list[str]) -> list[str]:
@@ -265,21 +280,23 @@ def _has_form_field(fields: list[Any]) -> bool:
     )
 
 
-def test_every_card_editor_form_is_read(definitions: cd.CardDefinitions) -> None:
-    """A card whose editor form the index cannot read is described from its
-    stored struct alone, without the selectors that say what each option
-    takes. Frontend builds move forms between bundling shapes, and each move
-    dropped whole card families at once (#3212)."""
-    unread = {
-        card["type"]
+def test_every_card_editor_form_is_read(
+    definitions: cd.CardDefinitions, picker_states: dict[str, Any]
+) -> None:
+    """Every card the picker lists is described by the fields its own editor
+    shows for a new card, and by the keys that editor takes. Frontend builds
+    move forms between bundling shapes, and each move dropped whole card
+    families at once (#3212)."""
+    described = {
+        card["type"]: definitions.describe(card["type"], picker_states) or {}
         for card in definitions.card_types()
-        if not _has_form_field(
-            (definitions.describe(card["type"]) or {}).get("fields") or []
-        )
     }
 
-    # The conditional card's editor edits its child card instead of a form.
-    assert unread <= {*_CARDS_WITHOUT_A_FORM, "conditional"}
+    unread = {t for t, d in described.items() if not _has_form_field(d["fields"] or [])}
+    assert unread == set(_CARDS_WITHOUT_A_FORM)
+    assert not {t: d["warnings"] for t, d in described.items() if "warnings" in d}
+    # The entity filter's editor is neither an element nor a form of the card's.
+    assert {t for t, d in described.items() if "options" not in d} == {"entity-filter"}
 
 
 @pytest.mark.parametrize("card_type", _CARDS_WITHOUT_A_FORM)
@@ -289,72 +306,100 @@ def test_a_card_without_an_editor_form_lists_no_fields_and_claims_no_coverage(
     assert_described_without_a_form(definitions.describe(card_type))
 
 
-def test_every_option_a_form_lists_is_accepted_and_an_unlisted_one_is_flagged(
-    definitions: cd.CardDefinitions, page_cards: cc.CustomCards
+def test_new_cards_do_not_add_up_in_the_editors_memory(
+    definitions: cd.CardDefinitions,
 ) -> None:
-    """A description that listed an editor-only option would have the caller write
-    a config the card rejects; the frontend's editor and the description agree
-    for every built-in card whose stored struct could be read."""
+    """The picker and editor page is kept for the process, and every card
+    described makes a new editor on it. The page's engine frees what is left
+    every few dozen cards, so the lowest level of one stretch is compared with
+    that of the next."""
+
+    def grown(page: Any) -> int:
+        used = []
+        for _ in range(120):
+            page.new_card("tile", {}, {})
+            used.append(page.memory)
+        return int(min(used[75:]) - min(used[30:75]))
+
+    assert definitions.editors(grown) < 8 * 1024 * 1024
+
+
+def test_an_editor_without_its_form_is_described_by_what_it_says_instead(
+    definitions: cd.CardDefinitions,
+) -> None:
+    """The weather card's editor of some frontends shows no form for a card
+    with no entity, and says why, once."""
+    described = definitions.describe("weather-forecast")
+
+    assert described is not None
+    assert described["new_card"] == {"type": "weather-forecast", "entity": ""}
+    if described["fields"]:
+        assert "warnings" not in described
+    else:
+        [warning] = described["warnings"]
+        assert "attributes" in warning
+
+
+def test_every_option_listed_is_accepted_and_an_unlisted_one_is_flagged(
+    definitions: cd.CardDefinitions,
+    page_cards: cc.CustomCards,
+    picker_states: dict[str, Any],
+) -> None:
+    """A description that listed an option the card's editor does not take would
+    have the caller write a config that editor rejects. A form's own field is
+    not always one: the alert card's form has fields its editor stores under
+    other keys."""
     described = {
-        card["type"]: definitions.describe(card["type"])
+        card["type"]: definitions.describe(card["type"], picker_states) or {}
         for card in definitions.card_types()
     }
     options = {
-        card_type: dict.fromkeys(_option_names(d["fields"]))
+        card_type: dict.fromkeys(d["options"])
         for card_type, d in described.items()
-        if d is not None and d.get("field_coverage") == "partial"
+        if "options" in d
     }
     # One page loads every card type; each check below reuses it.
     definitions.validate(_views(*({"type": t} for t in options)), page_cards)
 
     for card_type, names in options.items():
-        listed = definitions.validate(_views({"type": card_type, **names}), page_cards)
-        unlisted = definitions.validate(
-            _views({"type": card_type, "unlisted": 1}), page_cards
-        )
+        listed = definitions.validate(_views({**names, "type": card_type}), page_cards)
         assert not [
             w for w in listed if any(not_in_the_editor(n) in w for n in names)
         ], card_type
+    for card_type in ("tile", "entity", "area", "map"):
+        unlisted = definitions.validate(
+            _views({"type": card_type, "unlisted": 1}), page_cards
+        )
         assert (
             f"views[0].cards[0] ({card_type}): {not_in_the_editor('unlisted')}"
             in unlisted
         ), card_type
-    assert {"tile", "entity", "area", "map"} <= set(options)
 
 
-def test_describe_lists_the_stored_options_the_form_lacks_once(
+def test_a_new_card_is_the_card_pickers_and_its_options_the_editors(
     definitions: cd.CardDefinitions,
+    picker_states: dict[str, Any],
 ) -> None:
-    described = definitions.describe("tile")
+    described = definitions.describe("tile", picker_states)
 
     assert described is not None
-    names = [field["name"] for field in described["fields"]]
-    assert len(names) == len(set(names))
-    assert {"vertical", "features"} <= set(names)
-    vertical = next(f for f in described["fields"] if f["name"] == "vertical")
-    assert vertical["type"] == "boolean"
+    assert described["new_card"] == {"type": "tile", "entity": "light.bed"}
+    # Options the editor takes outside its forms are listed too.
+    assert {"entity", "vertical", "features"} <= set(described["options"])
+    entity = next(f for f in described["fields"] if f["name"] == "entity")
+    assert entity["label"] == frontend_strings()[f"{_GENERIC}entity"]
 
 
-@pytest.mark.parametrize("card_type", ["entities", "glance"])
-def test_a_form_kept_in_a_module_constant_is_found(
-    definitions: cd.CardDefinitions, card_type: str
-) -> None:
-    """These cards' editors hand their form to ``ha-form`` as a constant, not
-    from a memoized function."""
-    described = definitions.describe(card_type)
-
-    assert described is not None
-    assert "title" in [field["name"] for field in described["fields"]]
-
-
-def test_a_threshold_group_the_form_nests_keeps_its_fields(
+def test_a_group_the_form_nests_keeps_its_fields(
     definitions: cd.CardDefinitions,
+    picker_states: dict[str, Any],
 ) -> None:
-    described = definitions.describe("gauge")
+    described = definitions.describe("gauge", picker_states)
 
     assert described is not None
-    severity = next(f for f in described["fields"] if f["name"] == "severity")
-    assert [f["name"] for f in severity["schema"]] == ["green", "yellow", "red"]
+    groups = [f for f in described["fields"] if isinstance(f.get("schema"), list)]
+    assert groups
+    assert all(_has_form_field(group["schema"]) for group in groups)
 
 
 def test_a_form_that_needs_selected_options_still_describes(
@@ -438,32 +483,175 @@ async def test_describe_returns_the_editor_form_as_the_frontend_defines_it(
     assert result == {"success": True, **described}
 
 
+async def test_describe_makes_the_new_card_from_what_the_instance_has(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    area_registry: ar.AreaRegistry,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The card picker fills a new card from the entities, the areas and its own
+    texts: a description made without them is not the picker's."""
+    hass.states.async_set("light.bed", "on")
+    kitchen = area_registry.async_create("Kitchen")
+
+    described = {
+        card_type: await describe_mod.describe_card_response(
+            component_core_client, card_type
+        )
+        for card_type in ("tile", "area", "heading")
+    }
+
+    assert described["tile"]["new_card"] == {"type": "tile", "entity": "light.bed"}
+    assert described["area"]["new_card"]["area"] == kitchen.id
+    assert described["heading"]["new_card"]["heading"]
+    assert not [d["warnings"] for d in described.values() if "warnings" in d]
+
+
+async def test_describe_makes_the_new_card_without_an_entity_the_server_hides(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In enforce mode the whole description is refused for a hidden entity
+    its new card names."""
+    hass.states.async_set("light.bed", "on")
+    hass.states.async_set("light.desk", "on")
+    config_dir = tmp_path / "visibility"
+    config_dir.mkdir()
+    save_visibility_config(
+        config_dir, VisibilityConfig(enabled=True, deny_entity_ids=["light.bed"])
+    )
+    monkeypatch.setattr(resolver, "get_data_dir", lambda: config_dir)
+
+    described = await describe_mod.describe_card_response(component_core_client, "tile")
+
+    assert described["new_card"] == {"type": "tile", "entity": "light.desk"}
+
+
+def test_a_card_that_answers_after_the_wait_keeps_the_page_that_loaded_it(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a slow board a card's first description outlasts the wait. Making
+    the page again for the next call meets the same wait every time."""
+    definitions.card_types()
+    loaded: list[str] = []
+    load = HostedPage.load
+
+    def counted(page: HostedPage, script: str) -> None:
+        loaded.append(script)
+        load(page, script)
+
+    monkeypatch.setattr(HostedPage, "load", counted)
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "settle", lambda page, seconds=0.0: None)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    described = definitions.describe("clock")
+
+    assert described is not None
+    assert described["type"] == "clock"
+    assert loaded == []
+
+
+def test_an_editor_that_answers_after_the_wait_keeps_the_page_that_loaded_it(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card answers in time and its editor does not. The page is kept for
+    the next call, as it is when the card itself is late."""
+    definitions.card_types()
+    loaded: list[str] = []
+    asked: list[str] = []
+    load, call, settle = HostedPage.load, HostedPage.call, HostedPage.settle
+
+    def counted(page: HostedPage, script: str) -> None:
+        loaded.append(script)
+        load(page, script)
+
+    def noted(page: HostedPage, name: str, argument: Any = None) -> Any:
+        asked.append(name)
+        return call(page, name, argument)
+
+    def until_the_editor_is_asked(page: HostedPage, *waits: float) -> None:
+        if "__takenOf" not in asked:
+            settle(page, *waits)
+
+    monkeypatch.setattr(HostedPage, "load", counted)
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "call", noted)
+        slow.setattr(HostedPage, "settle", until_the_editor_is_asked)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    described = definitions.describe("clock")
+
+    assert "__takenOf" in asked
+    assert described is not None
+    assert described["type"] == "clock"
+    assert loaded == []
+
+
+def test_a_late_card_answer_is_not_taken_for_the_next_card(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card that ran out of time answers while the next card is described,
+    and that description must not get the late card's config."""
+    before = definitions.describe("tile")
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "settle", lambda page, seconds=0.0: None)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    assert definitions.describe("tile") == before
+
+
 async def test_describe_unknown_card_type_lists_the_real_ones(
     card_index: CardIndex, component_core_client: HomeAssistantClient
 ) -> None:
     with pytest.raises(ToolError) as err:
         await describe_mod.describe_card_response(component_core_client, "tyle")
 
-    assert "VALIDATION_INVALID_PARAMETER" in str(err.value)
+    assert "VALIDATION_FAILED" in str(err.value)
     assert "tile" in str(err.value)
-    assert "not a known card type" in str(err.value)
+    assert "Unknown type encountered: tyle" in str(err.value)
 
 
-async def test_describe_while_the_index_builds_says_retry(
+async def test_a_custom_card_whose_resource_did_not_load_is_answered_with_why(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    installed_custom_card: InstallCustomCard,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    await installed_custom_card("gone-card")
+    await hass.async_add_executor_job(
+        Path(hass.config.path("www", "gone-card.js")).unlink
+    )
+
+    with pytest.raises(ToolError) as err:
+        await describe_mod.describe_card_response(
+            component_core_client, "custom:gone-card"
+        )
+
+    message = json.loads(str(err.value))["error"]["message"]
+    assert "gone-card.js" in message
+
+
+async def test_describe_while_the_index_builds_is_a_timeout(
     hass: HomeAssistant,
     card_index: CardIndex,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first describe after a start outlasts the command wait: the caller
-    is told the index is building, not that the command timed out."""
+    gets a timeout to retry on, and the index goes on building."""
     card_index.frontend.hold()
     with monkeypatch.context() as short_budget:
         short_budget.setattr(cd, "CARD_WORK_SECONDS", 0.05)
         with pytest.raises(ToolError) as err:
             await describe_mod.describe_card_response(component_core_client, "tile")
-    assert "still indexing" in str(err.value)
-    assert "SERVICE_CALL_FAILED" in str(err.value)
+    assert "TIMEOUT_OPERATION" in str(err.value)
 
     card_index.frontend.release()
     assert await cd.async_get_definitions(hass, timeout=10) is not None

@@ -230,7 +230,6 @@ class ZoneTools:
                 context={"zone_id": zone_id},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                     "Use ha_get_zone() without zone_id to see all available zones",
                 ],
             )
@@ -366,7 +365,6 @@ class ZoneTools:
                     f"Zone {entity_id} is not a stored zone: it is defined in "
                     "YAML, so the zone tools cannot change or remove it.",
                     context={"zone_id": zone_id, "entity_id": entity_id},
-                    suggestions=["Edit a YAML zone in configuration.yaml"],
                 )
             )
         raise_tool_error(
@@ -377,8 +375,8 @@ class ZoneTools:
                 suggestions=[
                     "Use ha_get_zone() without zone_id to see all available zones",
                     (
-                        "A zone_id without 'zone.' is a storage id; name a zone "
-                        "by its entity with the full entity_id"
+                        "A zone_id without 'zone.' is read as a storage id first; "
+                        "name a zone by its entity with the full entity_id"
                     ),
                 ],
             )

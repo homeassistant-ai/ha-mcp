@@ -10,8 +10,10 @@ from typing import Any, NoReturn
 
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
+from ..visibility.gate import component_visibility_state
 from .component_api import (
     component_supports,
+    core_tool_answer,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
@@ -29,56 +31,12 @@ def _raise_describe_error(result: dict[str, Any], card_type: str | None) -> NoRe
             create_error_response(
                 ErrorCode.TIMEOUT_OPERATION,
                 "Describing this card took longer than Home Assistant's command budget.",
-                suggestions=["Retry; a loaded index usually answers within a second"],
+                suggestions=["Retry; the card index may still be loading"],
                 context={"action": "describe", "card_type": card_type},
             )
         )
-    if error == "definitions_loading":
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Home Assistant is still indexing the installed frontend's card "
-                "definitions (the first describe after a Home Assistant start; a "
-                "slow board can take minutes). Retry shortly.",
-                suggestions=[
-                    "Retry in a minute; the index is kept until the next restart"
-                ],
-                context={"action": "describe", "card_type": card_type},
-            )
-        )
-    if error in ("custom_cards_loading", "custom_card_not_inspected"):
-        status = result.get("custom_status", {})
-        loading = error == "custom_cards_loading"
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Custom card inspection is still loading; retry shortly."
-                if loading
-                else "This custom card could not be inspected from dashboard resources.",
-                suggestions=["Retry after resource loading finishes"]
-                if loading
-                else [
-                    "Check the resource inspection status and type spelling",
-                    "Cards loaded through extra JavaScript may work in the browser without appearing in dashboard resources",
-                ],
-                context={
-                    "action": "describe",
-                    "card_type": card_type,
-                    "custom_status": status,
-                },
-            )
-        )
-    if error == "unknown_card_type":
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"'{card_type}' is not a known card type.",
-                suggestions=[
-                    "Use one of: " + ", ".join(result.get("card_types", [])),
-                ],
-                context={"action": "describe", "card_type": card_type},
-            )
-        )
+    if error in ("unknown_card_type", "custom_card_not_inspected"):
+        core_tool_answer({"ok": False, "error": result})
     raise_tool_error(
         create_error_response(
             ErrorCode.SERVICE_CALL_FAILED,
@@ -112,7 +70,11 @@ async def describe_card_response(client: Any, card_type: str | None) -> dict[str
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
-        kwargs = {"card_type": card_type} if card_type else {}
+        kwargs: dict[str, Any] = {"card_type": card_type} if card_type else {}
+        # A new card is made from the entities the server shows.
+        active, visibility, _enforce = await component_visibility_state()
+        if active and visibility:
+            kwargs["visibility"] = visibility
         raw = await ws.send_command(WS_DASHBOARD_CARDS, **kwargs)
     except Exception as exc:  # noqa: BLE001
         if is_unknown_command(exc):
@@ -135,7 +97,4 @@ async def describe_card_response(client: Any, card_type: str | None) -> dict[str
 def _no_fields_note(card_type: str) -> str:
     if card_type.startswith("custom:"):
         return "The custom card's editor fields could not be inspected; the card may still work in the browser."
-    note = "No inspectable field form was found for this card."
-    if card_type in {"grid", "horizontal-stack", "vertical-stack", "conditional"}:
-        note += " This card nests other cards under cards or card."
-    return note
+    return "No inspectable field form was found for this card."

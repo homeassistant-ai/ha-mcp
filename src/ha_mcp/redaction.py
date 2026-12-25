@@ -885,8 +885,8 @@ async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
             "Home Assistant would store them over the real values.",
             suggestions=[
                 (
-                    "Send the real values, or change only the other fields with "
-                    "the tool's partial update (python_transform, patch or edits)."
+                    "Send the real values. A tool with a partial update "
+                    "(python_transform, patch or edits) can change only the others."
                 )
             ],
         )

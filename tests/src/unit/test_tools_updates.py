@@ -799,6 +799,8 @@ class TestReleaseChannel:
 
         assert any(row["platform"] == "hassio" for row in result["updates"])
         assert "channel" not in result
+        # The Updates page asks Supervisor the same and lists without it.
+        assert "supervisor/api: Supervisor is starting up" in result["warnings"]
         [warning] = [w for w in result["warnings"] if "channel" in w]
         assert warning.startswith("Supervisor's release channel could not be read (")
         assert "Supervisor is starting up" in warning
@@ -822,3 +824,36 @@ async def test_a_page_the_component_cannot_run_is_the_error(
         )
 
     assert str(refused.value) in error_of(exc_info)["message"]
+
+
+@pytest.mark.parametrize(
+    ("action", "names_groups"), [("install", True), ("skip", False)]
+)
+async def test_a_call_that_names_nothing_is_pointed_at_the_tools_parameters(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    action: str,
+    names_groups: bool,
+) -> None:
+    """Core's refusal names its own target keys; the hint beside it names the
+    tool's parameters, and ``groups`` only where the action takes it."""
+    await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
+
+    with pytest.raises(ToolError) as refused:
+        await manage_updates(component_core_client, action=action)
+
+    error = error_of(refused)
+    assert error["message"].startswith(f"update.{action}: ")
+    assert "entity_ids" in error["suggestion"]
+    assert ("groups" in error["suggestion"]) is names_groups
+
+
+async def test_a_refusal_for_another_reason_gets_no_parameter_hint(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Without the update integration Core refuses the action itself, and
+    naming the tool's parameters would point the caller the wrong way."""
+    with pytest.raises(ToolError) as refused:
+        await manage_updates(component_core_client, action="install")
+
+    assert "HA-MCP hint" not in str(refused.value)

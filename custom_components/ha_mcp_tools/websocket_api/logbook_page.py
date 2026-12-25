@@ -22,7 +22,6 @@ from homeassistant.components.recorder.models import (
     extract_event_type_ids,
     extract_metadata_ids,
 )
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.json import json_bytes
 from homeassistant.helpers.recorder import session_scope
 from sqlalchemy import case, func, literal, select, tuple_
@@ -30,7 +29,8 @@ from sqlalchemy.engine import Row
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import CompoundSelect, Select, Subquery
 
-# Bound both work per call (including non-display rows) and the wire response.
+# Bound both work per call (including non-display rows) and the wire response; a
+# single larger row is still served whole.
 RAW_PAGE_ROWS = 64
 PAGE_BYTES = 512 * 1024
 type RowKey = tuple[float, int, int]
@@ -47,36 +47,8 @@ def _columns(source: Subquery) -> tuple[Any, Any, Any]:
 
 
 def _branches(source: Subquery) -> Sequence[Select[Any]]:
-    """Validate Core's visible branches and optional context-only suffix.
-
-    Two branches are Core's whole-instance and context statements, three its
-    device and action-call ones, four its entity and entity-plus-device ones.
-    """
-    union = source.element
-    if isinstance(union, CompoundSelect):
-        branches = union.selects
-        shape = []
-        for branch in branches:
-            if not isinstance(branch, Select):
-                break
-            cols = branch.selected_columns
-            pk = cols.get("row_id")
-            flag = cols.get("context_only")
-            if pk is None or flag is None:
-                break
-            state = pk.shares_lineage(States.__table__.c.state_id)
-            if not state and not pk.shares_lineage(Events.__table__.c.event_id):
-                break
-            shape.append(
-                (state, getattr(getattr(flag, "element", None), "value", "unsupported"))
-            )
-        if len(shape) == len(branches) and shape in (
-            [(False, None), (True, None)],
-            [(False, None), (False, "1"), (True, "1")],
-            [(False, None), (True, None), (False, "1"), (True, "1")],
-        ):
-            return cast("Sequence[Select[Any]]", branches)
-    raise HomeAssistantError("Unsupported Core logbook statement shape for paging")
+    """The statements Core unions: one per kind of row, then the context-only ones."""
+    return cast("Sequence[Select[Any]]", cast(CompoundSelect, source.element).selects)
 
 
 def _context_origins(
@@ -213,12 +185,6 @@ def _hydrate_rows(
         # A purge can remove a probed row before its size is read.
         if (chars := sizes.get((stamp, kind, row_id))) is None:
             continue
-        if chars > PAGE_BYTES:
-            if chosen:
-                break
-            raise HomeAssistantError(
-                "A single raw Logbook row exceeds the HA-MCP page size budget"
-            )
         if chosen and used + chars * 4 > PAGE_BYTES:
             break
         chosen.append((stamp, kind, row_id))
@@ -373,10 +339,6 @@ def _select_page(
     for row, entry in candidates:
         if entry is not None:
             size = len(json_bytes(entry))
-            if not skip and size > PAGE_BYTES:
-                raise HomeAssistantError(
-                    "A single Logbook row exceeds the HA-MCP page byte budget"
-                )
             byte_limited = bool(not skip and used and used + size > PAGE_BYTES)
             if not skip and (len(entries) == page["limit"] or byte_limited):
                 after = after or page.get("after")

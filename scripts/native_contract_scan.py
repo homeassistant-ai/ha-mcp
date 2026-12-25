@@ -18,8 +18,9 @@ them fail.
 - ``string-list``: a module or class constant holding a collection of strings,
   in the tool, client and component code.
 - ``refusal``: an error the server raises itself for input it judges invalid
-  (``create_validation_error``, or an ``ErrorCode`` among ``REFUSAL_CODES``),
-  before or instead of Core's answer.
+  (``create_validation_error``, an ``ErrorCode`` among ``REFUSAL_CODES``, or
+  ``vol.Invalid`` / ``ServiceValidationError`` with a text of its own), before
+  or instead of Core's answer.
 - ``judged-read``: an ``if`` that compares the input with something the
   function read (a value from an ``await``; an awaited plain function counts only
   when an argument's name contains ``client`` or ends in ``hass``) and then
@@ -29,13 +30,21 @@ them fail.
   refusal after an ``if`` that returned is not matched.
 - ``result-prose``: text written into a result under ``error``, ``warning(s)``,
   ``hint(s)``, ``message`` or ``note(s)``, or as the message of an error the
-  server builds; text joined with ``+`` or ``%`` or built with ``.format``
-  counts too.
+  server builds or raises (``ToolError``, or ``HomeAssistantError`` and
+  ``send_error`` in the component); text joined with ``+`` or ``%``, built with
+  ``.format`` or picked by a condition counts too.
+- ``frontend-internals``: component code that depends on how the frontend is
+  written inside: a call that reads its minified source or runs an expression
+  cut from it (``FRONTEND_SOURCE_READS``), or JavaScript of ours that uses a
+  private ``._member``. Either breaks with the next frontend release. It is
+  keyed by the call, or by the private member.
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the
 component are frozen (docs/agents/native-core-contracts.md), so they keep what
-they have, but they get nothing new.
+they have, but they get nothing new. A module constant that only such
+functions read, and no file imports or reads through its module, is part of
+their route and marked the same way.
 
 Each finding is keyed by its file, the definition around it and its source
 expression as ``ast.unparse`` writes it, so formatting does not change the
@@ -48,29 +57,42 @@ import ast
 import dataclasses
 import importlib
 import pkgutil
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, NamedTuple
 
+from script_names import (  # type: ignore[import-not-found]
+    ScriptNames,
+    outer_parts,
+    text_of,
+)
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
 
 type Rule = Literal[
-    "core-value", "string-list", "refusal", "judged-read", "result-prose"
+    "core-value",
+    "string-list",
+    "refusal",
+    "judged-read",
+    "result-prose",
+    "frontend-internals",
 ]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
 REFUSAL: Rule = "refusal"
 JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
+FRONTEND_INTERNALS: Rule = "frontend-internals"
 RULES: tuple[Rule, ...] = (
     CORE_VALUE,
     STRING_LIST,
     REFUSAL,
     JUDGED_READ,
     RESULT_PROSE,
+    FRONTEND_INTERNALS,
 )
 
 # core-value is scanned across both production trees; the other rules cover
@@ -81,6 +103,18 @@ RESULT_TREES = (
     "src/ha_mcp/client/",
     "custom_components/ha_mcp_tools/",
 )
+
+COMPONENT_TREE = "custom_components/ha_mcp_tools/"
+# The FrontendBuild methods #2632 removed, which handed out the minified source
+# or ran a piece of it: a call by one of these names brings one back.
+FRONTEND_SOURCE_READS = frozenset(
+    {"module_body", "export_definitions", "export_where", "run_expression"}
+)
+_JAVASCRIPT = re.compile(r"\bfunction\b|=>|\bdocument\.|\bthis\\?\.")
+# A page's methods that run their text argument as JavaScript, marked or not.
+JAVASCRIPT_RUNNERS = frozenset({"load", "call", "_run"})
+_PRIVATE_MEMBER = re.compile(r"[\w$)\]]\s*(?:\\|\?)?\.\s*(_[A-Za-z][\w$]*)")
+
 
 PROSE_KEYS = frozenset(
     {"error", "warning", "warnings", "hint", "hints", "message", "note", "notes"}
@@ -104,8 +138,17 @@ REFUSAL_CODES = frozenset(
 )
 # Answering "not found" for a name missing from a list is a verdict too.
 VERDICT_CODES = REFUSAL_CODES | {"ENTITY_NOT_FOUND", "RESOURCE_NOT_FOUND"}
-ERROR_BUILDERS = frozenset({"create_error_response", "create_validation_error"})
+# The errors our code raises with a text of its own, and the argument holding it.
+ERROR_BUILDERS = {
+    "create_error_response": 1,
+    "create_validation_error": 0,
+    "ToolError": 0,
+    "HomeAssistantError": 0,
+    "send_error": 2,
+}
 NO_COMPONENT_DECORATOR = "no_component_only"
+# What the component raises for input it judges invalid.
+INVALID_ERRORS = frozenset({"Invalid", "ServiceValidationError"})
 # Lists Python itself reads, never data.
 PYTHON_NAMES = frozenset({"__all__", "__slots__"})
 
@@ -290,9 +333,18 @@ def core_vocabularies() -> Vocabularies:
 
 
 def _is_text(node: ast.AST) -> bool:
-    """A text literal, also when joined (``+``, ``%``) or ``.format``-ted."""
-    if _string(node) is not None or isinstance(node, ast.JoinedStr):
-        return True
+    """A text literal with a letter in it, also when joined (``+``, ``%``),
+    ``.format``-ted or picked by a condition (``a if b else c``, ``a or b``)."""
+    if (text := _string(node)) is not None:
+        return any(map(str.isalpha, text))
+    if isinstance(node, ast.JoinedStr):
+        return any(_is_text(part) for part in node.values)
+    if isinstance(node, ast.FormattedValue):
+        return _is_text(node.value)
+    if isinstance(node, ast.IfExp):
+        return _is_text(node.body) or _is_text(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return any(_is_text(value) for value in node.values)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
         return _is_text(node.left) or _is_text(node.right)
     return (
@@ -304,8 +356,8 @@ def _is_text(node: ast.AST) -> bool:
 
 
 def _key_read(node: ast.AST) -> str | None:
-    """The key an expression reads: ``x.key``, ``x["key"]``, ``x.get("key")``
-    or a variable of that name."""
+    """The key an expression reads: ``x.key``, ``x["key"]``, ``x.get("key")``,
+    ``x.setdefault("key", ...)`` or a variable of that name."""
     if isinstance(node, ast.Attribute):
         return node.attr
     if isinstance(node, ast.Name):
@@ -315,7 +367,7 @@ def _key_read(node: ast.AST) -> str | None:
     if (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "get"
+        and node.func.attr in {"get", "setdefault"}
         and node.args
     ):
         return _string(node.args[0])
@@ -488,8 +540,15 @@ class _Scanner(ast.NodeVisitor):
         self.results = path.startswith(RESULT_TREES)
         # Collections a matching comparison already reported.
         self.seen: set[int] = set()
+        self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
+        # The texts this file's scopes give names, and the scopes around the
+        # code being read, innermost last.
+        self.names = ScriptNames(ast.Module(body=[], type_ignores=[]))
+        self.scopes: list[ast.AST] = []
+        # The parts of the scopes being read that belong to the scope around.
+        self.outside: set[int] = set()
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
         self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
@@ -510,9 +569,7 @@ class _Scanner(ast.NodeVisitor):
     def _visit_definition(
         self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
     ) -> None:
-        frozen = not isinstance(node, ast.ClassDef) and any(
-            _decorator_name(d) == NO_COMPONENT_DECORATOR for d in node.decorator_list
-        )
+        frozen = _is_frozen_definition(node)
         self.stack.append(node.name)
         self.frozen += frozen
         if self.results and isinstance(node, ast.ClassDef):
@@ -525,7 +582,7 @@ class _Scanner(ast.NodeVisitor):
             for name in targets
         }
         self.read.append((read, mismatches))
-        self.generic_visit(node)
+        self._enter(node)
         self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
@@ -534,7 +591,32 @@ class _Scanner(ast.NodeVisitor):
     visit_AsyncFunctionDef = _visit_definition
     visit_ClassDef = _visit_definition
 
+    def _enter(self, node: ast.AST) -> None:
+        """Read ``node`` as the scope it is. What Python evaluates around it
+        (``outer_parts``) is read first, in the scope around it."""
+        outside = outer_parts(node)
+        for part in outside:
+            self.visit(part)
+        skipped = {id(part) for part in outside}
+        self.outside |= skipped
+        self.scopes.append(node)
+        self.generic_visit(node)
+        self.scopes.pop()
+        self.outside -= skipped
+
+    def visit(self, node: ast.AST) -> None:
+        if id(node) not in self.outside:
+            super().visit(node)
+
+    visit_Lambda = _enter
+    visit_ListComp = _enter
+    visit_SetComp = _enter
+    visit_DictComp = _enter
+    visit_GeneratorExp = _enter
+
     def visit_Module(self, node: ast.Module) -> None:
+        self.scopes = [node]
+        self.names = ScriptNames(node)
         if self.results:
             self._constants(node.body)
             self.refusers = {
@@ -657,7 +739,55 @@ class _Scanner(ast.NodeVisitor):
             if isinstance(call, ast.Call)
         )
 
+    def visit_Constant(self, node: ast.Constant) -> None:
+        if isinstance(node.value, str) and id(node) not in self.docstrings:
+            self._javascript(node, node.value)
+
+    def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
+        # Read as one text: a member may follow an inserted value.
+        self._javascript(node, text_of(node) or "")
+        for value in node.values:
+            if isinstance(value, ast.FormattedValue):
+                self.generic_visit(value)  # its value and its format
+
+    def _javascript(self, node: ast.expr, text: str) -> None:
+        """The private members JavaScript of ours uses."""
+        if self.path.startswith(COMPONENT_TREE) and _JAVASCRIPT.search(text):
+            for name in sorted(set(_PRIVATE_MEMBER.findall(text))):
+                self._add(FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), node))
+
     def visit_Call(self, node: ast.Call) -> None:
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in FRONTEND_SOURCE_READS
+        ):
+            self._add(FRONTEND_INTERNALS, node)
+        if (
+            self.path.startswith(COMPONENT_TREE)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in JAVASCRIPT_RUNNERS
+        ):
+            for argument in [*node.args, *(k.value for k in node.keywords)]:
+                texts = (
+                    self.names.texts(self.scopes, argument.id)
+                    if isinstance(argument, ast.Name)
+                    else {text_of(argument) or ""}
+                )
+                whole = self.names.joined | (
+                    texts if isinstance(argument, ast.BinOp) else set()
+                )
+                # One string with a mark of JavaScript is found as any other is.
+                names = [
+                    name
+                    for text in texts
+                    if text in whole or not _JAVASCRIPT.search(text)
+                    for name in _PRIVATE_MEMBER.findall(text)
+                ]
+                for name in sorted(set(names)):
+                    self._add(
+                        FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), argument)
+                    )
         if self.results:
             self._error_built(node)
             self._prose_call(node)
@@ -675,31 +805,44 @@ class _Scanner(ast.NodeVisitor):
         """A refusal, or an error built with a message of its own."""
         builder = _decorator_name(node.func)
         arguments = [*node.args, *(k.value for k in node.keywords)]
-        if builder == "create_validation_error" or any(
-            _error_code(argument) in REFUSAL_CODES for argument in arguments
+        if (
+            builder == "create_validation_error"
+            or any(_error_code(argument) in REFUSAL_CODES for argument in arguments)
+            or (builder in INVALID_ERRORS and any(map(_is_text, arguments)))
         ):
             self._add(REFUSAL, node)
             return
         if builder not in ERROR_BUILDERS:
             return
+        at = ERROR_BUILDERS[builder]
         message = next(
             (k.value for k in node.keywords if k.arg == "message"),
-            node.args[1] if len(node.args) > 1 else None,
+            node.args[at] if len(node.args) > at else None,
         )
         if message is not None and _is_text(message):
             self._add(RESULT_PROSE, node)
 
     def _prose_call(self, node: ast.Call) -> None:
         func = node.func
+        name = _decorator_name(func)
         if (
-            isinstance(func, ast.Attribute)
-            and func.attr in {"append", "extend", "insert"}
-            and _key_read(func.value) in PROSE_KEYS
-            and any(_has_text(a) for a in node.args)
-        ) or (
-            isinstance(func, ast.Name)
-            and func.id == "dict"
-            and any(k.arg in PROSE_KEYS and _has_text(k.value) for k in node.keywords)
+            (
+                isinstance(func, ast.Attribute)
+                and name in {"append", "extend", "insert"}
+                and _key_read(func.value) in PROSE_KEYS
+                and any(_has_text(a) for a in node.args)
+            )
+            or (
+                name == "setdefault"
+                and _key_read(node) in PROSE_KEYS
+                and any(_has_text(a) for a in node.args[1:])
+            )
+            or (
+                name in {"dict", "update"}
+                and any(
+                    k.arg in PROSE_KEYS and _has_text(k.value) for k in node.keywords
+                )
+            )
         ):
             self._add(RESULT_PROSE, node)
 
@@ -725,14 +868,87 @@ class _Scanner(ast.NodeVisitor):
             self._add(RESULT_PROSE, node)
         self.generic_visit(node)
 
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        if (
+            self.results
+            and _key_read(node.target) in PROSE_KEYS
+            and _has_text(node.value)
+        ):
+            self._add(RESULT_PROSE, node)
+        self.generic_visit(node)
+
 
 def _has_text(node: ast.AST) -> bool:
-    """A text literal, or a list or tuple holding one."""
+    """A text literal, or a list or tuple holding one, also when joined, picked
+    by a condition or built by a comprehension."""
     if _is_text(node):
         return True
-    return isinstance(node, (ast.List, ast.Tuple)) and any(
-        _is_text(element) for element in node.elts
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return any(
+            _has_text(e.value) if isinstance(e, ast.Starred) else _is_text(e)
+            for e in node.elts
+        )
+    if isinstance(node, ast.IfExp):
+        return _has_text(node.body) or _has_text(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return any(_has_text(value) for value in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _has_text(node.left) or _has_text(node.right)
+    return isinstance(node, (ast.ListComp, ast.GeneratorExp)) and _is_text(node.elt)
+
+
+def _is_frozen_definition(node: ast.AST) -> bool:
+    return isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(
+        _decorator_name(d) == NO_COMPONENT_DECORATOR for d in node.decorator_list
     )
+
+
+def _frozen_constants(tree: ast.Module, imported: set[str]) -> list[range]:
+    """The lines of each module constant that only ``no_component_only``
+    functions read, directly or through another such constant, and that no
+    file imports by name or reads as an attribute (``imported``)."""
+    lines: dict[str, range] = {}
+    readers: dict[str, set[str | None]] = {}
+
+    def read(node: ast.AST, reader: str | None) -> None:
+        if _is_frozen_definition(node):
+            reader = NO_COMPONENT_DECORATOR
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            readers.setdefault(node.id, set()).add(reader)
+        for child in ast.iter_child_nodes(node):
+            read(child, reader)
+
+    for statement in tree.body:
+        name = None
+        if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            name = _key_read(statement.targets[0])
+        elif isinstance(statement, ast.AnnAssign):
+            name = _key_read(statement.target)
+        if name and statement.end_lineno:
+            lines[name] = range(statement.lineno, statement.end_lineno + 1)
+        read(statement, name)
+
+    frozen = {name for name in lines if readers.get(name) and name not in imported}
+    while live := {
+        name
+        for name in frozen
+        if not readers[name] <= frozen | {NO_COMPONENT_DECORATOR}
+    }:
+        frozen -= live
+    return [lines[name] for name in frozen]
+
+
+def _names_read_from_modules(trees: Iterable[ast.Module]) -> set[str]:
+    """The names files import from a module or read as an attribute
+    (``module.NAME``): either can be another file's constant."""
+    names: set[str] = set()
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.Attribute):
+                names.add(node.attr)
+    return names
 
 
 def in_scope(path: str) -> bool:
@@ -744,11 +960,26 @@ def scan(
 ) -> list[Finding]:
     """Every finding in ``sources`` (path to content), sorted."""
     vocabularies = vocabularies or core_vocabularies()
+    trees = {
+        path: ast.parse(content, path)
+        for path, content in sources.items()
+        if in_scope(path)
+    }
+    imported = _names_read_from_modules(trees.values())
     findings: list[Finding] = []
-    for path, content in sorted(sources.items()):
-        if not in_scope(path):
-            continue
+    for path, tree in trees.items():
         scanner = _Scanner(path, vocabularies)
-        scanner.visit(ast.parse(content, path))
-        findings.extend(scanner.findings)
+        scanner.docstrings = {
+            id(statement.value)
+            for statement in ast.walk(tree)
+            if isinstance(statement, ast.Expr)
+        }
+        scanner.visit(tree)
+        constants = _frozen_constants(tree, imported)
+        findings.extend(
+            dataclasses.replace(f, frozen=True)
+            if any(f.line in lines for lines in constants)
+            else f
+            for f in scanner.findings
+        )
     return sorted(findings, key=lambda f: (f.path, f.line, f.rule, f.expr))

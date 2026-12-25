@@ -199,7 +199,7 @@ async def resolve_by_unique_id(
                     "unique_id must match exactly — it is the integration's "
                     + "internal id, not the entity_id",
                     "Drop the domain/platform filters if you set them",
-                    "Use ha_search() to browse entities and their platforms",
+                    "Use ha_search() to find the entity",
                 ],
             )
         )

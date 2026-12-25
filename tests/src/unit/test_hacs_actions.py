@@ -624,7 +624,7 @@ class TestRepositorySettings:
         assert (await _row(socket, STORE_ONLY_ID))["new"] is False
         assert result["success"] is True
         assert result["data"]["repository_id"] == STORE_ONLY_ID
-        assert result["warnings"][0].startswith("The call completed")
+        assert "time zone" in result["warnings"][0]
         assert "60 seconds" in result["warnings"][0]
 
     async def test_clear_new_clears_whole_categories(
@@ -654,7 +654,7 @@ class TestRepositorySettings:
         [warning] = result["warnings"]
         assert "appdaemon" in warning
         assert all(c in warning for c in info["result"]["categories"])
-        assert "appdaemon" not in result["data"]["message"]
+        assert result["data"]["categories"] == []
         assert (await _row(socket, CARD_ID))["new"] is True
 
     async def test_clear_new_takes_one_target(

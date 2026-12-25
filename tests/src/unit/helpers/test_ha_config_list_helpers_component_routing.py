@@ -727,6 +727,21 @@ async def test_all_types_with_unreadable_helper_page_rows_is_an_error(
     assert "helper page rows failed" in body["error"]["message"]
 
 
+def _sources_fail(msg: dict[str, Any]) -> None:
+    raise HomeAssistantError("entity sources unreadable")
+
+
+async def test_a_page_refused_what_it_asks_core_is_not_read(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """The page goes on without its entity sources, which is how it tells a
+    config-entry helper: its table would then pass for the whole list."""
+    with before_handling(hass, "entity/source", _sources_fail):
+        body = await _rejected(client, helper_type="all")
+
+    assert "entity sources unreadable" in body["error"]["message"]
+
+
 async def test_all_types_without_the_component_is_an_error(
     hass: HomeAssistant, core: None, core_client: HomeAssistantClient
 ) -> None:

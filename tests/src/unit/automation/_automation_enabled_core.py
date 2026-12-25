@@ -8,32 +8,26 @@ automations.yaml. Its action fires ``morning_ran`` with the config's
 
 from __future__ import annotations
 
-import asyncio
 import functools
-from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
 from ha_mcp.tools import (
     automation_runtime,
-    config_write_helpers,
-    tools_config_automations,
     ws_waiters,
 )
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._automation_core import load_automations_file
-from .._command_faults import pooled_socket
 from .._config_writes import automation_tools
-from .._receipt_faults import on_receipt
-from .._ws_transport import abort_transport
 
 ENTITY_ID = "automation.morning"
 CONFIG_ID = "morning-id"
@@ -91,53 +85,6 @@ async def config_hash(tools: AutomationConfigTools, entity_id: str) -> str:
     """The hash ``ha_config_get_automation`` reports for the stored config."""
     current = await tools.ha_config_get_automation(entity_id=entity_id)
     return str(current["config_hash"])
-
-
-@asynccontextmanager
-async def slow_reload(
-    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[None]:
-    """Core runs the reload a write schedules only once the block ends, as on a
-    slow install; the tool's wait for the reload is cut to a moment meanwhile."""
-    monkeypatch.setattr(
-        tools_config_automations,
-        "config_reload_waiter",
-        functools.partial(config_write_helpers.config_reload_waiter, timeout=0.05),
-    )
-    reload = hass.services.async_services_for_domain("automation")["reload"]
-    release = asyncio.Event()
-
-    async def held(call: ServiceCall) -> None:
-        await release.wait()
-        ran = hass.async_run_hass_job(reload.job, call)
-        if ran is not None:
-            await asyncio.gather(ran)
-
-    hass.services.async_register("automation", "reload", held, reload.schema)
-    try:
-        yield
-    finally:
-        hass.services.async_register(
-            "automation", "reload", reload.job.target, reload.schema
-        )
-        release.set()
-        await hass.async_block_till_done()
-
-
-@asynccontextmanager
-async def unwatched_reload(
-    hass: HomeAssistant, client: HomeAssistantClient
-) -> AsyncIterator[None]:
-    """The client's socket drops as Core receives the subscription to the
-    reload event: the write goes on over REST with nothing watching the reload."""
-    socket = await pooled_socket(client)
-    with on_receipt(
-        hass,
-        "subscribe_events",
-        lambda msg: abort_transport(socket),
-        when=lambda msg: msg.get("event_type") == "automation_reloaded",
-    ):
-        yield
 
 
 @contextmanager

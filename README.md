@@ -222,8 +222,8 @@ Strict best-practices mode, on by default, blocks `ha_call_service`,
 settings page lists these tools under **Strict best-practices mode**; untick one
 to use it without the key.
 
-Use `ha_get_system_health(include="zha_network")` for signal readings or
-`include="zha_network_full"` for complete device records. With `ha_mcp_tools`,
+Use `ha_get_system_health(include=["zha_network"])` for signal readings or
+`include=["zha_network_full"]` for complete device records. With `ha_mcp_tools`,
 the ZHA, Z-Wave (`zwave_network`) and Matter (`matter_network`) sections show
 the first enabled, non-ignored config entry as Home Assistant lists it, and read
 the radio only while that entry is loaded. An entry that is not loaded comes

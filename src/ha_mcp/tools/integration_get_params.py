@@ -12,6 +12,8 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
+from .response_helpers import warn_ignored
+
 _DIAGNOSTICS = {
     "device_id",
     "diagnostics_fields",
@@ -74,7 +76,4 @@ def warn_unused(response: dict[str, Any], mode: str, given: dict[str, Any]) -> N
             name for name in given if name in _DIAGNOSTICS
         ]
     for why, names in unused.items():
-        if names:
-            response.setdefault("warnings", []).append(
-                f"{', '.join(names)} ignored: {why}"
-            )
+        warn_ignored(response, names, why)

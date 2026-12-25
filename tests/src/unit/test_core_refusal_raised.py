@@ -22,9 +22,8 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.exceptions import (
-    NO_ANSWER_ERRORS,
+    HomeAssistantAuthError,
     HomeAssistantCommandError,
-    TemplateRenderTimeout,
 )
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client_error_responses import create_client_error_response
@@ -260,6 +259,21 @@ async def test_read_or_warn_returns_the_answer_without_a_warning(
     assert warnings == []
 
 
+async def test_read_or_warn_raises_a_token_core_rejects_on_the_read_itself(
+    core_client: HomeAssistantClient,
+) -> None:
+    """A warning would let every further read send the rejected token again."""
+    client = HomeAssistantClient(core_client.base_url, "not-a-token")
+    warnings: list[str] = []
+    try:
+        with pytest.raises(HomeAssistantAuthError):
+            await read_or_warn(client.get_config(), None, warnings, "system_info")
+    finally:
+        await client.close()
+
+    assert warnings == []
+
+
 @pytest.mark.usefixtures("storage_mode")
 async def test_a_refused_mode_read_is_a_warning_on_a_listing_that_is_otherwise_served(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
@@ -293,25 +307,6 @@ async def test_a_fault_on_this_side_of_a_render_raises_as_itself(
 
     with pytest.raises(TypeError):
         await core_client.run_ws_command(message)
-
-
-async def test_a_render_that_gets_no_verdict_is_not_a_lost_connection(
-    core_client: HomeAssistantClient,
-) -> None:
-    """Without ``report_errors`` Core only logs a failed render and sends no
-    verdict while the socket stays healthy, so a handler of
-    ``NO_ANSWER_ERRORS`` must not catch it."""
-    message = {
-        "type": "render_template",
-        "template": "{{ 1 / 0 }}",
-        "report_errors": False,
-        "timeout": 1,
-    }
-
-    with pytest.raises(TemplateRenderTimeout) as timed_out:
-        await core_client.run_ws_command(message)
-
-    assert not isinstance(timed_out.value, NO_ANSWER_ERRORS)
 
 
 async def test_a_render_returns_cores_verdict_with_its_listeners(
@@ -420,7 +415,7 @@ async def test_an_event_core_refuses_keeps_its_code(
     assert body["ha_error_code"] == refused.value.code
 
 
-async def test_a_raw_render_without_a_verdict_does_not_blame_the_connection(
+async def test_a_raw_render_reports_its_error_with_report_errors_off(
     core_client: HomeAssistantClient,
 ) -> None:
     body = await rejected_call_body(
@@ -430,7 +425,4 @@ async def test_a_raw_render_without_a_verdict_does_not_blame_the_connection(
         )
     )
 
-    assert body["error"]["code"] == "TIMEOUT_OPERATION"
-    assert "report_errors=true" in body["error"]["message"]
-    assert "timeout_seconds" not in body
-    assert "connection" not in str(body["error"]).lower()
+    assert "ZeroDivisionError" in body["error"]["message"]

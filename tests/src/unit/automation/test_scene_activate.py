@@ -40,7 +40,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.config import get_global_settings, reset_global_settings
-from ha_mcp.tools import tools_config_scenes, ws_waiters
+from ha_mcp.tools import config_write_helpers, tools_config_scenes, ws_waiters
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._command_faults import registry_lookup_failing, unanswered
@@ -463,7 +463,7 @@ async def test_a_write_of_a_disabled_scene_stands_beside_its_refused_activation(
     )
 
     assert (result["success"], result["activated"]) == (True, False)
-    assert any("could not be activated" in w for w in result["warnings"])
+    assert result["activation_error"]["message"]
 
 
 async def test_with_the_component_a_non_admin_token_activates_nothing(
@@ -692,7 +692,7 @@ async def test_write_whose_activation_fails_still_reports_the_write(
 
     assert result["success"] is True
     assert result["activated"] is False
-    assert any("could not be activated" in w for w in result["warnings"])
+    assert result["activation_error"]["message"]
     stored = await ConfigSceneTools(core_client).ha_config_get_scene(
         scene_id="movie_night"
     )
@@ -705,7 +705,7 @@ async def test_write_does_not_activate_a_disabled_scene(
 ) -> None:
     """``scene.film_night`` is disabled, so it has no state and Core's
     ``scene.turn_on`` would skip it: the write stands, without an activation,
-    and its plain-text warning names the step to enable the scene."""
+    and its error names the step to enable the scene."""
     await _disabled_scene(hass, {"input_boolean.tv": {"state": "off"}})
 
     with patch.object(
@@ -719,15 +719,14 @@ async def test_write_does_not_activate_a_disabled_scene(
     assert result["success"] is True
     assert result["activated"] is False
     step = "ha_set_entity(entity_id='scene.film_night', enabled=True)"
-    assert any("could not be activated" in w and step in w for w in result["warnings"])
-    assert not any('"error"' in w for w in result["warnings"])
+    assert step in result["activation_error"]["suggestions"][0]
     assert _tv(hass) == "off"
 
 
 def _short_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """The scene tool's entity wait gives up after 0.1 s."""
     monkeypatch.setattr(
-        tools_config_scenes,
+        ws_waiters,
         "wait_for_entity_registered",
         functools.partial(ws_waiters.wait_for_entity_registered, timeout=0.1),
     )
@@ -740,7 +739,7 @@ async def test_a_scene_created_again_under_a_disabled_ones_id_is_named_disabled(
 ) -> None:
     """Core gives a scene created again under a removed scene's id the removed
     entry's ``disabled_by`` back and never adds a disabled entry's entity: the
-    wait's warning names the step to enable it, not a moment to wait."""
+    reply says it is disabled, not only that it has no state yet."""
     await _disabled_scene(hass, {"input_boolean.tv": {"state": "off"}})
     tools = ConfigSceneTools(core_client)
     await tools.ha_config_remove_scene(scene_id="movie_night")
@@ -753,9 +752,8 @@ async def test_a_scene_created_again_under_a_disabled_ones_id_is_named_disabled(
     )
 
     assert result["success"] is True
-    step = "ha_set_entity(entity_id='scene.film_night', enabled=True)"
-    assert any("is disabled" in w and step in w for w in result["warnings"])
-    assert not any("not yet queryable" in w for w in result["warnings"])
+    assert result["no_state_yet"] == ["scene.film_night"]
+    assert result["disabled_by"]
 
 
 async def _write_losing_the_state(
@@ -800,16 +798,16 @@ async def test_an_enabled_scene_late_to_get_a_state_is_not_named_disabled(
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """An enabled scene whose state is not there within the wait keeps the
-    plain wait warning: nothing points it at a step it does not need."""
+    """An enabled scene whose state is not there within the wait is listed
+    as having none yet: nothing points it at a step it does not need."""
     await _scene(hass, {"input_boolean.tv": {"state": "off"}})
     _short_wait(monkeypatch)
 
     result = await _write_losing_the_state(hass, core_client, lambda: None)
 
     assert result["success"] is True
-    assert any("not yet queryable" in w for w in result["warnings"]), result
-    assert not any("is disabled" in w for w in result["warnings"])
+    assert result["no_state_yet"], result
+    assert "disabled_by" not in result
 
 
 async def test_a_registry_error_after_the_wait_keeps_the_write_and_its_warning(
@@ -818,7 +816,7 @@ async def test_a_registry_error_after_the_wait_keeps_the_write_and_its_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Core answers the registry read that picks the warning with an error:
-    the write that landed still succeeds, with the plain wait warning."""
+    the write that landed still succeeds and names that error."""
     await _scene(hass, {"input_boolean.tv": {"state": "off"}})
     _short_wait(monkeypatch)
 
@@ -830,16 +828,15 @@ async def test_a_registry_error_after_the_wait_keeps_the_write_and_its_warning(
         )
 
     assert result["success"] is True
-    assert any("not yet queryable" in w for w in result["warnings"]), result
-    assert not any("is disabled" in w for w in result["warnings"])
+    assert any("registry unavailable" in w for w in result["warnings"]), result
 
 
 @pytest.mark.parametrize("mode", _WRITE_MODES)
-async def test_write_is_not_activated_when_the_reload_cannot_be_watched(
+async def test_a_write_whose_reload_cannot_be_watched_reloads_before_activating(
     hass: HomeAssistant, core_client: HomeAssistantClient, mode: str
 ) -> None:
-    """Without the reload event the tool cannot know the new snapshot is
-    loaded, so it writes, does not activate, and says how to activate."""
+    """Without the reload event the tool cannot know the new states are loaded,
+    so it has Core reload the scenes and answer when that is done."""
     await _scene(hass, {"input_boolean.tv": {"state": "off"}})
 
     with (
@@ -856,13 +853,39 @@ async def test_write_is_not_activated_when_the_reload_cannot_be_watched(
             ConfigSceneTools(core_client), mode, {"input_boolean.tv": {"state": "on"}}
         )
 
-    call_service.assert_not_awaited()
-    assert result["activated"] is False
-    assert any(
-        "not activated" in w and "scene_id='movie_night', activate=True" in w
-        for w in result["warnings"]
-    )
+    assert [call.args[1] for call in call_service.await_args_list] == [
+        "reload",
+        "turn_on",
+    ]
+    assert result["activated"] is True
     await hass.async_block_till_done()
+    assert _tv(hass) == "on"
+
+
+@pytest.mark.parametrize("mode", _WRITE_MODES)
+async def test_a_scene_reload_core_refuses_is_reported_and_activates_nothing(
+    hass: HomeAssistant, core_client: HomeAssistantClient, mode: str
+) -> None:
+    """Another broken file keeps Core from loading the written scene: activating
+    would set its previous states, and Core's own error says why."""
+    await _scene(hass, {"input_boolean.tv": {"state": "off"}})
+    broken = HomeAssistantError("missing.yaml could not be read")
+
+    with (
+        patch.object(conf_util, "async_hass_config_yaml", side_effect=broken),
+        patch.object(
+            tools_config_scenes,
+            "config_reload_waiter",
+            functools.partial(config_write_helpers.config_reload_waiter, timeout=0.1),
+        ),
+    ):
+        result = await _write_and_activate(
+            ConfigSceneTools(core_client), mode, {"input_boolean.tv": {"state": "on"}}
+        )
+
+    assert result["success"] is True
+    assert result["activated"] is False
+    assert "missing.yaml" in result["activation_error"]["message"]
     assert _tv(hass) == "off"
 
 

@@ -16,14 +16,12 @@ from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
-    HomeAssistantConnectionError,
-    HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
 from .config_flows_in_progress import ignore_flow, reject_ignore_conflicts
 from .core_contract import command_payload
-from .core_refusals import failure_warning, raise_core_refusal
+from .core_refusals import raise_core_refusal
 from .helpers import (
     APPLIED_BUT_UNVERIFIED,
     raise_tool_error,
@@ -185,26 +183,13 @@ async def update_subentry(
             "Home Assistant refused the subentry settings", refusal, context
         )
     warnings: list[str] = []
-    try:
-        rows: list[dict[str, Any]] = await read_or_warn(
-            client.list_config_subentries(entry_id),
-            [],
-            warnings,
-            "the subentry back after its update",
-        )
-    except HomeAssistantConnectionError as exc:
-        rows = []
-        warnings.append(
-            failure_warning("The subentry was updated, but reading it back failed", exc)
-        )
+    rows: list[dict[str, Any]] = await read_or_warn(
+        client.list_config_subentries(entry_id),
+        [],
+        warnings,
+        "the subentry back after its update",
+    )
     subentry = next((row for row in rows if row["subentry_id"] == subentry_id), None)
-    if subentry is None and not warnings:
-        gone = HomeAssistantError("Home Assistant does not list it any more")
-        warnings.append(
-            failure_warning(
-                "The subentry was updated, but reading it back failed", gone
-            )
-        )
     response: dict[str, Any] = {"success": True, **context, "subentry": subentry}
     if warnings:
         response["warnings"] = warnings

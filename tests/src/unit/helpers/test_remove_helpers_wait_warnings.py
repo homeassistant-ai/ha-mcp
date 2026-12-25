@@ -6,7 +6,6 @@ removal check, this repository's own waiter, is replaced.
 """
 
 import asyncio
-import logging
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -50,9 +49,9 @@ class TestRemovalCheckAfterSuccessfulDelete:
         return f"input_button.{name}"
 
     @pytest.mark.parametrize(
-        ("failure", "logs_traceback"),
-        [(HomeAssistantConnectionError("down"), False), (ValueError("down"), True)],
-        ids=["connection", "other"],
+        "failure",
+        [HomeAssistantConnectionError("down"), HomeAssistantAuthError("down")],
+        ids=["connection", "auth"],
     )
     async def test_flow_path_wait_true_reports_a_failed_check_as_a_warning(
         self,
@@ -60,13 +59,10 @@ class TestRemovalCheckAfterSuccessfulDelete:
         tools: IntegrationTools,
         entity_registry: er.EntityRegistry,
         failure: Exception,
-        logs_traceback: bool,
-        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """FLOW utility_meter wait=True: the entry is already deleted, so any
         error while checking one sub-entity is a warning on a successful delete
-        that names the entity, which is not reported as still present. An
-        unexpected error is also logged with its traceback."""
+        that names the entity, which is not reported as still present."""
         entry = MockConfigEntry(domain="utility_meter")
         entry.add_to_hass(hass)
         for tariff in ("peak", "offpeak"):
@@ -79,11 +75,10 @@ class TestRemovalCheckAfterSuccessfulDelete:
             )
         with (
             patch(
-                "ha_mcp.tools.tools_integrations.wait_for_entity_removed",
+                "ha_mcp.tools.ws_waiters.wait_for_entity_removed",
                 new_callable=AsyncMock,
                 side_effect=[True, failure],
             ) as mock_wait,
-            caplog.at_level(logging.WARNING),
         ):
             result = await tools.ha_remove_helpers_integrations(
                 target="sensor.energy_peak",
@@ -93,44 +88,33 @@ class TestRemovalCheckAfterSuccessfulDelete:
             )
         assert result["success"] is True
         assert result["warnings"] == [
-            (
-                "Deletion confirmed but removal verification failed: "
-                "sensor.energy_offpeak: down"
-            )
+            ("Could not read sensor.energy_offpeak's state: down")
         ]
         assert mock_wait.await_count == 2
-        assert [r.exc_info[1] for r in caplog.records if r.exc_info] == (
-            [failure] if logs_traceback else []
-        )
 
     @pytest.mark.parametrize(
-        ("failure", "logs_traceback"),
+        "failure",
         [
-            (HomeAssistantConnectionError("network down during poll"), False),
-            (HomeAssistantAuthError("network down during poll"), False),
-            (ValueError("network down during poll"), True),
+            HomeAssistantConnectionError("network down during poll"),
+            HomeAssistantAuthError("network down during poll"),
         ],
-        ids=["connection", "auth", "other"],
+        ids=["connection", "auth"],
     )
     async def test_simple_path_wait_true_reports_a_failed_check_as_a_warning(
         self,
         tools: IntegrationTools,
         my_button: str,
         failure: Exception,
-        logs_traceback: bool,
-        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """SIMPLE standard wait=True: the helper is already deleted, so any
         error while checking its removal is a warning on a successful delete,
-        as in the sibling delete tools, not an error. An unexpected error is
-        also logged with its traceback."""
+        as in the sibling delete tools, not an error."""
         with (
             patch(
                 "ha_mcp.tools.ws_waiters.wait_for_entity_removed",
                 new_callable=AsyncMock,
                 side_effect=failure,
             ),
-            caplog.at_level(logging.WARNING),
         ):
             result = await tools.ha_remove_helpers_integrations(
                 target=my_button,
@@ -140,14 +124,8 @@ class TestRemovalCheckAfterSuccessfulDelete:
             )
         assert result["success"] is True
         assert result["warnings"] == [
-            (
-                "Deletion confirmed but removal verification failed: "
-                "network down during poll"
-            )
+            (f"Could not read {my_button}'s state: network down during poll")
         ]
-        assert [r.exc_info[1] for r in caplog.records if r.exc_info] == (
-            [failure] if logs_traceback else []
-        )
 
     async def test_simple_path_wait_true_lets_cancellation_propagate(
         self, tools: IntegrationTools, my_button: str

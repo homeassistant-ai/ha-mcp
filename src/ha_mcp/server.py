@@ -889,9 +889,9 @@ class HomeAssistantSmartMCPServer:
                     ),
                     context={"file": file},
                     suggestions=[
-                        "Ask the server operator to initialize the "
-                        "skills-vendor submodule "
-                        "(`git submodule update --init`).",
+                        "If the skills-vendor submodule is missing, ask the "
+                        "server operator to run "
+                        "`git submodule update --init`.",
                     ],
                 )
             )
@@ -926,10 +926,7 @@ class HomeAssistantSmartMCPServer:
                     ErrorCode.INTERNAL_ERROR,
                     message=f"Could not read file {file!r} in skill {skill!r}: {e}",
                     context={"skill": skill, "file": file},
-                    suggestions=[
-                        "Check filesystem permissions on the skills-vendor directory.",
-                        "Check the server logs for the underlying OSError.",
-                    ],
+                    suggestions=["Check the file in the skills-vendor directory."],
                 )
             )
 

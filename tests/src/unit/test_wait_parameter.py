@@ -21,13 +21,10 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import (
-    script_write_finalize,
     tools_config_automations,
     tools_service,
     ws_waiters,
 )
-from ha_mcp.tools.config_helpers import create as helper_create
-from ha_mcp.tools.config_helpers import update as helper_update
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_service import ServiceTools
 
@@ -80,7 +77,7 @@ async def test_set_automation_confirms_its_entity_only_when_asked(
     find nothing; with ``wait=False`` the tool must not spend the wait."""
     tools = await automation_tools(hass, core_client, monkeypatch)
 
-    with spy(tools_config_automations, "wait_for_entity_registered") as waiter:
+    with spy(ws_waiters, "wait_for_entity_registered") as waiter:
         result = await tools.ha_config_set_automation(config=AUTOMATION, wait=wait)
 
     assert result["success"] is True
@@ -88,7 +85,7 @@ async def test_set_automation_confirms_its_entity_only_when_asked(
     assert_waited(waiter, wait, core_client, "automation.test_auto")
 
 
-async def test_set_automation_whose_entity_never_appears_warns_not_yet_queryable(
+async def test_set_automation_whose_entity_never_appears_lists_it_without_a_state(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -97,7 +94,7 @@ async def test_set_automation_whose_entity_never_appears_warns_not_yet_queryable
     is not there yet. The entity's state is gone when the wait starts."""
     tools = await automation_tools(hass, core_client, monkeypatch)
     monkeypatch.setattr(
-        tools_config_automations,
+        ws_waiters,
         "wait_for_entity_registered",
         functools.partial(ws_waiters.wait_for_entity_registered, timeout=0.1),
     )
@@ -106,7 +103,10 @@ async def test_set_automation_whose_entity_never_appears_warns_not_yet_queryable
         result = await tools.ha_config_set_automation(config=AUTOMATION)
 
     assert result["success"] is True
-    assert any("not yet queryable" in w for w in result["warnings"]), result
+    assert result["no_state_yet"] == ["automation.test_auto"], result
+    # The hint adds the next step: which entity to read, and with which tool.
+    assert "automation.test_auto" in result["hint"], result
+    assert "ha_get_state" in result["hint"]
 
 
 @WAITS
@@ -197,7 +197,7 @@ async def test_set_script_confirms_its_entity_only_when_asked(
 ) -> None:
     tools = await script_tools(hass, core_client, monkeypatch)
 
-    with spy(script_write_finalize, "wait_for_entity_registered") as waiter:
+    with spy(ws_waiters, "wait_for_entity_registered") as waiter:
         result = await tools.ha_config_set_script(
             script_id="test_script", config=SCRIPT, wait=wait
         )
@@ -239,7 +239,7 @@ async def test_create_helper_confirms_its_entity_only_when_asked(
 ) -> None:
     await set_up(hass, "input_boolean")
 
-    with spy(helper_create, "wait_for_entity_registered") as waiter:
+    with spy(ws_waiters, "wait_for_entity_registered") as waiter:
         result = await HelperConfigTools(core_client).ha_config_set_helper(
             helper_type="input_boolean", name=fresh_name(), wait=wait
         )
@@ -264,7 +264,7 @@ async def test_update_helper_confirms_its_entity_only_when_asked(
         "input_boolean", "input_boolean", item_id
     )
 
-    with spy(helper_update, "wait_for_entity_registered") as waiter:
+    with spy(ws_waiters, "wait_for_entity_registered") as waiter:
         result = await HelperConfigTools(core_client).ha_config_set_helper(
             helper_type="input_boolean",
             helper_id=entity_id,

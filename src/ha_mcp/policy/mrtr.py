@@ -138,7 +138,10 @@ def _cannot_resume() -> NoReturn:
             "by this retry. Check the original call's outcome before issuing a "
             "fresh call; it may already have used the approval.",
             suggestions=[
-                "Check the Tool Security Policies tab and the target's current state.",
+                (
+                    "Check the target's current state; the user can check the "
+                    "Tool Security Policies tab."
+                ),
                 "A fresh call may require a new approval.",
             ],
         )
@@ -154,7 +157,7 @@ def _window_ended() -> NoReturn:
             "check its outcome before calling the tool again.",
             suggestions=[
                 "Check the target's current state before re-calling.",
-                "A fresh call needs a new approval in the Tool Security Policies tab.",
+                "A fresh call may need a new approval on the Tool Security Policies tab.",
             ],
         )
     )

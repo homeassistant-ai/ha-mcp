@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.auth.models import User
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar
@@ -27,6 +28,8 @@ from homeassistant.helpers.entity import entity_sources
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
+from custom_components.ha_mcp_tools import search_page
+from custom_components.ha_mcp_tools.page_host import CoreAnswers
 from custom_components.ha_mcp_tools.search_page import FrontendSearch, SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -50,7 +53,8 @@ async def search(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Search:
-    for domain in ("llm", "search"):
+    # The frontend loads "config", which answers its pages.
+    for domain in ("config", "llm", "search"):
         assert await async_setup_component(hass, domain, {})
     tools = search_tools_on(component_core_client, tmp_path, monkeypatch)
 
@@ -528,10 +532,10 @@ async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
     monkeypatch.setattr(build, "module_at", lambda _: None)
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
 
-    with pytest.raises(ToolError, match="has no entities page, intl, localize"):
+    with pytest.raises(ToolError, match=r"has no .*quick-bar/ha-quick-bar\.ts"):
         await search(query="lamp")
     # The search may have been answered before its page failed.
-    assert "The search page did not load" in caplog.text
+    assert "A frontend page did not load" in caplog.text
 
 
 async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
@@ -541,9 +545,13 @@ async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hass.states.async_set("light.lamp", "on")
-    monkeypatch.setattr(search_definitions, "export_where", lambda *_: None)
+    # A file that exports no such rule.
+    monkeypatch.setattr(search_page, "GROUP_SOURCE", "src/data/system_log.ts")
+    monkeypatch.setattr(
+        search_definitions, "search", FrontendSearch(search_definitions)
+    )
 
-    with pytest.raises(ToolError, match="group member rule was not found"):
+    with pytest.raises(ToolError, match="could not be read"):
         await search(query="light.lamp", result_fields=["is_group"])
 
 
@@ -586,8 +594,20 @@ async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
     assert deadlines[0] - before == pytest.approx(100, abs=5)
 
 
+@pytest.fixture
+async def answers(
+    hass: HomeAssistant, hass_admin_user: User
+) -> AsyncIterator[CoreAnswers]:
+    """Core's own answers to what a page asks, as an administrator."""
+    # The frontend loads "config", which answers its pages.
+    assert await async_setup_component(hass, "config", {})
+    core = CoreAnswers(hass, hass_admin_user)
+    yield core
+    core.close()
+
+
 async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
-    hass: HomeAssistant, search_definitions: cd.CardDefinitions
+    hass: HomeAssistant, search_definitions: cd.CardDefinitions, answers: CoreAnswers
 ) -> None:
     for number in range(5000):
         name = f"Lamp {number}"
@@ -601,24 +621,45 @@ async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
             "areas": {},
             "floors": {},
             "language": "en",
-            "translationMetadata": {"translations": {}},
+            "config": {"components": []},
         }
         deadline = time.monotonic() + seconds
         return search_definitions.search.use(
-            deadline, lambda page: page.find(home, {}, "lamp", deadline)
+            deadline, lambda page: page.find(home, {}, answers, "lamp", deadline)
         )
 
     def current() -> SearchPage:
         return search_definitions.search.use(time.monotonic() + 30, lambda page: page)
 
+    every, one = hass.states.async_all(), hass.states.async_all()[:1]
     before = current()
-    find(hass.states.async_all()[:1], 30)  # loads the translations
+    await hass.async_add_executor_job(find, one, 30)  # loads the translations
     # A fast runner needs about half a second for all of them.
     with pytest.raises(TimeoutError):
-        find(hass.states.async_all(), 0.1)
+        await hass.async_add_executor_job(find, every, 0.1)
 
-    assert find(hass.states.async_all()[:1], 30) == ["light.lamp_0"]
+    assert await hass.async_add_executor_job(find, one, 30) == ["light.lamp_0"]
     assert current() is before
+
+
+async def test_searches_do_not_add_up_in_the_pages_memory(
+    hass: HomeAssistant, search_definitions: cd.CardDefinitions, answers: CoreAnswers
+) -> None:
+    """A page that is left is freed: fifteen filters on the kept page grow it by
+    less than 8 MB, where pages never freed filled it in some fifty."""
+    home = {"states": {}, "config": {"components": []}, "language": "en"}
+
+    def grown(page: SearchPage) -> int:
+        used = []
+        for _ in range(15):
+            page.filter(home, {}, answers, time.monotonic() + 30)
+            used.append(page.memory)
+        return min(used[-4:]) - min(used[1:5])
+
+    grew = await hass.async_add_executor_job(
+        search_definitions.search.use, time.monotonic() + 60, grown
+    )
+    assert grew < 8 * 1024 * 1024
 
 
 def test_a_search_waits_for_the_page_only_until_its_deadline(
@@ -649,16 +690,17 @@ def test_a_page_that_failed_is_not_used_again() -> None:
     assert pages[0] is not pages[1]
 
 
-async def test_a_frontend_still_being_indexed_is_an_error_at_any_timeout(
+async def test_a_search_does_not_outwait_its_timeout_for_the_frontend(
     hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
-    """No search ran, so the advice to raise the timeouts would be wrong."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     card_index.frontend.hold()
 
-    with pytest.raises(ToolError, match="still being indexed"):
-        # The wait for the index ends with search_timeout, not after its own 15 s.
-        await search(query="lamp", search_timeout=1, reply_timeout=5)
+    # The wait for the index ends with search_timeout, not after its own 15 s.
+    result = await search(query="lamp", search_timeout=1, reply_timeout=5)
+
+    assert result["partial"] is True
+    assert "search_timeout" in str(result["warnings"])
 
 
 async def test_a_word_that_names_many_devices_does_not_hold_up_home_assistant(
@@ -728,25 +770,34 @@ async def test_a_device_and_an_area_filter_list_what_is_in_both(
     assert _ids(two) == ["light.both", "light.other"]
 
 
-def test_a_filter_the_entities_page_does_not_have_is_an_error(
-    search_definitions: cd.CardDefinitions,
+def test_a_page_whose_run_failed_is_closed_and_made_again() -> None:
+    """What a failed run left of the page is not read by the next one."""
+    # Its own page: the shared one must outlive this test.
+    search = FrontendSearch(real_definitions())
+    deadline = time.monotonic() + 60
+    first = search.use(deadline, lambda page: page)
+
+    with pytest.raises(ValueError):
+        search.use(deadline, lambda page: page.call("__noSuchFunction"))
+
+    second = search.use(deadline, lambda page: page)
+    second.close()
+    assert second is not first
+
+
+async def test_a_filter_the_entities_page_does_not_have_is_an_error(
+    hass: HomeAssistant, search_definitions: cd.CardDefinitions, answers: CoreAnswers
 ) -> None:
     """The page passes over it and would keep every entity."""
-    data: dict[str, Any] = {
-        "states": {},
-        "entities": [],
-        "sources": {},
-        "exposed": {},
-        "entries": [],
-    }
+    home = {"states": {}, "config": {"components": []}, "language": "en"}
     deadline = time.monotonic() + 30
 
     def refused(page: SearchPage) -> None:
         # Caught here: an error that leaves ``use`` closes the shared page.
         with pytest.raises(ValueError, match="the Entities page has no ha-filter-gone"):
-            page.filter(data | {"filters": {"ha-filter-gone": []}}, deadline)
+            page.filter(home, {"ha-filter-gone": []}, answers, deadline)
 
-    search_definitions.search.use(deadline, refused)
+    await hass.async_add_executor_job(search_definitions.search.use, deadline, refused)
 
 
 async def test_a_label_does_not_bring_the_area_of_a_labelled_device(

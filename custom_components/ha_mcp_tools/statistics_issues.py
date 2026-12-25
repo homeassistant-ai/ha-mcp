@@ -4,26 +4,17 @@
 Core raises the sensor statistics repairs (``units_changed``,
 ``mean_type_changed``, ``state_class_removed``) without a description and not
 fixable: the frontend's Repairs page opens its own statistics dialog for them.
-This runs that dialog's code from the installed build, on a stand-in element:
-
-* ``title`` and ``text``: the strings the dialog's ``render()`` asks for, each
-  as ``{"text"}``, the string as the frontend ships it (an ICU message), with
-  ``values`` when the dialog hands its formatter any. The message is passed
-  on unformatted: the frontend's formatter runs on the page of
-  ``card_page.py``, which this read does not build;
-* ``description``: the Statistics tab's issue text,
-  ``ui.panel.config.tools.tabs.statistics.issues.<type>``, with the issue's data
-  as its values, as that tab passes them;
-* ``fixes``: the WebSocket commands the dialog's own fix method sends for each
-  of its choices, recorded instead of sent, with the choice's text.
+That page is shown on a page host (``page_host``), the repair is clicked, and the
+dialog it opens is read: its ``title`` and ``text``, and as ``fixes`` the
+WebSocket commands its button would send for each of its choices, with the
+choice's ``label``. The commands are recorded, not sent.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
-from pathlib import Path
+import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -33,202 +24,145 @@ from homeassistant.helpers import issue_registry as ir
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
-from .frontend_build import _balanced_end
+from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
+from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .frontend_build import FrontendBuild
 
-_PREFIX = "ui.panel.config.tools.tabs.statistics."
-_DIALOG = "src/panels/config/tools/statistics/dialog-statistics-fix"
-_ENTITY_NAME = "src/common/entity/compute_entity_name_display.ts"
-NOT_FOUND = (
-    "The installed frontend's statistics repair dialogs or their text were not "
-    "found, so the statistics repairs carry no statistics_issue"
-)
-
-# The dialog's fix method run on a stand-in element: its hass records each
-# command instead of sending it. The recorded call never settles, so the method
-# stops at its first command, before its error and close handling; what it
-# throws before that is rethrown.
-_RECORD = (
-    "(issue,choice)=>{const sent=[];let failed;"
-    "const self={hass:{callWS:(m)=>{sent.push(m);return new Promise(()=>{})}},"
-    "_params:{issue,fixedCallback(){},cancelCallback(){}},_action:choice,"
-    "closeDialog(){}};(async function(){try METHOD catch(e){failed=e}}).call(self);"
-    "if(failed)throw failed;return sent}"
-)
-# The dialog's render() run on a stand-in element: LIT, its import of lit, is a
-# template tag that drops the markup, and localize records each string it is
-# asked for. A name is recorded as the call that formats it.
-_RENDER = (
-    "(issue,states,strings)=>{const asked=[];"
-    "const self={hass:{states,"
-    "formatEntityName:(state,type)=>({entity_name:[state,type]}),"
-    'localize:(key,values)=>{const text=strings[key]??"";'
-    "asked.push({key,text,values});return text}},_params:{issue}};"
-    "const tag=()=>null;"
-    "((LIT)=>(function()METHOD).call(self))(new Proxy({},{get:()=>tag}));"
-    "return asked}"
-)
-_LIT_TAG_RE = re.compile(r"([\w$]+)\.[\w$]+`")
+SOURCE = "src/panels/config/repairs/ha-config-repairs.ts"
+_REPAIRS_JS = r"""
+function __clickRepair() {
+  __click(__within(__page.shadowRoot, 'ha-list-item-button'));
+}
+function __choices() {
+  return __all(__dialog.shadowRoot, 'ha-radio-option').map(function (option) {
+    return { value: option.getAttribute('value'), label: __words(option) }; });
+}
+function __choose(value) {
+  var choices = __within(__dialog.shadowRoot, 'ha-radio-group');
+  choices.value = value;
+  choices.dispatchEvent(new Event('change'));
+}
+function __fix() {
+  __acting();
+  __click(__dialog.shadowRoot.querySelector('ha-button[slot="primaryAction"]'));
+}
+function __fixCommands() { return __unsent; }
+"""
 
 
-def _method(body: str, head: str) -> str | None:
-    """The block of the dialog class's method that starts with ``head``."""
-    at = body.find(head + "{")
-    if at < 0:
-        return None
-    brace = at + len(head)
-    return body[brace : _balanced_end(body, brace)]
+class _NotShown(ValueError):
+    """The installed frontend opens no statistics dialog that can be read."""
 
 
-def _dialog(build: FrontendBuild, issue_type: str) -> tuple[str, str, str] | None:
-    """The module of the dialog the Repairs page opens, with the expressions
-    that render it and that run its fix."""
-    # A type's own dialog has the type in its file name.
-    for source, fix in (
-        (f"{_DIALOG}-{issue_type.replace('_', '-')}.ts", "async _fixIssue()"),
-        (f"{_DIALOG}.ts", "async _clearStatistics()"),
-    ):
-        module = build.module_at(source)
-        if module is None:
-            continue
-        body = build.module_body(module)
-        render, method = _method(body, "render()"), _method(body, fix)
-        lit = _LIT_TAG_RE.search(render or "")
-        if render is None or method is None or lit is None:
-            return None
-        return (
-            module,
-            _RENDER.replace("LIT", lit.group(1)).replace("METHOD", render),
-            _RECORD.replace("METHOD", method),
-        )
-    return None
-
-
-def statistics_strings(root: Path, language: str) -> dict[str, str]:
-    """The statistics strings of the config translations, English under the
-    language's own."""
-    strings: dict[str, str] = {}
-    for lang in dict.fromkeys(("en", language)):
-        for path in (root / "static" / "translations" / "config").glob(
-            f"{lang}-*.json"
-        ):
-            if re.fullmatch(re.escape(lang) + r"-[0-9a-f]+\.json", path.name):
-                strings.update(
-                    (key, value)
-                    for key, value in json.loads(path.read_text("utf-8")).items()
-                    if key.startswith(_PREFIX)
-                )
-    return strings
-
-
-def _string(text: str, values: dict[str, Any] | None) -> dict[str, Any]:
-    return {"text": text, "values": values} if values else {"text": text}
-
-
-def _rendered(
-    build: FrontendBuild,
-    dialog: tuple[str, str, str],
-    issue: dict[str, Any],
+def _open(
+    page: HostedPage,
+    answers: CoreAnswers,
+    shown: dict[str, Any],
     strings: dict[str, str],
-    sources: dict[str, Any],
-) -> dict[str, dict[str, Any]] | None:
-    """The dialog's strings for the type of ``issue``, by the last part of their
-    key, in its order; None when the frontend's entity name rule is gone."""
-    module, render, _ = dialog
-    prefix = f"{_PREFIX}fix_issue.{issue['type']}."
-    shown = {}
-    for asked in build.run_expression(
-        module, render, issue, sources["states"], strings
-    ):
-        if not asked["key"].startswith(prefix) or not asked["text"]:
-            continue
-        values = asked.get("values") or {}
-        for key, value in values.items():
-            if isinstance(value, dict) and "entity_name" in value:
-                state, name_type = value["entity_name"]
-                name = _entity_name(build, state, name_type, sources)
-                if name is None:
-                    return None
-                values[key] = name
-        shown[asked["key"].removeprefix(prefix)] = _string(asked["text"], values)
-    return shown
-
-
-def _entity_name(
-    build: FrontendBuild, state: Any, name_type: Any, sources: dict[str, Any]
-) -> str | None:
-    """What ``hass.formatEntityName`` answers: the frontend builds it from this
-    function and the registries."""
-    module = build.module_at(_ENTITY_NAME)
-    export = module and build.export_where(module, lambda d: ".separator??" in d)
-    if not module or not export:
-        return None
-    name: str = build.run_export(module, export, state, name_type, sources)
-    return name
-
-
-def _fixes(
-    build: FrontendBuild,
-    dialog: tuple[str, str, str],
     issue: dict[str, Any],
-    shown: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Each command the dialog sends, with the text of the choice that sends it."""
-    module, _, record = dialog
-    sent: list[dict[str, Any]] = []
-    fixes = []
-    for choice in (None, *shown):
-        for command in build.run_expression(module, record, issue, choice):
-            if command in sent:
-                continue
-            sent.append(command)
-            fix = {
-                "action": command["type"],
-                "data": {k: v for k, v in command.items() if k != "type"},
-            }
-            if choice is not None:
-                fix["label"] = shown[choice]
-            fixes.append(fix)
-    return fixes
+) -> dict[str, Any]:
+    """The texts of the dialog the Repairs page opens for ``issue``."""
+    page.show("ha-config-repairs", shown, answers, strings, repairsIssues=[issue])
+    page.call("__clickRepair")
+    page.settle()
+    if not page.call("__openDialog"):
+        raise _NotShown("the Repairs page opens no dialog")
+    page.settle()
+    texts: dict[str, Any] | None = page.call("__dialogTexts")
+    if not texts or not texts["title"] or not texts["text"]:
+        raise _NotShown("; ".join(page.call("__refusals")) or "the dialog is empty")
+    return texts
+
+
+def _fix(page: HostedPage) -> dict[str, Any]:
+    """The command the dialog's button would send."""
+    page.call("__fix")
+    page.settle()
+    commands = page.call("__fixCommands")
+    if len(commands) != 1:
+        raise _NotShown(f"its button sends {len(commands)} commands")
+    command = commands[0]
+    return {
+        "action": command["type"],
+        "data": {k: v for k, v in command.items() if k != "type"},
+    }
+
+
+class _RepairsPage(HostedPage):
+    """The Repairs page, kept: a click on a repair opens its dialog."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, SOURCE)
+        try:
+            self.load(_REPAIRS_JS)
+        except BaseException:
+            self.close()
+            raise
 
 
 def _statistics_issues(
     build: FrontendBuild,
-    root: Path,
-    language: str,
-    issues: dict[str, dict[str, Any]],
-    sources: dict[str, Any],
+    answers: CoreAnswers,
+    shown: dict[str, Any],
+    issue_ids: list[str],
 ) -> dict[str, Any]:
-    unavailable = {"status": "unavailable", "reason": NOT_FOUND}
-    strings = statistics_strings(root, language)
-    found = {}
-    for issue_id, data in issues.items():
-        issue = {"type": data["issue_type"], "data": data}
-        dialog = _dialog(build, issue["type"])
-        shown = dialog and _rendered(build, dialog, issue, strings, sources)
-        if not dialog or not shown:
-            return unavailable
-        text = [s for key, s in shown.items() if key.startswith("info_text_")]
-        fixes = _fixes(build, dialog, issue, shown)
-        if "title" not in shown or not text or not fixes:
-            # Every dialog has all three; a frontend that changed them is not read.
-            return unavailable
-        found[issue_id] = {"title": shown["title"], "text": text, "fixes": fixes}
-        if description := strings.get(f"{_PREFIX}issues.{issue['type']}"):
-            found[issue_id]["description"] = _string(description, data)
+    # The build's static files sit beside its modules, as card_page reads them.
+    strings = frontend_strings(build.root, shown["language"], "config")
+    listed = json.loads(answers(json.dumps({"type": "repairs/list_issues"})))
+    rows: dict[str, dict[str, Any]] = {}
+
+    def read(page: _RepairsPage) -> dict[str, Any]:
+        found = {}
+        # One the Repairs page no longer lists has no dialog to read.
+        for issue_id in filter(rows.__contains__, issue_ids):
+            texts = _open(page, answers, shown, strings, rows[issue_id])
+            fixes = []
+            for choice in page.call("__choices") or [None]:
+                if choice:
+                    _open(page, answers, shown, strings, rows[issue_id])
+                    page.call("__choose", choice["value"])
+                    page.settle()
+                label = {"label": choice["label"]} if choice else {}
+                fixes.append({**_fix(page), **label})
+            found[issue_id] = {
+                "title": texts["title"],
+                "text": texts["text"],
+                "fixes": fixes,
+            }
+        return found
+
+    try:
+        if "error" in listed:  # Core's refusal, or its timeout
+            raise ValueError(listed["error"].get("message") or listed["error"]["code"])
+        rows.update(
+            (row["issue_id"], row)
+            for row in listed["result"]["issues"]
+            if row["domain"] == SENSOR_DOMAIN
+        )
+        found = kept_page(build, _RepairsPage).use(
+            time.monotonic() + cd.CARD_WORK_SECONDS, read
+        )
+    except ValueError as err:
+        return {
+            "status": "unavailable",
+            "reason": (
+                "The statistics repairs carry no statistics_issue: the installed "
+                f"frontend's dialog for them could not be read ({err})"
+            ),
+        }
     return {"status": "available", "issues": found}
 
 
 async def _read_statistics_issues(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    issues: dict[str, dict[str, Any]] = {
-        issue.issue_id: dict(issue.data or {})
+    issues = {
+        issue.issue_id: (issue.data or {}).get("statistic_id")
         for issue in ir.async_get(hass).issues.values()
         if issue.domain == SENSOR_DOMAIN
         and issue.issue_id in msg["issue_ids"]
@@ -238,16 +172,18 @@ async def _read_statistics_issues(
         return {"status": "available", "issues": {}}
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
-        import hass_frontend
-
-        result: dict[str, Any] = await hass.async_add_executor_job(
-            _statistics_issues,
-            build,
-            Path(hass_frontend.where()),
-            hass.config.language,
-            issues,
-            frontend_sources(hass, {data["statistic_id"] for data in issues.values()}),
-        )
+        shown = {
+            **frontend_sources(hass, {str(i) for i in issues.values()}),
+            "config": hass.config.as_dict(),
+            "language": hass.config.language,
+        }
+        answers = await core_answers(hass, msg["ha_mcp_context"])
+        try:
+            result: dict[str, Any] = await hass.async_add_executor_job(
+                _statistics_issues, build, answers, shown, list(issues)
+            )
+        finally:
+            answers.close()
     return result
 
 

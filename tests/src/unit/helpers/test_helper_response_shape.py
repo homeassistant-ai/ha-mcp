@@ -181,7 +181,7 @@ class TestUniformResponseShape:
             )
 
         _assert_uniform_shape(result)
-        assert any("verification failed" in w for w in result["warnings"])
+        assert any("'s state: " in w for w in result["warnings"])
 
     async def test_update_wait_failure_is_a_top_level_warning(
         self,
@@ -199,7 +199,7 @@ class TestUniformResponseShape:
             )
 
         _assert_uniform_shape(result)
-        assert any("verification failed" in w for w in result["warnings"])
+        assert any("'s state: " in w for w in result["warnings"])
 
     async def test_create_failed_registry_update_is_a_top_level_warning(
         self,
@@ -264,14 +264,13 @@ class TestUniformResponseShape:
         assert any("Entity not found" in w for w in result["warnings"])
         assert "area_id" not in result["data"]
 
-    async def test_create_failed_category_is_a_top_level_warning(
+    async def test_create_failed_category_is_a_warning(
         self,
         hass: HomeAssistant,
         entity_registry: er.EntityRegistry,
         helpers: HelperConfigTools,
     ) -> None:
-        """#1293 / #1355: the category warning is lifted to ``warnings``; neither
-        it nor the category leaks into ``data``."""
+        """A category Core did not take is not reported as set."""
         category = _category(hass)
 
         with on_receipt(hass, REGISTRY_UPDATE, _remove_entity(entity_registry)):
@@ -280,11 +279,10 @@ class TestUniformResponseShape:
             )
 
         _assert_uniform_shape(result)
-        assert "category_warning" not in result["data"]
         assert "category" not in result["data"]
-        assert any("failed to set category" in w for w in result["warnings"])
+        assert any("setting its category failed" in w for w in result["warnings"])
 
-    async def test_update_failed_category_is_a_top_level_warning(
+    async def test_update_failed_category_is_a_warning(
         self,
         hass: HomeAssistant,
         core_client: HomeAssistantClient,
@@ -304,9 +302,8 @@ class TestUniformResponseShape:
             )
 
         _assert_uniform_shape(result)
-        assert "category_warning" not in result["data"]
         assert "category" not in result["data"]
-        assert any("failed to set category" in w for w in result["warnings"])
+        assert any("setting its category failed" in w for w in result["warnings"])
 
     async def test_unqueryable_entity_is_a_warnings_entry_not_a_warning_key(
         self, hass: HomeAssistant, helpers: HelperConfigTools
@@ -326,7 +323,8 @@ class TestUniformResponseShape:
             )
 
         _assert_uniform_shape(result)
-        assert any("not yet queryable" in w for w in result["warnings"])
+        assert result["no_state_yet"] == [result["entity_id"]]
+        assert "warning" not in result["data"]
 
 
 async def _group_tools(
@@ -389,16 +387,6 @@ FAMILIES = {
     ),
 }
 
-# The write of an existing item, for the families whose warning names it.
-UPDATES: dict[str, Callable[[Any], Awaitable[dict[str, Any]]]] = {
-    "groups": lambda t: t.ha_config_set_group(
-        object_id="test_group", name="Renamed Test Group"
-    ),
-    "automations": lambda t: t.ha_config_set_automation(
-        entity_id="automation.test_auto", config=AUTOMATION, force_replace=True
-    ),
-}
-
 
 class TestLifecycleWriteWarningsShape:
     """#1332: the lifecycle write families keep the warnings-list contract.
@@ -425,7 +413,7 @@ class TestLifecycleWriteWarningsShape:
             result = await FAMILIES[family].write(tools)
 
         _assert_warnings_shape(result)
-        assert any("verification failed" in w for w in result["warnings"])
+        assert any("'s state: " in w for w in result["warnings"])
 
     @pytest.mark.parametrize("family", FAMILIES)
     async def test_set_wait_without_answer_is_a_top_level_warning(
@@ -479,27 +467,7 @@ class TestLifecycleWriteWarningsShape:
             result = await FAMILIES[family].remove(tools)
 
         _assert_warnings_shape(result)
-        assert any("removal verification failed" in w for w in result["warnings"])
-
-    @pytest.mark.parametrize("family", UPDATES)
-    async def test_update_wait_failure_says_updated(
-        self,
-        hass: HomeAssistant,
-        core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-        family: str,
-    ) -> None:
-        """An existing item is an update: a regression hardcoding "created" on
-        the update path fails here."""
-        tools = await FAMILIES[family].set_up(hass, core_client, monkeypatch)
-        await FAMILIES[family].write(tools)
-
-        with at_entity_wait(hass, lambda: lose_state_reads(core_client, monkeypatch)):
-            result = await UPDATES[family](tools)
-
-        _assert_warnings_shape(result)
-        assert any("updated but" in w for w in result["warnings"])
-        assert not any("created but" in w for w in result["warnings"])
+        assert any("'s state: " in w for w in result["warnings"])
 
 
 async def _restarts(hass: HomeAssistant) -> AsyncMock:
@@ -575,4 +543,4 @@ class TestSweepWarningsShape:
         )
 
         _assert_warnings_shape(result)
-        assert any("Current-state validation failed" in w for w in result["warnings"])
+        assert any("energy/validate" in w for w in result["warnings"])

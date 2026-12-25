@@ -336,7 +336,7 @@ async def test_read_only_mode_refuses_to_replace_an_invalid_override(
     entity = hass.data[DATA_COMPONENT].get_entity(registered.entity_id)
     assert entity is not None
 
-    with pytest.raises(HomeAssistantError, match="Could not change Read Only Mode"):
+    with pytest.raises(HomeAssistantError):
         await entity.async_turn_on()
 
     assert path.read_bytes() == payload

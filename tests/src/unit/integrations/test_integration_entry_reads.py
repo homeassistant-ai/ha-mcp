@@ -20,6 +20,7 @@ import pytest
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigSubentryDataWithId
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -123,6 +124,31 @@ async def test_include_health_is_the_frontends_rating(
     assert [f["flow_id"] for f in health["flows"]["flows"]] == [flow_id]
     assert health["logs"]["errors"] == 1
     assert health["status"] == "error"
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+async def test_health_counts_an_open_repair_of_the_integration(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    flow_tools: IntegrationTools,
+    hub: MockConfigEntry,
+) -> None:
+    ir.async_create_issue(
+        hass,
+        STEPS,
+        "relay_broken",
+        is_fixable=False,
+        severity=ir.IssueSeverity.ERROR,
+        translation_key="relay_broken",
+    )
+
+    read = await IntegrationTools(component_core_client).ha_get_integration(
+        entry_id=hub.entry_id, include_health=True
+    )
+
+    repairs = read["health"]["repairs"]
+    assert [issue["issue_id"] for issue in repairs["issues"]] == ["relay_broken"]
+    assert repairs["status"] == read["health"]["status"] == "error"
 
 
 @pytest.mark.usefixtures("fresh_card_state")
@@ -419,7 +445,9 @@ async def test_a_subentry_rename_whose_read_back_fails_still_reports_the_rename(
 
     assert entry.subentries["wing"].title == "East"
     assert result["success"] is True
-    assert "reading it back failed" in result["warnings"][0]
+    assert result["warnings"] == [
+        "Could not read the subentry back after its update: closed"
+    ]
 
 
 async def test_a_refused_subentry_read_back_keeps_the_saved_rename(
@@ -440,7 +468,7 @@ async def test_a_refused_subentry_read_back_keeps_the_saved_rename(
     assert "the subentry back after its update" in warning
 
 
-async def test_a_subentry_gone_before_the_read_back_is_said(
+async def test_a_subentry_gone_before_the_read_back_is_shown_as_none(
     hass: HomeAssistant, flow_tools: IntegrationTools
 ) -> None:
     entry = _winged_entry(hass)
@@ -456,8 +484,6 @@ async def test_a_subentry_gone_before_the_read_back_is_said(
         )
 
     assert result["subentry"] is None
-    [warning] = result["warnings"]
-    assert "Home Assistant does not list it any more" in warning
 
 
 async def test_an_entry_setting_core_does_not_take_reaches_core_and_is_refused(
@@ -585,7 +611,7 @@ async def test_system_health_lists_the_flows_and_the_entries_needing_attention(
     discovered = await start_discovery(hass)
 
     health = await SystemTools(component_core_client).ha_get_system_health(
-        include="config_flows,config_entry_health"
+        include=["config_flows", "config_entry_health"]
     )
 
     flows = {flow["flow_id"] for flow in health["config_flows"]["flows"]}

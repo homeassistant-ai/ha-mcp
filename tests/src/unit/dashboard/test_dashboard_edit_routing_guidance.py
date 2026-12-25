@@ -219,6 +219,29 @@ async def test_the_component_refuses_to_replace_a_strategy_dashboard(
     assert (len(seen[EDIT]), seen[SAVE]) == (1, [])
 
 
+async def test_a_strategy_refusal_says_to_wait_while_the_frontend_is_indexed(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """The notice is read from the frontend index. While that is still being
+    built the call is to be repeated, not looked up in the logs."""
+    await lovelace(hass, component_core_client, STRATEGY)
+
+    with patch(
+        "custom_components.ha_mcp_tools.dashboard_edit.async_frontend_build",
+        AsyncMock(side_effect=TimeoutError),
+    ):
+        body = await refused(
+            component_core_client,
+            config={"views": []},
+            config_hash=compute_config_hash(STRATEGY),
+        )
+
+    assert body["error"]["code"] == "TIMEOUT_OPERATION"
+    assert (body["reason"], body["write_committed"]) == ("frontend_indexing", False)
+    assert "Ask again" in advice(body)
+    assert await stored(component_core_client) == STRATEGY
+
+
 @pytest.mark.parametrize(
     "edit",
     [

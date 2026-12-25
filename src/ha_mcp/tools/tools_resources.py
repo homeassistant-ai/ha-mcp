@@ -765,7 +765,7 @@ class ResourceTools:
 
     async def _resource_mode(self, warnings: list[str] | None = None) -> str | None:
         """Core's lovelace ``resource_mode`` ('storage'/'yaml'), None if unreadable;
-        a refusal of the read is added to ``warnings`` when the caller passes them."""
+        a failed read is added to ``warnings`` when the caller passes them."""
         try:
             info = await read_or_warn(
                 self._client.run_ws_command(RESOURCE_MODE_COMMAND),

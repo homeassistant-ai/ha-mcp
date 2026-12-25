@@ -1,344 +1,278 @@
-"""The Updates page and the update dialog, by the installed frontend's own code.
+"""The Updates page and the update dialog, as the installed frontend shows them.
 
-Which updates Settings > System > Updates lists, how it groups them, what a
-group's button installs, how long "Check for updates" waits and what the
-update dialog's install sends are decided in the frontend's elements, not in
-an export. Their expressions are read from the built modules by the names
-and literals those keep in a build and run on Core's data, as
-``helpers_page`` runs the Helpers page's rule. A build whose code no longer
-has them answers that the page or the dialog was not found.
+Settings > System > Updates and an update's more-info dialog are shown on a page
+host (``page_host``) with Core's data, and used as a user does: the page's lists
+are read, its buttons are clicked, and the service calls those make are recorded
+instead of sent.
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
-import re
-from functools import lru_cache
-from pathlib import Path
+import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import entity_sources
 from homeassistant.helpers.translation import async_get_translations
-from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
-from .frontend_build import _balanced_end
+from .frontend_text import frontend_strings
+from .overview_insights import frontend_sources
+from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, State
+    from homeassistant.core import Context, HomeAssistant, State
 
     from .frontend_build import FrontendBuild
 
-# The frontend's source files the code is read from, by their source-map paths.
+# The frontend's source files of the page and the dialog.
 PAGE_SOURCE = "src/panels/config/core/ha-config-section-updates.ts"
-DATA_SOURCE = "src/data/update.ts"
 DIALOG_SOURCE = "src/dialogs/more-info/controls/more-info-update.ts"
-TOGGLE_SOURCE = "src/dialogs/more-info/components/update/ha-more-info-update-backup.ts"
-PAGE_NOT_FOUND = "The installed frontend's Updates page was not found"
-DIALOG_NOT_FOUND = "The installed frontend's update dialog was not found"
 # Where the frontend keeps the page's own texts (its group titles).
 _PAGE_STRINGS = "ui.panel.config.updates."
-
-# A build calls an imported function as ``(0,a.b)(...)`` or as ``a.b(...)``.
-_IMPORTED = r"(?:\(0,[\w$]+\.[\w$]+\)|(?<![\w$.])[\w$]+\.[\w$]+)"
-_SENT_RE = re.compile(r"([\w$]+)=\{entity_id:")
-_SENT_END = "this._installError=void 0"
-_SETTING_RE = re.compile(rf"await\s*{_IMPORTED}\(this\._api(?:\.callWS)?\)")
-_TYPE_RE = re.compile(rf"({_IMPORTED})\(this\.stateObj,this\._entitySources\)")
-_WAIT_RE = re.compile(r"setTimeout\([\w$]+,([\d.e]+)\)")
-# The key of the alert the check shows in place of checking, picked by whether
-# there are update entities at all.
-_ALERT_RE = re.compile(r'const [\w$]+=(([\w$]+)\.length\?"\w+":"\w+")')
-
-
-def _memoized(body: str, name: str) -> str | None:
-    """The arrow an element keeps as ``this.<name>=memoize(<arrow>)``."""
-    start = re.search(rf"this\.{name}={_IMPORTED}\(", body)
-    end = _balanced_end(body, start.end() - 1) if start else -1
-    return body[start.end() : end - 1] if start and end > 0 else None
-
-
-def _method(body: str, head: str) -> tuple[str, str] | None:
-    """What ``head`` captures (a method's parameter; "" without a group) and
-    the code inside the bracket ``head`` ends at."""
-    start = re.search(head, body)
-    end = _balanced_end(body, start.end() - 1) if start else -1
-    if start is None or end < 0:
-        return None
-    return (start.group(1) if start.groups() else ""), body[start.end() : end - 1]
-
-
-def _page_expression(build: FrontendBuild) -> tuple[str, str]:
-    """The page module and one expression that runs its lists and grouping on
-    ``(states, sources, registry, strings, language)``."""
-    module_id = build.module_at(PAGE_SOURCE)
-    body = build.module_body(module_id) if module_id else ""
-    installable, unavailable, skipped, group = (
-        _memoized(body, name)
-        for name in (
-            "_filterInstallableUpdateEntities",
-            "_filterNotInstallableUpdateEntities",
-            "_filterSkippedUpdateEntities",
-            "_groupUpdates",
-        )
-    )
-    # What a group's button installs: _updateGroup's filter of its entities.
-    pressed = _method(body, r"\.group\.entities\.filter\(")
-    if module_id is None or None in (installable, unavailable, skipped, group, pressed):
-        raise HomeAssistantError(PAGE_NOT_FOUND)
-    assert pressed
-    expr = (
-        "(__states,__sources,__registry,__strings,__language)=>{"
-        "const __name=s=>s.attributes.friendly_name||s.entity_id,"
-        "__localize=k=>__strings[k],__ids=l=>l.map(e=>e.entity_id),"
-        f"__not=({unavailable});"
-        f"return{{groups:({group})(({installable})(__states,__name),__sources,"
-        "__localize,__registry,__language).map(g=>({key:g.key,title:g.title,"
-        "show_update_button:g.showUpdateButton,entity_ids:__ids(g.entities),"
-        f"button_installs:__ids(g.entities.filter({pressed[1]}))}})),"
-        "not_installable:__ids(__not(__states,__name,false)),"
-        "not_installable_with_skipped:__ids(__not(__states,__name,true)),"
-        f"skipped:__ids(({skipped})(__states,__name,true))}}}}"
-    )
-    return module_id, expr
-
-
-def _check(
-    build: FrontendBuild, states: list[Any], strings: dict[str, str]
-) -> dict[str, Any]:
-    """Which entities "Check for updates" asks to update, the seconds it waits
-    afterwards, and the alert it shows when it asks none
-    (``checkForEntityUpdates``)."""
-    module_id = build.module_at(DATA_SOURCE)
-    name = module_id and build.export_where(module_id, lambda d: '"update_entity"' in d)
-    if not module_id or not name:
-        raise HomeAssistantError(PAGE_NOT_FOUND)
-    code = build.export_definitions(module_id)[name]
-    wait = _WAIT_RE.search(code)
-    alert = _ALERT_RE.search(code)
-    # Every filter it applies before the call, run on the update states.
-    filters = []
-    for start in re.finditer(r"\.filter(\()", code[: code.index('"update_entity"')]):
-        end = _balanced_end(code, start.end() - 1)
-        if end < 0:
-            raise HomeAssistantError(PAGE_NOT_FOUND)
-        filters.append(code[start.end() : end - 1])
-    if not wait or not filters or not alert:
-        raise HomeAssistantError(PAGE_NOT_FOUND)
-    asked = "".join(f".filter({arrow})" for arrow in filters)
-    asks = build.run_expression(
-        module_id, f"__states=>__states{asked}.map(e=>e.entity_id)", states
-    )
-    key = build.run_expression(module_id, f"{alert.group(2)}=>{alert.group(1)}", states)
-    return {
-        "check_asks": asks,
-        "check_alert": None
-        if asks
-        else {
-            "title": strings.get(f"{_PAGE_STRINGS}{key}.title"),
-            "text": strings.get(f"{_PAGE_STRINGS}{key}.description"),
-        },
-        "check_wait": float(wait.group(1)) / 1000,
-    }
+_UPDATES_JS = r"""
+function __cards() {
+  return __all(__page.shadowRoot, 'ha-card').map(function (card) {
+    var list = __within(card, 'ha-config-updates');
+    if (!list) return null;
+    return { title: card.querySelector('.title').textContent.trim(),
+      ids: list.updateEntities.map(function (entity) { return entity.entity_id; }),
+      button: __within(card, 'ha-button') };
+  }).filter(Boolean);
+}
+function __pageLists() {
+  var lists = { groups: [], skipped: [], not_installable: [] };
+  __cards().forEach(function (card) {
+    // Below its groups the page lists these two, by a title with their count.
+    var other = ['skipped', 'not_installable'].filter(function (name) {
+      return card.title === __localize('ui.panel.config.updates.title_' + name, { count: card.ids.length });
+    })[0];
+    if (other) lists[other] = card.ids;
+    // Home Assistant's own group has no button, and so no key to press it by.
+    else lists.groups.push({ key: card.button ? card.button.group.key : card.title,
+      title: card.title, show_update_button: !!card.button, entity_ids: card.ids });
+  });
+  return lists;
+}
+function __installAll() {
+  __acting();
+  return __cards().filter(function (card) { return card.button; }).map(function (card) {
+    __called = [];
+    __click(card.button);
+    return { key: card.button.group.key,
+      installs: __called.length ? __called[0].data.entity_id : [] };
+  });
+}
+function __showSkipped() {
+  __within(__page.shadowRoot, 'ha-dropdown').dispatchEvent(new CustomEvent('wa-select',
+    { detail: { item: { value: 'show_skipped' } } }));
+}
+// The page's timers, held until they are run one by one, the shortest first.
+var __held = [], __setTimeout = null;
+function __check() {
+  __acting();
+  __called = []; __dialogs = []; __held = []; __setTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = function (run, delay) { __held.push({ run: run, delay: delay || 0 }); return __held.length; };
+  __click(__page.shadowRoot.querySelector('[slot="toolbar-icon"] > ha-icon-button'));
+}
+function __checkStep() {
+  if (__subscribed && __held.length) {
+    __held.sort(function (a, b) { return a.delay - b.delay; });
+    var next = __held.shift();
+    next.run();
+    return { delay: next.delay };
+  }
+  globalThis.setTimeout = __setTimeout;
+  var alert = __dialogs.length ? __dialogs[0].dialogParams : null;
+  return { delay: null, asks: __called.length ? __called[0].data.entity_id : [],
+    alert: alert ? { title: alert.title, text: alert.text } : null };
+}
+function __switchBackup(on) {
+  __acting();
+  var toggle = __within(__page.shadowRoot, 'ha-switch');
+  if (!toggle) return;
+  toggle.checked = on;
+  toggle.dispatchEvent(new Event('change'));
+}
+function __install() {
+  __acting();
+  var found = null;
+  __all(__page.shadowRoot, 'ha-button').forEach(function (button) {
+    __called = [];
+    __click(button);
+    __called.forEach(function (call) {
+      if (call.service === 'install') found = { sends: call.data,
+        button_disabled: !!(button.disabled || button.loading) };
+    });
+  });
+  return found;
+}
+"""
 
 
-def _toggle_expression(build: FrontendBuild) -> tuple[str, str]:
-    """The backup toggle's module and an expression giving ``createBackup``
-    for each state, with the toggle as it loads (choice ``null``) or switched
-    on or off (choice ``true`` or ``false``)."""
-    module_id = build.module_at(TOGGLE_SOURCE)
-    body = build.module_body(module_id) if module_id else ""
-    value = _method(body, r"get createBackup\(\)\{")
-    load = _method(body, r"async _fetchUpdateBackupConfig\(([\w$]+)\)\{")
-    kinds = _method(body, r"(?<!this\.)_isHaOrOsUpdate\(([\w$]+)\)\{")
-    kind = _TYPE_RE.search(body)
-    if module_id is None or None in (value, load, kinds, kind):
-        raise HomeAssistantError(DIALOG_NOT_FOUND)
-    assert value and load and kinds and kind
-    # The element awaits Core's backup-before-update settings; here they are an
-    # argument. Its own catch logs an error and loads "no backup": here that
-    # error ends the read, so a load that failed is not read as a setting
-    # that is off.
-    loading, reads = _SETTING_RE.subn("__read()", load[1])
-    if reads != 1 or "await" in loading:
-        raise HomeAssistantError(DIALOG_NOT_FOUND)
-    expr = (
-        "(__states,__sources,__components,__settings,__choice)=>{"
-        "const console={error(e){throw e}},__read=()=>__settings;"
-        "return __states.map(__state=>{"
-        "const __el={stateObj:__state,_entitySources:__sources,"
-        "_config:{components:__components},_createBackup:false,"
-        f"_isHaOrOsUpdate({kinds[0]}){{{kinds[1]}}}}};"
-        f"if(__choice===null)(function({load[0]}){{{loading}}})"
-        f".call(__el,{kind.group(1)}(__state,__sources));"
-        "else __el._createBackup=__choice;"
-        f"return(function(){{{value[1]}}}).call(__el)}})}}"
-    )
-    return module_id, expr
-
-
-def _sent_expression(build: FrontendBuild) -> tuple[str, str]:
-    """The dialog module and an expression giving what its install sends for
-    each state, given the toggle's ``createBackup`` for it."""
-    module_id = build.module_at(DIALOG_SOURCE)
-    body = build.module_body(module_id) if module_id else ""
-    install = _method(body, r"async _handleInstall\(\)\{")
-    built, end, _ = install[1].partition(_SENT_END) if install else ("", "", "")
-    data = _SENT_RE.search(built)
-    if module_id is None or not end or data is None:
-        raise HomeAssistantError(DIALOG_NOT_FOUND)
-    expr = (
-        "(__states,__toggles)=>__states.map((__state,__i)=>"
-        f"(function(){{{built}0;return {data.group(1)}}})"
-        ".call({stateObj:__state,_backupElement:{createBackup:__toggles[__i]}}))"
-    )
-    return module_id, expr
-
-
-def _button_disabled(build: FrontendBuild, states: list[Any]) -> list[bool]:
-    """``updateButtonIsDisabled`` for each state."""
-    module_id = build.module_at(DATA_SOURCE)
-    name = module_id and build.export_where(
-        module_id, lambda d: '"off"===' in d and "{" not in d
-    )
-    if not name:
-        raise HomeAssistantError(DIALOG_NOT_FOUND)
-    return [bool(build.run_export(str(module_id), name, state)) for state in states]
-
-
-@lru_cache(maxsize=4)
-def _page_strings(static: Path, language: str) -> dict[str, str]:
-    """The frontend's own texts of the page in ``language`` (English when the
-    build has none), by their keys."""
-    folder = static / "translations" / "config"
-    for code in (language, "en"):
-        files = [
-            path
-            for path in folder.glob(f"{code}-*.json")
-            if re.fullmatch(rf"{re.escape(code)}-[0-9a-f]+\.json", path.name)
-        ]
-        if files:
-            return _flat(json.loads(files[0].read_text(encoding="utf-8")))
-    return {}
-
-
-def _flat(node: Any, prefix: str = "") -> dict[str, str]:
-    if isinstance(node, str):
-        return {prefix: node} if prefix.startswith(_PAGE_STRINGS) else {}
-    out: dict[str, str] = {}
-    if isinstance(node, dict):
-        for key, value in node.items():
-            path = f"{prefix}.{key}" if prefix else key
-            if _PAGE_STRINGS.startswith(path) or path.startswith(_PAGE_STRINGS):
-                out.update(_flat(value, path))
-    return out
-
-
-def _frontend_inputs(hass: HomeAssistant, states: list[State]) -> dict[str, Any]:
-    """The update states, their entity sources and registry rows as the
-    frontend holds them."""
+def _shown(hass: HomeAssistant, states: list[State]) -> dict[str, Any]:
     ids = {state.entity_id for state in states}
-    registry = er.async_get(hass)
     return {
-        "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
-        "sources": {
-            entity_id: {"domain": info["domain"]}
-            for entity_id, info in entity_sources(hass).items()
-            if entity_id in ids
-        },
-        "registry": {
-            entity_id: {"platform": entry.platform}
-            for entity_id in ids
-            if (entry := registry.async_get(entity_id)) is not None
-        },
+        **frontend_sources(hass, ids),
+        "config": hass.config.as_dict(),
+        "language": hass.config.language,
     }
 
 
-def _page(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
-    module_id, expr = _page_expression(build)
+class _UpdatesPage(HostedPage):
+    """The Updates page, kept between reads."""
+
+    def __init__(self, build: FrontendBuild, source: str | None = None) -> None:
+        super().__init__(build, source or PAGE_SOURCE)
+        try:
+            self.load(_UPDATES_JS)
+        except BaseException:
+            self.close()
+            raise
+
+
+class _UpdateDialog(_UpdatesPage):
+    """An update's dialog, kept between reads."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, DIALOG_SOURCE)
+
+
+def _use[P: HostedPage, T](
+    build: FrontendBuild, page: type[P], run: Callable[[P], T]
+) -> T:
+    return kept_page(build, page).use(time.monotonic() + cd.CARD_WORK_SECONDS, run)
+
+
+def _refused(page: HostedPage) -> None:
+    """The error of what the page asked and got no answer to: it goes on without
+    one, such as with its backup toggle off."""
+    if refused := page.call("__refusals"):
+        raise ValueError("; ".join(refused))
+
+
+def _page(
+    build: FrontendBuild,
+    answers: CoreAnswers,
+    shown: dict[str, Any],
+    titles: dict[str, str],
+) -> dict[str, Any]:
     # The build's static files sit beside its modules, as card_page reads them.
-    strings = _page_strings(build._dir.parent / "static", data["language"])
-    page: dict[str, Any] = build.run_expression(
-        module_id,
-        expr,
-        data["states"],
-        data["sources"],
-        data["registry"],
-        {**strings, **data["titles"]},
-        data["language"],
-    )
-    page.update(_check(build, list(data["states"].values()), strings))
-    return page
+    texts = frontend_strings(build.root, shown["language"], "config")
+    strings = {k: v for k, v in texts.items() if k.startswith(_PAGE_STRINGS)}
+
+    def read(page: _UpdatesPage) -> dict[str, Any]:
+        page.show("ha-config-section-updates", shown, answers, {**strings, **titles})
+        # The page lists the updates without what Core refuses it, such as
+        # Supervisor's info, as in a browser; not without a list it shows.
+        refused: list[str] = page.call("__refusals")
+        if page.call("__listRefusals"):
+            raise ValueError("; ".join(refused))
+        lists = page.call("__pageLists")
+        installs = {row["key"]: row["installs"] for row in page.call("__installAll")}
+        page.settle()
+        page.call("__showSkipped")
+        page.settle()
+        with_skipped = page.call("__pageLists")
+        page.call("__check")
+        page.settle()
+        waited = 0.0
+        while (step := page.call("__checkStep"))["delay"] is not None:
+            waited = step["delay"] / 1000
+            page.settle()
+        return {
+            "groups": [
+                {
+                    **group,
+                    "button_installs": installs.get(group["key"], group["entity_ids"]),
+                }
+                for group in lists["groups"]
+            ],
+            "not_installable": lists["not_installable"],
+            "not_installable_with_skipped": with_skipped["not_installable"],
+            "refused": refused,
+            "skipped": with_skipped["skipped"],
+            "check_asks": step["asks"],
+            "check_alert": step["alert"],
+            "check_wait": waited,
+        }
+
+    return _use(build, _UpdatesPage, read)
 
 
-async def updates_page(hass: HomeAssistant, states: list[State]) -> dict[str, Any]:
+async def updates_page(
+    hass: HomeAssistant, context: Context, states: list[State]
+) -> dict[str, Any]:
     """The page's groups of installable updates with what each group's button
-    installs, its not-installable and skipped lists, and what its check asks
-    and waits for."""
-    data = _frontend_inputs(hass, states)
-    domains = {
-        *(source["domain"] for source in data["sources"].values()),
-        *(row["platform"] for row in data["registry"].values()),
+    installs (all of a group without one), its not-installable and skipped
+    lists, and what its check asks and waits for."""
+    shown = _shown(hass, states)
+    domains = {row["platform"] for row in shown["entities"].values()} | {
+        source["domain"]
+        for entity_id, source in entity_sources(hass).items()
+        if entity_id in shown["states"]
     }
-    language = hass.config.language
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
-        titles = await async_get_translations(hass, language, "title", domains)
-        data.update(titles=titles, language=language)
+        titles = await async_get_translations(hass, shown["language"], "title", domains)
+        answers = await core_answers(hass, context)
         try:
-            return await hass.async_add_executor_job(_page, build, data)
+            return await hass.async_add_executor_job(
+                _page, build, answers, shown, titles
+            )
         except ValueError as err:
-            raise HomeAssistantError(str(err) or PAGE_NOT_FOUND) from err
+            raise HomeAssistantError(str(err)) from err
+        finally:
+            answers.close()
 
 
-def _installs(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
-    states = list(data["states"].values())
-    toggle_module, toggle = _toggle_expression(build)
-    sent_module, sent = _sent_expression(build)
-    toggles = build.run_expression(
-        toggle_module,
-        toggle,
-        states,
-        data["sources"],
-        data["components"],
-        data["settings"],
-        data["backup"],
-    )
-    requests = build.run_expression(sent_module, sent, states, toggles)
-    disabled = _button_disabled(build, states)
-    return {
-        state["entity_id"]: {
-            "button_disabled": off,
-            "sends": {k: v for k, v in request.items() if k != "entity_id"},
-        }
-        for state, request, off in zip(states, requests, disabled, strict=True)
-    }
+def _installs(
+    build: FrontendBuild,
+    answers: CoreAnswers,
+    shown: dict[str, Any],
+    backup: bool | None,
+) -> dict[str, Any]:
+    def read(page: _UpdateDialog) -> dict[str, Any]:
+        installs = {}
+        for entity_id, state in shown["states"].items():
+            page.show("more-info-update", shown, answers, stateObj=state)
+            _refused(page)
+            if backup is not None:
+                page.call("__switchBackup", backup)
+                page.settle()
+            # The dialog has no install button for an update it cannot install.
+            found = page.call("__install") or {"sends": {}, "button_disabled": True}
+            found["sends"].pop("entity_id", None)
+            installs[entity_id] = found
+        return installs
+
+    return _use(build, _UpdateDialog, read)
 
 
 async def _update_installs(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """What the update dialog's install sends for each entity, with its backup
     toggle as it loads or as ``backup`` switches it, and whether its install
     button is disabled."""
-    from homeassistant.components.hassio.config_entry import async_get_update_options
     from homeassistant.components.update import DOMAIN
 
     wanted = set(msg["entity_ids"])
     states = [s for s in hass.states.async_all(DOMAIN) if s.entity_id in wanted]
-    data = _frontend_inputs(hass, states)
-    data["components"] = sorted(hass.config.components)
-    data["settings"] = async_get_update_options(hass)
-    data["backup"] = msg.get("backup")
+    shown = _shown(hass, states)
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
+        answers = await core_answers(hass, msg["ha_mcp_context"])
         try:
-            installs = await hass.async_add_executor_job(_installs, build, data)
+            installs = await hass.async_add_executor_job(
+                _installs, build, answers, shown, msg.get("backup")
+            )
         except ValueError as err:
-            raise HomeAssistantError(str(err) or DIALOG_NOT_FOUND) from err
+            raise HomeAssistantError(str(err)) from err
+        finally:
+            answers.close()
     return {"installs": installs}
 
 

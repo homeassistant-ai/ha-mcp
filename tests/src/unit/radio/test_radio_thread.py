@@ -219,15 +219,13 @@ async def test_the_listing_names_each_integrations_entry(
         "otbr": [(otbr_entry_id, "loaded")],
     }
     assert out["commands"] == {}
-    assert [w.split(":")[0] for w in out["warnings"]] == [
-        "thread commands not listed",
-        "otbr commands not listed",
-    ]
+    (warning,) = out["warnings"]
+    assert "WebSocket commands is unavailable" in warning
 
 
 async def _thread_network(hass: HomeAssistant, client: HomeAssistantClient) -> Any:
     assert await async_setup_component(hass, "system_health", {})
-    result = await SystemTools(client).ha_get_system_health(include="thread_network")
+    result = await SystemTools(client).ha_get_system_health(include=["thread_network"])
     return result["thread_network"]
 
 

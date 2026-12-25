@@ -184,7 +184,7 @@ async def restart_home_assistant(
                     "This is a safety measure to prevent accidental restarts."
                 ),
                 suggestions=[
-                    'Pre-check config via ha_get_system_health(include="config_check")',
+                    'Pre-check config via ha_get_system_health(include=["config_check"])',
                     "Call ha_restart(confirm=True) to proceed with restart",
                     "Consider using ha_reload_core() for config-only changes",
                 ],

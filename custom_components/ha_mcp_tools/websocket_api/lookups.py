@@ -16,7 +16,6 @@ from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
 from homeassistant.components.search import ItemType
 from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -36,7 +35,6 @@ from .registry import (
     _reg_entity,
     _RegistryView,
     _resolve_registries,
-    _substrate_unavailable,
 )
 
 # All ws_* modules log through the websocket_api logger, so one logger
@@ -404,21 +402,13 @@ def _do_registry_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str
       ``async_get_entity_id`` lookup for each (``{entities: [...], missing:
       [...]}``, ``missing`` holding the unique_ids Core has no entity for).
 
-    Pure O(n)/O(id) in-memory registry reads. Exactly one target is meaningful —
-    the schema rejects two being present; none present (or only an empty-string
-    ``config_entry_id``, an empty list, or ``config_entry_ids`` holding only
-    empty strings — no usable target) raises ``HomeAssistantError`` (see
-    :func:`_registry_lookup_missing_target`) rather than silently returning an
-    empty result the caller could mistake for "no matches".
+    Pure O(n)/O(id) in-memory registry reads. The schema takes one target at
+    most; without one the result is empty.
     """
     config_entry_id = params.get("config_entry_id")
     entity_ids = params.get("entity_ids") or []
     unique_ids = params.get("unique_ids") or []
     config_entry_ids = frozenset(i for i in params.get("config_entry_ids") or () if i)
-    if unique_ids and not params.get("platform"):
-        raise _registry_lookup_missing_target()
-    if not (config_entry_id or entity_ids or unique_ids or config_entry_ids):
-        raise _registry_lookup_missing_target()
 
     if unique_ids:
         registry = er.async_get(hass)
@@ -458,25 +448,6 @@ def _rows_or_missing(keys: list[str], entry_of: Callable[[str], Any]) -> dict[st
     return {"entities": found, "missing": missing}
 
 
-def _registry_lookup_missing_target() -> Exception:
-    """Build a ``HomeAssistantError`` for a target-less ``registry_lookup`` request.
-
-    Raised so a request with no usable target — none of ``entity_ids``,
-    ``config_entry_id``, ``config_entry_ids`` and ``unique_ids`` (with its
-    ``domain`` and ``platform``), or only an empty ``config_entry_id``, an
-    empty list, or ``config_entry_ids`` of empty strings — fails instead of
-    returning ``{entities: [], missing: []}``, a shape indistinguishable from a
-    genuine "nothing matched" result. (This is a deliberate divergence from
-    ``config_entries``, whose empty-string ``entry_id`` is an authoritative empty
-    result mirroring ``async_get_entry("")`` — a different, intentional semantic.)
-    """
-    err: Exception = HomeAssistantError(
-        "ha_mcp_tools/registry_lookup requires a non-empty entity_ids, "
-        "config_entry_id, config_entry_ids, or unique_ids with domain and platform"
-    )
-    return err
-
-
 # =============================================================================
 # ha_mcp_tools/entity_lookup
 # =============================================================================
@@ -499,10 +470,7 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
     their wire strings. In-process, so the read is authoritative immediately (no
     registry-write settle retry).
 
-    An entity registry that could not be read RAISES ``HomeAssistantError`` rather
-    than returning ``{matches: []}`` — a well-formed empty the server can't
-    tell from a genuine "no entry with that unique_id". A present-but-empty registry
-    still returns ``{matches: []}`` (correct: no match).
+    No match returns ``{matches: []}``.
     """
     unique_id = params.get("unique_id")
     domain = params.get("domain")
@@ -511,8 +479,6 @@ def _do_entity_lookup(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, 
         # As Core's scene config view looks a scene up by its key.
         platform = HA_DOMAIN if domain == SCENE_DOMAIN else domain
     view = _resolve_registries(hass)
-    if view.entity is None:
-        raise _substrate_unavailable("entity registry")
     components = hass.data.get(DATA_INSTANCES, {})
     matches: list[dict[str, Any]] = []
     for entry in _all_entity_entries(view):
@@ -646,7 +612,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="registry_lookup",
         schema={
-            # One target; the handler also rejects a request with none.
+            # One target; ``unique_ids`` goes with ``domain`` and ``platform``.
             vol.Exclusive("entity_ids", "target"): [str],
             vol.Exclusive("config_entry_id", "target"): str,
             vol.Exclusive("config_entry_ids", "target"): [str],

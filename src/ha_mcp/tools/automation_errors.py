@@ -235,9 +235,9 @@ def _misplaced_key_suggestions(
         return []
     refused = {rejected_key(core_text)}
     refused |= {e["path"][0] for e in errors if isinstance(e, dict) and e.get("path")}
-    hints = []
+    suggestions = []
     if "sequence" in refused and not {"actions", "action"} & config.keys():
-        hints += [
+        suggestions += [
             "Did you mean ha_config_set_script? Scripts use 'sequence' directly.",
             "For an automation, use 'triggers' and 'actions' instead of 'sequence'.",
         ]
@@ -246,8 +246,8 @@ def _misplaced_key_suggestions(
             "Remove 'enabled' from config and pass enabled=True or False to "
             "ha_config_set_automation; enabled=None leaves the current state"
         )
-        hints += [remove]
-    return hints
+        suggestions += [remove]
+    return suggestions
 
 
 async def raise_core_rejection(

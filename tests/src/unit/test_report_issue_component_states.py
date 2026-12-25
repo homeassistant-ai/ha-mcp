@@ -54,7 +54,7 @@ async def test_an_outdated_component_is_named_and_the_log_still_comes(
 
     report = await report_issue(component_core_client)
 
-    assert "outdated" in _component_warning(report)
+    assert "must be the same version" in _component_warning(report)
     assert "THE_ERROR" in report["core_error_log"]
 
 

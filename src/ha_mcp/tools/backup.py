@@ -88,7 +88,7 @@ def register_backup_tools(
 
 | scope | action | What it does |
 |---|---|---|
-| `snapshot` | `create` | Without any `include_*`: a full Home Assistant backup, made as Home Assistant's own automatic backup (its contents and locations, Home Assistant Cloud included) and counted by its retention like a scheduled backup; with no automatic-backup locations configured, a manual backup on the default location with the contents of the automatic-backup settings. Either way it holds the apps those settings select: Home Assistant's backup setup selects every app, but settings that select none give a full backup with no apps (on a Supervisor install the configuration, usually its database, the `ssl` folder and any folders the settings select). The result's `addons` lists the apps it holds, and on a Supervisor install its `note` says when there are none. With any `include_*`: a custom backup of just those parts (e.g. one app; on Supervisor installs Home Assistant's configuration brings the `ssl` folder along) on the default location. `locations` stores either kind on the locations it names instead, as a manual backup. Needs the default backup password. Can take a while on a large instance; progress heartbeats are sent while waiting. |
+| `snapshot` | `create` | Without any `include_*`: a full Home Assistant backup, made as Home Assistant's own automatic backup (its contents and locations, Home Assistant Cloud included) and counted by its retention like a scheduled backup; with no automatic-backup locations configured, a manual backup on the default location with the contents of the automatic-backup settings. Either way it holds the apps those settings select: Home Assistant's backup setup selects every app, but settings that select none give a full backup with no apps (on a Supervisor install the configuration, usually its database, the `ssl` folder and any folders the settings select). The result's `addons` lists the apps it holds. With any `include_*`: a custom backup of just those parts (e.g. one app; on Supervisor installs Home Assistant's configuration brings the `ssl` folder along) on the default location. `locations` stores either kind on the locations it names instead, as a manual backup. Needs the default backup password. Can take a while on a large instance; progress heartbeats are sent while waiting. |
 | `snapshot` | `list` | List full HA tarball snapshots as Home Assistant reports them (id, name, date, per-location size). Read-only — use to discover a `backup_id` or confirm a backup landed; a non-empty `agent_errors` means the list is partial. Also returns what the other actions take: the automatic-backup settings (`backup_settings`) and the backup `locations`, and on a Supervisor install the backup-before-update settings (`update_backup_settings`) and `default_backup_mount`. |
 | `snapshot` | `configure` | Change Home Assistant's backup settings: the automatic backups (`backup_settings`), and on a Supervisor install the backups before an app, Core or OS update (`update_backup_settings`) and the default location (`default_backup_mount`). Returns the changed settings as Home Assistant then holds them. When ha-mcp runs as the Home Assistant app, Supervisor blocks it from reading or changing `update_backup_settings`, so `list` then omits them with a warning. |
 | `snapshot` | `restore` | Restore from a full HA tarball. Replaces Home Assistant's configuration, when the backup holds it, plus what `restore_database` / `restore_addons` / `restore_folders` select; other apps and folders stay as they are. Home Assistant makes no backup before a restore, so offer the user one first (`create`). **Restarts HA**, unless it restores only apps and folders. Last-resort recovery. |
@@ -238,6 +238,14 @@ backups a lower number no longer keeps.
                 default=None,
                 description="(snapshot.restore) Folders in the backup to restore, from its "
                 "`folders` in the snapshot list. Default: none. Supervisor installs only.",
+            ),
+        ] = None,
+        restore_password: Annotated[
+            str | None,
+            Field(
+                default=None,
+                description="(snapshot.restore) The backup's encryption key. Default: the "
+                "one in Home Assistant's backup settings.",
             ),
         ] = None,
         include_homeassistant: Annotated[
@@ -410,6 +418,7 @@ backups a lower number no longer keeps.
                 "restore_database": restore_database,
                 "restore_addons": restore_addons,
                 "restore_folders": restore_folders,
+                "restore_password": restore_password,
                 "parts": {
                     "include_homeassistant": include_homeassistant,
                     "include_database": include_database,

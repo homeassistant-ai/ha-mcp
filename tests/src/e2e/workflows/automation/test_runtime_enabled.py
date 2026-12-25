@@ -87,7 +87,7 @@ async def test_config_write_disable_survives_reload(mcp_client, cleanup_tracker)
         },
     )
     assert updated["enabled_applied"] is True
-    assert not any("automation reload" in w for w in updated.get("warnings", []))
+    assert "reload_error" not in updated
     assert await _state(mcp, entity_id) == "off"
 
 
@@ -167,7 +167,7 @@ async def test_run_actions_standalone_and_after_write(mcp_client, cleanup_tracke
         },
     )
     assert updated["actions_triggered"] is True
-    assert not any("automation reload" in w for w in updated.get("warnings", []))
+    assert "reload_error" not in updated
     await _last_triggered_after(mcp_client, entity_id, first)
 
 

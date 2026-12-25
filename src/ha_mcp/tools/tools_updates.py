@@ -23,6 +23,7 @@ from .component_advice import raise_component_unusable
 from .component_api import get_component_caps
 from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .core_release_analysis import core_release_analysis
+from .frontend_text import entity_unavailable_error
 from .helpers import (
     exception_to_structured_error,
     extract_structured_error_reason,
@@ -123,13 +124,16 @@ def _server_restart_warning(row: dict[str, Any]) -> str:
     )
 
 
-def _dialog_sends(dialog: dict[str, Any]) -> dict[str, Any]:
+def _dialog_sends(dialog: dict[str, Any], backup: bool | None) -> dict[str, Any]:
     """What the frontend's update dialog sends for an install. A dialog whose
     install button is disabled cannot send the install, so its version is
-    left out and Core answers."""
+    left out and Core answers. One that shows no button has no backup toggle
+    to set either: the backup the caller asked for is sent as asked."""
     data = dict(dialog["sends"])
     if dialog["button_disabled"]:
         data.pop("version", None)
+        if backup:
+            data.setdefault("backup", True)
     return data
 
 
@@ -254,6 +258,8 @@ class UpdateTools:
         else:
             result = page_listing(rows, page, include_skipped)
             available = available_ids(page)
+            # What Core refused the page, which lists the updates without it.
+            warnings += page.get("refused") or []
         await self._mark_server_app(rows, warnings, available)
         if any(supervisor_kind(row) for row in rows):
             try:
@@ -418,7 +424,7 @@ class UpdateTools:
             if dialogs is None:
                 sends[entity_id] = _sends_without_component(backup)
             elif entity_id in dialogs:
-                sends[entity_id] = _dialog_sends(dialogs[entity_id])
+                sends[entity_id] = _dialog_sends(dialogs[entity_id], backup)
         return sends
 
     async def _send_update_call(
@@ -474,28 +480,19 @@ class UpdateTools:
                 results.extend(_resolve_targets([], [row["entity_id"]])[1])
                 continue
             if now["state"] == "unavailable":
-                # Core's service skips an unavailable entity (its device is
-                # offline, or its integration is not loaded) and answers
-                # success.
-                why = (
-                    "restored: its integration is not loaded"
+                unread: list[str] = []
+                skipped = await entity_unavailable_error(
+                    self._client,
+                    row["entity_id"],
+                    now["state"],
+                    "Its integration may not be loaded: check it under Settings > "
+                    "Devices & services"
                     if now.get("restored")
-                    else "unavailable"
+                    else "Check its device and its integration under "
+                    "Settings > Devices & services",
+                    unread=unread,
                 )
-                results.append(
-                    create_error_response(
-                        ErrorCode.ENTITY_UNAVAILABLE,
-                        f"{row['entity_id']} is {why}, so Home Assistant would "
-                        "skip it without acting.",
-                        context=item,
-                        suggestions=[
-                            (
-                                "Check its device and its integration under "
-                                "Settings > Devices & services"
-                            )
-                        ],
-                    )
-                )
+                results.append({**skipped, "warnings": unread} if unread else skipped)
                 continue
             # Core refuses a version on the actions that take none.
             data: dict[str, Any] = {} if version is None else {"version": version}
@@ -543,7 +540,12 @@ class UpdateTools:
             try:
                 await self._send_update_call(action, {}, {})
             except HomeAssistantCommandError as refusal:
-                raise_core_refusal(f"update.{action}", refusal)
+                named = "entity_ids or groups" if action == "install" else "entity_ids"
+                hint = [f"HA-MCP hint: pass {named}."]
+                unnamed = refusal.code == "invalid_format"
+                raise_core_refusal(
+                    f"update.{action}", refusal, suggestions=hint if unnamed else None
+                )
         warnings: list[str] = []
         results: list[dict[str, Any]] = []
         by_button: set[str] = set()
@@ -586,8 +588,8 @@ class UpdateTools:
             unconfirmed := _unconfirmed_installs(call_results, targets)
         ):
             response["note"] = (
-                "Confirm with ha_manage_updates(action='get') that "
-                "installed_version reaches the version asked for: "
+                "Check with ha_manage_updates(action='get') that "
+                "installed_version reached the version asked for: "
                 f"{', '.join(unconfirmed)}."
             )
         if warnings:

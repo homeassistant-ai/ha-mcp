@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
 
 from . import _normalize_extra_dir
 from . import const as c
@@ -66,26 +67,20 @@ class TransferRefused(ValueError):
         self.code = code
 
 
-def _port(value: Any) -> int:
-    if type(value) is not int or not 1 <= value <= 65535:
-        raise vol.Invalid("invalid port")
-    return value
-
-
 def _external_url(value: str) -> str:
     # Configure stores any single-line text here, stripped of surrounding
     # whitespace and a trailing slash; accept every value it can save.
     if value != value.strip().rstrip("/") or any(
         ord(ch) < 32 or ord(ch) == 127 for ch in value
     ):
-        raise vol.Invalid("invalid external URL")
+        raise ValueError
     return value
 
 
 def _callbacks(values: list[str]) -> list[str]:
     entries, rejected = normalize_allowlist(values)
     if rejected or len(entries) > MAX_OAUTH_CALLBACKS:
-        raise vol.Invalid("invalid OAuth callbacks")
+        raise ValueError
     return entries
 
 
@@ -93,7 +88,7 @@ def _path_value(value: str) -> str:
     # What Configure saves: any path, "/" included, without a query, fragment,
     # percent escape or whitespace. Keep the operator's exact URL.
     if not value or any(ch in "?#%" or ch.isspace() or ord(ch) < 32 for ch in value):
-        raise vol.Invalid("invalid connection path")
+        raise ValueError
     return value
 
 
@@ -113,7 +108,7 @@ SERVER_DATA = {
 }
 
 SERVER_OPTIONS = {
-    c.OPT_SERVER_PORT: _port,
+    c.OPT_SERVER_PORT: cv.port,
     c.OPT_BIND_HOST: vol.In([c.BIND_HOST_ALL, c.BIND_HOST_LOOPBACK]),
     c.OPT_ENABLE_WEBHOOK: bool,
     c.OPT_WEBHOOK_AUTH: vol.In(

@@ -395,9 +395,7 @@ async def test_post_write_without_a_registry_entry_skips_the_steps(
     assert clock.now == pytest.approx(0.4 + 0.7 if wait else 0.4)
     assert result["activated"] is False
     (warning,) = result["warnings"]
-    assert "showed no entity" in warning
-    assert "activate" in warning and ("wait" in warning) is wait
-    assert "category" not in warning
+    assert warning.startswith("Your new scene was saved, but waiting for it to set up")
 
 
 async def test_post_write_without_steps_looks_nothing_up(
@@ -440,7 +438,7 @@ async def test_budget_on_the_real_clock_ends_in_no_entity(
     assert entity_id is None
     assert cancelled.is_set() is stalls
     (warning,) = result["warnings"]
-    assert "showed no entity" in warning
+    assert "has timed out" in warning
 
 
 async def test_a_wait_adds_the_state_waits_budget_to_a_stalled_lookup(
@@ -475,7 +473,7 @@ async def test_a_wait_adds_the_state_waits_budget_to_a_stalled_lookup(
     assert cancelled.is_set()
     assert entity_id is None
     (warning,) = result["warnings"]
-    assert "showed no entity" in warning
+    assert "has timed out" in warning
 
 
 async def test_cancellation_propagates(
@@ -517,7 +515,6 @@ async def test_registry_rejection_names_the_cause_without_retry(
     assert entity_id is None
     assert clock.sleeps == []
     (warning,) = result["warnings"]
-    assert "read for scene 'storage_key' failed" in warning
     assert "Unknown command" in warning
 
 

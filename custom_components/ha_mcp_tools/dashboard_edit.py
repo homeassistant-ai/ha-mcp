@@ -12,15 +12,15 @@ import asyncio
 import hashlib
 import json
 import logging
-import re
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
 
 from .card_definitions import async_card_warnings, async_frontend_build
 from .dashboard_patch import apply_dashboard_patch
-from .statistics_issues import _LIT_TAG_RE, _method
+from .frontend_build import unreadable
+from .frontend_text import frontend_strings
+from .page_host import HostedPage, nothing_asked
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -130,45 +130,25 @@ def _prepare_edit(
     return candidate, fallback, current_hash, previous_config_size
 
 
-# The frontend's "Take control" dialog, rendered for a dashboard kept in
-# storage. LIT, its import of lit, is a template tag that joins the markup and
-# the strings localize looks up.
 _TAKE_CONTROL_DIALOG = "src/panels/lovelace/editor/hui-dialog-save-config.ts"
-_RENDER = (
-    "(strings)=>{const tag=(parts,...values)=>parts.reduce((out,part,i)=>"
-    "out+(typeof values[i-1]==='string'?values[i-1]:'')+part);"
-    "const self={hass:{config:{version:''},localize:(key)=>strings[key]??''},"
-    "_params:{mode:'storage'}};"
-    "return ((LIT)=>(function()METHOD).call(self))"
-    "(new Proxy({},{get:()=>tag}))}"
-)
-_PARAGRAPH_RE = re.compile(r"<p>(.*?)</p>", re.DOTALL)
 
 
-def _lovelace_strings(root: Path, language: str) -> dict[str, str]:
-    """The installed frontend's dashboard strings, ``language`` over English."""
-    strings: dict[str, str] = {}
-    folder = root / "static" / "translations" / "lovelace"
-    for lang in dict.fromkeys(("en", language)):
-        for path in folder.glob(f"{lang}-*.json"):
-            if re.fullmatch(re.escape(lang) + r"-[0-9a-f]+\.json", path.name):
-                strings.update(json.loads(path.read_text("utf-8")))
-    return strings
-
-
-def _take_control_notice(build: FrontendBuild, root: Path, language: str) -> str:
-    """What the dialog tells the user before a dashboard Home Assistant
-    maintains is replaced by a config of theirs."""
-    module = build.module_at(_TAKE_CONTROL_DIALOG)
-    render = module and _method(build.module_body(module), "render()")
-    lit = _LIT_TAG_RE.search(render or "")
-    if not module or not render or lit is None:
-        raise HomeAssistantError("The installed frontend's notice was not found")
-    code = _RENDER.replace("LIT", lit.group(1)).replace("METHOD", render)
-    shown = build.run_expression(module, code, _lovelace_strings(root, language))
-    notice = " ".join(text.strip() for text in _PARAGRAPH_RE.findall(shown)).strip()
-    if not notice:
-        raise HomeAssistantError("The installed frontend's notice was not found")
+def _take_control_notice(build: FrontendBuild, shown: dict[str, Any]) -> str:
+    """What the frontend's "Take control" dialog tells the user before a dashboard
+    Home Assistant maintains is replaced by a config of theirs."""
+    # The build's static files sit beside its modules, as card_page reads them.
+    strings = frontend_strings(build.root, shown["language"], "lovelace")
+    page = HostedPage(build, _TAKE_CONTROL_DIALOG)
+    try:
+        page.show("hui-dialog-save-config", shown, nothing_asked, strings)
+        page.call("__showAsDialog", {"mode": "storage", "lovelace": {"config": {}}})
+        page.settle()
+        texts = page.call("__dialogTexts")
+    finally:
+        page.close()
+    if not texts or not texts["text"]:
+        raise unreadable(_TAKE_CONTROL_DIALOG)
+    notice: str = texts["text"]
     return notice
 
 
@@ -176,16 +156,18 @@ async def _refusal(hass: HomeAssistant, err: _EditError) -> dict[str, Any]:
     """The failure for an edit refused before any write."""
     if err.code != "strategy_conversion":
         return _failure(err.code, str(err))
-    import hass_frontend
-
+    shown = {"config": hass.config.as_dict(), "language": hass.config.language}
     try:
-        build = await async_frontend_build(hass)
-        root, language = Path(hass_frontend.where()), hass.config.language
-        notice = await hass.async_add_executor_job(
-            _take_control_notice, build, root, language
-        )
-    except (HomeAssistantError, ValueError) as error:
-        return _failure("load_failed", str(error))
+        try:
+            build = await async_frontend_build(hass)
+        except TimeoutError:
+            return _failure(
+                "frontend_indexing", "The installed frontend is still being indexed"
+            )
+        notice = await hass.async_add_executor_job(_take_control_notice, build, shown)
+    except (HomeAssistantError, ValueError, TimeoutError) as error:
+        # Still the refusal it is, without the dialog's words for it.
+        notice = str(error) or type(error).__name__
     return _failure("strategy_conversion", notice)
 
 

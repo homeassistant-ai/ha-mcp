@@ -120,10 +120,6 @@ class CameraTools:
             )
         if response.status_code >= 400:
             message = f"Could not retrieve an image from {entity_id}: HTTP {response.status_code}."
-            if response.status_code >= 500:
-                message += (
-                    f" The {domain} entity may be offline or temporarily unavailable."
-                )
             raise_tool_error(
                 create_error_response(
                     ErrorCode.SERVICE_CALL_FAILED,
@@ -155,12 +151,17 @@ class CameraTools:
 
     @staticmethod
     def _raise_too_large(entity_id: str, limit: int, declared: int | None) -> NoReturn:
+        smaller = (
+            "Pass both width and height for a smaller image."
+            if entity_id.startswith("camera.")
+            else "Choose a smaller image."
+        )
         raise_tool_error(
             create_error_response(
                 ErrorCode.IMAGE_PAYLOAD_TOO_LARGE,
                 f"The image from {entity_id} exceeds the server's safe "
                 f"inline-image limit of {limit} bytes.",
-                suggestions=["Reduce the source resolution or choose a smaller image."],
+                suggestions=[smaller],
                 context={
                     "entity_id": entity_id,
                     "limit_bytes": limit,

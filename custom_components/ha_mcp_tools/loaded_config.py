@@ -20,7 +20,11 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from annotatedyaml import SECRET_YAML
-from homeassistant.config import AUTOMATION_CONFIG_PATH, SCRIPT_CONFIG_PATH
+from homeassistant.config import (
+    AUTOMATION_CONFIG_PATH,
+    SCRIPT_CONFIG_PATH,
+    async_hass_config_yaml,
+)
 from homeassistant.const import (
     ATTR_DOMAIN,
     ATTR_SERVICE,
@@ -29,6 +33,7 @@ from homeassistant.const import (
     SERVICE_RELOAD,
 )
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.start import async_at_started
 
 from .component_command import ComponentCommand
@@ -141,6 +146,16 @@ def _loaded(hass: HomeAssistant, entity_id: str) -> tuple[str, Any, Any]:
     return domain, entity, _written_config(entity)
 
 
+async def yaml_files(hass: HomeAssistant) -> set[str]:
+    """Every file Core's loader reads for the YAML configuration; none when it
+    cannot be loaded. For scenes, which keep no trace of their file once loaded."""
+    try:
+        config = await async_hass_config_yaml(hass)
+    except HomeAssistantError, FileNotFoundError:
+        return set()
+    return set(_files(config))
+
+
 async def _secret_values(
     hass: HomeAssistant, files: Iterable[str]
 ) -> tuple[frozenset[str], bool]:
@@ -170,8 +185,8 @@ async def _loaded_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
 async def _read_loaded_secrets(
     hass: HomeAssistant, _event: Event | None = None
 ) -> None:
-    """Read the secrets files every loaded automation and script draws on."""
-    files: set[str] = set()
+    """Read the secrets files every loaded automation, script and scene draws on."""
+    files = await yaml_files(hass)
     for domain in _STORAGE:
         component = hass.data.get(domain)
         for entity in component.entities if component is not None else ():
@@ -195,8 +210,9 @@ def async_follow_loads(hass: HomeAssistant) -> None:
         return
     hass.data[_SEEN] = set()
     async_at_started(hass, _read_loaded_secrets)
-    # Fired once an automation reload is done.
-    hass.bus.async_listen("automation_reloaded", partial(_read_loaded_secrets, hass))
+    # Fired once an automation or scene reload is done.
+    for reloaded in ("automation_reloaded", "scene_reloaded"):
+        hass.bus.async_listen(reloaded, partial(_read_loaded_secrets, hass))
     # A script reload fires nothing of its own; Core announces the call first.
     hass.bus.async_listen(
         EVENT_CALL_SERVICE,

@@ -226,8 +226,8 @@ def _raise_outcome_unknown(
             context={"helper_type": helper_type, "write_outcome_unknown": True},
             suggestions=[
                 (
-                    "Check with ha_config_list_helpers before retrying, so a create "
-                    "is not repeated"
+                    "Check with ha_config_list_helpers before retrying, so the "
+                    "change is not repeated"
                 )
             ],
         )
@@ -422,18 +422,3 @@ def raise_not_stored(
             suggestions=suggestions,
         )
     )
-
-
-def removal_reply(
-    response: dict[str, Any], entity: str | None, reason: str | None
-) -> dict[str, Any]:
-    """A removal's reply without a guessed entity, saying why it has none."""
-    if entity is None:
-        response["message"] = (
-            f"Successfully deleted {response['helper_type']}: {response['target']}."
-        )
-        response.setdefault("warnings", []).append(
-            f"{response['helper_type']} {response['target']} was deleted, but "
-            f"{reason}, so its entity is not named and the removal was not waited on."
-        )
-    return response

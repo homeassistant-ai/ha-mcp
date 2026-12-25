@@ -126,7 +126,7 @@ class TestATokenCarriesItsRead:
     async def test_a_malformed_token_is_refused(
         self, gatewayd: FakeGatewayd, in_app_client: HomeAssistantClient
     ):
-        with pytest.raises(ToolError, match="Invalid 'offset' token"):
+        with pytest.raises(ToolError, match="VALIDATION"):
             await ask(in_app_client, hours_back=2, offset="window:x")
         assert gatewayd.requests == []
 
@@ -138,14 +138,14 @@ class TestATokenOnTheWrongSource:
         self, core_client: HomeAssistantClient
     ):
         token = str(WindowToken(EPOCH, 2, "host", "s=a;i=1", 5))
-        with pytest.raises(ToolError, match="Invalid 'offset' token for source='error"):
+        with pytest.raises(ToolError, match="not a cursor token"):
             await ask(core_client, source="error_log", slug=None, offset=token)
 
     async def test_a_window_token_on_the_logbook_is_refused(
         self, core_client: HomeAssistantClient
     ):
         token = str(WindowToken(EPOCH, 2, "host", "s=a;i=1", 5))
-        with pytest.raises(ToolError, match="Invalid 'offset' token for source='logb"):
+        with pytest.raises(ToolError, match="LogbookCursor"):
             await ask(core_client, source="logbook", slug=None, offset=token)
 
     @pytest.mark.parametrize(
@@ -158,9 +158,7 @@ class TestATokenOnTheWrongSource:
         gatewayd: FakeGatewayd,
         in_app_client: HomeAssistantClient,
     ):
-        with pytest.raises(
-            ToolError, match=f"Invalid 'offset' token for source='{source}'"
-        ):
+        with pytest.raises(ToolError, match="not a window token"):
             await ask(
                 in_app_client,
                 source=source,

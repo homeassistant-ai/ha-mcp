@@ -269,8 +269,8 @@ class TestFetchTraceLogbook:
             await fetch_trace_logbook(component_core_client, unparseable)
 
         payload = json.loads(str(exc_info.value))
-        assert payload["error"]["code"] == "SERVICE_CALL_FAILED"
-        assert "Invalid start_time" in payload["error"]["message"]
+        assert payload["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+        assert "start_time" in payload["error"]["message"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("missing", ["context", "timestamp"])

@@ -49,54 +49,24 @@ class TestFallbacks:
     async def test_failed_command_is_the_error_and_keeps_the_handshake(
         self,
         component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
         fallback: bool,
     ) -> None:
         """Only ``unknown_command`` means the component lacks the command;
         dropping the cached handshake on any failure would re-probe on
         every call."""
-        # A lookup that names no automation: the component refuses it, and
-        # Core answers with an error that is not unknown_command.
+        # A Core build with neither automation validator.
+        parts = automation_config.core_parts()
+        parts.validate = parts.validate_or_raise = None
+        monkeypatch.setattr(automation_config, "core_parts", lambda: parts)
         before = await component_api.get_component_caps(component_core_client)
-        lookup = component_automation.automation_lookup(component_core_client)
+        verdict = component_automation.automation_validate(component_core_client, {})
         if fallback:
-            assert await lookup is None
+            assert await verdict is None
         else:
-            body = await rejected_call_body(lookup)
+            body = await rejected_call_body(verdict)
             assert body["component_path"] == component_automation.WS_AUTOMATION_CONFIG
         assert await component_api.get_component_caps(component_core_client) is before
-
-    @pytest.mark.legacy_component_fallback
-    async def test_reply_that_is_not_an_object_falls_back(
-        self,
-        component_core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        # A component of another release answering with a list.
-        monkeypatch.setattr(
-            automation_config, "async_automation_config", AsyncMock(return_value=["ok"])
-        )
-        assert (
-            await component_automation.automation_validate(component_core_client, {})
-            is None
-        )
-
-    @pytest.mark.legacy_component_fallback
-    async def test_lookup_without_a_found_verdict_falls_back(
-        self,
-        component_core_client: HomeAssistantClient,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Read as "not found", a reply without a boolean ``found`` would
-        refuse a write to an automation that exists."""
-        monkeypatch.setattr(
-            automation_config,
-            "async_automation_config",
-            AsyncMock(return_value={"found": "yes"}),
-        )
-        got = await component_automation.automation_lookup(
-            component_core_client, entity_id="automation.morning"
-        )
-        assert got is None
 
     @pytest.mark.legacy_component_fallback
     async def test_unavailable_falls_back_and_logs_why(

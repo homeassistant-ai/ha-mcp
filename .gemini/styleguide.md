@@ -264,7 +264,7 @@ These rules apply to the docstrings of tools the PR adds or changes, not to tool
 **Flag MEDIUM severity when a new or modified tool docstring:**
 - Does not start with an action verb (`Returns...` should be `Get...`; valid verbs: `Get`, `List`, `Search`, `Create`, `Update`, `Delete`, `Remove`, `Execute`, `Call`, `Manage`, or the tool's own verb when its name is an accepted natural-name exception, such as `Read` for `ha_read_file`)
 - Is missing entirely or is still a placeholder
-- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`)
+- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`). In any text of the server or component, a call written as `ha_name(param=...)` whose tool or parameter does not exist fails `tests/src/unit/test_tool_calls_in_texts.py`.
 - Embeds a full parameter schema instead of deferring to `ha_get_skill_guide`
 - Is a workflow-entry tool but gives no hint about the next natural tool to call
 - Multi-line docstring does not follow this structure: (1) what the tool does, (2) when NOT to use it with preferred alternatives, (3) when to use it, and (4) caveats.
@@ -400,7 +400,7 @@ This project follows [context engineering](https://www.anthropic.com/engineering
 3. **Progressive disclosure (flag if violated):**
    - Tool descriptions should be concise, NOT embed full documentation
    - Hint at documentation tools for complex schemas
-   - Error responses should guide next steps (include `suggestions` array)
+   - Error responses guide next steps where Home Assistant's own message does not (a `suggestions` array; [when and how](../docs/agents/native-core-contracts.md#decide-on-the-code-not-the-wording))
    - Return essential data only - let users request details via follow-up tools
 
 4. **When tool-side logic IS valuable:**
@@ -460,7 +460,7 @@ Read and write wrappers follow the [native Core contract guidance](../docs/agent
 Flag:
 
 - A hand-copied Core or frontend rule, field list or accepted-value set on the server side, whether or not the change touches the component. The fix reads it from Home Assistant: Core's REST or WebSocket API where that serves it, otherwise the component (Core's objects in process, or the installed frontend build for a rule only the frontend holds).
-- A migration that keeps the tool on the native path it uses today without comparing the others (Core REST vs WebSocket, Supervisor vs Core). The current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable.
+- A rework that keeps the tool on the native path it uses today without comparing the others (Core REST vs WebSocket, Supervisor vs Core). The current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable.
 - A bridge that works only while the File & YAML Tools entry is present.
 - A new no-component route, or new behaviour, an option or a refinement (more fields compared, more of what it missed named) on an existing one; such an installation gets a hint that the feature needs the component. A no-component route is code that serves only an installation without the component (the **Absent** case in [compatibility](../docs/agents/custom-component.md#compatibility)); the opt-in `legacy_component_fallback` also turns it on, unsupported and frozen, for an outdated or failing one. It never runs in the embedded server. A read or write every installation sends straight to Core, the embedded server included, is not one: do not flag a change to it for reaching installations without the component, and do not ask for it to be gated.
 - A change that breaks a no-component route without deleting it. Do not raise a finding that asks for other work on one (a fix, a test, a refinement), nor one about a case that arises only with `legacy_component_fallback` on.

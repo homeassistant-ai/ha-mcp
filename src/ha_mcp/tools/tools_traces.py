@@ -29,6 +29,7 @@ from .helpers import (
     safe_progress,
     validate_identifier_not_empty,
 )
+from .response_helpers import project_fields
 from .tool_hints import read_only_hints
 from .trace_diagnostics import _gather_diagnostics
 from .trace_logbook import TraceLogbook, fetch_trace_logbook
@@ -440,7 +441,7 @@ class TraceTools:
                 context={"entity_id": entity_id},
                 suggestions=[
                     "Verify the automation/script entity_id exists",
-                    "Check if traces are available (automation must have run recently)",
+                    "It may not have run, or its traces may no longer be stored",
                     "Ensure Home Assistant connection is working",
                 ],
             )
@@ -737,10 +738,6 @@ _TRACE_METADATA_KEYS = frozenset(
     }
 )
 
-# Keys the tool adds around Core's extended dict rather than keys of the run.
-# Core's own ``run_id``, ``domain`` and ``item_id`` stay in the run's key list.
-_TOOL_ADDED_SECTION_KEYS = _TRACE_METADATA_KEYS - {"run_id", "domain", "item_id"}
-
 
 def _format_detailed_trace(
     entity_id: str | None,
@@ -785,23 +782,9 @@ def _filter_trace_sections(result: dict[str, Any], sections: str) -> dict[str, A
     requested = _requested_sections(sections)
     if not requested:
         return result
-    # ``logbook`` is the tool's name for the fetched ``logbook_*`` fields, which
-    # Core's extended dict does not contain.
-    available = set(result)
     if "logbook_entries" in result:
-        available.add("logbook")
-    missing = sorted(requested - available)
-    if missing:
-        # The run's own keys, as Core's extended dict names them; the logbook
-        # fields are the tool's name for the requested ``logbook`` section.
-        run_keys = sorted(set(result) - _TOOL_ADDED_SECTION_KEYS)
-        if "logbook_entries" in result:
-            run_keys.append("logbook")
-        result.setdefault("warnings", []).append(
-            "Trace section(s) not in this run: "
-            + ", ".join(missing)
-            + ". This run has: "
-            + ", ".join(run_keys)
-        )
-    keep = requested | _TRACE_METADATA_KEYS
-    return {key: value for key, value in result.items() if key in keep}
+        # The tool's name for the fetched ``logbook_*`` fields, always kept.
+        requested.discard("logbook")
+    return project_fields(
+        result, sorted(requested), extra_always_keep=_TRACE_METADATA_KEYS
+    )
