@@ -1,0 +1,105 @@
+"""The native-contract check's ``frontend-internals`` rule: component code
+tied to the inside of the installed frontend is reported."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from ._native_contract_repo import TOOL
+from ._native_contract_repo import base as _base
+from ._native_contract_repo import check as _check
+from ._native_contract_repo import repo as repo
+from ._native_contract_repo import write as _write
+
+_COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "X = 'function f(page) { return page._rows(); }'\n",
+        "X = f'{a}=>{b}._rows'\n",
+        "import re\nX = re.compile(r'const a=this\\._rows')\n",
+        "def f(page):\n    return page.load('__page.shadowRoot._rows')\n",
+        "X = 'function f(page) { return page?._rows; }'\n",
+        "def f(page, root):\n    return page.load(f'{root}._rows')\n",
+        "def f(page):\n    return page.load(script='__page.shadowRoot._rows')\n",
+        "X = '__page.shadowRoot._rows'\ndef f(page):\n    return page.load(X)\n",
+        "X: str = '__page.shadowRoot._rows'\ndef f(page):\n    return page.load(X)\n",
+        (
+            "X = '__page.shadowRoot._rows'\n"
+            "def f(page):\n    return page.load(X)\n"
+            "X = 'ok'\n"
+        ),
+        (
+            "def f(page):\n"
+            "    script = '__page.shadowRoot._rows'\n"
+            "    return page.load(script)\n"
+        ),
+        "def f(build):\n    return build.module_body('1')\n",
+        "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
+        "def f(build):\n    return build.export_definitions('1')\n",
+        "def f(build):\n    return build.run_expression('1', 'e=>e')\n",
+    ],
+    ids=[
+        "script",
+        "f-string",
+        "regex",
+        "unmarked-script",
+        "optional-chaining",
+        "unmarked-f-string",
+        "keyword-script",
+        "named-script",
+        "annotated-script",
+        "script-named-again",
+        "local-script",
+        "source",
+        "snippet",
+        "definitions",
+        "expression",
+    ],
+)
+def test_code_tied_to_the_frontends_inside_is_reported(
+    repo: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """The next frontend release breaks it, and only then would anyone see."""
+    base = _base(repo, {_COMPONENT: "X = 1\n"})
+    _write(repo, {_COMPONENT: source})
+
+    assert "new frontend-internals " in _check(repo, base, capsys)
+
+
+def test_a_parameter_named_like_a_script_is_the_callers(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _base(repo, {_COMPONENT: "X = 1\n"})
+    _write(
+        repo,
+        {
+            _COMPONENT: "script = '__page.shadowRoot._rows'\n"
+            "def f(page, script):\n    return page.load(script)\n"
+        },
+    )
+
+    assert _check(repo, base, capsys) == ""
+
+
+def test_the_frontends_public_side_is_not_reported(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Public members, our own names, a docstring and the server's private
+    attributes; the rule reads only the component."""
+    base = _base(repo, {_COMPONENT: "X = 1\n", TOOL: "X = 1\n"})
+    _write(
+        repo,
+        {
+            _COMPONENT: '"""The page => this._rows is private."""\n'
+            "X = 'function f(page) { page.hass = __hass; return page.rows; }'\n"
+            "def f(self, build):\n    return self._page, build.run_export('1', 'n')\n",
+            TOOL: "def f(build):\n    return build.module_body('1')\n",
+        },
+    )
+
+    assert _check(repo, base, capsys) == ""

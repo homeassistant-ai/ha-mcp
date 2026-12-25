@@ -546,8 +546,10 @@ class _Scanner(ast.NodeVisitor):
         self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
-        # The texts this file names at its top level.
-        self.named_texts: dict[str, str] = {}
+        # Every text this file gives a name, and the parameters of the
+        # functions around the code being read: a parameter is its caller's.
+        self.named_texts: dict[str, set[str]] = {}
+        self.parameters: list[set[str]] = []
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
         self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
@@ -581,7 +583,13 @@ class _Scanner(ast.NodeVisitor):
             for name in targets
         }
         self.read.append((read, mismatches))
+        self.parameters.append(
+            set()
+            if isinstance(node, ast.ClassDef)
+            else {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)}
+        )
         self.generic_visit(node)
+        self.parameters.pop()
         self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
@@ -591,12 +599,17 @@ class _Scanner(ast.NodeVisitor):
     visit_ClassDef = _visit_definition
 
     def visit_Module(self, node: ast.Module) -> None:
-        for statement in node.body:
+        for statement in ast.walk(node):
             if isinstance(statement, ast.Assign):
-                text = _text_of(statement.value)
-                for target in statement.targets:
-                    if text is not None and isinstance(target, ast.Name):
-                        self.named_texts[target.id] = text
+                targets, value = statement.targets, statement.value
+            elif isinstance(statement, ast.AnnAssign) and statement.value:
+                targets, value = [statement.target], statement.value
+            else:
+                continue
+            text = _text_of(value)
+            for target in targets:
+                if text is not None and isinstance(target, ast.Name):
+                    self.named_texts.setdefault(target.id, set()).add(text)
         if self.results:
             self._constants(node.body)
             self.refusers = {
@@ -749,15 +762,19 @@ class _Scanner(ast.NodeVisitor):
             and node.func.attr in JAVASCRIPT_RUNNERS
         ):
             for argument in [*node.args, *(k.value for k in node.keywords)]:
-                text = (
-                    self.named_texts.get(argument.id)
-                    if isinstance(argument, ast.Name)
-                    else _text_of(argument)
-                ) or ""
+                if not isinstance(argument, ast.Name):
+                    texts = {_text_of(argument) or ""}
+                elif any(argument.id in named for named in self.parameters):
+                    texts = set()
+                else:
+                    texts = self.named_texts.get(argument.id, set())
                 # A text with a mark of JavaScript is found as any other is.
-                names = (
-                    () if _JAVASCRIPT.search(text) else _PRIVATE_MEMBER.findall(text)
-                )
+                names = [
+                    name
+                    for text in texts
+                    if not _JAVASCRIPT.search(text)
+                    for name in _PRIVATE_MEMBER.findall(text)
+                ]
                 for name in sorted(set(names)):
                     self._add(
                         FRONTEND_INTERNALS, ast.copy_location(ast.Name(name), argument)

@@ -11,13 +11,9 @@ installed Core.
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
-import sys
 from pathlib import Path
-from types import ModuleType
-from typing import Any
 
 import pytest
 import yaml
@@ -29,82 +25,21 @@ from homeassistant.config_entries import (
 from homeassistant.const import EntityCategory
 
 from .._rule_scan import RULES, scan
-from ._ratchet_repo import commit, make_ratchet_repo
+from ._native_contract_repo import TOOL, ratchet
+from ._native_contract_repo import base as _base
+from ._native_contract_repo import check as _check
+from ._native_contract_repo import grandfather as _grandfather
+from ._native_contract_repo import head as _head
+from ._native_contract_repo import repo as repo
+from ._native_contract_repo import write as _write
+from ._ratchet_repo import commit
 
-SCRIPTS = Path(__file__).resolve().parents[4] / "scripts"
-
-
-def _load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ratchet = _load("native_contract_ratchet")
-TOOL = "src/ha_mcp/tools/tool_under_test.py"
 OUTSIDE = "src/ha_mcp/settings_ui/page.py"
 VISIBILITY = "src/ha_mcp/visibility/under_test.py"
 # Read from Core, so the tests follow Core when its values change.
 RETRY = ConfigEntryState.SETUP_RETRY.value
 LOADED = ConfigEntryState.LOADED.value
 CATEGORIES = (EntityCategory.CONFIG.value, EntityCategory.DIAGNOSTIC.value)
-
-
-@pytest.fixture
-def repo(tmp_path: Path) -> Path:
-    return make_ratchet_repo(tmp_path, ratchet.BASELINE_NAME)
-
-
-def _write(repo: Path, files: dict[str, str]) -> None:
-    for path, text in files.items():
-        (repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text(text, encoding="utf-8")
-    subprocess.run(["git", "add", *files], cwd=repo, check=True)
-
-
-def _reviewed(repo: Path) -> Any:
-    path = repo / ratchet.EXCEPTIONS_NAME
-    text = path.read_text("utf-8") if path.is_file() else ""
-    return ratchet.Reviewed(text, [])
-
-
-def _grandfather(repo: Path, files: dict[str, str]) -> None:
-    """Write ``files`` and a baseline listing every finding in them that no
-    exception keeps."""
-    _write(repo, files)
-    reviewed = _reviewed(repo)
-    sources = {path: text.encode() for path, text in files.items()}
-    findings = [f for f in ratchet.scan.scan(sources) if f.key not in reviewed.keys]
-    _write(repo, {ratchet.BASELINE_NAME: ratchet.baseline_text(findings, reviewed)})
-
-
-def _head(repo: Path) -> str:
-    return (
-        subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True
-        )
-        .stdout.decode()
-        .strip()
-    )
-
-
-def _base(repo: Path, files: dict[str, str]) -> str:
-    """Commit ``files`` with every finding in them grandfathered; return the
-    commit."""
-    _grandfather(repo, files)
-    commit(repo)
-    return _head(repo)
-
-
-def _check(repo: Path, base: str, capsys: pytest.CaptureFixture[str]) -> str:
-    """Run the pull-request check; return its report, empty when it passed."""
-    status = ratchet.main(["--base", base], repo=repo)
-    report = capsys.readouterr().err
-    assert (status == 0) == (report == ""), report
-    return report
 
 
 def _exceptions(
@@ -296,69 +231,6 @@ def test_each_kind_of_copy_is_reported_under_its_rule(
     _write(repo, {TOOL: source})
 
     assert f"new {rule} " in _check(repo, base, capsys)
-
-
-_COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "X = 'function f(page) { return page._rows(); }'\n",
-        "X = f'{a}=>{b}._rows'\n",
-        "import re\nX = re.compile(r'const a=this\\._rows')\n",
-        "def f(page):\n    return page.load('__page.shadowRoot._rows')\n",
-        "X = 'function f(page) { return page?._rows; }'\n",
-        "def f(page, root):\n    return page.load(f'{root}._rows')\n",
-        "def f(page):\n    return page.load(script='__page.shadowRoot._rows')\n",
-        "X = '__page.shadowRoot._rows'\ndef f(page):\n    return page.load(X)\n",
-        "def f(build):\n    return build.module_body('1')\n",
-        "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
-        "def f(build):\n    return build.export_definitions('1')\n",
-        "def f(build):\n    return build.run_expression('1', 'e=>e')\n",
-    ],
-    ids=[
-        "script",
-        "f-string",
-        "regex",
-        "unmarked-script",
-        "optional-chaining",
-        "unmarked-f-string",
-        "keyword-script",
-        "named-script",
-        "source",
-        "snippet",
-        "definitions",
-        "expression",
-    ],
-)
-def test_code_tied_to_the_frontends_inside_is_reported(
-    repo: Path, capsys: pytest.CaptureFixture[str], source: str
-) -> None:
-    """The next frontend release breaks it, and only then would anyone see."""
-    base = _base(repo, {_COMPONENT: "X = 1\n"})
-    _write(repo, {_COMPONENT: source})
-
-    assert "new frontend-internals " in _check(repo, base, capsys)
-
-
-def test_the_frontends_public_side_is_not_reported(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Public members, our own names, a docstring and the server's private
-    attributes; the rule reads only the component."""
-    base = _base(repo, {_COMPONENT: "X = 1\n", TOOL: "X = 1\n"})
-    _write(
-        repo,
-        {
-            _COMPONENT: '"""The page => this._rows is private."""\n'
-            "X = 'function f(page) { page.hass = __hass; return page.rows; }'\n"
-            "def f(self, build):\n    return self._page, build.run_export('1', 'n')\n",
-            TOOL: "def f(build):\n    return build.module_body('1')\n",
-        },
-    )
-
-    assert _check(repo, base, capsys) == ""
 
 
 @pytest.mark.parametrize(
