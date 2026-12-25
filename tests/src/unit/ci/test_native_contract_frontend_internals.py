@@ -38,6 +38,13 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
             "    script = '__page.shadowRoot._rows'\n"
             "    return page.load(script)\n"
         ),
+        (
+            "def f(page, script):\n"
+            "    script = '__page.shadowRoot._rows'\n"
+            "    return page.load(script)\n"
+        ),
+        "def f(page):\n    return page.load('__page ._rows')\n",
+        "def f(page):\n    return page.load('__page. _rows')\n",
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -55,6 +62,9 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "annotated-script",
         "script-named-again",
         "local-script",
+        "local-script-over-parameter",
+        "space-before-dot",
+        "space-after-dot",
         "source",
         "snippet",
         "definitions",
@@ -71,17 +81,31 @@ def test_code_tied_to_the_frontends_inside_is_reported(
     assert "new frontend-internals " in _check(repo, base, capsys)
 
 
-def test_a_parameter_named_like_a_script_is_the_callers(
-    repo: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    base = _base(repo, {_COMPONENT: "X = 1\n"})
-    _write(
-        repo,
-        {
-            _COMPONENT: "script = '__page.shadowRoot._rows'\n"
+@pytest.mark.parametrize(
+    "source",
+    [
+        (
+            "script = '__page.shadowRoot._rows'\n"
             "def f(page, script):\n    return page.load(script)\n"
-        },
-    )
+        ),
+        (
+            "def a():\n    script = '__page.shadowRoot._rows'\n    return script\n"
+            "def b(page):\n    script = 'ok'\n    return page.load(script)\n"
+        ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page):\n    script = '__page.rows'\n    return page.load(script)\n"
+        ),
+    ],
+    ids=["parameter", "another-functions-script", "local-over-module"],
+)
+def test_a_script_name_is_read_where_the_call_binds_it(
+    repo: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    """A parameter is its caller's, and another function's name is not this
+    one's."""
+    base = _base(repo, {_COMPONENT: "X = 1\n"})
+    _write(repo, {_COMPONENT: source})
 
     assert _check(repo, base, capsys) == ""
 
