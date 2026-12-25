@@ -26,7 +26,6 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.config import Settings
 from ha_mcp.redaction import REDACTED_SET
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_service import ServiceTools
 
 from .._backup_core import backup_settings as backup_settings
@@ -84,7 +83,7 @@ async def test_core_refusal_comes_back_with_its_text_and_stores_nothing(
 
     with pytest.raises(HomeAssistantCommandError) as refused:
         await core_client.run_ws_command({"type": UPDATE, **settings})
-    assert core_error_message(refused.value) in error_of(exc_info)["message"]
+    assert str(refused.value) in error_of(exc_info)["message"]
     assert error_body(exc_info)["ha_error_code"] == refused.value.code
     assert await stored(backup_install) == before
 

@@ -14,7 +14,7 @@ from ..client.exceptions import HomeAssistantCommandNotSent
 from ..client.rest_client import HomeAssistantCommandError
 from ..client_error_responses import core_error_code
 from ..errors import ErrorCode, create_error_response
-from .helpers import core_error_message, raise_tool_error
+from .helpers import raise_tool_error
 
 
 def core_refusal_fields(refusal: HomeAssistantCommandError) -> dict[str, Any]:
@@ -49,8 +49,8 @@ def raise_core_refusal(
     entity_id: str | None = None,
     code: ErrorCode | None = None,
 ) -> NoReturn:
-    """Raise a refused WebSocket command as ``{what}: <error>{suffix}``, the
-    error without the client's prefix, coded by :func:`refusal_code`, with
+    """Raise a refused WebSocket command as ``{what}: <Core's text>{suffix}``,
+    coded by :func:`refusal_code`, with
     Core's own code and translation fields kept (:func:`core_refusal_fields`).
 
     ``code`` replaces the mapped code: where the command gives Core's code a
@@ -64,7 +64,7 @@ def raise_core_refusal(
     raise_tool_error(
         create_error_response(
             code or refusal_code(refusal, entity_id),
-            f"{what}: {core_error_message(refusal)}{suffix}",
+            f"{what}: {refusal}{suffix}",
             suggestions=suggestions,
             context={**context, **core_refusal_fields(refusal)},
         )
@@ -75,7 +75,7 @@ def failure_text(error: Exception) -> str:
     """Why a command failed, for a warning: Core's message and code when it
     refused, else the client's own error."""
     if isinstance(error, HomeAssistantCommandError):
-        return f"{core_error_message(error)} (Core code: {error.code or 'none'})"
+        return f"{error} (Core code: {error.code or 'none'})"
     return str(error)
 
 

@@ -20,7 +20,7 @@ from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE
 from .core_contract import command_payload
 from .core_refusals import failure_text, raise_core_refusal
-from .helpers import core_error_message, raise_tool_error
+from .helpers import raise_tool_error
 
 _INFO = "hassio/update/config/info"
 _UPDATE = "hassio/update/config/update"
@@ -77,7 +77,7 @@ def _raise_refusal(
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
-                core_error_message(refusal),
+                str(refusal),
                 context={"ha_error_code": code},
                 suggestions=[
                     (

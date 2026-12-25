@@ -3,25 +3,16 @@
 Home Assistant Core, the Supervisor, Python and FastMCP send most of the errors
 below with no code, status or exception type that tells the cases apart, so
 their wording is the only signal. The rest is this project's own text: the
-client's ``Command failed: `` prefix and the usage log. A reworded message makes
-its test answer False, and the caller then reports the error as it came. A
-case that has a code, status or type is decided on that instead and does not
-belong here. ``scripts/error_wording.py`` refuses a wording test in any other
-module.
+usage log. A reworded message makes its test answer False, and the caller then
+reports the error as it came. A case that has a code, status or type is decided
+on that instead and does not belong here. ``scripts/error_wording.py`` refuses a
+wording test in any other module.
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any
-
-# The WebSocket client puts this before Core's message.
-COMMAND_FAILED = "Command failed: "
-
-
-def has_command_failed_prefix(text: str) -> bool:
-    return text.lower().startswith(COMMAND_FAILED.lower().rstrip())
-
 
 # --- Core: helpers/entity_registry.py and helpers/device_registry.py --------
 # _validate_area_and_labels (2026.12) raises ValueError "Area '<id>' not found.";
@@ -52,9 +43,7 @@ def blueprint_not_loaded(message: str) -> bool:
 # know ("Unknown config specified: <url_path>") and for a dashboard with
 # nothing saved (ConfigNotFound, "No config found.").
 UNKNOWN_CONFIG_PREFIX = "Unknown config specified"
-NO_STORED_CONFIG_MESSAGES = frozenset(
-    {"No config found.", f"{COMMAND_FAILED}No config found."}
-)
+NO_STORED_CONFIG_MESSAGES = frozenset({"No config found."})
 
 
 def dashboard_unknown(message: str) -> bool:
@@ -127,10 +116,7 @@ def names_flow_tool_argument(text: str) -> bool:
 def service_call_unauthorized(code: str | None, message: str) -> bool:
     """Unauthorized is a HomeAssistantError, so handle_call_service sends every
     one, the admin gate's included, as ``home_assistant_error`` with its text."""
-    return (
-        code == "home_assistant_error"
-        and message.removeprefix(COMMAND_FAILED) == "Unauthorized"
-    )
+    return code == "home_assistant_error" and message == "Unauthorized"
 
 
 # --- Core: websocket_api/commands.py handle_render_template -----------------
@@ -187,7 +173,7 @@ _INVALID_OPTIONS = r"App \S+ has invalid options: "
 
 
 def supervisor_invalid_options(text: str) -> bool:
-    return re.match(_INVALID_OPTIONS, text.removeprefix(COMMAND_FAILED)) is not None
+    return re.match(_INVALID_OPTIONS, text) is not None
 
 
 # Where the options begin in a refusal of them: Supervisor's ``humanize_error``
@@ -206,16 +192,15 @@ def quotes_refused_options(text: str) -> bool:
     return QUOTED_REFUSED_OPTIONS.search(text) is not None
 
 
-def supervisor_unserved_endpoint(reply: dict[str, Any]) -> bool:
+def supervisor_unserved_endpoint(code: str | None, text: str) -> bool:
     """The plain 404 of the Supervisor's router for a path it does not serve;
     Core's bridge relays the text as ``unknown_error`` and drops the status."""
-    text = str(reply.get("error", "")).removeprefix(COMMAND_FAILED)
-    return reply.get("error_code") == "unknown_error" and text == "404: Not Found"
+    return code == "unknown_error" and text == "404: Not Found"
 
 
 def supervisor_job_collision(text: str) -> bool:
     """JobGroupExecutionLimitExceeded carries no error key."""
-    return _JOB_COLLISION.fullmatch(text.removeprefix(COMMAND_FAILED)) is not None
+    return _JOB_COLLISION.fullmatch(text) is not None
 
 
 # --- Python --------------------------------------------------------------------

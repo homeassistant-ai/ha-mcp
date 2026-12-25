@@ -597,9 +597,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
         if response.get("type") == "result" and response.get("success"):
             return message_id
 
-        raise HomeAssistantCommandError.from_ws_error(
-            response.get("error", {}), "subscribe_events failed"
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def unsubscribe_events(self, subscription_id: int) -> None:
         """Release a subscription previously returned by ``subscribe_events``.
@@ -861,9 +859,7 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             return message_id, queue
 
         self._state.unregister_subscription_queue(message_id)
-        raise HomeAssistantCommandError.from_ws_error(
-            response.get("error", {}), f"subscribe_command({command_type!r}) failed"
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def release_subscription(self, subscription_id: int) -> None:
         """Release a subscription by its command's id, from a ``finally``.
@@ -1124,7 +1120,7 @@ class WebSocketManager:
             ws_url = settings.homeassistant_url
             ws_token = settings.homeassistant_token
         # Key on the EFFECTIVE verification mode: a caller passing the
-        # resolved settings default (send_websocket_message) must share
+        # resolved settings default (run_ws_command) must share
         # the pooled connection with callers that omit the argument
         # (listener, store, installer) — only a genuine override such as
         # verify_ssl=False gets its own isolated connection.

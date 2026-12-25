@@ -11,14 +11,15 @@ from typing import Annotated, Any, NoReturn, TypedDict
 
 from pydantic import ConfigDict, Field
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
 from ..utils.registry_update_lock import registry_update_lock
-from .helpers import raise_tool_error, ws_failure_code
+from .core_refusals import raise_core_refusal
+from .helpers import raise_tool_error
 from .resource_codec import (
     _DATA_URI_MIME,
     _MAX_ECHOED_URL,
     MAX_CONTENT_SIZE,
-    _check_ws_error,
     _decode_inline_content,
     content_sha256,
 )
@@ -151,18 +152,6 @@ def apply_resource_edits(content: str, edits: list[ResourceEdit]) -> str:
     return result
 
 
-class ResourceLookupError(Exception):
-    """Home Assistant rejected the resource listing or returned no list.
-
-    ``result`` is Core's reply, so a caller can map Core's error code.
-    """
-
-    def __init__(self, detail: str, result: Any) -> None:
-        super().__init__(detail)
-        self.detail = detail
-        self.result = result
-
-
 async def find_resource(
     client: Any, resource_id: str
 ) -> tuple[dict[str, Any], str | None] | None:
@@ -170,26 +159,13 @@ async def find_resource(
 
     Returns ``(row, decoded_content)``, with ``decoded_content`` None for a
     URL that is not an inline resource, or None when no row has that ID.
-    Raises ``ResourceLookupError`` when Home Assistant rejects the listing or
-    returns something other than a list; transport errors propagate as-is.
-    Callers word their own errors.
+    Core's refusal of the listing and transport errors propagate; callers
+    word their own errors.
     """
-    result = await client.send_websocket_message({"type": "lovelace/resources"})
-    error_msg = _check_ws_error(result)
-    if error_msg:
-        raise ResourceLookupError(
-            f"Home Assistant rejected the listing: {error_msg}", result
-        )
-    resources = result.get("result") if isinstance(result, dict) else result
-    if not isinstance(resources, list):
-        raise ResourceLookupError(
-            "Home Assistant returned an unreadable resource list", result
-        )
-    for row in resources:
-        # A malformed entry must not raise a bare AttributeError.
-        if isinstance(row, dict) and str(row.get("id")) == str(resource_id):
-            url = row.get("url")
-            decoded = _decode_inline_content(url) if isinstance(url, str) else None
+    for row in await client.run_ws_command({"type": "lovelace/resources"}):
+        # Core passes a YAML-mode row on as written: it has no id.
+        if str(row.get("id")) == str(resource_id):
+            decoded = _decode_inline_content(row["url"])
             return row, decoded[0] if decoded else None
     return None
 
@@ -206,13 +182,8 @@ async def load_inline_resource(client: Any, resource_id: str) -> tuple[str, str]
     context = {"action": "patch", "resource_id": resource_id}
     try:
         found = await find_resource(client, resource_id)
-    except ResourceLookupError as e:
-        code = (
-            ws_failure_code(e.result)
-            if isinstance(e.result, dict)
-            else ErrorCode.SERVICE_CALL_FAILED
-        )
-        raise_tool_error(create_error_response(code, e.detail, context=context))
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal("Home Assistant rejected the listing", refusal, context)
     if found is None:
         raise_tool_error(
             create_error_response(

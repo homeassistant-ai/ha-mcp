@@ -24,7 +24,6 @@ from .component_api import get_component_caps
 from .core_refusals import core_refusal_fields, raise_core_refusal, refusal_code
 from .core_release_analysis import core_release_analysis
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     extract_structured_error_reason,
     extract_tool_error_message,
@@ -510,7 +509,7 @@ class UpdateTools:
                 results.append(
                     create_error_response(
                         refusal_code(refusal),
-                        core_error_message(refusal),
+                        str(refusal),
                         context={**item, **core_refusal_fields(refusal)},
                     )
                 )

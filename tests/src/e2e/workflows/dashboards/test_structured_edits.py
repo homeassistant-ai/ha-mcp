@@ -11,6 +11,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.exceptions import HomeAssistantCommandError
 from ha_mcp.tools.component_api import SERVER_VERSION
 
 from ...utilities.assertions import (
@@ -189,9 +190,10 @@ async def test_native_dashboard_backend_measurements(
     """Compare equivalent legacy/native backend work; timing is evidence, not a gate."""
     from ha_mcp.utils.config_hash import compute_config_hash
 
-    info = await ha_client.send_websocket_message({"type": "ha_mcp_tools/info"})
-    if info.get("success") is not True:
-        assert not component_surface_available(), info
+    try:
+        info = await ha_client.run_ws_command({"type": "ha_mcp_tools/info"})
+    except HomeAssistantCommandError as refused:
+        assert not component_surface_available(), refused
         # Component-absent lanes exercise the public fallback in the test above.
         record_property(
             "dashboard_backend_measurement",
@@ -200,7 +202,7 @@ async def test_native_dashboard_backend_measurements(
         return
     # Other HAOS tests can briefly load a server entry. Core retains its shared
     # WS handlers after unload; a component of the server's version serves them.
-    assert info["result"]["component_version"] == SERVER_VERSION, info
+    assert info["component_version"] == SERVER_VERSION, info
 
     baseline = YAML(typ="safe").load((FIXTURES / "reporter-media.yaml").read_text())
     path = "edit-bench-" + uuid4().hex[:10]
@@ -208,10 +210,9 @@ async def test_native_dashboard_backend_measurements(
     measurements = {"legacy": [], "native": []}
 
     async def exchange(message):
-        response = await ha_client.send_websocket_message(message)
-        assert response.get("success", True), response
-        size = len(json.dumps(message).encode()) + len(json.dumps(response).encode())
-        return response.get("result"), size
+        result = await ha_client.run_ws_command(message)
+        size = len(json.dumps(message).encode()) + len(json.dumps(result).encode())
+        return result, size
 
     try:
         await mcp.call_tool_success(
@@ -299,11 +300,12 @@ async def test_native_concurrent_dashboard_edits_have_one_winner(
     mcp_client, ha_client, mode
 ):
     """Competing MCP edits exercise Core's real cache/save lifecycle in each topology."""
-    info = await ha_client.send_websocket_message({"type": "ha_mcp_tools/info"})
-    if info.get("success") is not True:
-        assert not component_surface_available(), info
+    try:
+        info = await ha_client.run_ws_command({"type": "ha_mcp_tools/info"})
+    except HomeAssistantCommandError as refused:
+        assert not component_surface_available(), refused
         return
-    assert info["result"]["component_version"] == SERVER_VERSION, info
+    assert info["component_version"] == SERVER_VERSION, info
     path = "edit-race-" + uuid4().hex[:10]
     mcp = MCPAssertions(mcp_client)
     baseline = {"views": [{"title": "Before", "cards": []}]}

@@ -16,7 +16,6 @@ from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._tools_addons_core import Supervisor
@@ -93,7 +92,7 @@ async def test_without_hassio_the_section_carries_cores_refusal(
     result = await SystemTools(core_client).ha_get_system_health(include="supervisor")
 
     assert result["supervisor"] == {
-        "error": core_error_message(refused.value),
+        "error": str(refused.value),
         "error_code": refused.value.code,
     }
 

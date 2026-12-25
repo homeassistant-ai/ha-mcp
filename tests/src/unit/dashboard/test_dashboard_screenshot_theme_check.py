@@ -74,8 +74,8 @@ async def test_a_theme_home_assistant_does_not_have_is_refused_before_rendering(
     with (
         patch.object(
             core_client,
-            "send_websocket_message",
-            wraps=core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=core_client.run_ws_command,
         ) as spy,
         pytest.raises(ToolError) as exc_info,
     ):
@@ -166,7 +166,7 @@ async def test_an_unreadable_theme_list_still_renders_and_says_why(
         await _load_themes(hass, tmp_path)
         with patch.object(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("websocket closed")),
         ):
             captures = await capture.capture_dashboard_images(

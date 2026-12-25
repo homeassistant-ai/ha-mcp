@@ -703,10 +703,7 @@ class LogbookLogSourceMixin:
         end = cursor.end if cursor else datetime.now(UTC)
         if end_time:
             end = await self._logbook_time(end_time, "end_time")
-        if cursor and (
-            scope != cursor.scope
-            or (order, search, end) != (cursor.order, cursor.search, cursor.end)
-        ):
+        if cursor and not cursor.continues(scope, order, search, end):
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,

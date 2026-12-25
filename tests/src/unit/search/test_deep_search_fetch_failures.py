@@ -15,7 +15,6 @@ from homeassistant.setup import async_setup_component
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantClient,
-    HomeAssistantCommandError,
 )
 from ha_mcp.tools.smart_search import (
     AUTOMATION_CONFIG_TIME_BUDGET,
@@ -24,6 +23,7 @@ from ha_mcp.tools.smart_search import (
     summarize_fetch_error,
 )
 
+from .._command_faults import registry_lookup_failing
 from .._deep_search_core import (
     SCENES_FILE,
     SCRIPTS_FILE,
@@ -211,22 +211,19 @@ async def test_a_scene_gone_since_the_state_read_stays_a_failure(
 ) -> None:
     """A scene that is in neither the registry nor the state machine at fetch
     time vanished after the states were read: a real gap, not a structural
-    one. The registry list the search was handed had failed, so every scene
-    was attempted."""
-    with pytest.raises(HomeAssistantCommandError) as refused:
-        await core_client.run_ws_command({"type": "config/entity_registry/list"})
+    one. Core refuses the registry list, so every scene is attempted."""
     hass.states.async_set("scene.vanished", "scening", {"friendly_name": "Vanished"})
     states = await core_client.get_states()
     hass.states.async_remove("scene.vanished")
     await write_config_file(hass, SCENES_FILE, "[]")
 
-    result = await search_tools(core_client).deep_search(
-        query="anything",
-        search_types=["scene"],
-        limit=10,
-        prefetched_states=states,
-        prefetched_registry=refused.value,
-    )
+    with registry_lookup_failing(hass, "config/entity_registry/list"):
+        result = await search_tools(core_client).deep_search(
+            query="anything",
+            search_types=["scene"],
+            limit=10,
+            prefetched_states=states,
+        )
 
     reason = result["partial_reason"]
     assert (

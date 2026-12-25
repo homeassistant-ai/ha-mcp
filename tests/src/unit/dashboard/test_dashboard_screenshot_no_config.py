@@ -14,8 +14,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+)
 from ha_mcp.dashboard_screenshot.paths import resolve_dashboard_render_target
+from ha_mcp.tools.dashboard_read_errors import no_stored_config
 
 
 @pytest.fixture
@@ -24,19 +28,18 @@ async def dashboard_without_config(
 ) -> None:
     """A storage dashboard "wall-panel" that Core holds no config for."""
     assert await async_setup_component(hass, "lovelace", {})
-    created = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "wall-panel",
             "title": "Wall panel",
         }
     )
-    assert created["success"] is True
-    no_config = await core_client.send_websocket_message(
-        {"type": "lovelace/config", "force": True, "url_path": "wall-panel"}
-    )
-    assert no_config["success"] is False
-    assert no_config["error_code"] == "config_not_found"
+    with pytest.raises(HomeAssistantCommandError) as no_config:
+        await core_client.run_ws_command(
+            {"type": "lovelace/config", "force": True, "url_path": "wall-panel"}
+        )
+    assert no_stored_config(no_config.value)
 
 
 async def test_dashboard_without_config_renders_its_default_view(

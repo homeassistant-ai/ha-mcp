@@ -53,6 +53,8 @@ server uses them only when the component's version equals its own.
 * ``ha_mcp_tools/blueprint_take_control`` — the config the UI's "Take control"
   leaves in the installed frontend's automation or script editor. See
   ``blueprint_take_control.py``.
+* ``ha_mcp_tools/config_entry_lookup`` — Core's own lookup of a config entry by
+  ``<domain>:<id>``; see ``flow_step.py``.
 * ``ha_mcp_tools/device_get`` — one device registry entry by id
   (``{device: <DeviceEntry.dict_repr> | None}``), so a single-device lookup no
   longer pulls the entire device registry. The body is core's

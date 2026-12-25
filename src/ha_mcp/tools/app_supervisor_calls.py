@@ -1,8 +1,8 @@
 """Supervisor API calls for the app (add-on) tools.
 
 App installs call Supervisor REST directly; every other install goes through
-Core's ``supervisor/api`` WebSocket command. Both feed one retry and
-error-normalization path.
+Core's ``supervisor/api`` WebSocket command. Both raise a refusal, which one
+retry and error path handles.
 """
 
 import asyncio
@@ -25,7 +25,6 @@ from ..client.rest_client import (
 )
 from ..client.supervisor_client import make_supervisor_httpx_client
 from ..error_wording import (
-    has_command_failed_prefix,
     supervisor_invalid_options,
     supervisor_job_collision,
     supervisor_unserved_endpoint,
@@ -68,6 +67,18 @@ JOB_COLLISION_RETRY_MAX_DELAY = 5.0
 _SUPERVISOR_SLUG_PATTERN = re.compile(r"[-_.A-Za-z0-9]+\Z")
 
 
+class _SupervisorRefusal(HomeAssistantCommandError):
+    """A refusal the app's own HTTP route got. Unlike one Core relays, it has
+    Supervisor's error key as its code and the HTTP status and body."""
+
+    def __init__(
+        self, message: str, status_code: int | None, body: dict[str, Any] | None
+    ) -> None:
+        super().__init__(message, (body or {}).get("error_key"))
+        self.status_code = status_code
+        self.body = body
+
+
 def _validate_supervisor_slug(value: str, parameter: str = "slug") -> None:
     """Reject values that could escape a Supervisor path segment."""
     if value not in {".", ".."} and _SUPERVISOR_SLUG_PATTERN.fullmatch(value):
@@ -84,31 +95,22 @@ def _validate_supervisor_slug(value: str, parameter: str = "slug") -> None:
     )
 
 
-def _supervisor_rest_failure(
-    response: httpx.Response,
-    error: object,
-    response_data: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Normalize direct REST failure and retain 4xx/5xx status metadata."""
-    error_text = str(error)
-    result: dict[str, Any] = {"success": False, "error": error_text}
-    if response.is_error:
-        result["_status_code"] = response.status_code
-        if response_data is not None:
-            result["_response_data"] = response_data
-        return result
-
-    if not has_command_failed_prefix(error_text):
-        result["error"] = f"Command failed: {error_text}"
-    return result
+def _raise_rest_refusal(
+    response: httpx.Response, error: object, body: dict[str, Any] | None = None
+) -> NoReturn:
+    """Raise a direct REST failure, with the status and body of a 4xx or 5xx."""
+    failed = response.is_error
+    raise _SupervisorRefusal(
+        str(error), response.status_code if failed else None, body if failed else None
+    )
 
 
-def _supervisor_invalid_response(
+def _raise_invalid_response(
     response: httpx.Response,
     error: object,
     endpoint: str,
     method: str,
-) -> dict[str, Any]:
+) -> NoReturn:
     """Classify a malformed direct response without replaying an accepted write."""
     verb = method.upper()
     if response.is_success and verb not in {"GET", "HEAD"}:
@@ -119,7 +121,7 @@ def _supervisor_invalid_response(
             endpoint,
             verb,
         )
-    return _supervisor_rest_failure(response, error)
+    _raise_rest_refusal(response, error)
 
 
 def _bounded_supervisor_text(value: str) -> str:
@@ -139,8 +141,9 @@ def _normalize_supervisor_rest_response(
     response: httpx.Response,
     endpoint: str,
     method: str,
-) -> dict[str, Any]:
-    """Normalize a direct Supervisor response and retain write ambiguity."""
+) -> Any:
+    """The ``data`` of a direct Supervisor response; a failure raises, and an
+    ambiguous write says so."""
     verb = method.upper()
     write_outcome_unknown = verb not in {"GET", "HEAD"} and (
         300 <= response.status_code < 400 or response.status_code >= 500
@@ -164,10 +167,10 @@ def _normalize_supervisor_rest_response(
         error_message = (
             body or f"Supervisor returned invalid JSON (HTTP {response.status_code})"
         )
-        return _supervisor_invalid_response(response, error_message, endpoint, method)
+        _raise_invalid_response(response, error_message, endpoint, method)
 
     if not isinstance(payload, dict):
-        return _supervisor_invalid_response(
+        _raise_invalid_response(
             response,
             f"Supervisor returned an invalid response: {payload!r}",
             endpoint,
@@ -179,7 +182,7 @@ def _normalize_supervisor_rest_response(
         "error",
     }
     if response.is_success and not valid_result_marker:
-        return _supervisor_invalid_response(
+        _raise_invalid_response(
             response,
             f"Supervisor returned an invalid success response: {payload!r}",
             endpoint,
@@ -188,10 +191,8 @@ def _normalize_supervisor_rest_response(
     if response.is_error or result_marker != "ok":
         error = payload.get("message") or payload.get("error")
         fallback = f"Supervisor API call failed (HTTP {response.status_code})"
-        return _supervisor_rest_failure(
-            response, error or fallback, response_data=payload
-        )
-    return {"success": True, "result": payload.get("data", {})}
+        _raise_rest_refusal(response, error or fallback, payload)
+    return payload.get("data", {})
 
 
 def _supervisor_unknown_outcome_suggestions(endpoint: str, method: str) -> list[str]:
@@ -258,15 +259,11 @@ async def _supervisor_api_call_via_core(
     wait_timeout: float,
     websocket_kwargs: dict[str, Any],
     refusal_expected: bool,
-) -> dict[str, Any]:
-    """Call Supervisor through Core and preserve ambiguous write outcomes.
-
-    Returns the same ``success``/``result``/``error`` outcome as the app's own
-    HTTP route (:func:`_normalize_supervisor_rest_response`).
-    """
+) -> Any:
+    """Call Supervisor through Core and preserve ambiguous write outcomes."""
     verb = method.upper()
     try:
-        result = await client.run_ws_command(
+        data = await client.run_ws_command(
             {
                 "type": "supervisor/api",
                 "_wait_timeout": wait_timeout,
@@ -307,11 +304,8 @@ async def _supervisor_api_call_via_core(
                 endpoint,
                 verb,
             )
-        # The shape _normalize_supervisor_rest_response gives the app's own
-        # HTTP route, so both transports share the retry and failure rules.
-        refused = {"success": False, "error": str(refusal)}
-        return {**refused, **refusal.refusal_fields()}
-    return {"success": True, "result": result}
+        raise
+    return data
 
 
 async def _supervisor_api_call_once(
@@ -322,7 +316,7 @@ async def _supervisor_api_call_once(
     wait_timeout: float,
     websocket_kwargs: dict[str, Any],
     refusal_expected: bool,
-) -> dict[str, Any]:
+) -> Any:
     """Call Supervisor through the transport allowed for this install mode."""
     if not is_running_in_addon():
         return await _supervisor_api_call_via_core(
@@ -392,34 +386,31 @@ async def _supervisor_api_call_once(
     return _normalize_supervisor_rest_response(response, endpoint, method)
 
 
-def _generic_supervisor_refusal(result: dict[str, Any]) -> bool:
+def _generic_supervisor_refusal(refusal: HomeAssistantCommandError) -> bool:
     """Return whether Supervisor gave no native error key or Core discarded it."""
-    if result.get("error_code") == "unknown_error":
-        return True
-    payload = result.get("_response_data")
+    if not isinstance(refusal, _SupervisorRefusal):
+        return refusal.code == "unknown_error"
     return (
-        result.get("_status_code") == 400
-        and isinstance(payload, dict)
-        and payload.get("result") == "error"
-        and not payload.get("error_key")
+        refusal.status_code == 400
+        and refusal.body is not None
+        and refusal.body.get("result") == "error"
+        and not refusal.code
     )
 
 
 def _raise_supervisor_api_failure(
-    result: dict[str, Any],
+    refusal: HomeAssistantCommandError,
     endpoint: str,
     method: str,
 ) -> NoReturn:
-    """Raise the structured exception represented by a non-retryable result."""
+    """Raise a refusal no retry can help as the error that fits it."""
     # Both transports land here, and both carry Supervisor's own text: the
     # direct REST payload and the message Core relays over the WebSocket
     # bridge. Bind the size once, where every failure passes.
-    error_text = _bounded_supervisor_text(
-        str(result.get("error", f"Supervisor API call failed: {endpoint}"))
-    )
-    status_code = result.get("_status_code")
-    response_data = result.get("_response_data")
-    key = response_data.get("error_key") if isinstance(response_data, dict) else None
+    error_text = _bounded_supervisor_text(str(refusal))
+    direct = refusal if isinstance(refusal, _SupervisorRefusal) else None
+    status_code = direct.status_code if direct else None
+    key = direct.code if direct else None  # Supervisor's own; Core drops it.
     if (
         method == "POST"
         and endpoint == "/store/repositories"
@@ -432,7 +423,7 @@ def _raise_supervisor_api_failure(
     # A change of options, or a start with the saved ones. The bridge strips
     # AppConfigurationInvalidError's key.
     if key == "app_configuration_invalid_error" or (
-        _generic_supervisor_refusal(result) and supervisor_invalid_options(error_text)
+        _generic_supervisor_refusal(refusal) and supervisor_invalid_options(error_text)
     ):
         # Before anything logs it.
         error_text = redact_refused_options(error_text)
@@ -452,11 +443,11 @@ def _raise_supervisor_api_failure(
                 ],
             )
         )
-    if status_code == 404 or supervisor_unserved_endpoint(result):
+    if status_code == 404 or supervisor_unserved_endpoint(refusal.code, error_text):
         raise HomeAssistantAPIError(
             error_text,
             status_code=404,
-            response_data=response_data if isinstance(response_data, dict) else None,
+            response_data=direct.body if direct else None,
         )
     if status_code == 403:
         raise_tool_error(
@@ -474,25 +465,15 @@ def _raise_supervisor_api_failure(
                 ],
             )
         )
-    if isinstance(status_code, int) and not has_command_failed_prefix(error_text):
-        error_text = f"Command failed: {error_text}"
-    raise HomeAssistantCommandError(
-        error_text,
-        result.get("error_code") or key,  # Supervisor's own key
-        translation_key=result.get("translation_key"),
-        translation_domain=result.get("translation_domain"),
-        translation_placeholders=result.get("translation_placeholders"),
-        empty_error_message=bool(result.get("empty_error_message")),
-    )
+    raise refusal.reworded(error_text)
 
 
 def _supervisor_result_mapping(
-    result: dict[str, Any],
+    payload: Any,
     endpoint: str,
     method: str,
 ) -> dict[str, Any]:
     """Require the mapping payload used by every supported Supervisor endpoint."""
-    payload = result.get("result", {})
     if isinstance(payload, dict):
         return payload
 
@@ -566,9 +547,9 @@ async def _supervisor_api_call(
         # Home Assistant Core WebSocket (issue #1813).
         # App installs call Supervisor REST directly because its app-to-Core
         # proxy rejects app-originated ``supervisor/api`` commands.
-        # Both transports feed the common retry and error-normalization path:
-        # direct 4xx/5xx responses retain status metadata, while WebSocket
-        # failures carry Core's code, with Supervisor's own text behind it.
+        # Both raise a refusal into the retry and error rules below: a direct
+        # one has its HTTP status and body, one through Core has Core's code,
+        # with Supervisor's own text behind it.
         #
         # Supervisor serialises jobs per app job group and rejects a
         # state-changing call while a still-settling job (a watchdog restart,
@@ -583,35 +564,31 @@ async def _supervisor_api_call(
         attempts = 0
         while True:
             attempts += 1
-            result = await _supervisor_api_call_once(
-                client,
-                endpoint,
-                method,
-                data,
-                wait_timeout,
-                kwargs,
-                refusal_expected,
-            )
-
-            if result.get("success"):
+            try:
+                payload = await _supervisor_api_call_once(
+                    client,
+                    endpoint,
+                    method,
+                    data,
+                    wait_timeout,
+                    kwargs,
+                    refusal_expected,
+                )
+            except HomeAssistantCommandError as refusal:
+                # JobGroupExecutionLimitExceeded has no error_key. A specific
+                # refusal (including authentication) always wins over the wording.
+                if not _generic_supervisor_refusal(
+                    refusal
+                ) or not supervisor_job_collision(str(refusal)):
+                    _raise_supervisor_api_failure(refusal, endpoint, method.upper())
+                # The collision test runs on the raw text; everything below
+                # reports it, so bind the size once that is settled.
+                error_text = _bounded_supervisor_text(str(refusal))
+            else:
                 return {
                     "success": True,
-                    "result": _supervisor_result_mapping(result, endpoint, method),
+                    "result": _supervisor_result_mapping(payload, endpoint, method),
                 }
-
-            error_text = str(
-                result.get("error", f"Supervisor API call failed: {endpoint}")
-            )
-            # JobGroupExecutionLimitExceeded has no error_key. A specific
-            # refusal (including authentication) always wins over the wording.
-            if not _generic_supervisor_refusal(result) or not supervisor_job_collision(
-                error_text
-            ):
-                _raise_supervisor_api_failure(result, endpoint, method.upper())
-
-            # The collision test runs on the raw text; everything below reports
-            # it, so bind the size once the classification is settled.
-            error_text = _bounded_supervisor_text(error_text)
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:

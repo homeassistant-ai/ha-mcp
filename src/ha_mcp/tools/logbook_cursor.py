@@ -30,6 +30,13 @@ class LogbookCursor(BaseModel):
     def token(self) -> str:
         return LOGBOOK_CURSOR_PREFIX + self.model_dump_json()
 
+    def continues(
+        self, scope: dict[str, Any], order: str, search: str | None, end: datetime
+    ) -> bool:
+        """Whether a call with these arguments asks for this cursor's next page."""
+        asked = (scope, order, search, end)
+        return asked == (self.scope, self.order, self.search, self.end)
+
     @classmethod
     def parse(cls, value: str) -> LogbookCursor:
         return cls.model_validate_json(value.removeprefix(LOGBOOK_CURSOR_PREFIX))

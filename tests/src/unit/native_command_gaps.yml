@@ -10,6 +10,9 @@
 #   list only shrinks: an entry leaves when a tool covers it, or moves to
 #   omitted with a reason.
 omitted:
+  - reason: "Unpairs a Matter device from a controller for good; ha-mcp refuses it, the user does it under Manage fabrics."
+    commands:
+      - matter/remove_matter_fabric
   - reason: "Checks a backup's password before the browser downloads the file; no tool downloads a backup."
     commands:
       - "GET /backups/{}/download"
@@ -79,7 +82,6 @@ omitted:
       - matter/interview_node
       - matter/open_commissioning_window
       - matter/ping_node
-      - matter/remove_matter_fabric
       - matter/set_thread
       - matter/set_wifi_credentials
       - matter/subscribe_network_topology

@@ -131,13 +131,12 @@ async def test_enabled_written_into_the_config_is_refused_before_writing(
     """Core has no ``enabled`` config key: the caller is pointed at the
     ``enabled`` parameter and the stored automation is left as it was."""
     tools = await morning_tools(hass, core_client, monkeypatch)
-    if "python_transform" in change:
-        change = {**change, "config_hash": await config_hash(tools, ENTITY_ID)}
+    current = await config_hash(tools, ENTITY_ID)
 
     with pytest.raises(ToolError) as exc_info:
-        await set_automation(tools, entity_id=ENTITY_ID, **change)
+        await set_automation(tools, entity_id=ENTITY_ID, config_hash=current, **change)
 
-    assert "enabled" in str(exc_info.value)
+    assert "pass enabled=True or False" in str(exc_info.value)
     stored = await core_client.get_automation_config(CONFIG_ID)
     assert stored == {"id": CONFIG_ID, **morning()}
 

@@ -22,7 +22,6 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandNotSent,
 )
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_themes import ThemesTools
 
 from ._command_faults import received, unanswered
@@ -71,7 +70,7 @@ async def _cores_refusal(
                 "service_data": service_data,
             }
         )
-    return core_error_message(refused.value)
+    return str(refused.value)
 
 
 class TestManageThemeList:

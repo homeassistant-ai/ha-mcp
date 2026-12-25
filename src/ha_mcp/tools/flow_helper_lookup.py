@@ -4,6 +4,7 @@ from typing import Any, Literal, NoReturn
 
 from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
+from .component_api import component_serves
 from .component_helper_collections import (
     removal_call,
     storage_helper_types,
@@ -12,6 +13,7 @@ from .component_helper_collections import (
 from .core_refusals import raise_core_refusal
 from .helper_flows import helper_flow_types, listed_helper_flows
 from .helpers import get_entity_state_or_none, raise_tool_error
+from .no_component import no_component_only
 
 YAML_HELPER_REMOVAL = (
     "YAML-configured helpers must be removed by editing the configuration file."
@@ -183,21 +185,55 @@ async def get_entry_id_for_flow_helper(
     if entry is None:
         return None, reason
 
+    platform = entry.get("platform")
+    config_entry_id = entry.get("config_entry_id")
+    if not await component_serves(client):
+        await _require_platform(client, target, helper_type, platform)
+    elif config_entry_id or platform != helper_type:
+        # An entity without an entry is asked for by its own id, which no entry has.
+        named = f"{helper_type}:{config_entry_id or target}"
+        await _require_entry(client, target, helper_type, platform, named)
+    if not config_entry_id:
+        return None, "no_config_entry"
+    return config_entry_id, "ok"
+
+
+async def _require_entry(
+    client: Any, target: str, helper_type: str, platform: Any, named: str
+) -> None:
+    """Have Core look the entry up as ``named``, ``<helper_type>:<id>``. Its "not
+    found" carries the integration the entity belongs to beside it."""
+    try:
+        await client.run_ws_command(
+            {"type": "ha_mcp_tools/config_entry_lookup", "entry_id": named}
+        )
+    except HomeAssistantCommandError as refusal:
+        hint = (
+            f"{target} belongs to the '{platform}' integration. Nothing was changed. "
+            "Pass that as helper_type if it is a helper."
+        )
+        raise_core_refusal(
+            f"Finding the {helper_type} helper of {target} failed",
+            refusal,
+            {"target": target, "helper_type": helper_type, "platform": platform},
+            [hint],
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+
+
+@no_component_only
+async def _require_platform(
+    client: Any, target: str, helper_type: str, platform: Any
+) -> None:
     # A helper's entities are registered under its own integration, so a
     # foreign platform means the config_entry_id belongs to another integration.
-    platform = entry.get("platform")
     if platform != helper_type:
         _raise_platform_mismatch(
             target,
             helper_type,
             platform,
-            flow_types | await storage_helper_types(client),
+            await helper_flow_types(client) | await storage_helper_types(client),
         )
-
-    config_entry_id = entry.get("config_entry_id")
-    if not config_entry_id:
-        return None, "no_config_entry"
-    return config_entry_id, "ok"
 
 
 def _raise_platform_mismatch(

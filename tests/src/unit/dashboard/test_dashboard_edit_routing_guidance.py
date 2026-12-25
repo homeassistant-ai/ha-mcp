@@ -100,7 +100,7 @@ async def test_a_patch_whose_read_got_no_answer_keeps_the_patch_action(
 
     with patch.object(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("offline")),
     ):
         body = await refused(core_client, patch=EDITS["patch"], config_hash="any")

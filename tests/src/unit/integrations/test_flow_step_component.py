@@ -98,6 +98,7 @@ async def test_a_started_helper_flow_is_core_s_formatted_step_with_its_full_id(
     assert reply["ok"] is True
     assert reply["flow"] == {
         "manager": "config",
+        "kind": "config",
         "handler": "derivative",
         "source": "user",
         "entry_id": None,
@@ -309,6 +310,7 @@ async def test_a_flow_core_opens_after_a_create_is_named_in_new_flows(
         {
             "manager": "subentries",
             "flow_id": item["flow_id"],
+            "kind": "subentry",
             "handler": [created["entry_id"], "item"],
             "source": "user",
             "entry_id": None,

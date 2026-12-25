@@ -22,7 +22,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import update_check
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.update_release_notes import MAX_RELEASE_NOTES_LENGTH
 
 from ._client_spies import sent_messages
@@ -359,7 +358,7 @@ class TestReleaseNotes:
             )
         assert result["release_notes_error"] == {
             "code": refused.value.code,
-            "message": core_error_message(refused.value),
+            "message": str(refused.value),
         }
         assert result["release_notes_source"] == "github_api"
 

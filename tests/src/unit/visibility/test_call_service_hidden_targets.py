@@ -17,10 +17,12 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 
+from .._config_dir_yaml import setup_scenes
 from .._switched_states import Devices, set_up_call_action, set_up_devices
 from ._visibility_core import enforce_hiding, error_code
 
@@ -96,3 +98,23 @@ async def test_a_filter_that_cannot_be_read_stops_the_call(
 
     assert error_code(exc) == "ENTITY_VISIBILITY_ENFORCED"
     assert devices.calls == []
+
+
+async def test_a_hidden_scene_is_not_reported_as_activated(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    set_config: Callable[..., VisibilityConfig],
+) -> None:
+    """Its storage key does not name the hidden entity, so the inbound scan
+    lets the call through and the action leaves the scene out."""
+    await setup_scenes(
+        hass, [{"id": "key_a", "name": "Kept", "entities": {"light.x": "on"}}]
+    )
+    enforce_hiding(set_config, "scene.kept")
+
+    with pytest.raises(ToolError) as exc:
+        await ConfigSceneTools(component_core_client).ha_config_set_scene(
+            scene_id="key_a", activate=True
+        )
+
+    assert error_code(exc) == "ENTITY_NOT_FOUND"

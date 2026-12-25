@@ -36,22 +36,20 @@ _DOCUMENT = {"views": [{"cards": [{"type": "button", "icon": "mdi:lamp"}]}]}
 async def _dashboard(hass: HomeAssistant, client: HomeAssistantClient) -> str:
     """Store ``test-dashboard`` in Core and return its config hash."""
     assert await async_setup_component(hass, "lovelace", {})
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": "test-dashboard",
             "title": "Test",
         }
     )
-    assert created["success"] is True
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/config/save",
             "url_path": "test-dashboard",
             "config": _DOCUMENT,
         }
     )
-    assert saved["success"] is True
     return compute_config_hash(_DOCUMENT)
 
 
@@ -145,8 +143,8 @@ async def test_component_edit_connect_failure_is_reported_by_its_type(
         ),
         patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as messages,
         pytest.raises(ToolError) as caught,
     ):
@@ -177,8 +175,8 @@ async def test_component_edit_token_rejected_on_connect_is_an_auth_error(
     with (
         patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as messages,
         pytest.raises(ToolError) as caught,
     ):
@@ -215,8 +213,8 @@ async def test_component_edit_token_rejected_on_the_probe_is_an_auth_error(
         ) as connect,
         patch.object(
             component_core_client,
-            "send_websocket_message",
-            wraps=component_core_client.send_websocket_message,
+            "run_ws_command",
+            wraps=component_core_client.run_ws_command,
         ) as messages,
     ):
         for _ in range(2):

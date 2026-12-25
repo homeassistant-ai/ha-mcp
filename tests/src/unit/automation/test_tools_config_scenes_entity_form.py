@@ -110,7 +110,7 @@ class TestEntityIdForm:
         body = await set_refused(
             orphaned_key,
             scene_id="scene.rv_movie",
-            config={"name": "RV Movie Night", "platform": "homeassistant"},
+            config={"name": "RV Movie Night", "id": "other"},
         )
 
         assert [p["code"] for p in body["problems"]] == ["VALIDATION_FAILED"] * 2

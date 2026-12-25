@@ -65,13 +65,6 @@ def is_single_entity_target(entity_id: str | None) -> bool:
     return entity_id is not None and "," not in entity_id and "." in entity_id
 
 
-def websocket_error_message(error: Any) -> str:
-    """Extract a readable message from a Home Assistant websocket error."""
-    if isinstance(error, dict):
-        return str(error.get("message", error))
-    return str(error)
-
-
 async def search_related(
     client: Any, item_type: str, item_id: str, warnings: list[str]
 ) -> dict[str, Any] | None:
@@ -241,10 +234,15 @@ def is_credential_ws_command(
     return normalized.startswith(_CREDENTIAL_WS_PREFIXES)
 
 
-# ha_mcp_tools commands Code Mode may not send, with what to use instead. The
-# component's reads stay reachable, and its call_service bridges refuse the
-# ha_mcp_tools domain themselves.
-_COMPONENT_PRIVILEGED_COMMANDS: dict[str, str] = {
+# Commands no tool sends, with what to do instead. Of the component's commands
+# only these writes: its reads stay reachable from Code Mode, and its
+# call_service bridges refuse the ha_mcp_tools domain themselves.
+_REFUSED_COMMANDS: dict[str, str] = {
+    "matter/remove_matter_fabric": (
+        "Removing a fabric unpairs the device from that controller and cannot be "
+        "undone. The user can do it on the device's page in Home Assistant, under "
+        "Manage fabrics."
+    ),
     f"{COMPONENT_DOMAIN}/server_entry_update": (
         "Install the component version you want (a Marketplace download or a "
         "manual copy), then restart Home Assistant."
@@ -313,9 +311,9 @@ def raw_ws_refusal(
 ) -> WsRefusal | None:
     """Why a raw WebSocket surface refuses ``command``, or ``None`` to send it.
 
-    One rule set for ha_call_service's ``ws_command`` (``sandbox=False``) and the
-    Code Mode ``ws_send`` bridge (``sandbox=True``), worded for each surface;
-    only the sandbox refuses ``config/core/update``.
+    One rule set for ha_call_service's ``ws_command`` and the integrations' own
+    commands (``sandbox=False``), and the Code Mode ``ws_send`` bridge
+    (``sandbox=True``), worded for the two cases; only the sandbox refuses ``config/core/update``.
     ``params`` are the message fields besides ``type``; ``supervisor/api`` is
     judged by its ``endpoint``, and fields carrying a redaction placeholder are
     refused for any command.
@@ -326,7 +324,7 @@ def raw_ws_refusal(
             f"WebSocket command {command!r} is blocked from the sandbox.",
             ["Use ha_call_service(ws_command='config/core/update') via call_tool."],
         )
-    if alternative := _COMPONENT_PRIVILEGED_COMMANDS.get(lowered):
+    if alternative := _REFUSED_COMMANDS.get(lowered):
         return WsRefusal(f"WebSocket command {command!r} is refused.", [alternative])
     if lowered == "call_service" and is_component_domain((params or {}).get("domain")):
         return WsRefusal(

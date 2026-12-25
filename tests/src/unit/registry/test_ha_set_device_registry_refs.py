@@ -185,15 +185,13 @@ class TestSetDeviceCoreAnswers:
         expected: str,
         message: str,
     ) -> None:
-        """Core's refusal keeps its code as ``ha_error_code`` and its message
-        without the client's prefix."""
+        """Core's refusal keeps its code as ``ha_error_code`` and its message."""
         with pytest.raises(ToolError) as exc_info:
             await tools.ha_set_device(**{"device_id": device.id, **change})
 
         error_data = json.loads(str(exc_info.value))
         assert error_data["error"]["code"] == expected
         assert message in error_data["error"]["message"]
-        assert "Command failed" not in error_data["error"]["message"]
         assert error_data["ha_error_code"] == code
         # Only not_found points at ha_get_device; for invalid_format Core's
         # message says what is wrong.

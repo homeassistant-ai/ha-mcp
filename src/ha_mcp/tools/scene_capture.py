@@ -112,52 +112,49 @@ async def _device_members(
     return members
 
 
+def _as_saved(state: dict[str, Any]) -> dict[str, Any]:
+    """A state as the scene editor stores it."""
+    return {**state.get("attributes", {}), "state": state["state"]}
+
+
 async def read_captures(
     client: Any,
     entity_ids: list[str],
     device_ids: list[str],
     problems: list[dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """The current states of ``entity_ids`` and of the devices' entities, keyed
     by Core's entity_id, as the scene editor stores them: a state with all its
-    attributes. A device entity without a state is skipped. An unknown device,
-    a device none of whose entities has a state, and a picked entity without
-    one are added to ``problems``."""
+    attributes. A device entity without a state is skipped, as the editor skips
+    it; the second value maps each device to the entity_ids captured from it. An
+    unknown device and a picked entity without a state are added to
+    ``problems``."""
     devices = await _device_members(client, device_ids, problems)
     member_ids = [e for members in devices.values() for e in members]
     states = await _read_states(client, list(dict.fromkeys([*entity_ids, *member_ids])))
     # Core finds a differently cased id; the entry is keyed as Core names it.
-    captured = {
-        state["entity_id"]: {**state.get("attributes", {}), "state": state["state"]}
-        for state in states
+    captured = {state["entity_id"]: _as_saved(state) for state in states}
+    for entity_id in entity_ids:
+        if entity_id.lower() in captured:
+            continue
+        try:  # Core's own answer for an entity without a state
+            state = await client.get_entity_state(entity_id)
+        except HomeAssistantAPIError as refusal:
+            problems.append(
+                exception_to_structured_error(
+                    refusal,
+                    context={"action": "capture", "entity_id": entity_id},
+                    suggestions=["Use ha_search to find the entity_ids"],
+                    raise_error=False,
+                )
+            )
+        else:
+            captured[state["entity_id"]] = _as_saved(state)
+    given = {
+        device: [e for e in members if e in captured]
+        for device, members in devices.items()
     }
-    missing = [e for e in entity_ids if e.lower() not in captured]
-    empty = [
-        d for d, members in devices.items() if not any(m in captured for m in members)
-    ]
-    if empty:
-        problems.append(
-            create_error_response(
-                ErrorCode.ENTITY_NOT_FOUND,
-                f"Device {', '.join(empty)} has no entity with a state the scene "
-                "editor saves; nothing was written",
-                suggestions=["Check the device's entities with ha_get_device"],
-                context={
-                    "device_ids": empty,
-                    "members": {d: devices[d] for d in empty},
-                },
-            )
-        )
-    if missing:
-        problems.append(
-            create_error_response(
-                ErrorCode.ENTITY_NOT_FOUND,
-                f"No state to capture for {', '.join(missing)}; nothing was written",
-                suggestions=["Use ha_search to find the entity_ids"],
-                context={"entity_ids": missing},
-            )
-        )
-    return captured
+    return captured, given
 
 
 def merge_captures(
