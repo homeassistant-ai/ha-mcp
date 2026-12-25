@@ -556,6 +556,57 @@ def test_a_card_that_answers_after_the_wait_keeps_the_page_that_loaded_it(
     assert loaded == []
 
 
+def test_an_editor_that_answers_after_the_wait_keeps_the_page_that_loaded_it(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card answers in time and its editor does not. The page is kept for
+    the next call, as it is when the card itself is late."""
+    definitions.card_types()
+    loaded: list[str] = []
+    asked: list[str] = []
+    load, call, settle = HostedPage.load, HostedPage.call, HostedPage.settle
+
+    def counted(page: HostedPage, script: str) -> None:
+        loaded.append(script)
+        load(page, script)
+
+    def noted(page: HostedPage, name: str, argument: Any = None) -> Any:
+        asked.append(name)
+        return call(page, name, argument)
+
+    def until_the_editor_is_asked(page: HostedPage, *waits: float) -> None:
+        if "__takenOf" not in asked:
+            settle(page, *waits)
+
+    monkeypatch.setattr(HostedPage, "load", counted)
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "call", noted)
+        slow.setattr(HostedPage, "settle", until_the_editor_is_asked)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    described = definitions.describe("clock")
+
+    assert "__takenOf" in asked
+    assert described is not None
+    assert described["type"] == "clock"
+    assert loaded == []
+
+
+def test_a_late_card_answer_is_not_taken_for_the_next_card(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A card that ran out of time answers while the next card is described,
+    and that description must not get the late card's config."""
+    before = definitions.describe("tile")
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "settle", lambda page, seconds=0.0: None)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    assert definitions.describe("tile") == before
+
+
 async def test_describe_unknown_card_type_lists_the_real_ones(
     card_index: CardIndex, component_core_client: HomeAssistantClient
 ) -> None:
