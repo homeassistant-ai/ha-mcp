@@ -71,7 +71,8 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
-        git add site/src/data/tools.json README.md homeassistant-addon/DOCS.md
+        # Every tracked file the generator rewrote: the job changes nothing else.
+        git add --update
         if git diff --staged --quiet; then
           echo "No tool-doc changes to sync."
           exit 0

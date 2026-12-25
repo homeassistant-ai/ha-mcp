@@ -23,6 +23,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple, TypeGuard
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # for a load by path
+import tool_count_sites  # type: ignore[import-not-found]
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = REPO_ROOT / "src" / "ha_mcp" / "tools"
 TOOLS_JSON_PATH = REPO_ROOT / "site" / "src" / "data" / "tools.json"
@@ -910,30 +913,32 @@ def update_readme(tools: list[dict], *, content: str | None = None) -> str:
     return readme
 
 
+def generated_files(tools: list[dict]) -> dict[Path, str]:
+    """Every file the sync writes, with its content for ``tools``."""
+    files = {
+        TOOLS_JSON_PATH: generate_tools_json(tools),
+        DOCS_PATH: update_docs(tools),
+    }
+    for relative in tool_count_sites.COUNT_SITES:
+        path = REPO_ROOT / relative
+        content = update_readme(tools) if path == README_PATH else None
+        files[path] = tool_count_sites.update_counts(
+            len(tools), relative, content=content
+        )
+    return files
+
+
 def check_sync(tools: list[dict]) -> bool:
-    in_sync = True
-
-    expected_json = generate_tools_json(tools)
-    if TOOLS_JSON_PATH.exists():
-        if TOOLS_JSON_PATH.read_text(encoding="utf-8") != expected_json:
-            print("OUT OF SYNC: site/src/data/tools.json", file=sys.stderr)
-            in_sync = False
-    else:
-        print("MISSING: site/src/data/tools.json", file=sys.stderr)
-        in_sync = False
-
-    readme_content = README_PATH.read_text(encoding="utf-8")
-    if readme_content != update_readme(tools, content=readme_content):
-        print("OUT OF SYNC: README.md", file=sys.stderr)
-        in_sync = False
-
-    if DOCS_PATH.exists():
-        docs_content = DOCS_PATH.read_text(encoding="utf-8")
-        if docs_content != update_docs(tools, content=docs_content):
-            print("OUT OF SYNC: homeassistant-addon/DOCS.md", file=sys.stderr)
-            in_sync = False
-
-    return in_sync
+    try:
+        stale = [
+            f"OUT OF SYNC: {path.relative_to(REPO_ROOT).as_posix()}"
+            for path, expected in generated_files(tools).items()
+            if path.read_text(encoding="utf-8") != expected
+        ]
+    except FileNotFoundError as err:
+        stale = [f"MISSING: {err.filename}"]
+    print(*stale, sep="\n", end="\n" if stale else "", file=sys.stderr)
+    return not stale
 
 
 def _extract_and_apply(args: argparse.Namespace) -> None:
@@ -965,15 +970,13 @@ def _extract_and_apply(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
     else:
+        # All of them before the first write: a file that cannot be
+        # regenerated then leaves the others as they were.
+        files = generated_files(tools)
         TOOLS_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
-        TOOLS_JSON_PATH.write_text(generate_tools_json(tools), encoding="utf-8")
-        print(f"Wrote {TOOLS_JSON_PATH.relative_to(REPO_ROOT)}")
-
-        README_PATH.write_text(update_readme(tools), encoding="utf-8")
-        print(f"Updated {README_PATH.relative_to(REPO_ROOT)}")
-
-        DOCS_PATH.write_text(update_docs(tools), encoding="utf-8")
-        print(f"Updated {DOCS_PATH.relative_to(REPO_ROOT)}")
+        for path, content in files.items():
+            path.write_text(content, encoding="utf-8")
+            print(f"Wrote {path.relative_to(REPO_ROOT).as_posix()}")
 
 
 def main() -> None:

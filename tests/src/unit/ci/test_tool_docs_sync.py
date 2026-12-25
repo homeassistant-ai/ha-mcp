@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).parent.parent.parent.parent.parent
 # locale-parity checks use.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import extract_tools  # noqa: E402
+import tool_count_sites  # noqa: E402
 
 TOOLS_JSON = REPO_ROOT / "site" / "src" / "data" / "tools.json"
 
@@ -118,56 +119,27 @@ class TestToolDocsSync:
                 "Run 'python scripts/extract_tools.py' to regenerate."
             )
 
-    def test_hand_maintained_tool_counts_are_synced(self) -> None:
-        """Each tool count listed below must match the registry.
+    def test_every_generated_file_is_what_the_catalog_gives(self) -> None:
+        """A count typed by hand went stale on master the moment a tool was
+        added (#3525): the generator writes each one, so the sync that updates
+        tools.json updates them with it."""
+        written = extract_tools.generated_files(_tools())
+        for path, content in written.items():
+            assert path.read_text(encoding="utf-8") == content, (
+                f"{path.relative_to(REPO_ROOT).as_posix()}: run "
+                "'python scripts/extract_tools.py' to regenerate."
+            )
+        stated = {REPO_ROOT / relative for relative in tool_count_sites.COUNT_SITES}
+        assert stated <= written.keys()
 
-        This is a whitelist, not a sweep: it pins the places the repo is known
-        to state a count, and will not notice a new one added somewhere else.
-
-        ``scripts/extract_tools.py`` regenerates only DOCS.md and two spans
-        of README.md — the ``tools-N-blue`` badge with its alt text and the
-        ``Complete Tool List`` summary. Everything else below is typed by hand, and it had
-        drifted in five places at once when this test was written. Asserting
-        the two regenerated needles alongside the rest is deliberate: it keeps
-        one list of every place the repo states a tool count, so a reader does
-        not have to know which are script-maintained.
-
-        A floor claim like "80+ tools" in the app store description is not a
-        count and is not asserted here: it is written to stay true as the
-        catalog grows, so pinning it to an exact figure would defeat the reason
-        it is phrased that way. Every place that does state a number is below.
-        """
-        tools = _tools()
-        count = len(tools)
-        expected = {
-            "README.md": [
-                f"tools-{count}-blue",
-                f'alt="{count} Tools"',
-                f"Complete Tool List ({count} tools)",
-                f"catalog (~{count} tools)",
-                f"instead of {count}.",
-            ],
-            ".env.example": [f"catalog (~{count} tools)"],
-            # Outside extract_tools' ADDON_TOOLS marker span, so hand-typed.
-            # Also pinned by test_about_section_tool_count_synced above; kept
-            # here so this stays one list of every place a count is stated.
-            "homeassistant-addon/DOCS.md": [f"catalog (~{count} tools)"],
-            "docs/FAQ.md": [f"| {count} comprehensive tools |"],
-            "site/src/pages/faq.astro": [f">{count} comprehensive tools<"],
-            "site/src/pages/index.astro": [f"{count} tools across 6 categories"],
-            "site/src/scripts/setup-wizard/client-configs.js": [f"adds {count} tools"],
-            "site/src/scripts/setup-wizard/ui-clients.js": [
-                f"all {count} tools at once"
-            ],
-            "tests/uat/stories/TODO.md": [f"{count}-tool codebase"],
-        }
-        for relative, needles in expected.items():
+    def test_one_more_tool_changes_every_stated_count(self) -> None:
+        count = len(_tools())
+        for relative in tool_count_sites.COUNT_SITES:
             text = (REPO_ROOT / relative).read_text(encoding="utf-8")
-            for needle in needles:
-                assert needle in text, (
-                    f"{relative}: tool count is stale — expected {needle!r}. "
-                    f"tools.json currently carries {count} tools."
-                )
+            grown = tool_count_sites.update_counts(count + 1, relative, content=text)
+            assert grown != text, relative
+            back = tool_count_sites.update_counts(count, relative, content=grown)
+            assert back == text
 
 
 class TestExtractToolsScriptRobustness:
@@ -209,7 +181,7 @@ class TestExtractToolsScriptRobustness:
 
         # Count parity: a parse that stopped finding calls would otherwise
         # report "no offenders" and read as a pass.
-        assert checked >= 9, (
+        assert checked >= 6, (
             f"only {checked} file-IO calls found in {self.SCRIPT.name} — the "
             "check below would pass by inspecting almost nothing"
         )
@@ -244,6 +216,20 @@ class TestExtractToolsScriptRobustness:
         start, end = extract_tools.README_START_MARKER, extract_tools.README_END_MARKER
         with pytest.raises(ValueError, match="directly inside a <details>"):
             extract_tools.update_readme([], content=f"{start}\nSTALE_ROW\n{end}\n")
+
+    def test_a_count_whose_sentence_is_gone_fails_instead_of_staying_stale(
+        self,
+    ) -> None:
+        with pytest.raises(ValueError, match="COUNT_SITES"):
+            tool_count_sites.update_counts(1, "docs/FAQ.md", content="# FAQ\n")
+
+    def test_a_generated_file_that_is_gone_is_reported_not_raised(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        gone = REPO_ROOT / "no-such-file.md"
+        monkeypatch.setattr(extract_tools, "generated_files", lambda tools: {gone: ""})
+        assert extract_tools.check_sync([]) is False
+        assert f"MISSING: {gone}" in capsys.readouterr().err
 
     def test_lost_docs_markers_raise_rather_than_exit(self) -> None:
         """The sibling failure, reported the same way.
