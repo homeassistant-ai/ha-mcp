@@ -217,6 +217,27 @@ def test_a_refusal_shows_what_an_unanswered_save_left_on_the_server(
     )
 
 
+def test_an_edit_made_while_the_held_value_is_read_stays(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_REFUSE_999}
+        const post = globalThis.fetch;
+        window.fetch = globalThis.fetch = async (url, init) => {{
+          if (init) return post(url, init);
+          edit(field, '70', 'change');
+          duration().focus();
+          return answer(200, {{fields: [{{field: 'fuzzy_threshold', value: 65}}]}});
+        }};
+        edit(field, '999', 'change');
+        await saveAdvancedSettings();
+        shown = [field.value, _advancedDirty];
+        """,
+    ) == ["70", {"fuzzy_threshold": 70}]
+
+
 def test_a_refused_switch_goes_back_while_it_has_the_focus(
     settings_script: str,
 ) -> None:
