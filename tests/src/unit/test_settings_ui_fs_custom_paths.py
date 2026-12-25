@@ -48,6 +48,7 @@ async def test_with_file_tools_off_the_editor_says_so_without_asking(
     body = await _get(core_client, monkeypatch)
 
     assert body["available"] is False
+    assert body["load_failed"] is False
     assert "disabled" in body["reason"].lower()
 
 
@@ -111,6 +112,7 @@ class TestEntryNotSetUp:
         body = await _get(core_client, monkeypatch)
 
         assert body["available"] is False
+        assert body["load_failed"] is True
         assert UNREACHABLE not in body["reason"]
         assert not body["reason"].startswith("{")
 
@@ -137,6 +139,7 @@ class TestHomeAssistantUnreachable:
         body = await _get(unreachable_client, monkeypatch)
 
         assert body["available"] is False
+        assert body["load_failed"] is True
         assert body["reason"].startswith(UNREACHABLE)
 
     async def test_a_save_is_a_502(

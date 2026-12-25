@@ -296,13 +296,18 @@ let READ_ONLY_EXEMPT = new Set();
 // absence as false renders the switch off-and-editable, and the next save
 // would overwrite an enabled server value with it.
 function flagReported(flag) {
-  return !!flag && flag.value !== undefined && flag.value !== null;
+  return !!flag && !flag.unknown && flag.value !== undefined && flag.value !== null;
 }
+
+// When the newest answered read in loadPolicyState was asked for. The answer to an
+// older request is not used at all: a save of one flag can change what others report.
+let _latestFlagsRead = 0;
 
 // Reset every flag-backed switch to "unknown". Shared by loadPolicyState's
 // two failure paths so a transient 503 and a network error leave identical
 // state — the switches then render indeterminate + disabled, not "off".
-function _clearFlagSwitchState() {
+function _clearFlagSwitchState(asked) {
+  if (asked < _latestFlagsRead) return;
   policyState.enabled = false;
   policyState.enabledKnown = false;
   policyState.masterFlag = null;
@@ -320,28 +325,29 @@ async function loadPolicyState() {
   // Read it from /api/settings/features
   // where it appears via FEATURE_FLAG_FIELDS. readOnlyState piggybacks
   // on the same fetch (read_only_mode is in the same flags payload).
+  const asked = performance.now();
   try {
     const fresp = await fetch('./api/settings/features');
     if (fresp.ok) {
       const fdata = await fresp.json();
-      // The payload also carries is_addon, which envLockedNoteHtml needs
-      // for its add-on-vs-standalone wording. Landing straight on the
-      // Policies tab never runs loadFeatureFlags(), so pick it up here too.
-      if (typeof fdata.is_addon === 'boolean') IS_ADDON_MODE = fdata.is_addon;
-      paintSettingsFileError(fdata.settings_file_error);
-      const flags = fdata.flags || {};
-      const flag = flags['enable_tool_security_policies'];
-      policyState.enabled = !!(flag && flag.value);
-      policyState.enabledKnown = flagReported(flag);
-      policyState.masterFlag = flag || null;
-      const toolFlag = flags['enable_security_policy_tool'];
-      policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
-      policyState.manageToolKnown = flagReported(toolFlag);
-      policyState.manageToolFlag = toolFlag || null;
-      const roFlag = flags['read_only_mode'];
-      readOnlyState.enabled = !!(roFlag && roFlag.value);
-      readOnlyState.enabledKnown = flagReported(roFlag);
-      readOnlyState.flag = roFlag || null;
+      if (asked >= _latestFlagsRead) {
+        _latestFlagsRead = asked;
+        noteFeaturesAnswer(fdata);
+        const flags = fdata.flags || {};
+        updateFeatureFlags(flags, asked);
+        const flag = flags['enable_tool_security_policies'];
+        policyState.enabled = !!(flag && flag.value);
+        policyState.enabledKnown = flagReported(flag);
+        policyState.masterFlag = flag || null;
+        const toolFlag = flags['enable_security_policy_tool'];
+        policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
+        policyState.manageToolKnown = flagReported(toolFlag);
+        policyState.manageToolFlag = toolFlag || null;
+        const roFlag = flags['read_only_mode'];
+        readOnlyState.enabled = !!(roFlag && roFlag.value);
+        readOnlyState.enabledKnown = flagReported(roFlag);
+        readOnlyState.flag = roFlag || null;
+      }
     } else {
       // Log it: this handler is now the evidence the ambiguous-save path
       // branches on, so "why did a security switch go unknown?" has to be
@@ -349,13 +355,13 @@ async function loadPolicyState() {
       console.warn(
         '[ha-mcp] /api/settings/features returned HTTP ' + fresp.status +
         '; flag switches shown as unknown');
-      _clearFlagSwitchState();
+      _clearFlagSwitchState(asked);
     }
   } catch (e) {
     // A malformed payload lands here as a TypeError, indistinguishable from
     // a network drop unless we say which we saw.
     console.warn('[ha-mcp] failed to read feature flags', e);
-    _clearFlagSwitchState();
+    _clearFlagSwitchState(asked);
   }
   try {
     const r = await fetch('./api/policy/config');

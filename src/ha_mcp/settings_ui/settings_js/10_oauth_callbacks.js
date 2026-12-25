@@ -41,7 +41,7 @@ function renderOAuthCallbacks() {
   body.innerHTML = '';
 
   const row = document.createElement('div');
-  row.className = 'feature-row list-editor';
+  row.className = 'feature-row list-editor' + (d.available ? '' : ' load-error');
   const info = document.createElement('div');
   info.className = 'feature-info';
   const defaults = (d.default_allowlist || []).map(u => `<code>${escapeHtml(u)}</code>`).join(', ');

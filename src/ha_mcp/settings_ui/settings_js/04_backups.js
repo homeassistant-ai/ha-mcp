@@ -147,47 +147,56 @@ async function saveBackupConfig() {
 
 // ---- Custom filesystem directories (issue #1567) ---------------------------
 // The list lives in the ha_mcp_tools custom component; the GET/POST endpoints
-// proxy to it via authenticated HA service calls. Cached so the sub-form
-// re-renders synchronously when the beta master / filesystem-tools toggle
-// flips, without re-fetching.
-// Consumed fields of the GET response: {available, paths, deny_floor, reason}
+// proxy to it via authenticated HA service calls. Cached because the list can
+// arrive before the panel is drawn.
+// Consumed fields of the GET response:
+// {available, load_failed, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
+let _fsCustomPathsLoads = 0;
 
 async function loadFsCustomPaths() {
+  const load = ++_fsCustomPathsLoads;
+  let data;
   try {
     const resp = await fetch('./api/settings/fs-custom-paths');
     if (!resp.ok) {
-      _fsCustomPathsData = {
+      data = {
         available: false,
+        load_failed: true,
         reason: `HTTP ${resp.status}`,
         paths: [],
         deny_floor: [],
       };
     } else {
-      _fsCustomPathsData = await resp.json();
+      data = await resp.json();
     }
   } catch (err) {
-    _fsCustomPathsData = {
+    data = {
       available: false,
+      load_failed: true,
       reason: t('errors.network', {message: String(err)}, 'Network error: ' + String(err)),
       paths: [],
       deny_floor: [],
     };
   }
-  // Re-render the feature panel so the sub-form reflects the loaded data.
-  if (Object.keys(_lastFeatureFlags).length) renderFeatureFlags(_lastFeatureFlags);
+  // A later load redraws the editor; an older answer would drop text typed in it.
+  if (load !== _fsCustomPathsLoads) return;
+  _fsCustomPathsData = data;
+  renderFsCustomPathsSubForm();
 }
 
-// Injected beneath the enable_filesystem_tools row in renderFeatureFlags.
+// Drawn beneath the enable_filesystem_tools row, once that row exists.
 // Second-level nested (under filesystem tools, itself beta-sub-nested under
-// the master), dimmed when either the master beta or filesystem tools is off.
-function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
-  const lockedByGate = !masterOn || !fsOn;
+// the master); applyNestedLocks swaps the editor for a note while either is off.
+function renderFsCustomPathsSubForm() {
+  document.querySelector('.fs-custom-paths-sub')?.remove();
+  const parent = document.getElementsByName('feature:enable_filesystem_tools')[0];
+  if (!parent) return;
   const d = _fsCustomPathsData;
   const row = document.createElement('div');
-  row.className =
-    'feature-row fs-custom-paths-sub' + (lockedByGate ? ' dimmed' : '');
+  row.className = 'feature-row fs-custom-paths-sub';
+  row.dataset.gates = 'enable_beta_features enable_filesystem_tools';
 
   const info = document.createElement('div');
   info.className = 'feature-info';
@@ -203,12 +212,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
   const control = document.createElement('div');
   control.className = 'feature-control';
 
-  if (lockedByGate) {
-    const note = document.createElement('div');
-    note.className = 'feature-locked-note';
-    note.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
-    control.appendChild(note);
-  } else if (!d) {
+  if (!d) {
     const note = document.createElement('div');
     note.className = 'feature-help';
     note.textContent = t('status.loading_ellipsis', {}, 'Loading…');
@@ -216,6 +220,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
   } else if (!d.available) {
     const note = document.createElement('div');
     note.className = 'feature-locked-note';
+    if (d.load_failed) row.classList.add('load-error');
     note.textContent =
       d.reason || t('filesystem.custom.unavailable', {}, 'Custom paths are currently unavailable.');
     control.appendChild(note);
@@ -239,9 +244,16 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
     control.appendChild(status);
   }
 
+  const lockNote = document.createElement('div');
+  lockNote.className = 'feature-locked-note';
+  lockNote.id = 'fsCustomPathsLock';
+  lockNote.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
+
   row.appendChild(info);
   row.appendChild(control);
-  parentEl.appendChild(row);
+  row.appendChild(lockNote);
+  parent.closest('.feature-row').after(row);
+  applyNestedLocks();
 }
 
 async function saveFsCustomPaths() {
@@ -249,7 +261,8 @@ async function saveFsCustomPaths() {
   const btn = document.getElementById('fsCustomPathsSave');
   const statusEl = document.getElementById('fsCustomPathsStatus');
   if (!ta || !btn || !statusEl) return;
-  const paths = ta.value
+  const sent = ta.value;
+  const paths = sent
     .split('\n')
     .map(s => s.trim())
     .filter(s => s.length);
@@ -276,21 +289,20 @@ async function saveFsCustomPaths() {
       statusEl.textContent = msg;
       return;
     }
+    // Text typed during the save is not saved yet; leave it alone.
+    const unchanged = ta.value === sent;
     // Reflect the component's canonical normalized list; drop any rejected.
-    _fsCustomPathsData = {
-      ...(_fsCustomPathsData || {}),
-      available: true,
-      paths: data.paths || [],
-    };
-    ta.value = (data.paths || []).join('\n');
+    if (unchanged) ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
-    statusEl.textContent = rejected.length
+    const outcome = rejected.length
       ? t(
           'filesystem.custom.saved_rejected',
           {paths: rejected.join(', ')},
           `Saved. Rejected (blocked or invalid): ${rejected.join(', ')}`
         )
       : t('status.saved', {}, 'Saved.');
+    statusEl.textContent = unchanged ? outcome : outcome + ' ' + t(
+      'filesystem.custom.newer_text', {}, 'Your changes since then are not saved yet.');
   } catch (err) {
     btn.disabled = false;
     setStatusAlert(statusEl, true);

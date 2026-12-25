@@ -18,6 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..errors import ErrorCode, create_error_response
+from ._handlers_server import saved_settings
 
 if TYPE_CHECKING:
     from ..server import HomeAssistantSmartMCPServer
@@ -102,19 +103,21 @@ async def _get_fs_custom_paths(
     blurb (issue #1567).
 
     Always 200s with an ``available`` flag: when filesystem tools are off,
-    the component is missing/outdated, or HA is unreachable or refuses the
-    token, ``available``
-    is False with a human-readable ``reason`` so the UI can show a disabled
-    section instead of an error.
+    the app's saved options cannot be read, the component is missing/outdated,
+    or HA is unreachable or refuses the token, ``available`` is False with a
+    human-readable ``reason`` so the UI can show a disabled section instead of
+    an error. ``load_failed`` tells a failure from tools known to be off or
+    waiting for a restart.
     """
     from ..tools.tools_filesystem import is_filesystem_tools_enabled
     from ..tools.util_helpers import unwrap_service_response
 
-    def _unavailable(reason: str) -> JSONResponse:
+    def _unavailable(reason: str, *, load_failed: bool = True) -> JSONResponse:
         return JSONResponse(
             {
                 "success": True,
                 "available": False,
+                "load_failed": load_failed,
                 "reason": reason,
                 "paths": [],
                 "deny_floor": [],
@@ -122,9 +125,17 @@ async def _get_fs_custom_paths(
         )
 
     if not is_filesystem_tools_enabled():
+        # The app reads a saved switch only when it starts.
+        saved, warnings = await saved_settings(server)
+        if warnings:
+            return _unavailable(" ".join(warnings))
         return _unavailable(
-            "Filesystem tools are disabled. Enable them (beta) to "
-            "configure custom directories."
+            "Filesystem tools are switched on, but need a restart before custom "
+            "directories can be configured."
+            if saved.enable_beta_features and saved.enable_filesystem_tools
+            else "Filesystem tools are disabled. Enable them (beta) to "
+            "configure custom directories.",
+            load_failed=False,
         )
     try:
         result = await _fs_custom_paths_call(server, "get_allowed_paths", {})

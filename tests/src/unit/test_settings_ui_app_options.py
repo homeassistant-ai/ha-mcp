@@ -17,7 +17,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
 
 from ._core_client import refused_url
-from ._settings_http_cases import FEATURES
+from ._settings_http_cases import FEATURES, PATHS
 from ._settings_ui_app import (
     APP_TOKEN,
     SELF_INFO,
@@ -80,6 +80,55 @@ def _written(app: Supervisor) -> dict[str, Any]:
 def _advanced_row(body: dict[str, Any], field: str) -> dict[str, Any]:
     row: dict[str, Any] = next(f for f in body["fields"] if f["field"] == field)
     return row
+
+
+@pytest.mark.parametrize(
+    ("beta", "tools", "reason"),
+    [
+        (True, True, "need a restart"),
+        (True, False, "are disabled"),
+        (False, True, "are disabled"),
+    ],
+)
+async def test_file_tools_switched_on_ask_for_the_restart_they_need(
+    beta: bool,
+    tools: bool,
+    reason: str,
+    monkeypatch: pytest.MonkeyPatch,
+    supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+) -> None:
+    """The app started with the tools off and reads its options only at a start."""
+    with_env(
+        monkeypatch, ENABLE_BETA_FEATURES="true", HAMCP_ENABLE_FILESYSTEM_TOOLS="false"
+    )
+    options = {"enable_beta_features": beta, "enable_filesystem_tools": tools}
+    _saved(monkeypatch, supervisor, options)
+
+    body = await _get(monkeypatch, core_client, PATHS)
+
+    assert body["available"] is False
+    assert body["load_failed"] is False
+    assert reason in body["reason"]
+
+
+async def test_file_tools_are_not_called_off_when_the_saved_options_are_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+    supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+) -> None:
+    """The app started with the tools off; they may be switched on by now."""
+    with_env(
+        monkeypatch, ENABLE_BETA_FEATURES="true", HAMCP_ENABLE_FILESYSTEM_TOOLS="false"
+    )
+    in_app(monkeypatch, supervisor)
+    supervisor.reply(*SELF_INFO, status=503, text="Supervisor busy")
+
+    body = await _get(monkeypatch, core_client, PATHS)
+
+    assert body["available"] is False
+    assert body["load_failed"] is True
+    assert "saved values could not be read" in body["reason"]
 
 
 class TestBackupConfigSave:

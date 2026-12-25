@@ -3946,7 +3946,7 @@ class TestBetaBlockRendersAtBottom:
             )
             # Without a clean container slice we can't prove leakage —
             # but featuresBody is the only other plausible destination
-            # and renderFeatureFlags wipes both with .innerHTML = ''.
+            # of renderFeatureFlags.
             fb_match = re.search(
                 r'<tbody id="featuresBody">(.*?)</tbody>', result.dom, re.DOTALL
             )
@@ -4460,12 +4460,12 @@ class TestBetaBlockRendersAtBottom:
         ]
         assert len(posts) == 0, f"a NaN/empty number field must not POST; got {posts}"
 
-    def test_advanced_autosave_partitions_addon_and_file_batches(
+    def test_advanced_autosave_sends_app_and_file_settings_separately(
         self, settings_script: str
     ) -> None:
         """Editing an addon-origin and a file-origin field in one debounce
-        window posts TWO separate batches; no batch mixes origins (the server
-        500s on a mixed batch)."""
+        window posts them separately (the server 500s on a request that mixes
+        them)."""
         file_field = {
             "field": "fuzzy_threshold",
             "env_var": "FUZZY_THRESHOLD",
@@ -4523,17 +4523,17 @@ class TestBetaBlockRendersAtBottom:
             if "/api/settings/advanced" in f["url"] and f["method"] == "POST"
         ]
         assert len(posts) == 2, (
-            f"expected two batches (file + addon); got {len(posts)}: {posts}"
+            f"expected two saves (file + addon); got {len(posts)}: {posts}"
         )
         bodies = [json.loads(p["body"]) for p in posts]
         for b in bodies:
             assert not ("fuzzy_threshold" in b and "timeout" in b), (
-                f"a batch mixed addon + file origins (server would 500): {b}"
+                f"a save mixed addon + file origins (server would 500): {b}"
             )
         assert any("fuzzy_threshold" in b for b in bodies), (
-            "file field missing from any batch"
+            "file field missing from any save"
         )
-        assert any("timeout" in b for b in bodies), "addon field missing from any batch"
+        assert any("timeout" in b for b in bodies), "addon field missing from any save"
 
     def test_beta_master_help_text_contains_danger_warning(
         self, settings_script: str
@@ -4564,8 +4564,8 @@ class TestBetaBlockRendersAtBottom:
         )
 
 
-class TestBetaMasterToggleLiveRender:
-    """JSDOM coverage for live re-render on master flip."""
+class TestBetaMasterToggleLocksInPlace:
+    """JSDOM coverage for live dimming on master flip."""
 
     def _flags_payload(self, master_value: bool) -> dict:
         return {
@@ -5182,11 +5182,11 @@ class TestStrictMandatoryBpsSubFlagNesting:
             "sub-row <input> must be interactive when the parent is on"
         )
 
-    def test_parent_flip_live_rerenders_subrow(self, settings_script: str) -> None:
+    def test_parent_flip_locks_the_subrow(self, settings_script: str) -> None:
         """Render with the parent ON, then flip enable_mandatory_bps OFF via a
         DOM change event: the strict sub-row must dim + its <input> disable
-        synchronously (the parent's change handler mutates the live cache and
-        re-renders), and flipping the parent back ON must re-enable it. Guards
+        synchronously (the parent's change handler locks the nested rows in
+        place), and flipping the parent back ON must re-enable it. Guards
         the live-toggle UX that a page reload would otherwise mask."""
         result = run_script(
             settings_script,
@@ -6921,7 +6921,7 @@ class TestExtraYamlWriteKeysNesting:
         for row in rows:
             assert "dimmed" in row, f"expected dimmed row: {row}"
         assert re.search(
-            r'<textarea[^>]*disabled[^>]*name="adv:extra_yaml_write_keys"', result.dom
+            r'<textarea[^>]*name="adv:extra_yaml_write_keys"[^>]*disabled', result.dom
         )
 
 

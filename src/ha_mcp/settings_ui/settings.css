@@ -204,6 +204,7 @@
     transition: border-color 0.15s;
   }
   .search:focus { border-color: var(--accent); }
+  #panel-server .hidden { display: none; }
 
   /* ── TABS ────────────────────────────────────────────────────────────── */
   /* Never scrollable down: on an iPhone a drag then moved the labels out of the
@@ -465,6 +466,16 @@
   input:checked + .slider::before {
     transform: translateX(calc(var(--switch-w) - var(--switch-thumb) - 6px));
     background: var(--switch-thumb-on);
+  }
+  /* The saved value is not known: a dash in the middle, neither on nor off. */
+  input:indeterminate + .slider {
+    background: var(--switch-track-off);
+    border-color: var(--switch-track-off-border);
+  }
+  .switch input:indeterminate + .slider::before {
+    height: 4px; top: calc((var(--switch-h) - 6px) / 2); border-radius: 2px;
+    inset-inline-start: calc((var(--switch-w) - 2px - var(--switch-thumb)) / 2);
+    transform: none; background: var(--control-idle);
   }
   input:disabled + .slider { cursor: not-allowed; opacity: 0.38; }
   .switch input:focus-visible + .slider {
@@ -1111,7 +1122,7 @@
     }
     .feature-info, .adv-info { display: contents; }
     :is(.feature-info, .adv-info) > *,
-    .feature-row > .feature-help, .backup-field-locked, .backup-field-help,
+    .feature-row > :is(.feature-help, .feature-locked-note), .backup-field-locked, .backup-field-help,
     .policy-rule-lifetime span:last-child { grid-column: 1 / -1; margin: 0; }
     :is(.feature-info, .adv-info) > :is(.feature-name, .adv-name),
     .backup-field-label { grid-area: 1 / 1; min-width: 0; }

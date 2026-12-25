@@ -141,11 +141,14 @@ def _switch_strict_mode(
     return result
 
 
+@pytest.mark.parametrize(
+    "toggle", ["enable_mandatory_bps", "enable_strict_mandatory_bps"]
+)
 def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
-    settings_script: str,
+    toggle: str, settings_script: str
 ) -> None:
     """The page told the user to turn strict mode off first, then kept the
-    guide's switches locked. An edit not saved yet on another tool stays."""
+    guide's switches locked. Strict mode is off without its parent too. An edit not saved yet on another tool stays."""
     stored = {GUIDE: False}
     result = _switch_strict_mode(
         settings_script,
@@ -153,7 +156,7 @@ def test_turning_strict_mode_off_unlocks_the_guides_row_without_a_reload(
         [_tools([GUIDE], True, stored), _tools([], False, stored)],
         f"""
           box('tool:{OTHER}:llm').click();
-          box('feature:enable_strict_mandatory_bps').click();
+          box('feature:{toggle}').click();
           await new Promise(r => setTimeout(r, 300));
           for (const name of ['tool:{GUIDE}:enabled', 'tool:{GUIDE}:llm', 'tool:{OTHER}:llm'])
             console.log('box', name, box(name).checked, box(name).disabled);
