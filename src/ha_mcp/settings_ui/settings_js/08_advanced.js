@@ -62,12 +62,15 @@ async function loadAdvancedSettings() {
   renderAdvancedSubRows();
   // Re-apply still-pending edits on top of the freshly-rendered (server-valued)
   // inputs so an edit made during an in-flight save isn't visually reverted.
-  Object.entries(_advancedDirty).forEach(([fname, val]) => {
-    const input = document.querySelector('[data-adv-field="' + fname + '"]');
-    if (!input) return;
-    if (input.type === 'checkbox') input.checked = !!val;
-    else input.value = val;
-  });
+  Object.entries(_advancedDirty).forEach(([fname, val]) => showAdvancedValue(fname, val));
+}
+
+function showAdvancedValue(field, value) {
+  const input = document.querySelector(`[data-adv-field="${field}"]`);
+  if (!input) return;
+  if (input.type === 'checkbox') input.checked = !!value;
+  else if (input.type === 'fieldset') tickTools(input, value);
+  else input.value = LIST_EDITOR_FIELDS.has(field) ? listEditorText(value) : value;
 }
 
 // The text a row shows. A dropdown lists every choice and a textarea holds the
@@ -257,8 +260,7 @@ function commitAdvancedEdit(field, value) {
 // Advanced fields auto-save (Server Settings tab). scheduleAdvancedSave()
 // debounces edits the same way the Tools tab debounces toggle saves
 // (scheduleSave), so tabbing through several fields coalesces into one save
-// cycle and one toast. That cycle may be one or two POSTs — file-routed and
-// addon-routed fields go as separate batches (see saveAdvancedSettings).
+// cycle and one toast.
 let advancedSaveTimer = null;
 let _advSaving = false;
 function scheduleAdvancedSave() {
@@ -274,81 +276,24 @@ async function saveAdvancedSettings() {
   if (_advSaving) { scheduleAdvancedSave(); return; }
   if (Object.keys(_advancedDirty).length === 0) return;
   _advSaving = true;
+  const failures = [];
+  let anySaved = false;
+  let needsRestart = false;
   try {
-  // Partition the dirty fields into addon-routed and file-routed
-  // batches. The server rejects mixed batches with
-  // 500 so the UI splits them client-side: addon-synced fields go in
-  // their own POST (routes through Supervisor /addons/self/options),
-  // file-mode fields go in a separate POST (writes the override file).
-  // Both batches must succeed for the save to count.
-  const addonDirty = {};
-  const fileDirty = {};
-  Object.entries(_advancedDirty).forEach(([fname, val]) => {
-    const f = _advancedFields.find(x => x.field === fname);
-    if (f && f.origin === 'addon') {
-      addonDirty[fname] = val;
-    } else {
-      fileDirty[fname] = val;
-    }
-  });
-  const batches = [];
-  if (Object.keys(fileDirty).length) batches.push(fileDirty);
-  if (Object.keys(addonDirty).length) batches.push(addonDirty);
-  const saved = {..._advancedDirty};
-  try {
-    for (const payload of batches) {
-      const resp = await fetch('./api/settings/advanced', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload),
-      });
-      // JSON parse can fail on a 200 with mangled body (proxy
-      // injection, truncated response). Default to
-      // ``{restart_required: true}`` on success-with-garbage so the
-      // user still gets the restart banner; surface "save returned
-      // non-JSON" on non-OK.
-      let data;
-      try {
-        data = await resp.json();
-      } catch (parseErr) {
-        console.error('saveAdvancedSettings JSON parse failed:', parseErr);
-        if (resp.ok) {
-          data = {restart_required: true};
-        } else {
-          showToast(t(
-            'errors.save_failed_non_json',
-            {status: resp.status},
-            `Save failed (HTTP ${resp.status}, non-JSON body)`
-          ), {isError: true});
-          return;
-        }
+    // One request per setting: the server refuses a request as a whole, so a bad
+    // value would take the others down with it. It also refuses to save app
+    // options and other settings in one request.
+    for (const [name, value] of Object.entries(_advancedDirty)) {
+      // Changed or emptied again while the settings before it were saved.
+      if (_advancedDirty[name] !== value) continue;
+      const failure = await postAdvancedSetting(name, value);
+      if (failure) {
+        failures.push(failure);
+        continue;
       }
-      if (!resp.ok) {
-        let msg = t('errors.save_failed', {}, 'Save failed');
-        if (data && data.error) {
-          if (typeof data.error === 'string') msg = data.error;
-          else if (data.error.message) msg = data.error.message;
-        }
-        showToast(msg, {isError: true});
-        return;
-      }
-    }
-    // Confirm the save. When the saved field(s) need a restart, say so in
-    // the toast itself (the restartNotice banner also appears) so the
-    // requirement is never silent.
-    const needsRestart = Object.keys(saved).some(
-      f => _advancedFields.some(x => x.field === f && x.restart_required)
-    );
-    showToast(needsRestart
-      ? t('status.saved_restart', {}, 'Saved. Restart required.')
-      : t('status.saved', {}, 'Saved.'));
-    if (needsRestart) {
-      markRestartRequired();
-    }
-    // Clear only the fields we just saved — an edit that arrived while the
-    // POST was in flight stays pending for the next scheduled save.
-    Object.entries(saved).forEach(([name, value]) => {
+      anySaved = true;
       const field = _advancedFields.find(f => f.field === name);
+      if (field.restart_required) needsRestart = true;
       const input = document.querySelector(`[data-adv-field="${name}"]`);
       if (_advancedDirty[name] === value) {
         delete _advancedDirty[name];
@@ -357,13 +302,26 @@ async function saveAdvancedSettings() {
         input.value = value;
       }
       field.value = value;
-    });
+    }
+  } catch (err) {
+    failures.push(t('errors.network', {message: String(err)}, 'Network error: ' + String(err)));
+  }
+  try {
+    if (needsRestart) markRestartRequired();
+    if (failures.length) {
+      showToast(failures.join(' '), {isError: true});
+    } else if (anySaved) {
+      // The toast names the restart too, so the requirement is never silent.
+      showToast(needsRestart
+        ? t('status.saved_restart', {}, 'Saved. Restart required.')
+        : t('status.saved', {}, 'Saved.'));
+    }
     // Refresh display so origins update (default -> file, etc.) — but ONLY
     // when it is safe to rebuild the panel. Skip the reload while either (a) an
     // edit is still pending in _advancedDirty (e.g. arrived during the
     // in-flight POST — its re-armed save reloads later), or (b) the user is in
     // an advanced field. A later save reloads once safe.
-    if (Object.keys(_advancedDirty).length === 0 && !editingAdvancedField()) {
+    if (anySaved && Object.keys(_advancedDirty).length === 0 && !editingAdvancedField()) {
       // A failed load shows its error in the first section; this toast is for an
       // error while drawing.
       try {
@@ -373,12 +331,42 @@ async function saveAdvancedSettings() {
         showToast(t('status.saved_reload_failed', {}, 'Saved (reload failed; refresh to verify).'));
       }
     }
-  } catch (err) {
-    showToast(t('errors.network', {message: String(err)}, 'Network error: ' + String(err)), {isError: true});
-  }
   } finally {
     _advSaving = false;
   }
+}
+
+// Returns the message of a failed save, or null when it worked. A refused value
+// is dropped and the field shows what the server holds. A save that may have
+// landed stays pending, so the next one sends it again.
+async function postAdvancedSetting(name, value) {
+  const resp = await fetch('./api/settings/advanced', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({[name]: value}),
+  });
+  if (resp.ok) return null;
+  let error;
+  try {
+    ({error} = await resp.json());
+  } catch (parseErr) {
+    console.error('saveAdvancedSettings JSON parse failed:', parseErr);
+    return t(
+      'errors.save_failed_non_json',
+      {status: resp.status},
+      `Save failed (HTTP ${resp.status}, non-JSON body)`
+    );
+  }
+  // CONNECTION_FAILED also covers a lost answer from the Supervisor.
+  if (error?.code !== 'CONNECTION_FAILED' && _advancedDirty[name] === value) {
+    delete _advancedDirty[name];
+    const input = document.querySelector(`[data-adv-field="${name}"]`);
+    const retyping = input === document.activeElement
+      && input.type !== 'checkbox' && input.value !== String(value);
+    if (!retyping) showAdvancedValue(name, _advancedFields.find(f => f.field === name).value);
+  }
+  return error?.message || (typeof error === 'string' && error)
+    || t('errors.save_failed', {}, 'Save failed');
 }
 
 loadFeatureFlags();

@@ -161,6 +161,35 @@ def test_a_tool_unticked_while_the_last_edit_is_saving_is_saved_too(
     assert saves == ["ha_call_service", "ha_call_service,ha_manage_pipeline"]
 
 
+def test_a_refused_list_goes_back_to_the_saved_tools(settings_script: str) -> None:
+    """The focus in the list holds back the reload that would redraw it."""
+    payloads = _payloads(value="ha_call_service")
+    payloads["/api/settings/advanced"] = {
+        "byMethod": {
+            "GET": payloads["/api/settings/advanced"],
+            "POST": {"status": 400, "json": {"error": {"message": "refused"}}},
+        }
+    }
+    act = (
+        "document.querySelector('.tool-checklist input').focus();"
+        + _click("ha_manage_pipeline")
+        + "await saveAdvancedSettings();"
+        + _click("ha_config_set_automation")
+        + "console.log('pending', _advancedDirty.strict_bps_ungated_tools);"
+        + _click("ha_config_set_automation")
+    )
+    result = _run(settings_script, payloads, act)
+
+    assert _boxes(result) == {
+        "ha_config_set_automation": (True, False),
+        "ha_call_service": (False, False),
+        "ha_manage_pipeline": (True, False),
+    }
+    assert [e["args"][1] for e in result.console if e["args"][0] == "pending"] == [
+        "ha_config_set_automation,ha_call_service"
+    ]
+
+
 def test_a_list_set_by_the_environment_cannot_be_edited(settings_script: str) -> None:
     payloads = _payloads()
     row = payloads["/api/settings/advanced"]["json"]["fields"][0]

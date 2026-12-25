@@ -608,6 +608,171 @@ def test_an_advanced_number_follows_a_save(
     assert tuple(shown) == expected
 
 
+# Refuses 999 like the server does, and keeps the bodies that were sent.
+_REFUSE_999 = """
+    const field = document.querySelector('[data-adv-field="fuzzy_threshold"]');
+    const toast = () => document.querySelector('.ha-toast');
+    const sent = [];
+    reply = async (url, init) => {
+      const body = JSON.parse(init.body);
+      sent.push(body);
+      await wait(20);
+      return Object.values(body).some(value => value === 999 || value === '999')
+        ? answer(400, {error: {message: "'fuzzy_threshold' must be between 0 and 100"}})
+        : answer(200, {});
+    };
+"""
+
+
+def test_a_refused_advanced_number_goes_back_and_lets_the_next_one_save(
+    settings_script: str,
+) -> None:
+    """The refused value was sent again with every later edit, so nothing saved."""
+    assert _run(
+        settings_script,
+        f"""
+        {_REFUSE_999}
+        edit(field, '999', 'change');
+        duration().focus();
+        await saveAdvancedSettings();
+        shown = [field.value, toast().textContent.includes('must be between')];
+        edit(duration(), '21', 'change');
+        await saveAdvancedSettings();
+        shown.push(field.value, duration().value, toast().textContent, sent);
+        """,
+    ) == [
+        "60",
+        True,
+        "60",
+        "21",
+        "Saved.",
+        [{"fuzzy_threshold": 999}, {"code_mode_max_duration": 21}],
+    ]
+
+
+def test_a_refused_advanced_number_does_not_undo_an_edit_saved_with_it(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_REFUSE_999}
+        _advancedFields.find(f => f.field === 'code_mode_max_duration').restart_required = true;
+        edit(field, '999', 'change');
+        edit(duration(), '21', 'change');
+        duration().focus();
+        await saveAdvancedSettings();
+        shown = [field.value, duration().value, toast().textContent.includes('must be between'),
+                 document.getElementById('restartNotice').classList.contains('show'),
+                 Object.keys(_advancedDirty)];
+        """,
+    ) == ["60", "21", True, True, []]
+
+
+@pytest.mark.parametrize(
+    ("event", "expected"),
+    [("input", ["70", []]), ("change", ["70", ["fuzzy_threshold"]])],
+    ids=["still-typing", "changed-again"],
+)
+def test_a_refusal_keeps_what_was_typed_since(
+    event: str, expected: list, settings_script: str
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_REFUSE_999}
+            edit(field, '999', 'change');
+            field.focus();
+            const save = saveAdvancedSettings();
+            await wait(5);
+            edit(field, '70', '{event}');
+            await save;
+            shown = [field.value, Object.keys(_advancedDirty)];
+            """,
+        )
+        == expected
+    )
+
+
+def test_a_number_emptied_while_another_one_saves_is_not_sent(
+    settings_script: str,
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_REFUSE_999}
+        edit(field, '70', 'change');
+        edit(duration(), '21', 'change');
+        const save = saveAdvancedSettings();
+        await wait(5);
+        edit(duration(), '', 'change');
+        duration().focus();
+        await save;
+        shown = [duration().value, sent];
+        """,
+    ) == ["60", [{"fuzzy_threshold": 70}]]
+
+
+@pytest.mark.parametrize(
+    ("result", "tries"),
+    [
+        ("answer(502, {error: {code: 'CONNECTION_FAILED', message: 'no answer'}})", 2),
+        ("{ok: false, status: 504, json: async () => { throw new Error('HTML'); }}", 2),
+        ("Promise.reject(new Error('offline'))", 1),
+    ],
+    ids=["supervisor", "proxy", "offline"],
+)
+def test_an_advanced_save_that_may_have_landed_is_sent_again(
+    result: str, tries: int, settings_script: str
+) -> None:
+    assert _run(
+        settings_script,
+        f"""
+        {_REFUSE_999}
+        const works = reply;
+        let tries = 0;
+        reply = async () => {{ tries += 1; return {result}; }};
+        edit(field, '70', 'change');
+        edit(duration(), '21', 'change');
+        duration().focus();
+        await saveAdvancedSettings();
+        shown = [tries, field.value, duration().value,
+                 toast().classList.contains('ha-toast-error')];
+        reply = works;
+        await saveAdvancedSettings();
+        shown.push(sent, Object.keys(_advancedDirty));
+        """,
+    ) == [
+        tries,
+        "70",
+        "21",
+        True,
+        [{"fuzzy_threshold": 70}, {"code_mode_max_duration": 21}],
+        [],
+    ]
+
+
+def test_a_refused_key_list_shows_the_saved_keys_one_per_line(
+    settings_script: str,
+) -> None:
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_REFUSE_999}
+            const keys = document.querySelector('[data-adv-field="extra_yaml_write_keys"]');
+            _advancedFields.find(f => f.field === 'extra_yaml_write_keys').value = 'a,b';
+            edit(keys, '999', 'change');
+            duration().focus();
+            await saveAdvancedSettings();
+            shown = keys.value;
+            """,
+        )
+        == "a\nb"
+    )
+
+
 def test_options_from_the_last_start_are_shown_as_not_known(
     settings_script: str,
 ) -> None:

@@ -475,7 +475,6 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
 // rebuilds the list, and an unsaved edit wins over the loaded value.
 function toolChecklist(f, legendText) {
   const value = String(_advancedDirty[f.field] ?? f.value ?? '');
-  const unticked = new Set(value.split(/[,\n]/).map(s => s.trim()).filter(Boolean));
   const group = document.createElement('fieldset');
   group.className = 'tool-checklist';
   group.dataset.advField = f.field;
@@ -488,19 +487,26 @@ function toolChecklist(f, legendText) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.name = `adv:${f.field}:${name}`;
-    input.checked = !unticked.has(name);
+    input.value = name;
     if (!f.editable) input.dataset.readonly = '';
-    input.addEventListener('change', () => {
-      if (input.checked) unticked.delete(name);
-      else unticked.add(name);
-      commitAdvancedEdit(f.field, f.options.filter(o => unticked.has(o)).join(','));
-    });
+    input.addEventListener('change', () => commitAdvancedEdit(
+      f.field, [...group.elements].filter(box => !box.checked).map(box => box.value).join(',')));
     const code = document.createElement('code');
     code.textContent = name;
     label.append(input, code);
     group.appendChild(label);
   });
+  tickTools(group, value);
   return group;
+}
+
+function tickTools(group, value) {
+  const unticked = new Set(String(value ?? '').split(/[,\n]/).map(s => s.trim()).filter(Boolean));
+  [...group.elements].forEach(box => { box.checked = !unticked.has(box.value); });
+}
+
+function listEditorText(value) {
+  return String(value ?? '').split(',').map(s => s.trim()).filter(Boolean).join('\n');
 }
 
 // Shared renderer for non-bool sub-rows that live in ADVANCED_SETTINGS_FIELDS
@@ -590,7 +596,7 @@ function renderAdvancedSubSection(section, cssClass, gates) {
     if (multiline) {
       inputEl = document.createElement('textarea');
       inputEl.rows = 4;
-      inputEl.value = String(f.value ?? '').split(',').map(s => s.trim()).filter(Boolean).join('\n');
+      inputEl.value = listEditorText(f.value);
     } else if (f.type === 'int' || f.type === 'float') {
       inputEl = document.createElement('input');
       inputEl.type = 'number';
