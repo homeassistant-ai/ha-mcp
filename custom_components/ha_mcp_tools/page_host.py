@@ -180,9 +180,14 @@ function __hassFor(p, shown) {
     reducedMotion: true, hassUrl: function (path) { return path; } }, p.hass);
   return Object.assign(hass, __formatters(hass));
 }
-function __show(p) {
-  // The page shown before is left, as when another one is opened.
+// The page shown is left, as when another one is opened: what it still asks
+// is not sent.
+function __leave() {
   if (__app) __app.remove();
+  __app = null; ++__shown;
+}
+function __show(p) {
+  __leave();
   __refused = []; __listsRefused = []; __called = []; __unsent = []; __recording = false; __dialogs = []; __dialog = null; __subscribed = 0;
   __hassOfPage = __hassFor(p, ++__shown);
   __app = document.createElement('home-assistant');
@@ -417,6 +422,9 @@ class HostedPage(FrontendPage):
         """Show the page's element ``tag`` with ``hass`` and ``properties``.
         ``answer`` is asked what the page asks Core; ``strings`` are the
         translations it finds."""
+        # Left before this caller's ``answer`` is the page's: getting the texts
+        # lets the page run, and with it what the one before still had to ask.
+        self.call("__leave")
         self._answer = answer
         self.localize(hass["language"], strings)
         self.call(

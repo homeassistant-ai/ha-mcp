@@ -50,7 +50,7 @@ customElements.define("e2e-slow-verdict-card", E2ESlowVerdictCard);
 class E2ETypeErrorCard extends HTMLElement {
   setConfig(config) {
     // A browser API the page that checks cards does not have.
-    if (config.mode === "browser") this.animate();
+    if (config.mode === "browser") this.animate([]);
     else throw new TypeError("entity must be a string");
   }
 }

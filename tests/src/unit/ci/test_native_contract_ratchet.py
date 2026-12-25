@@ -147,6 +147,13 @@ _JUDGED_BY_CORE = (
     ("rule", "source"),
     [
         ("core-value", "def f(entry):\n    return entry.disabled_by is None\n"),
+        (
+            "core-value",
+            (
+                "def f(entry, value):\n"
+                "    return f\"{value:{'20' if entry.state == 'loaded' else '10'}}\"\n"
+            ),
+        ),
         ("core-value", f"def f():\n    return {set(CATEGORIES)!r}\n"),
         ("string-list", "X = ('alpha', 'beta')\n"),
         ("string-list", "X: frozenset[str] = frozenset({'alpha', 'beta'})\n"),
@@ -237,6 +244,7 @@ _JUDGED_BY_CORE = (
     ],
     ids=[
         "is-none",
+        "format-spec",
         "local-collection",
         "constant",
         "annotated-constant",
@@ -303,6 +311,7 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "X = 'function f(page) { return page?._rows; }'\n",
         "def f(page, root):\n    return page.load(f'{root}._rows')\n",
         "def f(page):\n    return page.load(script='__page.shadowRoot._rows')\n",
+        "X = '__page.shadowRoot._rows'\ndef f(page):\n    return page.load(X)\n",
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -316,6 +325,7 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "optional-chaining",
         "unmarked-f-string",
         "keyword-script",
+        "named-script",
         "source",
         "snippet",
         "definitions",

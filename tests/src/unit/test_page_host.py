@@ -89,7 +89,9 @@ def test_a_request_due_while_the_next_page_is_shown_is_not_the_next_callers(
     page.show("hui-dialog-save-config", _SHOWN, recorded(first))
     page.call("__keep")
     page.call("__askOnATimer")
-    page.show("hui-dialog-save-config", _SHOWN, recorded(second))
+    # Other texts than the page left had: the page settles while it gets them.
+    texts = {"ui.common.cancel": "Cancel"}
+    page.show("hui-dialog-save-config", _SHOWN, recorded(second), texts)
     page.settle()
 
     assert "ping" not in first + second

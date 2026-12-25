@@ -546,6 +546,8 @@ class _Scanner(ast.NodeVisitor):
         self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
+        # The texts this file names at its top level.
+        self.named_texts: dict[str, str] = {}
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
         self.read: list[tuple[set[str], dict[str, ast.expr]]] = []
@@ -589,6 +591,12 @@ class _Scanner(ast.NodeVisitor):
     visit_ClassDef = _visit_definition
 
     def visit_Module(self, node: ast.Module) -> None:
+        for statement in node.body:
+            if isinstance(statement, ast.Assign):
+                text = _text_of(statement.value)
+                for target in statement.targets:
+                    if text is not None and isinstance(target, ast.Name):
+                        self.named_texts[target.id] = text
         if self.results:
             self._constants(node.body)
             self.refusers = {
@@ -720,7 +728,7 @@ class _Scanner(ast.NodeVisitor):
         self._javascript(node, _text_of(node) or "")
         for value in node.values:
             if isinstance(value, ast.FormattedValue):
-                self.visit(value.value)
+                self.generic_visit(value)  # its value and its format
 
     def _javascript(self, node: ast.expr, text: str) -> None:
         """The private members JavaScript of ours uses."""
@@ -741,7 +749,11 @@ class _Scanner(ast.NodeVisitor):
             and node.func.attr in JAVASCRIPT_RUNNERS
         ):
             for argument in [*node.args, *(k.value for k in node.keywords)]:
-                text = _text_of(argument) or ""
+                text = (
+                    self.named_texts.get(argument.id)
+                    if isinstance(argument, ast.Name)
+                    else _text_of(argument)
+                ) or ""
                 # A text with a mark of JavaScript is found as any other is.
                 names = (
                     () if _JAVASCRIPT.search(text) else _PRIVATE_MEMBER.findall(text)
