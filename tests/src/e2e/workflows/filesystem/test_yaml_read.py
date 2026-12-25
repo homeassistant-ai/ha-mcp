@@ -473,7 +473,8 @@ class TestYamlReadGlobDiscovery:
                 TOOL_NAME, {"yaml_path": "notify", "file": f"{PACKAGES_DIR}/*.yaml"}
             )
 
-        assert data["count"] == 2
+        # The whole answer: a file the search skipped is named in its warnings.
+        assert data["count"] == 2, data
         # Sorted by file, so each match's content pairs with its own file.
         assert [m["file"] for m in data["matches"]] == [first, second]
         assert "e2e_multi_a" in data["matches"][0]["content"]
