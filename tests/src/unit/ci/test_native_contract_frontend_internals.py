@@ -71,6 +71,29 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
             "def f(page):\n"
             "    return page.load('function f() { return __page.' + '_rows; }')\n"
         ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page):\n"
+            "    unused = [None for script in []]\n"
+            "    return page.load(script)\n"
+        ),
+        (
+            "def f(page):\n"
+            "    script = '__page.'\n"
+            "    script += '_rows'\n"
+            "    return page.load(script)\n"
+        ),
+        (
+            "def outer(page):\n"
+            "    script = 'ok'\n"
+            "    def middle():\n"
+            "        def init():\n"
+            "            nonlocal script\n"
+            "            script = '__page.shadowRoot._rows'\n"
+            "        init()\n"
+            "    middle()\n"
+            "    return page.load(script)\n"
+        ),
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -96,6 +119,9 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "nonlocal-script",
         "joined-script",
         "joined-marked-script",
+        "comprehension-name-is-its-own",
+        "added-to-script",
+        "nonlocal-through-a-function",
         "source",
         "snippet",
         "definitions",
@@ -142,6 +168,24 @@ def test_code_tied_to_the_frontends_inside_is_reported(
             "    script = '__page._rows'\n"
             "    def f(self, page):\n        return page.load(script)\n"
         ),
+        (
+            "script = '__page.shadowRoot._rows'\n"
+            "def f(page):\n    return lambda script: page.load(script)\n"
+        ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page, scripts):\n"
+            "    return [page.load(script) for script in scripts]\n"
+        ),
+        (
+            "script = 'ok'\n"
+            "def outer(page):\n"
+            "    script = '__page._rows'\n"
+            "    def inner():\n"
+            "        global script\n"
+            "        return page.load(script)\n"
+            "    return inner, script\n"
+        ),
     ],
     ids=[
         "parameter",
@@ -151,6 +195,9 @@ def test_code_tied_to_the_frontends_inside_is_reported(
         "loop-name-over-module",
         "joined-with-a-value",
         "class-name-in-a-method",
+        "lambda-parameter",
+        "comprehension-name",
+        "global-read-past-a-local",
     ],
 )
 def test_a_script_name_is_read_where_the_call_binds_it(

@@ -63,7 +63,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, NamedTuple
 
-from script_names import ScriptNames, text_of  # type: ignore[import-not-found]
+from script_names import (  # type: ignore[import-not-found]
+    ScriptNames,
+    text_of,
+)
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
@@ -586,6 +589,18 @@ class _Scanner(ast.NodeVisitor):
     visit_FunctionDef = _visit_definition
     visit_AsyncFunctionDef = _visit_definition
     visit_ClassDef = _visit_definition
+
+    def _visit_scope(self, node: ast.AST) -> None:
+        """A lambda or a comprehension: its names are its own."""
+        self.scopes.append(node)
+        self.generic_visit(node)
+        self.scopes.pop()
+
+    visit_Lambda = _visit_scope
+    visit_ListComp = _visit_scope
+    visit_SetComp = _visit_scope
+    visit_DictComp = _visit_scope
+    visit_GeneratorExp = _visit_scope
 
     def visit_Module(self, node: ast.Module) -> None:
         self.scopes = [node]
