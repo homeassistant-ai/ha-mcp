@@ -40,6 +40,7 @@ _SIBLINGS = (
     "locale_rules",
     "update_locale_baseline",
     "extract_tools",
+    "tool_count_sites",
     "_locale_parity",
 )
 
@@ -49,6 +50,7 @@ _COPIED = (
     "scripts/locale_rules.py",
     "scripts/update_locale_baseline.py",
     "scripts/extract_tools.py",
+    "scripts/tool_count_sites.py",
     "tests/src/unit/ci/test_locale_parity.py",
     "src/ha_mcp/tools/tool_hints.py",
     # The on-screen names a translation has to keep English are read from these.
