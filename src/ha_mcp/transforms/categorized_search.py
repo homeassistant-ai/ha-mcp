@@ -465,6 +465,7 @@ def _raise_wrong_category_error(
             create_error_response(
                 code=ErrorCode.VALIDATION_INVALID_PARAMETER,
                 message=f"Tool '{name}' is a {actual_category} tool. Use {correct_proxy} instead of {proxy_name}.",
+                suggestions=[f"Call {correct_proxy} with the same arguments"],
                 context={
                     "tool_name": name,
                     "proxy_used": proxy_name,

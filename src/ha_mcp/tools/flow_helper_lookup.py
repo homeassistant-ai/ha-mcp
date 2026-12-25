@@ -136,7 +136,11 @@ def raise_unregistered_entity_error(
                     "Change or remove it where it is defined, e.g. in its YAML "
                     "file, and reload that integration."
                 ),
-                *(["ha_set_zone() changes it."] if entity_id == HOME_ZONE else []),
+                *(
+                    [f"ha_set_zone(zone_id='{HOME_ZONE}') changes it."]
+                    if entity_id == HOME_ZONE
+                    else []
+                ),
             ],
         )
     )

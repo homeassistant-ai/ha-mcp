@@ -846,3 +846,14 @@ async def test_a_call_that_names_nothing_is_pointed_at_the_tools_parameters(
     assert error["message"].startswith(f"update.{action}: ")
     assert "entity_ids" in error["suggestion"]
     assert ("groups" in error["suggestion"]) is names_groups
+
+
+async def test_a_refusal_for_another_reason_gets_no_parameter_hint(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Without the update integration Core refuses the action itself, and
+    naming the tool's parameters would point the caller the wrong way."""
+    with pytest.raises(ToolError) as refused:
+        await manage_updates(component_core_client, action="install")
+
+    assert "HA-MCP hint" not in str(refused.value)

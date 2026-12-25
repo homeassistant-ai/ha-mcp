@@ -184,6 +184,7 @@ async def test_unqueryable_script_is_saved_with_a_warning(
     assert result["success"] is True
     assert result["no_state_yet"] == [f"script.{KEY}"]
     assert result["disabled_by"] == "user"
+    assert "hint" not in result
     assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE
 
 

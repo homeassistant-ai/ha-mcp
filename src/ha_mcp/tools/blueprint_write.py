@@ -145,6 +145,7 @@ def _raise_incompatible(errors: list[Any], context: dict[str, Any]) -> NoReturn:
             ErrorCode.VALIDATION_FAILED,
             "Blueprint failed validation: " + "; ".join(str(e) for e in errors),
             context={**context, "validation_errors": errors},
+            suggestions=["Update Home Assistant, or use a blueprint it supports"],
         )
     )
 

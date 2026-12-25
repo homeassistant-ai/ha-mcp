@@ -1292,7 +1292,7 @@ exceptions:
 - path: src/ha_mcp/tools/blueprint_write.py
   rule: refusal
   symbol: _raise_incompatible
-  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Blueprint failed validation: '' + ''; ''.join((str(e) for e in errors)), context={**context, ''validation_errors'': errors})'
+  expr: 'create_error_response(ErrorCode.VALIDATION_FAILED, ''Blueprint failed validation: '' + ''; ''.join((str(e) for e in errors)), context={**context, ''validation_errors'': errors}, suggestions=[''Update Home Assistant, or use a blueprint it supports''])'
   reason: Passes on the rejection Core, Supervisor or the installed frontend gave.
 - path: src/ha_mcp/tools/blueprint_write.py
   rule: result-prose
@@ -2012,7 +2012,7 @@ exceptions:
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: result-prose
   symbol: raise_unregistered_entity_error
-  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be changed or removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*(hint or []), ''Change or remove it where it is defined, e.g. in its YAML file, and reload that integration.'', *([''ha_set_zone() changes it.''] if entity_id == HOME_ZONE else [])])'
+  expr: 'create_error_response(ErrorCode.RESOURCE_NOT_FOUND, f''{entity_id} has a state but no entity registry entry, so it is not managed through the registry and cannot be changed or removed here. Nothing was changed.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id}, suggestions=[*(hint or []), ''Change or remove it where it is defined, e.g. in its YAML file, and reload that integration.'', *([f"ha_set_zone(zone_id=''{HOME_ZONE}'') changes it."] if entity_id == HOME_ZONE else [])])'
   reason: Reports what the entity registry Home Assistant returned holds for the entity.
 - path: src/ha_mcp/tools/flow_helper_lookup.py
   rule: refusal
