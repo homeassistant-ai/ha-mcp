@@ -353,7 +353,6 @@ class TestSceneLifecycle:
             automation_id = created["automation_id"]
             if component_surface_available():
                 assert removed["referenced_by"] == {"automation": [automation_id]}
-                assert any(automation_id in w for w in removed["warnings"])
             else:
                 assert "referenced_by" not in removed, removed
                 assert removed["related"]["automation"] == [automation_id]

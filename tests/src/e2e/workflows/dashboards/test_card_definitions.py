@@ -75,8 +75,8 @@ async def test_card_fields_come_from_the_card_editor(mcp_client):
         {"card_type": "no-such-card", "describe": True},
         expected_error="no-such-card",
     )
-    assert failure["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "tile" in failure["error"]["suggestion"]
+    assert failure["error"]["code"] == "VALIDATION_FAILED"
+    assert "tile" in failure["core_error"]["card_types"]
 
 
 @pytest.mark.component_topology
