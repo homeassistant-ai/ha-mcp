@@ -35,7 +35,8 @@ _LISTINGS = (
 
 _CALL = re.compile(r"\b(ha_[a-z0-9_]+)\(([^()]*)")
 _KEYWORD = re.compile(r"(?:^|[\s,])([a-z_][a-z0-9_]*)\s*=(?!=)")
-# A quoted argument value is emptied first: its brackets and "=" are not the call's.
+# Parameters are read with quoted argument values emptied: a bracket or "=" in
+# one is not the call's. Tool names are read from the text as written.
 _QUOTED_VALUE = re.compile(r"=\s*(?:\"[^\"]*\"|'[^']*')")
 
 
@@ -74,6 +75,21 @@ def _texts(tree: ast.AST) -> list[tuple[int, str]]:
     return texts
 
 
+def _wrong_in(text: str, parameters: dict[str, set[str]]) -> list[str]:
+    wrong = [
+        f"{name}() is not a tool"
+        for name, _ in _CALL.findall(text)
+        if name not in parameters
+    ]
+    for name, arguments in _CALL.findall(_QUOTED_VALUE.sub('=""', text)):
+        wrong.extend(
+            f"{name}() has no parameter {keyword!r}"
+            for keyword in _KEYWORD.findall(arguments)
+            if name in parameters and keyword not in parameters[name]
+        )
+    return wrong
+
+
 def _wrong_calls(parameters: dict[str, set[str]]) -> list[str]:
     wrong: list[str] = []
     for tree_name in _TREES:
@@ -83,15 +99,9 @@ def _wrong_calls(parameters: dict[str, set[str]]) -> list[str]:
                 continue
             module: Any = ast.parse(path.read_text(encoding="utf-8"))
             for line, text in _texts(module):
-                for name, arguments in _CALL.findall(_QUOTED_VALUE.sub('=""', text)):
-                    if name not in parameters:
-                        wrong.append(f"{where}:{line}: {name}() is not a tool")
-                        continue
-                    wrong.extend(
-                        f"{where}:{line}: {name}() has no parameter {keyword!r}"
-                        for keyword in _KEYWORD.findall(arguments)
-                        if keyword not in parameters[name]
-                    )
+                wrong.extend(
+                    f"{where}:{line}: {found}" for found in _wrong_in(text, parameters)
+                )
     return wrong
 
 
