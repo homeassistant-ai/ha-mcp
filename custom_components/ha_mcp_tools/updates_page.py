@@ -9,6 +9,8 @@ instead of sent.
 from __future__ import annotations
 
 import asyncio
+import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -20,7 +22,7 @@ from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
-from .page_host import CoreAnswers, HostedPage, core_answers
+from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
 
 if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant, State
@@ -121,14 +123,29 @@ def _shown(hass: HomeAssistant, states: list[State]) -> dict[str, Any]:
     }
 
 
-def _hosted(build: FrontendBuild, source: str) -> HostedPage:
-    page = HostedPage(build, source)
-    try:
-        page.load(_UPDATES_JS)
-    except BaseException:
-        page.close()
-        raise
-    return page
+class _UpdatesPage(HostedPage):
+    """The Updates page, kept between reads."""
+
+    def __init__(self, build: FrontendBuild, source: str | None = None) -> None:
+        super().__init__(build, source or PAGE_SOURCE)
+        try:
+            self.load(_UPDATES_JS)
+        except BaseException:
+            self.close()
+            raise
+
+
+class _UpdateDialog(_UpdatesPage):
+    """An update's dialog, kept between reads."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, DIALOG_SOURCE)
+
+
+def _use[P: HostedPage, T](
+    build: FrontendBuild, page: type[P], run: Callable[[P], T]
+) -> T:
+    return kept_page(build, page).use(time.monotonic() + cd.CARD_WORK_SECONDS, run)
 
 
 def _refused(page: HostedPage) -> None:
@@ -147,8 +164,8 @@ def _page(
     # The build's static files sit beside its modules, as card_page reads them.
     texts = frontend_strings(build.root, shown["language"], "config")
     strings = {k: v for k, v in texts.items() if k.startswith(_PAGE_STRINGS)}
-    page = _hosted(build, PAGE_SOURCE)
-    try:
+
+    def read(page: _UpdatesPage) -> dict[str, Any]:
         page.show("ha-config-section-updates", shown, answers, {**strings, **titles})
         # The page lists the updates without what Core refuses it, such as
         # Supervisor's info, as in a browser; not without a list it shows.
@@ -167,24 +184,24 @@ def _page(
         while (step := page.call("__checkStep"))["delay"] is not None:
             waited = step["delay"] / 1000
             page.settle()
-    finally:
-        page.close()
-    return {
-        "groups": [
-            {
-                **group,
-                "button_installs": installs.get(group["key"], group["entity_ids"]),
-            }
-            for group in lists["groups"]
-        ],
-        "not_installable": lists["not_installable"],
-        "not_installable_with_skipped": with_skipped["not_installable"],
-        "refused": refused,
-        "skipped": with_skipped["skipped"],
-        "check_asks": step["asks"],
-        "check_alert": step["alert"],
-        "check_wait": waited,
-    }
+        return {
+            "groups": [
+                {
+                    **group,
+                    "button_installs": installs.get(group["key"], group["entity_ids"]),
+                }
+                for group in lists["groups"]
+            ],
+            "not_installable": lists["not_installable"],
+            "not_installable_with_skipped": with_skipped["not_installable"],
+            "refused": refused,
+            "skipped": with_skipped["skipped"],
+            "check_asks": step["asks"],
+            "check_alert": step["alert"],
+            "check_wait": waited,
+        }
+
+    return _use(build, _UpdatesPage, read)
 
 
 async def updates_page(
@@ -219,9 +236,8 @@ def _installs(
     shown: dict[str, Any],
     backup: bool | None,
 ) -> dict[str, Any]:
-    installs = {}
-    page = _hosted(build, DIALOG_SOURCE)
-    try:
+    def read(page: _UpdateDialog) -> dict[str, Any]:
+        installs = {}
         for entity_id, state in shown["states"].items():
             page.show("more-info-update", shown, answers, stateObj=state)
             _refused(page)
@@ -232,9 +248,9 @@ def _installs(
             found = page.call("__install") or {"sends": {}, "button_disabled": True}
             found["sends"].pop("entity_id", None)
             installs[entity_id] = found
-    finally:
-        page.close()
-    return installs
+        return installs
+
+    return _use(build, _UpdateDialog, read)
 
 
 async def _update_installs(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
