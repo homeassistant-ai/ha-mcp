@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Attacher les compétences de bonnes pratiques aux écritures",
     "features.enable_mandatory_bps.help": "Interrupteur principal pour la fonction de livraison de contenu de compétences d'outils d'écriture (problème #1182). Lorsqu'il est activé (par défaut), les six outils d'écriture de configuration (automatisations, scripts, scènes, assistants, tableaux de bord, YAML brut) attachent les fichiers de référence canoniques des bonnes pratiques Home Assistant sous `skill_content` à chaque écriture réussie, plus l'intégration automatique de toutes les sections de référence citées par les avertissements de bonnes pratiques. Chaque outil expose également un paramètre `MandatoryBPS` par appel que l'agent peut définir sur false lors des appels suivants une fois qu'il a le contenu. Lorsque cet interrupteur principal est désactivé, AUCUN skill_content n'est émis, indépendamment du paramètre par appel ou des avertissements BP. Recommandé ACTIVÉ comme premier choix ; désactivez uniquement pour les modèles avec de très petites fenêtres de contexte. Désactiver ceci peut dégrader la précision des écritures. Nécessite un redémarrage pour prendre effet.",
     "features.enable_strict_mandatory_bps.label": "Mode strict de bonnes pratiques",
-    "features.enable_strict_mandatory_bps.help": "Mode strict : empêche le client d'utiliser l'outil jusqu'à ce qu'il puisse prouver qu'il a lu les bonnes pratiques. Lorsqu'il est activé, les six outils d'écriture de bonnes pratiques (automatisations, scripts, scènes, assistants, tableaux de bord, YAML brut) sont bloqués et renvoient une erreur dirigeant le client vers la compétence de bonnes pratiques via ha_get_skill_guide et lui demandant de renvoyer la clé d'accusé de réception obtenue. Lorsqu'il est activé, l'outil ha_get_skill_guide est verrouillé activé — il est le seul éditeur de la clé d'accusé de réception. Enfant de l'option « [%key:features.enable_mandatory_bps.label%] » ci-dessus et inerte lorsque ce parent est désactivé. Nécessite un redémarrage pour prendre effet.",
+    "features.enable_strict_mandatory_bps.help": "Mode strict : empêche le client d'utiliser l'outil jusqu'à ce qu'il puisse prouver qu'il a lu les bonnes pratiques. Lorsqu'il est activé, les outils qu'il couvre (automatisations, scripts, scènes, assistants, tableaux de bord, YAML brut, appels de service et gestion d'Assist, à l'exception de ceux exclus ci-dessous) sont bloqués et renvoient une erreur indiquant au client de lire la compétence des bonnes pratiques via ha_get_skill_guide et de renvoyer la clé d'accusé de réception obtenue. Lorsqu'il est activé, l'outil ha_get_skill_guide est verrouillé et activé — c'est le seul émetteur de la clé d'accusé de réception. Enfant de l'option \"[%key:features.enable_mandatory_bps.label%]\" ci-dessus et inactif tant que ce parent est désactivé. Nécessite un redémarrage pour prendre effet.",
     "features.enable_beta_features.label": "Activer les fonctionnalités bêta (principal)",
     "features.enable_beta_features.help": "⚠ DANGER — ces outils peuvent ENDOMMAGER DÉFINITIVEMENT votre installation Home Assistant. Ils écrivent dans votre configuration YAML, votre système de fichiers, installent des composants personnalisés, exécutent du code Python arbitraire en bac à sable et modifient les docstrings des outils que l'IA voit. Il n'y a aucune garantie ni support — vous les activez À VOS PROPRES RISQUES. Faites une sauvegarde de Home Assistant avant d'activer ceci, et ne l'activez jamais en production sans une. Interrupteur principal pour les sous-indicateurs expérimentaux ci-dessous ; les sous-indicateurs sont ignorés à l'exécution lorsque cet interrupteur principal est désactivé, même s'ils sont explicitement définis sur vrai. Le même interrupteur est également affiché dans l'interface utilisateur des paramètres web sous \"[%key:server.sections.beta%]\" — chaque interface reflète l'autre au redémarrage.",
     "features.enable_yaml_config_editing.label": "Activer l'édition de configuration YAML (bêta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Désactivé. Activez {setting} — la bascule de l'outil d'édition de politiques se trouve dans l'onglet [%key:tabs.policies%] — puis redémarrez l'application (add-on).",
     "tools.notes.beta_disabled": "Bêta. Définissez {setting} dans la configuration de l'application (add-on) de développement ou dans la variable d'environnement correspondante (voir docs/beta.md).",
     "tools.notes.env_pinned": "Épinglé par {variable}. Désactivez la variable d'environnement pour modifier ici.",
-    "tools.notes.bps_locked": "Verrouillé pendant que le mode strict de bonnes pratiques est activé. Désactivez d'abord ce paramètre pour désactiver cet outil.",
+    "tools.notes.bps_locked": "Verrouillé tant que le mode strict des bonnes pratiques est activé. Désactivez d'abord ce paramètre pour désactiver cet outil ou le masquer des agents de conversation.",
     "tools.notes.mandatory_disabled_ignored": "Demande de désactivation ignorée : cet outil est obligatoire and reste activé.",
     "tools.notes.read_only_off": "Désactivé. Le mode lecture seule est activé ; les outils d'écriture sont désactivés.",
     "tools.notes.read_only_partial": "Mode lecture seule : les opérations d'écriture de cet outil sont bloquées ; les opérations de lecture restent disponibles.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Fichier JSON utilisé pour persister les outils personnalisés entre les redémarrages.",
     "advanced.extra_yaml_write_keys.label": "Clés d'écriture YAML supplémentaires",
     "advanced.extra_yaml_write_keys.help": "Clés de premier niveau supplémentaires que ha_config_set_yaml peut écrire en plus de celles intégrées, pour les intégrations privilégiant YAML sur cette installation (par ex. alert2). Entrez une clé par ligne ou séparez les clés par des virgules. Les clés qui redéfinissent la limite de confiance de Home Assistant ne peuvent jamais être ajoutées et sont ignorées.",
+    "advanced.strict_bps_ungated_tools.label": "Clé de bonnes pratiques par outil",
+    "advanced.strict_bps_ungated_tools.help": "Quels sont les outils couverts par le mode strict qui nécessitent la clé d'accusé de réception. Sur la page des paramètres, décochez un outil pour permettre aux clients de l'appeler sans la clé. L'option de l'application (add-on) ne contient que les outils exclus, sous forme de noms séparés par des virgules (par ex. ha_call_service) ; un champ vide signifie que chaque outil couvert nécessite la clé. ha_call_service et ha_manage_pipeline peuvent s'exécuter et modifier des automatisations, de sorte que les exclure donne aux clients un moyen de contourner la clé sur les autres outils.",
     "advanced.redact_app_option_keys.label": "Noms supplémentaires à masquer",
     "advanced.redact_app_option_keys.help": "Noms à masquer, séparés par des virgules ou des retours à la ligne. Un nom est une option d'application (add-on) à masquer comme un champ de mot de passe, pour les applications dont le schéma stocke un secret en texte brut (par exemple backup_password), ainsi qu'un champ de toute réponse d'outil (par exemple access_token). Écrivez app:nom pour les options d'application uniquement, app_slug:nom pour une application, ou entity_id:nom (par exemple camera.front_door:access_token) pour une entité : cela s'applique lorsqu'une réponse contient le champ dans l'enregistrement propre de cette entité, et une réponse qui le contient sous une autre forme le conserve. Seul le champ listé est remplacé : la même valeur dans un autre champ, tel que le jeton dans entity_picture d'une caméra, reste lisible à moins que ce champ ne soit également listé. Un champ situé à l'intérieur d'un texte, tel que le contenu d'un fichier YAML, n'est pas mis en correspondance. Tant que la liste nomme un champ, une écriture renvoyant un marqueur de masquage est refusée, de sorte qu'une valeur masquée n'est jamais enregistrée à la place de la vraie ; pour écrire dans le champ, retirez-le de la liste et lisez-le à nouveau. Nommer un groupe d'options couvre toutes les options qu'il contient. Cette liste ne fait qu'ajouter aux masquages intégrés, qui ne peuvent pas être désactivés ici. Le masquage s'effectue uniquement lorsque [%key:features.redact_secrets.label%] est activé ; le refus d'une telle écriture s'applique chaque fois qu'un champ est listé. Vide par défaut.",
     "advanced.sidecar_pin_port.label": "Port du sidecar de l'interface des paramètres",
@@ -767,7 +769,8 @@
       "description": "Créer ou mettre à jour un groupe d'entités Home Assistant basé sur un service via le service group.set."
     },
     "ha_config_set_helper": {
-      "title": "Créer/mettre à jour l'assistant"
+      "title": "Créer/mettre à jour l'assistant",
+      "description": "Créer ou mettre à jour des assistants Home Assistant : types de stockage, tous les flux d'assistants listés par HA et sous-entrées de configuration."
     },
     "ha_config_set_label": {
       "title": "Créer/mettre à jour l'étiquette",
@@ -898,7 +901,8 @@
       "description": "Gérer l'enregistreur de Home Assistant, ses statistiques à long terme et ses journaux."
     },
     "ha_manage_pipeline": {
-      "title": "Gérer Assist"
+      "title": "Gérer Assist",
+      "description": "Gérer Assist via les commandes WebSocket et services de ses propres intégrations, et appeler les outils des API LLM enregistrées dans Home Assistant : pipelines, agents de conversation, moteurs vocaux, satellites, listes de minuteries et outils que les intégrations fournissent aux assistants."
     },
     "ha_manage_radio": {
       "title": "Gérer les réseaux radio",
@@ -913,7 +917,8 @@
       "description": "Gère les thèmes d'interface Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gérer les mises à jour"
+      "title": "Gérer les mises à jour",
+      "description": "Gérer les mises à jour de Home Assistant (list, get, refresh, install, skip, clear_skipped, set_channel) et les problèmes de Repairs (ignore, unignore, fix)."
     },
     "ha_read_file": {
       "title": "Lire le fichier",

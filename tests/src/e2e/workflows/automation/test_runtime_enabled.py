@@ -113,7 +113,7 @@ async def test_python_transform_cannot_store_enabled(mcp_client, cleanup_tracker
             "python_transform": "config['enabled'] = False",
             "config_hash": before["config_hash"],
         },
-        expected_error="runtime-only",
+        expected_error="enabled",
     )
 
     after = await mcp.call_tool_success(

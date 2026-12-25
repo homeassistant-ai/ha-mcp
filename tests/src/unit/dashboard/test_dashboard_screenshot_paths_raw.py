@@ -81,7 +81,7 @@ async def test_legacy_lovelace_route_reports_a_lost_connection(
     """A lost connection is not the default dashboard having no config."""
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("Connection lost")),
     )
 

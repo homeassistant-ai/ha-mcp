@@ -168,25 +168,26 @@ configuration:
       ronthatja az írás pontosságát. Az érvénybelépéshez újraindítás szükséges.
   enable_strict_mandatory_bps:
     name: Szigorú legjobb gyakorlatok mód
-    description: 'Szigorú mód: megakadályozza, hogy a kliens használja az eszközt
-      mindaddig, amíg nem tudja igazolni, hogy elolvasta a legjobb gyakorlatokat.
-      Bekapcsolt állapotban a hat legjobb gyakorlatokon alapuló íróeszköz (automatizálások,
-      szkriptek, jelenetek, segédek, irányítópultok, nyers YAML) blokkolva van, és
-      egy olyan hibaüzenetet ad vissza, amely arra utasítja a klienst, hogy olvassa
-      el a legjobb gyakorlatok készségét a ha_get_skill_guide segítségével, és adja
-      vissza az ott kapott jóváhagyási kulcsot. Bekapcsolt állapotban a ha_get_skill_guide
-      eszköz zárolva van és engedélyezve marad — ez a jóváhagyási kulcs kizárólagos
-      kiadója. A fenti „Legjobb gyakorlatokon alapuló útmutatók csatolása íráskor”
-      opció algeordnetéje, és inaktív, amíg a szülő ki van kapcsolva. Az érvénybelépéshez
-      újraindítás szükséges.'
+    description: 'Szigorú mód: megakadályozza, hogy a kliens használja az eszközt,
+      amíg nem tudja bizonyítani, hogy elolvasta a legjobb gyakorlatokat. Bekapcsolt
+      állapotban az általa lefedett eszközök (automatizálások, szkriptek, jelenetek,
+      segítők, vezérlőpultok, nyers YAML, szolgáltatáshívások és Assist-kezelés, kivéve
+      az alább kivetteket) le vannak tiltva, és egy hibát adnak vissza, amely arra
+      utasítja a klienset, hogy olvassa el a legjobb gyakorlatok készséget a ha_get_skill_guide
+      segítségével, és adja vissza az ott kapott nyugtázási kulcsot. Bekapcsolt állapotban
+      a ha_get_skill_guide eszköz zároltan engedélyezve van – ez a nyugtázási kulcs
+      egyetlen kiadója. A fenti „Legjobb gyakorlatokon alapuló útmutatók csatolása
+      íráskor” opció gyermeke, és inaktív, amíg a szülő ki van kapcsolva. Érvénybe
+      lépéséhez újraindítás szükséges.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Legjobb gyakorlatok kulcs eszközönként
+    description: A szigorú mód által lefedett eszközök közül melyekhez szükséges a
+      nyugtázási kulcs. A beállítások oldalon törölje az eszköz jelölését, hogy a
+      kliensek kulcs nélkül hívhassák meg. Az alkalmazás (bővítmény) opció csak a
+      kivett eszközöket tartalmazza vesszővel elválasztva (pl. ha_call_service); az
+      üres azt jelenti, hogy minden lefedett eszközhöz szükséges a kulcs. A ha_call_service
+      és a ha_manage_pipeline futtathatja és módosíthatja az automatizálásokat, így
+      a kivételükkel a kliensek megkerülhetik a kulcsot a többi eszköznél.
   enable_yaml_config_editing:
     name: YAML-konfiguráció szerkesztésének engedélyezése (béta)
     description: Béta funkció. Lehetővé teszi az AI-asszisztensek számára, hogy felső

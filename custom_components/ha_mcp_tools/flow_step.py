@@ -10,11 +10,15 @@ short ones Core hands out) and gives the ids it adds in full, and adds what
 Core's formatter does not present: a step's submit label, menu option
 descriptions, and the labels of translated selects and object selector
 fields. Beside the step the reply carries Core's record of the open flow
-(``flow``), the flows that appeared during the call (``new_flows``), the
+(``flow``; without one the flow has ended), whether it ended in an abort
+(``aborted``), the flows that appeared during the call (``new_flows``), the
 entry or subentry a finished flow created, and, for a finished flow of an
 existing entry, the entry's state once its reload has run (waited on for up
 to ``RELOAD_WAIT_S``). It needs no ``mcp_server`` entry and no conversation
 agent.
+
+``ha_mcp_tools/config_entry_lookup`` is the lookup ``config__start_flow`` does for
+an existing entry.
 """
 
 from __future__ import annotations
@@ -76,10 +80,13 @@ def _start_call(hass: HomeAssistant, msg: dict[str, Any]) -> tuple[str, dict[str
         **_given(msg, domain="domain", subentry_type="subentry_type"),
     }
     if "entry_id" in msg:
+        # Core takes the domain as part of the id, and refuses an entry that is
+        # not of that domain.
+        domain = args.pop("domain", None)
         entry = _entry(hass, msg["entry_id"])
         # An id Core handed out (``<domain>:<suffix>``) goes back unchanged.
         args["entry_id"] = (
-            _qualified(entry.domain, entry.entry_id)
+            _qualified(domain or entry.domain, entry.entry_id)
             if entry and entry.entry_id == msg["entry_id"]
             else msg["entry_id"]
         )
@@ -93,7 +100,10 @@ def _start_call(hass: HomeAssistant, msg: dict[str, Any]) -> tuple[str, dict[str
 
 
 def _continue_call(
-    hass: HomeAssistant, msg: dict[str, Any], held: tuple[str, dict[str, Any]] | None
+    hass: HomeAssistant,
+    msg: dict[str, Any],
+    held: tuple[str, dict[str, Any]] | None,
+    held_id: str | None,
 ) -> tuple[str, dict[str, Any]]:
     args = _given(msg, user_input="user_input", next_step_id="next_step_id")
     if msg["action"] == "abort":
@@ -104,8 +114,12 @@ def _continue_call(
     else:
         tool = "config__configure_flow"
         found = flow_domain(hass, held[0], held[1]["handler"]) if held else None
+        if held and held_id and (domain := msg.get("domain")):
+            # Core finds a flow by its domain and the end of its id, and refuses
+            # one that is not of the domain the caller names.
+            flow_id = _qualified(domain, held_id)
         # An id Core handed out (``<domain>:<suffix>``) goes back unchanged.
-        if flow_id is not None and ":" not in flow_id:
+        elif flow_id is not None and ":" not in flow_id:
             prefix = found[0] if found else None
             if prefix is None and held and held[0] == "subentries":
                 # Its parent entry is gone: Core ends such a flow under any prefix.
@@ -350,7 +364,12 @@ async def _step_reply(
     flow_id: str | None,
     managers: tuple[str, ...],
 ) -> dict[str, Any]:
-    reply: dict[str, Any] = {"supported": True, "ok": True, "step": step}
+    reply: dict[str, Any] = {
+        "supported": True,
+        "ok": True,
+        "step": step,
+        "aborted": step.get("type") == FlowResultType.ABORT,
+    }
     held = _open_flow(hass, flow_id, managers)
     if held is not None:
         manager, record = held
@@ -428,7 +447,7 @@ async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     else:
         flow_id = _caller_flow_id(hass, msg)
         held = _open_flow(hass, flow_id, managers)
-        tool, args = _continue_call(hass, msg, held)
+        tool, args = _continue_call(hass, msg, held, flow_id)
     parent = _subentry_parent(msg, held)
     async with _parent_lock(hass, parent):
         return await _send(hass, msg, held, flow_id, managers, (tool, args), parent)
@@ -479,7 +498,22 @@ async def _send(
     return reply
 
 
+async def _config_entry_lookup(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> dict[str, Any]:
+    """The entry ``<domain>:<id>`` names. Core raises its own "not found" for
+    an entry that is not of that domain."""
+    from homeassistant.components.config.llm import _resolve_short_entry_id
+
+    return {"entry_id": _resolve_short_entry_id(hass, msg["entry_id"]).entry_id}
+
+
 COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_entry_lookup",
+        schema={vol.Required("entry_id"): str},
+        handler=_config_entry_lookup,
+    ),
     ComponentCommand(
         name="flow_step",
         schema={

@@ -123,21 +123,22 @@ configuration:
       כיבוי עלול לפגוע בדיוק פעולות הכתיבה. נדרשת הפעלה מחדש.'
   enable_strict_mandatory_bps:
     name: אכיפה מחמירה של שיטות עבודה מומלצות
-    description: במצב מחמיר הלקוח יכול להשתמש בכלי כתיבה רק אחרי שהוכיח שקרא את שיטות
-      העבודה המומלצות. ששת כלי הכתיבה הרלוונטיים (אוטומציות, סקריפטים, סצנות, ישויות
-      עזר, לוחות בקרה ו־YAML גולמי) נחסמים עד אז. השגיאה מנחה את הלקוח לקרוא את המדריך
-      בעזרת ha_get_skill_guide ולהחזיר את מפתח האישור שקיבל. כשהמצב פעיל, ha_get_skill_guide
-      נשאר מופעל ונעול מכיוון שרק הוא מספק את מפתח האישור. זו אפשרות משנה של ״צירוף
-      מדריכי שיטות עבודה מומלצות לפעולות כתיבה״ שלמעלה והיא אינה משפיעה כשהאפשרות
-      הראשית כבויה. נדרשת הפעלה מחדש.
+    description: 'מצב קפדני: מונע מהלקוח להשתמש בכלי עד שיוכל להוכיח שקרא את מיטב
+      הפרקטיקות (best practices). כאשר המצב פעיל, הכלים שהוא מכסה (אוטומציות, סקריפטים,
+      תרחישים, עזרים, לוחות בקרה, YAML גולמי, קריאות שירות וניהול Assist, למעט אלו
+      שהוצאו להלן) נחסמים ומחזירים שגיאה המורה ללקוח לקרוא את מיומנות מיטב הפרקטיקות
+      באמצעות ha_get_skill_guide ולהחזיר את מפתח האישור שקיבל שם. בזמן שהמצב פעיל,
+      הכלי ha_get_skill_guide נעול כפעיל — הוא המנפיק היחיד של מפתח האישור. כפוף לאפשרות
+      "צירוף מדריכי שיטות עבודה מומלצות לפעולות כתיבה" שלמעלה ואינו פעיל בזמן שההורה
+      כבוי. דורש הפעלה מחדש כדי להיכנס לתוקף.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: מפתח מיטב פרקטיקות לכל כלי
+    description: אילו מהכלים המכוסים על ידי המצב הקפדני זקוקים למפתח האישור. בדף ההגדרות,
+      בטל את הסימון של כלי כדי לאפשר ללקוחות לקרוא לו ללא המפתח. אפשרות התוסף (add-on)
+      מכילה רק את הכלים שהוצאו, כשמות מופרדים בפסיקים (למשל ha_call_service); ריק
+      פירושו שכל כלי מכוסה זקוק למפתח. ha_call_service ו־ha_manage_pipeline יכולים
+      לפעול ולשנות אוטומציות, כך שהוצאתם נותנת ללקוחות דרך עקיפה סביב המפתח בכלים
+      האחרים.
   enable_auto_backup:
     name: גיבוי אוטומטי לפני עריכה
     description: שומר תמונת מצב של ישות לפני שכלי כתיבה או מחיקה משנה אותה. כשההגדרה

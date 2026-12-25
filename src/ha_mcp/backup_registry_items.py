@@ -33,7 +33,6 @@ from .client.rest_client import (
 from .tools.component_advice import install_hint_if_absent
 from .tools.component_api import ask_component, component_failed
 from .tools.component_registries import fetch_registries_via_component
-from .tools.helpers import core_error_message
 from .tools.no_component import no_component_only
 from .utils.registry_update_lock import registry_update_lock
 
@@ -313,7 +312,7 @@ async def _restore_item(
                 client, {"type": f"config/{registry}/create", **extra_ids, **fields}
             )
         except HomeAssistantCommandError as err:
-            core = core_error_message(err)
+            core = str(err)
             holder = (
                 _holding_name(rows, payload) if err.code == "invalid_info" else None
             )

@@ -254,97 +254,6 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             True,
             id="refusal-splat",
         ),
-        pytest.param(
-            'ws_failure_code({"error_code": "not_found"})\n', True, id="typed-reply"
-        ),
-        pytest.param(
-            'raise_core_refusal("x", {"error_code": "not_found"})\n',
-            True,
-            id="typed-reply-raised",
-        ),
-        pytest.param(
-            'ws_failure_code(result={"error_code": "not_found"})\n',
-            True,
-            id="typed-reply-keyword",
-        ),
-        pytest.param(
-            'raise_core_refusal("x", result={"error_code": "not_found"})\n',
-            True,
-            id="typed-reply-raised-keyword",
-        ),
-        pytest.param(
-            'ws_failure_code((({"error_code": "not_found"})))\n',
-            True,
-            id="typed-reply-in-parentheses",
-        ),
-        pytest.param("ws_failure_code(*args)\n", True, id="reply-splat"),
-        pytest.param(
-            'ws_failure_code({**{"error_code": "not_found"}})\n',
-            True,
-            id="typed-reply-unpacked",
-        ),
-        pytest.param(
-            'raise_core_refusal("x", result=reply | {"error_code": "not_found"})\n',
-            True,
-            id="typed-reply-merged",
-        ),
-        pytest.param(
-            'ws_failure_code(dict(error_code="not_found"))\n',
-            True,
-            id="typed-reply-from-dict",
-        ),
-        pytest.param(
-            'ws_failure_code(dict({"error_code": "not_found"}))\n',
-            True,
-            id="typed-reply-from-dict-of-a-mapping",
-        ),
-        pytest.param(
-            'ws_failure_code(dict(**{"error_code": "not_found"}))\n',
-            True,
-            id="typed-reply-from-dict-of-an-unpack",
-        ),
-        pytest.param(
-            'ws_failure_code(dict([("success", False), ("error_code", "not_found")]))\n',
-            True,
-            id="typed-reply-from-dict-of-pairs",
-        ),
-        pytest.param(
-            'ws_failure_code(reply if reply else {"error_code": "not_found"})\n',
-            True,
-            id="typed-reply-under-a-condition",
-        ),
-        pytest.param(
-            "ws_failure_code(\n"
-            '    {"error_code": "not_found"} | {"error_code": reply["error_code"]}\n'
-            ")\n",
-            True,
-            id="typed-field-a-later-key-replaces",
-        ),
-        pytest.param(
-            'ws_failure_code({KEY: "not_found"})\n', True, id="typed-reply-under-a-name"
-        ),
-        pytest.param(
-            'ws_failure_code({"""error_code""": "not_found"})\n',
-            True,
-            id="typed-reply-under-a-triple-quoted-key",
-        ),
-        pytest.param(
-            'ws_failure_code({"error_" "" r"code": "not_found"})\n',
-            True,
-            id="typed-reply-under-a-split-key",
-        ),
-        pytest.param(
-            'ws_failure_code({( "error_code" ): "not_found"})\n',
-            True,
-            id="typed-reply-key-in-parentheses",
-        ),
-        pytest.param(
-            "ws_failure_code(\n"
-            '    {"error_code": reply["error_code"], "translation_key": "service_not_found"}\n'
-            ")\n",
-            True,
-            id="typed-reply-translation-key",
-        ),
         pytest.param("core_error_code(refused.value.code)\n", False, id="cores-answer"),
         pytest.param(
             "core_error_code((refused.value.code))\n",
@@ -466,13 +375,6 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             id="cores-constant-in-parentheses",
         ),
         pytest.param(
-            "ws_failure_code(\n"
-            '    {"success": False, "err" "or": "Command failed", "error_code": reply["error_code"]}\n'
-            ")\n",
-            False,
-            id="reply-with-cores-code-and-other-fields",
-        ),
-        pytest.param(
             'core_error_code(dict(reply).get("error_code"))\n',
             False,
             id="get-of-a-copied-reply",
@@ -491,11 +393,6 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             'core_error_code(reply . get("error_code"))\n',
             False,
             id="reply-get-with-spaces",
-        ),
-        pytest.param(
-            'raise_core_refusal("x", reply, context | {"error_code": "not_found"})\n',
-            False,
-            id="context-dict-merged",
         ),
         pytest.param(
             f'{_RUN}frozenset({{reply["error_code"]}}))\n',
@@ -548,27 +445,8 @@ _RUN = "client.run_ws_command(command, expected_error_codes="
             False,
             id="refusal-with-cores-code",
         ),
-        pytest.param("ws_failure_code(reply)\n", False, id="cores-reply"),
-        pytest.param(
-            'raise_core_refusal("x", result=reply)\n', False, id="cores-reply-keyword"
-        ),
         pytest.param(
             'ha_error_code_field((""))\n', False, id="empty-code-in-parentheses"
-        ),
-        pytest.param(
-            'raise_core_refusal("x", reply, context={"error_code": "not_found"})\n',
-            False,
-            id="another-arguments-dict",
-        ),
-        pytest.param(
-            'raise_core_refusal("x", reply, {"error_code": "not_found"})\n',
-            False,
-            id="context-dict-by-position",
-        ),
-        pytest.param(
-            'raise_core_refusal("x", reply, ({"error_code": "not_found"}))\n',
-            False,
-            id="context-dict-in-parentheses",
         ),
         pytest.param(
             'assert result == {"success": False, "error_code": "not_found"}\n',

@@ -169,24 +169,27 @@ configuration:
       efecto.'
   enable_strict_mandatory_bps:
     name: Modo estricto de buenas prácticas
-    description: 'Modo estricto: impide que el cliente use la herramienta hasta que
-      pueda demostrar que ha leído las buenas prácticas. Mientras está activo, las
-      seis herramientas de escritura sujetas a buenas prácticas (automatizaciones,
-      scripts, escenas, auxiliares, paneles, YAML en bruto) quedan bloqueadas y devuelven
-      un error que indica al cliente que lea la skill de buenas prácticas mediante
-      ha_get_skill_guide y devuelva la clave de confirmación que obtiene allí. Mientras
-      está activo, la herramienta ha_get_skill_guide queda forzada como activada:
-      es la única que publica esa clave de confirmación. Depende de la opción "Adjuntar
-      skills de buenas prácticas en las escrituras" de arriba y es inerte mientras
-      esa opción principal esté desactivada. Requiere reiniciar para que surta efecto.'
+    description: 'Modo estricto: evita que el cliente use la herramienta hasta que
+      pueda demostrar que ha leído las buenas prácticas. Mientras esté activo, las
+      herramientas que cubre (automatizaciones, scripts, escenas, helpers, paneles,
+      YAML sin procesar, llamadas a servicios y gestión de Assist, excepto las excluidas
+      a continuación) se bloquean y devuelven un error que indica al cliente que lea
+      la guía de buenas prácticas mediante ha_get_skill_guide y devuelva la clave
+      de reconocimiento que obtenga allí. Mientras esté activo, la herramienta ha_get_skill_guide
+      se bloquea como habilitada; es la única emisora de la clave de reconocimiento.
+      Dependiente de la opción "Adjuntar skills de buenas prácticas en las escrituras"
+      de arriba e inactivo mientras su opción superior esté desactivada. Requiere
+      reiniciar para aplicar los cambios.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Clave de buenas prácticas por herramienta
+    description: Cuáles de las herramientas cubiertas por el modo estricto necesitan
+      la clave de reconocimiento. En la página de configuración, desmarca una herramienta
+      para permitir que los clientes la llamen sin la clave. La opción de la aplicación
+      (complemento) contiene solo las herramientas excluidas, como nombres separados
+      por comas (p. ej., ha_call_service); si está vacía, significa que todas las
+      herramientas cubiertas necesitan la clave. ha_call_service y ha_manage_pipeline
+      pueden ejecutarse y modificar automatizaciones, por lo que excluirlas ofrece
+      a los clientes una forma de sortear la clave en las demás herramientas.
   enable_yaml_config_editing:
     name: Activar la edición de la configuración YAML (beta)
     description: Función beta. Permite a los asistentes de IA agregar, reemplazar

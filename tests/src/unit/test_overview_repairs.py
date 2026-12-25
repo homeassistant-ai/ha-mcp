@@ -312,5 +312,3 @@ async def test_rejected_repairs_read_surfaces_core_error(
     assert result["repair_count"] == 0
     assert result["repairs"] == []
     assert "Unknown command" in result["repairs_error"]
-    # Core's message, not the client's "Command failed: ..." wrapping of it.
-    assert "Command failed" not in result["repairs_error"]

@@ -104,6 +104,11 @@ function applyStaticTranslations(root = document) {
   root.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = t(el.dataset.i18n, {}, el.textContent);
   });
+  // A title on two lines must not break at the hyphen of the product name.
+  root.querySelectorAll('h1[data-i18n]').forEach(el => {
+    el.innerHTML = escapeHtml(el.textContent)
+      .replace('HA-MCP', '<span class="product-name">HA-MCP</span>');
+  });
   root.querySelectorAll('[data-i18n-html]').forEach(el => {
     // Rewrite only from the catalog: the server-rendered markup already is
     // the English copy, and routing it back through the escape+allowlist

@@ -394,8 +394,7 @@ def raise_component_outdated(version: str) -> NoReturn:
 
 def _refusal_in_result(result: dict[str, Any]) -> HomeAssistantCommandError | None:
     """The refusal a component handler returns inside a successful command's
-    result, or that a ``send_websocket_message`` reply is; None when it names
-    none."""
+    result; None when it names none."""
     detail = result.get("error")
     if isinstance(detail, dict):
         message, code = detail.get("message"), detail.get("code")
@@ -623,6 +622,43 @@ async def _ask(
         return result
     component_failed(name, "answered without a result")
     return None
+
+
+async def ask_core_tool(
+    client: Any, tool: str, args: dict[str, Any], what: str, suggestions: list[str]
+) -> dict[str, Any] | None:
+    """The answer of ``tool`` of Core's own LLM API, run in process, or
+    ``None`` when no component answers. For a tool that looks one item up: its
+    own refusal is raised as not found, as ``{what}: <Core's text>``."""
+    from .core_refusals import raise_core_refusal
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool=tool,
+        args=args,
+    )
+    code: ErrorCode | None = None
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": dict() as data, "error": error}} if not error:
+            return data
+        # ``error`` is the type of what the tool raised: its own refusal, or a
+        # refused argument or a crash, which is no answer about the item.
+        case {"raised": {"error": "HomeAssistantError"} as raised}:
+            code = ErrorCode.RESOURCE_NOT_FOUND
+        case {"raised": dict() as raised} | {"result": {"data": dict() as raised}}:
+            pass
+        case _:
+            component_failed("ha_mcp_tools/llm_tool_call", f"no answer from {tool}")
+            return None
+    refusal = HomeAssistantCommandError(
+        str(raised.get("error_text") or raised.get("error"))
+    )
+    raise_core_refusal(what, refusal, args, suggestions, code=code)
+    return None  # py/mixed-returns: explicit terminal; the call above is NoReturn
 
 
 def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:

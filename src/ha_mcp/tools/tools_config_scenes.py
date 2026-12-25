@@ -58,7 +58,6 @@ from .entity_registration import (
     scene_entity_to_activate,
 )
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
@@ -70,6 +69,7 @@ from .scene_capture import merge_captures, read_captures
 from .scene_checks import (
     category_problems,
     entity_form_create_problems,
+    not_one_scene_warnings,
     not_queryable_warning,
     raise_bare_id_of_another_key,
     raise_problems,
@@ -495,10 +495,11 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     "Device IDs captured as the scene editor saves a picked "
                     "device: each entity of the device that has a state, is not "
                     "hidden, has no entity category and is outside the domains "
-                    "the editor leaves out (sensors, buttons, scenes, scripts, "
-                    "update, zone, ...), without entity_only unless also in "
-                    "capture_entities. Needs the ha_mcp_tools component. "
-                    "Requires config."
+                    "the editor leaves out (sensors, buttons, scripts, zone, ...), "
+                    "without entity_only unless also in capture_entities. "
+                    "captured_devices in the result lists what each gave; the scene "
+                    "is saved even when that is nothing. Needs the ha_mcp_tools "
+                    "component. Requires config."
                 ),
                 default=None,
             ),
@@ -860,20 +861,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         # stays the caller id so a missing ``name`` defaults caller-facing
         # rather than to the storage key (#1935).
         references = await ref_check(self._client, transformed_config, "scene")
-        # Scene writes reload every scene; activation has to follow that reload.
-        async with config_reload_waiter(
-            self._client, "scene_reloaded", enabled=activate
-        ) as wait_for_reload:
-            result = await self._client.upsert_scene_config(
-                transformed_config, scene_id, resolved_id=resolved_id
-            )
-            reloaded = await wait_for_reload()
-        activate = _activate_once_reloaded(result, reloaded, activate, scene_id)
-        # The upsert re-resolves when ``resolved_id`` was None (envelope
-        # omitted the key); re-bind to the authoritative write target it
-        # returned so the re-fetch, entity resolution, and response all
-        # use the resolved storage key rather than a possible None.
-        resolved_id = result.get("scene_id", resolved_id)
+        result, resolved_id, activate = await self._upsert_and_reload(
+            transformed_config, scene_id, resolved_id, activate
+        )
 
         # Re-fetch to get authoritative hash (HA may normalise after save).
         # ``resolved_id`` is already the storage key, so skip the re-resolve.
@@ -908,6 +898,28 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             referenced_files=None,
         )
         return response
+
+    async def _upsert_and_reload(
+        self,
+        config: dict[str, Any],
+        scene_id: str,
+        resolved_id: str | None,
+        activate: bool,
+    ) -> tuple[dict[str, Any], str, bool]:
+        """Write the config: the client's result, the storage key it wrote and
+        whether to activate, which has to follow the reload a write schedules."""
+        async with config_reload_waiter(
+            self._client, "scene_reloaded", enabled=activate
+        ) as wait_for_reload:
+            result = await self._client.upsert_scene_config(
+                config, scene_id, resolved_id=resolved_id
+            )
+            reloaded = await wait_for_reload()
+        storage_key: str = result.get("scene_id", resolved_id)
+        if warnings := not_one_scene_warnings(config, storage_key):
+            result.setdefault("warnings", []).extend(warnings)
+        activate = _activate_once_reloaded(result, reloaded, activate, scene_id)
+        return result, storage_key, activate
 
     @staticmethod
     def _prune_scene_metadata(
@@ -1022,33 +1034,21 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         # category, captures) come in one response.
         problems += scene_body_problems(config_dict, resolved_id, "set")
         problems += await category_problems(self._client, effective_category)
-        captured = await read_captures(
+        captured, by_device = await read_captures(
             self._client, capture_entities or [], capture_devices or [], problems
         )
         raise_problems(problems)
-        if captured:
+        if captured or by_device:  # the editor saves a scene without entities too
             merge_captures(config_dict, captured, capture_entities or [])
 
         references = await ref_check(self._client, config_dict, "scene")
-        # ``resolved_id`` is already the storage key (from the hash-verify
-        # fetch or the resolve above) — pass it as the write target to skip
-        # the redundant re-resolve. ``scene_id`` stays the caller id so a
-        # missing ``name`` defaults caller-facing, not to the storage key
-        # (#1935).
-        # Scene writes reload every scene; activation has to follow that reload.
-        async with config_reload_waiter(
-            self._client, "scene_reloaded", enabled=activate
-        ) as wait_for_reload:
-            result = await self._client.upsert_scene_config(
-                config_dict, scene_id, resolved_id=resolved_id
-            )
-            reloaded = await wait_for_reload()
-        activate = _activate_once_reloaded(result, reloaded, activate, scene_id)
-        # The upsert re-resolves when ``resolved_id`` was None (envelope
-        # omitted the key); re-bind to the authoritative write target it
-        # returned so entity resolution and the response use the resolved
-        # storage key rather than a possible None.
-        resolved_id = result.get("scene_id", resolved_id)
+        # ``scene_id`` stays the caller id so a missing ``name`` defaults
+        # caller-facing, not to the storage key (#1935).
+        result, resolved_id, activate = await self._upsert_and_reload(
+            config_dict, scene_id, resolved_id, activate
+        )
+        if by_device:
+            result["captured_devices"] = by_device
 
         await self._finish_scene_write(
             result, resolved_id, wait, effective_category, activate, verb="saved"
@@ -1249,7 +1249,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             )
         except HomeAssistantCommandError as refusal:
             key = refusal.translation_domain == "scene" and refusal.translation_key
-            core = core_error_message(refusal)
+            core = str(refusal)
             if key == "entity_not_scene" and isinstance(
                 target, SceneIdNotAnEntityError
             ):

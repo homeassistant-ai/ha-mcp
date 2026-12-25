@@ -154,23 +154,24 @@ configuration:
       snížit přesnost zápisu. Vyžaduje restart, aby se projevilo.'
   enable_strict_mandatory_bps:
     name: Přísný režim osvědčených postupů
-    description: 'Přísný režim: zabraňuje klientovi používat nástroj, dokud neprokáže,
-      že si přečetl osvědčené postupy. Pokud je zapnuto, šest nástrojů pro zápis osvědčených
-      postupů (automatizace, skripty, scény, pomocníci, řídicí panely, čistý YAML)
-      je blokováno a vrátí chybu, která klientovi nařídí přečíst si dovednost osvědčených
-      postupů pomocí ha_get_skill_guide a vrátit potvrzovací klíč, který tam získá.
-      Pokud je zapnuto, nástroj ha_get_skill_guide je uzamčen jako povolený — je jediným
-      vydavatelem potvrzovacího klíče. Je podřízeno výše uvedené možnosti „Připojit
-      dovednosti osvědčených postupů při zápisu“ a je neaktivní, pokud je tato nadřazená
-      možnost vypnuta. Vyžaduje restart, aby se projevilo.'
+    description: 'Strict mód: zabrání klientovi používat nástroj, dokud neprokáže,
+      že si přečetl osvědčené postupy. Když je zapnutý, nástroje, které pokrývá (automatizace,
+      skripty, scény, pomocníci, nástěnky, surové YAML, volání služeb a správa Assist,
+      kromě těch vyjmenovaných níže), jsou zablokovány a vrací chybu instruující klienta,
+      aby si přečetl návod na osvědčené postupy pomocí ha_get_skill_guide a předal
+      zpět potvrzovací klíč, který tam získá. Během zapnutí je nástroj ha_get_skill_guide
+      uzamčen jako povolený – je jediným poskytovatelem potvrzovacího klíče. Podřízená
+      položka volby "Připojit dovednosti osvědčených postupů při zápisu" výše a neaktivní,
+      pokud je nadřazená položka vypnutá. Aby se projevila, vyžaduje restart.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Klíč osvědčených postupů podle nástroje
+    description: Které z nástrojů pokrytých přísným módem vyžadují potvrzovací klíč.
+      Na stránce nastavení zrušte zaškrtnutí nástroje, abyste klientům umožnili jej
+      volat bez klíče. Možnost aplikace (doplňku) obsahuje pouze vyjmuté nástroje
+      jako názvy oddělené čárkami (např. ha_call_service); prázdná hodnota znamená
+      klíč vyžaduje každý pokrytý nástroj. ha_call_service a ha_manage_pipeline mohou
+      spouštět a měnit automatizace, takže jejich vyjmutí dává klientům způsob, jak
+      obejít klíč u ostatních nástrojů.
   enable_yaml_config_editing:
     name: Povolit úpravy YAML konfigurace (beta)
     description: Beta funkce. Umožňuje AI asistentům přidávat, nahrazovat nebo odstraňovat

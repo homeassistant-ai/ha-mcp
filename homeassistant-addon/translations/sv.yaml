@@ -146,23 +146,24 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikt bästa praxis-läge
     description: 'Strikt läge: förhindrar klienten från att använda verktyget tills
-      den kan bevisa att den har läst de bästa praxis. När aktiverat, blockeras de
-      sex bästa praxis-skrivverktygen (automatiseringar, skript, scener, hjälpare,
-      instrumentpaneler, rå YAML) och returnerar ett fel som instruerar klienten att
-      läsa bästa praxis-färdigheten via ha_get_skill_guide och skicka tillbaka den
-      bekräftelsenyckel den får där. När aktiverat, är verktyget ha_get_skill_guide
-      låst aktiverat — det är den enda utgivaren av bekräftelsenyckeln. Underordnad
-      alternativet ”Bifoga bästa praxis-färdigheter vid skrivningar” ovan och inaktivt
-      när det överordnade alternativet är avstängt. Kräver omstart för att träda i
-      kraft.'
+      den kan bevisa att den har läst best practice. Medan detta är aktiverat blockeras
+      verktygen som täcks (automatiseringar, skript, scener, hjälpare, instrumentpaneler,
+      rå YAML, tjänstanrop och Assist-hantering, förutom de som undantas nedan) och
+      returnerar ett fel som instruerar klienten att läsa best practice-guiden via
+      ha_get_skill_guide och skicka tillbaka bekräftelsenyckeln som erhålls där. Medan
+      detta är aktiverat är verktyget ha_get_skill_guide låst som aktiverat – det
+      är den enda utfärdaren av bekräftelsenyckeln. Underordnat alternativet "Bifoga
+      bästa praxis-färdigheter vid skrivningar" ovan och inaktivt när föräldern är
+      avstängd. Kräver omstart för att träda i kraft.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Bekräftelsenyckel för best practice per verktyg
+    description: Vilka av verktygen som täcks av det strikta läget som behöver bekräftelsenyckeln.
+      Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det
+      utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som har
+      undantagits, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder
+      att varje täckt verktyg behöver nyckeln. ha_call_service och ha_manage_pipeline
+      kan köra och ändra automatiseringar, så att undanta dem ger klienter ett sätt
+      att kringgå nyckeln på de andra verktygen.
   enable_auto_backup:
     name: Automatisk säkerhetskopiering av redigeringar
     description: Spara en ögonblicksbild av en entitet innan varje skriv- eller ta

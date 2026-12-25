@@ -583,7 +583,7 @@
         },
         "domain": {
           "type": "str | None",
-          "description": "Domain of the Home Assistant blueprint store to use. Omitted, 'list' lists every store (only automation, with a warning, when the ha_mcp_tools component cannot name them) and the other actions use automation. With the ha_mcp_tools component, a domain it keeps no blueprints for is refused with the ones it has; without it the domain goes unchecked and Home Assistant's own answer stands. Ignored by action='import' — the blueprint file declares its own domain.",
+          "description": "Domain of the Home Assistant blueprint store to use. Omitted, 'list' lists every store (only automation, with a warning, when the ha_mcp_tools component cannot name them) and the other actions use automation. Ignored by action='import' — the blueprint file declares its own domain.",
           "default": null
         },
         "path": {
@@ -3079,7 +3079,7 @@
         "confirm": {
           "type": "bool",
           "default": false,
-          "description": "Must be true for a ws_command that removes a device, group, link, fabric or dataset, resets or restores a controller, or moves the network (the list ha_manage_radio gates); such a command is refused without it."
+          "description": "Must be true for a ws_command that removes a device, group, link or dataset, resets or restores a controller, or moves the network (the list ha_manage_radio gates); such a command is refused without it."
         },
         "ignore": {
           "type": "str | None",
@@ -3309,7 +3309,7 @@
   {
     "name": "ha_manage_radio",
     "title": "Manage Radios (Z-Wave / Zigbee / Matter / Thread)",
-    "description": "Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.\n\nNot for firmware from update entities (ha_manage_updates) or from a\nfile: the Z-Wave panel's firmware upload stays in the Home Assistant\nUI. ha_get_device and ha_get_system_health read device and network\nstatus without managing anything.\n\nUse it for node status, inclusion and exclusion, S2 key exchange,\ninterview and reconfigure, configuration parameters, statistics,\ngroups and bindings, cluster reads and writes, commissioning, fabrics,\nnetwork backup and channel, Thread datasets and border routers. A\nslash names a WebSocket command, a dot a service (zwave_js.ping,\nzha.remove). Core validates each call against the command's schema\nand answers with its own error text. The listing needs the ha_mcp_tools\ncomponent for the commands, and also gives each integration's services\nand config entries. Controller commands take the entry_id from the\nlisting in data; the tool does not fill it in. ha_get_device gives a\nZigbee device's ieee.\n\nCaveats: the command's subscription is closed when the call returns,\nso an inclusion keeps running in the integration, while\nthread/discover_routers stops; a command that still held it gets a\nwarning that later events were not collected. S2 inclusion: run\nzwave_js/add_node with listen; the reply says how to answer Core's\nprompts. Most commands need a Home Assistant administrator.\n\nExamples:\n- ha_manage_radio(radio=\"zwave\")\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/node_status\", data={\"device_id\": \"<from ha_get_device>\"})\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/add_node\", data={\"entry_id\": \"<from the listing>\"}, listen=60)\n- ha_manage_radio(radio=\"zigbee\", command=\"zha.remove\", data={\"ieee\": \"00:11:22:33:44:55:66:77\"}, confirm=True)\n- ha_manage_radio(radio=\"thread\", command=\"thread/list_datasets\")",
+    "description": "Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.\n\nNot for firmware from update entities (ha_manage_updates) or from a\nfile: the Z-Wave panel's firmware upload stays in the Home Assistant\nUI. ha_get_device and ha_get_system_health read device and network\nstatus without managing anything.\n\nUse it for node status, inclusion and exclusion, S2 key exchange,\ninterview and reconfigure, configuration parameters, statistics,\ngroups and bindings, cluster reads and writes, commissioning,\nnetwork backup and channel, Thread datasets and border routers. A\nslash names a WebSocket command, a dot a service (zwave_js.ping,\nzha.remove). Core validates each call against the command's schema\nand answers with its own error text. The listing needs the ha_mcp_tools\ncomponent for the commands, and also gives each integration's services\nand config entries. Controller commands take the entry_id from the\nlisting in data; the tool does not fill it in. ha_get_device gives a\nZigbee device's ieee.\n\nCaveats: the command's subscription is closed when the call returns,\nso an inclusion keeps running in the integration, while\nthread/discover_routers stops; a command that still held it gets a\nwarning that later events were not collected. S2 inclusion: run\nzwave_js/add_node with listen; the reply says how to answer Core's\nprompts. Most commands need a Home Assistant administrator.\n\nExamples:\n- ha_manage_radio(radio=\"zwave\")\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/node_status\", data={\"device_id\": \"<from ha_get_device>\"})\n- ha_manage_radio(radio=\"zwave\", command=\"zwave_js/add_node\", data={\"entry_id\": \"<from the listing>\"}, listen=60)\n- ha_manage_radio(radio=\"zigbee\", command=\"zha.remove\", data={\"ieee\": \"00:11:22:33:44:55:66:77\"}, confirm=True)\n- ha_manage_radio(radio=\"thread\", command=\"thread/list_datasets\")",
     "inputSchema": {
       "properties": {
         "radio": {
@@ -3346,7 +3346,7 @@
         },
         "confirm": {
           "type": "bool",
-          "description": "Must be true for a command or service that removes a device from the network, removes a group, link, fabric or dataset, writes a Zigbee cluster attribute or sends a cluster command, resets or restores a controller, or moves the network, e.g. 'zwave_js/remove_node', 'zha.remove', 'matter/remove_matter_fabric', 'thread/delete_dataset'; such a command is refused without it.",
+          "description": "Must be true for a command or service that removes a device from the network, removes a group, link or dataset, writes a Zigbee cluster attribute or sends a cluster command, resets or restores a controller, or moves the network, e.g. 'zwave_js/remove_node', 'zha.remove', 'thread/delete_dataset'; such a command is refused without it.",
           "default": false
         }
       },
@@ -3478,7 +3478,7 @@
         },
         "capture_devices": {
           "type": "list[str] | None",
-          "description": "Device IDs captured as the scene editor saves a picked device: each entity of the device that has a state, is not hidden, has no entity category and is outside the domains the editor leaves out (sensors, buttons, scenes, scripts, update, zone, ...), without entity_only unless also in capture_entities. Needs the ha_mcp_tools component. Requires config.",
+          "description": "Device IDs captured as the scene editor saves a picked device: each entity of the device that has a state, is not hidden, has no entity category and is outside the domains the editor leaves out (sensors, buttons, scripts, zone, ...), without entity_only unless also in capture_entities. captured_devices in the result lists what each gave; the scene is saved even when that is nothing. Needs the ha_mcp_tools component. Requires config.",
           "default": null
         },
         "config_hash": {

@@ -68,17 +68,13 @@ configuration:
       skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。'
   enable_strict_mandatory_bps:
     name: 嚴格最佳實踐模式
-    description: 嚴格模式：防止用戶端在證明其已閱讀最佳做法之前使用該工具。啟用後，六個最佳做法寫入工具（automations、scripts、scenes、helpers、dashboards、raw
-      YAML）將被封鎖並傳回錯誤，指示用戶端透過 ha_get_skill_guide 閱讀最佳做法技能並傳回其在該處獲得的確認金鑰。啟用後，ha_get_skill_guide
-      工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「寫入時附加最佳實踐技能」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。
+    description: 嚴格模式：防止客戶端在使用工具前無法證明已閱讀最佳實務。啟用時，其涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫與
+      Assist 管理，下方排除者除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 閱讀最佳實務技能並傳回其取得的確認金鑰。啟用時，ha_get_skill_guide
+      工具會被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「寫入時附加最佳實踐技能」選項的子選項，當父選項關閉時無效。需要重新啟動才能生效。
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: 每個工具的最佳實務金鑰
+    description: 嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具即可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔名稱（例如
+      ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service 和 ha_manage_pipeline 可以執行並變更自動化，因此將其排除可讓客戶端繞過其他工具的金鑰。
   enable_auto_backup:
     name: 自動備份編輯
     description: 在每次寫入或刪除工具呼叫變更實體之前，儲存實體的快照。當此功能關閉時，檔案與原始 YAML 工具（ha_write_file、ha_delete_file、ha_config_set_yaml）將拒絕寫入。

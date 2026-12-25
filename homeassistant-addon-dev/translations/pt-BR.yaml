@@ -164,23 +164,25 @@ configuration:
   enable_strict_mandatory_bps:
     name: Modo de melhores práticas estritas
     description: 'Modo estrito: impede que o cliente use a ferramenta até que possa
-      provar que leu as melhores práticas. Enquanto ativado, as seis ferramentas de
-      gravação de melhores práticas (automações, scripts, cenas, auxiliares, painéis,
-      YAML bruto) são bloqueadas e retornam um erro direcionando o cliente a ler a
-      habilidade de melhores práticas via ha_get_skill_guide e enviar de volta a chave
-      de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide
-      é travada como ativada — ela é a única emissora da chave de confirmação. Dependente
-      da opção "Anexar habilidades de melhores práticas em escritas" acima e inerte
-      enquanto essa opção pai estiver desativada. Requer reinicialização para ter
-      efeito.'
+      provar que leu as melhores práticas. Enquanto ativado, as ferramentas cobertas
+      por ele (automações, scripts, cenas, helpers, dashboards, YAML bruto, chamadas
+      de serviço e gerenciamento do Assist, exceto as desmarcadas abaixo) são bloqueadas
+      e retornam um erro direcionando o cliente a ler a skill de melhores práticas
+      via ha_get_skill_guide e passar de volta a chave de reconhecimento obtida lá.
+      Enquanto ativado, a ferramenta ha_get_skill_guide permanece habilitada — ela
+      é a única emissora da chave de reconhecimento. Subordinado à opção "Anexar habilidades
+      de melhores práticas em escritas" acima e inativo enquanto o pai estiver desativado.
+      Requer reinicialização para fazer efeito.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Chave de melhores práticas por ferramenta
+    description: 'Quais das ferramentas cobertas pelo modo estrito precisam da chave
+      de reconhecimento. Na página de configurações, desmarque uma ferramenta para
+      permitir que os clientes a chamem sem a chave. A opção do aplicativo (add-on)
+      armazena apenas as ferramentas removidas, como nomes separados por vírgula (ex:
+      ha_call_service); vazio significa que todas as ferramentas cobertas precisam
+      da chave. ha_call_service e ha_manage_pipeline podem executar e alterar automações,
+      portanto, removê-las oferece aos clientes uma forma de contornar a chave nas
+      outras ferramentas.'
   enable_yaml_config_editing:
     name: Ativar edição de configuração YAML (beta)
     description: Recurso Beta. Permite que assistentes de IA adicione, substituam

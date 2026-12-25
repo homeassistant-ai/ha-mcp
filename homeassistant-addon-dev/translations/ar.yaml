@@ -139,22 +139,22 @@ configuration:
       إعادة التشغيل لكي يسري.'
   enable_strict_mandatory_bps:
     name: وضع أفضل الممارسات الصارم
-    description: 'وضع صارم: يمنع العميل من استخدام الأداة حتى يُثبت أنه قرأ أفضل الممارسات.
-      وعند تفعيله، تُحظر أدوات الكتابة الست لأفضل الممارسات (الأتمتات والنصوص البرمجية
-      والمشاهد والمساعدات ولوحات المعلومات و YAML الخام)، وتعيد خطأً يوجّه العميل
-      إلى قراءة مهارة أفضل الممارسات عبر ha_get_skill_guide، ثم تمرير مفتاح الإقرار
-      الذي يحصل عليه من هناك. وعند تفعيله، تُقفل أداة ha_get_skill_guide على التفعيل،
-      لأنها الناشر الوحيد لمفتاح الإقرار. وهو خيار فرعي للخيار «إرفاق مهارات أفضل
-      الممارسات عند الكتابة» أعلاه، ولا يعمل إلا عند تفعيل الخيار الأب. يتطلب إعادة
-      التشغيل لكي يسري.'
+    description: 'الوضع الصارم: يمنع العميل من استخدام الأداة حتى يثبت أنه قرأ أفضل
+      الممارسات. أثناء تشغيله، يتم حظر الأدوات التي يغطيها (الألتمة، والنصوص البرمجية،
+      والمشاهد، والمساعدين، لوحات المعلومات، وYAML الخام، واستدعاءات الخدمة وإدارة
+      Assist، باستثناء تلك المستبعدة أدناه) وترجع خطأ يوجه العميل لقراءة مهارة أفضل
+      الممارسات عبر ha_get_skill_guide وتمرير مفتاح الإقرار الذي يحصل عليه هناك. أثناء
+      التشغيل، يتم قفل أداة ha_get_skill_guide لتكون مفعلة — وهي الناشر الوحيد لمفتاح
+      الإقرار. تابع لخيار "إرفاق مهارات أفضل الممارسات عند الكتابة" أعلاه وغير فعال
+      أثناء إيقاف تشغيل هذا الأصل. يتطلب إعادة التشغيل ليصبح ساري المفعول.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: مفتاح أفضل الممارسات لكل أداة
+    description: أي من الأدوات التي يغطيها الوضع الصارم تحتاج إلى مفتاح الإقرار. في
+      صفحة الإعدادات، قم بإلغاء تحديد أداة للسماح للعملاء بالاستدعاء بدون المفتاح.
+      خيار التطبيق (الإضافة) يحمل فقط الأدوات المستبعدة، كأسماء مفصولة بفواصل (مثل
+      ha_call_service)؛ الفراغ يعني أن كل أداة مغطاة تحتاج إلى المفتاح. يمكن لـ ha_call_service
+      وha_manage_pipeline التشغيل وتغيير الأتمتة، لذا فإن استبعادهما يمنح العملاء
+      طريقة لتجاوز المفتاح على الأدوات الأخرى.
   enable_yaml_config_editing:
     name: تفعيل تحرير إعدادات YAML (تجريبي)
     description: ميزة تجريبية. تتيح لمساعدي الذكاء الاصطناعي إضافة المفاتيح ذات المستوى

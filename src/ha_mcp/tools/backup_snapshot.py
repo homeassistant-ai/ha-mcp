@@ -30,7 +30,6 @@ from ..errors import ErrorCode, create_error_response
 from .component_api import UNKNOWN_COMMAND_CODE, ask_component, component_failed
 from .core_refusals import raise_core_refusal
 from .helpers import (
-    core_error_message,
     exception_to_structured_error,
     get_connected_ws_client,
     raise_tool_error,
@@ -121,7 +120,7 @@ async def supervisor_refusal(
         )
     except HomeAssistantCommandError as refusal:
         if refusal.code == UNKNOWN_COMMAND_CODE:
-            return core_error_message(refusal)
+            return str(refusal)
         raise_core_refusal("supervisor/api", refusal)
     return None
 

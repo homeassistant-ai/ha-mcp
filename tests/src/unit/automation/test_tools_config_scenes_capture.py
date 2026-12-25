@@ -212,7 +212,7 @@ class TestCapture:
         before = await stored_scenes(hass)
         body = await set_refused(
             tools,
-            config={"id": "other", "platform": "homeassistant", "name": "Test Scene"},
+            config={"id": "other", "name": "Test Scene"},
             capture_entities=["light.nope_missing"],
         )
 
@@ -220,14 +220,12 @@ class TestCapture:
         problems = body["problems"]
         assert [p["code"] for p in problems] == [
             "VALIDATION_FAILED",
-            "VALIDATION_FAILED",
             "ENTITY_NOT_FOUND",
         ]
-        assert "'platform'" in problems[0]["message"]
-        assert "'other'" in problems[1]["message"]
-        assert problems[2]["context"]["entity_ids"] == ["light.nope_missing"]
+        assert "'other'" in problems[0]["message"]
+        assert problems[1]["context"]["entity_id"] == "light.nope_missing"
         suggestions = body["error"]["suggestions"]
-        assert "Drop 'platform' and 'states'; pass name and entities" in suggestions
+        assert any("leave it out" in s for s in suggestions)
         assert "Use ha_search to find the entity_ids" in suggestions
         assert await stored_scenes(hass) == before
 
@@ -279,7 +277,10 @@ class TestCapture:
             )
 
         assert body["error"]["code"] == "ENTITY_NOT_FOUND"
-        assert body["entity_ids"] == ["light.gone", "sensor.gone"]
+        assert [p["context"]["entity_id"] for p in body["problems"]] == [
+            "light.gone",
+            "sensor.gone",
+        ]
         upsert.assert_not_awaited()
         assert await stored_scenes(hass) == before
 
@@ -429,7 +430,7 @@ class TestCaptureThroughTheComponent:
         )
 
         assert body["error"]["code"] == "ENTITY_NOT_FOUND"
-        assert body["entity_ids"] == ["light.gone"]
+        assert body["entity_id"] == "light.gone"
 
 
 def _lamp(hass: HomeAssistant, entity_registry: er.EntityRegistry) -> str:
@@ -485,7 +486,7 @@ class TestDeviceCapture:
     ) -> None:
         lamp = _lamp(hass, entity_registry)
 
-        await tools.ha_config_set_scene(
+        saved = await tools.ha_config_set_scene(
             scene_id="movie",
             config={"name": "Movie"},
             capture_devices=[lamp],
@@ -495,6 +496,8 @@ class TestDeviceCapture:
         movie = await stored_scene(hass, "movie")
         assert movie["entities"] == {"light.lamp": {"brightness": 180, "state": "on"}}
         assert not movie.get("metadata")
+        # The disabled light is listed too, but has no state to capture.
+        assert saved["captured_devices"] == {lamp: ["light.lamp"]}
 
     async def test_an_entity_also_picked_on_its_own_is_entity_only(
         self,
@@ -528,53 +531,48 @@ class TestDeviceCapture:
         assert body["device_id"] == "nope"
         assert await stored_scenes(hass) == before
 
-    @pytest.mark.parametrize("known", [False, True])
     async def test_a_device_refusal_comes_with_an_entity_refusal(
         self,
         hass: HomeAssistant,
-        entity_registry: er.EntityRegistry,
         tools: ConfigSceneTools,
-        known: bool,
     ) -> None:
         """A device refusal and an entity refusal of one call come back together,
         and nothing is written."""
-        device = "nope"
-        if known:
-            device = _lamp(hass, entity_registry)
-            hass.states.async_remove("light.lamp")
         before = await stored_scenes(hass)
         body = await set_refused(
             tools,
             scene_id="movie",
             config={"name": "Movie"},
-            capture_devices=[device],
+            capture_devices=["nope"],
             capture_entities=["light.nope_missing"],
         )
 
-        assert body["error"]["code"] == "VALIDATION_FAILED"
+        assert body["error"]["code"] == body["problems"][0]["code"]
         assert [p["code"] for p in body["problems"]] == [
-            "ENTITY_NOT_FOUND" if known else "RESOURCE_NOT_FOUND",
+            "RESOURCE_NOT_FOUND",
             "ENTITY_NOT_FOUND",
         ]
         assert await stored_scenes(hass) == before
 
-    async def test_a_device_with_nothing_to_capture_is_refused_unwritten(
+    async def test_a_device_with_nothing_to_capture_is_saved_and_listed_empty(
         self,
         hass: HomeAssistant,
         entity_registry: er.EntityRegistry,
         tools: ConfigSceneTools,
     ) -> None:
+        """The editor saves such a scene without entities."""
         lamp = _lamp(hass, entity_registry)
         hass.states.async_remove("light.lamp")
-        before = await stored_scenes(hass)
 
-        body = await set_refused(
-            tools, scene_id="movie", config={"name": "Movie"}, capture_devices=[lamp]
+        saved = await tools.ha_config_set_scene(
+            scene_id="movie",
+            config={"name": "Movie"},
+            capture_devices=[lamp],
+            wait=False,
         )
 
-        assert body["error"]["code"] == "ENTITY_NOT_FOUND"
-        assert body["device_ids"] == [lamp]
-        assert await stored_scenes(hass) == before
+        assert saved["captured_devices"] == {lamp: []}
+        assert (await stored_scene(hass, "movie"))["entities"] == {}
 
     async def test_without_the_component_it_says_so_unwritten(
         self,

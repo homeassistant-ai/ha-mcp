@@ -158,22 +158,24 @@ configuration:
   enable_strict_mandatory_bps:
     name: Sıkı en iyi uygulamalar modu
     description: 'Katı mod: istemcinin en iyi uygulamaları okuduğunu kanıtlayana kadar
-      aracını kullanmasını engeller. Etkinken, altı en iyi uygulama yazma aracı (otomasyonlar,
-      betikler, sahneler, yardımcılar, panolar, ham YAML) engellenir ve istemciyi
-      ha_get_skill_guide aracılığıyla en iyi uygulamalar becerisini okumaya ve orada
-      elde ettiği onay anahtarını geri geçmeye yönlendiren bir hata döndürür. Etkinken,
-      ha_get_skill_guide aracı kilitli olarak etkinleştirilir — onay anahtarının tek
-      yayıncısıdır. Yukarıdaki "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle"
-      seçeneğinin alt öğesidir ve üst öğe kapalıyken etkinsizdir. Etkili olması için
-      yeniden başlatma gerektirir.'
+      aracı kullanmasını engeller. Etkin olduğunda, kapsadığı araçlar (otomasyonlar,
+      betikler, sahneler, yardımcılar, panolar, ham YAML, servis çağrıları ve Assist
+      yönetimi; aşağıda kapsam dışı bırakılanlar hariç) engellenir ve istemciye ha_get_skill_guide
+      aracılığıyla en iyi uygulamalar becerisini okumasını ve orada elde ettiği onay
+      anahtarını geri iletmesini belirten bir hata döndürür. Etkin olduğunda, ha_get_skill_guide
+      aracı kilitli olarak açık kalır — onay anahtarının tek sağlayıcısı odur. Yukarıdaki
+      "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle" seçeneğinin alt öğesidir
+      ve üst seçenek kapalıyken etki etmez. Etkinleşmesi için yeniden başlatma gerektirir.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Araç başına en iyi uygulamalar anahtarı
+    description: Katı mod kapsamındaki araçlardan hangilerinin onay anahtarına ihtiyacı
+      olduğunu belirler. Ayarlar sayfasında, istemcilerin anahtar olmadan çağırabilmesi
+      için bir aracının işaretini kaldırın. Uygulama (eklenti) seçeneği yalnızca kapsam
+      dışı bırakılan araçları virgülle ayrılmış adlar olarak barındırır (örn. ha_call_service);
+      boş bırakılması, kapsanan her aracın anahtara ihtiyaç duyduğu anlamına gelir.
+      ha_call_service ve ha_manage_pipeline çalıştırılabilir ve otomasyonları değiştirebilir;
+      bu nedenle bunları kapsam dışı bırakmak, istemcilere diğer araçlardaki anahtarı
+      atlamanın bir yolunu sunar.
   enable_yaml_config_editing:
     name: YAML yapılandırma düzenlemeyi etkinleştir (beta)
     description: Beta özelliği. Yapay zeka asistanlarının configuration.yaml ve paket

@@ -18,7 +18,11 @@ from homeassistant.const import EVENT_LOVELACE_UPDATED
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
+    HomeAssistantCommandError,
+)
+from ha_mcp.tools.dashboard_read_errors import no_stored_config
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 from ha_mcp.utils.config_hash import compute_config_hash
 
@@ -27,7 +31,6 @@ from .._config_dir_yaml import write_config_files
 from .._entity_registry_core import sent_types
 from .._tool_errors import rejected_call_body
 
-_LOGGER_NAME = "ha_mcp.tools.tools_config_dashboards"
 _STRATEGY = {"strategy": {"type": "map"}}
 _SAVED = {"views": [{"title": "Saved"}]}
 _REPLACEMENT = {"views": [{"title": "Replacement"}]}
@@ -40,7 +43,7 @@ async def lovelace(hass: HomeAssistant) -> None:
 
 
 async def _create(client: HomeAssistantClient, url_path: str, **fields: Any) -> None:
-    created = await client.send_websocket_message(
+    await client.run_ws_command(
         {
             "type": "lovelace/dashboards/create",
             "url_path": url_path,
@@ -48,31 +51,30 @@ async def _create(client: HomeAssistantClient, url_path: str, **fields: Any) -> 
             **fields,
         }
     )
-    assert created["success"], created
 
 
 async def _save(
     client: HomeAssistantClient, url_path: str, config: dict[str, Any]
 ) -> None:
-    saved = await client.send_websocket_message(
+    await client.run_ws_command(
         {"type": "lovelace/config/save", "url_path": url_path, "config": config}
     )
-    assert saved["success"], saved
 
 
 async def _row(client: HomeAssistantClient, url_path: str) -> dict[str, Any]:
     """Core's registry row for ``url_path``."""
-    listed = await client.send_websocket_message({"type": "lovelace/dashboards/list"})
-    rows: list[dict[str, Any]] = listed["result"]
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": "lovelace/dashboards/list"}
+    )
     return next(row for row in rows if row["url_path"] == url_path)
 
 
 async def _stored(client: HomeAssistantClient, url_path: str | None) -> Any:
-    """Core's reply to reading the config of ``url_path`` (``None``: the default)."""
+    """The config Core holds for ``url_path`` (``None``: the default)."""
     message: dict[str, Any] = {"type": "lovelace/config", "force": True}
     if url_path is not None:
         message["url_path"] = url_path
-    return await client.send_websocket_message(message)
+    return await client.run_ws_command(message)
 
 
 def _set_tool(client: HomeAssistantClient) -> Any:
@@ -237,7 +239,7 @@ class TestSetDashboardMetadataUpdate:
         assert result["config_updated"] is True
         assert result["metadata_updated"] is False
         assert "hint" not in result
-        assert (await _stored(core_client, None))["result"] == replacement
+        assert await _stored(core_client, None) == replacement
         metadata_warning = next(
             warning for warning in result["warnings"] if "no storage ID" in warning
         )
@@ -348,14 +350,14 @@ class TestSetDashboardListCallDedup:
         ]
 
     async def test_canonical_url_path_branch_rejects_unreadable_registry(
-        self, core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+        self, core_client: HomeAssistantClient
     ) -> None:
         """Core without ``lovelace`` refuses the registry read: that is not an
         empty registry, and nothing is created."""
-        with (
-            sent_messages(core_client) as spy,
-            caplog.at_level(logging.WARNING, logger=_LOGGER_NAME),
-        ):
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await core_client.run_ws_command({"type": "lovelace/dashboards/list"})
+
+        with sent_messages(core_client) as spy:
             body = await rejected_call_body(
                 _set_tool(core_client)(url_path="my-dash", title="New")
             )
@@ -363,11 +365,8 @@ class TestSetDashboardListCallDedup:
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert "dashboard registry" in body["error"]["message"]
         assert body["url_path"] == "my-dash"
+        assert body["ha_error_code"] == refused.value.code
         assert sent_types(spy) == ["lovelace/dashboards/list"]
-        assert any(
-            "unexpected shape" in rec.message and "type=dict" in rec.message
-            for rec in caplog.records
-        ), [rec.message for rec in caplog.records]
 
 
 class TestSetDashboardUrlPathCreationContract:
@@ -532,7 +531,7 @@ class TestSetDashboardUrlPathCreationContract:
         assert result["action"] == "update"
         assert result["config_updated"] is True
         assert "resolved_from" not in result
-        assert (await _stored(core_client, "floorplan"))["result"] == replacement
+        assert await _stored(core_client, "floorplan") == replacement
 
     @pytest.mark.usefixtures("lovelace")
     async def test_create_then_write_config_to_dashboard_without_stored_config(
@@ -555,7 +554,7 @@ class TestSetDashboardUrlPathCreationContract:
 
         assert update_result["action"] == "update"
         assert update_result["config_updated"] is True
-        assert (await _stored(core_client, "no-config"))["result"] == replacement
+        assert await _stored(core_client, "no-config") == replacement
 
     @pytest.mark.usefixtures("lovelace")
     async def test_dashboard_without_stored_config_rejects_supplied_hash(
@@ -576,7 +575,9 @@ class TestSetDashboardUrlPathCreationContract:
         assert body["reason"] == "conflict"
         assert body["write_committed"] is False
         assert body["url_path"] == "no-config"
-        assert (await _stored(core_client, "no-config"))["success"] is False
+        with pytest.raises(HomeAssistantCommandError) as no_config:
+            await _stored(core_client, "no-config")
+        assert no_stored_config(no_config.value)
 
     @pytest.mark.usefixtures("floorplan")
     async def test_existing_hyphenless_dashboard_python_transform_is_allowed(
@@ -590,7 +591,7 @@ class TestSetDashboardUrlPathCreationContract:
 
         assert result["action"] == "python_transform"
         assert "resolved_from" not in result
-        assert (await _stored(core_client, "floorplan"))["result"] == {
+        assert await _stored(core_client, "floorplan") == {
             "views": [{"title": "Added"}]
         }
 
@@ -610,7 +611,7 @@ class TestSetDashboardUrlPathCreationContract:
         # Without the component the notice cannot be read: the write names it.
         assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert "Take Control" in body["error"]["suggestion"]
-        assert (await _stored(core_client, "map"))["result"] == _STRATEGY
+        assert await _stored(core_client, "map") == _STRATEGY
 
     async def test_full_config_pre_read_failure_blocks_unverified_replacement(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
@@ -664,7 +665,7 @@ class TestSetDashboardUrlPathCreationContract:
         assert body["error"]["code"] == "VALIDATION_FAILED"
         assert "needs the ha_mcp_tools component" in body["error"]["message"]
         assert body["action"] == "python_transform"
-        assert (await _stored(core_client, "map"))["result"] == _STRATEGY
+        assert await _stored(core_client, "map") == _STRATEGY
 
 
 class TestSetDashboardRequiresHashToReplace:
@@ -694,7 +695,7 @@ class TestSetDashboardRequiresHashToReplace:
         assert "force_replace" in str(body["error"])
         assert not _WRITES & set(sent_types(spy))
         assert (await _row(core_client, "my-dashboard"))["title"] == "Original"
-        assert (await _stored(core_client, "my-dashboard"))["result"] == _SAVED
+        assert await _stored(core_client, "my-dashboard") == _SAVED
 
     @pytest.mark.usefixtures("saved")
     async def test_hashless_replace_through_the_component_writes_nothing(
@@ -712,7 +713,7 @@ class TestSetDashboardRequiresHashToReplace:
         row = await _row(component_core_client, "my-dashboard")
         assert row["title"] == "Original"
         stored = await _stored(component_core_client, "my-dashboard")
-        assert stored["result"] == _SAVED
+        assert stored == _SAVED
 
     @pytest.mark.usefixtures("saved")
     async def test_replace_with_the_current_hash_is_written(
@@ -726,7 +727,7 @@ class TestSetDashboardRequiresHashToReplace:
 
         assert result["config_updated"] is True
         stored = await _stored(core_client, "my-dashboard")
-        assert stored["result"] == _REPLACEMENT
+        assert stored == _REPLACEMENT
 
     @pytest.mark.usefixtures("saved")
     async def test_force_replace_overwrites_without_a_hash(
@@ -742,7 +743,7 @@ class TestSetDashboardRequiresHashToReplace:
         assert result["config_updated"] is True
         assert (await _row(core_client, "my-dashboard"))["title"] == "Renamed"
         stored = await _stored(core_client, "my-dashboard")
-        assert stored["result"] == _REPLACEMENT
+        assert stored == _REPLACEMENT
 
     @pytest.mark.usefixtures("saved")
     async def test_force_replace_still_checks_a_supplied_hash(
@@ -759,7 +760,7 @@ class TestSetDashboardRequiresHashToReplace:
 
         assert body["reason"] == "conflict"
         stored = await _stored(core_client, "my-dashboard")
-        assert stored["result"] == _SAVED
+        assert stored == _SAVED
 
     @pytest.mark.usefixtures("lovelace")
     async def test_the_first_config_of_an_empty_dashboard_logs_no_error(
@@ -816,7 +817,7 @@ class TestSetDashboardRequiresHashToReplace:
 
         assert result["action"] == "create"
         stored = await _stored(core_client, "fresh-dash")
-        assert stored["result"] == _REPLACEMENT
+        assert stored == _REPLACEMENT
 
     @pytest.mark.usefixtures("saved")
     @pytest.mark.parametrize(

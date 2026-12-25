@@ -100,19 +100,18 @@ configuration:
       창이 매우 작은 모델에서만 끄세요. 끄면 쓰기 정확도가 떨어질 수 있습니다. 적용하려면 다시 시작해야 합니다.'
   enable_strict_mandatory_bps:
     name: 엄격 모범 사례 모드
-    description: 엄격 모드입니다. 클라이언트가 모범 사례를 읽었다는 것을 증명하기 전까지 도구를 사용하지 못하게 막습니다. 켜져 있는
-      동안에는 모범 사례가 적용되는 여섯 개의 쓰기 도구(자동화, 스크립트, 장면, 헬퍼, 대시보드, 원시 YAML)가 차단되고, ha_get_skill_guide로
-      모범 사례 스킬을 읽은 뒤 거기서 받은 확인 키를 다시 전달하라는 오류를 반환합니다. 또한 켜져 있는 동안 ha_get_skill_guide
-      도구는 활성 상태로 잠깁니다. 확인 키를 발급하는 유일한 도구이기 때문입니다. 위의 "쓰기 시 모범 사례 스킬 첨부" 옵션의 하위 항목이며,
-      상위 옵션이 꺼져 있으면 아무 효과가 없습니다. 적용하려면 다시 시작해야 합니다.
+    description: '엄격 모드: 클라이언트가 모범 사례를 읽었음을 증명할 때까지 해당 도구를 사용하지 못하도록 차단합니다. 이 모드가
+      켜져 있는 동안 대상 도구(자동화, 스크립트, 장면, 도우미, 대시보드, 원시 YAML, 서비스 호출 및 Assist 관리, 단 아래에서
+      제외된 항목 제외)는 차단되며, 클라이언트에게 ha_get_skill_guide를 통해 모범 사례 기술을 읽고 거기서 얻은 확인 키를 전달하도록
+      안내하는 오류를 반환합니다. 켜져 있는 동안 ha_get_skill_guide 도구는 잠금 상태로 활성화되며, 이는 확인 키를 발급하는
+      유일한 도구입니다. 위의 "쓰기 시 모범 사례 스킬 첨부" 옵션의 하위 항목이며 상위 옵션이 꺼져 있으면 비활성화됩니다. 적용하려면 재시작이
+      필요합니다.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: 도구별 모범 사례 키
+    description: '엄격 모드가 적용되는 도구 중 확인 키가 필요한 도구를 선택합니다. 설정 페이지에서 도구의 선택을 해제하면 클라이언트가
+      키 없이 해당 도구를 호출할 수 있습니다. 앱(애드온) 옵션에는 쉼표로 구분된 이름(예: ha_call_service)으로 제외된 도구만
+      포함되며, 비워 두면 대상이 되는 모든 도구에 키가 필요합니다. ha_call_service 및 ha_manage_pipeline은 자동화를
+      실행하고 변경할 수 있으므로, 이들을 제외하면 클라이언트가 다른 도구에서 키를 우회할 수 있는 방법이 제공됩니다.'
   enable_yaml_config_editing:
     name: YAML 설정 편집 사용(베타)
     description: '베타 기능입니다. AI 어시스턴트가 configuration.yaml 및 패키지 파일의 최상위 키를 추가, 교체 또는

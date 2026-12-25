@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Adjuntar skills de buenas prácticas en las escrituras",
     "features.enable_mandatory_bps.help": "Interruptor principal de la entrega de contenido de skills en las herramientas de escritura (issue #1182). Cuando está activado (predeterminado), las seis herramientas de escritura de configuración (automatizaciones, scripts, escenas, auxiliares, paneles, YAML en bruto) adjuntan los archivos de referencia canónicos de buenas prácticas de Home Assistant en `skill_content` tras cada escritura correcta, y además incrustan automáticamente las secciones de referencia citadas por los avisos de buenas prácticas. Cada herramienta expone también un parámetro `MandatoryBPS` por llamada que el agente puede poner a false en llamadas posteriores una vez que tiene el contenido. Con este interruptor principal desactivado NO se envía ningún skill_content, independientemente del parámetro por llamada o de los avisos de buenas prácticas. Se recomienda dejarlo activado; desactívalo solo para modelos con ventanas de contexto muy pequeñas. Desactivarlo puede degradar la precisión de las escrituras. Requiere reiniciar para que surta efecto.",
     "features.enable_strict_mandatory_bps.label": "Modo estricto de buenas prácticas",
-    "features.enable_strict_mandatory_bps.help": "Modo estricto: impide que el cliente use la herramienta hasta que pueda demostrar que ha leído las buenas prácticas. Mientras está activo, las seis herramientas de escritura sujetas a buenas prácticas (automatizaciones, scripts, escenas, auxiliares, paneles, YAML en bruto) quedan bloqueadas y devuelven un error que indica al cliente que lea la skill de buenas prácticas mediante ha_get_skill_guide y devuelva la clave de confirmación que obtiene allí. Mientras está activo, la herramienta ha_get_skill_guide queda forzada como activada: es la única que publica esa clave de confirmación. Depende de la opción \"[%key:features.enable_mandatory_bps.label%]\" de arriba y es inerte mientras esa opción principal esté desactivada. Requiere reiniciar para que surta efecto.",
+    "features.enable_strict_mandatory_bps.help": "Modo estricto: evita que el cliente use la herramienta hasta que pueda demostrar que ha leído las buenas prácticas. Mientras esté activo, las herramientas que cubre (automatizaciones, scripts, escenas, helpers, paneles, YAML sin procesar, llamadas a servicios y gestión de Assist, excepto las excluidas a continuación) se bloquean y devuelven un error que indica al cliente que lea la guía de buenas prácticas mediante ha_get_skill_guide y devuelva la clave de reconocimiento que obtenga allí. Mientras esté activo, la herramienta ha_get_skill_guide se bloquea como habilitada; es la única emisora de la clave de reconocimiento. Dependiente de la opción \"[%key:features.enable_mandatory_bps.label%]\" de arriba e inactivo mientras su opción superior esté desactivada. Requiere reiniciar para aplicar los cambios.",
     "features.enable_beta_features.label": "Activar las funciones beta (principal)",
     "features.enable_beta_features.help": "⚠ PELIGRO — estas herramientas pueden DAÑAR PERMANENTEMENTE tu instalación de Home Assistant. Escriben en tu configuración YAML, tu sistema de archivos, instalan componentes personalizados, ejecutan Python arbitrario en un entorno aislado y editan las docstrings de las herramientas que ve la IA. No hay garantía ni soporte — las habilitas BAJO TU PROPIO RIESGO. Haz una copia de seguridad de Home Assistant antes de activarlas, y nunca las habilites en producción sin una. Puerta maestra para las sub-banderas experimentales a continuación; las sub-banderas se ignoran en tiempo de ejecución mientras esta maestra está desactivada, incluso cuando se establecen explícitamente en verdadero. El mismo interruptor también aparece en la interfaz de usuario de configuración web bajo \"[%key:server.sections.beta%]\" — cualquiera de las dos superficies refleja la otra al reiniciar.",
     "features.enable_yaml_config_editing.label": "Activar la edición de la configuración YAML (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Deshabilitada. Activa {setting} (el conmutador de la herramienta de edición de políticas está en la pestaña [%key:tabs.policies%]) y luego reinicia la app (add-on).",
     "tools.notes.beta_disabled": "Beta. Configura {setting} en la configuración de la app (add-on) de desarrollo o en la variable de entorno correspondiente (consulta docs/beta.md).",
     "tools.notes.env_pinned": "Fijada por {variable}. Quita la variable de entorno para editarla aquí.",
-    "tools.notes.bps_locked": "Bloqueada mientras el modo estricto de buenas prácticas esté activado. Desactiva antes ese ajuste para poder desactivar esta herramienta.",
+    "tools.notes.bps_locked": "Bloqueado mientras el modo Estricto de buenas prácticas está activo. Desactiva primero esa opción para deshabilitar esta herramienta u ocultarla de los agentes de conversación.",
     "tools.notes.mandatory_disabled_ignored": "Solicitud de desactivación ignorada: esta herramienta es obligatoria y permanece habilitada.",
     "tools.notes.read_only_off": "Desactivada. El modo de solo lectura está activo; las herramientas de escritura están desactivadas.",
     "tools.notes.read_only_partial": "Modo de solo lectura: las operaciones de escritura de esta herramienta están bloqueadas; las de lectura siguen disponibles.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Archivo JSON utilizado para persistir herramientas personalizadas entre reinicios.",
     "advanced.extra_yaml_write_keys.label": "Claves YAML de escritura adicionales",
     "advanced.extra_yaml_write_keys.help": "Claves de nivel superior adicionales que ha_config_set_yaml puede escribir además de las integraciones predeterminadas, para integraciones basadas en YAML en esta instalación (por ejemplo, alert2). Introduce una clave por línea o sepáralas con comas. Las claves que redefinen el propio límite de confianza de Home Assistant nunca se pueden agregar y se ignoran.",
+    "advanced.strict_bps_ungated_tools.label": "Clave de buenas prácticas por herramienta",
+    "advanced.strict_bps_ungated_tools.help": "Cuáles de las herramientas cubiertas por el modo estricto necesitan la clave de reconocimiento. En la página de configuración, desmarca una herramienta para permitir que los clientes la llamen sin la clave. La opción de la aplicación (complemento) contiene solo las herramientas excluidas, como nombres separados por comas (p. ej., ha_call_service); si está vacía, significa que todas las herramientas cubiertas necesitan la clave. ha_call_service y ha_manage_pipeline pueden ejecutarse y modificar automatizaciones, por lo que excluirlas ofrece a los clientes una forma de sortear la clave en las demás herramientas.",
     "advanced.redact_app_option_keys.label": "Nombres adicionales para ocultar",
     "advanced.redact_app_option_keys.help": "Nombres que ocultar, separados por comas o saltos de línea. Un nombre es una opción de app (complemento) que se debe ocultar como un campo de contraseña, para apps cuyo esquema almacena un secreto como texto plano (por ejemplo, backup_password), y también un campo de cualquier respuesta de herramienta (por ejemplo, access_token). Escribe app:name solo para opciones de app, app_slug:name para una app, o entity_id:name (por ejemplo, camera.front_door:access_token) para una entidad: esto se aplica cuando una respuesta contiene el campo dentro del propio registro de esa entidad, y una respuesta que lo contiene de otra forma lo mantiene. Solo se reemplaza el campo listado: el mismo valor en otro campo, como el token en la entity_picture de una cámara, sigue siendo legible a menos que ese campo también esté listado. Un campo dentro de texto, como el contenido de un archivo YAML, no coincide. Mientras la lista nombre un campo, se rechaza una escritura que devuelva un marcador de ocultación, de modo que un valor oculto nunca se guarde sobre el real; para escribir el campo, quítalo de la lista y léelo de nuevo. Nombrar un grupo de opciones abarca todas las opciones que contiene. Esta lista solo se añade a los ocultamientos integrados, que no se pueden desactivar aquí. Solo se oculta mientras [%key:features.redact_secrets.label%] esté activado; el rechazo de dicha escritura se aplica siempre que se liste un campo. Vacío por defecto.",
     "advanced.sidecar_pin_port.label": "Puerto del sidecar de la interfaz de ajustes",
@@ -767,7 +769,8 @@
       "description": "Crea o actualiza un grupo de entidades basado en servicio mediante el servicio group.set."
     },
     "ha_config_set_helper": {
-      "title": "Crear o actualizar auxiliar"
+      "title": "Crear o actualizar auxiliar",
+      "description": "Crea o actualiza helpers de Home Assistant: tipos de almacenamiento, cada flujo de helper que lista HA y subentradas de configuración."
     },
     "ha_config_set_label": {
       "title": "Crear o actualizar etiqueta",
@@ -898,7 +901,8 @@
       "description": "Gestionar el registrador de Home Assistant, sus estadísticas a largo plazo y sus registros."
     },
     "ha_manage_pipeline": {
-      "title": "Gestionar Assist"
+      "title": "Gestionar Assist",
+      "description": "Gestiona Assist mediante los comandos de WebSocket y servicios propios de sus integraciones, y llama a las herramientas de las API de LLM registradas en Home Assistant: pipelines, agentes de conversación, motores de voz, satélites, listas de temporizadores y las herramientas que las integraciones proporcionan a los asistentes."
     },
     "ha_manage_radio": {
       "title": "Gestionar radios (Z-Wave / Zigbee / Matter / Thread)",
@@ -913,7 +917,8 @@
       "description": "Gestiona los temas de la interfaz de Home Assistant."
     },
     "ha_manage_updates": {
-      "title": "Gestionar actualizaciones"
+      "title": "Gestionar actualizaciones",
+      "description": "Gestionar actualizaciones de Home Assistant (listar, obtener, actualizar, instalar, omitir, clear_skipped, set_channel) e incidencias de Repairs (ignorar, dejar de ignorar, solucionar)."
     },
     "ha_read_file": {
       "title": "Leer archivo",

@@ -241,29 +241,30 @@ class TestConfigValidation:
         assert body["scene_id"] == "bad_scene"
         assert any("entities" in s.lower() for s in body["error"]["suggestions"])
 
-    @pytest.mark.parametrize("mode", ["config", "transform"])
-    async def test_a_platform_stanza_is_refused_unwritten(
-        self, hass: HomeAssistant, tools: ConfigSceneTools, mode: str
+
+class TestConfigWrite:
+    @pytest.mark.parametrize("transform", [False, True])
+    async def test_a_write_core_no_longer_loads_as_the_scene_says_so(
+        self, hass: HomeAssistant, tools: ConfigSceneTools, transform: bool
     ) -> None:
-        """Core's config API stores a body with ``platform`` as a scene platform,
-        not as this scene: ``states: []`` passes and no entity appears."""
-        before = await stored_scenes(hass)
+        """Core accepts a list of scenes under a scene's key, and then the
+        scene that was there is gone."""
         stanza = {"platform": "homeassistant", "states": []}
-        if mode == "config":
-            kwargs: dict[str, Any] = {"config": {"name": "Test Scene", **stanza}}
-        else:
-            kwargs = {
+        if transform:
+            change: dict[str, Any] = {
                 "python_transform": f"config.update({stanza!r})",
                 "config_hash": await config_hash(tools, "test_scene"),
             }
-        body = await set_refused(tools, **kwargs)
+        else:
+            change = {"config": {"name": "x", **stanza}, "force_replace": True}
 
-        assert body["error"]["code"] == "VALIDATION_FAILED"
-        assert "platform" in body["error"]["message"]
-        assert await stored_scenes(hass) == before
+        result = await tools.ha_config_set_scene(
+            scene_id="test_scene", MandatoryBPS=False, **change
+        )
 
+        assert result["success"] is True
+        assert any("is not one scene" in w for w in result["warnings"]), result
 
-class TestConfigWrite:
     async def test_new_scene_is_created_without_a_precheck_read(
         self,
         hass: HomeAssistant,

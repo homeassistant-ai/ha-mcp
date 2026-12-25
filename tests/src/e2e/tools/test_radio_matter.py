@@ -171,20 +171,3 @@ class TestMatterNetwork:
 
         assert window["setup_manual_code"]
         assert window["setup_qr_code"].startswith("MT:")
-
-    async def test_removing_a_fabric_is_refused_without_confirm(
-        self, mcp_client: Client, matter_network: MatterNetwork
-    ) -> None:
-        async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_radio",
-                {
-                    "radio": "matter",
-                    "command": "matter/remove_matter_fabric",
-                    "data": {
-                        "device_id": matter_network.device_id,
-                        "fabric_index": 1,
-                    },
-                },
-                expected_error="confirm=True",
-            )

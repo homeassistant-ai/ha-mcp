@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
     "features.enable_mandatory_bps.help": "寫入工具技能內容傳遞功能的主開關（issue #1182）。啟用時（預設），六個設定寫入工具（自動化、指令碼、場景、輔助程式、儀表板、原始 YAML）會在每次成功寫入時，於 `skill_content` 下方附加標準的 Home Assistant 最佳實踐參考檔案，並自動嵌入最佳實踐警告所引用的任何參考章節。每個工具也公開了每次呼叫皆有的 `MandatoryBPS` 參數，一旦代理程式取得內容，便可在後續呼叫中將其設定為 false。當此主開關關閉時，無論每次呼叫的參數或最佳實踐警告為何，都不會發出任何 skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。",
     "features.enable_strict_mandatory_bps.label": "嚴格最佳實踐模式",
-    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止用戶端在證明其已閱讀最佳做法之前使用該工具。啟用後，六個最佳做法寫入工具（automations、scripts、scenes、helpers、dashboards、raw YAML）將被封鎖並傳回錯誤，指示用戶端透過 ha_get_skill_guide 閱讀最佳做法技能並傳回其在該處獲得的確認金鑰。啟用後，ha_get_skill_guide 工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「[%key:features.enable_mandatory_bps.label%]」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。",
+    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止客戶端在使用工具前無法證明已閱讀最佳實務。啟用時，其涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫與 Assist 管理，下方排除者除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 閱讀最佳實務技能並傳回其取得的確認金鑰。啟用時，ha_get_skill_guide 工具會被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「[%key:features.enable_mandatory_bps.label%]」選項的子選項，當父選項關閉時無效。需要重新啟動才能生效。",
     "features.enable_beta_features.label": "啟用測試版功能 (master)",
     "features.enable_beta_features.help": "⚠ 危險 —— 這些工具可能會永久損壞您的 Home Assistant 安裝。它們會寫入您的 YAML 設定、檔案系統、安裝自訂元件、執行任意沙盒 Python，以及編輯 AI 看到的工具說明字串。沒有保固且不保證支援 —— 您需自行承擔啟用的風險。啟用前請先建立 Home Assistant 備份，且在沒有備份的情況下切勿在生產環境中啟用。下方實驗性子旗標的主開關；當此主開關關閉時，子旗標在執行階段將被忽略，即使明確設定為 true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「[%key:server.sections.beta%]」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。",
     "features.enable_yaml_config_editing.label": "啟用 YAML 設定編輯 (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "已停用。請開啟 {setting}（策略編輯工具的切換開關位於「[%key:tabs.policies%]」分頁中），然後重新啟動應用程式（附加元件）。",
     "tools.notes.beta_disabled": "測試版。請在開發應用程式（附加元件）設定中設定 {setting} 或對應的環境變數（請參閱 docs/beta.md）。",
     "tools.notes.env_pinned": "已由 {variable} 固定。請取消設定環境變數以便在此處編輯。",
-    "tools.notes.bps_locked": "當嚴格最佳實踐模式開啟時會被鎖定。請先關閉該設定以停用此工具。",
+    "tools.notes.bps_locked": "當嚴格最佳實務模式開啟時計被鎖定。請先關閉該設定以停用此工具或使其對對話代理程式隱藏。",
     "tools.notes.mandatory_disabled_ignored": "停用要求已被忽略：此工具為強制性工具且會保持啟用。",
     "tools.notes.read_only_off": "關閉。唯讀模式已開啟；寫入工具已停用。",
     "tools.notes.read_only_partial": "唯讀模式：此工具的寫入操作已被封鎖；讀取操作保持可用。",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "用於在重新啟動之間保存自訂工具的 JSON 檔案。",
     "advanced.extra_yaml_write_keys.label": "額外的 YAML 寫入金鑰",
     "advanced.extra_yaml_write_keys.help": "此安裝中適用於 YAML 優先整合（例如 alert2）的額外頂層鍵，ha_config_set_yaml 除了內建鍵之外亦可寫入這些鍵。每行輸入一個鍵，或以逗號分隔多個鍵。重新定義 Home Assistant 自身信任邊界的鍵永遠無法新增，並會遭到忽略。",
+    "advanced.strict_bps_ungated_tools.label": "每個工具的最佳實務金鑰",
+    "advanced.strict_bps_ungated_tools.help": "嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具即可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔名稱（例如 ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service 和 ha_manage_pipeline 可以執行並變更自動化，因此將其排除可讓客戶端繞過其他工具的金鑰。",
     "advanced.redact_app_option_keys.label": "要遮蔽的額外名稱",
     "advanced.redact_app_option_keys.help": "要遮蔽的名稱，以逗號或新行分隔。名稱是類似密碼欄位、需要被遮蔽的 app（附加元件）選項，適用於其結構將機密儲存為純文字的 app（例如 backup_password），同時也是任何工具回應的欄位（例如 access_token）。若僅針對 app 選項，請寫成 app:name；若針對某個 app，請寫成 app_slug:name；若針對某個實體（例如 camera.front_door:access_token），請寫成 entity_id:name：這適用於回應將欄位包在該實體自身的記錄中之情況，而以其他格式包覆的回應則會保留。僅會替換列出的欄位：其他欄位中的相同值（例如相機 entity_picture 中的權杖）將保持可讀，除非該欄位也被列出。文字內部的欄位（例如 YAML 檔案的內容）不會被比對。當清單中列出某個欄位時，傳回遮蔽標記的寫入動作將被拒絕，因此遮蔽的值永遠不會覆寫真實的值；若要寫入該欄位，請將其從清單中移除並重新讀取。命名選項群組會涵蓋其中的所有選項。此清單僅會增加內建的遮蔽項目，此處無法將其關閉。僅在 [%key:features.redact_secrets.label%] 開啟時進行遮蔽；只要列出欄位，對此類寫入動作的拒絕就會生效。預設為空白。",
     "advanced.sidecar_pin_port.label": "設定 UI sidecar 連接埠",
@@ -736,7 +738,8 @@
       "description": "透過 group.set 服務建立或更新基於服務的 Home Assistant 實體群組。"
     },
     "ha_config_set_helper": {
-      "title": "建立或更新輔助程式"
+      "title": "建立或更新輔助程式",
+      "description": "建立或更新 Home Assistant 輔助程式：儲存類型、HA 列出的每個輔助程式流程，以及設定子項目。"
     },
     "ha_config_set_label": {
       "title": "建立或更新標籤",
@@ -811,7 +814,8 @@
       "description": "取得具備智慧分類的 AI 友善系統總覽。"
     },
     "ha_get_state": {
-      "title": "取得實體狀態"
+      "title": "取得實體狀態",
+      "description": "取得一個或多個實體（燈光、開關、感測器、空調、窗簾、鎖、風扇等）的目前狀態與屬性。"
     },
     "ha_get_system_health": {
       "title": "取得系統健康狀態（包含 ZHA/Z-Wave/Thread/Matter 網路）",
@@ -866,7 +870,8 @@
       "description": "管理 Home Assistant 的記錄器、長期統計資料與其日誌。"
     },
     "ha_manage_pipeline": {
-      "title": "管理 Assist"
+      "title": "管理 Assist",
+      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 Home Assistant 中註冊的 LLM API 工具：管道、對話代理程式、語音引擎、衛星、計時器清單，以及整合賦予助理的工具。"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",
@@ -881,7 +886,8 @@
       "description": "管理 Home Assistant 前端佈景主題。"
     },
     "ha_manage_updates": {
-      "title": "管理更新"
+      "title": "管理更新",
+      "description": "管理 Home Assistant 更新（列出、取得、重新整理、安裝、略過、clear_skipped、set_channel）以及修復問題（忽略、取消忽略、修復）。"
     },
     "ha_read_file": {
       "title": "讀取檔案",
@@ -924,7 +930,8 @@
       "description": "執行 Home Assistant 重新啟動。"
     },
     "ha_search": {
-      "title": "搜尋"
+      "title": "搜尋",
+      "description": "透過名稱、網域或區域搜尋實體（燈光、感測器、開關、空調等）——以及在自動化/腳本/場景/輔助程式/儀表板組態內——只需一次呼叫。"
     },
     "ha_set_area_or_floor": {
       "title": "建立、更新或重新排序區域或樓層",

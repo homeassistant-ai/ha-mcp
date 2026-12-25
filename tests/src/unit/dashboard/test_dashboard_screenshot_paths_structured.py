@@ -72,7 +72,7 @@ async def test_structured_resolution_reports_a_lost_connection(
 ) -> None:
     monkeypatch.setattr(
         core_client,
-        "send_websocket_message",
+        "run_ws_command",
         AsyncMock(side_effect=HomeAssistantConnectionError("disconnected mid-read")),
     )
 

@@ -91,6 +91,8 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     applies. The reply is Core's ``ToolResult`` whole (``result``), what the
     call raised (``raised``), or why it was not made (``refused``).
     """
+    import probatio
+    from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import llm
 
     if is_own_api(msg["api"]):
@@ -107,6 +109,8 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
         result = await instance.async_call_tool(
             llm.ToolInput(tool_name=msg["tool"], tool_args=msg["args"])
         )
+    except (HomeAssistantError, probatio.Invalid) as err:
+        return {"raised": _raised(err)}  # the tool's own refusal
     except Exception as err:
         # Another integration's code: its failure is the tool's answer.
         _LOGGER.warning(

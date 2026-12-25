@@ -43,10 +43,9 @@ async def test_restore_of_a_deleted_untyped_resource_is_refused_with_a_fix(
     path = await manager.maybe_snapshot("dashboard_resource", "imported")
     assert path is not None
     assert "type" not in manager.read_snapshot(path.name)["config"]
-    deleted = await core_client.send_websocket_message(
+    await core_client.run_ws_command(
         {"type": "lovelace/resources/delete", "resource_id": "imported"}
     )
-    assert deleted["success"] is True
 
     # Each restore command opens its own socket; the spy sees all of them.
     with (
@@ -67,5 +66,4 @@ async def test_restore_of_a_deleted_untyped_resource_is_refused_with_a_fix(
     sent = [call.args[1] for call in spy.call_args_list]
     assert "lovelace/resources/update" in sent, "the restore must have run"
     assert "lovelace/resources/create" not in sent
-    listed = await core_client.send_websocket_message({"type": "lovelace/resources"})
-    assert listed["result"] == []
+    assert await core_client.run_ws_command({"type": "lovelace/resources"}) == []

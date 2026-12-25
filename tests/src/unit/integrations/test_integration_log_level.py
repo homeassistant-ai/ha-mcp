@@ -15,7 +15,6 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
-from ha_mcp.tools.helpers import core_error_message
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
 
@@ -174,7 +173,7 @@ async def test_core_refusing_a_level_or_persistence_surfaces_its_error(
     }
     with pytest.raises(HomeAssistantCommandError) as refused:
         await client.run_ws_command(message)
-    core_error = core_error_message(refused.value)
+    core_error = str(refused.value)
     assert field in core_error
 
     with (

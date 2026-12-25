@@ -24,7 +24,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..core_contract import overview_insights
-from ..helpers import core_error_message, read_or_warn
+from ..helpers import read_or_warn
 from ..no_component import no_component_only
 from ..util_helpers import (
     core_config,
@@ -327,8 +327,7 @@ class OverviewMixin(SearchToolsBase):
         except HomeAssistantCommandError as e:
             logger.warning("Core refused repairs/list_issues: %s", e)
             result["repairs_error"] = (
-                f"Could not fetch repairs: {core_error_message(e)} "
-                f"(Core code: {e.code or 'none'})"
+                f"Could not fetch repairs: {e} (Core code: {e.code or 'none'})"
             )
         except Exception as e:
             logger.warning("Failed to fetch repairs for overview: %s", e, exc_info=True)

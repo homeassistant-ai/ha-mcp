@@ -208,7 +208,7 @@ async def test_text_that_does_not_parse_is_still_returned(
     assert not _file_warned(result)
 
 
-async def test_listing_blueprints_asks_the_component_only_for_the_domains(
+async def test_listing_one_domains_blueprints_asks_the_component_nothing(
     component_core_client: HomeAssistantClient, blueprint: Path
 ) -> None:
     socket = await pooled(component_core_client)
@@ -219,9 +219,9 @@ async def test_listing_blueprints_asks_the_component_only_for_the_domains(
         )
 
     assert _PATH in [b["path"] for b in result["data"]["blueprints"]]
-    assert [
+    assert not [
         c.args[0]
         for c in sent.call_args_list
         if str(c.args[0]).startswith("ha_mcp_tools/")
         and c.args[0] != "ha_mcp_tools/info"
-    ] == ["ha_mcp_tools/blueprint_domains"]
+    ]

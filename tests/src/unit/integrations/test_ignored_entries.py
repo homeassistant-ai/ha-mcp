@@ -1,4 +1,4 @@
-"""Ignored config entries: ``ha_search`` and the writes start no flow for them.
+"""Ignored config entries: ``ha_search`` and the flow tools start no flow for them.
 
 Core never sets an ignored entry up, so its flows can raise, while Core's
 ``supports_options`` and ``supports_reconfigure`` never look at ``source``.
@@ -25,10 +25,6 @@ from pytest_homeassistant.common import (
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.config_entry_flow import (
-    OptionsFlowError,
-    restore_config_entry_options,
-)
 from ha_mcp.tools.ignored_entries import normalize_ignored_entry
 from ha_mcp.tools.integration_flow_steps import (
     advance_flow,
@@ -152,23 +148,3 @@ async def test_options_flow_is_offered_only_for_an_entry_that_is_not_ignored(
             entry.entry_id,
         )
     assert not hass.config_entries.options.async_progress()
-
-
-@pytest.mark.usefixtures("flow_domain")
-@pytest.mark.parametrize("source", ["ignore", "user"])
-async def test_options_restore_writes_only_an_entry_that_is_not_ignored(
-    hass: HomeAssistant, core_client: HomeAssistantClient, source: str
-) -> None:
-    entry = _add_entry(hass, source)
-
-    if source == "ignore":
-        with pytest.raises(OptionsFlowError) as exc_info:
-            await restore_config_entry_options(
-                core_client, entry.entry_id, {"host": "h"}
-            )
-        assert exc_info.value.apply_status == "not_applied"
-        assert not hass.config_entries.options.async_progress()
-        assert entry.options == {}
-    else:
-        await restore_config_entry_options(core_client, entry.entry_id, {"host": "h"})
-        assert entry.options == {"host": "h"}

@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Yazma işlemlerinde en iyi uygulama kılavuzlarını ekle",
     "features.enable_mandatory_bps.help": "Yazma aracı beceri içeriği sunma özelliği için ana anahtar (sayı #1182). Etkinleştirildiğinde (varsayılan), altı yapılandırma yazma aracı (otomasyonlar, betikler, sahneler, yardımcılar, panolar, hammaddeler YAML) başarılı her yazma işleminde kanonik Home Assistant en iyi uygulama referans dosyalarını `skill_content` altında ekler ve ayrıca en iyi uygulama uyarıları tarafından atıfta bulunulan tüm referans bölümlerini otomatik olarak gömer. Her araç ayrıca, ajanın içeriğe sahip olduktan sonra sonraki çağrılarda false olarak ayarlayabileceği çağrı başına bir `MandatoryBPS` parametresi sunar. Bu ana anahtar kapalıyken, çağrı başına parametreden veya BP uyarılarından bağımsız olarak HİÇBİR `skill_content` dışarı çıkmaz. İlk seçenek olarak AÇIK önerilir; yalnızca çok küçük bağlam pencerelerine sahip modeller için devre dışı bırakın. Bunu kapatmak yazma doğruluğunu düşürebilir. Etkili olması için yeniden başlatma gerektirir.",
     "features.enable_strict_mandatory_bps.label": "Sıkı en iyi uygulamalar modu",
-    "features.enable_strict_mandatory_bps.help": "Katı mod: istemcinin en iyi uygulamaları okuduğunu kanıtlayana kadar aracını kullanmasını engeller. Etkinken, altı en iyi uygulama yazma aracı (otomasyonlar, betikler, sahneler, yardımcılar, panolar, ham YAML) engellenir ve istemciyi ha_get_skill_guide aracılığıyla en iyi uygulamalar becerisini okumaya ve orada elde ettiği onay anahtarını geri geçmeye yönlendiren bir hata döndürür. Etkinken, ha_get_skill_guide aracı kilitli olarak etkinleştirilir — onay anahtarının tek yayıncısıdır. Yukarıdaki \"[%key:features.enable_mandatory_bps.label%]\" seçeneğinin alt öğesidir ve üst öğe kapalıyken etkinsizdir. Etkili olması için yeniden başlatma gerektirir.",
+    "features.enable_strict_mandatory_bps.help": "Katı mod: istemcinin en iyi uygulamaları okuduğunu kanıtlayana kadar aracı kullanmasını engeller. Etkin olduğunda, kapsadığı araçlar (otomasyonlar, betikler, sahneler, yardımcılar, panolar, ham YAML, servis çağrıları ve Assist yönetimi; aşağıda kapsam dışı bırakılanlar hariç) engellenir ve istemciye ha_get_skill_guide aracılığıyla en iyi uygulamalar becerisini okumasını ve orada elde ettiği onay anahtarını geri iletmesini belirten bir hata döndürür. Etkin olduğunda, ha_get_skill_guide aracı kilitli olarak açık kalır — onay anahtarının tek sağlayıcısı odur. Yukarıdaki \"[%key:features.enable_mandatory_bps.label%]\" seçeneğinin alt öğesidir ve üst seçenek kapalıyken etki etmez. Etkinleşmesi için yeniden başlatma gerektirir.",
     "features.enable_beta_features.label": "Beta özellikleri etkinleştir (ana anahtar)",
     "features.enable_beta_features.help": "⚠ TEHLİKE — bu araçlar Home Assistant kurulumunuza KALICI OLARAK ZARAR VEREBİLİR. YAML yapılandırmanıza, dosya sisteminize yazarlar, özel bileşenler kurarlar, rastgele korumalı alanda (sandboxed) Python çalıştırırlar ve AI'ın gördüğü araç docstring'lerini düzenlerler. Garanti ve destek güvencesi yoktur — bunları KENDİ RİSKİNİZE GÖRE etkinleştirirsiniz. Bunu açmadan önce bir Home Assistant yedeği alın ve asla yedek olmadan prodüksiyonda etkinleştirmeyin. Aşağıdaki deneysel alt bayraklar için ana geçit; bu ana anahtar kapalıyken alt bayraklar, açıkça true olarak ayarlansa bile çalışma zamanında yok sayılır. Aynı geçit web ayarları arayüzünde de \"[%key:server.sections.beta%]\" altında görünür — yeniden başlatmada her iki görünüm de diğerini yansıtır.",
     "features.enable_yaml_config_editing.label": "YAML yapılandırma düzenlemeyi etkinleştir (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Devre dışı. {setting} özelliğini açın (ilke düzenleme aracının düğmesi [%key:tabs.policies%] sekmesindedir) ve ardından uygulamayı (eklentiyi) yeniden başlatın.",
     "tools.notes.beta_disabled": "Beta. Geliştirici uygulaması (eklenti) yapılandırmasında veya ilgili ortam değişkeninde {setting} değerini ayarlayın (bkz. docs/beta.md).",
     "tools.notes.env_pinned": "{variable} tarafından sabitlendi. Burada düzenlemek için ortam değişkenini kaldırın.",
-    "tools.notes.bps_locked": "Katı en iyi uygulamalar modu açıkken kilitlidir. Bu aracı devre dışı bırakmak için önce bu ayarı kapatın.",
+    "tools.notes.bps_locked": "Katı en iyi uygulamalar modu açıkken kilitlidir. Bu aracıyı devre dışı bırakmak veya sohbet aracılarından gizlemek için önce bu ayarı kapatın.",
     "tools.notes.mandatory_disabled_ignored": "Devre dışı bırakma isteği yoksayıldı: Bu araç zorunludur ve etkin kalır.",
     "tools.notes.read_only_off": "Kapalı. Salt Okunur Mod açık; yazma araçları devre dışı bırakıldı.",
     "tools.notes.read_only_partial": "Salt Okunur Mod: Bu aracın yazma işlemleri engellenmiştir, okuma işlemleri kullanılabilir durumdadır.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "Özel araçları yeniden başlatmalar arasında kalıcı hale getirmek için kullanılan JSON dosyası.",
     "advanced.extra_yaml_write_keys.label": "Ek YAML yazma anahtarları",
     "advanced.extra_yaml_write_keys.help": "Bu kurulumdaki YAML öncelikli entegrasyonlar için (örn. alert2) yerleşik olanlara ek olarak ha_config_set_yaml'ın yazabileceği ekstra üst düzey anahtarlar. Her satıra bir anahtar girin veya anahtarları virgülle ayırın. Home Assistant'ın kendi güven sınırını yeniden tanımlayan anahtarlar asla eklenemez ve yok sayılır.",
+    "advanced.strict_bps_ungated_tools.label": "Araç başına en iyi uygulamalar anahtarı",
+    "advanced.strict_bps_ungated_tools.help": "Katı mod kapsamındaki araçlardan hangilerinin onay anahtarına ihtiyacı olduğunu belirler. Ayarlar sayfasında, istemcilerin anahtar olmadan çağırabilmesi için bir aracının işaretini kaldırın. Uygulama (eklenti) seçeneği yalnızca kapsam dışı bırakılan araçları virgülle ayrılmış adlar olarak barındırır (örn. ha_call_service); boş bırakılması, kapsanan her aracın anahtara ihtiyaç duyduğu anlamına gelir. ha_call_service ve ha_manage_pipeline çalıştırılabilir ve otomasyonları değiştirebilir; bu nedenle bunları kapsam dışı bırakmak, istemcilere diğer araçlardaki anahtarı atlamanın bir yolunu sunar.",
     "advanced.redact_app_option_keys.label": "Gizlenecek ek adlar",
     "advanced.redact_app_option_keys.help": "Virgüllerle veya yeni satırlarla ayrılmış, gizlenecek adlar. Bir ad, şeması bir gizli bilgiyi düz metin olarak saklayan uygulamalar (örneğin backup_password) için parola alanı gibi gizlenecek bir app (add-on) seçeneğidir ve ayrıca herhangi bir araç yanıtının bir alanıdır (örneğin access_token). Yalnızca uygulama seçenekleri için app:name, bir uygulama için app_slug:name veya bir varlık için entity_id:name (örneğin camera.front_door:access_token) yazın: bu, bir yanıtın alanı o varlığın kendi kaydının içinde tuttuğu durumlarda geçerlidir ve bunu başka bir biçimde tutan bir yanıt bunu korur. Yalnızca listelenen alan değiştirilir: bir kameranın entity_picture öğesindeki token gibi başka bir alandaki aynı değer, bu alan da listelenmediği sürece okunabilir kalır. Bir YAML dosyasının içeriği gibi metin içindeki bir alan eşleştirilmez. Liste bir alanı adlandırdığı sürece, geri gizleme işaretçisi gönderen bir yazma işlemi reddedilir; böylece gizlenmiş bir değer asla gerçeğinin üzerine kaydedilmez. Alanı yazmak için listeden çıkarın ve tekrar okuyun. Bir seçenek grubunu adlandırmak, içindeki her seçeneği kapsar. Bu liste yalnızca burada kapatılamayan yerleşik gizlemelere ekleme yapar. Yalnızca [%key:features.redact_secrets.label%] açıkken gizler; böyle bir yazmanın reddedilmesi, bir alan listelendiğinde geçerli olur. Varsayılan olarak boştur.",
     "advanced.sidecar_pin_port.label": "Ayarlar arayüzü sidecar bağlantı noktası",
@@ -767,7 +769,8 @@
       "description": "group.set servisi aracılığıyla servis tabanlı bir Home Assistant varlık grubu oluşturun veya güncelleyin."
     },
     "ha_config_set_helper": {
-      "title": "Yardımcı Oluştur veya Güncelle"
+      "title": "Yardımcı Oluştur veya Güncelle",
+      "description": "Home Assistant yardımcılarını oluşturun veya güncelleyin: depolama türleri, HA'nın listelediği her yardımcı akışı ve yapılandırma alt girdileri."
     },
     "ha_config_set_label": {
       "title": "Etiket Oluştur veya Güncelle",
@@ -898,7 +901,8 @@
       "description": "Home Assistant'ın kaydedicisini, uzun vadeli istatistiklerini ve günlüklerini yönetin."
     },
     "ha_manage_pipeline": {
-      "title": "Assist'i Yönet"
+      "title": "Assist'i Yönet",
+      "description": "Assist'i, entegrasyonlarının kendi WebSocket komutları ve servisleri aracılığıyla yönetin ve Home Assistant'ta kayıtlı olan LLM API'lerinin araçlarını çağırın: boru hatları, sohbet ajanları, konuşma motorları, uydular, zamanlayıcı listeleri ve entegrasyonların asistanlara verdiği araçlar."
     },
     "ha_manage_radio": {
       "title": "Telsizleri Yönet (Z-Wave / Zigbee / Matter / Thread)",
@@ -913,7 +917,8 @@
       "description": "Home Assistant önyüz temalarını yönetin."
     },
     "ha_manage_updates": {
-      "title": "Güncellemeleri Yönet"
+      "title": "Güncellemeleri Yönet",
+      "description": "Home Assistant güncellemelerini yönetin (liste, al, yenile, yükle, atla, clear_skipped, set_channel) ve Onarımlar sorunlarını yönetin (yoksay, yoksaymayı kaldır, düzelt)."
     },
     "ha_read_file": {
       "title": "Dosya Oku",
@@ -956,7 +961,8 @@
       "description": "Home Assistant yeniden başlatması gerçekleştirin."
     },
     "ha_search": {
-      "title": "Ara"
+      "title": "Ara",
+      "description": "Varlıkları (ışıklar, sensörler, anahtarlar, iklimlendirme vb.) ada, etki alanına veya alana göre — VE otomasyon/betik/sahne/yardımcı/pano yapılandırmaları içinde — tek bir çağrıda arayın."
     },
     "ha_set_area_or_floor": {
       "title": "Alanları veya Katları Oluştur, Güncelle veya Yeniden Sırala",

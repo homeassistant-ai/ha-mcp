@@ -156,23 +156,25 @@ configuration:
   enable_strict_mandatory_bps:
     name: Tryb ścisłych najlepszych praktyk
     description: 'Tryb ścisły: uniemożliwia klientowi korzystanie z narzędzia, dopóki
-      nie udowodni, że zapoznał się z najlepszymi praktykami. Gdy włączony, sześć
-      narzędzi do zapisu najlepszych praktyk (automatyzacje, skrypty, sceny, pomocnicy,
-      panele, surowy YAML) jest blokowanych i zwraca błąd, nakazując klientowi zapoznanie
-      się z umiejętnościami najlepszych praktyk za pomocą ha_get_skill_guide i przekazanie
-      z powrotem klucza potwierdzenia, który tam uzyska. Gdy włączony, narzędzie ha_get_skill_guide
-      jest zablokowane i włączone — jest jedynym wydawcą klucza potwierdzenia. Opcja
-      podrzędna opcji „Dołącz umiejętności najlepszych praktyk przy zapisach” powyżej
-      i nieaktywna, gdy opcja nadrzędna jest wyłączona. Wymaga ponownego uruchomienia,
-      aby zmiany weszły w życie.'
+      nie udowodni ono, że zapoznało się z najlepszymi praktykami. Gdy jest włączony,
+      objęte nim narzędzia (automatyzacje, skrypty, sceny, elementy pomocnicze, pulpity,
+      surowy YAML, wywołania usług i zarządzanie Assist, z wyjątkiem wykluczonych
+      poniżej) są blokowane i zwracają błąd kierujący klienta do odczytania umiejętności
+      najlepszych praktyk za pomocą ha_get_skill_guide i przekazania uzyskanego tam
+      klucza potwierdzenia. Gdy jest włączony, narzędzie ha_get_skill_guide jest zablokowane
+      jako włączone — jest ono jedynym wystawcą klucza potwierdzenia. Podrzędny element
+      opcji „Dołącz umiejętności najlepszych praktyk przy zapisach” powyżej i nieaktywny,
+      gdy ten element nadrzędny jest wyłączony. Wymaga ponownego uruchomienia, aby
+      zacząć obowiązywać.'
   strict_bps_ungated_tools:
-    name: Best-practices key per tool
-    description: Which of the tools covered by strict mode need the acknowledgment
-      key. On the settings page, untick a tool to let clients call it without the
-      key. The app (add-on) option holds only the tools taken out, as comma-separated
-      names (e.g. ha_call_service); empty means that every covered tool needs the
-      key. ha_call_service and ha_manage_pipeline can run and change automations,
-      so taking them out gives clients a way around the key on the other tools.
+    name: Klucz najlepszych praktyk dla każdego narzędzia
+    description: Które z narzędzi objętych trybem ścisłym wymagają klucza potwierdzenia.
+      Na stronie ustawień odznacz narzędzie, aby zezwolić klientom na wywoływanie
+      go bez klucza. Opcja aplikacji (dodatku) zawiera tylko wykluczone narzędzia
+      w postaci nazw oddzielonych przecinkami (np. ha_call_service); puste pole oznacza,
+      że każde objęte narzędzie wymaga klucza. ha_call_service i ha_manage_pipeline
+      mogą uruchamiać i zmieniać automatyzacje, więc ich wykluczenie daje klientom
+      sposób na obejście klucza w przypadku pozostałych narzędzi.
   enable_auto_backup:
     name: Automatyczne tworzenie kopii zapasowych edycji
     description: Zapisuje migawkę encji przed jej zmianą przez każde wywołanie narzędzia

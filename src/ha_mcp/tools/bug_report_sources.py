@@ -21,7 +21,6 @@ from ..client.exceptions import http_failure_status
 from ..client.supervisor_client import make_supervisor_httpx_client
 from ..client.websocket_client import get_websocket_client
 from ..config import get_global_settings
-from ..error_wording import COMMAND_FAILED
 from ..redaction import scrub_known_secrets
 from .bug_report_redaction import KnownIdentifiers, sanitize_log_text
 from .bug_report_templates import format_facts
@@ -376,7 +375,7 @@ async def read_component_version(client: Any) -> str:
         return str(manifest["version"])
     except Exception as e:  # noqa: BLE001
         if getattr(e, "code", None) == "not_found":
-            return sanitize_log_text(str(e).removeprefix(COMMAND_FAILED))
+            return sanitize_log_text(str(e))
         return f"unknown ({_reason('manifest/get', e)})"
 
 

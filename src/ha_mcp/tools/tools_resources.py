@@ -23,9 +23,11 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .core_refusals import failure_text, refusal_code
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
@@ -33,13 +35,11 @@ from .helpers import (
     read_or_warn,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
 from .resource_codec import (
     _DATA_URI_MIME,
     _MAX_CONTENT_BUDGET,
     MAX_CONTENT_SIZE,
-    _check_ws_error,
     _data_uri_for,
     _decode_inline_content,
     _is_data_url,
@@ -52,7 +52,6 @@ from .resource_codec import (
 from .resource_patch import (
     MAX_EDITS,
     ResourceEdit,
-    ResourceLookupError,
     apply_resource_edits,
     check_config_hash,
     find_resource,
@@ -553,14 +552,11 @@ class ResourceTools:
 
         try:
             result, action = await self._upsert_resource(
-                resource_id, resource_url, resource_type
+                resource_id,
+                resource_url,
+                resource_type,
+                {"resource_id": resource_id},
             )
-
-            if _check_ws_error(result):
-                await self._raise_write_error(
-                    result, {"action": action, "resource_id": resource_id}
-                )
-
             new_resource_id = _extract_resource_id(result, resource_id)
             _require_created_resource_id(new_resource_id, action)
 
@@ -702,10 +698,8 @@ class ResourceTools:
 
         try:
             found = await find_resource(self._client, resource_id)
-        except ResourceLookupError as e:
-            _unverifiable(e.detail)
-        except Exception as e:  # noqa: BLE001
-            _unverifiable(f"listing the resources failed: {e}")
+        except HomeAssistantError as e:
+            _unverifiable(f"listing the resources failed: {failure_text(e)}")
         if found is None:
             return
         stored = found[1]
@@ -733,14 +727,11 @@ class ResourceTools:
         """Create or update an external URL dashboard resource."""
         try:
             result, action = await self._upsert_resource(
-                resource_id, url, resource_type
+                resource_id,
+                url,
+                resource_type,
+                {"resource_id": resource_id, "url": url},
             )
-
-            if _check_ws_error(result):
-                await self._raise_write_error(
-                    result, {"action": action, "resource_id": resource_id, "url": url}
-                )
-
             new_resource_id = _extract_resource_id(result, resource_id)
             _require_created_resource_id(new_resource_id, action)
 
@@ -789,11 +780,13 @@ class ResourceTools:
         return mode if isinstance(mode, str) else None
 
     async def _raise_write_error(
-        self, result: Any, context: dict[str, Any]
+        self, refusal: HomeAssistantCommandError, context: dict[str, Any]
     ) -> NoReturn:
         """Raise Core's rejection of a resource write, routed on Core's error code."""
-        error_msg = str(_check_ws_error(result))
-        code = result.get("error_code") if isinstance(result, dict) else None
+        error_msg = str(refusal)
+        code = refusal.code
+        if code:
+            context = {**context, "ha_error_code": code}
         resource_id = context.get("resource_id")
         if code == "not_found" and resource_id:
             raise_tool_error(
@@ -824,11 +817,9 @@ class ResourceTools:
             )
         raise_tool_error(
             create_error_response(
-                ws_failure_code(result)
-                if isinstance(result, dict)
-                else ErrorCode.SERVICE_CALL_FAILED,
+                refusal_code(refusal),
                 error_msg,
-                context={**context, "ha_error_code": code} if code else context,
+                context=context,
             )
         )
 
@@ -837,31 +828,30 @@ class ResourceTools:
         resource_id: str | None,
         url: str | None,
         resource_type: _RESOURCE_TYPE,
+        context: dict[str, Any],
     ) -> tuple[dict[str, Any], str]:
-        """Create or update a lovelace resource. Returns (result, action).
+        """Create or update a lovelace resource. Returns (stored item, action);
+        Core's refusal is raised with ``context``.
 
         Callers validate ``resource_id`` first: None creates, anything else
         updates.
         """
+        fields = {"url": url, "res_type": resource_type}
         if resource_id is not None:
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/update",
-                    "resource_id": resource_id,
-                    "url": url,
-                    "res_type": resource_type,
-                }
-            )
-            return result, "updated"
+            action = "updated"
+            message = {
+                "type": "lovelace/resources/update",
+                "resource_id": resource_id,
+                **fields,
+            }
         else:
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/create",
-                    "url": url,
-                    "res_type": resource_type,
-                }
-            )
-            return result, "created"
+            action = "created"
+            message = {"type": "lovelace/resources/create", **fields}
+        try:
+            stored = await self._client.run_ws_command(message)
+        except HomeAssistantCommandError as refusal:
+            await self._raise_write_error(refusal, {"action": action, **context})
+        return stored, action
 
     @tool(
         name="ha_config_delete_dashboard_resource",
@@ -907,16 +897,16 @@ class ResourceTools:
                 ],
                 context={"action": "delete"},
             )
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/delete",
-                    "resource_id": resource_id,
-                }
-            )
-
-            if _check_ws_error(result):
+            try:
+                await self._client.run_ws_command(
+                    {
+                        "type": "lovelace/resources/delete",
+                        "resource_id": resource_id,
+                    }
+                )
+            except HomeAssistantCommandError as refusal:
                 await self._raise_write_error(
-                    result, {"action": "delete", "resource_id": resource_id}
+                    refusal, {"action": "delete", "resource_id": resource_id}
                 )
 
             logger.info(f"Dashboard resource deleted: id={resource_id}")
@@ -943,29 +933,27 @@ def register_resources_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     register_tool_methods(mcp, ResourceTools(client))
 
 
-def _extract_resource_id(result: Any, fallback_id: str | None) -> str | None:
-    """Extract resource ID from a WebSocket result.
+def _extract_resource_id(stored: Any, fallback_id: str | None) -> str | None:
+    """Extract the resource ID from the item Home Assistant stored.
 
     On the create path ``fallback_id`` is None, so a response without an id
     would yield ``resource_id: None`` alongside ``success: True`` — leaving
     the caller no handle to update or delete what it just created. Callers
     guard that with ``_require_created_resource_id``.
     """
-    resource_info = result.get("result") if isinstance(result, dict) else result
-    if isinstance(resource_info, dict):
-        return resource_info.get("id", fallback_id)
+    if isinstance(stored, dict):
+        return stored.get("id", fallback_id)
     return fallback_id
 
 
-def _stored_content_hash(result: Any) -> str | None:
+def _stored_content_hash(stored: Any) -> str | None:
     """Hash the content Home Assistant stored, decoded from the write's result.
 
     ``lovelace/resources/create`` and ``/update`` return the stored item;
     hashing its URL rather than the string sent keeps the hash tied to what
     HA holds. None when the result carries no decodable inline URL.
     """
-    item = result.get("result") if isinstance(result, dict) else None
-    url = item.get("url") if isinstance(item, dict) else None
+    url = stored.get("url") if isinstance(stored, dict) else None
     decoded = _decode_inline_content(url) if isinstance(url, str) else None
     return content_sha256(decoded[0]) if decoded else None
 

@@ -29,6 +29,7 @@ from ha_mcp.tools.tools_labels import LabelTools
 
 from .._client_spies import sent_commands
 from .._routing_core import pooled_socket, sent_types
+from .._switched_states import set_up_call_action
 from .._tool_errors import rejected_call_body
 
 
@@ -45,8 +46,11 @@ def labels(core_client: HomeAssistantClient) -> LabelTools:
 
 
 @pytest.fixture
-def component_labels(component_core_client: HomeAssistantClient) -> LabelTools:
+async def component_labels(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> LabelTools:
     """The label tools on an install whose ``hass`` also answers ``ha_mcp_tools/*``."""
+    await set_up_call_action(hass)
     return LabelTools(component_core_client)
 
 

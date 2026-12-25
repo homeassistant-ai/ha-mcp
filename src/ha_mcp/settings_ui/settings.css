@@ -80,20 +80,19 @@
   }
 
   /* ── APP TOOLBAR ─────────────────────────────────────────────────────── */
+  /* The toolbar and the tabs stay in view together. */
+  .page-top { position: sticky; top: 0; z-index: 10; }
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     padding: 0 16px;
-    height: 56px;
+    min-height: 56px;
     background: var(--header-bg);
     color: var(--header-text);
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    position: relative; z-index: 1; /* its shadow falls on the tabs */
     box-shadow: var(--header-shadow);
-    flex-shrink: 0;
   }
   .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
@@ -107,6 +106,14 @@
     min-width: 0;
   }
   .header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  .product-name { white-space: nowrap; }
+  /* Where the toolbar is short of room the title takes a second line, and is
+     never narrower than its longest word. */
+  @media (max-width: 640px), (pointer: coarse) {
+    .header-inner { min-width: auto; }
+    .header h1 { line-height: 1.2; white-space: normal; }
+  }
 
   /* ── STATUS LIVE REGIONS ─────────────────────────────────────────────── */
   /* The old grey status pills are gone (HA doesn't park a persistent chip
@@ -200,16 +207,15 @@
   #panel-server .hidden { display: none; }
 
   /* ── TABS ────────────────────────────────────────────────────────────── */
+  /* Never scrollable down: on an iPhone a drag then moved the labels out of the
+     strip until the finger let go. */
   .tabs {
     display: flex;
     border-bottom: 1px solid var(--border);
-    margin: 0 -16px;
+    width: 100%; max-width: 1280px; margin: 0 auto;
     padding: 0 16px;
-    overflow-x: auto;
+    overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
-    position: sticky;
-    top: 56px;
-    z-index: 5;
     background: var(--bg);
   }
   .tabs::-webkit-scrollbar { display: none; }
@@ -230,8 +236,27 @@
   .panel.active { display: block; }
   /* A jump or a focus move must not leave its target under the toolbar and the
      tab strip. Not scroll-padding on the page: focusing a control in those two
-     would then scroll it. */
-  .panel * { scroll-margin-top: 113px; }
+     would then scroll it. In rem, for a title that wraps at a larger text size. */
+  main, .panel, .panel * { scroll-margin-top: calc(57px + 3.5rem); }
+
+  /* ── APP SHELL FOR TOUCH ─────────────────────────────────────────────── */
+  /* On phones and tablets only the content scrolls, as on Home Assistant's own
+     tabbed pages, so no drag can move the toolbar or the tabs. Not by width:
+     with a mouse, zoomed in or in a narrow window too, the page itself has to
+     scroll for PageDown to work without a click first. And only on screen:
+     printed, it would end after the first screenful. */
+  @media screen and (pointer: coarse) {
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    .page-top { flex-shrink: 0; }
+    .tabs { touch-action: pan-x pinch-zoom; }
+    /* Positioned, or the hidden .status regions would lengthen the page. */
+    .content {
+      position: relative; flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior-y: contain;
+    }
+    main, .panel, .panel * { scroll-margin-top: 8px; }
+  }
 
   /* ── ALERTS (HA ha-alert) ────────────────────────────────────────────── */
   /* Faithful to ha-alert: a full background tinted to 12% of the type color,
@@ -532,6 +557,9 @@
   }
   .feature-row:first-of-type { border-top: none; }
   .feature-info { flex: 1; min-width: 0; }
+  /* A link that explains a control comes after it, for the keyboard too. */
+  .feature-row:has(> .feature-help) { flex-wrap: wrap; row-gap: 4px; }
+  .feature-row > .feature-help { flex-basis: 100%; }
   .feature-name { font-size: 0.875rem; font-weight: 500; }
   .feature-help {
     font-size: 0.8125rem; color: var(--text-secondary);
@@ -604,8 +632,12 @@
   .feature-row.codemode-sub::before,
   .feature-row.yaml-packages-sub::before { inset-inline-start: 36px; }
 
-  .list-editor { flex-direction: column; align-items: stretch; }
+  /* Stacked at every width: name, control, notes, explanation. */
+  .list-editor { flex-direction: column; align-items: stretch; gap: 8px; }
   .list-editor .feature-control { width: 100%; flex-direction: column; align-items: stretch; }
+  .list-editor .feature-info { display: contents; }
+  .list-editor .feature-info > .feature-locked-note { order: 1; }
+  .list-editor .feature-info > .feature-help { order: 2; }
   .list-editor textarea {
     box-sizing: border-box; width: 100%; min-height: 6rem; resize: vertical;
     padding: 8px; color: var(--text);
@@ -691,7 +723,6 @@
   }
   .adv-control input:disabled,
   .adv-control select:disabled { opacity: 0.38; cursor: not-allowed; }
-  .adv-control input[type="checkbox"]:disabled { opacity: 0.38; cursor: not-allowed; }
 
   /* ── BACKUPS ─────────────────────────────────────────────────────────── */
   .backup-filters { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -883,8 +914,9 @@
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 16px; margin-bottom: 12px;
   }
-  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 4px; }
-  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 12px; }
+  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 10px; }
+  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin: 10px 0 12px; }
+  .a11y-section-help:last-child { margin-bottom: 0; }
   .a11y-options { display: flex; flex-wrap: wrap; gap: 8px; }
   fieldset.a11y-options { border: 0; padding: 0; margin: 0; min-inline-size: auto; }
   .visually-hidden {
@@ -1062,10 +1094,10 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     Stack each setting row and tighten the page gutters. The toolbar keeps
-     Home Assistant's single 56px row: the title and selects may shrink, and
-     the two captions stay available to accessibility APIs without taking
-     space in the row. */
+     Tighten the page gutters and give explanations the full width. The toolbar stays
+     one row, Home Assistant's 56px high unless a larger font needs more: the
+     selects may shrink, the title takes a second line, and the two captions
+     stay available to accessibility APIs without taking space in the row. */
   @media (max-width: 640px) {
     main { padding: 0 12px 40px; }
     .header { padding: 0 12px; gap: 8px; }
@@ -1080,27 +1112,46 @@
     .panel { padding-top: 20px; }
     .policy-pending-args { max-height: 30vh; }
 
-    .tabs { margin: 0 -12px; padding: 0 12px; }
+    .tabs { padding: 0 12px; }
 
-    /* One control per line, aligned under its label + help. */
-    .feature-row,
-    .adv-row,
-    .tool {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 10px;
+    /* Every setting reads name, control, notes, explanation. A lone switch or
+       number sits beside its name; anything wider gets a line of its own. */
+    .feature-row, .adv-row, .backup-field, .policy-rule-lifetime label {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center; gap: 8px 12px;
     }
-    .feature-control,
-    .adv-control { width: 100%; justify-content: flex-start; }
-    .adv-control input[type="text"],
-    .adv-control select { width: 100%; }
-    .tool-toggles { flex-wrap: wrap; }
+    .feature-info, .adv-info { display: contents; }
+    :is(.feature-info, .adv-info) > *,
+    .feature-row > .feature-help, .backup-field-locked, .backup-field-help,
+    .policy-rule-lifetime span:last-child { grid-column: 1 / -1; margin: 0; }
+    :is(.feature-info, .adv-info) > :is(.feature-name, .adv-name),
+    .backup-field-label { grid-area: 1 / 1; min-width: 0; }
+    :is(.feature-row, .adv-row, .backup-field) > :is(.feature-control, .adv-control, .backup-field-control) {
+      grid-area: 2 / 1 / auto / -1; min-width: 0;
+    }
+    :is(.feature-row, .adv-row, .backup-field) > :has(> :is(.switch, input[type="number"]):only-child) {
+      grid-area: 1 / 2;
+    }
+    :is(.feature-info, .adv-info, .feature-row) > :is(.feature-help, .adv-help),
+    .backup-field-help { order: 1; }
+    .backup-field-locked { justify-self: start; }
+    .feature-control { flex-wrap: wrap; gap: 8px; }
+    :is(.feature-control, .adv-control, .backup-field-control) > :is(input[type="text"], select, textarea) { width: 100%; }
+    :is(.adv-control, .backup-field-control) > input[type="number"] { min-width: 0; width: 4.5em; }
+    .policy-rule-lifetime input { margin: 0; }
 
-    /* Backups: stack the row body above its actions; drop the desktop indents. */
+    /* The switches follow the identifier, so a long summary does not move them.
+       What explains them comes next, then the summary. */
+    .tool { flex-direction: column; align-items: stretch; gap: 0; }
+    .tool-toggles { flex-wrap: wrap; }
+    .tool > .tool-info { display: contents; }
+    .tool > .tool-toggles { margin-top: 10px; }
+    .tool > .tool-info > :is(.disabled-by-note, .feature-locked-note) { order: 1; margin-top: 8px; }
+    .tool > .tool-info > .tool-desc { order: 2; margin-top: 8px; }
+
+    /* Backups: stack the row body above its actions. */
     .backup-row { flex-direction: column; align-items: stretch; }
     .backup-row-actions { flex-wrap: wrap; }
-    .backup-field-label { min-width: 0; }
-    .backup-field-help { margin-inline-start: 0; }
 
     /* Policy predicate form: the desktop hint indent has no room here. */
     .policy-predicate-form .policy-form-hint { padding-inline-start: 0; }

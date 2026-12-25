@@ -351,7 +351,7 @@ _UNKNOWN_DEVICE = {"device_id": "no_such_device", "domain": "light"}
 
 def _assert_admin_refusal(error: dict[str, Any]) -> None:
     """Core's ``unauthorized``, coded as a permission error without the schema
-    advice or the client's prefix."""
+    advice."""
     assert error["error"]["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
     assert error["ha_error_code"] == "unauthorized"
     assert "failed:" not in error["error"]["message"]
@@ -442,7 +442,6 @@ class TestCondition:
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
         assert "nope" in error["error"]["message"]
-        assert not error["error"]["message"].startswith("Command failed")
         assert error["ha_error_code"]
 
     async def test_unknown_device_gets_the_condition_advice(

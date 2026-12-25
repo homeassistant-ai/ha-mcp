@@ -307,7 +307,7 @@ async def test_entry_of_another_helper_type_is_refused_without_opening_its_flow(
 
     with (
         patch.object(hass.config_entries.options, "async_init", started),
-        pytest.raises(ToolError, match="belongs to domain 'template'"),
+        pytest.raises(ToolError, match="not found"),
     ):
         await _describe(
             flow_tools, helper_type="utility_meter", helper_id=entry.entry_id

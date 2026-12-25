@@ -126,6 +126,20 @@ def _kept(expr: str, symbol: str = "f", rule: str = "refusal") -> dict[str, str]
     return {"path": TOOL, "rule": rule, "symbol": symbol, "expr": expr, "reason": "r"}
 
 
+# A function that reads a list and leaves the refusal to a helper.
+_JUDGED = (
+    "async def f(client, kind):\n    known = await client.kinds()\n    {judged}\n"
+    "        refuse(kind)\n\n\n"
+    "def refuse(kind):\n    raise create_error_response(ErrorCode.RESOURCE_NOT_FOUND, kind)\n"
+)
+# The same shape, but the verdict is in what was read.
+_JUDGED_BY_CORE = (
+    "async def f(client, kind):\n    answer = await client.check(kind)\n"
+    "    if answer['result'] != 'valid':\n        refuse(kind)\n\n\n"
+    "def refuse(kind):\n    raise create_error_response(ErrorCode.RESOURCE_NOT_FOUND, kind)\n"
+)
+
+
 # What each rule finds
 
 
@@ -150,6 +164,32 @@ def _kept(expr: str, symbol: str = "f", rule: str = "refusal") -> dict[str, str]
             (
                 "def f():\n    return create_error_response("
                 "errors.ErrorCode.ENTITY_INVALID_ID, 'bad entity id')\n"
+            ),
+        ),
+        *(
+            ("judged-read", _JUDGED.format(judged=judged))
+            for judged in (
+                "if kind not in known:",
+                "if kind != known[0]:",
+                "unknown = [k for k in kind if k not in known]\n    if unknown:",
+                "if kind not in await client.kinds():",
+                "if kind in known:\n        return\n    else:",
+            )
+        ),
+        *(
+            (
+                "judged-read",
+                _JUDGED.format(judged="if kind not in known:").replace(
+                    "client.kinds()", f"load({handed})"
+                ),
+            )
+            for handed in ("client", "self._client", "hass", "self.hass")
+        ),
+        (
+            "judged-read",
+            (
+                "async def f(client, kind):\n    known = await client.kinds()\n"
+                "    if kind not in known:\n        raise create_validation_error(kind)\n"
             ),
         ),
         ("result-prose", "def f():\n    return {'error': 'No entry found'}\n"),
@@ -183,6 +223,16 @@ def _kept(expr: str, symbol: str = "f", rule: str = "refusal") -> dict[str, str]
         "validation-error",
         "validation-code-keyword",
         "input-code-qualified",
+        "not-in-read",
+        "not-equal-read",
+        "listed-first",
+        "awaited-in-the-test",
+        "refused-in-else",
+        "handed-a-client",
+        "handed-the-tools-client",
+        "handed-hass",
+        "handed-the-tools-hass",
+        "refused-directly",
         "dict",
         "dict-list",
         "assign",
@@ -282,13 +332,30 @@ def test_single_core_value_literal_is_found(
         "def f(kind: Literal['alpha', 'beta']) -> None:\n    pass\n",
         "def f(kind: Literal['alpha']) -> None:\n    pass\n",
         "__all__ = ('name_by_user', 'manufacturer')\n",
+        _JUDGED_BY_CORE,
+        _JUDGED.format(judged="if LIMIT not in known:"),
+        _JUDGED.format(judged="if kind in known:").replace(
+            "        refuse(kind)", "        client.refuse(kind)"
+        ),
+        _JUDGED.format(judged="if kind not in known:").replace(
+            "client.kinds()", "load(manager)"
+        ),
     ],
-    ids=["own-literal", "own-single-literal", "dunder-all"],
+    ids=[
+        "own-literal",
+        "own-single-literal",
+        "dunder-all",
+        "cores-verdict",
+        "constant",
+        "another-objects-method",
+        "handed-neither",
+    ],
 )
 def test_own_words_and_python_lists_are_not_findings(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str
 ) -> None:
-    """A parameter of HA-MCP's own values and a module's __all__ hold no rule."""
+    """A parameter of HA-MCP's own values, a module's __all__ and a refusal on
+    the verdict Core gave hold no rule."""
     base = _base(repo, {TOOL: "X = 1\n"})
     _write(repo, {TOOL: source})
 

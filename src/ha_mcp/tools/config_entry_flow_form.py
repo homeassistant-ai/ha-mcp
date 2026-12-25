@@ -51,7 +51,8 @@ def shown_value(field: dict[str, Any]) -> Any:
     )
     if suggested is not None:
         return copy.deepcopy(suggested)
-    if field.get("type") == "constant" and field.get("value") is not None:
+    # Only a constant field carries a value of its own.
+    if field.get("value") is not None:
         return copy.deepcopy(field["value"])
     return MISSING
 

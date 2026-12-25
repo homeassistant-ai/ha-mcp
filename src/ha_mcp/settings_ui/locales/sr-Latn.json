@@ -189,7 +189,7 @@
     "features.enable_mandatory_bps.label": "Priloži veštine najbolje prakse pri upisima",
     "features.enable_mandatory_bps.help": "Glavni prekidač za funkciju isporuke sadržaja veština alata za pisanje (problem #1182). Kada je omogućeno (podrazumevano), šest alata za pisanje konfiguracije (automatizacije, skripte, scene, pomoćnici, kontrolne table, sirovi YAML) prilažu kanonske referentne datoteke najbolje prakse Home Assistant-a pod `skill_content` pri svakom uspešnom upisu, plus automatski ugrađuju sve referentne odeljke na koje se pozivaju upozorenja o najboljoj praksi. Svaki alat takođe izlaže parametar `MandatoryBPS` po pozivu koji agent može da podesi na false pri naknadnim pozivima kada dobije sadržaj. Kada je ovaj glavni prekidač isključen, NIKAKAV skill_content se ne šalje bez obzira na parametar po pozivu ili upozorenja o BP. Preporučuje se UKLJUČENO kao prvi izbor; onemogućite samo za modele sa vrlo malim prozorima konteksta. Isključivanje ovog podešavanja može da pogorša tačnost upisa. Zahteva ponovno pokretanje da bi stupilo na snagu.",
     "features.enable_strict_mandatory_bps.label": "Režim stroge najbolje prakse",
-    "features.enable_strict_mandatory_bps.help": "Strogi režim: sprečava klijenta da koristi alat dok ne dokaže da je pročitao najbolje prakse. Dok je uključeno, šest alata za pisanje najbolje prakse (automatizacije, skripte, scene, pomoćnici, kontrolne table, sirovi YAML) su blokirani i vraćaju grešku koja upućuje klijenta da pročita veštinu najbolje prakse preko ha_get_skill_guide i prosledi ključ za potvrdu koji tamo dobije. Dok je uključeno, alat ha_get_skill_guide je zaključan i omogućen — on je jedini izdavač ključa za potvrdu. Podređeno opciji \"[%key:features.enable_mandatory_bps.label%]\" iznad i neaktivno dok je taj roditelj isključen. Zahteva ponovno pokretanje da bi stupilo na snagu.",
+    "features.enable_strict_mandatory_bps.help": "Strogi režim: sprečava klijenta da koristi alat dok ne dokaže da je pročitao najbolje prakse. Dok je uključen, alati koje pokriva (automatizacije, skripte, scene, pomoćnici, kontrolne table, sirovi YAML, pozivi servisa i upravljanje Assist-om, osim onih izdvojenih ispod) blokirani su i vraćaju grešku koja upućuje klijenta da pročita veštinu najboljih praksi preko ha_get_skill_guide i da prosledi ključ potvrde koji tamo dobije. Dok je uključen, alat ha_get_skill_guide je zaključan i omogućen — on je jedini izdavalac ključa potvrde. Podređeno opciji „[%key:features.enable_mandatory_bps.label%]” iznad i nevažeće dok je taj roditelj isključen. Zahteva ponovno pokretanje da bi stupilo na snagu.",
     "features.enable_beta_features.label": "Omogući beta funkcije (glavno)",
     "features.enable_beta_features.help": "⚠ OPASNOST — ove funkcije mogu TRAJNO OŠTETITI vašu Home Assistant instalaciju. One upisuju podatke u vaš YAML konfiguracioni fajl, fajl sistem, instaliraju prilagođene komponente, pokreću proizvoljni Python u okruženju sa ograničenim pristupom (sandbox) i uređuju opise dokumentacije alata koje AI vidi. Ne postoji garancija ni podrška — omogućavate ih na SOPSTVENI RIZIK. Napravite rezervnu kopiju (backup) Home Assistant-a pre nego što ovo uključite i nikada nemojte omogućavati u produkciji bez nje. Glavna kapija za eksperimentalne podzastavice u nastavku; podzastavice se ignorišu u radu dok je ovaj glavni prekidač isključen, čak i kada su izričito podešene na true. Isto dugme se takođe prikazuje u korisničkom interfejsu veb podešavanja pod \"[%key:server.sections.beta%]\" — bilo koji prikaz odražava drugi prilikom ponovnog pokretanja.",
     "features.enable_yaml_config_editing.label": "Omogući uređivanje YAML konfiguracije (beta)",
@@ -285,7 +285,7 @@
     "tools.notes.gated_disabled": "Onemogućeno. Uključite {setting} — prekidač alata za uređivanje politike nalazi se na kartici [%key:tabs.policies%] — a zatim ponovo pokrenite aplikaciju (add-on).",
     "tools.notes.beta_disabled": "Beta. Podesite {setting} u konfiguraciji razvojne aplikacije (add-on) ili odgovarajućoj promenljivoj okruženja (pogledajte docs/beta.md).",
     "tools.notes.env_pinned": "Fiksirano od strane {variable}. Otkačite promenljivu okruženja da biste vršili izmene ovde.",
-    "tools.notes.bps_locked": "Zaključano dok je uključen strogi režim najboljih praksi. Prvo isključite to podešavanje da biste onemogućili ovaj alat.",
+    "tools.notes.bps_locked": "Zaključano dok je uključen strogi režim najboljih praksi. Isključite tu postavku prvo da biste onemogućili ovaj alat ili ga sakrili od agenata za razgovor.",
     "tools.notes.mandatory_disabled_ignored": "Zahtev za onemogućavanje je zanemaren: ovaj alat je obavezan i ostaje omogućen.",
     "tools.notes.read_only_off": "Isključeno. Režim samo za čitanje je uključen; alati za upis su onemogućeni.",
     "tools.notes.read_only_partial": "Režim samo za čitanje: operacije upisa ovog alata su blokirane; operacije čitanja ostaju dostupne.",
@@ -578,6 +578,8 @@
     "advanced.code_mode_saved_tools_path.help": "JSON datoteka koja se koristi za očuvanje prilagođenih alata između ponovnih pokretanja.",
     "advanced.extra_yaml_write_keys.label": "Dodatni ključevi za pisanje u YAML",
     "advanced.extra_yaml_write_keys.help": "Dodatni ključevi najvišeg nivoa koje ha_config_set_yaml može da upisuje pored ugrađenih, za YAML-first integracije na ovoj instalaciji (npr. alert2). Unesite jedan ključ po liniji ili odvojite ključeve zarezima. Ključevi koji redefinišu sopstvenu granicu poverenja Home Assistant-a se nikada ne mogu dodati i biće ignorisani.",
+    "advanced.strict_bps_ungated_tools.label": "Ključ najboljih praksi po alatu",
+    "advanced.strict_bps_ungated_tools.help": "Kojima od alata obuhvaćenih strogim režimom je potreban ključ potvrde. Na stranici sa postavkama, opozovite izbor alata da biste dozvolili klijentima da ga pozivaju bez ključa. Opcija aplikacije (dodatka) sadrži samo izdvojene alate, kao imena razdvojena zarezima (npr. ha_call_service); prazno znači da je svakom obuhvaćenom alatu potreban ključ. ha_call_service i ha_manage_pipeline mogu da pokreću i menjaju automatizacije, tako da njihovo izdvajanje daje klijentima način da zaobiđu ključ na ostalim alatima.",
     "advanced.redact_app_option_keys.label": "Dodatna imena za uklanjanje",
     "advanced.redact_app_option_keys.help": "Imena za uklanjanje, odvojena zarezima ili novim redovima. Ime je opcija aplikacije (dodatka) koja se uklanja kao polje lozinke, za aplikacije čija šema čuva tajnu kao običan tekst (na primer backup_password), kao i polje bilo kog odgovora alata (na primer access_token). Napišite app:name samo za opcije aplikacije, app_slug:name za jednu aplikaciju, ili entity_id:name (na primer camera.front_door:access_token) za jedan entitet: to se primenjuje tamo gde odgovor drži polje unutar zapisa samog tog entiteta, dok odgovor koji ga drži u drugom obliku ostaje nepromenjen. Menja se samo navedeno polje: ista vrednost u drugom polju, kao što je token u entitetu camera's entity_picture, ostaje čitljiva osim ako i to polje nije navedeno. Polje unutar teksta, kao što je sadržaj YAML datoteke, se ne uparuje. Dok god lista imenuje polje, pisanje koje vraća oznaku za uklanjanje nazad se odbija, tako da se uklonjena vrednost nikada ne sačuva preko prave; da biste upisali polje, uklonite ga sa liste i pročitajte ga ponovo. Imenovanje grupe opcija pokriva svaku opciju u njoj. Ova lista samo dodaje na ugrađene uklonjene podatke, koji se ovde ne mogu isključiti. Uklanja samo dok je [%key:features.redact_secrets.label%] uključeno; odbijanje takvog upisa primenjuje se kad god je polje navedeno. Prazno po podrazumevanom podešavanju.",
     "advanced.sidecar_pin_port.label": "Port sidecar-a korisničkog interfejsa podešavanja",
@@ -736,7 +738,8 @@
       "description": "Kreirajte ili ažurirajte grupu Home Assistant entiteta zasnovanu na uslugama preko group.set usluge."
     },
     "ha_config_set_helper": {
-      "title": "Kreiraj ili ažuriraj pomoćnika"
+      "title": "Kreiraj ili ažuriraj pomoćnika",
+      "description": "Kreirajte ili ažurirajte Home Assistant pomoćnike: tipove skladišta, svaki tok pomoćnika koji HA navodi i podstavke konfiguracije."
     },
     "ha_config_set_label": {
       "title": "Kreiraj ili ažuriraj oznaku",
@@ -811,7 +814,8 @@
       "description": "Preuzmite pregled sistema pogodan za AI sa inteligentnom kategorizacijom."
     },
     "ha_get_state": {
-      "title": "Preuzmi stanje entiteta"
+      "title": "Preuzmi stanje entiteta",
+      "description": "Dobijte trenutni status, stanje i atribute jednog ili više entiteta (svetla, prekidači, senzori, klima, roletne, brave, ventilatori itd.)."
     },
     "ha_get_system_health": {
       "title": "Preuzmi zdravlje sistema (uklj. ZHA/Z-Wave/Thread/Matter mreže)",
@@ -866,7 +870,8 @@
       "description": "Upravljajte Home Assistant komponentom Recorder, njenom dugoročnom statistikom i zapisima (logovima)."
     },
     "ha_manage_pipeline": {
-      "title": "Upravljaj funkcijom Assist"
+      "title": "Upravljaj funkcijom Assist",
+      "description": "Upravljajte Assist-om preko sopstvenih WebSocket komandi i servisa njegovih integracija i pozivajte alate LLM API-ja registrovanih u Home Assistant-u: cevovode, agente za razgovor, govorne motore, satelite, liste tajmera i alate koje integracije daju asistentima."
     },
     "ha_manage_radio": {
       "title": "Upravljaj radio-uređajima (Z-Wave / Zigbee / Matter / Thread)",
@@ -881,7 +886,8 @@
       "description": "Upravljajte Home Assistant temama korisničkog interfejsa."
     },
     "ha_manage_updates": {
-      "title": "Upravljaj ažuriranjima"
+      "title": "Upravljaj ažuriranjima",
+      "description": "Upravljajte Home Assistant ažuriranjima (list, get, refresh, install, skip, clear_skipped, set_channel) i problemima popravki (ignore, unignore, fix)."
     },
     "ha_read_file": {
       "title": "Pročitaj fajl",
@@ -924,7 +930,8 @@
       "description": "Izvršite ponovno pokretanje Home Assistant-a."
     },
     "ha_search": {
-      "title": "Pretraga"
+      "title": "Pretraga",
+      "description": "Potražite entitete (svetla, senzore, prekidače, klimu itd.) po imenu, domenu ili oblasti — I unutar konfiguracija automatizacija/skripti/scena/pomoćnika/kontrolnih tabli — u jednom pozivu."
     },
     "ha_set_area_or_floor": {
       "title": "Kreiranje, ažuriranje ili promena redosleda oblasti ili spratova",
