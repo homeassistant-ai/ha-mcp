@@ -565,10 +565,7 @@ class CustomCards:
                 "fields": fields,
             }
             if fields is not None:
-                result.update(
-                    field_coverage="partial",
-                    note="Fields come from the custom card's editor form. They may include editor-only values and omit options accepted by the card; this is not a complete stored-config schema.",
-                )
+                result["field_coverage"] = "partial"
             return result
 
 

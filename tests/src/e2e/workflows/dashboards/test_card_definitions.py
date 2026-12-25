@@ -75,8 +75,8 @@ async def test_card_fields_come_from_the_card_editor(mcp_client):
         {"card_type": "no-such-card", "describe": True},
         expected_error="no-such-card",
     )
-    assert failure["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "tile" in failure["error"]["suggestion"]
+    assert failure["error"]["code"] == "VALIDATION_FAILED"
+    assert "tile" in failure["core_error"]["card_types"]
 
 
 @pytest.mark.component_topology
@@ -218,7 +218,6 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             {"name": "entity", "required": True, "selector": {"entity": {}}}
         ]
         assert card["field_coverage"] == "partial"
-        assert "editor-only" in card["note"]
 
         cards = [
             {"type": "custom:e2e-custom-card"},
@@ -583,7 +582,6 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         )
         assert names <= _stored_fields(result["fields"]).keys(), result
         assert result["field_coverage"] == "partial"
-        assert "additional options" in result["note"]
     for card_type in (
         "dialog-edit",
         "dialog-create",

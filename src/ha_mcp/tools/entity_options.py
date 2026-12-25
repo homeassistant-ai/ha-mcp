@@ -21,13 +21,15 @@ from .helpers import exception_to_structured_error, raise_tool_error
 
 async def check_options(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[str]]:
     """Refuse an option or value the UI's entity settings do not offer, which the
     component reads from the installed frontend. Returns the options it did not
-    judge, and what to save per domain: those given, with the component beside
-    the ones stored. A sensor's are left to :func:`write_sensor_options`."""
+    judge, what to save per domain (those given, with the component beside the
+    ones stored) and what the entity says against one the UI stores. A sensor's
+    are left to :func:`write_sensor_options`."""
     rest: dict[str, dict[str, Any]] = {}
     save: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
     for domain, values in (options or {}).items():
         verdict = domain != "sensor" and await ask_component(
             client,
@@ -44,11 +46,13 @@ async def check_options(
                     context={"entity_id": entity_id, "options": {domain: values}},
                 )
             )
+        if verdict and verdict["warning"]:
+            warnings.append(verdict["warning"])
         checked = verdict["checked"] if verdict else []
         save[domain] = verdict["save"] if verdict else values
         if left := {key: v for key, v in values.items() if key not in checked}:
             rest[domain] = left
-    return rest, save
+    return rest, save, warnings
 
 
 async def write_sensor_options(
@@ -82,7 +86,10 @@ async def write_sensor_options(
 
 
 async def read_options_back(
-    client: Any, entity_id: str, options: dict[str, dict[str, Any]]
+    client: Any,
+    entity_id: str,
+    options: dict[str, dict[str, Any]],
+    warnings: list[str],
 ) -> dict[str, Any]:
     """What the entity's state says of stored options: ``options_not_applied``
     with what it shows instead, and ``options_not_checked`` for those it does
@@ -92,18 +99,18 @@ async def read_options_back(
     whether it can use one, such as a unit it cannot convert to. A state Core
     restored for an entity that is not loaded still shows the old options, so it
     counts as showing none. A state that cannot be read, or that a disabled
-    entity does not have, is a warning: the options are stored.
+    entity does not have, is a warning beside ``warnings``: the options are stored.
     """
+    result: dict[str, Any] = {"warnings": warnings} if warnings else {}
     if not options:
-        return {}
+        return result
     try:
         shown = (await client.get_entity_state(entity_id))["attributes"]
     except HomeAssistantError as unread:
         what = "The options were stored, but reading what the entity shows failed"
-        return {"warnings": [failure_warning(what, unread)]}
+        return {"warnings": [*warnings, failure_warning(what, unread)]}
     if shown.get("restored"):
         shown = {}
-    result: dict[str, Any] = {}
     for domain, values in options.items():
         given = {key: value for key, value in values.items() if value is not None}
         if ignored := {

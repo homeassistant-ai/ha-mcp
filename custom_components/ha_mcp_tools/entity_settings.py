@@ -231,14 +231,36 @@ def offered_by_ui(
         page.close()
 
 
+def _lock_says(
+    hass: HomeAssistant, msg: dict[str, Any]
+) -> tuple[list[str], str | None]:
+    """The options a lock's own check of a call's code read, and what it says
+    against them. A lock that is not loaded or takes no code reads none, and an
+    empty code is none to check: the lock would judge its stored one instead."""
+    from homeassistant.components.lock.const import DATA_COMPONENT
+    from homeassistant.exceptions import ServiceValidationError
+
+    code = msg["options"].get("default_code")
+    component = hass.data.get(DATA_COMPONENT)
+    lock = component and component.get_entity(msg["entity_id"].lower())
+    if msg["domain"] != "lock" or not code or not lock or not lock.code_format:
+        return [], None
+    try:
+        lock.add_default_code({"code": code})
+    except ServiceValidationError as err:
+        return ["default_code"], str(err)
+    return ["default_code"], None
+
+
 async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    """``{refusal, checked: [keys], save}`` for the options of ``domain``. Where
+    """``{refusal, checked: [keys], save, warning}`` for the options of ``domain``. Where
     the editor has selects for them, a value it does not offer is refused, and an
     option it lacks, unless the entry already stores one by that name. It has no
     opinion on a domain it shows none for, nor on an entity without a state or a
     registry entry. ``save`` is what to store: Core's update replaces the options of a
     domain, so it holds the stored ones too, as the UI sends them back; null
-    drops one and no options at all clear them."""
+    drops one and no options at all clear them. ``warning`` is what a lock says
+    against a default code, which the UI flags beside the field but still stores."""
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import area_registry as ar
     from homeassistant.helpers import device_registry as dr
@@ -253,9 +275,9 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     save = {**kept, **given} if msg["options"] else {}
     state = hass.states.get(msg["entity_id"])
     if not given or entry is None or state is None or entry.domain != domain:
-        return {"refusal": None, "checked": [], "save": save}
+        return {"refusal": None, "checked": [], "save": save, "warning": None}
 
-    unread: list[str] = []
+    unread: list[Exception] = []
 
     async def ask(message: dict[str, Any]) -> Any:
         handler, _ = hass.data["websocket_api"][message["type"]]
@@ -271,10 +293,10 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
         asked = asyncio.run_coroutine_threadsafe(ask(message), hass.loop)
         try:
             return json.dumps(asked.result(cd.CARD_WORK_SECONDS))
-        except Exception:
-            # QuickJS cannot carry it: the page gets no answer, the caller an error.
+        except Exception as err:
+            # QuickJS cannot carry it: the page gets no answer, the caller the error.
             _LOGGER.warning("Core did not answer %s", sent, exc_info=True)
-            unread.append(message["type"])
+            unread.append(err)
             return "null"
 
     device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
@@ -295,18 +317,13 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
         async with asyncio.timeout(cd.CARD_WORK_SECONDS):
             build = await cd.async_frontend_build(hass)
             ui = await hass.async_add_executor_job(offered_by_ui, build, data, core)
-    except (ValueError, TimeoutError) as err:
-        raise HomeAssistantError(
-            "The installed frontend's entity settings did not open, so nothing was "
-            f"changed: {str(err) or 'they took too long'}"
-        ) from err
+    except ValueError as err:
+        raise HomeAssistantError(str(err)) from err
     if unread:
-        raise HomeAssistantError(
-            f"Home Assistant did not answer {unread[0]}, which its entity settings "
-            "read, so nothing was changed"
-        )
+        raise HomeAssistantError(str(unread[0])) from unread[0]
     offered = ui["offered"] if ui["domain"] == domain else {}
     checked = [key for key in given if key in offered]
+    read, warning = _lock_says(hass, msg)
     refused = [
         f"'{key}' cannot be '{given[key]}'. The entity settings offer: "
         + ", ".join(map(str, offered[key]))
@@ -317,7 +334,12 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
         for key in given
         if offered and key not in offered and key not in stored
     ]
-    return {"refusal": "; ".join(refused) or None, "checked": checked, "save": save}
+    return {
+        "refusal": "; ".join(refused) or None,
+        "checked": checked + read,
+        "save": save,
+        "warning": warning,
+    }
 
 
 async def _exposure_settings(

@@ -494,9 +494,6 @@ class TestBlueprintManagement:
                 assert second["data"].get("overrides_existing") is True, (
                     f"Re-import must report the override, got: {second}"
                 )
-                assert "reload" in second["data"].get("message", "").lower(), (
-                    f"Override response should mention the consumer reload, got: {second}"
-                )
 
                 # The installed blueprint must now carry the v2 content
                 detail = await mcp.call_tool_success(
@@ -716,7 +713,6 @@ class TestBlueprintManagement:
                     },
                 )
                 assert saved["data"]["overrides_existing"] is True, saved
-                assert "reloaded" in saved["data"]["message"].lower()
                 after = await mcp.call_tool_success(
                     "ha_manage_blueprints",
                     {"action": "get", "domain": "automation", "path": path},

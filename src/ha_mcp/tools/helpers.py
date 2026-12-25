@@ -656,21 +656,28 @@ async def get_entity_state_or_none(
 
 
 async def read_or_warn[T](
-    read: Awaitable[T], default: T, warnings: list[str], what: str
+    read: Awaitable[T],
+    default: T,
+    warnings: list[str],
+    what: str,
+    *,
+    after_write: bool = False,
 ) -> T:
     """Await ``read``; when it fails, add a warning with the error (and Core's
     code) to ``warnings`` and return ``default``.
 
     For a read the answer does without: the caller says so in its reply, not
     by silently reading the refusal as an empty answer. A rejected token is
-    raised: every further read would send it again.
+    raised: every further read would send it again. ``after_write`` is for the
+    check of a write that landed, which stays a success whatever the check hit.
     """
     try:
         return await read
     except HomeAssistantError as err:
-        if isinstance(err, HomeAssistantAuthError) or isinstance(
+        rejected = isinstance(err, HomeAssistantAuthError) or isinstance(
             err.__cause__, HomeAssistantAuthError
-        ):
+        )
+        if rejected and not after_write:
             raise
         note_unread(warnings, what, err)
         return default
@@ -684,6 +691,20 @@ def note_unread(warnings: list[str], what: str, err: Exception) -> None:
         f"Could not read {what}: {reason or type(err).__name__}"
         + (f" (Core code: {code})" if code else "")
     )
+
+
+def step_error(err: Exception) -> dict[str, Any]:
+    """The error of a step beside a write that landed, for a field of its reply."""
+    body = structured_error_body(err) or exception_to_structured_error(
+        err, raise_error=False
+    )
+    # Core's code and translation fields sit beside the error in a response.
+    native = {
+        key: value
+        for key, value in body.items()
+        if key == "ha_error_code" or key.startswith("translation_")
+    }
+    return {**body["error"], **native}
 
 
 def refuse_blank_name(name: str | None, context: dict[str, Any]) -> None:

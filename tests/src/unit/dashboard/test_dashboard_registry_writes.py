@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.components.websocket_api import ERR_INVALID_FORMAT
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
@@ -78,6 +79,7 @@ async def test_cores_hyphen_refusal_names_its_own_switch(
     assert any(
         "allow_single_word=True" in hint for hint in body["error"]["suggestions"]
     )
+    assert body["ha_error_code"] == ERR_INVALID_FORMAT
 
 
 async def test_a_built_in_dashboards_sidebar_settings_are_its_panel_settings(

@@ -156,25 +156,24 @@ async def test_missing_core_defaults_do_not_hide_the_schema(
     assert ("default_preferences" in result) is not defaults_fail
 
 
-async def test_unconfigured_prefs_stay_readable_when_defaults_discovery_fails(
+async def test_unconfigured_prefs_carry_a_failing_components_error(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Core answers "No prefs" for an energy dashboard never configured."""
+    """Core answers "No prefs" for an energy dashboard never configured, and its
+    defaults come from the component: read without them, the hash would not
+    match the one a later save computes."""
     assert await async_setup_component(hass, "energy", {})
     monkeypatch.setattr(
         energy_preferences,
         "core_contract",
-        AsyncMock(side_effect=ToolError("discovery unavailable")),
+        AsyncMock(side_effect=ToolError("discovery failed")),
     )
 
-    result = await energy_preferences.get_energy_prefs(component_core_client)
-
-    assert result["success"] is True
-    assert result["config"] == {}
-    assert "unavailable" in result["note"]
+    with pytest.raises(ToolError, match="discovery failed"):
+        await energy_preferences.get_energy_prefs(component_core_client)
 
 
 _CONTRACT_COMMANDS: dict[str, dict[str, Any]] = {

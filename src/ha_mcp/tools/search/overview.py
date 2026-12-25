@@ -153,7 +153,8 @@ class OverviewMixin(SearchToolsBase):
         ``with_core_config`` adds, through the component, what Core's own
         ``config__get_core_config`` answers beside them: the internal and
         external URL Home Assistant uses; without a component a warning says
-        they are missing. A read that fails is a warning.
+        they are missing. What Core raises, or a read that gets no answer, is
+        a warning; a component that fails and a rejected token are raised.
         """
         warnings: list[str] = []
         core: dict[str, Any] | None = {}

@@ -17,13 +17,13 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_bytes
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
+from .frontend_build import unreadable
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -42,7 +42,6 @@ _FETCHED = {
     "flows": ("src/data/config_flow.ts", "config_entries/flow/progress"),
     "setups": ("src/data/integration.ts", "integration/setup_info"),
 }
-_NOT_FOUND = "The installed frontend's config entry health was not found"
 
 
 def _export_with(build: FrontendBuild, module_id: str | None, marker: str) -> str:
@@ -50,7 +49,7 @@ def _export_with(build: FrontendBuild, module_id: str | None, marker: str) -> st
     name = build.export_where(module_id, lambda d: marker in d) if module_id else None
     if name is None:
         # The frontend changed its layout; a component update reads it.
-        raise HomeAssistantError(_NOT_FOUND)
+        raise unreadable(_SOURCE)
     return name
 
 
@@ -71,7 +70,7 @@ def _rate(
     if module_id is None:
         return {
             "status": "unavailable",
-            "reason": _NOT_FOUND,
+            "reason": str(unreadable(_SOURCE)),
         }
     name = _export_with(build, module_id, "issue_domain")
     shared = _fetched(build, replies)
@@ -123,10 +122,7 @@ async def _config_entry_health(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
     if entry_id := msg.get("entry_id"):
-        entry = hass.config_entries.async_get_entry(entry_id)
-        if entry is None:
-            raise HomeAssistantError(f"Config entry not found: {entry_id}")
-        entries = [entry]
+        entries = [hass.config_entries.async_get_known_entry(entry_id)]
     else:
         entries = hass.config_entries.async_entries()
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):

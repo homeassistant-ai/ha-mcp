@@ -79,34 +79,28 @@ def _check_core_constraints() -> None:
             raise ValueError("Home Assistant requires a different QuickJS provider")
 
 
-async def async_ensure_runtime(hass: Any) -> bool:
-    """First-use install failure affects advice, never integration startup."""
-    try:
-        await hass.async_add_executor_job(_check_core_constraints)
-        state = await hass.async_add_executor_job(_provider_state)
-        if state == "missing":
-            if hass.config.skip_pip:
-                _LOGGER.debug(
-                    "Dashboard card advice unavailable: pip installation disabled"
-                )
-                return False
-            from homeassistant.requirements import async_process_requirements
+async def async_ensure_runtime(hass: Any) -> None:
+    """Install QuickJS on first use, or raise why it cannot be used."""
+    from homeassistant.requirements import (
+        RequirementsNotFound,
+        async_process_requirements,
+    )
 
-            # HA owns pip locking, installation location and Core constraints.
-            await async_process_requirements(
-                hass,
-                "ha_mcp_tools_dashboard_cards",
-                [QUICKJS_REQUIREMENT],
-                is_built_in=False,
-            )
-        installed: str = await hass.async_add_executor_job(_provider_state)
-        return installed == "ready"
-    except Exception:
-        _LOGGER.warning(
-            "Dashboard card advice is unavailable: compatible QuickJS could not be loaded",
-            exc_info=True,
+    await hass.async_add_executor_job(_check_core_constraints)
+    state = await hass.async_add_executor_job(_provider_state)
+    if state == "missing" and not hass.config.skip_pip:
+        # HA owns pip locking, installation location and Core constraints.
+        await async_process_requirements(
+            hass,
+            "ha_mcp_tools_dashboard_cards",
+            [QUICKJS_REQUIREMENT],
+            is_built_in=False,
         )
-        return False
+        state = await hass.async_add_executor_job(_provider_state)
+    if state != "ready":
+        if hass.config.skip_pip:
+            _LOGGER.warning("QuickJS is missing and pip installation is disabled")
+        raise RequirementsNotFound("ha_mcp_tools", [QUICKJS_REQUIREMENT])
 
 
 class JsRuntime:

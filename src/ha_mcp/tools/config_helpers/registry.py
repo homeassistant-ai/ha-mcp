@@ -609,9 +609,7 @@ async def _category_apply_coro(
 ) -> dict[str, Any]:
     """Apply category to entity and return the ack dict."""
     cat_ack: dict[str, Any] = {}
-    await apply_entity_category(
-        client, entity_id, category, "helpers", cat_ack, "helper"
-    )
+    await apply_entity_category(client, entity_id, category, "helpers", cat_ack)
     return cat_ack
 
 
@@ -669,10 +667,8 @@ def _process_cat_apply_result(
     if isinstance(cat_result, BaseException):
         warnings.append(f"{entity_id}: category apply raised: {cat_result}")
     elif cat_result is not None:
-        if "category" in cat_result:
-            applied["category"] = cat_result["category"]
-        elif cat_result.get("warnings"):
-            warnings.extend(f"{entity_id}: {w}" for w in cat_result["warnings"])
+        warnings.extend(f"{entity_id}: {w}" for w in cat_result.pop("warnings", []))
+        applied.update(cat_result)
 
 
 async def _apply_registry_updates_to_entity(

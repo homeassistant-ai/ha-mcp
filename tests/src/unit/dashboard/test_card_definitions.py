@@ -10,6 +10,7 @@ cards through their real QuickJS sandbox.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._card_definitions_core import (
     CardIndex,
+    InstallCustomCard,
     assert_described_without_a_form,
     card_description,
     card_file,
@@ -39,6 +41,7 @@ from .._card_definitions_core import card_index as card_index
 from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
+from .._card_definitions_core import installed_custom_card as installed_custom_card
 from .._card_definitions_core import page_cards as page_cards
 from .._card_definitions_core import stalled_card_refresh as stalled_card_refresh
 
@@ -444,26 +447,45 @@ async def test_describe_unknown_card_type_lists_the_real_ones(
     with pytest.raises(ToolError) as err:
         await describe_mod.describe_card_response(component_core_client, "tyle")
 
-    assert "VALIDATION_INVALID_PARAMETER" in str(err.value)
+    assert "VALIDATION_FAILED" in str(err.value)
     assert "tile" in str(err.value)
-    assert "not a known card type" in str(err.value)
+    assert "Unknown type encountered: tyle" in str(err.value)
 
 
-async def test_describe_while_the_index_builds_says_retry(
+async def test_a_custom_card_whose_resource_did_not_load_is_answered_with_why(
+    hass: HomeAssistant,
+    card_index: CardIndex,
+    installed_custom_card: InstallCustomCard,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    await installed_custom_card("gone-card")
+    await hass.async_add_executor_job(
+        Path(hass.config.path("www", "gone-card.js")).unlink
+    )
+
+    with pytest.raises(ToolError) as err:
+        await describe_mod.describe_card_response(
+            component_core_client, "custom:gone-card"
+        )
+
+    message = json.loads(str(err.value))["error"]["message"]
+    assert "gone-card.js" in message
+
+
+async def test_describe_while_the_index_builds_is_a_timeout(
     hass: HomeAssistant,
     card_index: CardIndex,
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first describe after a start outlasts the command wait: the caller
-    is told the index is building, not that the command timed out."""
+    gets a timeout to retry on, and the index goes on building."""
     card_index.frontend.hold()
     with monkeypatch.context() as short_budget:
         short_budget.setattr(cd, "CARD_WORK_SECONDS", 0.05)
         with pytest.raises(ToolError) as err:
             await describe_mod.describe_card_response(component_core_client, "tile")
-    assert "still indexing" in str(err.value)
-    assert "SERVICE_CALL_FAILED" in str(err.value)
+    assert "TIMEOUT_OPERATION" in str(err.value)
 
     card_index.frontend.release()
     assert await cd.async_get_definitions(hass, timeout=10) is not None

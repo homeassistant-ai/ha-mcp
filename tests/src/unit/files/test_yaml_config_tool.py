@@ -73,10 +73,6 @@ async def _storage_dashboard(client: HomeAssistantClient, url_path: str) -> None
     )
 
 
-def _helper_advice(result: dict[str, Any]) -> list[str]:
-    return [w for w in result.get("warnings", []) if "ha_config_set_helper" in w]
-
-
 # ---------------------------------------------------------------------------
 # YAML dashboards and the storage dashboards Core already serves
 # ---------------------------------------------------------------------------
@@ -357,10 +353,7 @@ async def test_key_a_helper_can_replace_points_at_the_helper_tool(
     )
 
     assert result["written"] is True
-    assert any(
-        "ha_config_set_helper(helper_type='utility_meter')" in w
-        for w in _helper_advice(result)
-    )
+    assert result["helper_equivalent"] == "utility_meter"
 
 
 async def test_preview_points_at_the_helper_tool(
@@ -376,10 +369,7 @@ async def test_preview_points_at_the_helper_tool(
     )
 
     assert preview["written"] is False
-    assert any(
-        "ha_config_set_helper(helper_type='utility_meter')" in w
-        for w in _helper_advice(preview)
-    )
+    assert preview["helper_equivalent"] == "utility_meter"
 
 
 async def test_platform_a_helper_can_replace_points_at_the_helper_tool(
@@ -401,10 +391,7 @@ async def test_platform_a_helper_can_replace_points_at_the_helper_tool(
     )
 
     assert result["written"] is True
-    assert any(
-        "ha_config_set_helper(helper_type='statistics')" in w
-        for w in _helper_advice(result)
-    )
+    assert result["helper_equivalent"] == "statistics"
 
 
 @pytest.mark.parametrize(
@@ -444,7 +431,7 @@ async def test_no_helper_advice_where_no_helper_replaces_the_edit(
     )
 
     assert result["written"] is True
-    assert _helper_advice(result) == []
+    assert "helper_equivalent" not in result
 
 
 # ---------------------------------------------------------------------------
@@ -598,10 +585,8 @@ async def test_theme_reload_failure_is_reported_beside_the_written_theme(
     )
 
     assert (await _loaded(hass, "themes/dark.yaml")) == {"dark": yaml.safe_load(THEME)}
-    assert any(
-        "a reload failed: boom (reloads run: frontend.reload_themes)" in w
-        for w in result["warnings"]
-    )
+    assert "boom" in result["reload_error"]
+    assert result["reload_service"] == "frontend.reload_themes"
 
 
 async def test_key_the_operator_allowed_is_writable(
@@ -960,7 +945,7 @@ async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
     hass: HomeAssistant, tool: YamlConfigTools
 ) -> None:
     """The removed entry's integration still holds its entities until it
-    reloads; a failed reload is named in the reply and the warning."""
+    reloads; a failed reload is named in the reply."""
     await tool.ha_config_set_yaml(
         yaml_path="sensor", action="add", content="- platform: time_date\n"
     )
@@ -971,7 +956,6 @@ async def test_removing_a_platform_reloads_it_and_names_the_reload_that_failed(
     assert calls == ["reload"]
     assert result["post_action"] == "reload_available"
     assert result["reload_error"] == "time_date.reload: boom"
-    assert any("time_date.reload: boom" in w for w in result["warnings"])
 
 
 @pytest.mark.parametrize(

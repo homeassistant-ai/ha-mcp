@@ -19,7 +19,6 @@ from pydantic import ValidationError
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
-    HomeAssistantCommandError,
     HomeAssistantConnectionError,
     HomeAssistantError,
 )
@@ -29,11 +28,11 @@ from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
 )
-from .component_registries import category_list_rows
-from .core_refusals import failure_text, failure_warning, later_write_warning
+from .core_refusals import failure_warning, later_write_warning
 from .helpers import (
     extract_tool_error_message,
     raise_tool_error,
+    read_or_warn,
     reject_malformed_list_fields,
 )
 from .ws_waiters import _get_waiter_ws_client, _ws_cleanup, _ws_subscribe_all
@@ -187,51 +186,22 @@ async def apply_entity_category(
     entity_id: str,
     category: str,
     scope: str,
-    result_dict: dict[str, Any],
-    entity_type: str = "entity",
+    result: dict[str, Any],
 ) -> None:
-    """Apply a category to an entity via the entity registry.
+    """Assign a category the caller validated; empty clears the scope.
 
-    Updates result_dict in-place: sets ``'category'`` on success, or appends
-    to the top-level ``'warnings'`` list on failure. The list shape mirrors
-    the canonical response contract documented in ``.gemini/styleguide.md`` →
-    *Tool Tags and Return Values*.
-
-    Args:
-        client: HomeAssistantClient instance
-        entity_id: Entity to update
-        category: Category ID to assign; empty clears the scope
-        scope: Category scope (e.g., 'automation', 'script')
-        result_dict: Tool result dict to update with category status
-        entity_type: Human-readable type for warning messages
+    The config is already saved, so a failure is a warning in ``result``.
     """
-    # Best-effort recheck immediately before the write (issue #2159): the
-    # caller validated the category at tool entry, but the config upsert and
-    # registration wait sit between that check and this write — a category
-    # deleted in that window would otherwise be stored dangling (HA does not
-    # validate it). A recheck Home Assistant refused or did not answer falls
-    # through to the write: entry validation already screened typos, and the config is
-    # saved either way. One the component failed leaves the category unset.
-    try:
-        valid_ids = {
-            row["category_id"] for row in await category_list_rows(client, scope)
-        }
-        if category and category not in valid_ids:
-            result_dict.setdefault("warnings", []).append(
-                f"{entity_type.capitalize()} saved but category "
-                f"{category!r} no longer exists in the {scope} registry — "
-                "not applied."
-            )
-            return
-    except ToolError as failed:
-        result_dict.setdefault("warnings", []).append(
-            f"{entity_type.capitalize()} saved but category {category!r} was "
-            f"not applied: {extract_tool_error_message(failed)}"
-        )
-        return
-    except HomeAssistantError as e:
-        logger.debug(f"Category recheck failed for {entity_id}: {e}")
+    # The save and the wait sit between the caller's check and this write, and
+    # Core stores an unknown id as sent: one deleted meanwhile is not assigned
+    # (#2159). A registry that cannot be read leaves the caller's check standing.
+    from .config_helpers.registry import validate_registry_ids
 
+    try:
+        await validate_registry_ids(client, None, None, {scope: category})
+    except ToolError as gone:
+        result.setdefault("warnings", []).append(extract_tool_error_message(gone))
+        return
     try:
         await client.run_ws_command(
             {
@@ -240,19 +210,13 @@ async def apply_entity_category(
                 "categories": {scope: category or None},
             }
         )
-        result_dict["category"] = category or None
-    except HomeAssistantCommandError as refusal:
-        logger.warning(f"Failed to set category for {entity_id}: {refusal}")
-        result_dict.setdefault("warnings", []).append(
-            f"{entity_type.capitalize()} saved but failed to set category: "
-            f"{failure_text(refusal)}"
+    except HomeAssistantError as e:
+        logger.warning(f"Failed to set category for {entity_id}: {e}")
+        result.setdefault("warnings", []).append(
+            later_write_warning("Saved", "setting its category", e)
         )
-    except HomeAssistantError as lost:
-        result_dict.setdefault("warnings", []).append(
-            later_write_warning(
-                f"{entity_type.capitalize()} saved", "setting its category", lost
-            )
-        )
+        return
+    result["category"] = category or None
 
 
 def merge_validation_meta(
@@ -603,27 +567,6 @@ async def config_reload_waiter(
             await _ws_cleanup(ws_client, attached_handlers, sub_ids, handler)
 
 
-def note_reload_outcome(
-    result: dict[str, Any], reloaded: bool | None, *, domain: str, requested: bool
-) -> None:
-    """Warn when a runtime change could not be ordered after a config reload.
-
-    ``reloaded`` is the ``config_reload_waiter`` verdict: False when the
-    reload was never confirmed, None when nothing could watch for it.
-    """
-    if not requested or reloaded:
-        return
-    reason = (
-        f"did not confirm the {domain} reload"
-        if reloaded is False
-        else f"could not be watched for the {domain} reload (no WebSocket)"
-    )
-    result.setdefault("warnings", []).append(
-        f"Home Assistant {reason}; the requested runtime change may be "
-        "reverted or lost when the reload completes."
-    )
-
-
 async def add_repair_issues(client: Any, result: dict[str, Any]) -> None:
     """Replace the ``repair_domains`` of a YAML write's component answer with
     ``repair_issues``: the rows of Core's ``repairs/list_issues`` raised by or
@@ -633,16 +576,20 @@ async def add_repair_issues(client: Any, result: dict[str, Any]) -> None:
     if "repair_domains" not in result:
         return
     domains = set(result.pop("repair_domains"))
-    try:
-        repairs = await client.run_ws_command({"type": "repairs/list_issues"})
-    except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
-        result.setdefault("warnings", []).append(
-            f"Home Assistant's repairs could not be read after the reload "
-            f"({failure_text(e)}), so the answer has no repair_issues."
-        )
+    warnings: list[str] = result.pop("warnings", [])
+    reply = await read_or_warn(
+        client.run_ws_command({"type": "repairs/list_issues"}),
+        None,
+        warnings,
+        "repairs/list_issues",
+        after_write=True,
+    )
+    if warnings:
+        result["warnings"] = warnings
+    if reply is None:
         return
     result["repair_issues"] = [
         issue
-        for issue in repairs["issues"]
+        for issue in reply.get("issues") or []
         if issue.get("domain") in domains or issue.get("issue_domain") in domains
     ]

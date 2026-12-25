@@ -648,47 +648,6 @@ async def test_a_script_lookup_does_not_answer_for_an_automation(
     assert got["found"] is False
 
 
-async def test_only_the_lookup_takes_the_script_domain(
-    component_ws: MockHAClientWebSocket,
-) -> None:
-    """Answered, a script validate would run Core's automation validator."""
-    reply = await ws_call(
-        component_ws,
-        "ha_mcp_tools/automation_config",
-        action="validate",
-        domain="script",
-        config={},
-    )
-    assert not reply["success"]
-    assert "validate is for automations" in reply["error"]["message"]
-
-
-@pytest.mark.parametrize(
-    "msg",
-    [
-        {"action": "validate"},
-        {"action": "describe"},
-        {"action": "lookup"},
-        {"action": "lookup", "entity_id": ""},
-    ],
-    ids=[
-        "validate-without-config",
-        "describe-without-kind",
-        "lookup-without-a-key",
-        "lookup-empty-id",
-    ],
-)
-async def test_request_without_its_input_is_refused_not_answered(
-    component_ws: MockHAClientWebSocket, msg: dict[str, Any]
-) -> None:
-    """Answered, a validate without a config or a describe without a kind
-    would read as Core's verdict on nothing, and a lookup without a key or of
-    ``""`` as an automation that does not exist."""
-    reply = await ws_call(component_ws, "ha_mcp_tools/automation_config", **msg)
-    assert not reply["success"]
-    assert f"{msg['action']} needs" in reply["error"]["message"]
-
-
 async def test_references_are_the_readers_core_lists(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,

@@ -16,9 +16,8 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
-    HomeAssistantAuthError,
     HomeAssistantCommandError,
-    HomeAssistantConnectionError,
+    HomeAssistantError,
     SceneIdNotAnEntityError,
     SceneResolution,
     SceneStorageConfigNotFoundError,
@@ -34,7 +33,8 @@ from ..utils.python_sandbox import (
 )
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION, parse_json_param
-from .component_advice import component_remedy
+from .component_advice import component_unusable_warning
+from .component_api import component_absent
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
@@ -62,6 +62,7 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
+    step_error,
     validate_identifier_not_empty,
 )
 from .reference_validator import validate_config_references as ref_check
@@ -70,7 +71,6 @@ from .scene_checks import (
     category_problems,
     entity_form_create_problems,
     not_one_scene_warnings,
-    not_queryable_warning,
     raise_bare_id_of_another_key,
     raise_problems,
     raise_scene_id_refusal,
@@ -79,9 +79,13 @@ from .scene_checks import (
 )
 from .scene_discovery import discover_scenes
 from .scene_entity_resolution import SceneEntityResolutionMixin
+from .scene_loaded_config import read_unstored_scene
 from .scene_users import read_scene_users, report_scene_users
 from .tool_hints import read_only_hints, write_hints
-from .ws_waiters import verify_entity_removed, wait_for_entity_registered
+from .ws_waiters import (
+    verify_entity_registered,
+    verify_entity_removed,
+)
 
 # No scene-specific reference file exists in home-assistant-best-practices;
 # SKILL.md is the top-level generic best-practice doc covering entity-naming,
@@ -92,26 +96,6 @@ from .ws_waiters import verify_entity_removed, wait_for_entity_registered
 _SCENE_SKILL_FILES: tuple[str, ...] = ("SKILL.md",)
 
 logger = logging.getLogger(__name__)
-
-
-def _activate_once_reloaded(
-    result: dict[str, Any], reloaded: bool | None, activate: bool, scene_id: str
-) -> bool:
-    """Keep activate after a write only once the scene reload is confirmed.
-
-    Activating before the reload would apply the previous snapshot or hit a
-    scene entity the reload is about to replace.
-    """
-    if not activate or reloaded:
-        return activate
-    result["activated"] = False
-    result.setdefault("warnings", []).append(
-        "Scene was written, but not activated: the scene reload the write "
-        "scheduled could not be confirmed, so the previous snapshot could have "
-        f"been applied. Activate it with ha_config_set_scene(scene_id='{scene_id}', "
-        "activate=True)."
-    )
-    return False
 
 
 def _skip_scene_activation_backup(kwargs: dict[str, Any]) -> bool:
@@ -143,9 +127,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 description="Scene storage ID from listing (e.g. 'movie_night') "
                 "or the scene's entity_id (e.g. 'scene.movie_night'). A bare id "
                 "names the scene stored under that key, else, with the "
-                "ha_mcp_tools component, the YAML scene with that id (answered "
-                "as CONFIG_NOT_FOUND, with no config), else the scene whose "
-                "entity is 'scene.<id>'; 'scene.<x>' is an entity_id, resolved "
+                "ha_mcp_tools component, the YAML scene with that id, else the "
+                "scene whose entity is 'scene.<id>'; 'scene.<x>' is an entity_id, resolved "
                 "to its storage key."
             ),
         ] = None,
@@ -169,6 +152,10 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         scene discovery, use this tool and pass a returned scene_id back to retrieve
         the complete entities dict and config_hash for editing (pass that hash to
         ha_config_set_scene for python_transform updates).
+
+        With the ha_mcp_tools component, a scene defined in YAML or made by
+        scene.create is returned as Home Assistant loaded it, with
+        ``source.editable`` false and no config_hash.
 
         Listing returns compact metadata. Integration-managed scenes have no editable
         storage config or scene_id. Partial content-search results explicitly
@@ -206,29 +193,19 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 ],
                 context={"scene_id": scene_id},
             )
-            # The config body always comes from Core's REST config API, unlike
-            # the automation/script gets (a bare id's resolution may still ask
-            # the component's entity_lookup). Scenes do not
-            # retain their raw storage body in memory: HomeAssistantScene's
-            # ``scene_config.states`` holds runtime State OBJECTS built at
-            # setup, not the storage ``entities`` dict, so a component-served
-            # body can neither match the REST body byte-for-byte nor produce
-            # a stable ``config_hash`` — and the get -> surgical-edit -> set
-            # round-trip depends on both (caught live by the scene lifecycle
-            # e2e suite). automation/script expose ``raw_config`` (the exact
-            # storage dict), which is why their gets DO route.
+            # A stored scene's body always comes from Core's REST config API:
+            # a loaded scene holds State objects, not the stored ``entities``
+            # dict, so it gives neither the body nor the ``config_hash`` the
+            # get -> edit -> set round-trip needs.
             return await self._legacy_get_scene(scene_id)
         except ToolError:
             raise
         except SceneIdNotAnEntityError as e:
             raise_scene_id_refusal(e.identifier, e.storage_key)
         except SceneStorageConfigNotFoundError as e:
-            # The entity resolved but scenes.yaml has no config for it - a Hue/
-            # vendor or raw-YAML scene. Surface CONFIG_NOT_FOUND, not the
-            # ENTITY_NOT_FOUND the generic handler below would emit (#1971).
-            await raise_scene_not_storage_error(
-                self._client, e.scene_id, e.platform, disabled=e.disabled
-            )
+            # The entity resolved but scenes.yaml has no config for it: never
+            # the ENTITY_NOT_FOUND the generic handler below would emit (#1971).
+            return await read_unstored_scene(self._client, e)
         except Exception as e:
             # Pass `entity_id` so a 404 from rest_client surfaces as
             # ENTITY_NOT_FOUND (not the generic RESOURCE_NOT_FOUND fallback).
@@ -261,11 +238,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         The multi-fetch path: id resolution (component lookup or registry WS,
         sometimes a config GET) + per-id config REST + ``_resolve_scene_entity_id``
-        WS when the resolution named no entity + ``fetch_entity_category`` WS. This is
-        the ONLY scene-get path — see ``ha_config_get_scene`` for why scenes
-        never route through the component's ``config_get`` (their in-memory
-        ``scene_config.states`` is runtime State objects, not the storage
-        ``entities`` dict).
+        WS when the resolution named no entity + ``fetch_entity_category`` WS. The
+        only path for a stored scene (see ``ha_config_get_scene``); any other goes
+        to ``read_unstored_scene``.
         """
         # Issue #1168 R3 blockers 3 + 6: unwrap the rest-client envelope
         # so the response carries the scene body directly (no nested
@@ -754,6 +729,22 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         )
         return response
 
+    async def _reloaded_for(
+        self, result: dict[str, Any], reloaded: bool | None, activate: bool
+    ) -> bool:
+        """Whether to activate after a write. Before the reload Core schedules, a
+        scene would still set its previous states, so without that reload's event
+        the scenes are reloaded here; Core's error says why they could not be."""
+        if not activate or reloaded:
+            return activate
+        try:
+            await self._client.call_service("scene", "reload")
+        except HomeAssistantError as e:
+            result["activated"] = False
+            result["activation_error"] = step_error(e)
+            return False
+        return True
+
     async def _finish_scene_write(
         self,
         result: dict[str, Any],
@@ -761,8 +752,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         wait: bool,
         category: str | None,
         activate: bool,
-        *,
-        verb: str,
     ) -> None:
         """Wait for, categorise and activate the written scene's entity.
 
@@ -780,19 +769,10 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         if entity_id is None:
             return
         if wait:
-            try:
-                registered = await wait_for_entity_registered(self._client, entity_id)
-                if not registered:
-                    result.setdefault("warnings", []).append(
-                        await not_queryable_warning(self._client, entity_id, verb)
-                    )
-            except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-                result.setdefault("warnings", []).append(
-                    f"Scene {verb} but verification failed: {e}"
-                )
+            await verify_entity_registered(self._client, entity_id, result)
         if category:
             await apply_entity_category(
-                self._client, entity_id, category, "scene", result, "scene"
+                self._client, entity_id, category, "scene", result
             )
         if activate:
             await activate_scene(self._client, result, entity_id, standalone=False)
@@ -852,7 +832,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             )
 
         raise_problems(
-            scene_body_problems(transformed_config, original_id, "python_transform")
+            await scene_body_problems(
+                self._client, transformed_config, original_id, "python_transform"
+            )
             + await category_problems(self._client, category)
         )
         self._prune_scene_metadata(transformed_config, resolved_id)
@@ -871,9 +853,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             resolved_id, _resolved=True
         )
 
-        await self._finish_scene_write(
-            result, resolved_id, wait, category, activate, verb="updated"
-        )
+        await self._finish_scene_write(result, resolved_id, wait, category, activate)
 
         # Issue #1168 R3 blocker 6: build the response from
         # ``resolved_id`` directly (not the caller-input ``scene_id``)
@@ -916,9 +896,14 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             )
             reloaded = await wait_for_reload()
         storage_key: str = result.get("scene_id", resolved_id)
-        if warnings := not_one_scene_warnings(config, storage_key):
-            result.setdefault("warnings", []).extend(warnings)
-        activate = _activate_once_reloaded(result, reloaded, activate, scene_id)
+        # With the component, Core's scene schema refused such a body unwritten.
+        if component_absent(self._client):
+            result.setdefault("warnings", []).extend(
+                not_one_scene_warnings(config, storage_key)
+            )
+            if not result["warnings"]:
+                del result["warnings"]
+        activate = await self._reloaded_for(result, reloaded, activate)
         return result, storage_key, activate
 
     @staticmethod
@@ -1032,7 +1017,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 )
         # These input refusals (entity-form create, missing hash, body,
         # category, captures) come in one response.
-        problems += scene_body_problems(config_dict, resolved_id, "set")
+        problems += await scene_body_problems(
+            self._client, config_dict, resolved_id, "set"
+        )
         problems += await category_problems(self._client, effective_category)
         captured, by_device = await read_captures(
             self._client, capture_entities or [], capture_devices or [], problems
@@ -1051,15 +1038,15 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             result["captured_devices"] = by_device
 
         await self._finish_scene_write(
-            result, resolved_id, wait, effective_category, activate, verb="saved"
+            result, resolved_id, wait, effective_category, activate
         )
         if id_unchecked:
             result.setdefault("warnings", []).append(
-                f"Stored as a new scene under key '{resolved_id}'. Without an "
-                "up-to-date ha_mcp_tools component the server cannot check whether a scene "
-                "defined in YAML outside scenes.yaml already has this id; if one "
-                "does, Home Assistant now loads only one of the two. "
-                + component_remedy()
+                component_unusable_warning(
+                    None,
+                    f"whether a scene in YAML outside scenes.yaml already has id "
+                    f"'{resolved_id}' was not checked",
+                )
             )
 
         merge_validation_meta(result, references)
@@ -1124,7 +1111,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         by an integration is CONFIG_NOT_FOUND.
 
         The scene is deleted even when automations or scripts reference it;
-        they are listed in ``referenced_by``, with a warning. Without the
+        they are listed in ``referenced_by``. Without the
         ha_mcp_tools component the result carries Home Assistant's whole
         ``related`` set instead.
         """

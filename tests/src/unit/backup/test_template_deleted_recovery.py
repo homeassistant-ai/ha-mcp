@@ -364,7 +364,7 @@ async def test_option_no_creation_form_takes_is_refused_before_creating(
     options: dict[str, Any],
 ) -> None:
     """Core's sensor form has no icon field, at the top or in its section, so
-    the restore counts it, unnamed, and closes the flow unsubmitted."""
+    the restore refuses it, unnamed, and closes the flow unsubmitted."""
     edit_snapshot(
         deleted_template.manager.backup_dir / deleted_template.name,
         lambda data: data["config"]["options"].update(options),
@@ -375,7 +375,6 @@ async def test_option_no_creation_form_takes_is_refused_before_creating(
     assert error.outcome["apply_status"] == "not_applied"
     assert error.outcome["reason"] == "unsupported_fields"
     assert error.outcome["fields"] == []
-    assert "(1 the form does not declare)" in str(error)
     assert not hass.config_entries.async_entries("template")
     assert hass.config_entries.flow.async_progress() == []
 

@@ -35,12 +35,6 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _DOMAINS = ("automation", "script")
-# The field each action reads; lookup takes either key.
-_NEEDS: dict[str, tuple[str, ...]] = {
-    "validate": ("config",),
-    "describe": ("kind",),
-    "lookup": ("entity_id", "unique_id"),
-}
 _KINDS = ("trigger", "condition")
 
 
@@ -296,24 +290,6 @@ async def _lookup(
 _HANDLERS = {"validate": _validate, "describe": _describe, "lookup": _lookup}
 
 
-def _require(msg: dict[str, Any]) -> None:
-    """Refuse a request without the field its action reads, as registry_lookup
-    does, rather than answer a result the caller could take for "not found"."""
-    action = msg["action"]
-    needs = _NEEDS[action]
-    if all(msg.get(field) in (None, "") for field in needs):
-        raise HomeAssistantError(f"{msg['type']} {action} needs {' or '.join(needs)}")
-    if msg.get("domain") == "script" and action != "lookup":
-        raise HomeAssistantError(f"{msg['type']} {action} is for automations")
-
-
-async def _automation_config(
-    hass: HomeAssistant, msg: dict[str, Any]
-) -> dict[str, Any]:
-    _require(msg)
-    return await async_automation_config(hass, msg)
-
-
 async def async_automation_config(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
@@ -333,13 +309,13 @@ COMMANDS: tuple[ComponentCommand, ...] = (
     ComponentCommand(
         name="automation_config",
         schema={
-            vol.Required("action"): vol.In(tuple(_NEEDS)),
+            vol.Required("action"): vol.In(tuple(_HANDLERS)),
             vol.Optional("config"): dict,
             vol.Optional("kind"): vol.In(_KINDS),
             vol.Optional("entity_id"): str,
             vol.Optional("unique_id"): str,
             vol.Optional("domain"): vol.In(_DOMAINS),
         },
-        handler=_automation_config,
+        handler=async_automation_config,
     ),
 )

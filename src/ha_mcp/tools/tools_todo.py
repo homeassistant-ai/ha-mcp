@@ -40,6 +40,7 @@ from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_todo import todo_call, todo_write
 from .core_refusals import raise_core_refusal
+from .frontend_text import entity_unavailable_error
 from .helpers import (
     clearable_value,
     exception_to_structured_error,
@@ -119,12 +120,11 @@ class TodoTools:
             "state"
         ) == "unavailable":
             raise_tool_error(
-                create_error_response(
-                    ErrorCode.ENTITY_UNAVAILABLE,
-                    f"Todo list {entity_id} is unavailable; Home Assistant skips "
-                    "an unavailable list, so nothing would be changed",
-                    context={"entity_id": entity_id},
-                    suggestions=["Check the integration that provides the list"],
+                await entity_unavailable_error(
+                    self._client,
+                    entity_id,
+                    "unavailable",
+                    "Check the integration that provides the list",
                 )
             )
 
@@ -582,9 +582,6 @@ class TodoTools:
             "entity_id": entity_id,
             "item": summary,
             "todo_item": todo_item,
-            "message": f"Added '{todo_item['summary']}' to {entity_id}"
-            if todo_item is not None
-            else f"Sent '{summary}' to {entity_id}; the new item is not confirmed",
         }
         if warnings:
             response["warnings"] = warnings
@@ -638,7 +635,6 @@ class TodoTools:
             "entity_id": entity_id,
             "item": item,
             "todo_item": todo_item,
-            "message": f"Updated '{item}' in {entity_id}",
         }
         if warnings:
             response["warnings"] = warnings

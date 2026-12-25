@@ -101,12 +101,6 @@ async def write_blueprint(
             "domain": domain,
             "path": path,
             "overrides_existing": overrides_existing,
-            "message": (
-                "Blueprint saved over the existing file. Everything built on "
-                "it was reloaded."
-                if overrides_existing
-                else "Blueprint saved."
-            ),
         },
     }
     if warning:
@@ -298,14 +292,6 @@ async def import_blueprint(client: Any, url: str, overwrite: bool) -> dict[str, 
                 "description": blueprint_meta.get("description"),
             },
             "overrides_existing": overrides_existing,
-            "message": (
-                "Blueprint re-imported successfully. Everything built on it "
-                "was reloaded."
-                if overrides_existing
-                else "Blueprint imported successfully. Use "
-                'ha_manage_blueprints(action="list") to see all installed '
-                "blueprints."
-            ),
         },
     }
 

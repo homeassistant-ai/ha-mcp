@@ -546,36 +546,29 @@ async def create_backup(
                     "The backup Home Assistant lists does not hold "
                     f"{', '.join(missing)}."
                 )
+        elif entry.get("with_automatic_settings"):
+            note = (
+                "Made with Home Assistant's automatic-backup settings (contents, "
+                "locations, name, password); their retention counts it like a "
+                "scheduled backup"
+            )
+            if given_name:
+                warnings.append(
+                    f"The name {given_name!r} was not sent: the backup was "
+                    "made with backup/generate_with_automatic_settings, and "
+                    f"Home Assistant stored it as {entry.get('name')!r}"
+                )
         else:
-            if entry.get("with_automatic_settings"):
-                note = (
-                    "Made with Home Assistant's automatic-backup settings (contents, "
-                    "locations, name, password); their retention counts it like a "
-                    "scheduled backup"
-                )
-                if given_name:
-                    warnings.append(
-                        f"The name {given_name!r} was not sent: the backup was "
-                        "made with backup/generate_with_automatic_settings, and "
-                        f"Home Assistant stored it as {entry.get('name')!r}"
-                    )
-            else:
-                where = (
-                    "On the locations given, it was made"
-                    if locations
-                    else "No automatic-backup locations are configured, so it was "
-                    "made on the default location"
-                )
-                note = (
-                    f"{where} with the contents of Home Assistant's "
-                    "automatic-backup settings and the default backup password"
-                )
-            if is_supervised and not entry.get("addons"):
-                note += (
-                    ". It holds no apps (add-ons); Home Assistant's automatic-backup "
-                    "settings choose the apps of a full backup. Back up an app with "
-                    "include_addons"
-                )
+            where = (
+                "On the locations given, it was made"
+                if locations
+                else "No automatic-backup locations are configured, so it was "
+                "made on the default location"
+            )
+            note = (
+                f"{where} with the contents of Home Assistant's "
+                "automatic-backup settings and the default backup password"
+            )
         result = {
             **entry,
             "success": True,

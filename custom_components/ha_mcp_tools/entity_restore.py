@@ -167,8 +167,6 @@ async def _entity_entry(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, A
         if entry is not None:
             return {"entry": {"id": entry.id, "entity_id": entry.entity_id}}
         return {"entry": None, "deleted": _deleted(registry, entry_id)}
-    if "entity_id" not in msg:
-        raise vol.Invalid("Specify entry_id or entity_id")
     if (entry := registry.async_get(msg["entity_id"])) is None:
         return {"entry": None}
     row = entry.extended_dict

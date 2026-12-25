@@ -664,17 +664,24 @@ async def ask_core_tool(
     return None  # py/mixed-returns: explicit terminal; the call above is NoReturn
 
 
-def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
-    """The answer of a Core tool the component ran (``core_tool.py``), or a
-    tool error carrying what Core refused it with."""
+def core_tool_refusal(reply: dict[str, Any]) -> dict[str, Any] | None:
+    """The error response carrying what Core refused a tool the component ran
+    (``core_tool.py``) with; None when Core answered it."""
     if reply["ok"]:
-        answer: dict[str, Any] = reply["answer"]
-        return answer
+        return None
     error = reply["error"]
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_FAILED,
-            str(error.get("error_text") or error.get("error")),
-            context={"core_error": error},
-        )
+    refusal = create_error_response(
+        ErrorCode.VALIDATION_FAILED,
+        str(error.get("error_text") or error.get("error")),
+        context={"core_error": error},
     )
+    return refusal
+
+
+def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
+    """The answer of a Core tool the component ran, or a tool error carrying
+    what Core refused it with."""
+    if (refusal := core_tool_refusal(reply)) is not None:
+        raise_tool_error(refusal)
+    answer: dict[str, Any] = reply["answer"]
+    return answer

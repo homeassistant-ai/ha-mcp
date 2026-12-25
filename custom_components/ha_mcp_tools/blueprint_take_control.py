@@ -96,11 +96,8 @@ async def _blueprint_take_control(
                 msg["config"],
                 msg["substituted_config"],
             )
-    except (ValueError, TimeoutError) as err:
-        raise HomeAssistantError(
-            "The installed frontend's Take control did not run, so nothing was "
-            f"changed: {str(err) or 'it took too long'}"
-        ) from err
+    except ValueError as err:
+        raise HomeAssistantError(str(err)) from err
     return {"config": config}
 
 

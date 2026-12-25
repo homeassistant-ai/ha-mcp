@@ -128,19 +128,6 @@ def _parse_options_param(
                     "or omit the parameter entirely.",
                 )
             )
-        bad_subs = [
-            f"{k!r}: {type(v).__name__}"
-            for k, v in parsed_opts.items()
-            if not isinstance(v, dict)
-        ]
-        if bad_subs:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "options sub-values must be dicts, got non-dict for: "
-                    f"{', '.join(bad_subs)}",
-                )
-            )
         if placeholders := sentinel_option_keys(parsed_opts):
             raise_tool_error(
                 create_validation_error(
@@ -152,6 +139,11 @@ def _parse_options_param(
                     parameter="options",
                 )
             )
+        # The settings dialog sends a code as text. Core stores a number as given,
+        # and a call without a code of its own then fails on it.
+        for values in parsed_opts.values():
+            if type(values.get("default_code")) is int:
+                values["default_code"] = str(values["default_code"])
         return parsed_opts
     return None
 

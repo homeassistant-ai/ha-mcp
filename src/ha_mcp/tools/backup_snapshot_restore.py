@@ -40,6 +40,12 @@ _NOT_SELECTED = (
     "Nothing was selected to restore: name apps or folders of the backup in "
     "restore_addons or restore_folders"
 )
+# Core's ``backup/restore`` code for a password that does not open the backup.
+_WRONG_KEY_CODE = "password_incorrect"
+_OTHER_KEY = (
+    "The backup was made with another encryption key than the one sent: "
+    "restore_password takes the key it was made with"
+)
 
 
 def _backup_protected(entry: dict[str, Any]) -> bool:
@@ -231,6 +237,7 @@ async def restore_backup(
     restore_homeassistant: bool | None = None,
     restore_addons: list[str] | None = None,
     restore_folders: list[str] | None = None,
+    restore_password: str | None = None,
 ) -> dict[str, Any]:
     """
     Restore Home Assistant from a backup (DESTRUCTIVE - use with caution).
@@ -246,6 +253,8 @@ async def restore_backup(
         restore_addons: Slugs of the apps (add-ons) to restore; none by
             default, as in Home Assistant's own restore dialog
         restore_folders: Folders to restore; none by default
+        restore_password: The backup's encryption key; ``None`` tries the one
+            in Home Assistant's backup settings
     """
     addons = restore_addons or []
     folders = restore_folders or []
@@ -273,7 +282,7 @@ async def restore_backup(
                 )
 
             create, is_supervised = await _automatic_backup_settings(client, ws_client)
-            password = create.get("password")
+            password = restore_password or create.get("password")
             if restore_homeassistant is None:
                 restore_homeassistant = bool(target.get("homeassistant_included"))
             if restore_database is None:
@@ -295,8 +304,7 @@ async def restore_backup(
                 "restore_addons": addons,
                 "restore_folders": folders,
             }
-            # Home Assistant checks a given password against the backup, and
-            # the default password is the only one ha-mcp knows.
+            # Only an encrypted backup takes a key; Home Assistant checks it.
             if password and _backup_protected(target):
                 restore_params["password"] = password
 
@@ -324,7 +332,11 @@ async def restore_backup(
             e,
             context={"tool": "restore_backup", "backup_id": backup_id},
             suggestions=[
-                _failure_hint(e, "what the backup holds") if selected else _NOT_SELECTED
+                _OTHER_KEY
+                if getattr(e, "code", None) == _WRONG_KEY_CODE
+                else _failure_hint(e, "what the backup holds")
+                if selected
+                else _NOT_SELECTED
             ],
         )
         return None  # unreachable: exception_to_structured_error always raises

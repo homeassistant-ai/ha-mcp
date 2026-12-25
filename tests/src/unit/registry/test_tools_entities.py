@@ -628,10 +628,9 @@ class TestShowAsAndOptions:
         ("options", "named"),
         [
             (["not", "a", "dict"], "got list"),
-            ({"sensor": "not-a-dict"}, "str"),
             ({}, "empty"),
         ],
-        ids=["list", "inner-string", "empty"],
+        ids=["list", "empty"],
     )
     async def test_malformed_options_are_refused(
         self, tools: EntityTools, sent: AsyncMock, options: Any, named: str

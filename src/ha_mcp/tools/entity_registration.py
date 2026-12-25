@@ -18,11 +18,13 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response
 from .component_config_reads import fetch_entity_lookup_via_component
 from .core_refusals import later_write_warning
+from .frontend_text import note_not_set_up
 from .helpers import (
     exception_to_structured_error,
-    extract_structured_error_reason,
     extract_tool_error_message,
+    note_unread,
     raise_tool_error,
+    step_error,
 )
 from .integration_ws_commands import raise_unanswered
 from .no_component import no_component_only
@@ -231,18 +233,18 @@ async def scene_entity_to_activate(client: Any, scene_id: str) -> str:
 async def activate_scene(
     client: Any, response: dict[str, Any], entity_id: str, *, standalone: bool
 ) -> None:
-    """Turn the scene on; raise when standalone, warn after a config write.
-    ``activated`` is None when the scene may or may not have run: the call got no
-    answer, or the scene did not confirm it."""
+    """Turn the scene on; raise when standalone, and after a config write put
+    the error in ``activation_error``. ``activated`` is None when the scene may
+    or may not have run: the call got no answer, or the scene did not confirm it."""
     activated: bool | None = False
+    warnings: list[str] = []
     try:
         warnings = await turn_on_scene(client, entity_id)
         activated = None if warnings else True
     except ToolError as exc:
         if standalone:
             raise
-        reason = extract_structured_error_reason(exc) or str(exc)
-        warnings = [_not_activated(reason)]
+        response["activation_error"] = step_error(exc)
     except LOOKUP_ERRORS as exc:
         unanswered = isinstance(exc, HomeAssistantConnectionError) and not isinstance(
             exc, HomeAssistantCommandNotSent
@@ -265,14 +267,10 @@ async def activate_scene(
                 later_write_warning("The scene was saved", "its activation", exc)
             ]
         else:
-            warnings = [_not_activated(str(exc))]
+            response["activation_error"] = step_error(exc)
     response["activated"] = activated
     if warnings:
         response.setdefault("warnings", []).extend(warnings)
-
-
-def _not_activated(reason: str) -> str:
-    return f"Scene config was written, but the scene could not be activated: {reason}"
 
 
 async def post_write_entity(
@@ -289,21 +287,20 @@ async def post_write_entity(
     """Resolve the entity for the post-write steps (wait, category, activate).
 
     With none of them requested this returns None without a lookup. When no
-    entity is found, a warning in ``result`` names the cause and the skipped
-    steps, and a requested activation is reported as ``activated: False``.
+    entity is found, a warning in ``result`` says so, and a requested activation
+    is reported as ``activated: False``.
     ``<domain>.<bare caller id>`` stands in, without a warning, only when the
     caller's id resolved to another storage key before the write: only the
     script write passes ``caller_id``, takes that key from the registry entry
     of ``script.<id>`` and refuses a bare id that names another key, so the
     registry named it as this script's entity.
     """
-    steps = {"wait": wait, "category": category, "activate": activate}
-    if not any(steps.values()):
+    if not (wait or category or activate):
         return None
     storage_key = storage_key.removeprefix(f"{domain}.")
     bare_id = (caller_id or storage_key).removeprefix(f"{domain}.")
     fallback = f"{domain}.{bare_id}" if bare_id != storage_key else None
-    cause = f"the entity registry showed no entity for {domain} '{storage_key}' in time"
+    unread: Exception | None = None
     try:
         # With a wait, the lookup also gets the state wait's budget on top of
         # its own; after a hit the state wait still runs its full budget.
@@ -317,24 +314,18 @@ async def post_write_entity(
         logger.warning(
             "Post-write registry read for %s.%s failed: %r", domain, storage_key, exc
         )
-        entity_id = None
-        cause = (
-            f"the entity registry read for {domain} '{storage_key}' failed ({exc!r})"
-        )
+        entity_id, unread = None, exc
     except ToolError as failed:
         # The component failed the read after Core saved the config: the write
         # stands and the steps that need the entity are skipped.
-        entity_id = None
-        cause = (
-            f"the entity registry read for {domain} '{storage_key}' failed "
-            f"({extract_tool_error_message(failed)})"
-        )
+        entity_id, unread = None, failed
     entity_id = entity_id or fallback
     if entity_id is None:
-        result.setdefault("warnings", []).append(
-            f"Saved, but {cause}, so these steps were skipped: "
-            f"{', '.join(name for name, on in steps.items() if on)}; retry them later"
-        )
+        if unread:
+            warnings = result.setdefault("warnings", [])
+            note_unread(warnings, f"the entity of {domain} '{storage_key}'", unread)
+        else:
+            await note_not_set_up(client, result, domain)
         if activate:
             result["activated"] = False
     return entity_id

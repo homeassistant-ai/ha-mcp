@@ -103,7 +103,7 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         *("name", "backup_id", "restore_database", "restore_addons"),
         *("restore_folders", "restore_homeassistant", "include_homeassistant"),
         *("include_database", "include_addons", "include_all_addons"),
-        *("include_folders", "locations"),
+        *("include_folders", "locations", "restore_password"),
         # snapshot delete confirmation flag — the dispatch blocks (snapshot,
         # delete) outright, so confirm has no mutation capability of its own.
         "confirm",

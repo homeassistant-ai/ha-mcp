@@ -10,13 +10,16 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
+import hass_frontend
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.frontend_text import frontend_strings
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
@@ -44,6 +47,31 @@ async def test_a_tag_created_without_an_id_gets_the_id_core_generates(
         entry for entry in er.async_get(hass).entities.values() if entry.domain == "tag"
     ]
     assert str(uuid.UUID(tag.unique_id)) == tag.unique_id
+
+
+async def test_a_helper_made_again_under_a_disabled_ones_id_is_named_disabled(
+    hass: HomeAssistant,
+    tools: HelperConfigTools,
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Core gives it the removed entry's ``disabled_by`` back, so it gets no state;
+    the reply said only that it was created."""
+    boolean = {"helper_type": "input_boolean", "name": "Again"}
+    made = await tools.ha_config_set_helper(**boolean)
+    er.async_get(hass).async_update_entity(
+        made["entity_id"], disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await component_core_client.run_ws_command(
+        {"type": "input_boolean/delete", "input_boolean_id": made["data"]["id"]}
+    )
+
+    again = await tools.ha_config_set_helper(**boolean)
+
+    assert hass.states.get(again["entity_id"]) is None
+    disabled = frontend_strings(Path(hass_frontend.where()), "en")[
+        "ui.dialogs.entity_registry.editor.entity_disabled"
+    ]
+    assert again["warnings"] == [f"input_boolean.again: {disabled}"]
 
 
 async def test_core_decides_which_helper_needs_a_name(
