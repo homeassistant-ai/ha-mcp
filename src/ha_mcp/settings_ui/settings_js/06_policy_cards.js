@@ -390,10 +390,10 @@ function renderPolicyCard(toolName, rule) {
     // An approving rule never raises an approval, so it has nothing to
     // remember; the stored value is kept but not offered.
     '<div class="policy-rule-lifetime"' + (allowList ? ' style="display:none"' : '') + '>' +
-      '<label>' + escapeHtml(t('policies.card.remember_for', {}, 'Remember approval for:')) +
+      '<label><span>' + escapeHtml(t('policies.card.remember_for', {}, 'Remember approval for:')) + '</span>' +
         '<input type="number" name="policy:remember-minutes" min="0" max="1440" class="policy-remember-minutes" ' +
           'value="' + (rule.remember_minutes || 0) + '">' +
-        escapeHtml(t('policies.card.minutes_single', {}, 'minutes (0 = single-shot)')) +
+        '<span>' + escapeHtml(t('policies.card.minutes_single', {}, 'minutes (0 = single-shot)')) + '</span>' +
       '</label>' +
     '</div>' +
     '<span class="policy-save-status" style="font-size:0.78rem;color:var(--text-secondary)"></span>';
