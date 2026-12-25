@@ -20,6 +20,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 
+from custom_components.ha_mcp_tools.page_host import HostedPage
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.visibility import resolver
@@ -527,6 +528,32 @@ async def test_describe_makes_the_new_card_without_an_entity_the_server_hides(
     described = await describe_mod.describe_card_response(component_core_client, "tile")
 
     assert described["new_card"] == {"type": "tile", "entity": "light.desk"}
+
+
+def test_a_card_that_answers_after_the_wait_keeps_the_page_that_loaded_it(
+    definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a slow board a card's first description outlasts the wait. Making
+    the page again for the next call meets the same wait every time."""
+    definitions.card_types()
+    loaded: list[str] = []
+    load = HostedPage.load
+
+    def counted(page: HostedPage, script: str) -> None:
+        loaded.append(script)
+        load(page, script)
+
+    monkeypatch.setattr(HostedPage, "load", counted)
+    with monkeypatch.context() as slow:
+        slow.setattr(HostedPage, "settle", lambda page, seconds=0.0: None)
+        with pytest.raises(TimeoutError):
+            definitions.describe("clock")
+
+    described = definitions.describe("clock")
+
+    assert described is not None
+    assert described["type"] == "clock"
+    assert loaded == []
 
 
 async def test_describe_unknown_card_type_lists_the_real_ones(

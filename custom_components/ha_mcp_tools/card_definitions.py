@@ -52,7 +52,9 @@ _EDITOR = "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts"
 # the engine collects that at one and a half times what is in use.
 _EDITORS_MEMORY = 256 * 1024 * 1024
 _EDITORS_JS = r"""
-var __classOf = null, __stub = null;
+// __asked counts the questions: an answer that comes after the next question
+// was asked (the page is kept when one runs out of time) is dropped.
+var __classOf = null, __stub = null, __asked = 0;
 function __loadCards(p) {
   // The card lookup: of what its module exports, the one that answers a card
   // type with a promise.
@@ -73,6 +75,7 @@ function __loadCards(p) {
 // A new card's config, as the card picker makes one from the entities and
 // areas there are, and what the card threw when it could not make one.
 function __stubOf(p) {
+  var mine = ++__asked;
   __stub = null;
   __classOf(p.type).then(function (card) {
     var made = {}, failed = null, hass = __hassFor(p, __shown);
@@ -80,10 +83,12 @@ function __stubOf(p) {
       if (card.getStubConfig) made = card.getStubConfig(hass, Object.keys(hass.states), []);
     } catch (e) { failed = e; made = {}; }
     return Promise.resolve(made).then(null, function (e) { failed = e; return {}; }).then(function (stub) {
-      __stub = { config: Object.assign({ type: p.type }, stub),
+      if (mine === __asked) __stub = { config: Object.assign({ type: p.type }, stub),
         failed: failed ? String(failed && failed.message || failed) : null };
     });
-  }, function (error) { __stub = { unknown: String(error && error.message || error) }; });
+  }, function (error) {
+    if (mine === __asked) __stub = { unknown: String(error && error.message || error) };
+  });
 }
 function __stubbed() { return __stub; }
 // The keys the card's editor takes: its own check of a config reads each one,
@@ -91,6 +96,7 @@ function __stubbed() { return __stub; }
 // does not take the config, which stops the check part-way.
 var __taken = null;
 function __takenOf(p) {
+  var mine = ++__asked;
   __taken = null;
   __classOf(p.type).then(function (card) {
     var keys = [];
@@ -112,8 +118,10 @@ function __takenOf(p) {
     });
     return Promise.resolve(card.getConfigForm && card.getConfigForm()).then(checked);
   }).then(function (keys) {
-    __taken = { keys: keys && keys.length ? keys : null };
-  }, function (e) { __taken = { keys: null, failed: String(e && e.message || e) }; });
+    if (mine === __asked) __taken = { keys: keys && keys.length ? keys : null };
+  }, function (e) {
+    if (mine === __asked) __taken = { keys: null, failed: String(e && e.message || e) };
+  });
 }
 function __takenRead() { return __taken; }
 // The forms the editor shows; a form inside another one is that form's own.
@@ -235,8 +243,8 @@ class _CardEditors(HostedPage):
         self.call("__stubOf", asked)
         self.settle()
         stub = self.call("__stubbed")
-        if stub is None:
-            raise ValueError(f"the frontend did not answer for the {card_type} card")
+        if stub is None:  # still loading: the page is kept for the next call
+            raise TimeoutError(f"the {card_type} card did not answer in time")
         if "unknown" in stub:
             return None
         config: dict[str, Any] = stub["config"]
@@ -244,7 +252,7 @@ class _CardEditors(HostedPage):
         self.settle()
         checked = self.call("__takenRead")
         if checked is None:
-            raise ValueError(f"the {card_type} card's editor did not answer")
+            raise TimeoutError(f"the {card_type} card's editor did not answer in time")
         taken = checked["keys"]
         self.show(
             "hui-card-element-editor",
