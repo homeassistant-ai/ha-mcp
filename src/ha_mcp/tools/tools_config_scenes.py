@@ -66,7 +66,7 @@ from .helpers import (
     validate_identifier_not_empty,
 )
 from .reference_validator import validate_config_references as ref_check
-from .scene_capture import merge_captures, read_captures
+from .scene_capture import merge_captures, read_captures, report_devices
 from .scene_checks import (
     category_problems,
     entity_form_create_problems,
@@ -330,8 +330,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     ErrorCode.SERVICE_CALL_FAILED,
                     "Scene modified since last read (conflict)",
                     suggestions=[
-                        "Retry with the fresh config_hash returned in this error's context",
-                        "Or call ha_config_get_scene() again to fetch a new hash",
+                        "Read the scene again with ha_config_get_scene(scene_id=...)",
+                        "Re-apply your change to that config and pass its config_hash",
                     ],
                     context={
                         "action": action,
@@ -1034,12 +1034,11 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         result, resolved_id, activate = await self._upsert_and_reload(
             config_dict, scene_id, resolved_id, activate
         )
-        if by_device:
-            result["captured_devices"] = by_device
-
         await self._finish_scene_write(
             result, resolved_id, wait, effective_category, activate
         )
+        report_devices(result, by_device)
+
         if id_unchecked:
             result.setdefault("warnings", []).append(
                 component_unusable_warning(

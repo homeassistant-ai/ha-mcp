@@ -145,10 +145,6 @@ def _raise_incompatible(errors: list[Any], context: dict[str, Any]) -> NoReturn:
             ErrorCode.VALIDATION_FAILED,
             "Blueprint failed validation: " + "; ".join(str(e) for e in errors),
             context={**context, "validation_errors": errors},
-            suggestions=[
-                "The blueprint is not compatible with this Home Assistant installation",
-                "Update Home Assistant to satisfy the blueprint's minimum version requirement",
-            ],
         )
     )
 
@@ -388,12 +384,12 @@ def _assert_importable(
                 },
                 suggestions=[
                     (
-                        'Call ha_manage_blueprints(action="import", overwrite=True) to update '
-                        "the installed blueprint"
+                        f'Call ha_manage_blueprints(action="import", url={url!r}, '
+                        "overwrite=True) to update the installed blueprint"
                     ),
                     (
-                        'Use ha_manage_blueprints(action="get") to inspect the currently '
-                        "installed version"
+                        f'Use ha_manage_blueprints(action="get", domain={domain!r}, '
+                        f"path={suggested_filename!r}) to inspect the installed one"
                     ),
                 ],
             )

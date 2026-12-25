@@ -603,15 +603,10 @@ class CoreLogSourcesMixin:
             "window_lines": window.fetch_lines,
             "order": order,
             "note": (
-                "Returned the most recent log records matching filters, from a "
-                "bounded window of the log. 'offset' is either an integer count "
-                "back from the newest entry (raw lines on container/pip "
-                "installs, journald entries on Supervisor-backed ones) or the "
-                "opaque 'next_offset' token a previous page returned; filters "
-                "apply within each fetched window, so 'total_lines' counts the "
-                "lines of matching records in this window only. 'order' "
-                "controls display direction; a record's lines always stay in "
-                "their original order."
+                "Most recent matching records from a bounded window of the log. "
+                "Filters apply within that window, so 'total_lines' counts only "
+                "its matches. Page back with 'next_offset', or an integer "
+                "'offset' counted from the newest entry."
             ),
         }
         warnings = _raw_error_log_warnings(
@@ -784,10 +779,7 @@ class CoreLogSourcesMixin:
             exception_to_structured_error(
                 e,
                 context={"source": "error_log"},
-                suggestions=[
-                    "Check Home Assistant connection",
-                    "The error log may be empty if no errors have occurred",
-                ],
+                suggestions=["Check Home Assistant connection"],
             )
             raise  # unreachable: exception_to_structured_error always raises
 
@@ -827,7 +819,6 @@ class CoreLogSourcesMixin:
                     refusal,
                     suggestions=[
                         "Verify the 'logger' integration is enabled in Home Assistant",
-                        "Check Home Assistant WebSocket connection",
                     ],
                 )
 

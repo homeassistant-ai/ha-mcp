@@ -474,8 +474,8 @@ async def _handle_set_config_subentry(
         "subentry_type",
         suggestions=[
             (
-                "Use ha_get_integration(entry_id=..., include_subentries=True) to "
-                "see the entry's subentries and their types."
+                "ha_get_integration(entry_id=...) shows the entry's "
+                "supported_subentry_types; include_subentries=True lists its subentries."
             ),
         ],
         context=context,

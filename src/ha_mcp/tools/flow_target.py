@@ -17,7 +17,8 @@ class FlowTarget:
     flow, the entry's domain for the entry's flows and the issue's domain for
     a Repairs fix flow. A subentry flow reconfigures ``subentry_id`` when one
     is given and creates a subentry otherwise. ``title`` is the entry's title,
-    for a finished options flow's response."""
+    for a finished options flow's response. ``entry_domain`` is the entry's own
+    domain when the caller named another one (a helper type)."""
 
     kind: FlowKind
     domain: str | None = None
@@ -26,6 +27,7 @@ class FlowTarget:
     subentry_id: str | None = None
     issue_id: str | None = None
     title: str | None = None
+    entry_domain: str | None = None
 
     @property
     def edits_existing(self) -> bool:

@@ -118,7 +118,7 @@ async def refuse_reading_hidden_definitions(
             ErrorCode.SERVICE_CALL_FAILED,
             None,
             suggestions=[
-                'Look for the error in ha_get_logs(source="system")',
+                'ha_get_logs(source="system") may show the error',
                 _LOAD_ERROR_SUGGESTIONS[1],
             ],
         )

@@ -669,7 +669,6 @@ async def _request_viewport_image(
                                 "Verify the dashboard path exists",
                                 "If the engine landed on the login page, its "
                                 + f"access token is missing or invalid — {TOKEN_HINT}",
-                                "Increase wait_ms for heavy chart cards",
                             ],
                         )
                     )
@@ -709,9 +708,9 @@ async def _request_viewport_image(
                     context={**request_context, "engine_url": engine_url},
                     suggestions=[
                         "Ensure the screenshot engine app or sidecar is installed and running",
-                        "If it is running, its access token is likely "
+                        "If it is running, its access token may be "
                         + f"missing or invalid — {TOKEN_HINT}",
-                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL for Docker/Container deployments",
+                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL, if it is set",
                     ],
                 )
             )

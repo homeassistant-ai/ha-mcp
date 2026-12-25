@@ -16,6 +16,7 @@ import probatio
 import pytest
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryDisabler,
     ConfigFlow,
     ConfigSubentryFlow,
     SubentryFlowResult,
@@ -568,6 +569,42 @@ async def test_an_options_flow_is_not_opened_or_answered_as_another_type(
             )
 
     assert _options(hass, entry_id)["state"] == "{{ 1 }}"
+
+
+async def test_a_helper_edit_by_another_types_entry_points_at_that_types_list(
+    component_tools: HelperConfigTools,
+) -> None:
+    """Core only says the entry was not found; the hint beside it says which
+    integration the entry is of and names the list to read."""
+    entry_id = await _template_sensor(component_tools)
+
+    body = await rejected_call_body(
+        component_tools.ha_config_set_helper(
+            helper_type="min_max", helper_id=entry_id, config={}
+        )
+    )
+
+    assert f"Config entry 'min_max:{entry_id}' not found" in body["error"]["message"]
+    [hint] = [s for s in body["error"]["suggestions"] if entry_id in s]
+    assert "template" in hint
+    assert "ha_get_integration(domain='min_max')" in hint
+
+
+async def test_a_refused_edit_of_the_named_types_own_entry_names_no_other_integration(
+    hass: HomeAssistant, component_tools: HelperConfigTools
+) -> None:
+    """Core refuses a disabled entry's options too. The entry is of the type the
+    call names, so nothing points the caller at another integration."""
+    entry_id = await _template_sensor(component_tools)
+    await hass.config_entries.async_set_disabled_by(entry_id, ConfigEntryDisabler.USER)
+
+    body = await rejected_call_body(
+        component_tools.ha_config_set_helper(
+            helper_type="template", helper_id=entry_id, config={}
+        )
+    )
+
+    assert not any("ha_get_integration" in s for s in body["error"]["suggestions"])
 
 
 async def test_a_helper_is_not_removed_as_another_helper_type(

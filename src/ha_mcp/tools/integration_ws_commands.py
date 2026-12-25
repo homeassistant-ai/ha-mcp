@@ -547,8 +547,8 @@ async def send_integration_command(
             read=command in WS_READS,
             context=context,
             hint=(
-                "A command that answers once its work is done needs a longer "
-                "wait: pass timeout=<seconds> (ws_timeout in ha_set_integration)"
+                "A command that answers only once its work is done may need a longer "
+                "timeout=<seconds> on a later call (ws_timeout in ha_set_integration)"
             ),
         )
 

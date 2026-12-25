@@ -590,8 +590,7 @@ class IntegrationTools:
             exception_to_structured_error(
                 e,
                 suggestions=[
-                    "Verify Home Assistant connection is working",
-                    "Check that the API is accessible",
+                    "Check the Home Assistant connection",
                     "Ensure your token has sufficient permissions",
                 ],
             )
@@ -1658,7 +1657,6 @@ class IntegrationTools:
                 suggestions=[
                     "Check Home Assistant connection",
                     "Verify target exists using ha_search()",
-                    "Ensure helper is not used by automations or scripts",
                 ],
             )
             return None  # unreachable: exception_to_structured_error raises

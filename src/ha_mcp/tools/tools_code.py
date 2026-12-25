@@ -1218,7 +1218,7 @@ def _apply_custom_tool_save_as(
                 "saving a new one.",
                 suggestions=[
                     "Use list_saved=True to see existing saved tools",
-                    "Use code='delete_saved_tool(\"<name>\")' to remove one",
+                    "Remove with code='delete_saved_tool(\"<name>\")' + justification",
                 ],
             )
         )

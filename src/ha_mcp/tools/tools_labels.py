@@ -414,28 +414,13 @@ class LabelTools:
     async def _apply_label_to_requested_areas(
         self,
         parsed_areas: list[str] | None,
-        resolved_id: str | None,
+        resolved_id: str,
     ) -> list[str] | None:
         """Return assigned area IDs, or None when the caller omitted ``areas``."""
         if parsed_areas is None:
             return None
         if not parsed_areas:
             return []
-        if not resolved_id:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    "Label write succeeded without a resolved label_id; "
-                    "area assignment was not applied.",
-                    context={"areas": parsed_areas},
-                    suggestions=[
-                        (
-                            "Retry ha_config_get_label() to confirm the label, "
-                            "then assign with ha_set_area_or_floor(kind='area')."
-                        ),
-                    ],
-                )
-            )
         return await self._add_label_to_areas(resolved_id, parsed_areas)
 
     async def _prepare_label_write(
@@ -504,7 +489,8 @@ class LabelTools:
         parsed_areas: list[str] | None,
     ) -> dict[str, Any]:
         action_past = "created" if action == "create" else "updated"
-        resolved_id = label_data.get("label_id") or label_id
+        # Core's create and update both answer with the label's row.
+        resolved_id: str = label_data["label_id"]
         assigned_areas = await self._apply_label_to_requested_areas(
             parsed_areas, resolved_id
         )
@@ -621,7 +607,6 @@ class LabelTools:
                 context={"label_id": label_id},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                 ],
             )
             return None  # unreachable: exception_to_structured_error raises

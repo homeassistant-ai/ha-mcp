@@ -183,8 +183,8 @@ async def call_llm_tool(
             read=False,
             context=context,
             hint=(
-                "A tool that answers once its work is done needs a longer "
-                "wait: pass timeout=<seconds>"
+                "A tool that answers only once its work is done may need a longer "
+                "timeout=<seconds> on a later call"
             ),
         )
     return _answer(answer, api, tool, context)

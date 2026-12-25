@@ -41,7 +41,7 @@ def _coerce_limit(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 f"{param_name} must be at least 1, got {effective}",
                 suggestions=[
-                    f"Provide {param_name} as an integer (e.g., {suggestion_example})"
+                    f"Pass {param_name} of 1 or more (e.g., {suggestion_example})"
                 ],
             )
         )
@@ -178,6 +178,6 @@ def _addon_auth_error_suggestions() -> list[str]:
     return [
         (
             "Reading logs needs an admin user's token: check that the Long-Lived Access "
-            "Token belongs to an admin (Settings → Profile → Long-Lived Access Tokens)"
+            "Token belongs to an admin (the Security page of that user's profile)"
         ),
     ]

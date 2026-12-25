@@ -104,6 +104,9 @@ async def test_set_automation_whose_entity_never_appears_lists_it_without_a_stat
 
     assert result["success"] is True
     assert result["no_state_yet"] == ["automation.test_auto"], result
+    # The hint adds the next step: which entity to read, and with which tool.
+    assert "automation.test_auto" in result["hint"], result
+    assert "ha_get_state" in result["hint"]
 
 
 @WAITS

@@ -144,7 +144,7 @@ class UtilityTools:
                     "  • Reverse proxy security rules (Apache, Nginx, Traefik)",
                     "  • Rate limiting from multiple simultaneous requests",
                     *(template_hints if template is not None else []),
-                    "Use ha_report_issue to check Home Assistant logs for details",
+                    "Use ha_get_logs to check Home Assistant logs for details",
                 ] + suggestions
 
             context: dict[str, Any]

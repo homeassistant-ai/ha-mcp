@@ -752,7 +752,7 @@ class TestCollidingIds:
         await hass.async_block_till_done()
 
         assert "registry unavailable" in body["error"]["message"]
-        assert "Nothing was started" in " ".join(body["error"]["suggestions"])
+        assert "before anything was sent" in " ".join(body["error"]["suggestions"])
         assert fired == []
 
     async def test_an_unanswered_lookup_runs_nothing(
@@ -771,7 +771,7 @@ class TestCollidingIds:
             )
         await hass.async_block_till_done()
 
-        assert "Nothing was started" in " ".join(body["error"]["suggestions"])
+        assert "before anything was sent" in " ".join(body["error"]["suggestions"])
         assert fired == []
 
     async def test_a_key_the_registry_cannot_look_up_is_removed_unverified(

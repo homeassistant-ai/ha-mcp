@@ -441,7 +441,7 @@ class TraceTools:
                 context={"entity_id": entity_id},
                 suggestions=[
                     "Verify the automation/script entity_id exists",
-                    "Check if traces are available (automation must have run recently)",
+                    "It may not have run, or its traces may no longer be stored",
                     "Ensure Home Assistant connection is working",
                 ],
             )

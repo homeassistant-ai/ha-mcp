@@ -231,7 +231,6 @@ class HelperConfigTools:
                 context={"helper_type": helper_type},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                 ],
             )
             return (

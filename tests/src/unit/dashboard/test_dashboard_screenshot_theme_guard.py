@@ -522,7 +522,7 @@ class TestRestoreThroughTheTool:
         serve_puppet(monkeypatch, supervisor, engine.credential)
         guard = ThemeGuard.for_capture(engine.credential, None)
         report = await render_report(hass, guard, engine)
-        assert "Profile > General" not in report
+        assert "profile page" not in report
 
         result = await ThemesTools(core_client).ha_manage_theme(
             action="set_engine_theme",
@@ -677,7 +677,7 @@ class TestRemedy:
 
         assert "cannot confirm which account" in report
         assert "ha_manage_theme" not in report
-        assert "Profile > General" in report
+        assert "profile page" in report
 
     async def test_an_unproven_account_wins_over_read_only_mode(
         self,
@@ -705,7 +705,7 @@ class TestRemedy:
 
         assert "Read Only Mode is on" in report
         assert "set_engine_theme" not in report
-        assert "Profile > General" in report
+        assert "profile page" in report
 
 
 class TestSessionCleanup:

@@ -31,7 +31,7 @@ def _raise_describe_error(result: dict[str, Any], card_type: str | None) -> NoRe
             create_error_response(
                 ErrorCode.TIMEOUT_OPERATION,
                 "Describing this card took longer than Home Assistant's command budget.",
-                suggestions=["Retry; a loaded index usually answers within a second"],
+                suggestions=["Retry; the card index may still be loading"],
                 context={"action": "describe", "card_type": card_type},
             )
         )

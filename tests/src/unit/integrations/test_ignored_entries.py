@@ -125,8 +125,11 @@ async def test_with_the_component_the_refusal_is_cores(
                 entry_id=entry.entry_id, reconfigure=kind == "reconfigure"
             )
 
-    message = json.loads(str(exc_info.value))["error"]["message"]
-    assert "cannot be configured because it is ignored" in message
+    error = json.loads(str(exc_info.value))["error"]
+    assert "cannot be configured because it is ignored" in error["message"]
+    # No helper type was named, so nothing points at another integration.
+    suggestions = error.get("suggestions", [error.get("suggestion", "")])
+    assert not any("ha_get_integration" in text for text in suggestions)
 
 
 @pytest.mark.usefixtures("flow_domain")

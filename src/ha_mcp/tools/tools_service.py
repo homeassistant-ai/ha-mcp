@@ -560,8 +560,8 @@ class ServiceTools(EventCallMixin):
                     e,
                     read=command_type in WS_READS,
                     context={"ws_command": command_type},
-                    hint="A radio command that answers once its work is done "
-                    "takes ha_manage_radio(timeout=<seconds>)",
+                    hint="A radio command that answers only when its work is done "
+                    "may need ha_manage_radio(timeout=<seconds>)",
                 )
             exception_to_structured_error(
                 e,

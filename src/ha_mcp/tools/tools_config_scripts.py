@@ -811,7 +811,7 @@ class ConfigScriptTools:
                 exc,
                 context={"action": run, "script_id": script_id},
                 suggestions=[
-                    "Nothing was started: the entity registry lookup failed; retry"
+                    "The entity registry lookup failed before anything was sent; retry"
                 ],
             )
             raise  # unreachable: exception_to_structured_error always raises

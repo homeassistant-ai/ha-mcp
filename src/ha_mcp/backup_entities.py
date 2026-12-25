@@ -319,8 +319,8 @@ async def _check_references(client: Any, config: dict[str, Any]) -> None:
             reason="missing_reference",
             suggestions=[
                 (
-                    "Create the area, label or category again, then restore; or "
-                    "set the entity with ha_set_entity instead"
+                    "Create the area or label again under the same name, then "
+                    "restore; or set the entity with ha_set_entity instead"
                 )
             ],
         ) from err

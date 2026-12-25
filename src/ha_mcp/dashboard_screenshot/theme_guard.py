@@ -149,8 +149,8 @@ def _refuses_cleartext(url: str) -> bool:
 
 
 _RESTORE_HINT = (
-    "the engine token's user can re-select their theme under Profile > "
-    "General in the Home Assistant UI"
+    "the engine token's user can re-select their theme with the Theme "
+    "setting on their Home Assistant profile page"
 )
 
 # The engine returns the image as soon as the render settles, but the
@@ -419,8 +419,8 @@ class ThemeGuard:
                 "This was observed with ha-mcp's own Home Assistant "
                 "credential rather than the engine's own token, so ha-mcp "
                 "cannot confirm which account it belongs to and will not act "
-                "on it. Restore it from that account's own session: Profile "
-                "> General in the Home Assistant UI."
+                "on it. Restore it from that account's own session: the "
+                "Theme setting on its Home Assistant profile page."
             )
         elif _read_only_mode():
             from ..read_only import read_only_remedy_hint
@@ -429,7 +429,7 @@ class ThemeGuard:
                 "Server Read Only Mode is on, so ha-mcp will not restore "
                 "it: captures keep running there, but every theme write is "
                 "blocked at call time. Restore it from that account's own "
-                "session, Profile > General in the Home Assistant UI. "
+                "session: the Theme setting on its Home Assistant profile page. "
                 f"{read_only_remedy_hint()}"
             )
         else:

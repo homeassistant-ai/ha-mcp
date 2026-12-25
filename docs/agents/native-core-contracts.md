@@ -29,7 +29,12 @@ Route an error on its code, HTTP status or exception type, never on its
 wording. Core, the Supervisor and the frontend reword messages between
 releases, and a branch on the wording then stops firing without failing
 anything. Pass the native code and message through to the caller, and add
-suggestions on top of them.
+suggestions on top of them only where the caller could not tell what to do
+next from Home Assistant's message alone (in `suggestions` on an error, `hint`
+beside a result field, where it starts with `HA-MCP hint:`). A suggestion is
+short and gives the next step or a possible cause. It does not repeat what the
+result already says, and it never states a cause the code did not read: it
+says what may have happened.
 
 Where the sender gives one code to several causes and nothing else tells them
 apart, the wording test goes in `error_wording.py` (one in `src/ha_mcp`, one in

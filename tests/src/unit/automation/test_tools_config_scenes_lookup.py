@@ -802,7 +802,7 @@ class TestStorageKeyPrecedence:
         )
 
         assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
-        assert any("'scene.key_a'" in s for s in body["error"]["suggestions"])
+        assert "'scene.key_a'" in body["error"]["suggestion"]
         assert [s["id"] for s in await stored_scenes(hass)] == ["key_b"]
 
     @pytest.mark.parametrize("mode", ["config", "hashed", "transform"])

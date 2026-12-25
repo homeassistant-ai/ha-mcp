@@ -158,7 +158,7 @@ async def _execute_create_simple_helper(
         )
         warnings.append(f"{helper_type} created, but {reason}{not_applied}.")
 
-    # What the wait found of the entity: no_state_yet, disabled_by.
+    # What the wait found of the entity: no_state_yet, disabled_by, hint.
     checked: dict[str, Any] = {}
     # Tags live in their own tag registry and never appear in /api/states/<entity_id> —
     # polling there always 404s for the full timeout (~10s per tag), burning CI time.

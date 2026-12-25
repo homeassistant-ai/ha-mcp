@@ -327,7 +327,7 @@ class EnergyTools:
                 context={"mode": "set"},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Re-read prefs and retry with a fresh config_hash",
+                    "Re-read prefs before retrying: the save may already have applied",
                 ],
             )
             return None  # unreachable: exception_to_structured_error always raises

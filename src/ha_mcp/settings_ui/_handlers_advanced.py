@@ -484,7 +484,7 @@ async def _save_advanced_addon(
                         + "the App (add-on) logs for the underlying failure.",
                         "Report this at "
                         + "https://github.com/homeassistant-ai/ha-mcp/issues "
-                        + "if it persists. This indicates an internal bug.",
+                        + "if it persists. This may be an internal bug.",
                     ],
                 ),
                 status_code=500,

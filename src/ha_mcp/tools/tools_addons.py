@@ -373,7 +373,7 @@ def _raise_ws_handshake_failure(
     """Report an app's refused WebSocket handshake, whichever route carried it."""
     suggestions = [
         "Check that the app (add-on) supports WebSocket on this path",
-        f"Use ha_get_app(slug='{slug}') to inspect available endpoints",
+        f"Use ha_get_app(slug='{slug}') to inspect its ports and options",
     ]
     # 401/403 means auth was rejected, not a path-shape problem.
     if status in (401, 403):
@@ -946,7 +946,7 @@ def _add_http_error_hints(
                     )
                 else:
                     result["suggestion"] = (
-                        "This app (add-on) is blocking direct connections (likely Nginx IP restriction). "
+                        "This app (add-on) may be restricting connections (for example an Nginx IP restriction). "
                         "Try using the 'port' parameter to connect to the app's direct access port "
                         "(see addon_config.ports above) with 'leave_front_door_open' enabled. "
                         "Example: ha_manage_app(slug='...', path='...', port=<direct_port>). "

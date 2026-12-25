@@ -96,8 +96,8 @@ class ThemesTools:
                         ),
                         (
                             "Restore the theme from that account's own "
-                            + "session: Profile > General in the Home "
-                            + "Assistant UI."
+                            + "session: the Theme setting on its Home "
+                            + "Assistant profile page."
                         ),
                     ],
                 )
@@ -110,12 +110,6 @@ class ThemesTools:
                     "No screenshot-engine credential is discoverable in this "
                     "deployment, so the engine account's theme cannot be read "
                     "or written.",
-                    suggestions=[
-                        (
-                            "This action only applies where a screenshot engine "
-                            "is configured."
-                        ),
-                    ],
                 )
             )
         return guard.credential
@@ -172,7 +166,7 @@ class ThemesTools:
                     },
                     suggestions=[
                         (
-                            "Something else changed the theme since the "
+                            "The theme may have changed since the "
                             + "warning was emitted -- confirm the intended "
                             + "value before retrying."
                         ),

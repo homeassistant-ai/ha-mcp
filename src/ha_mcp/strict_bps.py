@@ -327,12 +327,12 @@ def _raise_bps_ack_required_error(name: str) -> NoReturn:
                 ),
                 (
                     f"If your client then rejects the retry with a schema-validation "
-                    f"error such as 'must NOT have additional properties', it is "
+                    f"error such as 'must NOT have additional properties', it may be "
                     f"validating against a stale cached tool schema from an older "
                     f"server version that lacks {STRICT_BPS_KEY_PARAM}. Ask the user "
                     f"to fully reload the client application (VS Code: run "
                     f"'Developer: Reload Window' — restarting the MCP server or "
-                    f"resetting cached tools is not enough), then retry."
+                    f"resetting cached tools may not be enough), then retry."
                 ),
             ],
             context={"tool_name": name, "strict_mandatory_bps": True},

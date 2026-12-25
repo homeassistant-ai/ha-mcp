@@ -180,3 +180,14 @@ def merge_captures(
         if entity_id not in entities and entity_id in picked:
             metadata[entity_id] = {"entity_only": True}
         entities[entity_id] = state
+
+
+def report_devices(result: dict[str, Any], by_device: dict[str, list[str]]) -> None:
+    """Add what each captured device gave to ``result``, with a hint for the
+    devices that gave nothing, after any hint the result already has."""
+    if not by_device:
+        return
+    result["captured_devices"] = by_device
+    if empty := [device for device, got in by_device.items() if not got]:
+        hint = f"HA-MCP hint: {', '.join(empty)} may have no entity the scene editor saves."
+        result["hint"] = " ".join(filter(None, [result.get("hint"), hint]))

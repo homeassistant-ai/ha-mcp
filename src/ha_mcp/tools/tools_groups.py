@@ -87,7 +87,7 @@ class GroupTools:
             if refusal.code == "not_found":
                 # Core's call_service answers not_found only for an unknown service.
                 code = ErrorCode.SERVICE_NOT_FOUND
-                suggestions = ["The group integration is not loaded in Home Assistant"]
+                suggestions = ["The group integration may not be loaded"]
             elif refusal.code == "invalid_format" and object_id.startswith("group."):
                 # Core's slug hint ("try group_x") names a different group.
                 suggestions = [

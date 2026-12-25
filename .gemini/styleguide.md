@@ -397,7 +397,7 @@ This project follows [context engineering](https://www.anthropic.com/engineering
 3. **Progressive disclosure (flag if violated):**
    - Tool descriptions should be concise, NOT embed full documentation
    - Hint at documentation tools for complex schemas
-   - Error responses should guide next steps (include `suggestions` array)
+   - Error responses guide next steps where Home Assistant's own message does not (a `suggestions` array; [when and how](../docs/agents/native-core-contracts.md#decide-on-the-code-not-the-wording))
    - Return essential data only - let users request details via follow-up tools
 
 4. **When tool-side logic IS valuable:**
