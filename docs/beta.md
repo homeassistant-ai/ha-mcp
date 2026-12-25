@@ -207,11 +207,10 @@ authenticated dashboard and ha-mcp reports a screenshot failure.
 Puppet dispatches Home Assistant's `settheme` event on cold renders. Home
 Assistant saves the theme on the frontend profile of the user whose token the
 engine runs with, and syncs it to that user's real web and mobile sessions. This
-flips that user's whole UI on every screenshot (#1909). Upstream stopped the
-dispatch for renders that request no theme
-(balloob/home-assistant-addons#89), but by its own title only for that case,
-and it is unreleased as of Puppet 2.6.0. So on current releases every render
-writes.
+flips that user's whole UI (#1909). Since Puppet 2.6.1 a screenshot that
+requests neither a theme nor dark mode no longer writes
+(balloob/home-assistant-addons#89); one that requests either still does, and
+an older Puppet writes on every render.
 
 The screenshot and dashboard-get tools **detect** this and report it, but
 never write: they read the engine account's saved theme before and after the

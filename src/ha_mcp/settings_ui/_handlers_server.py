@@ -174,7 +174,7 @@ async def _restart_embedded(server: HomeAssistantSmartMCPServer) -> JSONResponse
                 ErrorCode.CONNECTION_FAILED,
                 "Could not look up the in-process server's config entry: "
                 f"{extract_tool_error_message(str(exc))}",
-                suggestions=["Retry once Home Assistant is responsive"],
+                suggestions=["Retry; Home Assistant may be unreachable or busy"],
             ),
             status_code=409,
         )
@@ -592,7 +592,7 @@ async def _save_feature_flags_addon(
                         + "the App (add-on) logs for the underlying failure.",
                         "Report this at "
                         + "https://github.com/homeassistant-ai/ha-mcp/issues "
-                        + "if it persists. This indicates an internal bug.",
+                        + "if it persists. This may be an internal bug.",
                     ],
                 ),
                 status_code=500,

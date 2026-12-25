@@ -100,6 +100,19 @@ class _ComponentRoute:
         # A reauth flow is a config flow Core opened; the command knows it so.
         return "config" if self._target.kind == "reauth" else self._target.kind
 
+    def _other_domain(self, action: str) -> list[str]:
+        """The hint for a refused start on an entry of another integration than
+        the one the caller named: Core refuses it at the first call for it."""
+        target = self._target
+        if action != "start" or not target.entry_domain:
+            return []
+        hint = (
+            f"HA-MCP hint: {target.entry_id} is a {target.entry_domain} entry. "
+            f"List the {target.domain} entries with "
+            f"ha_get_integration(domain='{target.domain}')."
+        )
+        return [hint]
+
     async def _call(self, action: str, **params: Any) -> dict[str, Any]:
         """One ``flow_step`` command. Sent directly rather than through
         ``ask_component``, which answers ``None`` for a command it could not
@@ -132,7 +145,9 @@ class _ComponentRoute:
             message = error.get("error_text") or error.get("error") or str(error)
             # The command names the flow only while Core still holds it.
             open_id = flow_id if result.get("flow") else None
-            raise_flow_refusal(str(message), error, open_id)
+            raise_flow_refusal(
+                str(message), error, open_id, suggestions=self._other_domain(action)
+            )
         return result
 
     async def _write(self, action: str, **params: Any) -> FlowOutcome:
@@ -511,11 +526,13 @@ async def options_target(
     tool refuses an entry of another domain at the first call for it; without
     the component, such an entry is refused here."""
     entry = await _entry(client, entry_id, "change the options of", expected_domain)
+    own = _text(entry.get("domain"))
     return FlowTarget(
         "options",
-        expected_domain or _text(entry.get("domain")),
+        expected_domain or own,
         entry_id,
         title=_text(entry.get("title")),
+        entry_domain=own if expected_domain and own != expected_domain else None,
     )
 
 

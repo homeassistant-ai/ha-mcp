@@ -184,6 +184,7 @@ async def test_unqueryable_script_is_saved_with_a_warning(
     assert result["success"] is True
     assert result["no_state_yet"] == [f"script.{KEY}"]
     assert result["disabled_by"] == "user"
+    assert "hint" not in result
     assert (await stored_scripts(hass))[KEY]["sequence"] == NEW_SEQUENCE
 
 
@@ -752,7 +753,7 @@ class TestCollidingIds:
         await hass.async_block_till_done()
 
         assert "registry unavailable" in body["error"]["message"]
-        assert "Nothing was started" in " ".join(body["error"]["suggestions"])
+        assert "before anything was sent" in " ".join(body["error"]["suggestions"])
         assert fired == []
 
     async def test_an_unanswered_lookup_runs_nothing(
@@ -771,7 +772,7 @@ class TestCollidingIds:
             )
         await hass.async_block_till_done()
 
-        assert "Nothing was started" in " ".join(body["error"]["suggestions"])
+        assert "before anything was sent" in " ".join(body["error"]["suggestions"])
         assert fired == []
 
     async def test_a_key_the_registry_cannot_look_up_is_removed_unverified(

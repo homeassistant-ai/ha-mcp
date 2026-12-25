@@ -14,6 +14,7 @@ from .core_refusals import raise_core_refusal
 from .helper_flows import helper_flow_types, listed_helper_flows
 from .helpers import get_entity_state_or_none, raise_tool_error
 from .no_component import no_component_only
+from .zone_home import HOME_ZONE
 
 YAML_HELPER_REMOVAL = (
     "YAML-configured helpers must be removed by editing the configuration file."
@@ -135,9 +136,10 @@ def raise_unregistered_entity_error(
                     "Change or remove it where it is defined, e.g. in its YAML "
                     "file, and reload that integration."
                 ),
-                (
-                    "Entities Home Assistant builds from its core "
-                    "configuration, such as zone.home, cannot be changed here."
+                *(
+                    [f"ha_set_zone(zone_id='{HOME_ZONE}') with new values edits it."]
+                    if entity_id == HOME_ZONE
+                    else []
                 ),
             ],
         )

@@ -485,7 +485,7 @@ class UpdateTools:
                     self._client,
                     row["entity_id"],
                     now["state"],
-                    "Its integration is not loaded: check it under Settings > "
+                    "Its integration may not be loaded: check it under Settings > "
                     "Devices & services"
                     if now.get("restored")
                     else "Check its device and its integration under "
@@ -540,7 +540,12 @@ class UpdateTools:
             try:
                 await self._send_update_call(action, {}, {})
             except HomeAssistantCommandError as refusal:
-                raise_core_refusal(f"update.{action}", refusal)
+                named = "entity_ids or groups" if action == "install" else "entity_ids"
+                hint = [f"HA-MCP hint: pass {named}."]
+                unnamed = refusal.code == "invalid_format"
+                raise_core_refusal(
+                    f"update.{action}", refusal, suggestions=hint if unnamed else None
+                )
         warnings: list[str] = []
         results: list[dict[str, Any]] = []
         by_button: set[str] = set()
@@ -583,8 +588,8 @@ class UpdateTools:
             unconfirmed := _unconfirmed_installs(call_results, targets)
         ):
             response["note"] = (
-                "Confirm with ha_manage_updates(action='get') that "
-                "installed_version reaches the version asked for: "
+                "Check with ha_manage_updates(action='get') that "
+                "installed_version reached the version asked for: "
                 f"{', '.join(unconfirmed)}."
             )
         if warnings:

@@ -542,6 +542,6 @@ async def _wrap_with_timezone(
         "metadata": {
             "home_assistant_timezone": ha_timezone,
             "timestamp_format": f"ISO 8601 ({ha_timezone})",
-            "note": f"Per-record timestamp fields (last_changed, last_updated, last_reported, when, last_triggered) have been converted to {ha_timezone} local time. Query-window boundary fields (period, start_time, end_time) remain in UTC.",
+            "note": f"Per-record timestamp fields (last_changed, last_updated, last_reported, when, last_triggered) are in {ha_timezone} local time where they parsed. Query-window fields (period, start_time, end_time) are not converted.",
         },
     }

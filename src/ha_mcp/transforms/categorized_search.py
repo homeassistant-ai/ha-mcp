@@ -412,7 +412,7 @@ def _coerce_proxy_arguments(
                     code=ErrorCode.VALIDATION_INVALID_JSON,
                     message=f"'arguments' is a string but not valid JSON: {e}",
                     suggestions=[
-                        "Pass 'arguments' as an object, not a JSON string.",
+                        "Pass 'arguments' as an object, or as valid JSON.",
                     ],
                     context={"proxy_used": proxy_name, "tool_name": name},
                 )
@@ -465,9 +465,7 @@ def _raise_wrong_category_error(
             create_error_response(
                 code=ErrorCode.VALIDATION_INVALID_PARAMETER,
                 message=f"Tool '{name}' is a {actual_category} tool. Use {correct_proxy} instead of {proxy_name}.",
-                suggestions=[
-                    f"Use '{correct_proxy}' for {actual_category} operations."
-                ],
+                suggestions=[f"Call {correct_proxy} with the same arguments"],
                 context={
                     "tool_name": name,
                     "proxy_used": proxy_name,

@@ -201,10 +201,7 @@ def raise_unverified_replacement(url_path: str, exc: ToolError) -> NoReturn:
             ErrorCode.SERVICE_CALL_FAILED,
             "Cannot verify the current dashboard config before full replacement",
             details=extract_tool_error_message(exc),
-            suggestions=[
-                "Retry the operation",
-                "Read the dashboard with ha_config_get_dashboard first",
-            ],
+            suggestions=["Retry; details names why the read failed"],
             context={
                 "action": "set",
                 "url_path": url_path,

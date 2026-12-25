@@ -869,7 +869,7 @@ class AreaTools:
                 id,
                 "id",
                 suggestions=[
-                    f"Pass a valid {id_key} (use ha_list_floors_areas() to list)",
+                    f"Pass the {id_key} as id (ha_list_floors_areas() lists them)",
                 ],
                 context={"action": "remove", "kind": kind},
             )

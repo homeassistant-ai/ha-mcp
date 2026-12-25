@@ -91,15 +91,17 @@ class TestEnvelope:
         assert "converted" not in result["metadata"]["note"].lower()
         assert "connection refused" in result["warnings"][0]
 
-    async def test_note_names_the_converted_fields_and_utc_windows(
+    async def test_note_names_the_converted_fields_and_the_unconverted_windows(
         self, client: HomeAssistantClient
     ) -> None:
-        """Only per-record fields are converted; window boundaries stay UTC."""
+        """Only per-record fields are converted; a window boundary keeps the
+        offset it was given, so the note does not call it UTC."""
         result = await add_timezone_metadata(client, {"success": True})
 
         note = result["metadata"]["note"]
         assert "last_changed" in note
-        assert "UTC" in note
+        assert "start_time" in note
+        assert "UTC" not in note
 
 
 class TestConversion:

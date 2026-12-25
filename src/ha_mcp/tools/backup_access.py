@@ -43,7 +43,7 @@ def gate_backup_combo(scope: str, action: str) -> None:
             suggestions=[
                 "Valid combinations: "
                 + ", ".join(sorted(f"({s},{a})" for s, a in _VALID_COMBOS)),
-                "scope='snapshot' is for full HA tarball backups (heavy, restart on restore)",
+                "scope='snapshot' is for full HA tarball backups (heavy; a restore may restart HA)",
                 "scope='edits' is for per-entity auto-backups produced by write tools (lightweight)",
                 "scope='settings' exports or imports this server's settings file",
             ],

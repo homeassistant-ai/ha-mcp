@@ -152,7 +152,7 @@ class ErrorCode(StrEnum):
 DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
     ErrorCode.CONNECTION_FAILED: [
         "Check if Home Assistant is running and accessible",
-        "Verify the HOMEASSISTANT_URL environment variable is correct",
+        "If HOMEASSISTANT_URL is set, verify it is correct",
         "Check network connectivity to Home Assistant",
     ],
     ErrorCode.CONNECTION_TIMEOUT: [
@@ -171,9 +171,9 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
         "Check token has not been revoked",
     ],
     ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS: [
-        "The access token does not have sufficient permissions",
-        "Check token permissions in Home Assistant",
-        "Create a new token with required permissions",
+        "The token's user may lack the rights this needs",
+        "Check that user's role in Home Assistant",
+        "Use a token created by an administrator",
     ],
     ErrorCode.ENTITY_NOT_FOUND: [
         "Use ha_search() to find correct entity ID",
@@ -240,7 +240,7 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
     ErrorCode.TIMEOUT_OPERATION: [
         "The operation took too long to complete",
         "Home Assistant may be under heavy load",
-        "Try the operation again",
+        "Check whether it took effect before trying again",
     ],
     ErrorCode.INTERNAL_ERROR: [
         "An internal error occurred",

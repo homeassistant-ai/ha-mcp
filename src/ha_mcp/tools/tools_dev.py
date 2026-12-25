@@ -40,7 +40,7 @@ from ..config_registry import LIVE_FEATURE_FIELDS
 from ..errors import ErrorCode, create_error_response
 from ..policy.editing import PolicyCaller, get_policy, set_policy
 from ..policy.handlers import pending_rows
-from ..policy_status import policies_enabled, policies_live
+from ..policy_status import approval_status, policies_enabled, policies_live
 from ..renamed_tools import current_tool_name
 from ..settings_ui._handlers_advanced import (
     advanced_settings_payload,
@@ -172,9 +172,9 @@ def _require_security_policy_access(operation: str) -> None:
             },
             suggestions=[
                 "Enable 'Dev tools security policy access' in the web "
-                "settings UI (Server Settings tab, Developer section), or set "
-                "HAMCP_DEV_SECURITY_POLICY_ACCESS=true — it takes effect "
-                "without a restart.",
+                "settings UI (Server Settings tab, Developer section; no "
+                "restart needed), or set HAMCP_DEV_SECURITY_POLICY_ACCESS=true "
+                "and restart the server.",
             ],
         )
     )
@@ -196,7 +196,7 @@ _HUMAN_ONLY_SETTINGS: dict[str, tuple[str, str]] = {
     ),
     "custom_instructions": (
         "its text is sent to every connected agent as server instructions.",
-        "Change it in the web settings UI (Server Settings tab, Advanced) or "
+        "Change it in the web settings UI (Server Settings tab) or "
         "via the HAMCP_CUSTOM_INSTRUCTIONS env var.",
     ),
 }
@@ -1045,7 +1045,7 @@ class DevTools:
                         ErrorCode.COMPONENT_NOT_INSTALLED,
                         "Embedded mode detected but no in-process server "
                         "entry was found to reload.",
-                        suggestions=["Reload the ha_mcp_tools integration in HA"],
+                        suggestions=["Check it under Settings > Devices & services"],
                     )
                 )
             schedule_deferred_entry_reload(self._client, entry_id)
@@ -1055,8 +1055,8 @@ class DevTools:
                     "scheduled": True,
                     "mode": "embedded",
                     "note": (
-                        "Config entry reload scheduled; this connection will "
-                        "drop. Reconnect in ~1 minute."
+                        "Config entry reload scheduled; this connection may "
+                        "drop. If it does, reconnect in about a minute."
                     ),
                 },
             }
@@ -1070,8 +1070,8 @@ class DevTools:
                     "scheduled": True,
                     "mode": "addon",
                     "note": (
-                        "Supervisor add-on self-restart scheduled; this "
-                        "connection will drop. Reconnect in ~1 minute."
+                        "App (add-on) self-restart scheduled; this connection "
+                        "may drop. If it does, reconnect in about a minute."
                     ),
                 },
             }
@@ -1101,7 +1101,7 @@ class DevTools:
             "data": {
                 "pending": pending,
                 "count": len(pending),
-                "policies_live": policies_live(self._server),
+                **approval_status(self._server),
             },
         }
 

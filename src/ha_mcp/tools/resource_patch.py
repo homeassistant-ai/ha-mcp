@@ -210,7 +210,7 @@ async def load_inline_resource(client: Any, resource_id: str) -> tuple[str, str]
                 },
                 suggestions=[
                     "Edit the file behind a /local/ URL with ha_write_file instead",
-                    "Marketplace and CDN resources are managed by their source",
+                    "A Marketplace or CDN resource may be managed by its source",
                 ],
             )
         )

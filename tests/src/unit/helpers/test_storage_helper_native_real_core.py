@@ -72,6 +72,7 @@ async def test_a_helper_made_again_under_a_disabled_ones_id_is_named_disabled(
         "ui.dialogs.entity_registry.editor.entity_disabled"
     ]
     assert again["warnings"] == [f"input_boolean.again: {disabled}"]
+    assert "hint" not in again  # the frontend's sentence already says why
 
 
 async def test_core_decides_which_helper_needs_a_name(

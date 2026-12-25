@@ -129,10 +129,10 @@ NAMED_RELOADS = {
 # one call, so it gets longer than the client's default wait for one command.
 RELOAD_WAIT_SECONDS = 120.0
 RELOAD_ALL_FAILED_HINT = (
-    "A failed configuration check stops reload-all before anything reloads. "
-    "Any other failure is one integration's: the other reloads were started "
-    "too and may have finished, still be running or have failed, so check "
-    "Home Assistant's log before reloading again"
+    "If the configuration check failed, nothing was reloaded. Otherwise one "
+    "integration's reload may have failed while the others finished, are "
+    "still running or failed too: check Home Assistant's log before "
+    "reloading again"
 )
 
 
@@ -317,8 +317,8 @@ class SystemTools:
         if (domain := target.removesuffix("s")) in reloadable:
             suggestions.append(f"Did you mean '{domain}'?")
         suggestions.append(
-            "An integration that is not loaded has no reload service: restart "
-            "Home Assistant (ha_restart) to load its first YAML block"
+            "If the integration is not loaded it has no reload service; a YAML "
+            "block added for it may need ha_restart"
         )
 
     async def _call_reload(self, target: str, domain: str, service: str) -> None:
@@ -400,8 +400,8 @@ class SystemTools:
                         str(e),
                         context={"entry_id": entry_id},
                         suggestions=[
-                            "Restart Home Assistant (ha_restart) to apply "
-                            "changes to this integration",
+                            "If the entry stays in this state, a restart "
+                            "(ha_restart) may load it",
                         ],
                     )
                 )
@@ -646,7 +646,7 @@ class SystemTools:
                 e,
                 suggestions=[
                     "System health may not be available in all HA installations",
-                    "Try ha_get_overview() for basic system information",
+                    "ha_get_overview() may still give basic system information",
                 ],
             )
             return None  # unreachable: exception_to_structured_error always raises
@@ -1225,7 +1225,7 @@ class SystemTools:
                     bucket["truncated"] = True
                     bucket["hint"] = (
                         f"Showing {DEAD_ENTITIES_LIMIT} of {total}; "
-                        "remove cleanup candidates in batches and re-run."
+                        "review and remove them with ha_remove_entity, then re-run."
                     )
                 return bucket
 

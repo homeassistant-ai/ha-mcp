@@ -1857,8 +1857,8 @@ class DashboardConfigTools:
             )
         else:
             hint = (
-                "No card matches. Try other criteria, or fetch the full config "
-                "(no search params) to inspect the dashboard."
+                "No card matches. Try other criteria, or read a dashboard's full "
+                "config with url_path=... and no search params."
             )
         result: dict[str, Any] = {
             "success": True,
@@ -1916,7 +1916,7 @@ class DashboardConfigTools:
                     "Search needs a non-blank query, entity_id, card_type or heading",
                     suggestions=[
                         "Pass query='light.kitchen' to find cards mentioning it",
-                        "Use list_only=True to list dashboards, or url_path=... to get one",
+                        "Drop the blank search parameter; list_only=True lists dashboards, url_path=... gets one",
                     ],
                     context={"action": "search"},
                 )
@@ -2133,8 +2133,6 @@ class DashboardConfigTools:
                     str(refusal),
                     suggestions=[
                         "Use ha_config_get_dashboard(list_only=True) to see available dashboards",
-                        "Check if you have permission to access this dashboard",
-                        "Use url_path='default' for default dashboard",
                     ],
                     context={
                         "action": "get",
@@ -2295,14 +2293,11 @@ class DashboardConfigTools:
             "config_size_bytes": config_size,
             "view_size_bytes": len(json.dumps(view)),
             "hint": (
-                f"Scoped to view '{view_path}' — config['views'][{view_index}] "
-                f"of {view_count} views. config_hash and config_size_bytes "
-                "cover the FULL dashboard config, so "
-                "ha_config_set_dashboard(python_transform=...) edits addressed "
-                f"via config['views'][{view_index}] validate as-is. Do NOT "
-                "pass this view object as the config parameter — that would "
-                "replace the entire dashboard. Omit view_path for the full "
-                "config."
+                f"Scoped to view '{view_path}' (config['views'][{view_index}] of "
+                f"{view_count}). config_hash covers the FULL config, so "
+                f"python_transform edits via config['views'][{view_index}] "
+                "validate as-is. Do NOT pass this view as config: that would "
+                "replace the whole dashboard. Omit view_path for the full config."
             ),
         }
         _attach_dashboard_render_paths(get_result, url_path, config)
@@ -2819,7 +2814,7 @@ class DashboardConfigTools:
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "config_hash is required for python_transform",
                     suggestions=[
-                        "Call ha_config_get_dashboard() first",
+                        "Call ha_config_get_dashboard(url_path=...) first",
                         "Use the config_hash from that response",
                     ],
                     context={"action": "python_transform", "url_path": url_path},

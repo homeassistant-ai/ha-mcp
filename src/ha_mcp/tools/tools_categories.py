@@ -159,7 +159,6 @@ class CategoryTools:
                 context={"scope": scope, "category_id": category_id},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                     "Ensure scope is valid (e.g., 'automation', 'script', 'scene', 'helpers')",
                 ],
             )

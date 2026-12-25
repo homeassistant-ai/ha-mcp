@@ -278,8 +278,9 @@ async def verify_entity_registered(
     client: Any, entity_id: str, response: dict[str, Any]
 ) -> None:
     """After a write that landed, wait for ``entity_id``'s state. One without a
-    state is listed in ``no_state_yet``; when its registry entry is disabled,
-    ``disabled_by`` says by whom, with what the entity's dialog says of it. Core
+    state is listed in ``no_state_yet``, with a ``hint``; when its registry entry
+    is disabled, ``disabled_by`` says by whom, with what the entity's dialog says
+    of it in place of the hint. Core
     never adds a disabled entry's entity, and an item created again under a
     removed one's id takes over its ``disabled_by``."""
     warnings: list[str] = []
@@ -305,6 +306,10 @@ async def verify_entity_registered(
             key = "ui.dialogs.entity_registry.editor.entity_disabled"
             if text := await frontend_text_after_write(client, key, warnings):
                 warnings.append(f"{entity_id}: {text}")
+        else:
+            response["hint"] = (
+                f"HA-MCP hint: read {entity_id} with ha_get_state before relying on it."
+            )
     if warnings:
         response.setdefault("warnings", []).extend(warnings)
 
@@ -313,8 +318,8 @@ async def verify_entity_removed(
     client: Any, entity_id: str, response: dict[str, Any]
 ) -> None:
     """After a delete that succeeded, wait until ``entity_id`` is gone. One still
-    there after the wait is listed in ``still_present``; a check Home Assistant
-    fails is a warning, never a failed delete."""
+    there after the wait is listed in ``still_present``, with a ``hint``; a check
+    Home Assistant fails is a warning, never a failed delete."""
     warnings: list[str] = []
     removed = await read_or_warn(
         wait_for_entity_removed(client, entity_id),
@@ -324,7 +329,12 @@ async def verify_entity_removed(
         after_write=True,
     )
     if removed is False:
-        response.setdefault("still_present", []).append(entity_id)
+        present = response.setdefault("still_present", [])
+        present.append(entity_id)
+        response["hint"] = (
+            f"HA-MCP hint: check {', '.join(present)} with ha_get_state before "
+            "retrying the delete."
+        )
     if warnings:
         response.setdefault("warnings", []).extend(warnings)
 

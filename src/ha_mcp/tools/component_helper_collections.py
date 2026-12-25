@@ -226,8 +226,8 @@ def _raise_outcome_unknown(
             context={"helper_type": helper_type, "write_outcome_unknown": True},
             suggestions=[
                 (
-                    "Check with ha_config_list_helpers before retrying, so a create "
-                    "is not repeated"
+                    "Check with ha_config_list_helpers before retrying, so the "
+                    "change is not repeated"
                 )
             ],
         )

@@ -114,7 +114,6 @@ async def get_energy_prefs(client: Any) -> dict[str, Any]:
             context={"mode": "get"},
             suggestions=[
                 "Check Home Assistant connection",
-                "Verify WebSocket connection is active",
             ],
         )
         return None  # unreachable: exception_to_structured_error always raises

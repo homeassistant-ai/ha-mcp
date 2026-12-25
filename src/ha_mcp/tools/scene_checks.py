@@ -177,10 +177,7 @@ def raise_bare_id_of_another_key(scene_id: str, storage_key: str) -> NoReturn:
             ErrorCode.RESOURCE_NOT_FOUND,
             f"No scene is stored under key '{scene_id}', so nothing was deleted; "
             f"scene.{scene_id} is the scene stored under '{storage_key}'",
-            suggestions=[
-                f"Pass 'scene.{scene_id}' to delete that scene",
-                "Use ha_search(domain_filter='scene') to find storage keys",
-            ],
+            suggestions=[f"Pass 'scene.{scene_id}' to delete that scene"],
             context={"scene_id": scene_id, "storage_key": storage_key},
         )
     )

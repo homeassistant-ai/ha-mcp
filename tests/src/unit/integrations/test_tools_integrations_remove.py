@@ -407,6 +407,7 @@ async def test_a_helper_still_present_after_the_wait_is_listed(
 
     assert result["success"] is True
     assert result["still_present"] == [entity_id]
+    assert entity_id in result["hint"]
 
 
 # --- a flow helper -----------------------------------------------------------------
@@ -502,3 +503,7 @@ async def test_sub_entities_still_present_after_the_wait_are_listed(
 
     assert result["success"] is True
     assert result["still_present"] == [offpeak]
+    # The hint names the one still listed, not the one that is gone.
+    named = set(result["hint"].replace(",", " ").split())
+    assert offpeak in named
+    assert peak not in named

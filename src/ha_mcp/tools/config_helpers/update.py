@@ -224,7 +224,7 @@ async def _execute_update_simple_helper(
             )
         )
     warnings: list[str] = []
-    # What the wait found of the entity: no_state_yet, disabled_by.
+    # What the wait found of the entity: no_state_yet, disabled_by, hint.
     checked: dict[str, Any] = {}
     item_icon, registry_icon = await icon_targets(client, helper_type, "update", icon)
     native = await _update_via_component(

@@ -594,7 +594,7 @@ class SupervisorLogSourcesMixin:
             e,
             context=context,
             suggestions=[
-                f"Supervisor returned an error for /{service}/logs",
+                f"The request for /{service}/logs failed",
                 "Ensure Supervisor is available (HA OS or Supervised install)",
             ],
         )

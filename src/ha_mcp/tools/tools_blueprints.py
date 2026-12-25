@@ -624,7 +624,7 @@ class BlueprintTools:
                     f"'{path}' is still installed.",
                     context={"domain": domain, "path": path},
                     suggestions=[
-                        "Check the Home Assistant logs for a filesystem error",
+                        "Check the Home Assistant logs for an error from the delete",
                         "Verify the blueprints directory is writable",
                     ],
                 )

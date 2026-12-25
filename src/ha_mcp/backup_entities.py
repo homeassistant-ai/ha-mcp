@@ -318,10 +318,11 @@ async def _check_references(client: Any, config: dict[str, Any]) -> None:
             f"{error.get('message')} Nothing was restored.",
             reason="missing_reference",
             suggestions=[
+                "Set the entity with ha_set_entity instead",
                 (
-                    "Create the area, label or category again, then restore; or "
-                    "set the entity with ha_set_entity instead"
-                )
+                    "An area or label created again under the name it first "
+                    "had may get its ID back; a category gets a new one"
+                ),
             ],
         ) from err
 
