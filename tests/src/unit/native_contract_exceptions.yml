@@ -5445,6 +5445,11 @@ exceptions:
   expr: create_validation_error(message, details=', '.join(dict.fromkeys((err['type'] for err in errors))), context=error_context, suggestions=_rejection_suggestions(misplaced_keys, undeclared_names, unread_note))
   reason: Refuses parameters the tool does not declare (renamed-parameter handling, .gemini/styleguide.md).
 - path: src/ha_mcp/tools/validation_middleware.py
+  rule: result-prose
+  symbol: ValidationErrorMiddleware.on_call_tool
+  expr: "message += f'{separator}Valid parameters: {listing}.'"
+  reason: Names the parameters the tool declares beside the refusal of one it does not; HA-MCP's own tool schema, also in the error's valid_parameters.
+- path: src/ha_mcp/tools/validation_middleware.py
   rule: string-list
   symbol: <module>
   expr: _FIELDS_IN_CONFIG_TOOLS = frozenset({'ha_config_set_helper'})
